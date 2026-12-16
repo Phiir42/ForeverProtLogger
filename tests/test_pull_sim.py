@@ -66,16 +66,34 @@ class Rules(unittest.TestCase):
         self.assertIn("1 of 2 pulls", " ".join(lines))
         self.assertIn("| White swings | 120.00 | 200.00 | 110.00 | 80.00 | 10.00 |", lines)
 
-    def test_crusader_opens_a_pull_once(self):
-        # A new target without the Judgement does not bring Seal of the Crusader back once it was cast this pull.
-        sim = types.SimpleNamespace(now=1.0, spells=SPELLS, mana=2000, engaged=2, health=None, seal=ps.FURY,
-                                    seal_end=30.0, seal_lock=False, crusader_cast=False, shield_charges=0,
-                                    shield_end=0.0, ground_ticks=0, crusader_on_target=lambda: False,
-                                    light_on_target=lambda: False, wisdom_on_target=lambda: False)
+    def test_crusader_opens_once_on_the_boss(self):
+        # The owner's rule: on a boss pull, Seal of the Crusader goes on the boss once; adds get Seal of Fury.
+        def sim(boss_target, seal=ps.FURY, cast=False, judged=False):
+            return types.SimpleNamespace(now=1.0, spells=SPELLS, mana=2000, engaged=2, health=None, seal=seal,
+                                         seal_end=30.0, seal_lock=False, crusader_cast=cast, shield_charges=0,
+                                         shield_end=0.0, ground_ticks=0, crusader_on_target=lambda: judged,
+                                         crusader_target=lambda: boss_target, light_on_target=lambda: False,
+                                         wisdom_on_target=lambda: False)
         policy = ps.Priority((ps.CRUSADER, ps.JUDGE, ps.FURY))
-        self.assertTrue(policy.wants(sim, ps.CRUSADER))
-        sim.crusader_cast = True
-        self.assertFalse(policy.wants(sim, ps.CRUSADER))
+        self.assertTrue(policy.wants(sim(True), ps.CRUSADER))
+        self.assertFalse(policy.wants(sim(True, cast=True), ps.CRUSADER))
+        self.assertFalse(policy.wants(sim(False), ps.CRUSADER))
+        # With the Crusader seal up: judge the boss before Fury; on an add, change to Fury without judging.
+        self.assertTrue(policy.wants(sim(True, seal=ps.CRUSADER, cast=True), ps.JUDGE))
+        self.assertFalse(policy.wants(sim(True, seal=ps.CRUSADER, cast=True), ps.FURY))
+        self.assertFalse(policy.wants(sim(False, seal=ps.CRUSADER, cast=True), ps.JUDGE))
+        self.assertTrue(policy.wants(sim(False, seal=ps.CRUSADER, cast=True), ps.FURY))
+
+    def test_crusader_target_is_the_boss_when_the_pull_has_one(self):
+        s = setup()
+        boss_pull = ps.Pull(s, ps.Encounter(mobs=mobs(1) + mobs(1, boss=True)), ps.Start(mana=s.char["MANA"]))
+        boss_pull.focus = 0
+        self.assertFalse(boss_pull.crusader_target())
+        boss_pull.focus = 1
+        self.assertTrue(boss_pull.crusader_target())
+        pack = ps.Pull(s, ps.Encounter(mobs=mobs(2)), ps.Start(mana=s.char["MANA"]))
+        pack.focus = 0
+        self.assertTrue(pack.crusader_target())
 
     def test_crusader_uses_base_speed_for_power_and_hasted_speed_for_the_timer(self):
         s = setup(char=dict(CRIT=0, SPEED=2.1, W_SPEED=2.8, W_MIN=110, W_MAX=110), crusader_ap=140)

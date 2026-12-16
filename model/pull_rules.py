@@ -524,6 +524,7 @@ class Mob:
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
     stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
     creature_type: str | None = None
+    boss: bool = False  # the pull's boss: Seal of the Crusader opens on it alone (Priority.wants)
     # A recorded pull's enemy that your white swing killed. That swing brings no Seal of Fury hit, and the
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
     killed_by_swing: bool = False
@@ -764,18 +765,20 @@ class Priority:
             return False
         seal = sim.seal if sim.seal_end > now + EPS else None
         judged = sim.crusader_on_target()
+        crusade = sim.crusader_target()
         if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
             return False
         # A seal kept for low health (below) stays while your health is under its line.
         if (name in SEALS and seal in self.below and seal != name and sim.health is not None
                 and sim.health < self.below[seal] * sim.max_hp):
             return False
-        if name == FURY and seal == CRUSADER and not judged:
+        if name == FURY and seal == CRUSADER and not judged and crusade:
             return False
-        # Seal of the Crusader opens the pull once. Reopening on every new target cost the Maraudon boss pulls with
-        # adds 3.7 Crusader casts and 16% of their threat per second (docs/parser-validation.md); the addon opens
-        # only a lone elite with it (R.canCrusade).
-        if name == CRUSADER and (judged or sim.crusader_cast):
+        # Seal of the Crusader opens the pull once, on the boss where the pull has one: you judge it on the boss and
+        # change to Seal of Fury (the owner's rule, 16 December 2026). Reopening on every new target cost the
+        # Maraudon boss pulls with adds 3.7 Crusader casts and 16% of their threat per second
+        # (docs/parser-validation.md).
+        if name == CRUSADER and (judged or sim.crusader_cast or not crusade):
             return False
         # Judgement of Light as an opener: Seal of Light, Judgement, then Seal of Fury, as with the Crusader.
         lit = (seal == LIGHT or name == LIGHT) and sim.light_on_target()
@@ -783,7 +786,8 @@ class Priority:
             return False
         if name == LIGHT and lit and FURY in self.order and LIGHT not in self.below:
             return False
-        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal == WISDOM and sim.wisdom_on_target()
+        if name in JUDGEMENTS and (seal == CRUSADER and (judged or not crusade)
+                                   or seal == WISDOM and sim.wisdom_on_target()
                                    or seal == LIGHT and lit or seal == JUSTICE_SEAL or seal not in SEALS):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:

@@ -81,7 +81,8 @@ class BelowHealth(unittest.TestCase):
     def test_an_ability_waits_for_low_health(self):
         sim = SimpleNamespace(now=0.0, health=900.0, max_hp=1000.0, spells={ps.JUSTICE: ps.Spell(cost=0)},
                               mana=100.0, engaged=1, seal=None, seal_end=0.0, shield_charges=0, shield_end=0.0,
-                              ground_ticks=0, crusader_on_target=lambda: False)
+                              ground_ticks=0, crusader_on_target=lambda: False,
+                              crusader_target=lambda: True)
         policy = ps.Priority([ps.JUSTICE], below={ps.JUSTICE: 0.5})
         self.assertFalse(policy.wants(sim, ps.JUSTICE))
         sim.health = 400.0

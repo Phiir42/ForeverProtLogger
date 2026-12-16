@@ -131,6 +131,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         f = self.focus
         return f is not None and self.crus_end[f] > self.now + EPS
 
+    def crusader_target(self):
+        """Whether your target takes Seal of the Crusader's opener: the boss in a pull with one, else any target."""
+        f = self.focus
+        return f is not None and (not self.has_boss or self.enc.mobs[f].boss)
+
     def wisdom_on_target(self):
         f = self.focus
         return f is not None and self.wis_end[f] > self.now + EPS
