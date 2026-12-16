@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.122: Thirty snapshots, no mana recorder
+## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed
 

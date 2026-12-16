@@ -217,7 +217,7 @@ function Pulls.trim()
     for i = 1, #DB.pulls - keepT do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].threat = nil end
     end
-    -- Saves written before 0.5.122 hold a mana recorder trace (mana_probe) in each pull; nothing reads it.
+    -- Saves written before 0.5.123 hold a mana recorder trace (mana_probe) in each pull; nothing reads it.
     for i = 1, #DB.pulls do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].mana_probe = nil end
     end

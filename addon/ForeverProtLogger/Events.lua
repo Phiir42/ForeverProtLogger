@@ -81,7 +81,7 @@ function Ev.migrate(db)
     for k, v in pairs(Ev.DEFAULT_SETTINGS) do
         if db.settings[k] == nil then db.settings[k] = v end
     end
-    -- 200 was the default before 0.5.122; the PC now archives every snapshot it reads (snapshot_archive.py).
+    -- 200 was the default before 0.5.123; the PC now archives every snapshot it reads (snapshot_archive.py).
     if db.settings.keep_snapshots == 200 then db.settings.keep_snapshots = Ev.DEFAULT_SETTINGS.keep_snapshots end
     if type(db.snapshots) ~= "table" then db.snapshots = {} end
     if type(db.pulls) ~= "table" then db.pulls = {} end
