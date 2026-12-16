@@ -131,6 +131,50 @@ class RestrictedAuras(unittest.TestCase):
         self.refresh()
         self.assertIsNone(r.aura)
 
+    def set_band_auras(self, picks):
+        self.g.lua.execute("for _, p in ipairs(FPLRotation.d.profiles) do p.aura = nil end")
+        for label, aura, pulls in picks:
+            self.g.lua.execute("""
+                for _, p in ipairs(FPLRotation.d.profiles) do
+                    if p.label == "%s" then p.aura, p.pulls = "%s", %d end
+                end
+                FPLRotation.need = nil
+            """ % (label, aura, pulls))
+
+    def test_out_of_combat_keeps_a_running_aura_that_any_pull_size_picks(self):
+        g, r = self.g, self.rotation
+        self.set_band_auras([("1 attacker", "Retribution Aura", 5), ("2-4 attackers", "Devotion Aura", 25),
+                             ("5+ attackers", "Retribution Aura", 28)])
+        self.refresh()                                      # no target: the 2-4 profile, which picks Devotion
+        self.assertEqual((r.aura.name, r.aura.running), ("Retribution Aura", "Retribution Aura"))
+        g.setTarget({})                                     # a target: the 1 attacker profile
+        r.need = None
+        self.refresh()
+        self.assertEqual(r.aura.name, "Retribution Aura")
+        g.removeAura(10300)
+        g.addAura(dict(name="Devotion Aura", spellId=r.book["Devotion Aura"].spell_id, duration=0))
+        r.need = None
+        self.refresh()                                      # Devotion is the 2-4 pick: it stays too
+        self.assertEqual((r.aura.name, r.aura.running), ("Devotion Aura", "Devotion Aura"))
+
+    def test_out_of_combat_suggests_the_pick_with_most_pulls_when_none_runs(self):
+        g, r = self.g, self.rotation
+        g.removeAura(10300)
+        self.set_band_auras([("1 attacker", "Devotion Aura", 5), ("2-4 attackers", "Devotion Aura", 25),
+                             ("5+ attackers", "Retribution Aura", 28)])
+        self.refresh()
+        self.assertEqual((r.aura.name, r.aura.running), ("Devotion Aura", None))
+        self.set_band_auras([("2-4 attackers", "Devotion Aura", 28), ("5+ attackers", "Retribution Aura", 28)])
+        self.refresh()                                      # equal pulls: Retribution, as the simulator's tie rule
+        self.assertEqual(r.aura.name, "Retribution Aura")
+
+    def test_out_of_combat_swaps_when_every_pull_size_picks_another_aura(self):
+        r = self.rotation
+        self.set_band_auras([("1 attacker", "Devotion Aura", 5), ("2-4 attackers", "Devotion Aura", 25),
+                             ("5+ attackers", "Devotion Aura", 28)])
+        self.refresh()
+        self.assertEqual((r.aura.name, r.aura.running), ("Devotion Aura", "Retribution Aura"))
+
     def test_hidden_elixir_ids_use_buff_names_only_when_ids_are_unavailable(self):
         g = self.g
         g.setLevel(47)

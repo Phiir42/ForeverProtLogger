@@ -10,6 +10,25 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Pre-pull aura, 16 December 2026
+
+The 16 December refresh (`inputs/auto/rotation-comparison.md`, level 50, 505 armor from Devotion Aura, 4 paired
+trials per pull with the group healer) picked a different aura for different pull sizes:
+
+| Band | Pulls | Retribution: survival cost, net TPS | Devotion: survival cost, net TPS | Pick |
+|---|---:|---|---|---|
+| 1 attacker | 28 | 0.163, 330.5 | 0.156, 309.3 | Retribution |
+| 2-4 attackers | 168 | 0.659, 462.3 | 0.639, 413.7 | Devotion |
+| 5+ attackers | 160 | 1.163, 537.2 | 1.149, 461.2 | Retribution |
+
+Devotion cost the healer 1% to 4% less mana in every band and Retribution gave 7% to 14% more net threat. Only on
+2-4 attackers was the survival gap (3.1%) outside the tie rule of `safe_rows`. The 15 December build picked Devotion
+in all three bands on the same kind of gaps. Out of combat the addon's profile follows the target (the 1 attacker
+band) or the last pull's size (any band), so the aura advice swapped between the two whenever either changed.
+Before a pull the addon now keeps the aura you run while any pack band picks it, and otherwise suggests the pick
+with the most recorded pulls behind it (`prePullAura` in RotationBuffs.lua). Inside a pull each band's pick still
+applies.
+
 ## Holy Wrath, 16 December 2026
 
 Holy Wrath rank 1 (spell 2812) is modeled from its WoW Forever spell data, since no cast is logged yet: 368 to 434
