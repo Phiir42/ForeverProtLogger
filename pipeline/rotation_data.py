@@ -220,13 +220,35 @@ def encounter_durations(result):
     return durations
 
 
+def event_band_plans(character, sessions, label, band, rate_plans, cumulative, reserve):
+    """A pack band's Speed, Sustain and Survival plans from the event simulator (live_encounters.event_plans), with
+    the band's event order, its variants and the rate model's plans as candidates. Also the Sustain spend without a
+    reserve, which prices the 1 attacker reserve. None for the boss band, a band with a consistency fault or without
+    calibrated enemies, and without the dungeon history; the rate model's plans stay there."""
+    import live_encounters
+    if not sessions or band is None or band.get("faults") or label not in rotation_cumulative.PACKS:
+        return None
+    selected = live_encounters.choice(band)
+    orders = [tuple(selected["priority"])]
+    orders += [order for order, _ in live_encounters.variants(tuple(selected["priority"]), selected["reserve"],
+                                                               character.spells)]
+    orders += [tuple(plan["priority"]) for plan in rate_plans.values()]
+    mana_value = cumulative["mana_value"] if cumulative else 0.0
+    unreserved = live_encounters.event_plans(character, sessions, label, orders, mana_value)
+    if unreserved is None:
+        return None
+    result = (live_encounters.event_plans(character, sessions, label, orders, mana_value, reserve=reserve)
+              if reserve > 0 and label != "1 attacker" else unreserved)
+    return dict(result, unreserved_sustain=unreserved["plans"]["sustain"]["spend"])
+
+
 def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
     the order fitted to the newest run."""
     import rotation_theory as rt
     profiles = dict(result["profiles"])
-    plans, measured, openings = {}, {}, {}
+    plans, measured, openings, event_bands = {}, {}, {}, {}
     durations = encounter_durations(result)
 
     def rules_at(seconds, mobs, enemy=None):
@@ -257,9 +279,20 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             unguarded = objective_plans(rules, evidence, seconds, mobs)
             reserve = max(0, unguarded.get("sustain", {}).get("spend", 0))
         plans[label] = objective_plans(rules, evidence, seconds, mobs, ground_reserve=reserve)
+        measured_band = event_band_plans(character, sessions, label, bands.get(label), plans[label],
+                                         cumulative, reserve)
+        if measured_band is not None:
+            if label == "1 attacker":
+                reserve = max(0, measured_band["unreserved_sustain"])
+            plans[label] = measured_band["plans"]
+            event_bands[label] = measured_band
         for name, duration in durations.items():
             band = name if ATTACKERS.fullmatch(name) else "Single boss"
-            if band == label:
+            if band == label and label in event_bands:
+                # The event plans already play every recorded pull of the band, weighted toward this level.
+                measured[name] = event_bands[label]["plans"]
+                openings[name] = event_bands[label]["openings"]
+            elif band == label:
                 fitted, inputs = rules_at(duration, mobs, enemy)
                 variants = objective_plans(fitted, inputs, duration, mobs, ground_reserve=reserve)
                 if variants:
@@ -312,6 +345,8 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             if aura and aura["pick"] in character.spells:
                 profiles[name]["aura"] = aura["pick"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
+                event_plans={label: {k: v for k, v in band.items() if k != "unreserved_sustain"}
+                             for label, band in event_bands.items()},
                 seal_grids=seal_planner.history_grids(character, bands),
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
@@ -346,6 +381,34 @@ def ground_plan_report(result):
                 casts = ", ".join(map(str, plan["ground_casts"])) or "None"
                 ratio = f"{plan['damage']/fastest:.1%}" if fastest > 0 else "Unknown"
                 lines.append(f"| {pct}% | {label} | {limit} | {casts} | {plan['spend']:.1f} | {ratio} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def event_plan_report(result):
+    """The report section listing each pack size's Speed, Sustain and Survival plans from the event simulator, with
+    the kill time, mana spent and survival cost each plan measured."""
+    measured = result.get("event_plans") or {}
+    if not measured:
+        return ""
+    lines = ["", "## Objective plans on the event simulator", "",
+             "Each candidate order played every recorded pull of the size, weighted toward your level, with the group "
+             "healer (live_encounters.event_plans). Speed kills soonest, Sustain spends the least mana within 1/0.9 of "
+             "Speed's kill time, Survival costs the healer least; Speed and Sustain choose among orders tied for the "
+             "best survival, and a tie keeps the size's Threat order. Survival cost is in shares of the healer's mana "
+             "pool per pull.", ""]
+    for label, band in measured.items():
+        lines += [f"### {label}", "", f"{band['pulls']} pulls as {band['shapes']} shapes, {band['orders']} candidate "
+                  "orders.", "", "| Objective | Order | Kill time (s) | Mana spent | Survival cost |",
+                  "|---|---|---:|---:|---:|"]
+        for key, name in (("speed", "Speed"), ("sustain", "Sustain"), ("reserved_sustain", "Sustain with reserve"),
+                          ("survival", "Survival")):
+            plan = band["plans"].get(key)
+            if not plan:
+                continue
+            order = " > ".join(n for n in plan["priority"] if n not in (JUDGE, SWIFT))
+            cost = f"{plan['survival']:.3f}" if plan.get("survival") is not None else "Unknown"
+            lines.append(f"| {name} | {order} | {plan['seconds']:.1f} | {plan['spend']:.0f} | {cost} |")
         lines.append("")
     return "\n".join(lines)
 

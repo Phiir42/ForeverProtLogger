@@ -9,6 +9,39 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Objective plans on the event simulator, 16 December 2026
+
+The 1, 2-4 and 5+ attacker plans (Speed, Sustain, Survival) now come from `live_encounters.event_plans`: each
+candidate order plays the band's 24 projected shapes from every recorded pull, 4 runs each with one shared seed, with
+the group healer. Maraudon snapshot 216 (level 51, 109, 428 and 357 pulls), full mana, measured per pull:
+
+| Band | Order | Shield reserve | Kill time (s) | Mana spent | Survival cost |
+|---|---|---|---:|---:|---:|
+| 1 attacker | Holy Shield > Holy Strike > Seal of Fury (band order) | no | 13.3 | 288 | 0.174 +/- 0.006 |
+| 1 attacker | ... > Consecration | no | 13.1 | 741 | 0.171 +/- 0.007 |
+| 1 attacker | Holy Shield > Seal of Fury | no | 13.4 | 237 | 0.191 +/- 0.006 |
+| 2-4 attackers | Holy Shield > Holy Strike > Seal of Fury > Consecration (band order) | no | 30.9 | 1265 | 0.778 +/- 0.016 |
+| 2-4 attackers | the same | yes | 30.8 | 1239 | 0.773 +/- 0.015 |
+| 2-4 attackers | without Consecration | no | 31.8 | 416 | 0.829 +/- 0.016 |
+| 2-4 attackers | without Holy Strike | no | 31.0 | 1287 | 0.807 +/- 0.018 |
+| 5+ attackers | Holy Shield > Seal of Fury > Holy Strike > Consecration (band order) | no | 47.8 | 1125 | 1.250 +/- 0.019 |
+| 5+ attackers | the same | yes | 47.7 | 1096 | 1.256 +/- 0.021 |
+| 5+ attackers | without Consecration | no | 48.2 | 500 | 1.289 +/- 0.018 |
+| 5+ attackers | without Holy Strike | no | 47.8 | 1136 | 1.298 +/- 0.021 |
+
+Kill times differ by at most 4% between candidates, inside the 8% decision margin (`TOLERANCE`), so Speed is the
+band's order in every band. Sustain drops Consecration on 5+ attackers: 625 less mana for 0.4 s longer, survival
+cost within two standard errors of the best (threat 406 against 495 per second). On 2-4 attackers the order without
+Consecration costs 0.829, outside the survival tie, so Sustain keeps the band's order. On 1 attacker every
+objective is the band's order (Consecration's 453 extra mana gives a tied survival cost).
+
+Against the rate model's plans in the same table: the 1 attacker Sustain spend that sets the in-game reserve fell
+from 472 to 288 (the rate model played a generic 12 s fight, the recorded kills last 13.3 s and the band's order has
+no Consecration); 5+ Sustain went from Holy Shield > Holy Strike > Seal of Fury > Consecration at 1,842 modeled mana
+to the order without Consecration at 500; 5+ Speed and Survival went from Seal of Fury > Holy Strike > Holy Shield >
+Consecration to the band's order; 2-4 Speed went from Consecration first to the band's order. Single boss keeps the
+rate model's plans.
+
 ## Alcaz Prison projection, 15 December 2026
 
 Wowhead's Alcaz Prison zone page now lists its creatures (read 15 December 2026 in the built-in browser): 12 elite

@@ -9,6 +9,15 @@ and time (debugprofilestop) and the highlight check, which reads each highlighte
 counts a slot that holds another spell. Nothing is shown. `pipeline/self_checks.py` compares the rows with the
 installed addon and writes `inputs/auto/in-game-checks.md`; the refresh runs it on every build.
 workflow/IN_GAME_CHECKS.md lists what is now automatic and the four items that still need a person.
+## 2026-12-16: Pack objective plans from the event simulator
+
+The Speed, Sustain and Survival plans of the 1, 2-4 and 5+ attacker sizes in RotationData.lua come from
+`live_encounters.event_plans` instead of the rate model: candidate orders (the size's Threat order, its variants and
+the rate model's plans) play every recorded pull of the size with the group healer. Speed has the shortest kill time,
+Sustain the least mana within 1/0.9 of Speed's time, Survival the lowest survival cost; a tie keeps the Threat order.
+The single-attacker reserve comes from the event Sustain plan. The rotation report gains "Objective plans on the
+event simulator". Single boss keeps the rate model. On Maraudon snapshot 216 the 5+ Sustain plan drops Consecration
+and the reserve falls from 472 to 288 mana (docs/parser-validation.md).
 
 ## 2026-12-15: Shorter export, refresh and gear evaluation functions
 
