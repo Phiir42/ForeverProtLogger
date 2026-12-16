@@ -125,6 +125,13 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.131 (2026-12-16)
+
+### Fixed
+
+- A bag or chat copy of the item the score table was built with, taken off since, showed its old "equipped" value.
+  It now shows as a candidate against the item worn now in that slot.
+
 ## 0.5.130 (2026-12-16)
 
 ### Changed

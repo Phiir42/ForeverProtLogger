@@ -337,12 +337,36 @@ local function inventorySlot(tooltip)
     end
 end
 
--- A chat link of a worn item: the first slot that holds this item variant.
+-- A chat link or bag copy of an item the table was built with: the first slot that holds this item variant.
 local function wornSlotOf(key, cache)
     for slot = 1, 19 do
         local worn = cache.equipped[slot]
         if type(worn) == "table" and worn.key == key then return slot end
     end
+end
+
+-- False when the slot readably holds another item (or nothing) now; true when it holds this variant or can't be read.
+local function stillWorn(slot, key)
+    if type(GetInventoryItemLink) ~= "function" then return true end
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if not ok or (issecretvalue and issecretvalue(link)) then return true end
+    if link == nil then return false end
+    local now = itemKey(link)
+    return not now or now == key
+end
+
+-- The item the table was built with, taken off since: a candidate whose rows are zero against itself, so
+-- comparisonRows rebases them onto the item worn now (Chris, 2026-12-16: Dusty Mail Boots in the bags showed their
+-- old worn value after he put on Gnomish Water Sinking Device).
+local function takenOff(cache, slot)
+    local built = cache.equipped[slot]
+    local scores = {}
+    for i = 1, #cache.profiles do
+        local row = type(built.scores) == "table" and built.scores[i]
+        scores[i] = { delta = 0, survival = type(row) == "table" and tonumber(row.survival) and 0 or nil,
+            slot = slot }
+    end
+    return { name = built.name, scores = scores }
 end
 
 -- The best scored bag or bank upgrade for one slot, per profile. Built once per
@@ -904,7 +928,10 @@ local function onItem(tooltip, data)
     end
     local item = not wornSlot and cache.items[key] or nil
     if not cache.profiles[1] and (wornSlot or type(cache.loadouts) ~= "table" or not cache.loadouts[key]) then return end
-    if wornSlot == nil and not item then wornSlot = wornSlotOf(key, cache) end
+    if wornSlot == nil and not item then
+        wornSlot = wornSlotOf(key, cache)
+        if wornSlot and not stillWorn(wornSlot, key) then wornSlot, item = nil, takenOff(cache, wornSlot) end
+    end
     local listed = not wornSlot and not item and catalogItem(cache, key)
     if listed then item = listed end
     if wornSlot == false or wornSlot == 4 or wornSlot == 19 then return end -- shirt and tabard have no scores
