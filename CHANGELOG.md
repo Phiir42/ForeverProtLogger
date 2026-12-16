@@ -9,6 +9,7 @@
   (`tests/make_replay_fixture.py`). `tests/test_replay_fixture.py` exports its 7 pulls and replays them on the
   simulator, so CI compares the parser and the simulator with a real log: threat bias -0.8% and 8.3% per pull,
   mana at the end -6.8%.
+
 ## 2026-12-16: Shorter report functions
 
 ### Changed
@@ -48,6 +49,7 @@ resistance to lower.
 
 - `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
   when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+
 ## 2026-12-16: Silence and disarm procs, Mana Spring Totem
 
 Silence procs ("Chance on hit: Silences an enemy ... for 6 sec") now count as the target's share of the spell damage
@@ -170,6 +172,7 @@ Out of combat the aura advice no longer follows the targeted enemy or the last p
 while any pack band's event simulator pick is that aura; with none running, or one no band picks, the addon suggests
 the pick with the most recorded pulls, Retribution on equal counts (`prePullAura` in RotationBuffs.lua). Inside a
 pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-pull aura".
+
 ## 2026-12-16: No local data read in model/
 
 ### Changed
@@ -182,6 +185,7 @@ pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-p
 
 - `tests/test_import_graph.py` checks that `model/` reads nothing under `inputs/` and that only the stat-weight
   model has a command line.
+
 ## 2026-12-16: Shorter exporter functions
 
 ### Changed
@@ -191,6 +195,7 @@ pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-p
   `fpl_buffs.classify_auras`, `fpl_fits.measure_conversions`, `fpl_items.item_record`, `fpl_sv.fill_for_replay`,
   `combat_summary.summarize` and `defense_calibration._scan_segment`. The export of Maraudon snapshot 216 and the
   defense calibration counts of the six newest logs are identical before and after.
+
 ## 0.5.114: Holy Wrath
 
 The event simulator models Holy Wrath (`pull_sim`, `live_encounters.holy_wrath_check`): a 2 s cast that hits and
@@ -216,6 +221,7 @@ second effect by "and grants", and the gear scores had no value for fear immunit
 - On Maraudon (log of 14 December) the only fear on you was Princess Theradras's Repulsive Gaze, 1.5 s in one of
   95 pulls: the Insignia's fear immunity is worth about 2% threat on her profile (about 6 Stamina equivalents at the
   default model's weights) and nothing elsewhere.
+
 ## 2026-12-16: Four long modules split
 
 ### Changed
