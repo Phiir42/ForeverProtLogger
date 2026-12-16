@@ -11,6 +11,7 @@ import sys
 
 import _paths  # noqa: F401  (model/ on the import path)
 import encounter_scores
+import enchants
 import fpl_build
 import fpl_common
 import fpl_items
@@ -194,10 +195,7 @@ def check_resistances(data):
 KIT = dict(enchant=8489, slots=(5, 7, 10, 8), item_level=25, stats={"Spell power": 5, "Armor": 32})
 
 
-def enchant_id(link):
-    """The enchant field of an item link (0 when none)."""
-    m = re.search(r"item:\d+:(\d*)", link or "")
-    return int(m.group(1) or 0) if m else 0
+enchant_id = enchants.enchant_id
 
 
 def kit_values(equipped, weights, detailed_levels=None):
@@ -227,6 +225,31 @@ def kit_values(equipped, weights, detailed_levels=None):
             continue
         out[slot] = dict(value=sum(v * weights.get(k, 0) for k, v in net.items()), enchant=enchant_id(r.get("link")))
     return out
+
+
+def equipped_entries(worn):
+    """{slot: {key, name, stats, simple, enchant}} for the addon: each worn item's stats without its enchant, whether
+    its value is its stats alone (simple: no effects, set, weapon or off-hand frill), and its enchant's key in the
+    table's enchants (an enchant ID, else the enchant's name). Shirt and tabard are left out."""
+    out = {}
+    for raw in worn:
+        if raw["slot"] in (4, 19):
+            continue
+        r = enchants.base_item(raw)
+        keys = ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "effects")
+        simple = bool(r["stats"]) and not any(r.get(k) for k in keys) and r["equip_loc"] != "INVTYPE_HOLDABLE"
+        out[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=dict(r["stats"]), simple=simple,
+                              **({"enchant": r["enchant_part"]["key"]} if r.get("enchant_part") else {}))
+    return out
+
+
+def add_enchants(profile, scored, info):
+    """Put one profile's enchant values (enchant_values.values) in the profile and each enchant's name, slots and
+    worn place in info, keyed like equipped_entries' enchant field."""
+    profile["enchants"] = {}
+    for key, e in scored.items():
+        profile["enchants"][key] = {k: e[k] for k in ("value", "survival", "margin", "scenarios") if k in e}
+        info.setdefault(key, {k: e[k] for k in ("name", "slots", "slot", "item") if e.get(k) is not None})
 
 
 def blessing_swaps(snap, data):
@@ -414,7 +437,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
         records = {**records, "bags": [*records["bags"], *hypothetical]}
     previews = trinket_previews(records, consts, data)
-    data = {**data, "items": {**records, "bags": [*records["bags"], *previews]}}
+    data = {**data, "items": {**records, "bags": [*records["bags"], *previews]},
+            "enchant_catalog": enchants.catalog_records()}
     preview_scores = {}
     if recordings is None:
         observations, traces = match_recordings(data, consts, paths), {}
@@ -430,14 +454,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
         raise ValueError("Krol'dok healing calibration belongs to a different zone")
     model = fpl_build.load_model()
-    equipped = {}
-    for r in records["equipped"]:
-        if r["slot"] in (4, 19):
-            continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "effects"))
-                  and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
-        equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
-    profiles, items, omitted, sets = [], {}, {}, []
+    equipped = equipped_entries(records["equipped"])
+    profiles, items, omitted, sets, enchant_info = [], {}, {}, [], {}
     learned = learned_auras(snap)
     blessings = blessing_swaps(snap, data)
     book = fpl_items.spellbook(snap)
@@ -537,6 +555,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
             profiles[-1]["auras"] = result["auras"]
         profiles[-1]["kits"] = kit_values(records["equipped"], weights, detailed_levels)
+        add_enchants(profiles[-1], result.get("enchants") or {}, enchant_info)
         for slot, worn in (result.get("worn") or {}).items():
             if slot in equipped:
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(
@@ -560,7 +579,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         raise ValueError("No encounter has an inventory comparison")
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
-    extra["previews"] = preview_scores
+    extra.update(previews=preview_scores, enchants=enchant_info)
     if inventory is not None:
         inventory["copies"] = []
         for profile in profiles + sets:

@@ -291,25 +291,20 @@ class Gear(unittest.TestCase):
         self.assertIsNone(row["nohit"])
         self.assertNotIn("no hit cost", text)
 
-    def test_mithril_spike_changes_the_shield_ranking_in_both_directions(self):
+    def test_shields_compare_without_mithril_spike(self):
+        # The spike is an enchant: enchant_values scores it, and it doesn't count for or against either shield.
         it = self.data["items"]
         it["slots"]["INVTYPE_SHIELD"] = [17]
         old = self.item("Spiked Shield", "INVTYPE_SHIELD", 17)
         old["unscored"] = ["Enchanted: Mithril Spike (16-20)"]
         new = self.item("Plain Shield", "INVTYPE_SHIELD", 17, Stamina=1)
-        new["mithril_spike"] = False
         it["equipped"], it["bags"] = [old], [new]
-        (loss,), text = self.gear()
-        self.assertLess(loss["delta"], 0)
-        self.assertIn("loses Mithril Spike", text)
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=1))
+        self.assertIn("enchants (Mithril Spike on Spiked Shield)", text)
         it["equipped"], it["bags"] = [new], [old]
-        (gain,), text = self.gear()
-        self.assertGreater(gain["delta"], 0)
-        self.assertIn("gains Mithril Spike", text)
-        del new["mithril_spike"]
-        rows, text = self.gear()
-        self.assertEqual(rows, [])
-        self.assertIn("missing enchant information", text)
+        (row,), _ = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=-1))
 
     def test_unscored_effects_on_the_item_being_removed_are_visible(self):
         it = self.data["items"]
@@ -328,10 +323,10 @@ class Gear(unittest.TestCase):
                            unscored=[])]
         it["bags"] = [self.item("Plain Pauldrons", "INVTYPE_SHOULDER", Stamina=14)]
         (row,), text = self.gear()
-        self.assertAlmostEqual(row["delta"], self.value(Stamina=1))         # 14 - (10 + the 3 the enchant gave)
-        self.assertAlmostEqual(row["worst"], self.value(Stamina=1, Defense=-5))
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=4))         # 14 - 10: the enchant is left out
+        self.assertAlmostEqual(row["worst"], self.value(Stamina=4, Defense=-5))
         self.assertIn("may break Test Set", text)
-        self.assertIn("your +3 Stamina enchant", text)
+        self.assertIn("enchants (+3 Stamina on Set Pauldrons)", text)
 
     def test_only_known_crossed_set_threshold_and_resolve_healing_are_lost(self):
         self.d["ASSUMPTIONS"]["KROLDOK_HEAL_PER_BLOCK"] = 30
@@ -379,16 +374,19 @@ class Gear(unittest.TestCase):
         with self.assertRaisesRegex(m.SurvivalRateError, "Time to death.*cannot be calculated"):
             m.model(KROLDOK_HEAL_PER_BLOCK=1000)
 
-    def test_enchants_count_on_both_items(self):
+    def test_items_compare_without_their_enchants(self):
         it = self.data["items"]
         old = self.item("Old Cloak", "INVTYPE_CLOAK", 15, Armor=40)
         old["enchant"] = {"Agility": 3}
         new = self.item("New Cloak", "INVTYPE_CLOAK", Armor=60)
-        new["enchant"] = {"Agility": 3}
         it["equipped"], it["bags"] = [old], [new]
         (row,), text = self.gear()
         self.assertAlmostEqual(row["delta"], self.value(Armor=20))
-        self.assertIn("its own +3 Agility enchant", text)
+        self.assertIn("not counted, scored on their own: enchants (+3 Agility on Old Cloak)", text)
+        new["enchant"] = {"Stamina": 7}
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Armor=20))
+        self.assertIn("+3 Agility on Old Cloak; +7 Stamina on New Cloak", text)
 
     def test_a_piece_that_completes_a_worn_set_shows_the_bonus(self):
         it = self.data["items"]
