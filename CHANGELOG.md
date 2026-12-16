@@ -4,6 +4,10 @@
 
 ### Added
 
+- pipeline/boss_auras.py reports, for each boss near your level, the aura and the Hammer of Justice place the event
+  simulator picks with that boss in place of the recorded boss pulls' boss. boss_spells.timeline takes a factor per
+  spell school for a resistance aura. At level 52 no boss moved off the band's advice, so the addon is unchanged.
+
 - pipeline/run_orders.py compares each band's installed order and its one-step variants on whole recorded runs
   with mana and cooldowns carried between pulls, and keeps a candidate only when it wins on all runs pooled and on both
   halves by date. The PC refresh runs it (--auto) before the item scores, and the rotation build holds a band's
