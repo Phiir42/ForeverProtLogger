@@ -265,7 +265,7 @@ def validation_lines(result, name):
     done = [p for p in result["pulls"] if "rows" in p]
     sessions = result.get("history_sessions", 0)
     dual = sum(p.get("dual_wielders", 0) for p in done)
-    weapons = (f"Miss rates from {sessions} other sessions identify {dual} enemies in these pulls as dual wielders."
+    weapons = (f"Off-hand flags and miss rates from {sessions} other sessions identify {dual} dual wielders here."
                if sessions else "No independent history available. All enemies use the one-weapon miss rate.")
     lines = [f"# Pull simulator against the log: {result['zone'] or name}", "",
              f"{len(done)} recorded pulls of snapshot #{result['snapshot']} (level {result['level']:g}), each replayed "

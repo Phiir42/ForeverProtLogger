@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Enemy profiles recognize off-hand swings even when too few attacks establish a higher miss rate.
 - Historical formula replays use the recorded Holy Strike rank for weapon scaling, Holy damage and mana.
 - Historical replays follow changes to Retribution Aura during a pull.
 - Simulated Judgements follow the current target unless a replay specifies another enemy.

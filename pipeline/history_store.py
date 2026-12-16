@@ -87,6 +87,7 @@ def health_record(trace, guid, enemy):
                 sides=[e.get("behind") for e in swings],
                 swing_bases=[e.get("base") or None for e in swings],
                 # Swings that rolled on the hit table and the misses among them (enemy_profiles).
+                offhand=any(e.get("offhand") for e in swings),
                 rolls=sum(1 for e in swings if e.get("miss_type") not in ("IMMUNE", "EVADE")),
                 misses=sum(1 for e in swings if e.get("miss_type") == "MISS"),
                 first=enemy["first"], focus=switches[0] if switches else None, switches=switches,
@@ -330,7 +331,7 @@ def refresh(cfg, db, sv, root=ROOT):
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
         fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
-                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-1", "spell-block-1", "mana-boundaries-1"]
+                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue

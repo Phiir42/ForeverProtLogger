@@ -203,6 +203,11 @@ def damage_fields(sfx):
                 absorbed=log_num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
 
 
+def offhand_miss(sfx):
+    """SWING_MISSED field two is isOffHand, including dodges and fully absorbed swings."""
+    return len(sfx) > 1 and sfx[1] == "1"
+
+
 def miss_fields(sfx):
     """Miss type, amount and base from a *_MISSED suffix. Amount and base are read for ABSORB, BLOCK and
     RESIST only and are 0 otherwise. Preserve an explicit critical flag on a full absorb."""

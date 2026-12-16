@@ -1,10 +1,11 @@
-"""What the recorded swings say about each kind of enemy (by creature id), for the simulator's enemies: which"""
+"""Enemy profiles by creature ID from native swings, spells and health observations."""
 import math
 from collections import Counter, defaultdict
 from datetime import datetime
 
 import _paths  # noqa: F401
 from generated import write_atomic
+from combatlog_lines import offhand_miss
 import pull_sim as ps
 
 # A kind is called dual wielding, or not, when its misses are this many times likelier under one rate
@@ -48,13 +49,15 @@ def dual_wield(rolls, misses, base):
 
 
 def dual_wielders(sessions, skip=()):
-    """The creature ids the recorded misses call dual wielding. The one-weapon rate is the rate over every
-    swing in the sample; the dual wielders in it raise it by about a point, which decides nothing."""
+    """Use a native off-hand flag or the miss-rate test. Neither may draw from excluded sessions."""
+    observed = frozenset(e["id"] for key, session in (sessions or {}).items() if key not in skip
+                         for row in session["rows"] for e in row["enemies"] if e.get("offhand"))
     counted = tallies(sessions, skip)
     rolls, misses = (sum(kind[k] for kind in counted.values()) for k in (0, 1))
     if not rolls:
-        return frozenset()
-    return frozenset(npc for npc, kind in counted.items() if dual_wield(kind[0], kind[1], misses / rolls))
+        return observed
+    inferred = (npc for npc, kind in counted.items() if dual_wield(kind[0], kind[1], misses / rolls))
+    return observed.union(inferred)
 
 
 def replay_sample(sessions, data):
@@ -89,7 +92,7 @@ def mark(sessions, skip=(), kinds=None):
 # Every creature's swings and spells at the character, from every current and archived combat log, cached by file
 # size and modification time. Measurements in docs/parser-validation.md, "Enemy kinds by NPC ID".
 
-SCAN_VERSION = 2
+SCAN_VERSION = 3
 KINDS_VERSION = 1
 NO_ROLL = ("IMMUNE", "EVADE")
 GAP_RANGE = (0.3, 6.0)      # s between two swings of one creature; a longer gap is a pause, not its speed
@@ -120,8 +123,9 @@ def scan_log(path, me):
     """Every creature's swings and damaging spells at `me` in one combat log.
 
     units: {guid: [name, first, last, death, level, max health]} for creatures that exchanged damage with you.
-    swings: [t, guid, outcome, base, crit, crush, school], outcome HIT or the log's miss type; base is the hit before
-    armor and crits where the line gives it. spells: [t, guid, spell id, name, school, amount, crit, miss type].
+    swings: [t, guid, outcome, base, crit, crush, school, offhand]. Base precedes armor and crits.
+    Only SWING_MISSED identifies the off hand. False means no observation.
+    spells: [t, guid, spell id, name, school, amount, crit, miss type].
     gaps: {guid: seconds between its swings at anyone, within GAP_RANGE}. levels: [t, your level], from your
     COMBATANT_INFO lines at boss encounters (talent points + 9, docs/parser-validation.md)."""
     import csv
@@ -182,11 +186,11 @@ def scan_log(path, me):
             g = lambda k: suffix[k] if k < len(suffix) else "nil"
             if event == "SWING_DAMAGE":
                 times.setdefault(src, []).append(t)
-                swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1", _num(g(3))])
+                swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1", _num(g(3)), False])
             elif event == "SWING_MISSED":
                 times.setdefault(src, []).append(t)
                 base = _num(g(3)) if g(0) in ("BLOCK", "ABSORB") and g(3) != "nil" else None
-                swings.append([t, src, g(0), base, g(4) == "1", False, None])
+                swings.append([t, src, g(0), base, g(4) == "1", False, None, offhand_miss(suffix)])
             elif event in combatlog_lines.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
                 amount = _num(g(0))
                 if amount is not None:
@@ -260,6 +264,7 @@ def unit_rows(sessions):
                 session=key, npc=npc, name=name, level=level, player=player, contact=max(0.0, end - first),
                 life=death - first if death is not None and death >= first else None, hp=hp,
                 rolls=len(swings), misses=sum(s[2] == "MISS" for s in swings), crits=sum(bool(s[4]) for s in swings),
+                offhand=any(len(s) > 7 and s[7] for s in own[guid]),
                 crushes=sum(bool(s[5]) for s in swings),
                 swing_schools=sorted({s[6] for s in swings if len(s) > 6 and s[6]}),
                 landed=[s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]],
@@ -368,15 +373,16 @@ def kind_profiles(rows, skip=()):
 
 
 def dual_wielders_from_rows(rows):
+    observed = frozenset(r["npc"] for r in rows if r.get("offhand"))
     rolls = sum(r["rolls"] for r in rows)
     misses = sum(r["misses"] for r in rows)
     if not rolls:
-        return frozenset()
+        return observed
     counted = defaultdict(lambda: [0, 0])
     for row in rows:
         counted[row["npc"]][0] += row["rolls"]
         counted[row["npc"]][1] += row["misses"]
-    return frozenset(npc for npc, (n, m) in counted.items() if dual_wield(n, m, misses / rolls))
+    return observed.union(npc for npc, (n, m) in counted.items() if dual_wield(n, m, misses / rolls))
 
 
 def hit_at(profiles, npc, level):
