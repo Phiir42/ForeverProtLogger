@@ -2,6 +2,9 @@
 import collections
 import copy
 import datetime as dt
+import json
+import lzma
+import os
 import re
 
 from slpp import slpp as lua
@@ -13,7 +16,7 @@ from fpl_common import NoPulls, Stop
 # SavedVariables
 # ---------------------------------------------------------------------------
 def load_sv(path):
-    """ForeverProtLoggerDB as plain Python data."""
+    """ForeverProtLoggerDB as plain Python data, with the snapshots of a snapshot archive beside the file added."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -23,7 +26,38 @@ def load_sv(path):
     m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
     if not m:
         raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
-    return resolve_shared(lua.decode(text[m.end():]))
+    return with_archive(resolve_shared(lua.decode(text[m.end():])), path)
+
+
+# The addon keeps the newest settings.keep_snapshots snapshots. The refresh keeps every snapshot it has read in this
+# file beside its copy of the save (snapshot_archive.update), and load_sv adds the ones the save no longer holds.
+ARCHIVE_NAME = "snapshot-archive.json.xz"
+
+
+def archive_path(sv_path):
+    return os.path.join(os.path.dirname(os.path.abspath(sv_path)), ARCHIVE_NAME)
+
+
+def archived_snapshots(sv_path):
+    """The snapshots in the archive beside sv_path, oldest first; [] without one."""
+    path = archive_path(sv_path)
+    if not os.path.isfile(path):
+        return []
+    with lzma.open(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def with_archive(db, sv_path):
+    """db with the archived snapshots older than its oldest snapshot put before its own. A snapshot the save still
+    holds is taken from the save."""
+    if not isinstance(db, dict):
+        return db
+    own = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
+    first = min((s.get("id", 0) for s in own), default=float("inf"))
+    older = [s for s in archived_snapshots(sv_path) if s.get("id", 0) < first]
+    if older:
+        db["snapshots"] = older + own
+    return db
 
 
 # Sections the addon stores once when consecutive snapshots are equal: the older snapshot holds
