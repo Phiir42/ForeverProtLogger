@@ -197,7 +197,7 @@ class FitAndReplay(unittest.TestCase):
             self.assertFalse(x["died"])
 
     def test_fit_gives_a_healer(self):
-        healer, sizes = ih.fit([self.sample()] * 3, lookback=0.0, threshold="land")
+        healer, sizes = ih.fit([self.sample()] * 3, lookback=0.0, threshold="land", healer_guid=HEALER)
         self.assertEqual(sizes["size"], 6)
         self.assertEqual(healer.cast, 2.5)
         self.assertEqual(healer.hot, 0.0)
@@ -216,7 +216,7 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual([round(g, 2) for g in m["gap"]], [8.0, 0.27])
         self.assertEqual(ih.healer_samples([after])["size"], [0.3, 0.3])
         self.assertEqual(ih.logged(after)["mends"], 2)
-        healer, sizes = ih.fit([before, after] * 2, lookback=0.0, threshold="land")
+        healer, sizes = ih.fit([before, after] * 2, lookback=0.0, threshold="land", healer_guid=HEALER)
         self.assertEqual((healer.mend, sizes["mend"]), (0.06, 4))
         self.assertGreaterEqual(healer.mend_gap[0], 0.27)
 
@@ -224,6 +224,20 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual(ih.healer_on("2026-12-14T23:00:00").mend, 0.0)
         self.assertEqual(ih.healer_on("2026-12-15T01:00:00"), ih.GROUP_HEALER)
         self.assertGreater(ih.GROUP_HEALER.mend, 0)
+
+    def test_a_pull_healed_by_another_healer_replays_that_healer(self):
+        other, model = next(iter(ih.OTHER_HEALERS.items()))
+        heals = [dict(src=other, amount=900), dict(src=ih.MAIN_HEALER, amount=200)]
+        self.assertIs(ih.healer_on("2026-12-16T01:00:00", heals), model)
+        mine = [dict(src=ih.MAIN_HEALER, amount=900), dict(src=other, amount=200)]
+        self.assertEqual(ih.healer_on("2026-12-16T01:00:00", mine), ih.GROUP_HEALER)
+
+    def test_fit_counts_only_the_named_healers_pulls(self):
+        mine = self.sample()
+        theirs = dict(mine, heals=[dict(h, src="Player-2-BBBB") for h in mine["heals"]])
+        _, sizes = ih.fit([mine, theirs, theirs], lookback=0.0, threshold="land", healer_guid=HEALER)
+        _, alone = ih.fit([mine], lookback=0.0, threshold="land", healer_guid=HEALER)
+        self.assertEqual(sizes["size"], alone["size"])
 
     def test_older_pulls_replay_the_healers_earlier_renew_rate(self):
         self.assertEqual(ih.healer_on("2026-12-01T20:00:00").hot_chance, ih.EARLIER_HOT_CHANCE)
