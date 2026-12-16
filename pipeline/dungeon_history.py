@@ -12,7 +12,7 @@ import fpl_logs
 import fpl_sv
 from fpl_logs import boss_names, boss_sample_exclusion
 import forecast_accuracy
-import parse_combatlog as pc
+import combatlog_lines
 import rotation_observations as ro
 import threat_join
 from generated import write_atomic
@@ -118,8 +118,8 @@ def observation(p, trace):
     for guid, enemy in trace["targets"].items():
         if not enemy.get("npc_id") or enemy["first"] is None:
             continue
-        incoming = [e for e in trace["incoming_damage"] if e["target"] == guid and e["event"] in pc.DAMAGE_EVENTS]
-        outgoing = [e for e in trace["damage"] if e["target"] == guid and e["event"] in pc.DAMAGE_EVENTS]
+        incoming = [e for e in trace["incoming_damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
+        outgoing = [e for e in trace["damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
         stop = enemy["death"]
         if stop is None and len(kills[guid]) == 1:
             stop = kills[guid][0]
@@ -153,7 +153,7 @@ def observation(p, trace):
                 boss_exclusion=boss_sample_exclusion(p), level=median(levels) if levels else None,
                 swings=len(p.get("incoming_swing_times", [])), raw=median(raw) if raw else None,
                 t0=p["t0"], t1=p["t1"], duration_s=p["duration_s"],
-                damage=sum(e["amount"] for e in trace["incoming_damage"] if e["event"] in pc.DAMAGE_EVENTS),
+                damage=sum(e["amount"] for e in trace["incoming_damage"] if e["event"] in combatlog_lines.DAMAGE_EVENTS),
                 threat=None, cap=cap, mana=start, end=end, enemies=enemies)
 
 

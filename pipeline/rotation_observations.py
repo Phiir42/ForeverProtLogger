@@ -8,8 +8,7 @@ import fpl_items
 import fpl_logs
 import fpl_logvalues
 import fpl_sv
-import parse_combatlog as pc
-
+import combatlog_lines
 PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
 PRIEST_SHIELD = "Power Word: Shield"
 
@@ -111,15 +110,15 @@ def _rel(timestamp, start):
 def _adv_num(e, index):
     if e.adv and e.adv[index] not in ("", "nil"):
         try:
-            return pc.log_num(e.adv[index])
+            return combatlog_lines.log_num(e.adv[index])
         except ValueError:
             return None
     return None
 
 
 def _mana(e, me):
-    if e.adv and e.adv[pc.A_GUID] == me and _adv_num(e, pc.A_PTYPE) == 0:
-        mana, maximum = _adv_num(e, pc.A_POW), _adv_num(e, pc.A_POWMAX)
+    if e.adv and e.adv[combatlog_lines.A_GUID] == me and _adv_num(e, combatlog_lines.A_PTYPE) == 0:
+        mana, maximum = _adv_num(e, combatlog_lines.A_POW), _adv_num(e, combatlog_lines.A_POWMAX)
         if mana is not None and maximum and 0 <= mana <= maximum:
             return mana, maximum
     return None, None
@@ -129,7 +128,7 @@ def _cast(e, me, ranks):
     mana, maximum = _mana(e, me)
     return dict(name=e.spell_name, spell_id=e.spell_id, rank=ranks.get(e.spell_id),
                 target=_unit(e.dst), target_name=e.dst_name if _unit(e.dst) else None, mana=mana,
-                mana_max=maximum, native_cost=_adv_num(e, pc.A_COST) if mana is not None else None)
+                mana_max=maximum, native_cost=_adv_num(e, combatlog_lines.A_COST) if mana is not None else None)
 
 
 def _hammer_start(e, me, pending, cast):
@@ -166,7 +165,7 @@ def player_absorb(e, me):
         return None
     for i in (9, 12):
         if len(e.row) > i + 7 and (e.row[i] or "").startswith("Player-"):
-            return e.row[i], e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+            return e.row[i], e.row[i+5], combatlog_lines.log_num(e.row[i+7]), i == 9
     return None
 
 
@@ -209,11 +208,11 @@ def fury_grants(trace):
 def _swing(e, target):
     data = dict(target=target, event=e.ev)
     if e.ev == "SWING_MISSED":
-        fields = pc.miss_fields(e.sfx)
+        fields = combatlog_lines.miss_fields(e.sfx)
         data.update(fields)
         data["blocked"] = fields["amount"] if fields["miss_type"] == "BLOCK" else 0
     else:
-        data.update(pc.damage_fields(e.sfx))
+        data.update(combatlog_lines.damage_fields(e.sfx))
     return data
 
 
@@ -225,13 +224,13 @@ def ogre_contact(e):
 
 
 def _damage(e, target, t):
-    if e.ev in pc.MISS_EVENTS:
-        data = pc.miss_fields(e.sfx)
+    if e.ev in combatlog_lines.MISS_EVENTS:
+        data = combatlog_lines.miss_fields(e.sfx)
     else:
-        data = pc.damage_fields(e.sfx)
+        data = combatlog_lines.damage_fields(e.sfx)
     name = e.spell_name or ("Melee" if e.ev.startswith("SWING_") else e.ev)
     # The damage suffix's third field is overkill: 0 or more on the hit that killed, -1 otherwise.
-    overkill = pc.int_or_none(e.sfx[2]) if e.ev in pc.DAMAGE_EVENTS and len(e.sfx) > 2 else None
+    overkill = combatlog_lines.int_or_none(e.sfx[2]) if e.ev in combatlog_lines.DAMAGE_EVENTS and len(e.sfx) > 2 else None
     return dict(data, t=t, target=target, event=e.ev, spell_id=e.spell_id, name=name,
                 killing=overkill is not None and overkill >= 0)
 
@@ -241,13 +240,13 @@ def _aura(e, rules):
     if e.spell_name == "Forbearance":
         duration = (rules.get("Templar's Bulwark") or {}).get("forbearance") or duration
     event = e.ev.removeprefix("SPELL_AURA_").lower()
-    doses = pc.int_or_none(e.sfx[1]) if len(e.sfx) > 1 and event.endswith("_dose") else None
+    doses = combatlog_lines.int_or_none(e.sfx[1]) if len(e.sfx) > 1 and event.endswith("_dose") else None
     if e.spell_name == "Holy Shield" and event in ("applied", "refresh") and doses is None:
         doses = (rules.get("Holy Shield") or {}).get("charges")
     record = dict(name=e.spell_name, spell_id=e.spell_id, target=e.dst, source=e.src,
                   kind=e.sfx[0] if e.sfx else None, event=event, charges=doses, duration=duration)
     if e.spell_name in TRACKED_SHIELDS and len(e.sfx) > 1:
-        record["pool"] = pc.log_num(e.sfx[1])
+        record["pool"] = combatlog_lines.log_num(e.sfx[1])
     return record
 
 
@@ -324,13 +323,13 @@ class _Pull:
         t = _rel(e.ts, self.start)
         if e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
             # Advanced log suffix fields 0 and 2 are gross healing and overheal (parser validation).
-            net = pc.log_num(e.sfx[0]) - pc.log_num(e.sfx[2])
+            net = combatlog_lines.log_num(e.sfx[0]) - combatlog_lines.log_num(e.sfx[2])
             if net > 0:
                 self.heals[e.dst].append((t, net, e.src))
         # SWING_DAMAGE_LANDED is a second copy of a swing. Only SWING_DAMAGE belongs in the HP ledger.
-        if e.ev in pc.DAMAGE_EVENTS:
-            amount = pc.damage_fields(e.sfx)["amount"]
-            overkill = pc.int_or_none(e.sfx[2]) if len(e.sfx) > 2 else None
+        if e.ev in combatlog_lines.DAMAGE_EVENTS:
+            amount = combatlog_lines.damage_fields(e.sfx)["amount"]
+            overkill = combatlog_lines.int_or_none(e.sfx[2]) if len(e.sfx) > 2 else None
             if overkill is None:
                 overkill = -1
             self.health_events[e.dst].append((t, e.src == me, amount, overkill))
@@ -342,8 +341,8 @@ class _Pull:
         spells with their sizes, health changes on enemies, heals from the party and your casts, auras and mana."""
         t = _rel(e.ts, self.start)
         events = self.events
-        if e.adv and e.adv[pc.A_GUID] == me:
-            hp, maximum = _adv_num(e, pc.A_HP), _adv_num(e, pc.A_HPMAX)
+        if e.adv and e.adv[combatlog_lines.A_GUID] == me:
+            hp, maximum = _adv_num(e, combatlog_lines.A_HP), _adv_num(e, combatlog_lines.A_HPMAX)
             if maximum and maximum > 0 and hp is not None and 0 <= hp <= maximum:
                 if "player_max_hp" not in events:
                     events["player_max_hp"] = maximum
@@ -374,22 +373,22 @@ class _Pull:
             events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
         if (e.dst == me and e.src == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
                 and e.spell_name in SELF_HEALS):
-            events["self_heals"].append(dict(t=t, name=e.spell_name, amount=pc.log_num(e.sfx[0]),
-                                             over=pc.log_num(e.sfx[2])))
+            events["self_heals"].append(dict(t=t, name=e.spell_name, amount=combatlog_lines.log_num(e.sfx[0]),
+                                             over=combatlog_lines.log_num(e.sfx[2])))
         if e.dst == me and e.src == me and e.ev == "SPELL_HEAL" and e.spell_id == 1324296 and len(e.sfx) >= 4:
-            amount, over, absorbed = (pc.log_num(e.sfx[i]) for i in (0, 2, 3))
+            amount, over, absorbed = (combatlog_lines.log_num(e.sfx[i]) for i in (0, 2, 3))
             heals = events.setdefault("resolve", dict(count=0, gross=0, effective=0))
             heals["count"] += 1
             heals["gross"] += amount
             heals["effective"] += max(0, amount - over - absorbed)
         if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
-                and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
+                and e.src.startswith("Player-") and (combatlog_lines.flag(e.src_flags) or 0) & PARTY_FLAGS):
             # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
-            events["party_heals"].append(dict(t=t, src=e.src, amount=pc.log_num(e.sfx[0]),
-                                              over=pc.log_num(e.sfx[2])))
+            events["party_heals"].append(dict(t=t, src=e.src, amount=combatlog_lines.log_num(e.sfx[0]),
+                                              over=combatlog_lines.log_num(e.sfx[2])))
         if e.src == me and target_hostile and e.ev in SWING_EVENTS:
             events["melee"].append(dict(_swing(e, e.dst), t=t))
-        damage = e.ev in pc.DAMAGE_EVENTS or e.ev in pc.MISS_EVENTS
+        damage = e.ev in combatlog_lines.DAMAGE_EVENTS or e.ev in combatlog_lines.MISS_EVENTS
         if target_hostile:
             self.record_damage(e, me)
         if damage and e.src == me and target_hostile:
@@ -410,20 +409,20 @@ class _Pull:
             if target_hostile:
                 self.activity[e.dst].append((t, "activity", None))
                 if e.src == me:
-                    self.targets.setdefault(e.dst, dict(name=e.dst_name, npc_id=pc.npc_id(e.dst)))
+                    self.targets.setdefault(e.dst, dict(name=e.dst_name, npc_id=combatlog_lines.npc_id(e.dst)))
             if source_hostile:
                 self.activity[e.src].append((t, "activity", None))
         if e.ev == "UNIT_DIED" and _unit(e.dst):
             self.activity[e.dst].append((t, "death", None))
-        if e.adv and (e.adv[pc.A_GUID] in (e.src, e.dst)) and (source_hostile or target_hostile):
-            guid = e.adv[pc.A_GUID]
-            hp, maximum = _adv_num(e, pc.A_HP), _adv_num(e, pc.A_HPMAX)
+        if e.adv and (e.adv[combatlog_lines.A_GUID] in (e.src, e.dst)) and (source_hostile or target_hostile):
+            guid = e.adv[combatlog_lines.A_GUID]
+            hp, maximum = _adv_num(e, combatlog_lines.A_HP), _adv_num(e, combatlog_lines.A_HPMAX)
             observed_target = (guid == e.src and source_hostile) or (guid == e.dst and target_hostile)
             if observed_target and maximum and hp is not None and 0 <= hp <= maximum:
                 self.activity[guid].append((t, "health", (hp, maximum)))
 
     def record_armor(self, e, me, order):
-        armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
+        armor = combatlog_lines.int_or_none(e.adv[combatlog_lines.A_ARMOR]) if e.adv and e.adv[combatlog_lines.A_GUID] == me else None
         self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
 
     def finish(self):
@@ -480,7 +479,7 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     armor_tail = LANDED_DELAY_MS / 1000
     longest_tail = max(tail, armor_tail)
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
-    for order, e in enumerate(pc.iter_events(path, stats)):
+    for order, e in enumerate(combatlog_lines.iter_events(path, stats)):
         if next_pull is None and not active and not ended:
             break
         history_start = e.ts - timedelta(seconds=HISTORY_S)
@@ -500,7 +499,7 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
                 if delay <= tail and e.dst in p.targets:
                     p.record_damage(e, me)
                 if (delay <= armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == me
-                        and pc.is_hostile_npc(e.src, e.src_flags)):
+                        and combatlog_lines.is_hostile_npc(e.src, e.src_flags)):
                     p.record_armor(e, me, order)
         while next_pull is not None and e.ts >= next_pull.start:
             next_pull.begin(casts, auras, energizes, last_mana, rules)
@@ -512,21 +511,21 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
         if pending_hammer or e.ev == "SPELL_CAST_START":
             pending_hammer = _hammer_start(e, me, pending_hammer, cast)
         if cast:
-            if e.spell_name == "Templar's Bulwark" and e.adv and e.adv[pc.A_GUID] == me:
-                cast["max_hp"] = _adv_num(e, pc.A_HPMAX)
+            if e.spell_name == "Templar's Bulwark" and e.adv and e.adv[combatlog_lines.A_GUID] == me:
+                cast["max_hp"] = _adv_num(e, combatlog_lines.A_HPMAX)
             cast["order"] = order
             casts.append((e.ts, cast))
         reading = (dict(mana=mana, mana_max=maximum, event=e.ev, spell_id=e.spell_id, order=order,
                         name=e.spell_name, player_cast=cast is not None, native_cost=cast and cast["native_cost"])
                    if mana is not None else None)
         if reading:
-            if _adv_num(e, pc.A_HP) == 0 and (_adv_num(e, pc.A_HPMAX) or 0) > 0:
+            if _adv_num(e, combatlog_lines.A_HP) == 0 and (_adv_num(e, combatlog_lines.A_HPMAX) or 0) > 0:
                 reading["zero_health"] = True
             last_mana = (e.ts, reading)
         gain = None
-        if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and pc.int_or_none(e.sfx[2]) == 0:
-            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=pc.log_num(e.sfx[0]), order=order,
-                        overflow=pc.log_num(e.sfx[1]))
+        if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and combatlog_lines.int_or_none(e.sfx[2]) == 0:
+            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=combatlog_lines.log_num(e.sfx[0]), order=order,
+                        overflow=combatlog_lines.log_num(e.sfx[1]))
             energizes[e.spell_name] = e.ts
         aura = None
         if e.ev in AURA_EVENTS and e.spell_name:
@@ -565,8 +564,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
         if e.ev == "UNIT_DIED":
             auras = {k: v for k, v in auras.items() if k[1] != e.dst}
         if active:
-            hostile_source = pc.is_hostile_npc(e.src, e.src_flags)
-            hostile_target = pc.is_hostile_npc(e.dst, e.dst_flags)
+            hostile_source = combatlog_lines.is_hostile_npc(e.src, e.src_flags)
+            hostile_target = combatlog_lines.is_hostile_npc(e.dst, e.dst_flags)
             for pull in active:
                 pull.collect(e, me, hostile_source, hostile_target, cast, aura, gain, reading, order)
     if next_pull is not None:

@@ -22,7 +22,7 @@ import fpl_common
 import fpl_sv
 import live_encounters as le
 import model_modes
-import parse_combatlog as pc
+import combatlog_lines
 import pull_sim as ps
 import rotation_cumulative
 import rotation_theory as rt
@@ -148,22 +148,22 @@ def sacrifice_rows(paths, me):
     for path in paths:
         stats = dict(events=collections.Counter(), bad_lines=0, unexpected_layout=collections.Counter())
         cur = last = None
-        for e in pc.iter_events(path, stats):
+        for e in combatlog_lines.iter_events(path, stats):
             if e.ev not in DAMAGE:
                 continue
-            if (e.src == me and pc.is_hostile_npc(e.dst, e.dst_flags)) or \
-                    (e.dst == me and pc.is_hostile_npc(e.src, e.src_flags)):
+            if (e.src == me and combatlog_lines.is_hostile_npc(e.dst, e.dst_flags)) or \
+                    (e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags)):
                 if cur is None or e.t - last >= GAP:
                     cur = dict(taken=0.0, hits=collections.Counter(), damage=collections.Counter(),
                                moved=collections.Counter(), names={})
                     pulls.append(cur)
                 last = e.t
-            if cur is None or e.t - last >= GAP or not pc.is_hostile_npc(e.src, e.src_flags):
+            if cur is None or e.t - last >= GAP or not combatlog_lines.is_hostile_npc(e.src, e.src_flags):
                 continue
-            amount = pc.damage_fields(e.sfx)["amount"] or 0.0
+            amount = combatlog_lines.damage_fields(e.sfx)["amount"] or 0.0
             if e.dst == me:
                 cur["taken"] += amount
-            elif e.dst.startswith("Player-") and pc.flag(e.dst_flags) & 0x6:   # party or raid affiliation
+            elif e.dst.startswith("Player-") and combatlog_lines.flag(e.dst_flags) & 0x6:   # party or raid affiliation
                 cur["hits"][e.dst] += 1
                 cur["damage"][e.dst] += amount
                 cur["moved"][e.dst] += min(SACRIFICE_PER_HIT, amount)

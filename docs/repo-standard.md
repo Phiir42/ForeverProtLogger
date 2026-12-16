@@ -136,10 +136,10 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
   grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
   Entries from 16 December on use the groups.
-- 30 modules with a command line are also imported by other modules (`parse_combatlog` by 20, `pull_sim_report`
-  by 17, `rotation_theory` by 13), against the shared-code rule above. `tests/test_import_graph.py` lists them in
+- 29 modules with a command line are also imported by other modules (`pull_sim_report` by 17, `rotation_theory`
+  by 13), against the shared-code rule above. `tests/test_import_graph.py` lists them in
   `SHARED_SCRIPTS`, which may only shrink; the shared functions belong in library modules that no command line
-  lives in, as `fpl_build.py` is for `fpl_export.py`.
+  lives in, as `fpl_build.py` is for `fpl_export.py` and `combatlog_pulls.py` for `parse_combatlog.py`.
 - The rate model (`model/forever_prot_weights_model.py`, `rotation_search` with 8 importers, `rotation_theory`
   with 13, `seal_planner` with 5) still supplies the gear scores' rate weights and the orders above. The event
   simulator no longer imports it; both take armor and enemy crits from `ability_formulas.py`.

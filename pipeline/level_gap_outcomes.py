@@ -18,8 +18,7 @@ from pathlib import Path
 import fpl_common
 
 import fpl_sv
-import parse_combatlog as pc
-
+import combatlog_lines
 KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
 
 
@@ -46,10 +45,10 @@ def count(paths, me, windows):
     for path in paths:
         stats = collections.defaultdict(collections.Counter)
         level, pending = {}, []
-        for e in pc.iter_events(str(path), stats):
-            if e.adv and e.adv[pc.A_GUID].startswith("Creature-"):
+        for e in combatlog_lines.iter_events(str(path), stats):
+            if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
                 try:
-                    level[e.adv[pc.A_GUID]] = int(e.adv[pc.A_LEVEL])
+                    level[e.adv[combatlog_lines.A_GUID]] = int(e.adv[combatlog_lines.A_LEVEL])
                 except ValueError:
                     pass
             if e.src == me and e.dst.startswith("Creature-") and e.ev in (
@@ -68,11 +67,11 @@ def count(paths, me, windows):
             c = out[(kind, level[dst] - mine)]
             c["n"] += 1
             if ev.endswith("DAMAGE"):
-                d = pc.damage_fields(sfx)
+                d = combatlog_lines.damage_fields(sfx)
                 c["crit"] += d["crit"]
                 c["glance"] += d["glancing"]
             else:
-                c[pc.miss_fields(sfx)["miss_type"].lower()] += 1
+                c[combatlog_lines.miss_fields(sfx)["miss_type"].lower()] += 1
     return out
 
 

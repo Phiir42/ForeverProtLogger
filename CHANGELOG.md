@@ -16,6 +16,18 @@ Every candidate-list effect line the model reads now has a per-profile value in 
 `tests/test_effect_lines.py` fails when a candidate-list line has no rule or reason, or reads into a stat with no
 weight; one shorthand line remains listed (Dragonscale Breastplate). Charm resistance is now named as no fight value.
 
+## 2026-12-16: Log parser separate from its command line
+
+### Changed
+
+- `parse_combatlog.py` holds only its command line. Reading log lines (event sets, advanced block positions,
+  `iter_events`, `log_num`, `damage_fields`, `miss_fields` and the rest) moved to `pipeline/combatlog_lines.py`,
+  and `Parser` to `pipeline/combatlog_pulls.py`. Modules import those, `combatant_info` and `combat_summary` directly.
+- `Parser.run`, `Parser.collect`, `fpl_logvalues.log_values` and `item_effects.parse` are split into helpers.
+  The tooltip outcome patterns moved to `model/effect_text.py` (`outcomes`). The Maraudon snapshot 216 export is
+  identical before and after, and `item_effects.parse` gives the same records for all 426 tooltip lines in the
+  local inputs.
+
 ## 2026-12-16: Export builder separate from its command line
 
 ### Changed

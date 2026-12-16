@@ -11,9 +11,7 @@ import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import build_item_scores as scores
 import item_score_report
 import fpl_logs
-import parse_combatlog as pc
-
-
+import combatlog_pulls
 class ScoreProvenance(unittest.TestCase):
     def test_event_choice_does_not_replace_cumulative_ability_evidence(self):
         import live_encounters as comparison
@@ -192,7 +190,7 @@ class ScoreProvenance(unittest.TestCase):
     def test_cached_export_requires_same_native_recording(self):
         native = self.native(1, 3)
         row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "length": 12.01}
-        rules = dict(pull_rules=pc.PULL_RULES)
+        rules = dict(pull_rules=combatlog_pulls.PULL_RULES)
         data = dict(selection=rules, per_pull=[row, dict(skip="short coverage")])
         with patch.object(fpl_logs, "find_logs", return_value=[native["log"]]), \
                 patch.object(fpl_logs, "parse_logs", return_value=([native], [])):

@@ -8,9 +8,7 @@ import fpl_items
 import fpl_logs
 import fpl_logvalues
 import fpl_sv
-import parse_combatlog as pc
-
-
+import combatlog_pulls
 def item_key(link):
     """Match Lua's item variant key. Omit display level, specialization and instance owner."""
     if not isinstance(link, str):
@@ -76,7 +74,7 @@ def match_recordings(data, consts, paths=None):
     attacker count differs from the export.
 
     An export written under an older rule for which units a pull contains (selection.pull_rules below
-    parse_combatlog.PULL_RULES, or absent) is paired by log and start time, and the saved pull in the pair is a
+    combatlog_pulls.PULL_RULES, or absent) is paired by log and start time, and the saved pull in the pair is a
     copy with the log's index, length and attacker count. The export's values measured over all pulls stay as
     written."""
     selected = [p for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
@@ -96,7 +94,7 @@ def match_recordings(data, consts, paths=None):
         raise ValueError("Missing native log for this export. Supply its file with --logs.")
     raw, _ = fpl_logs.parse_logs(found.values(), consts)
     by_id = {(log_id(p["log"]), p["index"]): p for p in raw}
-    older = (data.get("selection") or {}).get("pull_rules", 1) < pc.PULL_RULES
+    older = (data.get("selection") or {}).get("pull_rules", 1) < combatlog_pulls.PULL_RULES
     by_start = {(log_id(p["log"]), p["start"]): p for p in raw} if older else {}
     observations = []
     for saved in selected:

@@ -31,7 +31,7 @@ import fpl_logvalues
 import fpl_sections
 import fpl_sv
 import fpl_logs
-import parse_combatlog as pc
+import combat_summary
 import item_effects
 import model_modes
 
@@ -1805,12 +1805,12 @@ class LogValues(unittest.TestCase):
         return p
 
     def run_lv(self, pulls, summary, **ctx):
-        old = pc.summarize
-        pc.summarize = lambda pulls, consts: summary
+        old = combat_summary.summarize
+        combat_summary.summarize = lambda pulls, consts: summary
         try:
             return fpl_logvalues.log_values(pulls, CONSTS, dict(n_mobs=1, **ctx))
         finally:
-            pc.summarize = old
+            combat_summary.summarize = old
 
     def test_rates_without_a_denominator_are_not_measured(self):
         # like Hammer of Justice on the Zul'Farrak run: one cast, immune, so the parser's crit rate is NaN

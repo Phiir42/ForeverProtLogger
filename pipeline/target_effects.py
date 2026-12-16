@@ -34,8 +34,7 @@ import fpl_common
 import fpl_logs
 
 import fpl_sv
-import parse_combatlog as pc
-
+import combatlog_lines
 HIT_EVENTS = ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 PHYSICAL = 1
 MIN_LOG_SD = 0.01       # the least spread of log(damage / base) a set of hits is taken to have (whole-number damage)
@@ -48,15 +47,15 @@ def collect(paths, me, t_from, t_to, by_name=False):
     for path in paths:
         tgt = fpl_logs.TargetAuras()
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        for e in pc.iter_events(path, stats):
+        for e in combatlog_lines.iter_events(path, stats):
             if tgt.update(e):
                 continue
-            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not pc.is_hostile_npc(e.dst, e.dst_flags):
+            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
                 continue
             t = e.ts.timestamp()
             if t < t_from or t > t_to:
                 continue
-            d = pc.damage_fields(e.sfx)
+            d = combatlog_lines.damage_fields(e.sfx)
             if d["crit"] or not d["base"] or (d["school"] == PHYSICAL and e.ev != "DAMAGE_SHIELD"):
                 continue
             full = (d["amount"] or 0) + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)

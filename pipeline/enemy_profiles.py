@@ -134,7 +134,8 @@ def scan_log(path, me):
     gaps: {guid: seconds between its swings at anyone, within GAP_RANGE}. levels: [t, your level], from your
     COMBATANT_INFO lines at boss encounters (talent points + 9, docs/parser-validation.md)."""
     import csv
-    import parse_combatlog as pc
+    import combatant_info
+    import combatlog_lines
     units, swings, spells, levels = {}, [], [], []
     times = {}
     info = "COMBATANT_INFO," + me
@@ -143,7 +144,7 @@ def scan_log(path, me):
             if info in line:
                 stamp, _, rest = line.rstrip("\r\n").partition("  ")
                 try:
-                    levels.append([_stamp(stamp), pc.parse_combatant_info(rest)["talent_points"] + 9])
+                    levels.append([_stamp(stamp), combatant_info.parse_combatant_info(rest)["talent_points"] + 9])
                 except ValueError:
                     pass
                 continue
@@ -177,7 +178,7 @@ def scan_log(path, me):
                     unit = units.setdefault(guid, [name, t, t, None, None, None])
                     unit[2] = t
             at = 9 + (3 if event.startswith(("SPELL_", "RANGE_")) else 0)
-            adv = row[at:at + ADV_N] if len(row) >= at + ADV_N and pc.looks_like_guid(row[at]) else None
+            adv = row[at:at + ADV_N] if len(row) >= at + ADV_N and combatlog_lines.looks_like_guid(row[at]) else None
             suffix = row[at + ADV_N:] if adv else row[at:]
             if adv and adv[0] in units:
                 level, hp = _num(adv[ADV_LEVEL]), _num(adv[ADV_HP])
@@ -195,12 +196,12 @@ def scan_log(path, me):
                 times.setdefault(src, []).append(t)
                 base = _num(g(3)) if g(0) in ("BLOCK", "ABSORB") and g(3) != "nil" else None
                 swings.append([t, src, g(0), base, g(4) == "1", False, None])
-            elif event in pc.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
+            elif event in combatlog_lines.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
                 amount = _num(g(0))
                 if amount is not None:
-                    spells.append([t, src, int(row[9]), row[10], pc.flag(row[11]), amount, g(7) == "1", None])
-            elif event in pc.MISS_EVENTS and event != "DAMAGE_SHIELD_MISSED" and row[9].isdigit():
-                spells.append([t, src, int(row[9]), row[10], pc.flag(row[11]), 0, False, g(0)])
+                    spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), amount, g(7) == "1", None])
+            elif event in combatlog_lines.MISS_EVENTS and event != "DAMAGE_SHIELD_MISSED" and row[9].isdigit():
+                spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), 0, False, g(0)])
     keep = {s[1] for s in swings} | {s[1] for s in spells}
     gaps = {}
     for guid in keep:
@@ -278,7 +279,7 @@ def unit_rows(sessions):
 
 
 def guid_npc_id(guid):
-    """The sixth GUID field as an NPC ID for any unit type, pets included (parse_combatlog.npc_id takes only
+    """The sixth GUID field as an NPC ID for any unit type, pets included (combatlog_lines.npc_id takes only
     Creature and Vehicle GUIDs), or None."""
     parts = guid.split("-")
     return int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else None

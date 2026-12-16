@@ -19,6 +19,10 @@ import unittest
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import parse_combatlog as pc
 
+import combatlog_pulls
+import combat_summary
+import combatant_info
+import combatlog_lines
 ME = "Player-6925-003DB1F8"
 OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID
 
@@ -202,7 +206,7 @@ def body(line):
 
 
 def parsed(line):
-    return pc.parse_combatant_info(body(line))
+    return combatant_info.parse_combatant_info(body(line))
 
 
 def items_by_slot(rec):
@@ -215,26 +219,26 @@ def ranks(rec):
 
 class ParseBracketedTest(unittest.TestCase):
     def test_nesting_and_types(self):
-        self.assertEqual(pc.parse_bracketed("A,[(1,2),(3)],(),[],x-1,-5"),
+        self.assertEqual(combatant_info.parse_bracketed("A,[(1,2),(3)],(),[],x-1,-5"),
                          ["A", [(1, 2), (3,)], (), [], "x-1", -5])
 
     def test_guid_stays_a_string(self):
-        self.assertEqual(pc.parse_bracketed("COMBATANT_INFO,Player-6925-003DB1F8,0,4504"),
+        self.assertEqual(combatant_info.parse_bracketed("COMBATANT_INFO,Player-6925-003DB1F8,0,4504"),
                          ["COMBATANT_INFO", ME, 0, 4504])
         # only integers without leading zeros become int: the null GUID stays a string
-        self.assertEqual(pc.parse_bracketed("[0000000000000000,8733,1],007,-0"),
+        self.assertEqual(combatant_info.parse_bracketed("[0000000000000000,8733,1],007,-0"),
                          [["0000000000000000", 8733, 1], "007", 0])
 
     def test_empty_values(self):
-        self.assertEqual(pc.parse_bracketed("a,,b"), ["a", "", "b"])
-        self.assertEqual(pc.parse_bracketed("a,"), ["a", ""])
-        self.assertEqual(pc.parse_bracketed("(,)"), [("", "")])
-        self.assertEqual(pc.parse_bracketed(""), [])
+        self.assertEqual(combatant_info.parse_bracketed("a,,b"), ["a", "", "b"])
+        self.assertEqual(combatant_info.parse_bracketed("a,"), ["a", ""])
+        self.assertEqual(combatant_info.parse_bracketed("(,)"), [("", "")])
+        self.assertEqual(combatant_info.parse_bracketed(""), [])
 
     def test_unbalanced_or_unseparated(self):
         for bad in ("[(1,2]", "(1", "1)", "[1](2)", "a[1]", "[1,(2]),3"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                pc.parse_bracketed(bad)
+                combatant_info.parse_bracketed(bad)
 
 
 class CombatantInfoTest(unittest.TestCase):
@@ -249,10 +253,10 @@ class CombatantInfoTest(unittest.TestCase):
         self.assertEqual(rec["stats"], dict(strength=179, agility=73, stamina=325, intellect=81, spirit=126))
         self.assertEqual(rec["armor"], 4504)
         self.assertEqual(rec["spec_id"], 1486)          # the specializationID in the probe's item strings
-        self.assertEqual(list(rec["ratings"]), list(pc.CI_RATINGS))
+        self.assertEqual(list(rec["ratings"]), list(combatant_info.CI_RATINGS))
         self.assertEqual({k: v for k, v in rec["ratings"].items() if v}, {"parry": 15})  # probe: CR_PARRY 15
         self.assertEqual(rec["pvp_talents"], [0, 0, 0, 0])
-        self.assertEqual([rec[k] for k in pc.CI_TAIL], [1, 0, 0, 0])
+        self.assertEqual([rec[k] for k in combatant_info.CI_TAIL], [1, 0, 0, 0])
         self.assertEqual(rec["auras"], [dict(source_guid=ME, spell_id=s, value=1)
                                         for s in (1224697, 1249520, 1243969)])
 
@@ -303,7 +307,7 @@ class CombatantInfoTest(unittest.TestCase):
         self.assertEqual(sorted(items_by_slot(rec)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17])
 
     def test_group_member_line(self):
-        rec = pc.parse_combatant_info(body(GROUP_LINE))
+        rec = combatant_info.parse_combatant_info(body(GROUP_LINE))
         self.assertEqual((rec["guid"], rec["spec_id"], rec["armor"]), (OTHER, 1487, 1640))
         self.assertEqual(rec["stats"]["spirit"], 398)
         self.assertEqual({a["source_guid"] for a in rec["auras"]}, {OTHER})
@@ -324,17 +328,17 @@ class CombatantInfoTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertNotEqual(text, b)
                 with self.assertRaises(ValueError):
-                    pc.parse_combatant_info(text)
+                    combatant_info.parse_combatant_info(text)
 
     def test_changes_between_encounters(self):
-        self.assertEqual(pc.combatant_changes(parsed(REVELOSH), parsed(GROX)),
+        self.assertEqual(combatant_info.combatant_changes(parsed(REVELOSH), parsed(GROX)),
                          ["talent node 105627 rank 3 -> 4", "slot 11 item 9588 -> 275043",
                           "slot 12 item 270081 -> 9588", "slot 16 enchants [853, 0, 0] -> [853, 25, 0]",
                           "slot 17 item 6694 -> 275051"])
-        self.assertEqual(pc.combatant_changes(parsed(ZARMOK), parsed(NARGURK)),
+        self.assertEqual(combatant_info.combatant_changes(parsed(ZARMOK), parsed(NARGURK)),
                          ["slot 3 item 7718 -> 287014", "slot 10 item 14949 -> 287012",
                           "slot 12 item 9588 -> 275000", "slot 16 enchants [853, 25, 0] -> [853, 0, 0]"])
-        self.assertEqual(pc.combatant_changes(parsed(MUGG), parsed(MUGG)), [])
+        self.assertEqual(combatant_info.combatant_changes(parsed(MUGG), parsed(MUGG)), [])
 
     def test_same_item_or_talent_node_can_change(self):
         before = parsed(MUGG)
@@ -343,7 +347,7 @@ class CombatantInfoTest(unittest.TestCase):
         old_entry = talent["entry_id"]
         talent["entry_id"] += 1
         items_by_slot(after)[16]["gem_ids"] = [101]
-        self.assertEqual(pc.combatant_changes(before, after),
+        self.assertEqual(combatant_info.combatant_changes(before, after),
                          [f"talent node {talent['node_id']} entry {old_entry} -> {old_entry + 1}",
                           "slot 16 gem ids [] -> [101]"])
 
@@ -362,7 +366,7 @@ class LogTest(unittest.TestCase):
         return path
 
     def parse(self, lines):
-        pr = pc.Parser(pc.read_constants(), combatant=True)
+        pr = combatlog_pulls.Parser(combatlog_lines.read_constants(), combatant=True)
         pulls = pr.run(self.write_log(lines))
         return pr, pulls
 
@@ -539,22 +543,22 @@ class EnvironmentalDamageTest(LogTest):
     unit, and `Fire` for your level."""
 
     def events(self, lines):
-        pr = pc.Parser(pc.read_constants())
-        return pr, list(pc.iter_events(self.write_log(lines), pr.stats))
+        pr = combatlog_pulls.Parser(combatlog_lines.read_constants())
+        return pr, list(combatlog_lines.iter_events(self.write_log(lines), pr.stats))
 
     def test_layout(self):
         pr, evs = self.events(NOV23)
         pet, me = evs[DIABLO_AT], evs[FIRE_AT]
         self.assertEqual((pet.ev, pet.dst, pet.dst_name, pet.spell_name),
                          ("ENVIRONMENTAL_DAMAGE", DIABLO, "Mini Diablo", "Fire"))
-        self.assertEqual(len(pet.adv), pc.ADV_N)
-        self.assertEqual([pet.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_ARMOR, pc.A_LEVEL)],
+        self.assertEqual(len(pet.adv), combatlog_lines.ADV_N)
+        self.assertEqual([pet.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP, combatlog_lines.A_HPMAX, combatlog_lines.A_ARMOR, combatlog_lines.A_LEVEL)],
                          [DIABLO, ME, "1727", "1737", "1607", "34"])
-        self.assertEqual(pc.damage_fields(pet.sfx), dict(amount=10, base=10, school=4, resisted=0, blocked=0,
+        self.assertEqual(combatlog_lines.damage_fields(pet.sfx), dict(amount=10, base=10, school=4, resisted=0, blocked=0,
                                                          absorbed=0, crit=False, glancing=False, crushing=False))
-        self.assertEqual([me.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_POW, pc.A_POWMAX)],
+        self.assertEqual([me.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP, combatlog_lines.A_HPMAX, combatlog_lines.A_POW, combatlog_lines.A_POWMAX)],
                          [ME, "0000000000000000", "2537", "2832", "1617", "1991"])
-        self.assertEqual((me.spell_name, pc.damage_fields(me.sfx)["amount"]), ("Fire", 12))
+        self.assertEqual((me.spell_name, combatlog_lines.damage_fields(me.sfx)["amount"]), ("Fire", 12))
         self.assertEqual(pr.stats["unexpected_layout"], {})
 
     def test_your_pets_line_doesnt_stop_the_parser(self):
@@ -662,16 +666,16 @@ class HiddenBlocks(LogTest):
         lines = [self.blocked(1000), self.spike(1030), self.absorbed(3000), self.spike(3030), self.absorbed(5000),
                  self.at(7000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")]
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = pc.summarize(pulls, pc.read_constants())
+        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
         self.assertEqual(s["block_by_state"]["none"]["blocks"], 2)
         self.assertEqual(s["block_by_state"]["none"]["n"], 4)
         self.assertEqual(s["incoming_table_pct"], {"absorb_full": 25.0, "block_absorbed": 25.0,
                                                    "block_partial": 25.0, "dodge": 25.0})
 
     def test_no_spike_name_or_window_leaves_the_table_alone(self):
-        consts = pc.read_constants()
+        consts = combatlog_lines.read_constants()
         consts["pulls"] = dict(consts["pulls"], spike_after_block_s=None)
-        pr = pc.Parser(consts)
+        pr = combatlog_pulls.Parser(consts)
         (p,) = pr.run(self.write_log([MINI_LOG[0], self.absorbed(1000), self.spike(1040)]))
         self.assertEqual(p["incoming_melee"]["none"], {"absorb_full": 1})
 
@@ -707,7 +711,7 @@ class SwingsFromBehind(LogTest):
         pr, pulls = self.parse([MINI_LOG[0], *lines])
         self.assertEqual(pr.stats["unexpected_layout"], {})
         (p,) = pulls
-        return p, {side: p["incoming_arc"][side]["none"] for side in pc.ARCS}
+        return p, {side: p["incoming_arc"][side]["none"] for side in combat_summary.ARCS}
 
     def test_an_attacker_within_90_degrees_of_your_facing_is_in_front(self):
         p, arcs = self.arcs(self.me(1000), self.hit(1100, 3, 0), self.hit(1200, 0.5, 3, GUARD2))     # 0 and 80 degrees
@@ -731,7 +735,7 @@ class SwingsFromBehind(LogTest):
         p, arcs = self.arcs(self.hit(1000, -3, 0), self.me(1040))
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 1}})
 
-    LIMIT = round(1000 * pc.read_constants()["pulls"]["position_max_age_s"])       # ms
+    LIMIT = round(1000 * combatlog_lines.read_constants()["pulls"]["position_max_age_s"])       # ms
 
     def test_positions_further_away_than_the_limit_leave_the_swing_unplaced(self):
         late = 1200 + self.LIMIT
@@ -741,9 +745,9 @@ class SwingsFromBehind(LogTest):
                             self.missed(late + self.LIMIT + 450, "PARRY"))    # the attacker's: 0.45 s over, before
         self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {}})
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2, "parry": 1})
-        consts = pc.read_constants()
+        consts = combatlog_lines.read_constants()
         consts["pulls"] = dict(consts["pulls"], position_max_age_s=None)
-        (p,) = pc.Parser(consts).run(self.write_log([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)]))
+        (p,) = combatlog_pulls.Parser(consts).run(self.write_log([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)]))
         self.assertEqual((p["incoming_arc"]["front"]["none"], p["incoming_melee"]["none"]), ({}, {"hit": 1}))
 
     def test_a_hidden_block_is_counted_where_the_attacker_stood(self):
@@ -756,7 +760,7 @@ class SwingsFromBehind(LogTest):
         lines = [self.me(1000), self.hit(1100, 3, 0, blocked=45), self.hit(1200, 3, 0), self.missed(1300, "DODGE"),
                  self.hit(1400, -3, 0, GUARD2), self.hit(1600 + self.LIMIT, 3, 0)]     # the last one is unplaced
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = pc.summarize(pulls, pc.read_constants())
+        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
         self.assertEqual(s["incoming_arc"], dict(
             front=dict(n=3, blocks=1, miss=0, dodge=1, parry=0), behind=dict(n=1, blocks=0, miss=0, dodge=0, parry=0),
             placed=4, behind_share_pct=25.0, behind_share_se_pct=21.65))
@@ -766,7 +770,7 @@ class SwingsFromBehind(LogTest):
     def test_pulls_parsed_before_this_have_no_arc(self):
         pr, pulls = self.parse([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)])
         del pulls[0]["incoming_arc"]
-        s = pc.summarize(pulls, pc.read_constants())
+        s = combat_summary.summarize(pulls, combatlog_lines.read_constants())
         self.assertEqual((s["incoming_arc"], s["block_by_state_front"]), ({}, {}))
 
 
@@ -783,8 +787,8 @@ class NeutralCreatures(LogTest):
     def test_reaction_bits(self):
         for flags, fights in (("0xa48", True), ("0x10a48", True), ("0xa28", True), ("0x10a28", True),
                               ("0xa18", False), ("0x1111", False), ("nil", False)):
-            self.assertEqual(pc.is_hostile_npc(self.guid, flags), fights, flags)
-        self.assertFalse(pc.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"), "a hostile player is not a creature")
+            self.assertEqual(combatlog_lines.is_hostile_npc(self.guid, flags), fights, flags)
+        self.assertFalse(combatlog_lines.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"), "a hostile player is not a creature")
 
     def test_its_swings_and_your_hits_on_it_are_in_the_pull(self):
         at, adv = HiddenBlocks.at, GUARD_BLOCK.format(self.guid)
