@@ -25,8 +25,6 @@ LONG_FUNCTIONS = {
     "model_modes.evaluate_gear": 142,
     "performance_report.describe": 115,
     "pull_incoming._mob_swing": 168,
-    "pull_sim.cast": 120,
-    "pull_sim.run": 150,
     "replay_validation.validation_lines": 176,
     "rotation_report.describe": 153,
     "rotation_report.prepare": 107,
