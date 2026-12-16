@@ -24,7 +24,6 @@ LONG_FUNCTIONS = {
     "item_score_report.report": 153,
     "model_modes.evaluate_gear": 142,
     "performance_report.describe": 115,
-    "pull_incoming._mob_swing": 168,
     "replay_validation.validation_lines": 176,
     "rotation_report.describe": 153,
     "rotation_report.prepare": 107,
