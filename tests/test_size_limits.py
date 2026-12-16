@@ -30,7 +30,6 @@ LONG_FUNCTIONS = {
     "pull_sim_report.prepared_pulls": 108,
     "pull_sim_report.recorded_pull": 196,
     "replay_validation.validation_lines": 176,
-    "rotation_data.complete_profiles": 106,
     "rotation_observations._native_timelines": 104,
     "rotation_report.describe": 153,
     "rotation_report.prepare": 107,

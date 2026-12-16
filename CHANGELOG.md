@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-12-16: Boss order on the event simulator
+
+### Changed
+
+- `live_encounters.refine` compares the Single boss order on the event simulator, with the timed search's order
+  without Seal of the Crusader as an added candidate, and runs the Hammer of Wrath, Exorcism, Holy Wrath, Hammer
+  of Justice, Turn Undead and aura checks on the chosen order. `boss_checks` is removed. On Maraudon snapshot 216
+  the boss order keeps Seal of the Crusader (3% more threat per second, net threat tied, 195 more mana per pull),
+  Hammer of Wrath and Exorcism leave it and the boss aura is Retribution Aura (docs/parser-validation.md).
+- The event simulator opens with Seal of the Crusader once a pull and, on a pull with a boss, only on the boss:
+  it judges the boss and changes to Seal of Fury, and on an add it changes to Fury without a Judgement of the
+  Crusader (Chris, 16 December 2026). It used to reopen Crusader on every target without its Judgement, 3.7 times
+  a pull on Maraudon boss pulls with adds. Boss pulls name their boss through the profile label
+  (`rotation_cumulative.pull_shape`'s `bosses`, `pull_sim.Mob.boss`).
+- The boss opener is Seal of Fury at any mana when the event simulator's boss order has no Seal of the Crusader
+  (`rotation_data.event_opening`).
+
+### Fixed
+
+- `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
+  when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+## 2026-12-16: Silence and disarm procs, Mana Spring Totem
+
+Silence procs ("Chance on hit: Silences an enemy ... for 6 sec") now count as the target's share of the spell damage
+you take, removed for the proc's uptime. Disarm procs and uses count as half of an armed enemy's melee damage
+(Wowpedia's vanilla archive gives 50-70% less damage for mobs that wield weapons), on the pull's Humanoid share.
+Neither counts on boss profiles. The Enamored Water Spirit's Mana Spring Totem counts as 396 mana per use. Deceit's
+decoy and the Benediction/Anathema swap get their own no-value reasons. `model/item_effect_values.py` now holds the
+valuation of the effect kinds `model/item_effect_rules.py` reads.
+
+## 2026-12-16: Item lines that change your abilities valued on the event simulator
+
+Item lines that change a paladin ability (cooldowns, mana costs, cast times, stun and fear seconds, Judgement damage
+and duration, seal duration, Judgement of the Crusader's bonus, Holy Shield block value) are read into modifiers by
+`model/paladin_mods.py` and played on the event simulator by `pipeline/modifier_events.py`: the same pulls, orders and
+scoring as `talent_events.py`, plus the single boss pulls. The values, in Stamina equivalents per band, go to
+`inputs/auto/ability-modifiers.json`, which the item scores and the in-game line values read. A modifier worth
+nothing in every band shows in game as "No fight value" with the reason ("your simulated pulls don't cast
+Cleanse"). The refresh runs the step after the rotation tables when the file is missing, a day old or from another
+level (about a minute on the PC's pulls). At level 51 on 397 pulls: Judgement of the Crusader +33 is worth +53
+Stamina on single targets, Hammer of Justice +0.5 s +20 on single targets, Judgement damage +4% +2 to +8, seal
+duration +4 s +5 to +8 on packs, Swift Judgement 10 s shorter +1 to +5, Holy Shield block value +30% +3 to +7.
+
 ## 0.5.119: Every item in the Forever database
 
 `config/items/forever_items.json.gz` lists every wearable item in WoW Forever's client data (11,592 items, 2,088

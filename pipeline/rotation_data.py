@@ -188,6 +188,15 @@ def opening_choices(rules, seconds):
     return opening
 
 
+def event_opening(label, checks, order):
+    """The boss opener when the event simulator decided the Single boss order without Seal of the Crusader: Seal of
+    Fury at any mana, since live_encounters.refine plays that order with Seal of Fury precast. None otherwise, which
+    keeps seal_planner's opener (opening_choices)."""
+    if label == "Single boss" and checks and CRUSADER not in order:
+        return dict(seal=FURY)
+    return None
+
+
 def encounter_durations(result):
     """{profile: median pull seconds} from pulls whose policy replay had no issues, for profiles with two or more.
     Empty when the pulls were recorded at another character level."""
@@ -221,6 +230,23 @@ def event_band_plans(character, sessions, label, band, rate_plans, cumulative, r
     result = (live_encounters.event_plans(character, sessions, label, orders, mana_value, reserve=reserve)
               if reserve > 0 and label != "1 attacker" else unreserved)
     return dict(result, unreserved_sustain=unreserved["plans"]["sustain"]["spend"])
+
+
+def band_order(selected, checks, character):
+    """The in-game order for a band: its chosen priority with Hammer of Wrath last unless the event simulator rejected
+    it, and Hammer of Justice where live_encounters.justice_check placed it."""
+    order = list(selected["priority"])
+    tested = checks.get("hammer")
+    if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
+        # Last, so it never displaces a measured ability, and left out where the finite health
+        # comparison found that its cast raises damage taken past the survival tolerance.
+        order.append(HAMMER)
+    # Hammer of Justice on your target where live_encounters.justice_check placed it. Its "low" place needs
+    # your health in the addon, which the order cannot carry, so it stays out of the table.
+    justice = checks.get("justice")
+    if justice and justice["place"] in ("first", "early", "last") and JUSTICE in character.spells:
+        order = list(live_encounters.with_justice(tuple(order), justice["place"]))
+    return order
 
 
 def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
@@ -299,23 +325,16 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                                    model_seconds=seconds, model_mobs=mobs)
     for label, band in bands.items():
         selected = live_encounters.choice(band)
-        order = list(selected["priority"])
-        checks = band.get("event") or band.get("checks") or {}
-        tested = checks.get("hammer")
-        if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
-            # Last, so it never displaces a measured ability, and left out where the finite health
-            # comparison found that its cast raises damage taken past the survival tolerance.
-            order.append(HAMMER)
-        # Hammer of Justice on your target where live_encounters.justice_check placed it. Its "low" place needs
-        # your health in the addon, which the order cannot carry, so it stays out of the table.
-        justice = (band.get("event") or {}).get("justice")
-        if justice and justice["place"] in ("first", "early", "last") and JUSTICE in character.spells:
-            order = list(live_encounters.with_justice(tuple(order), justice["place"]))
+        checks = band.get("event") or {}
+        order = band_order(selected, checks, character)
         names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
         for name in names:
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
+            opening = event_opening(label, checks, order)
+            if opening:
+                profiles[name]["opening"] = opening
             # Where Exorcism and Holy Wrath go against Undead and Demon targets (live_encounters checks).
             for field, spell in (("exorcism", EXORCISM), ("holy_wrath", HOLY_WRATH)):
                 if (checks.get(field) or {}).get("place") and spell in character.spells:

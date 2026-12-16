@@ -42,6 +42,17 @@ class History(unittest.TestCase):
         self.assertAlmostEqual(pools["2-4 attackers"], 32 / 302)
         self.assertNotIn("1 attacker", pools)
 
+    def test_a_boss_pull_marks_its_boss(self):
+        # The profile label of a boss pull names its boss; Seal of the Crusader opens only on that enemy.
+        shape = dict(rc.pull_shape(dict(profile="Lord Pythas", seconds=30.0, mana=None, enemies=[]), 1.0),
+                     roster=[dict(unit=u, level=20, armor=None, name=n, first=0.0, focus=u, raw=100.0)
+                             for u, n in ((1, "Deviate Shambler"), (2, "Lord Pythas"))])
+        with mock.patch.object(enemy_health, "finite", lambda mob, *_: mob), \
+                mock.patch.object(enemy_health, "limit_for", lambda _: 60.0):
+            enc = enemy_health.encounter(ps.Encounter(mobs=mobs(1)), shape,
+                                         dict(MOB_LVL=20, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
+        self.assertEqual([m.boss for m in enc.mobs], [False, True])
+
     def test_shape_and_encounter_carry_the_pulls_share(self):
         weighted = rc.weigh(self.sessions(), 22)
         short = next(r for _, r in weighted if r["swings"] == 3)
