@@ -6,7 +6,7 @@ from pathlib import Path
 
 import build_item_scores as gear
 import recordings
-import parse_combatlog as pc
+import combatlog_lines
 import rotation_report as rr
 import threat_join
 import mana_audit
@@ -109,7 +109,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
         if spirit is not None:
             passive = fpl_sv.as_list(sheet["stats"]["GetManaRegen"])[1]
             recovery = list(mana_audit.post_payment_windows(trace, passive, spirit))
-        hits = [hit for hit in trace["incoming_damage"] if hit["event"] in pc.DAMAGE_EVENTS]
+        hits = [hit for hit in trace["incoming_damage"] if hit["event"] in combatlog_lines.DAMAGE_EVENTS]
         damage = sum(hit["amount"] for hit in hits)
         casts = Counter({name: info["n"] for name, info in native["casts"].items()})
         ground = [(c["t"], ranks.get(c.get("spell_id")) or f"Spell {c.get('spell_id', '?')}")

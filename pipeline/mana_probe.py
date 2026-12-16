@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 
 import _paths  # noqa: F401
-import parse_combatlog as pc
+import combatlog_lines
 from fpl_sv import as_list, load_sv, observed_spell_ids, restore_slimmed, snapshot_at, snapshots
 
 
@@ -17,7 +17,7 @@ def native(paths, player):
     readings, changes, casts = [], [], defaultdict(list)
     for path in paths:
         stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
-        for event in pc.iter_events(path, stats):
+        for event in combatlog_lines.iter_events(path, stats):
             t = event.ts.timestamp()
             if event.src == player and event.ev == "SPELL_CAST_SUCCESS":
                 casts[event.spell_id].append(t)
@@ -25,8 +25,8 @@ def native(paths, player):
             if event.dst == player and event.ev.endswith(("_ENERGIZE", "_DRAIN", "_LEECH")):
                 changes.append(t)
             a = event.adv
-            if a and a[pc.A_GUID] == player and a[pc.A_PTYPE] == "0":
-                mana, cap = pc.int_or_none(a[pc.A_POW]), pc.int_or_none(a[pc.A_POWMAX])
+            if a and a[combatlog_lines.A_GUID] == player and a[combatlog_lines.A_PTYPE] == "0":
+                mana, cap = combatlog_lines.int_or_none(a[combatlog_lines.A_POW]), combatlog_lines.int_or_none(a[combatlog_lines.A_POWMAX])
                 if mana is not None and cap and 0 <= mana <= cap:
                     readings.append((t, mana, cap))
     return sorted(readings), sorted(changes), {k: sorted(v) for k, v in casts.items()}
@@ -219,7 +219,7 @@ def compare(db, paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    defaults = pc.read_constants()["paths"]
+    defaults = combatlog_lines.read_constants()["paths"]
     parser.add_argument("save", nargs="?", type=Path, default=Path(defaults["saved_variables"]))
     parser.add_argument("logs", nargs="*", type=Path, help="Native log files or their directory")
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 the character's own effects, with the healer's mana.
 
 Run once per combat log to write that log's rows (--log, --out), then once over the row files for the
-report (--report). A row is one pull of parse_combatlog.Parser with the heals that land on the character
+report (--report). A row is one pull of combatlog_pulls.Parser with the heals that land on the character
 from its start to the next pull or AFTER_S seconds after its end, whichever is first; healing after the
 last hostile exchange is what the pull cost the healer to restore.
 
@@ -27,7 +27,8 @@ from pathlib import Path
 from statistics import mean, median
 
 import _paths  # noqa: F401
-import parse_combatlog as pc
+import combatlog_pulls
+import combatlog_lines
 import pull_sim as ps
 
 # Seconds after a pull's last exchange in which heals still count toward it. A judgement: one Renew's 15 s of
@@ -107,46 +108,46 @@ THRESHOLD = "land"
 
 
 def _flags(text):
-    return pc.flag(text) or 0
+    return combatlog_lines.flag(text) or 0
 
 
 def _heal_fields(sfx):
     """(amount, overheal, absorbed, critical) from a heal suffix. amount includes the overheal."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
-    return pc.log_num(g(0)), pc.log_num(g(2)), pc.log_num(g(3)), g(4) == "1"
+    return combatlog_lines.log_num(g(0)), combatlog_lines.log_num(g(2)), combatlog_lines.log_num(g(3)), g(4) == "1"
 
 
 def scan(path, consts):
     """Pulls and heal records of one log, as JSON-ready rows."""
-    pulls = pc.Parser(consts).run(path)
+    pulls = combatlog_pulls.Parser(consts).run(path)
     me = consts["character"]["guid"]
     heals, hits, casts, given, cast_starts = [], [], [], [], []
     hp = None
     stats = {"events": Counter(), "unexpected_layout": Counter(), "bad_lines": 0}
-    for e in pc.iter_events(path, stats):
+    for e in combatlog_lines.iter_events(path, stats):
         ev = e.ev
-        if e.adv and e.adv[pc.A_GUID] == me:
-            hp = (pc.log_num(e.adv[pc.A_HP]), pc.log_num(e.adv[pc.A_HPMAX]))
+        if e.adv and e.adv[combatlog_lines.A_GUID] == me:
+            hp = (combatlog_lines.log_num(e.adv[combatlog_lines.A_HP]), combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX]))
         if ev in HEAL_EVENTS:
             amount, over, absorbed, crit = _heal_fields(e.sfx)
             if e.dst == me:
                 kind = ("self" if e.src == me else "party" if e.src.startswith("Player-")
                         and _flags(e.src_flags) & (F_PARTY | F_RAID) else
                         "player" if e.src.startswith("Player-") else "npc")
-                after = hp if e.adv and e.adv[pc.A_GUID] == me else None
+                after = hp if e.adv and e.adv[combatlog_lines.A_GUID] == me else None
                 heals.append(dict(t=round(e.t, 3), src=e.src, kind=kind, spell=e.spell_name,
                                   periodic=ev == "SPELL_PERIODIC_HEAL", amount=amount, over=over,
                                   absorbed=absorbed, crit=crit, hp=after[0] if after else None,
                                   hp_max=after[1] if after else None))
             elif e.src.startswith("Player-") and e.src != me:
                 given.append((round(e.t, 3), e.src, amount, over))
-        elif ev in pc.DAMAGE_EVENTS and e.dst == me:
-            f = pc.damage_fields(e.sfx)
-            hits.append((round(e.t, 3), f["amount"], hp[0] if hp and e.adv and e.adv[pc.A_GUID] == me else None))
+        elif ev in combatlog_lines.DAMAGE_EVENTS and e.dst == me:
+            f = combatlog_lines.damage_fields(e.sfx)
+            hits.append((round(e.t, 3), f["amount"], hp[0] if hp and e.adv and e.adv[combatlog_lines.A_GUID] == me else None))
         elif ev == "SPELL_CAST_SUCCESS" and e.src.startswith("Player-") and e.src != me and e.adv \
-                and e.adv[pc.A_GUID] == e.src and e.adv[pc.A_PTYPE] == "0":
-            casts.append((round(e.t, 3), e.src, e.spell_name, pc.log_num(e.adv[pc.A_COST]),
-                          pc.log_num(e.adv[pc.A_POW]), pc.log_num(e.adv[pc.A_POWMAX]), e.dst == me))
+                and e.adv[combatlog_lines.A_GUID] == e.src and e.adv[combatlog_lines.A_PTYPE] == "0":
+            casts.append((round(e.t, 3), e.src, e.spell_name, combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]),
+                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]), combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), e.dst == me))
         elif ev == "SPELL_CAST_START" and e.src.startswith("Player-") and e.src != me:
             # A cast start names no target; a heal on the character is matched to its caster's last start.
             cast_starts.append((round(e.t, 3), e.src, e.spell_name))
@@ -596,7 +597,7 @@ def main(argv=None):
                     help="with --validate, compare these lookbacks on the earlier pulls first")
     args = ap.parse_args(argv)
     if args.log:
-        rows = scan(args.log, pc.read_constants())
+        rows = scan(args.log, combatlog_lines.read_constants())
         Path(args.out).write_text(json.dumps(rows), encoding="utf-8")
         print(f"{args.log}: {len(rows)} pulls")
     if args.report:

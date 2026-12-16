@@ -4,17 +4,19 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from test_target_effects import ME, OTHER, MOB_A, MOB_B, MOB_C, SOF, aura, hit, died, kill, stamp, pc
+from test_target_effects import ME, OTHER, MOB_A, MOB_B, MOB_C, SOF, aura, hit, died, kill, stamp
+import combatlog_lines
+import combatlog_pulls
 from performance_report import effect_lines
 
 
 def parse(lines):
-    consts = pc.read_constants()
+    consts = combatlog_lines.read_constants()
     consts["character"]["guid"] = ME
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.txt"
         path.write_text("\n".join(lines), encoding="utf-8")
-        return pc.Parser(consts).run(path)
+        return combatlog_pulls.Parser(consts).run(path)
 
 
 class PullEffects(unittest.TestCase):
