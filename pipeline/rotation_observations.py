@@ -590,84 +590,116 @@ def _track_aura(e, me, rules, auras):
     return aura, auras
 
 
-def _native_timelines(path, pulls, me, ranks, rules, tail=0):  # noqa: C901
+def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     """Read the combat log at path once and pass each event to the pulls it falls in (with a tail of tail seconds after
     each pull's end), carrying your casts, auras and mana gains from before each pull as its starting state. Raises
     ValueError when the log ends before a pull."""
-    casts, auras, energizes = deque(), {}, {}
-    pending_hammer = None
-    last_mana = None
-    upcoming = iter(sorted(pulls, key=lambda p: p.start))
-    next_pull = next(upcoming, None)
-    active, ended = [], []
-    armor_tail = LANDED_DELAY_MS / 1000
-    longest_tail = max(tail, armor_tail)
+    reader = _TimelineReader(pulls, me, ranks, rules, tail)
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
     for order, e in enumerate(combatlog_lines.iter_events(path, stats)):
-        if next_pull is None and not active and not ended:
+        if reader.done():
             break
+        reader.add(order, e)
+    if reader.next_pull is not None:
+        raise ValueError(f"Native log ends before pull #{reader.next_pull.saved['index']}: {path}")
+
+
+class _TimelineReader:
+    """_native_timelines's state: your recent casts, auras and mana gains (the carry-in state of the next pull), the
+    pulls in progress (active), those ended less than a tail ago (ended), and the next pull to begin."""
+
+    def __init__(self, pulls, me, ranks, rules, tail):
+        self.me, self.ranks, self.rules, self.tail = me, ranks, rules, tail
+        self.casts, self.auras, self.energizes = deque(), {}, {}
+        self.pending_hammer = None
+        self.last_mana = None
+        self.upcoming = iter(sorted(pulls, key=lambda p: p.start))
+        self.next_pull = next(self.upcoming, None)
+        self.active, self.ended = [], []
+        self.armor_tail = LANDED_DELAY_MS / 1000
+        self.longest_tail = max(tail, self.armor_tail)
+
+    def done(self):
+        return self.next_pull is None and not self.active and not self.ended
+
+    def add(self, order, e):
+        me = self.me
         history_start = e.ts - timedelta(seconds=HISTORY_S)
-        while casts and casts[0][0] < history_start:
-            casts.popleft()
-        # A delayed armor copy can follow the final swing. The party's killing blow can also
-        # follow the player's last exchange. Neither extends combat or crosses into the next pull.
-        for p in active:
+        while self.casts and self.casts[0][0] < history_start:
+            self.casts.popleft()
+        self._close_pulls(order, e)
+        while self.next_pull is not None and e.ts >= self.next_pull.start:
+            self.next_pull.begin(self.casts, self.auras, self.energizes, self.last_mana, self.rules)
+            if e.ts <= self.next_pull.end:
+                self.active.append(self.next_pull)
+            self.next_pull = next(self.upcoming, None)
+        cast, reading = self._own_cast(order, e)
+        gain = None
+        if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and combatlog_lines.int_or_none(e.sfx[2]) == 0:
+            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src,
+                        amount=combatlog_lines.log_num(e.sfx[0]), order=order,
+                        overflow=combatlog_lines.log_num(e.sfx[1]))
+            self.energizes[e.spell_name] = e.ts
+        aura = self._aura(e)
+        if self.active:
+            hostile_source = combatlog_lines.is_hostile_npc(e.src, e.src_flags)
+            hostile_target = combatlog_lines.is_hostile_npc(e.dst, e.dst_flags)
+            for pull in self.active:
+                pull.collect(e, me, hostile_source, hostile_target, cast, aura, gain, reading, order)
+
+    def _close_pulls(self, order, e):
+        """Move pulls past their end to ended. A delayed armor copy can follow the final swing. The party's killing
+        blow can also follow the player's last exchange. Neither extends combat or crosses into the next pull."""
+        for p in self.active:
             if e.ts > p.end:
-                ended.append(p)
-        if ended:
-            active = [p for p in active if e.ts <= p.end]
-            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= longest_tail
-                     and (next_pull is None or e.ts < next_pull.start)]
-            for p in ended:
-                delay = (e.ts - p.end).total_seconds()
-                if delay <= tail and e.dst in p.targets:
-                    p.record_damage(e, me)
-                if (delay <= armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == me
-                        and combatlog_lines.is_hostile_npc(e.src, e.src_flags)):
-                    p.record_armor(e, me, order)
-        while next_pull is not None and e.ts >= next_pull.start:
-            next_pull.begin(casts, auras, energizes, last_mana, rules)
-            if e.ts <= next_pull.end:
-                active.append(next_pull)
-            next_pull = next(upcoming, None)
+                self.ended.append(p)
+        if not self.ended:
+            return
+        self.active = [p for p in self.active if e.ts <= p.end]
+        self.ended = [p for p in self.ended if (e.ts - p.end).total_seconds() <= self.longest_tail
+                      and (self.next_pull is None or e.ts < self.next_pull.start)]
+        for p in self.ended:
+            delay = (e.ts - p.end).total_seconds()
+            if delay <= self.tail and e.dst in p.targets:
+                p.record_damage(e, self.me)
+            if (delay <= self.armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == self.me
+                    and combatlog_lines.is_hostile_npc(e.src, e.src_flags)):
+                p.record_armor(e, self.me, order)
+
+    def _own_cast(self, order, e):
+        """(your cast in e or None, the mana reading in e or None); keeps casts and the last mana reading."""
+        me = self.me
         mana, maximum = _mana(e, me)
-        cast = _cast(e, me, ranks) if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and e.spell_id is not None else None
-        if pending_hammer or e.ev == "SPELL_CAST_START":
-            pending_hammer = _hammer_start(e, me, pending_hammer, cast)
+        cast = (_cast(e, me, self.ranks) if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and e.spell_id is not None
+                else None)
+        if self.pending_hammer or e.ev == "SPELL_CAST_START":
+            self.pending_hammer = _hammer_start(e, me, self.pending_hammer, cast)
         if cast:
             if e.spell_name == "Templar's Bulwark" and e.adv and e.adv[combatlog_lines.A_GUID] == me:
                 cast["max_hp"] = _adv_num(e, combatlog_lines.A_HPMAX)
             cast["order"] = order
-            casts.append((e.ts, cast))
+            self.casts.append((e.ts, cast))
         reading = (dict(mana=mana, mana_max=maximum, event=e.ev, spell_id=e.spell_id, order=order,
                         name=e.spell_name, player_cast=cast is not None, native_cost=cast and cast["native_cost"])
                    if mana is not None else None)
         if reading:
             if _adv_num(e, combatlog_lines.A_HP) == 0 and (_adv_num(e, combatlog_lines.A_HPMAX) or 0) > 0:
                 reading["zero_health"] = True
-            last_mana = (e.ts, reading)
-        gain = None
-        if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and combatlog_lines.int_or_none(e.sfx[2]) == 0:
-            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src,
-                        amount=combatlog_lines.log_num(e.sfx[0]), order=order,
-                        overflow=combatlog_lines.log_num(e.sfx[1]))
-            energizes[e.spell_name] = e.ts
-        aura, auras = _track_aura(e, me, rules, auras)
-        absorb = player_absorb(e, me)
+            self.last_mana = (e.ts, reading)
+        return cast, reading
+
+    def _aura(self, e):
+        """The aura change in e (_track_aura), with absorbs taken off shield pools and a dead unit's auras dropped."""
+        aura, self.auras = _track_aura(e, self.me, self.rules, self.auras)
+        absorb = player_absorb(e, self.me)
         if absorb:
             source, name, amount, _ = absorb
-            row = auras.get((name, me, source))
+            row = self.auras.get((name, self.me, source))
             if row and "pool" in row:
                 row["pool"] = max(0, row["pool"] - amount)
         if e.ev == "UNIT_DIED":
-            auras = {k: v for k, v in auras.items() if k[1] != e.dst}
-        if active:
-            hostile_source = combatlog_lines.is_hostile_npc(e.src, e.src_flags)
-            hostile_target = combatlog_lines.is_hostile_npc(e.dst, e.dst_flags)
-            for pull in active:
-                pull.collect(e, me, hostile_source, hostile_target, cast, aura, gain, reading, order)
-    if next_pull is not None:
-        raise ValueError(f"Native log ends before pull #{next_pull.saved['index']}: {path}")
+            self.auras = {k: v for k, v in self.auras.items() if k[1] != e.dst}
+        return aura
 
 
 def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(), damage_tail=0):

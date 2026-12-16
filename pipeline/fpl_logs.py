@@ -588,7 +588,7 @@ def _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, dam
             landed_armor[key].append(armor)
 
 
-def scan_logs(paths, matched, consts, snaps, weapon_events=None):  # noqa: C901
+def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     """Attach evidence missing from the parsed pulls and return AP readings near snapshots.
 
     _hits pairs spell power and attack power with unmodified noncritical hits on hostile NPCs.
@@ -598,91 +598,128 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):  # noqa: C901
     _absorbed sums Light's Fury absorbs. _mana_first records mana, cap and seconds from the pull start.
     The optional weapon_events dictionary receives enchant events.
     """
-    me, names = consts["character"]["guid"], consts["names"]
-    margin = consts["export"]["window_margin_s"]
-    absorb_name, window = consts["seal_absorb"], consts["export"]["ap_calibration_window_s"]
-    rf_spell_id = names["righteous_fury_spell_id"]
-    creed_name, creed_s = names.get("iron_creed_aura"), consts["export"]["iron_creed_s"]
-    wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
-    resolve = consts.get("kroldok_resolve")
-    te_cfg = target_effects_config(consts)
-    readings = sorted(_ap_readings(snaps), key=lambda pair: pair[0]["time"])
-    points = [s for s, _ in readings]
-    snap_t = [s["time"] for s in points]
-    snap_ap = [ap for _, ap in readings]
-    slot = consts["inventory_slots"]["main_hand"]
-    weapons = {s["id"]: _main_hand_id(s, slot) for s in points if s.get("id") is not None}
-    by_log = _reset_pulls(matched, resolve)
+    cfg = _ScanConfig(consts, snaps)
+    by_log = _reset_pulls(matched, cfg.resolve)
     offsets = {}
-    weapon_buffs = consts.get("weapon_buffs") or {}
     for path in paths:
         base = os.path.basename(path)
         enchant_events = weapon_events.setdefault(base, []) if weapon_events is not None else None
         wins = sorted(by_log.get(base, []), key=lambda p: p["t_start"])
+        scan = _OneLog(cfg, wins, enchant_events)
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        i, sp_now, ap_now, tgt, best, lvl = 0, None, None, TargetAuras(), {}, {}
-        rf_observation, segment_start, creed_until = None, None, 0.0
-        damage_swings, landed_armor = collections.defaultdict(list), collections.defaultdict(list)
         for e in combatlog_lines.iter_events(path, stats):
-            if e.ev == "COMBAT_LOG_VERSION":
-                rf_observation, creed_until = None, 0.0
-                segment_start = e.ts.timestamp()
-                if enchant_events is not None:
-                    enchant_events.append((segment_start, "log start", None, None))
-                lvl.clear()
-            elif e.dst == me:
-                rf_observation, creed_until = _my_auras(e, me, enchant_events, weapon_buffs, rf_spell_id, creed_name,
-                                                        creed_s, rf_observation, creed_until)
-            if e.ev == "ENVIRONMENTAL_DAMAGE":
-                continue
-            if e.adv and e.adv[combatlog_lines.A_GUID] == me:
-                ap_now, sp_now = (saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_AP])),
-                                  saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_SP])))
-                t = e.ts.timestamp()
-                j = bisect.bisect_left(snap_t, t)
-                for k in (j - 1, j):
-                    if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
-                        if k not in best or abs(snap_t[k] - t) < best[k][0]:
-                            best[k] = (abs(snap_t[k] - t), ap_now - snap_ap[k], t)
-            elif (e.adv and e.adv[combatlog_lines.A_GUID].startswith(("Creature-", "Vehicle-"))
-                  and combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])):
-                lvl[e.adv[combatlog_lines.A_GUID]] = combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])
-            tgt.update(e)
-            while i < len(wins) and e.t > wins[i]["t_end"] + margin:
-                i += 1
-            if i >= len(wins) or e.t < wins[i]["t_start"] - margin:
-                continue
-            w = wins[i]
-            if resolve:
-                record_resolve(w, e, me, resolve["spell_id"], resolve["match_s"])
-            if e.adv and e.adv[combatlog_lines.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
-                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 \
-                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
-                w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
-                                    combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]),
-                                    round(e.t - w["t_start"], 3))
-            if e.ev == "SPELL_ABSORBED" and e.dst == me:
-                w["_absorbed"] += _light_fury_absorb(e.row, absorb_name, me)
-            elif e.ev in ("SWING_DAMAGE",
-                          "SWING_DAMAGE_LANDED") and e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
-                _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, damage_swings, landed_armor)
-            elif e.src != me:
-                continue
-            elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
-                    and combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
-                _record_hit(w, e, tgt, te_cfg, sp_now, ap_now)
-            elif e.ev == "SWING_DAMAGE" and ap_now is not None:
-                d = combatlog_lines.damage_fields(e.sfx)
-                if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):
-                    w["_swings"].append((ap_now, d["base"]))
-        for key, swings in damage_swings.items():
-            for (w, amount, base_hit, level, stamp, observed, creed), armor in zip(swings, landed_armor.get(key, ())):
-                w["_taken"].append((amount, base_hit, armor, level, stamp, observed, key[0], creed))
-        offsets[base] = [x[1] for x in best.values()]
-        calibration = weapon_offsets(points, best, slot)
+            scan.add(e)
+        scan.finish()
+        offsets[base] = [x[1] for x in scan.best.values()]
+        calibration = weapon_offsets(cfg.points, scan.best, cfg.slot)
         for pull in wins:
-            pull["_weapon_offset"] = calibration.get(weapons.get(pull.get("_snapshot")))
+            pull["_weapon_offset"] = calibration.get(cfg.weapons.get(pull.get("_snapshot")))
     return offsets
+
+
+class _ScanConfig:
+    """The constants scan_logs reads, and the snapshots' attack power readings by time."""
+
+    def __init__(self, consts, snaps):
+        self.me, names = consts["character"]["guid"], consts["names"]
+        self.margin = consts["export"]["window_margin_s"]
+        self.absorb_name, self.window = consts["seal_absorb"], consts["export"]["ap_calibration_window_s"]
+        self.rf_spell_id = names["righteous_fury_spell_id"]
+        self.creed_name, self.creed_s = names.get("iron_creed_aura"), consts["export"]["iron_creed_s"]
+        self.wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
+        self.resolve = consts.get("kroldok_resolve")
+        self.te_cfg = target_effects_config(consts)
+        readings = sorted(_ap_readings(snaps), key=lambda pair: pair[0]["time"])
+        self.points = [s for s, _ in readings]
+        self.snap_t = [s["time"] for s in self.points]
+        self.snap_ap = [ap for _, ap in readings]
+        self.slot = consts["inventory_slots"]["main_hand"]
+        self.weapons = {s["id"]: _main_hand_id(s, self.slot) for s in self.points if s.get("id") is not None}
+        self.weapon_buffs = consts.get("weapon_buffs") or {}
+
+
+class _OneLog:
+    """scan_logs's state over one log: your latest attack and spell power, target auras, enemy levels, your
+    Righteous Fury and Iron Creed state, the pull window reached (i), and the closest log reading to each snapshot
+    (best: {snapshot index: (seconds apart, log AP - snapshot AP, time)})."""
+
+    def __init__(self, cfg, wins, enchant_events):
+        self.cfg, self.wins, self.enchant_events = cfg, wins, enchant_events
+        self.i, self.sp_now, self.ap_now, self.tgt, self.best, self.lvl = 0, None, None, TargetAuras(), {}, {}
+        self.rf_observation, self.segment_start, self.creed_until = None, None, 0.0
+        self.damage_swings, self.landed_armor = collections.defaultdict(list), collections.defaultdict(list)
+
+    def add(self, e):
+        cfg, me = self.cfg, self.cfg.me
+        if e.ev == "COMBAT_LOG_VERSION":
+            self.rf_observation, self.creed_until = None, 0.0
+            self.segment_start = e.ts.timestamp()
+            if self.enchant_events is not None:
+                self.enchant_events.append((self.segment_start, "log start", None, None))
+            self.lvl.clear()
+        elif e.dst == me:
+            self.rf_observation, self.creed_until = _my_auras(
+                e, me, self.enchant_events, cfg.weapon_buffs, cfg.rf_spell_id, cfg.creed_name, cfg.creed_s,
+                self.rf_observation, self.creed_until)
+        if e.ev == "ENVIRONMENTAL_DAMAGE":
+            return
+        if e.adv and e.adv[combatlog_lines.A_GUID] == me:
+            self._reading(e)
+        elif (e.adv and e.adv[combatlog_lines.A_GUID].startswith(("Creature-", "Vehicle-"))
+              and combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])):
+            self.lvl[e.adv[combatlog_lines.A_GUID]] = combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])
+        self.tgt.update(e)
+        wins = self.wins
+        while self.i < len(wins) and e.t > wins[self.i]["t_end"] + cfg.margin:
+            self.i += 1
+        if self.i < len(wins) and e.t >= wins[self.i]["t_start"] - cfg.margin:
+            self._pull_event(wins[self.i], e)
+
+    def _reading(self, e):
+        """Your attack and spell power from the advanced fields, kept as the reading nearest each snapshot."""
+        cfg = self.cfg
+        self.ap_now, self.sp_now = (saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_AP])),
+                                    saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_SP])))
+        t = e.ts.timestamp()
+        j = bisect.bisect_left(cfg.snap_t, t)
+        for k in (j - 1, j):
+            if 0 <= k < len(cfg.snap_t) and abs(cfg.snap_t[k] - t) <= cfg.window and self.ap_now is not None:
+                if k not in self.best or abs(cfg.snap_t[k] - t) < self.best[k][0]:
+                    self.best[k] = (abs(cfg.snap_t[k] - t), self.ap_now - cfg.snap_ap[k], t)
+
+    def _pull_event(self, w, e):
+        """An event inside pull w's window: Resolve, starting mana, absorbs, swings taken, your hits and swings."""
+        cfg, me = self.cfg, self.cfg.me
+        if cfg.resolve:
+            record_resolve(w, e, me, cfg.resolve["spell_id"], cfg.resolve["match_s"])
+        if e.adv and e.adv[combatlog_lines.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
+                and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 \
+                and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
+            w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
+                                combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]),
+                                round(e.t - w["t_start"], 3))
+        if e.ev == "SPELL_ABSORBED" and e.dst == me:
+            w["_absorbed"] += _light_fury_absorb(e.row, cfg.absorb_name, me)
+        elif e.ev in ("SWING_DAMAGE",
+                      "SWING_DAMAGE_LANDED") and e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
+            _record_taken(w, e, me, self.segment_start, self.lvl, self.rf_observation, self.creed_until,
+                          self.damage_swings, self.landed_armor)
+        elif e.src != me:
+            return
+        elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in cfg.wanted \
+                and combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
+            _record_hit(w, e, self.tgt, cfg.te_cfg, self.sp_now, self.ap_now)
+        elif e.ev == "SWING_DAMAGE" and self.ap_now is not None:
+            d = combatlog_lines.damage_fields(e.sfx)
+            if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):
+                w["_swings"].append((self.ap_now, d["base"]))
+
+    def finish(self):
+        """Pair each swing taken with its landed armor reading."""
+        for key, swings in self.damage_swings.items():
+            for (w, amount, base_hit, level, stamp, observed, creed), armor in zip(swings,
+                                                                                  self.landed_armor.get(key, ())):
+                w["_taken"].append((amount, base_hit, armor, level, stamp, observed, key[0], creed))
 
 
 def ap_offsets(matched, snap_offsets, consts):

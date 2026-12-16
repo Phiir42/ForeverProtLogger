@@ -194,7 +194,71 @@ def compare_copies(goal, plan, metrics, candidates):
                    without=without, swaps=len(other))
 
 
-def best_plan(model, data, inputs, pulls, inventory):  # noqa: C901
+class _PlanScorer:
+    """Scores plans (lists of swaps) on every sample pull, grouped by the weapon each wields. Calling it returns
+    [(plan, {goal: weighted percent change})] and counts the pulls where healing and absorbs cover all incoming
+    damage under covered_pulls."""
+
+    def __init__(self, model, data, inputs, worn, uses, chars, samples, available):
+        self.model, self.data, self.inputs, self.worn, self.uses = model, data, inputs, worn, uses
+        self.chars, self.samples, self.available = chars, samples, available
+
+    def __call__(self, plans):
+        groups = self._weapon_groups(plans)
+        scores = [dict.fromkeys(self.available, 0.) for _ in plans]
+        covered = [0] * len(plans)
+        for args, base, weight, scale in self.samples:
+            for key, swaps in groups.items():
+                rows = self.model.model(c=self.chars[key], **args, swaps_only=True, threat_only=True,
+                                        swaps=swaps)["swaps"]
+                for k, result in rows.items():
+                    covered[k] += _add_score(scores[k], result, base, args, weight, scale)
+        for k, score in enumerate(scores):
+            for goal in score:
+                count = len(self.samples) - covered[k] if goal == "survival" else len(self.samples)
+                if count:
+                    score[goal] /= count
+            if covered[k]:
+                score["covered_pulls"] = covered[k]
+        return list(zip(plans, scores))
+
+    def _weapon_groups(self, plans):
+        """{weapon key: {plan index: summed stat change}}, with each new weapon's character added to chars."""
+        groups = defaultdict(dict)
+        for k, plan in enumerate(plans):
+            bonus, _ = set_delta(self.worn, plan, self.data, self.inputs["ASSUMPTIONS"])
+            weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
+            key = weapon["i"] if weapon else None
+            if key not in self.chars:
+                self.chars[key] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
+            groups[key][k] = mm.plus(self.uses, bonus, *(o["net"] for o in plan))
+        return groups
+
+
+def _add_score(score, result, base, args, weight, scale):
+    """Add one pull's result to a plan's goal scores; returns 1 when healing and absorbs cover all incoming damage
+    (time to death has no finite value then), else 0."""
+    pct = 100 * (result["threat"] / base["threat"] - 1)
+    score["threat"] += pct
+    score["damage"] += 100 * (result["dps"] / base["dps"] - 1)
+    if result["mana_left"] is None:
+        score.pop("mana", None)
+    elif "mana" in score:
+        score["mana"] += result["mana_left"] - base["mana_left"]
+    if "survival" not in score:
+        return 0
+    if result["net_dtps"] <= NET_DTPS_EPSILON:
+        score.pop("balanced", None)
+        return 1
+    diff = result["ln_ttd"] - base["ln_ttd"]
+    score["survival"] += 100 * math.expm1(diff / 100)
+    if "balanced" in score:
+        # the Stamina weight carries the model's survival scale, so the difference takes it too
+        score["balanced"] += (scale * diff + args["a"]["LAM"] * pct) / weight
+    return 0
+
+
+def best_plan(model, data, inputs, pulls, inventory):
     """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
     links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
     the pulls cannot score it."""
@@ -227,52 +291,7 @@ def best_plan(model, data, inputs, pulls, inventory):  # noqa: C901
     if any(base["mana_left"] is None for _, base, _, _ in samples):
         available.remove("mana")
 
-    def evaluate(plans):
-        """Score each plan (a list of swaps) on every sample pull, grouped by the weapon it wields. Returns [(plan,
-        {goal: weighted percent change})] and counts the pulls where healing and absorbs cover all incoming damage
-        under covered_pulls."""
-        groups = defaultdict(dict)
-        for k, plan in enumerate(plans):
-            bonus, _ = set_delta(worn, plan, data, inputs["ASSUMPTIONS"])
-            weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
-            key = weapon["i"] if weapon else None
-            if key not in chars:
-                chars[key] = mm.weapon_char(chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
-            groups[key][k] = mm.plus(uses, bonus, *(o["net"] for o in plan))
-        scores = [dict.fromkeys(available, 0.) for _ in plans]
-        covered = [0] * len(plans)
-        for args, base, weight, scale in samples:
-            for key, swaps in groups.items():
-                rows = model.model(c=chars[key], **args, swaps_only=True, threat_only=True, swaps=swaps)["swaps"]
-                for k, result in rows.items():
-                    score = scores[k]
-                    pct = 100 * (result["threat"] / base["threat"] - 1)
-                    score["threat"] += pct
-                    score["damage"] += 100 * (result["dps"] / base["dps"] - 1)
-                    if result["mana_left"] is None:
-                        score.pop("mana", None)
-                    elif "mana" in score:
-                        score["mana"] += result["mana_left"] - base["mana_left"]
-                    if "survival" not in score:
-                        continue
-                    # Time to death has no finite value when healing and absorbs cover incoming damage.
-                    if result["net_dtps"] <= NET_DTPS_EPSILON:
-                        covered[k] += 1
-                        score.pop("balanced", None)
-                        continue
-                    diff = result["ln_ttd"] - base["ln_ttd"]
-                    score["survival"] += 100 * math.expm1(diff / 100)
-                    if "balanced" in score:
-                        # the Stamina weight carries the model's survival scale, so the difference takes it too
-                        score["balanced"] += (scale * diff + args["a"]["LAM"] * pct) / weight
-        for k, score in enumerate(scores):
-            for goal in score:
-                count = len(samples) - covered[k] if goal == "survival" else len(samples)
-                if count:
-                    score[goal] /= count
-            if covered[k]:
-                score["covered_pulls"] = covered[k]
-        return list(zip(plans, scores))
+    evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
 
     results, exact = search(inventory, worn, evaluate, len(samples))
     goals, selected = {}, {}

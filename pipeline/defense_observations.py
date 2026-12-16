@@ -157,75 +157,107 @@ def _count_potions(uses, potions, counts):
             counts["mana" if sid == SATCHEL_MANA else "health"] += value
 
 
-def _scan_segment(events, me, counts, cooldowns=None):  # noqa: C901
+def _scan_segment(events, me, counts, cooldowns=None):
     """Add one log segment's trials to counts: talent ranks and worn items from your COMBATANT_INFO records, the
     defensive effects and item procs that followed incoming attacks (match_attacks), and health and mana from potions
     used. cooldowns carries each effect's internal cooldown between segments."""
-    effects = defaultdict(list)
-    attacks, uses, potions, contacts = [], [], [], []
-    ranks, pieces, known, coated = {}, 0, float("-inf"), False
-    worn, proc_ids, last_proc = {}, {}, {}
-    weapon = None
-    pool = None
+    segment = _Segment(me, counts, cooldowns)
     for e in events:
+        segment.add(e)
+    _count_potions(segment.uses, segment.potions, counts)
+    match_attacks(segment.attacks, segment.effects, counts, segment.contacts)
+
+
+class _Segment:
+    """The state of one log segment's scan: your latest COMBATANT_INFO (talent ranks, worn items, weapon) and the
+    attacks, effects, potions and contacts seen so far."""
+
+    def __init__(self, me, counts, cooldowns):
+        self.me, self.counts, self.cooldowns = me, counts, cooldowns
+        self.effects = defaultdict(list)
+        self.attacks, self.uses, self.potions, self.contacts = [], [], [], []
+        self.ranks, self.pieces, self.known, self.coated = {}, 0, float("-inf"), False
+        self.worn, self.proc_ids, self.last_proc = {}, {}, {}
+        self.weapon = None
+        self.pool = None
+
+    def add(self, e):
+        me = self.me
         if e.ev == "COMBATANT_INFO":
-            if len(e.row) <= combatant_info.CI_GUID or e.row[combatant_info.CI_GUID] != me:
-                continue
-            state = _combatant(e, cooldowns)
-            if state is None:
-                known = float("-inf")
-                continue
-            known, ranks, pieces, worn, proc_ids, weapon, coated = state
-            continue
+            self._combatant(e)
+            return
         if me not in (e.src, e.dst):
-            continue
-        t, v, sid = e.t, e.ev, e.spell_id
+            return
         _, maximum = ro._mana(e, me)
         if maximum and isfinite(maximum):
-            pool = maximum
-        if worn and t <= known:
-            _count_procs(e, me, worn, proc_ids, last_proc, counts)
-        if (v in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and weapon
-                and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and combatlog_lines.int_or_none(e.row[10]) == weapon):
-            coated = v == "ENCHANT_APPLIED"
+            self.pool = maximum
+        if self.worn and e.t <= self.known:
+            _count_procs(e, me, self.worn, self.proc_ids, self.last_proc, self.counts)
+        if (e.ev in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and self.weapon and len(e.row) >= 11
+                and e.row[9] == "Shadow Oil" and combatlog_lines.int_or_none(e.row[10]) == self.weapon):
+            self.coated = e.ev == "ENCHANT_APPLIED"
         if e.src == me:
-            if v == "SPELL_CAST_SUCCESS" and sid == SATCHEL_HIT:
-                uses.append(round(t * 1000))
-            if e.dst == me and (sid, v) in ((SATCHEL_HEAL, "SPELL_HEAL"), (SATCHEL_MANA, "SPELL_ENERGIZE"),
-                                           (SATCHEL_SPEED, "SPELL_AURA_APPLIED"), (SATCHEL_HIT, "SPELL_DAMAGE")):
-                potions.append((round(t * 1000), sid, _potion_amount(sid, e.sfx)))
-            if coated and t <= known:
-                if v == "SWING_DAMAGE" or (v == "SPELL_DAMAGE" and e.spell_name == "Holy Strike"):
-                    if _amount(e.sfx, 0) is not None:
-                        counts["oil_attacks"] += 1
-                if sid == 350026 and v in ("SPELL_DAMAGE", "SPELL_MISSED"):
-                    amount = _amount(e.sfx, 0) if v == "SPELL_DAMAGE" else 0
-                    if amount is not None:
-                        counts["oil_hits"] += 1
-                        counts["oil_damage"] += amount
+            self._own_use(e)
         if e.dst != me:
-            continue
+            return
         if (combatlog_lines.is_hostile_npc(e.src, e.src_flags)
-                and v in combatlog_lines.DAMAGE_EVENTS | combatlog_lines.MISS_EVENTS):
-            outcome = _attack_outcome(e, v)
-            if outcome is None:
-                continue
-            kind, hurt = outcome
-            attacks.append((t, v.startswith("SWING_"), kind, hurt,
-                            ranks if t <= known else {}, pieces if t <= known else 0))
-            if ro.ogre_contact(e):
-                contacts.append(t)
-        if e.src != me:
-            continue
+                and e.ev in combatlog_lines.DAMAGE_EVENTS | combatlog_lines.MISS_EVENTS):
+            self._attack(e)
+        if e.src == me:
+            self._own_effect(e)
+
+    def _combatant(self, e):
+        if len(e.row) <= combatant_info.CI_GUID or e.row[combatant_info.CI_GUID] != self.me:
+            return
+        state = _combatant(e, self.cooldowns)
+        if state is None:
+            self.known = float("-inf")
+            return
+        self.known, self.ranks, self.pieces, self.worn, self.proc_ids, self.weapon, self.coated = state
+
+    def _own_use(self, e):
+        """Satchel uses and potions you took, and Shadow Oil attacks and hits while your weapon is coated."""
+        t, v, sid, counts = e.t, e.ev, e.spell_id, self.counts
+        if v == "SPELL_CAST_SUCCESS" and sid == SATCHEL_HIT:
+            self.uses.append(round(t * 1000))
+        if e.dst == self.me and (sid, v) in ((SATCHEL_HEAL, "SPELL_HEAL"), (SATCHEL_MANA, "SPELL_ENERGIZE"),
+                                            (SATCHEL_SPEED, "SPELL_AURA_APPLIED"), (SATCHEL_HIT, "SPELL_DAMAGE")):
+            self.potions.append((round(t * 1000), sid, _potion_amount(sid, e.sfx)))
+        if not (self.coated and t <= self.known):
+            return
+        if v == "SWING_DAMAGE" or (v == "SPELL_DAMAGE" and e.spell_name == "Holy Strike"):
+            if _amount(e.sfx, 0) is not None:
+                counts["oil_attacks"] += 1
+        if sid == 350026 and v in ("SPELL_DAMAGE", "SPELL_MISSED"):
+            amount = _amount(e.sfx, 0) if v == "SPELL_DAMAGE" else 0
+            if amount is not None:
+                counts["oil_hits"] += 1
+                counts["oil_damage"] += amount
+
+    def _attack(self, e):
+        """An enemy's attack on you, with the talent ranks and set pieces known at the time."""
+        outcome = _attack_outcome(e, e.ev)
+        if outcome is None:
+            return
+        kind, hurt = outcome
+        t, known = e.t, self.known
+        self.attacks.append((t, e.ev.startswith("SWING_"), kind, hurt,
+                             self.ranks if t <= known else {}, self.pieces if t <= known else 0))
+        if ro.ogre_contact(e):
+            self.contacts.append(t)
+
+    def _own_effect(self, e):
+        """A defensive effect of yours landing on you: refund, Redoubt, Reckoning, Resolve, Ogre stacks."""
+        t, v, sid, effects, counts = e.t, e.ev, e.spell_id, self.effects, self.counts
         if v == "SPELL_ENERGIZE" and sid == 1310925:
             amount = _gross_mana(e.sfx)
             if amount is None:
-                continue
+                return
             effects["refund"].append(t)
-            if pool and ranks.get(110874) == 2 and t <= known:
+            if self.pool and self.ranks.get(110874) == 2 and t <= self.known:
                 counts["refund_samples"] += 1
-                counts["refund_fraction"] += amount / pool
-                counts["refund_match"] += int(abs(amount - pool * .04) <= 1)
+                counts["refund_fraction"] += amount / self.pool
+                counts["refund_match"] += int(abs(amount - self.pool * .04) <= 1)
         if e.spell_name == "Redoubt" and v in redoubt_observations.PROC_EVENTS:
             effects["red"].append(t)
         if sid == 1326084 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
@@ -240,8 +272,6 @@ def _scan_segment(events, me, counts, cooldowns=None):  # noqa: C901
             # the refresh remains. Use the same 60 ms pairing limit as other trials.
             if not effects["ogre"] or round(t * 1000) - round(effects["ogre"][-1] * 1000) > 60:
                 effects["ogre"].append(t)
-    _count_potions(uses, potions, counts)
-    match_attacks(attacks, effects, counts, contacts)
 
 
 def _count_procs(e, me, worn, proc_ids, last_proc, counts):

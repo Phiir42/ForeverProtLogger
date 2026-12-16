@@ -784,7 +784,60 @@ def _second_pass_swaps(rows, chars, zero_misses):
     return swaps2, chars2
 
 
-def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):  # noqa: C901
+def _gear_options(data, d, slots, equipped, general, inventory):
+    """(options, unusable, no_slot, no_shield, incomplete_weapons): every legal swap of a bag or bank item into
+    each slot it fits, and the items left out with why. Adds each swap to inventory when one is given."""
+    items = data.get("items") or {}
+    sets = {s["set_id"]: s for s in items.get("sets") or []}
+    resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
+    cands = [(enchants.base_item(r), where) for where in ("bags", "bank") for r in items.get(where) or []]
+    unusable, opts = [], []
+    refusals = dict(no_slot=[], no_shield=[], incomplete_weapons=[])
+    for i, (r, where) in enumerate(cands):
+        replacement_slot = r.get("_replacement_slot")
+        ss = [replacement_slot] if replacement_slot is not None else slots.get(r.get("equip_loc") or "")
+        if not ss:
+            refusals["no_slot"].append(r)
+            continue
+        if not r.get("usable"):
+            unusable.append(r)
+            continue
+        _slot_options(i, r, where, ss, equipped, sets, resolve, d, general, inventory, opts, refusals)
+    return opts, unusable, refusals["no_slot"], refusals["no_shield"], refusals["incomplete_weapons"]
+
+
+def _slot_options(i, r, where, ss, equipped, sets, resolve, d, general, inventory, opts, refusals):
+    """Add candidate r's swap into each slot it can take (the first empty one in general mode) to opts."""
+    replacement_slot = r.get("_replacement_slot")
+    cur = [(s, equipped.get(s)) for s in ss]
+    empty = [s for s, e in cur if e is None]
+    for slot, old in ([(empty[0], None)] if general and empty else cur):
+        refused = _off_hand_refusal(r, old, slot, general)
+        if refused == "no_slot":
+            refusals["no_slot"].append(r)
+        elif refused == "no_shield":
+            refusals["no_shield"].append(r)
+        if refused:
+            continue
+        if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
+            refusals["incomplete_weapons"].append(r["name"])
+            continue
+        net, swim = _swap_net(r, old, d["ASSUMPTIONS"])
+        # A second swap can remove a unique-equipped conflict.
+        if inventory is not None and replacement_slot is None and not r.get("_hypothetical"):
+            inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
+        if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
+            continue
+        g = set_completion(r, old, sets, equipped.values(), resolve=resolve, assumptions=d["ASSUMPTIONS"])
+        loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"), d["ASSUMPTIONS"])
+        if loss:
+            net = plus(net, loss["stats"], sign=[1, -1])
+        opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
+                         set_loss=loss, swim=swim,
+                         set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
+
+
+def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
     """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
     slots = items.get("slots") or {}
@@ -797,45 +850,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     equipped = {r["slot"]: enchants.base_item(r) for r in items.get("equipped") or []}
     if "ITEM_RATES" not in d["ASSUMPTIONS"]:
         d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "ITEM_RATES": item_effects.rates(d)}}
-    sets = {s["set_id"]: s for s in items.get("sets") or []}
-    resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
-    cands = [(enchants.base_item(r), where) for where in ("bags", "bank") for r in items.get(where) or []]
-    unusable, no_slot, no_shield, incomplete_weapons, opts = [], [], [], [], []
-    for i, (r, where) in enumerate(cands):
-        replacement_slot = r.get("_replacement_slot")
-        ss = [replacement_slot] if replacement_slot is not None else slots.get(r.get("equip_loc") or "")
-        if not ss:
-            no_slot.append(r)
-            continue
-        if not r.get("usable"):
-            unusable.append(r)
-            continue
-        cur = [(s, equipped.get(s)) for s in ss]
-        empty = [s for s, e in cur if e is None]
-        for slot, old in ([(empty[0], None)] if general and empty else cur):
-            refused = _off_hand_refusal(r, old, slot, general)
-            if refused == "no_slot":
-                no_slot.append(r)
-            elif refused == "no_shield":
-                no_shield.append(r)
-            if refused:
-                continue
-            if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
-                incomplete_weapons.append(r["name"])
-                continue
-            net, swim = _swap_net(r, old, d["ASSUMPTIONS"])
-            # A second swap can remove a unique-equipped conflict.
-            if inventory is not None and replacement_slot is None and not r.get("_hypothetical"):
-                inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
-            if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
-                continue
-            g = set_completion(r, old, sets, equipped.values(), resolve=resolve, assumptions=d["ASSUMPTIONS"])
-            loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"), d["ASSUMPTIONS"])
-            if loss:
-                net = plus(net, loss["stats"], sign=[1, -1])
-            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
-                             set_loss=loss, swim=swim,
-                             set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
+    opts, unusable, no_slot, no_shield, incomplete_weapons = _gear_options(data, d, slots, equipped, general, inventory)
     if options_only:
         return opts
     if general:

@@ -25,7 +25,7 @@ def _seconds(stamp):
     raise ValueError(stamp)
 
 
-def scan(lines, me):  # noqa: C901
+def scan(lines, me):
     """Effects, dispels and your Cleanse and Purify casts from combat log lines. Periodic damage is the amount
     after resistances (SPELL_PERIODIC_DAMAGE, field 31 with advanced logging)."""
     running, effects, dispels, casts, zone = {}, [], [], [], None
@@ -50,41 +50,49 @@ def scan(lines, me):  # noqa: C901
         if len(r) < 12:
             continue
         src, dst, name = r[1], r[5], r[10]
-        spell_id = int(r[9]) if r[9].isdigit() else None
         if event == "SPELL_CAST_SUCCESS":
             if src == me and name in REMOVES:
                 casts.append(dict(t=t, spell=name, target=dst))
-            continue
-        if event == "SPELL_DISPEL":
-            removed = int(r[12]) if len(r) > 13 and r[12].isdigit() else None
-            if dst.startswith("Player-") and removed is not None:
-                dispels.append(dict(t=t, spell=name, by_me=src == me, target=dst, removed_id=removed,
-                                    removed=r[13]))
-                effect = running.get((dst, removed))
-                if effect is not None:
-                    effect["dispelled"] = name
-            continue
-        if not dst.startswith("Player-") or not src.startswith("Creature-"):
-            continue
-        key = (dst, spell_id)
-        if event == "SPELL_AURA_APPLIED":
-            if r[12:13] != ["DEBUFF"] or int(r[7], 16) & 0xF not in GROUP:
-                continue
-            if key in running:
-                effects.append(running.pop(key))
-            running[key] = dict(t=t, end=None, spell_id=spell_id, name=name, source=r[2], on_me=dst == me,
-                                zone=zone, ticks=[], dispelled=None)
-        elif event == "SPELL_AURA_REMOVED":
-            effect = running.pop(key, None)
-            if effect is not None:
-                effect["end"] = t
-                effects.append(effect)
-        elif event == "SPELL_PERIODIC_DAMAGE":
-            effect = running.get(key)
-            if effect is not None and len(r) > 31 and r[31].lstrip("-").isdigit():
-                effect["ticks"].append((round(t - effect["t"], 3), int(r[31])))
+        elif event == "SPELL_DISPEL":
+            _dispel(t, r, me, running, dispels)
+        elif dst.startswith("Player-") and src.startswith("Creature-"):
+            _debuff_event(t, event, r, me, zone, running, effects)
     effects.extend(running.values())
     return dict(effects=effects, dispels=dispels, casts=casts)
+
+
+def _dispel(t, r, me, running, dispels):
+    """A dispel on a player: recorded, and the running effect it removed marked."""
+    src, dst, name = r[1], r[5], r[10]
+    removed = int(r[12]) if len(r) > 13 and r[12].isdigit() else None
+    if dst.startswith("Player-") and removed is not None:
+        dispels.append(dict(t=t, spell=name, by_me=src == me, target=dst, removed_id=removed, removed=r[13]))
+        effect = running.get((dst, removed))
+        if effect is not None:
+            effect["dispelled"] = name
+
+
+def _debuff_event(t, event, r, me, zone, running, effects):
+    """A creature's debuff on a group member: applied, removed or ticking."""
+    dst, name = r[5], r[10]
+    spell_id = int(r[9]) if r[9].isdigit() else None
+    key = (dst, spell_id)
+    if event == "SPELL_AURA_APPLIED":
+        if r[12:13] != ["DEBUFF"] or int(r[7], 16) & 0xF not in GROUP:
+            return
+        if key in running:
+            effects.append(running.pop(key))
+        running[key] = dict(t=t, end=None, spell_id=spell_id, name=name, source=r[2], on_me=dst == me,
+                            zone=zone, ticks=[], dispelled=None)
+    elif event == "SPELL_AURA_REMOVED":
+        effect = running.pop(key, None)
+        if effect is not None:
+            effect["end"] = t
+            effects.append(effect)
+    elif event == "SPELL_PERIODIC_DAMAGE":
+        effect = running.get(key)
+        if effect is not None and len(r) > 31 and r[31].lstrip("-").isdigit():
+            effect["ticks"].append((round(t - effect["t"], 3), int(r[31])))
 
 
 def log_paths(items, since=None):

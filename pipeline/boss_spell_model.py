@@ -443,17 +443,36 @@ def _median_base(s, periodic=None):
     return statistics.median(values) if values else None
 
 
-def measured(spell, rec, level, life, units=1):  # noqa: C901
+def measured(spell, rec, level, life, units=1):
     """Apply what the logs recorded of this spell from this boss: its first cast and repeat times, the amount per hit
     before mitigation, the share of casts that reached you and the hits per cast of damage over time. A spell with
     no cast event in the log (a debuff or a proc) takes its timing and its share on you from its uses on the group
     (boss_spell_logs.USE_GAP)."""
     s = rec
+    casts = _timing(spell, s)
+    _reach(spell, s, casts, life)
+    if s["hits"] >= 2:
+        spell["measured"] = dict(amount=_median_base(s), level=level, hits=s["hits"], casts=casts)
+    for part in spell["parts"]:
+        if part.get("logged"):
+            amount = _median_base(s, part["kind"] == "dot")
+            if amount:
+                part["measured"] = dict(amount=amount, level=level)
+    expect = bs.expected_casts(spell, life / max(units, 1)) * max(units, 1) * spell.get("chance", 1.0)
+    if casts and spell.get("repeat") and expect >= 1:
+        spell["rate"] = round(min(RATE_CAP, casts / expect), 3)
+    if spell.get("source") != "logs":
+        spell["source"] = spell.get("source", "cmangos") + ", logs"
+    return spell
+
+
+def _timing(spell, s):
+    """Set the spell's first cast and repeat times from its casts (or its uses on the group when the log has no
+    cast); returns the number of casts, or of uses."""
     casts = s["success"] or s["start"]
     first, gaps = s["first"], s["gaps"]
-    uses, uses_me = s.get("uses", 0), s.get("uses_me", 0)
-    if not casts and uses:
-        casts, first, gaps = uses, s.get("use_first") or [], s.get("use_gaps") or []
+    if not casts and s.get("uses", 0):
+        casts, first, gaps = s.get("uses", 0), s.get("use_first") or [], s.get("use_gaps") or []
     if first:
         # The later half of first casts is left out: a boss reset and pulled again (Overseer Wrex's Mortal Strike at
         # 11, 13 and 106 seconds in Alcaz Prison) or engaged late sets the latest, and a range to it would leave the
@@ -463,6 +482,12 @@ def measured(spell, rec, level, life, units=1):  # noqa: C901
         spell["repeat"] = quartiles(gaps)
     elif len(gaps) == 1:
         spell["repeat"] = [gaps[0], gaps[0]]
+    return casts
+
+
+def _reach(spell, s, casts, life):
+    """Set the share of casts that reached you (tank) and the hits per cast of each part."""
+    uses, uses_me = s.get("uses", 0), s.get("uses_me", 0)
     reached = s["hits"] + sum(v for k, v in s["miss"].items())
     periodic = s["periodic"] * 2 > s["hits"]
     ticks = s["periodic"]
@@ -499,19 +524,6 @@ def measured(spell, rec, level, life, units=1):  # noqa: C901
         spell.update(first=[0.0, round(gap, 2)], repeat=[round(gap, 2), round(gap, 2)], tank=1.0)
         for part in spell["parts"]:
             part["hits"] = 1
-    if s["hits"] >= 2:
-        spell["measured"] = dict(amount=_median_base(s), level=level, hits=s["hits"], casts=casts)
-    for part in spell["parts"]:
-        if part.get("logged"):
-            amount = _median_base(s, part["kind"] == "dot")
-            if amount:
-                part["measured"] = dict(amount=amount, level=level)
-    expect = bs.expected_casts(spell, life / max(units, 1)) * max(units, 1) * spell.get("chance", 1.0)
-    if casts and spell.get("repeat") and expect >= 1:
-        spell["rate"] = round(min(RATE_CAP, casts / expect), 3)
-    if spell.get("source") != "logs":
-        spell["source"] = spell.get("source", "cmangos") + ", logs"
-    return spell
 
 
 # Casts at the database's chance to reach the tank added to a boss's logged casts when its share is measured. A

@@ -300,7 +300,7 @@ def repeated_changes(rows):
     return lines
 
 
-def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):  # noqa: C901
+def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
     """Compare native Iron Creed windows with six seconds after each successful Holy Strike."""
     if not player:
         return None
@@ -315,34 +315,8 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):  # no
     if not (events or carry or strikes):
         return None
     length = trace["length"]
-    active = (0, -1) if carry else None
-    windows, starts = [], []
-    until = carry["remaining"] if carry else None
-    if carry:
-        strikes_with_carry = [(carry["t"], -1), *strikes]
-    else:
-        strikes_with_carry = strikes
-    valid = True
-    for e in events:
-        point = (e["t"], e["order"])
-        if e["event"] in ("applied", "refresh"):
-            if active is not None and point[0] > until + .05:
-                valid = False
-            if active is None and e["event"] == "refresh":
-                valid = False
-            active = active or point
-            until = point[0] + 6
-            starts.append(point[0])
-        elif e["event"] == "removed":
-            if active is None:
-                valid = False
-            else:
-                windows.append((active, point))
-                active = None
-    if active is not None:
-        if length > until + .05:
-            valid = False
-        windows.append((active, (length, float("inf"))))
+    windows, starts, valid = _creed_windows(events, carry, length)
+    strikes_with_carry = [(carry["t"], -1), *strikes] if carry else strikes
     predicted = [(s, (round(s[0] + 6, 3), -1)) for s in strikes_with_carry]
     covered = modeled = different = total = 0
     groups = defaultdict(lambda: ([], []))
@@ -379,6 +353,45 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):  # no
                     amount = hit["amount"] / (.98 if observed else 1)
                     timing["gained" if changed else "lost"] += 1
                     timing["delta"] += amount * (-.02 if changed else .02)
+    comparisons = _creed_comparisons(groups, trace)
+    return dict(strikes=len(strikes), starts=len(starts), valid=valid, total=total, covered=covered,
+                modeled=modeled, different=different, length=length, carry=bool(carry),
+                seconds=sum(b[0] - a[0] for a, b in windows), comparisons=comparisons, timing=timing)
+
+
+def _creed_windows(events, carry, length):
+    """(windows, starts, valid): the logged Iron Creed windows as ((t, order), (t, order)) pairs, the application
+    times, and False when a removal is missing past the six seconds or a removal or refresh has no application."""
+    active = (0, -1) if carry else None
+    windows, starts = [], []
+    until = carry["remaining"] if carry else None
+    valid = True
+    for e in events:
+        point = (e["t"], e["order"])
+        if e["event"] in ("applied", "refresh"):
+            if active is not None and point[0] > until + .05:
+                valid = False
+            if active is None and e["event"] == "refresh":
+                valid = False
+            active = active or point
+            until = point[0] + 6
+            starts.append(point[0])
+        elif e["event"] == "removed":
+            if active is None:
+                valid = False
+            else:
+                windows.append((active, point))
+                active = None
+    if active is not None:
+        if length > until + .05:
+            valid = False
+        windows.append((active, (length, float("inf"))))
+    return windows, starts, valid
+
+
+def _creed_comparisons(groups, trace):
+    """Swing damage per base without and with Iron Creed, for each enemy, armor and crushing group with two or more
+    swings each way."""
     comparisons = []
     for (target, armor, crush), (off, on) in groups.items():
         if min(len(off), len(on)) < 2:
@@ -387,9 +400,7 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):  # no
         comparisons.append(dict(enemy=trace.get("targets", {}).get(target, {}).get("name") or "Unknown",
                                 armor=armor, crush=crush, off=len(off), on=len(on), before=before, during=during,
                                 reduction=1 - during / before))
-    return dict(strikes=len(strikes), starts=len(starts), valid=valid, total=total, covered=covered,
-                modeled=modeled, different=different, length=length, carry=bool(carry),
-                seconds=sum(b[0] - a[0] for a, b in windows), comparisons=comparisons, timing=timing)
+    return comparisons
 
 
 def creed_lines(rows):

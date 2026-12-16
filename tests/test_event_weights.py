@@ -115,3 +115,32 @@ class Prices(unittest.TestCase):
         self.assertEqual(reduced(False).swing_bases, (300, None))
         self.assertEqual(reduced(False).other_hits, ((1, 45),))
         self.assertEqual(mob.other_hits, ((1, 50),))
+
+    def test_changed_sheet_moves_avoidance_with_defense_and_weapon_damage_with_attack_power(self):
+        base = setup(char=dict(LEVEL=52, DODGE=5., PARRY=5., BLOCK=5., W_MIN=100., W_MAX=200., SPEED=2.8,
+                               W_SPEED=2.8))
+        sheet = gear_trials.changed(base, {"DEF": 10, "AP": 14, "BV": 6, "ARMOR": 50}, 2)
+        self.assertAlmostEqual(sheet.char["DODGE"], 5.8)
+        self.assertAlmostEqual(sheet.char["PARRY"], 5.8)
+        self.assertAlmostEqual(sheet.char["BLOCK"], 5.8)
+        self.assertAlmostEqual(sheet.char["W_MIN"], 100 + 2 * 14 * 2.8 / 14)
+        self.assertAlmostEqual(sheet.char["W_MAX"], 200 + 2 * 14 * 2.8 / 14)
+        self.assertEqual(sheet.char["ARMOR"], base.char["ARMOR"] + 100)
+        self.assertEqual(sheet.char["DEF"], base.char["DEF"] + 20)
+        self.assertEqual(sheet.values["BV_OFFSET"], base.values["BV_OFFSET"] + 12)
+        self.assertNotIn("BV", sheet.char)
+        self.assertEqual(base.char["DODGE"], 5.)
+
+    def test_changed_sheet_adds_spell_crit_from_intellect_and_direct_spell_crit(self):
+        base = setup()
+        per = base.values["INT_PER_SPELL_CRIT"]
+        self.assertAlmostEqual(gear_trials.changed(base, {"INT": per}, 1).char["HOLY_CRIT"], 1.)
+        self.assertAlmostEqual(gear_trials.changed(base, {"SCRIT": 1}, 2).char["HOLY_CRIT"], 2.)
+
+    def test_fixed_length_enemies_leave_at_the_recorded_time_with_health_untracked(self):
+        mob, = mobs(hp=1000)
+        party = ps.PartyDamage(times=(1.,), totals=(100.,), end=42.5, tail_dps=10.)
+        enc = gear_trials.fixed_length(ps.Encounter(mobs=(replace(mob, party=party),)))
+        self.assertEqual((enc.mobs[0].hp, enc.mobs[0].leave, enc.mobs[0].party), (None, 42.5, None))
+        self.assertEqual(enc.max_seconds, 42.5)
+

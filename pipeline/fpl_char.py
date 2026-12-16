@@ -238,7 +238,7 @@ def _speed_without(val, removed, weapon, consts, setv):
     return speed_note
 
 
-def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):  # noqa: C901
+def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
     # Another paladin's Blessing of Kings multiplies stats exactly as the player's own does, and the character the
     # model takes is the one with the player's own Kings, so it is kept as if it were the player's.
@@ -262,8 +262,27 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
     def flat(key):
         return sum(b["effects"].get(key, 0) for b in removed)
 
-    # effective stat now = (base + all buff points) x m_now; without the removed buffs: (base + kept points) x m_kept.
-    # m_now and m_kept are per stat: Kings-type multipliers times the stat's own percent buffs (spi_pct).
+    d = _stat_deltas(val, items, m_now, m_kept, flat)
+
+    def setv(key, value, why):
+        if value is None or val.get(key) is None:
+            return
+        c[key] = V(rnd(float(value), 3), "snapshot-minus-buffs", note=f"{val[key]} as recorded; {why}")
+
+    names = ", ".join(sorted({b["name"] for b in removed})) or "none"
+    _primary_changes(val, d, flat, g, weapon, consts, setv)
+    _defense_changes(val, d, flat, g, removed, armor_reference, consts, setv)
+    speed_note = _speed_without(val, removed, weapon, consts, setv)
+    sp_check = _spell_power_check(c, val, items, kept, consts)
+    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras),
+                                            stat_mult_kept=stat_mult(kept),
+                                            speed_check=speed_note, kings=kings_note)
+
+
+def _stat_deltas(val, items, m_now, m_kept, flat):
+    """Each primary stat's change when the removed buffs come off. The effective stat now is
+    (base + all buff points) x m_now; without the removed buffs it is (base + kept points) x m_kept. m_now and m_kept
+    are per stat: Kings-type multipliers times the stat's own percent buffs (spi_pct)."""
     st = {}
     for i, n in enumerate(STAT_NAMES):
         pts = flat(n) + flat("all_stats")
@@ -280,12 +299,11 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         x = items["unit_stat"].get(n)
         d[n] = (x / m_now[n] - st[n]) * m_kept[n] - x if x is not None else -st[n] * m_kept[n]
 
-    def setv(key, value, why):
-        if value is None or val.get(key) is None:
-            return
-        c[key] = V(rnd(float(value), 3), "snapshot-minus-buffs", note=f"{val[key]} as recorded; {why}")
+    return d
 
-    names = ", ".join(sorted({b["name"] for b in removed})) or "none"
+
+def _primary_changes(val, d, flat, g, weapon, consts, setv):
+    """Strength, Intellect, Spirit, health, mana, attack power and weapon damage without the removed buffs."""
     if d["str"]:
         setv("STR", val["STR"] + d["str"], f"{d['str']:+.1f} Strength")
     if d["int"]:
@@ -305,6 +323,10 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")
+
+
+def _defense_changes(val, d, flat, g, removed, armor_reference, consts, setv):
+    """Armor, crit, dodge, parry, block, hit, defense, MP5, spell power and resistances without the removed buffs."""
     armor = val.get("ARMOR")
     base, reason = _armor_without(armor, removed, armor_reference)
     darm = base - (armor or 0) + consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
@@ -333,11 +355,6 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         dres = flat("resist") + flat("resist_" + sch.lower())
         if dres and val.get("RES_" + sch) is not None:
             setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
-    speed_note = _speed_without(val, removed, weapon, consts, setv)
-    sp_check = _spell_power_check(c, val, items, kept, consts)
-    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras),
-                                            stat_mult_kept=stat_mult(kept),
-                                            speed_check=speed_note, kings=kings_note)
 
 
 # ---------------------------------------------------------------------------

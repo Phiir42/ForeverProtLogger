@@ -101,15 +101,27 @@ def band_order(selected, checks, character):
     return order
 
 
-def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):  # noqa: C901
+def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
     the order fitted to the newest run."""
     profiles = dict(result["profiles"])
-    plans, measured, openings, event_bands = {}, {}, {}, {}
-    durations = encounter_durations(result)
     if sessions and cumulative is None:
         cumulative = live_encounters.rotation_orders(character, sessions)
+    bands = cumulative["bands"] if cumulative else {}
+    plans, measured, openings, event_bands = _band_plans(result, character, sessions, cumulative, profiles)
+    _apply_band_orders(result, character, enemies, cumulative, bands, profiles)
+    return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
+                event_plans=event_bands,
+                seal_grids=seal_events.history_grids(character, cumulative, profiles),
+                lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
+
+
+def _band_plans(result, character, sessions, cumulative, profiles):
+    """(plans, encounter plans, openings, event trials) for each pull size from the event simulator; adds a theory
+    profile for each size and boss the run lacks, with the survival order where no history measured the size."""
+    plans, measured, openings, event_bands = {}, {}, {}, {}
+    durations = encounter_durations(result)
     bands = cumulative["bands"] if cumulative else {}
     weighted = rotation_cumulative.weigh(sessions or {}, character.char["LEVEL"])
     reserve = 0.
@@ -142,6 +154,11 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             for name, profile in profiles.items():
                 if (name if ATTACKERS.fullmatch(name) else "Single boss") == label:
                     profiles[name] = dict(profile, priority=trial["plans"]["survival"]["priority"], reserve=False)
+    return plans, measured, openings, event_bands
+
+
+def _apply_band_orders(result, character, enemies, cumulative, bands, profiles):
+    """Give each profile its band's chosen order, reserve, opening, Exorcism and Holy Wrath places and aura."""
     boss_choices = {}
     for label, band in bands.items():
         selected = live_encounters.choice(band)
@@ -170,10 +187,6 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             aura = checks.get("aura")
             if aura and aura["pick"] in character.spells:
                 profiles[name]["aura"] = aura["pick"]
-    return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
-                event_plans=event_bands,
-                seal_grids=seal_events.history_grids(character, cumulative, profiles),
-                lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
 
 def ground_plan_report(result):

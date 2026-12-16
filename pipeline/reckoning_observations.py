@@ -31,75 +31,95 @@ def taken(e):
     return None
 
 
-def measure(path, player, window=0.06):  # noqa: C901
+def measure(path, player, window=0.06):
     """Counts for one log, by Reckoning rank: eligible blocks, crits taken, procs credited to each, unattributed
     procs."""
     stats = {"events": collections.Counter(), "bad_lines": 0, "unexpected_layout": collections.Counter()}
-    me = None
-    segments = [collections.Counter()]          # counts between COMBATANT_INFO lines
-    ranks = []                                  # Reckoning rank at each COMBATANT_INFO, in order
-    pending = []                                # [time, kind, credited] of recent qualifying hits
-    last_block_proc = -1e9
+    scan = _Scan(player, window)
     first = None
     for e in combatlog_lines.iter_events(path, stats):
         if first is None:
             first = e.ts
-        if e.ev == "COMBATANT_INFO":
-            try:
-                info = combatant_info.parse_combatant_info(e.raw)
-            except ValueError:
-                continue
-            if me is not None and info["guid"] != me:
-                continue
-            if me is None:
-                continue                           # can't tell yet whose it is; the player shows up first
-            rank = next((t["rank"] for t in info["talents"] if t["node_id"] == RECKONING_NODE), 0)
-            ranks.append(rank)
-            segments.append(collections.Counter())
-            continue
-        if me is None:
-            for guid, name in ((e.src, e.src_name), (e.dst, e.dst_name)):
-                if guid.startswith("Player-") and name_of(name) == player:
-                    me = guid
-            if me is None:
-                continue
-        if e.dst != me:
-            continue
-        out = segments[-1]
-        if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE") and e.spell_name == "Reckoning":
-            live = [p for p in pending if not p[2] and 0 <= e.t - p[0] <= window]
-            pick = next((p for p in reversed(live) if p[1] == "crit"), live[-1] if live else None)
-            if pick is None:
-                out["unattributed_procs"] += 1
-                continue
-            pick[2] = True
-            out[pick[1] + "_procs"] += 1
-            if pick[1] in ("block", "absorb"):       # a proc after a full absorb was most likely a block
-                last_block_proc = pick[0]
-            continue
-        if not combatlog_lines.is_hostile_npc(e.src, e.src_flags):
-            continue
-        kind = taken(e)
-        if kind is None:
-            continue
-        if kind == "absorb":
-            out["full_absorbs"] += 1
-        elif kind == "block":
-            if e.t - last_block_proc < LOCKOUT_S:
-                out["blocks_in_lockout"] += 1
-                continue
-            out["blocks"] += 1
-        else:
-            out["crits"] += 1
-        pending = [p for p in pending if e.t - p[0] <= window] + [[e.t, kind, False]]
+        scan.add(e)
     by_rank = collections.defaultdict(collections.Counter)
-    for i, seg in enumerate(segments):
-        before = ranks[i - 1] if i > 0 else None
-        after = ranks[i] if i < len(ranks) else None
+    for i, seg in enumerate(scan.segments):
+        before = scan.ranks[i - 1] if i > 0 else None
+        after = scan.ranks[i] if i < len(scan.ranks) else None
         rank = before if before is not None and (after is None or after == before) else "?"
         by_rank[rank].update(seg)
     return dict(log=os.path.basename(path), date=first.date().isoformat() if first else None,
-                found_player=me is not None, by_rank=dict(by_rank))
+                found_player=scan.me is not None, by_rank=dict(by_rank))
+
+
+class _Scan:
+    """measure's running state: your GUID once seen, counts between COMBATANT_INFO lines (segments) with the
+    Reckoning rank at each line (ranks), and the recent qualifying hits ([time, kind, credited]) a proc can follow."""
+
+    def __init__(self, player, window):
+        self.player, self.window = player, window
+        self.me = None
+        self.segments = [collections.Counter()]
+        self.ranks = []
+        self.pending = []
+        self.last_block_proc = -1e9
+
+    def add(self, e):
+        if e.ev == "COMBATANT_INFO":
+            self._combatant(e)
+            return
+        if self.me is None:
+            for guid, name in ((e.src, e.src_name), (e.dst, e.dst_name)):
+                if guid.startswith("Player-") and name_of(name) == self.player:
+                    self.me = guid
+            if self.me is None:
+                return
+        if e.dst != self.me:
+            return
+        if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE") and e.spell_name == "Reckoning":
+            self._proc(e)
+        elif combatlog_lines.is_hostile_npc(e.src, e.src_flags):
+            self._hit(e)
+
+    def _combatant(self, e):
+        try:
+            info = combatant_info.parse_combatant_info(e.raw)
+        except ValueError:
+            return
+        # Until your GUID is known the line's owner can't be told; the player shows up first.
+        if self.me is None or info["guid"] != self.me:
+            return
+        self.ranks.append(next((t["rank"] for t in info["talents"] if t["node_id"] == RECKONING_NODE), 0))
+        self.segments.append(collections.Counter())
+
+    def _proc(self, e):
+        """Credit a Reckoning proc to the latest uncredited qualifying hit in the window, a crit first."""
+        out = self.segments[-1]
+        live = [p for p in self.pending if not p[2] and 0 <= e.t - p[0] <= self.window]
+        pick = next((p for p in reversed(live) if p[1] == "crit"), live[-1] if live else None)
+        if pick is None:
+            out["unattributed_procs"] += 1
+            return
+        pick[2] = True
+        out[pick[1] + "_procs"] += 1
+        if pick[1] in ("block", "absorb"):       # a proc after a full absorb was most likely a block
+            self.last_block_proc = pick[0]
+
+    def _hit(self, e):
+        """A hostile attack that reached you: a block (outside the proc lockout), a crit or a full absorb."""
+        out = self.segments[-1]
+        kind = taken(e)
+        if kind is None:
+            return
+        if kind == "absorb":
+            out["full_absorbs"] += 1
+        elif kind == "block":
+            if e.t - self.last_block_proc < LOCKOUT_S:
+                out["blocks_in_lockout"] += 1
+                return
+            out["blocks"] += 1
+        else:
+            out["crits"] += 1
+        self.pending = [p for p in self.pending if e.t - p[0] <= self.window] + [[e.t, kind, False]]
 
 
 def rate(k, n):

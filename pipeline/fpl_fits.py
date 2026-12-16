@@ -102,13 +102,27 @@ def _conversion_points(st, auras, sid, new_state, lvl, consts, sink):
         sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
 
 
-def measure_conversions(snaps, snap, consts, buff_info):  # noqa: C901
+def measure_conversions(snaps, snap, consts, buff_info):
     """Conversion factors from snapshots at the snapshot's level with the same talents. Each slope comes from the
     changes between consecutive snapshots (change_fit), so a step in something the snapshots don't record, such as a
     skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.
     A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them.
     A snapshot with an unknown buff can't be cleared of it and is left out; so is one that lists no aura while its
     stats show buffs (unread_aura_evidence). The notes name both."""
+    lvl, pts, unread, unknown = _conversion_series(snaps, snap, consts, buff_info)
+    out = {}
+    for key in list(pts) + [k for k in unread if k not in pts]:
+        p, lo = pts.get(key, []), _left_out(key, unread, unknown)
+        if key == "SPI_REGEN":
+            _spirit_fit(out, p, lvl, lo, consts)
+        else:
+            _change_conversion(out, key, p, lvl, lo, consts)
+    return out
+
+
+def _conversion_series(snaps, snap, consts, buff_info):
+    """(level, points by conversion, points of snapshots whose buffs weren't read, ids of snapshots with an unknown
+    buff) from the snapshots at snap's level with its talents."""
     lvl, tk = level_of(snap), talent_key(snap)
     series, seen = [], set()
     for s in snaps:
@@ -132,64 +146,69 @@ def measure_conversions(snaps, snap, consts, buff_info):  # noqa: C901
                 sink = unread
         _conversion_points(st, auras, s.get("id"), new_state, lvl, consts, sink)
 
-    def left_out(key):
-        parts, ids = [], sorted({q[2] for q in unread.get(key, [])})
-        if ids:
-            parts.append(", ".join(f"#{i}" for i in ids)
-                         + (" is left out: it lists no aura while its" if len(ids) == 1 else
-                            " are left out: they list no aura while their") + " stats show buffs")
-        if unknown:
-            parts.append(", ".join(f"#{i}" for i in unknown)
-                         + (" is left out: it lists a buff" if len(unknown) == 1 else " are left out: they list buffs")
-                         + " that constants.yaml doesn't have")
-        return "; ".join(parts)
+    return lvl, pts, unread, unknown
 
-    out = {}
-    for key in list(pts) + [k for k in unread if k not in pts]:
-        p, lo = pts.get(key, []), left_out(key)
-        if key == "SPI_REGEN":
-            f = slope_fit(p) if p else None
-            if f:
-                b, a, se, nx = f
-                src = f"snapshots:n={len(p)}"
-                out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4), note=f"level {lvl}: mana per second per "
-                                     "Spirit outside the five-second rule (GetManaRegen)" + (f"; {lo}" if lo else ""))
-                out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per "
-                                                                  "second" + (f"; {lo}" if lo else ""))
-            elif lo:
-                why = f"not measured from the snapshots at level {lvl} (it needs two with different values); {lo}"
-                for k in ("SPI_REGEN", "REGEN_BASE"):
-                    out[k] = V(consts["conversions"][k], "constants.yaml", note=why)
-            continue
-        f = change_fit(p)
-        b, se, nx = f["slope"], f["se"], f["nx"]
-        xl, yl = CONVERSION_LABELS[key]
-        steps = step_text(f["steps"], p, xl, yl)
-        spans = "that span" if len(f["steps"]) == 1 else "those spans"
-        if b is None:
-            if f["changes"]:               # every change in the stat is in or next to a step
-                note = (f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
-                        f"consecutive snapshots is in or next to {spans}")
-            else:
-                note = f"not measured from the snapshots at level {lvl} (it needs two with different values)"
-                if steps:
-                    note += f"; {steps}"
-            if lo:
-                note += f"; {lo}"
-            if f["changes"] or steps or lo:
-                out[key] = V(consts["conversions"][key], "constants.yaml", note=note)
-            continue
-        src = f"snapshots:n={f['n']}"
-        note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
-        if steps:
-            note += f"; {steps}, so the changes in and next to {spans} are left out"
+
+def _left_out(key, unread, unknown):
+    """Note text naming the snapshots left out of a conversion's fit."""
+    parts, ids = [], sorted({q[2] for q in unread.get(key, [])})
+    if ids:
+        parts.append(", ".join(f"#{i}" for i in ids)
+                     + (" is left out: it lists no aura while its" if len(ids) == 1 else
+                        " are left out: they list no aura while their") + " stats show buffs")
+    if unknown:
+        parts.append(", ".join(f"#{i}" for i in unknown)
+                     + (" is left out: it lists a buff" if len(unknown) == 1 else " are left out: they list buffs")
+                     + " that constants.yaml doesn't have")
+    return "; ".join(parts)
+
+
+def _spirit_fit(out, p, lvl, lo, consts):
+    """SPI_REGEN and REGEN_BASE from one point per state (the fit needs its intercept)."""
+    f = slope_fit(p) if p else None
+    if f:
+        b, a, se, nx = f
+        src = f"snapshots:n={len(p)}"
+        out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4), note=f"level {lvl}: mana per second per "
+                             "Spirit outside the five-second rule (GetManaRegen)" + (f"; {lo}" if lo else ""))
+        out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per "
+                                                          "second" + (f"; {lo}" if lo else ""))
+    elif lo:
+        why = f"not measured from the snapshots at level {lvl} (it needs two with different values); {lo}"
+        for k in ("SPI_REGEN", "REGEN_BASE"):
+            out[k] = V(consts["conversions"][k], "constants.yaml", note=why)
+
+
+def _change_conversion(out, key, p, lvl, lo, consts):
+    """One conversion from the changes between consecutive snapshots, or the constants.yaml value with a note."""
+    f = change_fit(p)
+    b, se, nx = f["slope"], f["se"], f["nx"]
+    xl, yl = CONVERSION_LABELS[key]
+    steps = step_text(f["steps"], p, xl, yl)
+    spans = "that span" if len(f["steps"]) == 1 else "those spans"
+    if b is None:
+        if f["changes"]:               # every change in the stat is in or next to a step
+            note = (f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
+                    f"consecutive snapshots is in or next to {spans}")
+        else:
+            note = f"not measured from the snapshots at level {lvl} (it needs two with different values)"
+            if steps:
+                note += f"; {steps}"
         if lo:
             note += f"; {lo}"
-        if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
-            out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
-        elif b > 0:
-            out[key] = V(rnd(1.0 / b, 3), src, n=nx, se=rnd(se / b / b, 3) if se else None, note=note)
-    return out
+        if f["changes"] or steps or lo:
+            out[key] = V(consts["conversions"][key], "constants.yaml", note=note)
+        return
+    src = f"snapshots:n={f['n']}"
+    note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
+    if steps:
+        note += f"; {steps}, so the changes in and next to {spans} are left out"
+    if lo:
+        note += f"; {lo}"
+    if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
+        out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
+    elif b > 0:
+        out[key] = V(rnd(1.0 / b, 3), src, n=nx, se=rnd(se / b / b, 3) if se else None, note=note)
 
 
 def step_text(steps, points, xl, yl):

@@ -273,7 +273,42 @@ without_missing_spike = enchant_values.without_missing_spike
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 
-def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):  # noqa: C901
+def _worn_loss(worn, data, inputs, sets, resolve, zero_misses):
+    """(stats lost by taking worn off, caveats, the character with bare hands for a weapon or None, its swimming
+    stats, whether it has land or swim lines) for worn_values."""
+    a = inputs["ASSUMPTIONS"]
+    char = None
+    land, swim = model_modes.land_and_swim(worn)
+    lose = model_modes.plus(worn.get("stats"), model_modes.use_effect_stats(worn, a), land)
+    notes = []
+    if item_lines.has_eye(worn):
+        lose["Cursed Murloc Eye"] = 1
+        notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
+    loss, unknown = model_modes.set_loss(worn, {}, sets, resolve, a)
+    if loss:
+        lose = model_modes.plus(lose, loss["stats"])
+        notes += [model_modes.effect_caveat(t, lost=True) for t in loss["unscored"]]
+    if unknown:
+        notes.append("Set bonus threshold unknown")
+    loc = worn.get("equip_loc")
+    if loc in model_modes.WEAPON_LOCS or loc == "INVTYPE_2HWEAPON":
+        if (worn.get("weapon") and worn["weapon"].get("speed")
+                and all(sheet_value(data, k) is not None for k in ("W_MIN", "W_MAX", "SPEED"))):
+            w = worn["weapon"]
+            char = model_modes.weapon_char(inputs["CHAR"], w, model_modes.UNARMED)
+            notes.append("Damage and speed counted against bare hands")
+        else:
+            notes.append("Weapon damage and speed not counted")
+    elif loc == "INVTYPE_SHIELD":
+        notes.append("Shield block chance and Holy Shield not counted")
+    hit = lose.get("Hit (1%)", 0)
+    if hit > 0 and zero_misses and not inputs.get("event_weights", {}).get("curves"):
+        notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
+    notes += model_modes.unscored_caveats(worn)
+    return lose, notes, char, swim, bool(swim or land)
+
+
+def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), use
     effect and the scored set bonuses it holds up, without its enchant (enchant_values scores that). A weapon's damage
@@ -291,35 +326,11 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         slot = worn.get("slot")
         if slot is None or slot in SKIPPED_SLOTS:
             continue
-        land, swim = model_modes.land_and_swim(worn)
-        lose = model_modes.plus(worn.get("stats"), model_modes.use_effect_stats(worn, a), land)
-        if swim or land:
+        lose, notes, char, swim, situational = _worn_loss(worn, data, inputs, sets, resolve, zero_misses)
+        if situational:
             swim_keys[slot] = swim
-        notes = []
-        if item_lines.has_eye(worn):
-            lose["Cursed Murloc Eye"] = 1
-            notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
-        loss, unknown = model_modes.set_loss(worn, {}, sets, resolve, a)
-        if loss:
-            lose = model_modes.plus(lose, loss["stats"])
-            notes += [model_modes.effect_caveat(t, lost=True) for t in loss["unscored"]]
-        if unknown:
-            notes.append("Set bonus threshold unknown")
-        loc = worn.get("equip_loc")
-        if loc in model_modes.WEAPON_LOCS or loc == "INVTYPE_2HWEAPON":
-            if (worn.get("weapon") and worn["weapon"].get("speed")
-                    and all(sheet_value(data, k) is not None for k in ("W_MIN", "W_MAX", "SPEED"))):
-                w = worn["weapon"]
-                chars[slot] = model_modes.weapon_char(inputs["CHAR"], w, model_modes.UNARMED)
-                notes.append("Damage and speed counted against bare hands")
-            else:
-                notes.append("Weapon damage and speed not counted")
-        elif loc == "INVTYPE_SHIELD":
-            notes.append("Shield block chance and Holy Shield not counted")
-        hit = lose.get("Hit (1%)", 0)
-        if hit > 0 and zero_misses and not inputs.get("event_weights", {}).get("curves"):
-            notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
-        notes += model_modes.unscored_caveats(worn)
+        if char is not None:
+            chars[slot] = char
         swaps[slot] = {k: -v for k, v in lose.items()}
         caveats[slot] = notes
     if not swaps:

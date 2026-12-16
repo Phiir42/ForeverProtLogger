@@ -119,7 +119,7 @@ def _num(value):
         return None
 
 
-def scan_log(path, me):  # noqa: C901
+def scan_log(path, me):
     """Every creature's swings and damaging spells at `me` in one combat log.
 
     units: {guid: [name, first, last, death, level, max health]} for creatures that exchanged damage with you.
@@ -128,83 +128,121 @@ def scan_log(path, me):  # noqa: C901
     spells: [t, guid, spell id, name, school, amount, crit, miss type].
     gaps: {guid: seconds between its swings at anyone, within GAP_RANGE}. levels: [t, your level], from your
     COMBATANT_INFO lines at boss encounters (talent points + 9, docs/parser-validation.md)."""
-    import csv
-    import combatant_info
-    import combatlog_lines
-    units, swings, spells, levels = {}, [], [], []
-    times = {}
-    info = "COMBATANT_INFO," + me
+    scan = _LogScan(me)
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
-            if info in line:
-                stamp, _, rest = line.rstrip("\r\n").partition("  ")
-                try:
-                    levels.append([_stamp(stamp), combatant_info.parse_combatant_info(rest)["talent_points"] + 9])
-                except ValueError:
-                    pass
-                continue
-            if "Creature-" not in line and "Vehicle-" not in line:
-                continue
-            stamp, sep, rest = line.rstrip("\r\n").partition("  ")
-            event = rest[:rest.find(",")]
-            if not sep or not event.startswith(("SWING_DAMAGE", "SWING_MISSED", "SPELL_", "RANGE_", "UNIT_DIED")) \
-                    or event == "SWING_DAMAGE_LANDED" or event.startswith(("SPELL_AURA", "SPELL_CAST", "SPELL_ENERGIZE",
-                                                                           "SPELL_PERIODIC_ENERGIZE")):
-                continue
-            try:
-                row = next(csv.reader([rest]))
-                t = _stamp(stamp)
-            except (ValueError, csv.Error, StopIteration):
-                continue
-            if len(row) < 9:
-                continue
-            src, dst = row[1], row[5]
-            creature = lambda guid: guid.startswith(("Creature-", "Vehicle-"))
-            if event == "UNIT_DIED":
-                if dst in units:
-                    units[dst][3] = t
-                continue
-            if me not in (src, dst):
-                if creature(src) and event in ("SWING_DAMAGE", "SWING_MISSED"):
-                    times.setdefault(src, []).append(t)
-                continue
-            for guid, name in ((src, row[2]), (dst, row[6])):
-                if creature(guid):
-                    unit = units.setdefault(guid, [name, t, t, None, None, None])
-                    unit[2] = t
-            at = 9 + (3 if event.startswith(("SPELL_", "RANGE_")) else 0)
-            adv = row[at:at + ADV_N] if len(row) >= at + ADV_N and combatlog_lines.looks_like_guid(row[at]) else None
-            suffix = row[at + ADV_N:] if adv else row[at:]
-            if adv and adv[0] in units:
-                level, hp = _num(adv[ADV_LEVEL]), _num(adv[ADV_HP])
-                if level and level > 0:
-                    units[adv[0]][4] = level
-                if hp:
-                    units[adv[0]][5] = hp
-            if not creature(src) or dst != me:
-                continue
-            g = lambda k: suffix[k] if k < len(suffix) else "nil"
-            if event == "SWING_DAMAGE":
-                times.setdefault(src, []).append(t)
-                swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1", _num(g(3)), False])
-            elif event == "SWING_MISSED":
-                times.setdefault(src, []).append(t)
-                base = _num(g(3)) if g(0) in ("BLOCK", "ABSORB") and g(3) != "nil" else None
-                swings.append([t, src, g(0), base, g(4) == "1", False, None, offhand_miss(suffix)])
-            elif event in combatlog_lines.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
-                amount = _num(g(0))
-                if amount is not None:
-                    spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]),
-                                   amount, g(7) == "1", None])
-            elif event in combatlog_lines.MISS_EVENTS and event != "DAMAGE_SHIELD_MISSED" and row[9].isdigit():
-                spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), 0, False, g(0)])
-    keep = {s[1] for s in swings} | {s[1] for s in spells}
-    gaps = {}
-    for guid in keep:
-        stamps = sorted(times.get(guid, ()))
-        gaps[guid] = [round(b - a, 3) for a, b in zip(stamps, stamps[1:]) if GAP_RANGE[0] < b - a < GAP_RANGE[1]]
-    return dict(units={g: units[g] for g in keep if g in units}, swings=swings, spells=spells, gaps=gaps,
-                levels=levels)
+            scan.add(line)
+    return scan.result()
+
+
+def _creature(guid):
+    return guid.startswith(("Creature-", "Vehicle-"))
+
+
+class _LogScan:
+    """scan_log's running state over one log's lines."""
+
+    def __init__(self, me):
+        self.me = me
+        self.units, self.swings, self.spells, self.levels = {}, [], [], []
+        self.times = {}
+        self.info = "COMBATANT_INFO," + me
+
+    def add(self, line):
+        if self.info in line:
+            self._combatant(line)
+            return
+        if "Creature-" not in line and "Vehicle-" not in line:
+            return
+        parsed = _creature_event(line)
+        if parsed is None:
+            return
+        t, event, row = parsed
+        src, dst = row[1], row[5]
+        if event == "UNIT_DIED":
+            if dst in self.units:
+                self.units[dst][3] = t
+            return
+        if self.me not in (src, dst):
+            if _creature(src) and event in ("SWING_DAMAGE", "SWING_MISSED"):
+                self.times.setdefault(src, []).append(t)
+            return
+        suffix = self._note_units(t, event, row)
+        if _creature(src) and dst == self.me:
+            self._attack(t, event, row, suffix)
+
+    def _combatant(self, line):
+        import combatant_info
+        stamp, _, rest = line.rstrip("\r\n").partition("  ")
+        try:
+            self.levels.append([_stamp(stamp), combatant_info.parse_combatant_info(rest)["talent_points"] + 9])
+        except ValueError:
+            pass
+
+    def _note_units(self, t, event, row):
+        """Record the creatures in an event with you (name, first and last time, level and max health from the
+        advanced fields); returns the event's suffix fields."""
+        import combatlog_lines
+        units = self.units
+        for guid, name in ((row[1], row[2]), (row[5], row[6])):
+            if _creature(guid):
+                unit = units.setdefault(guid, [name, t, t, None, None, None])
+                unit[2] = t
+        at = 9 + (3 if event.startswith(("SPELL_", "RANGE_")) else 0)
+        adv = row[at:at + ADV_N] if len(row) >= at + ADV_N and combatlog_lines.looks_like_guid(row[at]) else None
+        if adv and adv[0] in units:
+            level, hp = _num(adv[ADV_LEVEL]), _num(adv[ADV_HP])
+            if level and level > 0:
+                units[adv[0]][4] = level
+            if hp:
+                units[adv[0]][5] = hp
+        return row[at + ADV_N:] if adv else row[at:]
+
+    def _attack(self, t, event, row, suffix):
+        """A creature's swing or damaging spell at you."""
+        import combatlog_lines
+        src = row[1]
+        g = lambda k: suffix[k] if k < len(suffix) else "nil"
+        if event == "SWING_DAMAGE":
+            self.times.setdefault(src, []).append(t)
+            self.swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1", _num(g(3)), False])
+        elif event == "SWING_MISSED":
+            self.times.setdefault(src, []).append(t)
+            base = _num(g(3)) if g(0) in ("BLOCK", "ABSORB") and g(3) != "nil" else None
+            self.swings.append([t, src, g(0), base, g(4) == "1", False, None, offhand_miss(suffix)])
+        elif event in combatlog_lines.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
+            amount = _num(g(0))
+            if amount is not None:
+                self.spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]),
+                                    amount, g(7) == "1", None])
+        elif event in combatlog_lines.MISS_EVENTS and event != "DAMAGE_SHIELD_MISSED" and row[9].isdigit():
+            self.spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), 0, False, g(0)])
+
+    def result(self):
+        keep = {s[1] for s in self.swings} | {s[1] for s in self.spells}
+        gaps = {}
+        for guid in keep:
+            stamps = sorted(self.times.get(guid, ()))
+            gaps[guid] = [round(b - a, 3) for a, b in zip(stamps, stamps[1:]) if GAP_RANGE[0] < b - a < GAP_RANGE[1]]
+        return dict(units={g: self.units[g] for g in keep if g in self.units}, swings=self.swings,
+                    spells=self.spells, gaps=gaps, levels=self.levels)
+
+
+def _creature_event(line):
+    """(time, event, csv row) of a damage, miss or death line with at least 9 fields; None for other lines."""
+    import csv
+    stamp, sep, rest = line.rstrip("\r\n").partition("  ")
+    event = rest[:rest.find(",")]
+    if not sep or not event.startswith(("SWING_DAMAGE", "SWING_MISSED", "SPELL_", "RANGE_", "UNIT_DIED")) \
+            or event == "SWING_DAMAGE_LANDED" or event.startswith(("SPELL_AURA", "SPELL_CAST", "SPELL_ENERGIZE",
+                                                                   "SPELL_PERIODIC_ENERGIZE")):
+        return None
+    try:
+        row = next(csv.reader([rest]))
+        t = _stamp(stamp)
+    except (ValueError, csv.Error, StopIteration):
+        return None
+    return (t, event, row) if len(row) >= 9 else None
 
 
 def scanned(paths, me, cache_path=None):
