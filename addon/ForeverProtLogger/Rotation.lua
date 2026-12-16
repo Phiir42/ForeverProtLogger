@@ -175,6 +175,50 @@ local function liveRule(name, id, from)
     return rule
 end
 
+local function profileCopies(source, spells, base, book)
+    local profiles = {}
+    for i, profile in ipairs(source) do
+        local copy = {}
+        for k, v in pairs(profile) do copy[k] = v end
+        copy.priority = {}
+        local hammer = false
+        for _, name in ipairs(profile.priority) do
+            if spells[name] then copy.priority[#copy.priority + 1] = name end
+            if name == HAMMER and spells[name] then hammer = true end
+        end
+        local function variantsFor(variants)
+            if not variants then return end
+            local orders = {}
+            for objective, plan in pairs(variants) do
+                local variant = {}
+                for k, v in pairs(profile) do variant[k] = v end
+                variant.plan, variant.priority = plan, {}
+                variant.reserve_shield = objective == "survival"
+                for _, name in ipairs(plan.priority) do
+                    if not spells[name] and base.spells[name] and (not book or book[name]) then
+                        spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
+                    end
+                    if spells[name] and name ~= HAMMER then table.insert(variant.priority, name) end
+                end
+                -- The PC tests Hammer of Wrath last for this profile. Other profiles share the spellbook.
+                if hammer then table.insert(variant.priority, HAMMER) end
+                if #variant.priority > 0 then orders[objective] = variant end
+            end
+            return orders
+        end
+        copy.variants = variantsFor(base.plans and base.plans[profile.kind == "boss" and "Single boss" or profile.label])
+        copy.encounterVariants = variantsFor(base.encounter_plans and base.encounter_plans[profile.label])
+        if base.opening_plans and base.opening_plans[profile.label] then
+            copy.openingVariants = {}
+            for pct, plans in pairs(base.opening_plans[profile.label]) do
+                if next(plans) then copy.openingVariants[pct] = variantsFor(plans) end
+            end
+        end
+        profiles[i] = copy
+    end
+    return profiles
+end
+
 -- The orders and rules in use; rebuilt out of combat after a spellbook change.
 function R.rebuild()
     local pc = FPLRotationData
@@ -225,46 +269,7 @@ function R.rebuild()
             end
         end
     end
-    local profiles = {}
-    for i, profile in ipairs(source) do
-        local copy = {}
-        for k, v in pairs(profile) do copy[k] = v end
-        copy.priority = {}
-        local hammer = false
-        for _, name in ipairs(profile.priority) do
-            if spells[name] then copy.priority[#copy.priority + 1] = name end
-            if name == HAMMER and spells[name] then hammer = true end
-        end
-        local function variantsFor(variants)
-            if not variants then return end
-            local orders = {}
-            for objective, plan in pairs(variants) do
-                local variant = {}
-                for k, v in pairs(profile) do variant[k] = v end
-                variant.plan, variant.priority = plan, {}
-                variant.reserve_shield = objective == "survival"
-                for _, name in ipairs(plan.priority) do
-                    if not spells[name] and base.spells[name] and (not book or book[name]) then
-                        spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
-                    end
-                    if spells[name] and name ~= HAMMER then table.insert(variant.priority, name) end
-                end
-                -- The PC tests Hammer of Wrath last for this profile. Other profiles share the spellbook.
-                if hammer then table.insert(variant.priority, HAMMER) end
-                if #variant.priority > 0 then orders[objective] = variant end
-            end
-            return orders
-        end
-        copy.variants = variantsFor(base.plans and base.plans[profile.kind == "boss" and "Single boss" or profile.label])
-        copy.encounterVariants = variantsFor(base.encounter_plans and base.encounter_plans[profile.label])
-        if base.opening_plans and base.opening_plans[profile.label] then
-            copy.openingVariants = {}
-            for pct, plans in pairs(base.opening_plans[profile.label]) do
-                if next(plans) then copy.openingVariants[pct] = variantsFor(plans) end
-            end
-        end
-        profiles[i] = copy
-    end
+    local profiles = profileCopies(source, spells, base, book)
     local new = {}
     if book and type(base.known) == "table" then
         local seen = {}

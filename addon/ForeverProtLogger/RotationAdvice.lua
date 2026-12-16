@@ -765,6 +765,46 @@ function R.survivalCover(pick, d, now)
     return SHIELD
 end
 
+local function nextCasts(profile, d, now, c, forced)
+    pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
+    pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
+    for name in pairs(pkUsed) do pkUsed[name] = nil end
+    local pick, rule
+    if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end
+    -- A seal change would change the Judgement. Only pair independent instant casts with Fury active.
+    if R.pull and pick and pkSeal == FURY and (pick == JUDGE or pick == SWIFT or pick == STRIKE
+        or pick == SHIELD or pick == GROUND) then
+        local original = pkMana
+        if pkMana and rule.cost then pkMana = pkMana - rule.cost end
+        local keep = pick == GROUND and groundReserve(d, now, profile) or 0
+        local pair, second
+        if (not original and usable(rule) == true) or (original and rule.cost) then
+            pair, second = choose(false, d.spells[pick].gcd and "off" or "global", keep, rule)
+        end
+        if pair then
+            R.pair = pair
+            pkUsed[pair] = true
+            pkMana = original and original - second.cost or nil
+        else pkMana = original end
+    end
+    -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
+    if pick and R.active then
+        nextNames[1], nextNames[2] = nil, nil
+        local name = pick
+        for i = 1, 2 do
+            pkUsed[name] = true
+            if pkMana and rule.cost then pkMana = pkMana - rule.cost end
+            if SEALS[name] then pkSeal = name end
+            if (name == JUDGE or name == SWIFT) and pkSeal ~= FURY then pkDebuff = pkSeal end
+            name, rule = choose(true)
+            if not name then break end
+            nextNames[i] = name .. (name == GROUND and rule.rank and " (Rank " .. rule.rank .. ")" or "")
+        end
+        if #nextNames > 0 then R.preview = "Then " .. table.concat(nextNames, ", ") end
+    end
+    return pick
+end
+
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
@@ -850,43 +890,7 @@ function R.pick(profile, d, now)
     end
     if not forced and pkDesired == FURY and pkSeal and pkSeal ~= FURY and pkSeal == pkDebuff and d.spells[FURY]
         and affordable(d.spells[FURY]) then return FURY end
-    pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
-    pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
-    for name in pairs(pkUsed) do pkUsed[name] = nil end
-    local pick, rule
-    if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end
-    -- A seal change would change the Judgement. Only pair independent instant casts with Fury active.
-    if R.pull and pick and pkSeal == FURY and (pick == JUDGE or pick == SWIFT or pick == STRIKE
-        or pick == SHIELD or pick == GROUND) then
-        local original = pkMana
-        if pkMana and rule.cost then pkMana = pkMana - rule.cost end
-        local keep = pick == GROUND and groundReserve(d, now, profile) or 0
-        local pair, second
-        if (not original and usable(rule) == true) or (original and rule.cost) then
-            pair, second = choose(false, d.spells[pick].gcd and "off" or "global", keep, rule)
-        end
-        if pair then
-            R.pair = pair
-            pkUsed[pair] = true
-            pkMana = original and original - second.cost or nil
-        else pkMana = original end
-    end
-    -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
-    if pick and R.active then
-        nextNames[1], nextNames[2] = nil, nil
-        local name = pick
-        for i = 1, 2 do
-            pkUsed[name] = true
-            if pkMana and rule.cost then pkMana = pkMana - rule.cost end
-            if SEALS[name] then pkSeal = name end
-            if (name == JUDGE or name == SWIFT) and pkSeal ~= FURY then pkDebuff = pkSeal end
-            name, rule = choose(true)
-            if not name then break end
-            nextNames[i] = name .. (name == GROUND and rule.rank and " (Rank " .. rule.rank .. ")" or "")
-        end
-        if #nextNames > 0 then R.preview = "Then " .. table.concat(nextNames, ", ") end
-    end
-    return pick
+    return nextCasts(profile, d, now, c, forced)
 end
 
 L.onCooldown, L.usable, L.hasTarget, L.scoreDeath = onCooldown, usable, hasTarget, scoreDeath
