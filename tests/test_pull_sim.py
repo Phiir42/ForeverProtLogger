@@ -55,6 +55,17 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_judgement_uses_focus_unless_replay_names_another_enemy(self):
+        enc = ps.Encounter(mobs=mobs(2, swing_times=()), max_seconds=2, no_melee=((0, 2),))
+        start = ps.Start(mana=1000, seal=ps.FURY)
+        def pair(target):
+            return one(setup(), enc, start, casts=[(.1, ps.JUDGE, 0), (.25, ps.SWIFT, target)]).threat_by_mob
+        focus, other = pair(None)
+        first, second = pair(1)
+        self.assertGreater(focus, first)
+        self.assertGreater(second, 0)
+        self.assertEqual(other, 0)
+
     def test_weapon_check_withholds_fitted_white_sizes_and_preserves_the_original_sheet(self):
         s = setup(char=dict(CRIT=0, AP=140, W_MIN=200, W_MAX=200, W_SPEED=2, SPEED=2))
         enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1)

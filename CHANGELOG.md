@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Simulated Judgements follow the current target unless a replay specifies another enemy.
 - A lethal hit stops the simulation. Later casts and swings no longer count toward a kill.
   A failed pull cannot earn a faster clear by ending at the time of death.
 
