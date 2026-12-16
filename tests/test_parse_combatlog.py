@@ -362,7 +362,7 @@ class LogTest(unittest.TestCase):
         return path
 
     def parse(self, lines):
-        pr = pc.Parser(pc.load_constants(), combatant=True)
+        pr = pc.Parser(pc.read_constants(), combatant=True)
         pulls = pr.run(self.write_log(lines))
         return pr, pulls
 
@@ -539,7 +539,7 @@ class EnvironmentalDamageTest(LogTest):
     unit, and `Fire` for your level."""
 
     def events(self, lines):
-        pr = pc.Parser(pc.load_constants())
+        pr = pc.Parser(pc.read_constants())
         return pr, list(pc.iter_events(self.write_log(lines), pr.stats))
 
     def test_layout(self):
@@ -662,14 +662,14 @@ class HiddenBlocks(LogTest):
         lines = [self.blocked(1000), self.spike(1030), self.absorbed(3000), self.spike(3030), self.absorbed(5000),
                  self.at(7000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")]
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = pc.summarize(pulls, pc.load_constants())
+        s = pc.summarize(pulls, pc.read_constants())
         self.assertEqual(s["block_by_state"]["none"]["blocks"], 2)
         self.assertEqual(s["block_by_state"]["none"]["n"], 4)
         self.assertEqual(s["incoming_table_pct"], {"absorb_full": 25.0, "block_absorbed": 25.0,
                                                    "block_partial": 25.0, "dodge": 25.0})
 
     def test_no_spike_name_or_window_leaves_the_table_alone(self):
-        consts = pc.load_constants()
+        consts = pc.read_constants()
         consts["pulls"] = dict(consts["pulls"], spike_after_block_s=None)
         pr = pc.Parser(consts)
         (p,) = pr.run(self.write_log([MINI_LOG[0], self.absorbed(1000), self.spike(1040)]))
@@ -731,7 +731,7 @@ class SwingsFromBehind(LogTest):
         p, arcs = self.arcs(self.hit(1000, -3, 0), self.me(1040))
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 1}})
 
-    LIMIT = round(1000 * pc.load_constants()["pulls"]["position_max_age_s"])       # ms
+    LIMIT = round(1000 * pc.read_constants()["pulls"]["position_max_age_s"])       # ms
 
     def test_positions_further_away_than_the_limit_leave_the_swing_unplaced(self):
         late = 1200 + self.LIMIT
@@ -741,7 +741,7 @@ class SwingsFromBehind(LogTest):
                             self.missed(late + self.LIMIT + 450, "PARRY"))    # the attacker's: 0.45 s over, before
         self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {}})
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2, "parry": 1})
-        consts = pc.load_constants()
+        consts = pc.read_constants()
         consts["pulls"] = dict(consts["pulls"], position_max_age_s=None)
         (p,) = pc.Parser(consts).run(self.write_log([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)]))
         self.assertEqual((p["incoming_arc"]["front"]["none"], p["incoming_melee"]["none"]), ({}, {"hit": 1}))
@@ -756,7 +756,7 @@ class SwingsFromBehind(LogTest):
         lines = [self.me(1000), self.hit(1100, 3, 0, blocked=45), self.hit(1200, 3, 0), self.missed(1300, "DODGE"),
                  self.hit(1400, -3, 0, GUARD2), self.hit(1600 + self.LIMIT, 3, 0)]     # the last one is unplaced
         pr, pulls = self.parse([MINI_LOG[0], *lines])
-        s = pc.summarize(pulls, pc.load_constants())
+        s = pc.summarize(pulls, pc.read_constants())
         self.assertEqual(s["incoming_arc"], dict(
             front=dict(n=3, blocks=1, miss=0, dodge=1, parry=0), behind=dict(n=1, blocks=0, miss=0, dodge=0, parry=0),
             placed=4, behind_share_pct=25.0, behind_share_se_pct=21.65))
@@ -766,7 +766,7 @@ class SwingsFromBehind(LogTest):
     def test_pulls_parsed_before_this_have_no_arc(self):
         pr, pulls = self.parse([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)])
         del pulls[0]["incoming_arc"]
-        s = pc.summarize(pulls, pc.load_constants())
+        s = pc.summarize(pulls, pc.read_constants())
         self.assertEqual((s["incoming_arc"], s["block_by_state_front"]), ({}, {}))
 
 

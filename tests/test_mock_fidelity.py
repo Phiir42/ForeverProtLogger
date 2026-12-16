@@ -130,11 +130,9 @@ class MockFidelityTest(unittest.TestCase):
                 allowed_diffs.append((i + 1, e, a))
                 continue
             problems.append("line %d [%s]\n  expected: %r\n  actual:   %r" % (i + 1, sec, e, a))
-        if allowed_diffs:
-            print("\nAllowed differences (%d):" % len(allowed_diffs))
-            for n, e, a in allowed_diffs:
-                print("  line %d\n    real: %s\n    mock: %s" % (n, e[:160], a[:160]))
-        self.assertEqual(problems, [], "\n" + "\n".join(problems[:40]))
+        # The allowed differences are listed only when the comparison fails, beside the problems.
+        listed = ["allowed line %d\n    real: %s\n    mock: %s" % (n, e[:160], a[:160]) for n, e, a in allowed_diffs]
+        self.assertEqual(problems, [], "\n" + "\n".join(problems[:40] + listed))
         self.assertEqual(len(exp), len(act), "line count differs (expected %d, actual %d)" % (len(exp), len(act)))
 
 

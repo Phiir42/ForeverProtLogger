@@ -326,7 +326,7 @@ On the 20 logs of 7 Nov – 9 Dec:
 
 The 150 unlisted auras with at least 20 hits lie between 0.978 and 1.032, and those with 200 hits or more between 0.98 and 1.02. Before Defensive Stance was listed, auras that travel with it on warrior mobs showed part of its effect (Improved Blocking 0.95, Disarm 0.92, Curse of Recklessness 0.97). Touch of the Grave isn't changed by any listed aura. Judgement of the Crusader adds a fixed amount of Holy damage per rank, so its ratio depends on the hit's size, and Retribution Aura doesn't get it. Small hits round to whole numbers, so Consecration's ticks overstate a stance's ratio; the larger hits set the multipliers.
 
-## The model's modes
+## The model's modes (`model_modes.py`)
 
 ```powershell
 .venv\Scripts\python model\forever_prot_weights_model.py --inputs inputs\fpl_inputs_2026-12-09.json

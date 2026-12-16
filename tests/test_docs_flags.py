@@ -1,11 +1,11 @@
-"""Every command-line flag of a pipeline script is described in a page under docs/tools/ (indexed by
+"""Every command-line flag of a script in pipeline/ or model/ is described in a page under docs/tools/ (indexed by
 docs/pc-tools.md), in a section whose heading names the script. Flags hidden from --help (argparse.SUPPRESS) are exempt."""
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FLAG = re.compile(r"add_argument\(\s*\"(--[\w-]+)\"([^\n]*)")
+FLAG = re.compile(r"add_argument\(\s*[\"'](--[\w-]+)[\"']([^\n]*)")
 
 
 def sections(text):
@@ -20,7 +20,7 @@ class PcToolsFlags(unittest.TestCase):
         for page in sorted((ROOT / "docs" / "tools").glob("*.md")):
             docs.update(sections(page.read_text(encoding="utf-8")))
         missing = []
-        for script in sorted((ROOT / "pipeline").glob("*.py")):
+        for script in sorted([*(ROOT / "pipeline").glob("*.py"), *(ROOT / "model").glob("*.py")]):
             flags = [f for f, rest in FLAG.findall(script.read_text(encoding="utf-8")) if "SUPPRESS" not in rest]
             if not flags:
                 continue

@@ -115,7 +115,7 @@ def enhancements(cache, spec, equipped=()):
                 net[k] = net.get(k, 0) - v
             unread = [t for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
             lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)" for t in unread]
-            if not unread and not worn[slot].get("enchant") and enchant_id(worn[slot].get("link")):
+            if not unread and not worn[slot].get("enchant") and bis.enchant_id(worn[slot].get("link")):
                 lost.append(f"replaces an enchant on {worn[slot].get('name')} the export couldn't read (not counted)")
         cells = []
         for p in cache["profiles"]:
@@ -125,12 +125,6 @@ def enhancements(cache, spec, equipped=()):
         note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
         rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
     return rows
-
-
-def enchant_id(link):
-    """The enchant field of an item link (0 when none)."""
-    m = re.search(r"item:\d+:(\d*)", link or "")
-    return int(m.group(1) or 0) if m else 0
 
 
 def enhancement_table(cache, rows):

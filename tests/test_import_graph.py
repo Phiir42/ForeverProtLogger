@@ -10,8 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 def modules():
-    """{module name: folder} for every Python file in pipeline/ and model/."""
-    return {p.stem: folder for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py")}
+    """{module name: folder} for every Python file in pipeline/ and model/. The two __init__.py files only set the
+    import path and are left out; every other file name is unique (test_module_names_are_unique)."""
+    return {p.stem: folder for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py")
+            if p.stem != "__init__"}
 
 
 def imports(found):
@@ -77,12 +79,17 @@ class ImportGraph(unittest.TestCase):
     def test_model_imports_no_script(self):
         # model/__init__.py imports pipeline/_paths for `python -m model.x`; that is path setup, not a dependency.
         for name, folder in self.found.items():
-            if folder == "model" and name != "__init__":
+            if folder == "model":
                 scripts = sorted(m for m in self.graph[name] if self.found[m] == "pipeline")
                 self.assertEqual(scripts, [], f"model/{name}.py imports pipeline modules")
 
     def test_no_import_cycle(self):
         self.assertEqual([sorted(group) for group in cycles(self.graph)], [])
+
+    def test_module_names_are_unique(self):
+        # Scripts import each other by bare name from both folders, so a name in both would shadow one of them.
+        names = [p.stem for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py") if p.stem != "__init__"]
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
 
     def test_cycle_finder(self):
         graph = {"a": {"b"}, "b": {"c"}, "c": {"a"}, "d": {"a"}, "e": set()}

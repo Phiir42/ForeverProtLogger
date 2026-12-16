@@ -7,8 +7,9 @@ max_line_length = false
 exclude_files = { "addon/ForeverProtLogger/*Data.lua" }
 
 -- Not reported: the unused vararg name every file takes from the loader, unused callback
--- arguments, a local that reuses an outer name, and an empty branch kept for its comment.
-ignore = { "211/ADDON_NAME", "311/ADDON_NAME", "212", "4..", "542" }
+-- arguments, a local or argument that reuses a name from an outer scope (42x, 43x), and an empty
+-- branch kept for its comment. Redefining a name in the same scope (41x) is reported.
+ignore = { "211/ADDON_NAME", "311/ADDON_NAME", "212", "42.", "43.", "542" }
 
 globals = {
     "BINDING_HEADER_FPL", "BINDING_NAME_FPL_OPEN_SETTINGS", "BINDING_NAME_FPL_TOGGLE_PANEL",

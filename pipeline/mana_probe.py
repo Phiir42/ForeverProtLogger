@@ -219,7 +219,7 @@ def compare(db, paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    defaults = pc.load_constants()["paths"]
+    defaults = pc.read_constants()["paths"]
     parser.add_argument("save", nargs="?", type=Path, default=Path(defaults["saved_variables"]))
     parser.add_argument("logs", nargs="*", type=Path, help="Native log files or their directory")
     args = parser.parse_args()
