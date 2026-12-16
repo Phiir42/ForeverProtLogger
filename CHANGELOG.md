@@ -7,6 +7,14 @@ while Stunned by 15%" now count at the share of pull time that condition is on y
 measures it once a day (`pipeline/condition_shares.py`, command line `condition_uptime.py`): every debuff creatures
 put on you in the combat logs, joined by time to the dungeon history's pulls, with bleeds and stuns named by effect
 name. `debuff_scan.py`'s log reading moved to `pipeline/debuff_lines.py`.
+## 2026-12-16: Shorter simulator, replay and scoring functions
+
+### Changed
+
+- `pull_sim.run` and `cast`, `pull_incoming._mob_swing`, `pull_sim_report.recorded_pull` and `prepared_pulls`,
+  `rotation_observations._native_timelines`, `rotation_search.run_priority`, `build_item_scores.build` and
+  `model_modes.evaluate_gear` are split into helpers under the 100-line limit. The random draws, the tables and
+  the replays are unchanged. Only the rate model's three functions and `fpl_refresh.build_tables` stay over it.
 
 ## 2026-12-16: Replay test on an anonymised Maraudon log
 

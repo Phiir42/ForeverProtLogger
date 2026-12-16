@@ -22,6 +22,10 @@ EFFECT_PATTERNS = [
     (r"\bAgility (?:is )?increased by " + _N, "agi"),
     (r"\bIntellect (?:is )?increased by " + _N, "int"),
     (r"\bSpirit (?:is )?increased by " + _N, "spi"),
+    # one stat by a percentage: "Spirit increased by 15%." (Dark Inspiration) -> spi_pct
+    *((rf"\b{word} (?:is )?increased by (\d+)%", key + "_pct")
+      for word, key in (("Stamina", "sta"), ("Strength", "str"), ("Agility", "agi"), ("Intellect", "int"),
+                        ("Spirit", "spi"))),
     (r"\b[Aa]ll (?:attributes|stats) (?:are )?increased by " + _N, "all_stats"),
     (r"\b(?:[Ii]ncreases (?:all )?stats|[Aa]ll stats increased) by (\d+)%", "stat_mult_pct"),
     (r"\b[Aa]rmor (?:is )?increased by " + _N, "armor"),
@@ -310,9 +314,12 @@ def buff_sum(auras, key):
     return sum(b["effects"].get(key, 0) for b in auras)
 
 
-def stat_mult(auras):
-    """Product of the stat_mult effects of auras."""
+def stat_mult(auras, stat=None):
+    """Product of the stat_mult effects of auras; with stat (sta str agi int spi), also that stat's own percent
+    buffs (spi_pct 15 -> x1.15)."""
     m = 1.0
     for b in auras:
         m *= b["effects"].get("stat_mult", 1.0)
+        if stat:
+            m *= 1 + b["effects"].get(stat + "_pct", 0) / 100
     return m

@@ -698,6 +698,87 @@ def _describe_option(o, vals, W, d, zero_misses):
     o["extras"] = extras
 
 
+def _off_hand_refusal(r, old, slot, general):
+    """Why item r can't be compared in the off hand (slot 17) against old: "no_slot", "no_shield", "skip" or None."""
+    if slot != 17:
+        return None
+    shield, old_shield = r.get("equip_loc") == "INVTYPE_SHIELD", bool(old) and old.get("equip_loc") == "INVTYPE_SHIELD"
+    if general and not shield:
+        return "no_slot"        # the model keeps a shield's block, Holy Shield and spike in the off hand
+    if general and not old_shield:
+        return "no_shield"      # the sheet has no shield's block to compare a shield's with
+    if not general and not (shield and old_shield):
+        return "skip"           # the shield model assumes a shield stays equipped
+    return None
+
+
+def _swap_net(r, old, assumptions):
+    """(net stats, swim speed change) of wearing r in place of old: stats, Cursed Murloc Eye, use effects and
+    land speed in net; the swim speed change apart."""
+    net = plus(r.get("stats"), (old or {}).get("stats"), sign=[1, -1])
+    if has_eye(r) != has_eye(old):
+        net["Cursed Murloc Eye"] = 1 if has_eye(r) else -1
+    net = plus(net, use_effect_stats(r, assumptions), use_effect_stats(old, assumptions), sign=[1, 1, -1])
+    (land_new, swim_new), (land_old, swim_old) = land_and_swim(r), land_and_swim(old)
+    net = plus(net, land_new, land_old, sign=[1, 1, -1])
+    return net, {k: v for k, v in plus(swim_new, swim_old, sign=[1, -1]).items() if v}
+
+
+def _first_pass_swaps(opts, char):
+    """(swaps, chars) of pass 1: every option's whole change under key o<j> (set on the option), a weapon also
+    with its damage and speed alone under o<j>:wpn, and one point less hit."""
+    swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
+    for j, o in enumerate(opts):
+        o["key"] = k = f"o{j}"
+        swaps[k] = o["total"]
+        r, old = o["item"], o["old"]
+        if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
+            chars[k] = weapon_char(char, old["weapon"], r["weapon"])
+            swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
+    return swaps, chars
+
+
+def _hit_note(assumptions):
+    """(zero_misses, note) on how the hit stat is ranked under the inputs' miss rates."""
+    zero_misses = all(assumptions[key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
+    note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
+    if not zero_misses and assumptions["OWN_MISS"] == 0:
+        note = "zero melee misses; ranking assumes no spare melee hit and retains the spell miss rates"
+    return zero_misses, note
+
+
+def _first_pass_values(o, vals, survival, water, vals_w):
+    """Set option o's delta, summon value, survival, weapon value and underwater scenario from pass 1."""
+    o["summon"] = summon_value(o["item"], vals) - summon_value(o["old"], vals)
+    o["delta"] = vals[o["key"]] + o["summon"]
+    o["survival"] = survival.get(o["key"])
+    o["weapon"] = vals.get(o["key"] + ":wpn")
+    o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
+                      if o["key"] in vals_w else [])
+    if o["key"] in water and o["key"] not in vals_w:
+        o["caveats_water"] = ["Underwater value not available"]
+        o["water_note"] = "underwater value not available (absorbs and healing cover the damage there)"
+
+
+def _second_pass_swaps(rows, chars, zero_misses):
+    """(swaps, chars) of pass 2: each row's change with no hit cost, with a worn set's scored bonuses lost, and
+    without the set bonus it turns on."""
+    swaps2, chars2 = {}, {}
+    for o in rows:
+        tot, k = o["total"], o["key"]
+        o.update(nohit=None, worst=None, noset=None)
+        if zero_misses and tot.get("Hit (1%)", 0.0) < 0:
+            swaps2[k + ":nohit"] = {s: v for s, v in tot.items() if s != "Hit (1%)"}
+        if o["set_break"] and o["set_break"]["stats"]:
+            swaps2[k + ":worst"] = plus(tot, o["set_break"]["stats"], sign=[1, -1])
+        if o["set_gain"] and o["set_gain"]["stats"]:
+            swaps2[k + ":noset"] = o["net"]
+        if k in chars:
+            for kk in [x for x in swaps2 if x.startswith(k + ":")]:
+                chars2[kk] = chars[k]
+    return swaps2, chars2
+
+
 def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
     """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
@@ -727,28 +808,17 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         cur = [(s, equipped.get(s)) for s in ss]
         empty = [s for s, e in cur if e is None]
         for slot, old in ([(empty[0], None)] if general and empty else cur):
-            if general and slot == 17 and r.get("equip_loc") != "INVTYPE_SHIELD":
-                no_slot.append(r)           # the model keeps a shield's block, Holy Shield and spike in the off hand
+            refused = _off_hand_refusal(r, old, slot, general)
+            if refused == "no_slot":
+                no_slot.append(r)
+            elif refused == "no_shield":
+                no_shield.append(r)
+            if refused:
                 continue
-            if general and slot == 17 and (not old or old.get("equip_loc") != "INVTYPE_SHIELD"):
-                no_shield.append(r)         # the sheet has no shield's block to compare a shield's with
-                continue
-            if not general:
-                # The shield model assumes a shield stays equipped.
-                if slot == 17 and (r.get("equip_loc") != "INVTYPE_SHIELD" or
-                                   not old or old.get("equip_loc") != "INVTYPE_SHIELD"):
-                    continue
             if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
                 incomplete_weapons.append(r["name"])
                 continue
-            net = plus(r.get("stats"), (old or {}).get("stats"), sign=[1, -1])
-            if has_eye(r) != has_eye(old):
-                net["Cursed Murloc Eye"] = 1 if has_eye(r) else -1
-            net = plus(net, use_effect_stats(r, d["ASSUMPTIONS"]), use_effect_stats(old, d["ASSUMPTIONS"]),
-                       sign=[1, 1, -1])
-            (land_new, swim_new), (land_old, swim_old) = land_and_swim(r), land_and_swim(old)
-            net = plus(net, land_new, land_old, sign=[1, 1, -1])
-            swim = {k: v for k, v in plus(swim_new, swim_old, sign=[1, -1]).items() if v}
+            net, swim = _swap_net(r, old, d["ASSUMPTIONS"])
             # A second swap can remove a unique-equipped conflict.
             if inventory is not None and replacement_slot is None and not r.get("_hypothetical"):
                 inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
@@ -767,14 +837,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     else:
         W, W_surv, *_ = run(m, d, pulls)
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
-    swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
-    for j, o in enumerate(opts):
-        o["key"] = k = f"o{j}"
-        swaps[k] = o["total"]
-        r, old = o["item"], o["old"]
-        if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
-            chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
-            swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
+    swaps, chars = _first_pass_swaps(opts, d["CHAR"])
     summoned = summon_swaps(d, [x for o in opts for x in (o["item"], o["old"]) if x], equipped.get(16))
     swaps.update(summoned[0])
     chars.update(summoned[1])
@@ -787,21 +850,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     water = {k: v for k, v in water.items() if differs_in_water(v, data)}
     vals_w = water_values(m, d, data, pulls, water, chars, general=general)
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"] if "hit-1" in vals else None
-    zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
-    hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
-    if not zero_misses and d["ASSUMPTIONS"]["OWN_MISS"] == 0:
-        hit_note = "zero melee misses; ranking assumes no spare melee hit and retains the spell miss rates"
+    zero_misses, hit_note = _hit_note(d["ASSUMPTIONS"])
     best = {}
     for o in opts:
-        o["summon"] = summon_value(o["item"], vals) - summon_value(o["old"], vals)
-        o["delta"] = vals[o["key"]] + o["summon"]
-        o["survival"] = survival.get(o["key"])
-        o["weapon"] = vals.get(o["key"] + ":wpn")
-        o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
-                          if o["key"] in vals_w else [])
-        if o["key"] in water and o["key"] not in vals_w:
-            o["caveats_water"] = ["Underwater value not available"]
-            o["water_note"] = "underwater value not available (absorbs and healing cover the damage there)"
+        _first_pass_values(o, vals, survival, water, vals_w)
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
@@ -810,19 +862,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             if o["key"] in values:
                 o["scenarios"].append(dict(label=label, value=values[o["key"]] - o["delta"]))
     # Pass 2: the same change with no hit cost, with a worn set's scored bonuses lost, without the bonus it turns on.
-    swaps2, chars2 = {}, {}
-    for o in rows:
-        r, old, tot, k = o["item"], o["old"], o["total"], o["key"]
-        o.update(nohit=None, worst=None, noset=None)
-        if zero_misses and tot.get("Hit (1%)", 0.0) < 0:
-            swaps2[k + ":nohit"] = {s: v for s, v in tot.items() if s != "Hit (1%)"}
-        if o["set_break"] and o["set_break"]["stats"]:
-            swaps2[k + ":worst"] = plus(tot, o["set_break"]["stats"], sign=[1, -1])
-        if o["set_gain"] and o["set_gain"]["stats"]:
-            swaps2[k + ":noset"] = o["net"]
-        if k in chars:
-            for kk in [x for x in swaps2 if x.startswith(k + ":")]:
-                chars2[kk] = chars[k]
+    swaps2, chars2 = _second_pass_swaps(rows, chars, zero_misses)
     vals2 = score_swaps(m, d, pulls, swaps2, chars2, general=general) if swaps2 else {}
     for o in rows:
         k = o["key"]

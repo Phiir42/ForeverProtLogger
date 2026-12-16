@@ -466,6 +466,40 @@ class _Pull:
                     start=self.saved["start"], length=self.length, zone=self.saved["zone"])
 
 
+def _track_aura(e, me, rules, auras):
+    """(aura row or None, auras) after event e: your auras, your Judgements and your Hammer of Justice stuns.
+    auras maps (name, target, source) to the aura row and is replaced when a new seal clears the old one."""
+    aura = None
+    if e.ev in AURA_EVENTS and e.spell_name:
+        personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
+                                     or e.sfx and e.sfx[0] == "DEBUFF")
+                    and (e.spell_name != "Ogre Dominance" or e.src == me))
+        personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
+        # The same cast puts a separate, identically named buff on the player.
+        stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
+                and e.sfx and e.sfx[0] == "DEBUFF")
+        if personal or personal_judgement or stun:
+            aura = _aura(e, rules)
+            key = e.spell_name, e.dst, e.src
+            if aura["event"] == "removed":
+                auras.pop(key, None)
+            elif e.spell_name == "Ogre Dominance":
+                # A dose restarts the 30 s duration, even without a second refresh record.
+                if aura["event"] == "applied":
+                    aura["charges"] = 1
+                elif aura["event"] == "refresh":
+                    aura["charges"] = auras.get(key, {}).get("charges")
+                auras[key] = dict(aura, applied=e.ts)
+            elif aura["event"].endswith("_dose"):
+                if key in auras:
+                    auras[key]["charges"] = aura["charges"]
+            else:
+                if e.dst == me and e.spell_name.startswith("Seal of "):
+                    auras = {k: v for k, v in auras.items() if not k[0].startswith("Seal of ")}
+                auras[key] = dict(aura, applied=e.ts)
+    return aura, auras
+
+
 def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     """Read the combat log at path once and pass each event to the pulls it falls in (with a tail of tail seconds after
     each pull's end), carrying your casts, auras and mana gains from before each pull as its starting state. Raises
@@ -527,34 +561,7 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
             gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=combatlog_lines.log_num(e.sfx[0]), order=order,
                         overflow=combatlog_lines.log_num(e.sfx[1]))
             energizes[e.spell_name] = e.ts
-        aura = None
-        if e.ev in AURA_EVENTS and e.spell_name:
-            personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
-                                         or e.sfx and e.sfx[0] == "DEBUFF")
-                        and (e.spell_name != "Ogre Dominance" or e.src == me))
-            personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
-            # The same cast puts a separate, identically named buff on the player.
-            stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
-                    and e.sfx and e.sfx[0] == "DEBUFF")
-            if personal or personal_judgement or stun:
-                aura = _aura(e, rules)
-                key = e.spell_name, e.dst, e.src
-                if aura["event"] == "removed":
-                    auras.pop(key, None)
-                elif e.spell_name == "Ogre Dominance":
-                    # A dose restarts the 30 s duration, even without a second refresh record.
-                    if aura["event"] == "applied":
-                        aura["charges"] = 1
-                    elif aura["event"] == "refresh":
-                        aura["charges"] = auras.get(key, {}).get("charges")
-                    auras[key] = dict(aura, applied=e.ts)
-                elif aura["event"].endswith("_dose"):
-                    if key in auras:
-                        auras[key]["charges"] = aura["charges"]
-                else:
-                    if e.dst == me and e.spell_name.startswith("Seal of "):
-                        auras = {k: v for k, v in auras.items() if not k[0].startswith("Seal of ")}
-                    auras[key] = dict(aura, applied=e.ts)
+        aura, auras = _track_aura(e, me, rules, auras)
         absorb = player_absorb(e, me)
         if absorb:
             source, name, amount, _ = absorb

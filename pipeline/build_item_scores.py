@@ -417,6 +417,148 @@ def trinket_previews(records, consts, data):
     return previews
 
 
+def _scored_items(data, records, consts, extra_bags, inventory):
+    """(records, data) with the hypothetical extra_bags and trinket previews in the bags and the enchant
+    catalogue added. inventory, when given, gets the real bags and bank first."""
+    if inventory is not None:
+        # Keep hypothetical items out of copy counts and the inventory report.
+        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
+    if extra_bags:
+        hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
+        records = {**records, "bags": [*records["bags"], *hypothetical]}
+    previews = trinket_previews(records, consts, data)
+    data = {**data, "items": {**records, "bags": [*records["bags"], *previews]},
+            "enchant_catalog": enchants.catalog_records()}
+    return records, data
+
+
+def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight):
+    """(fight, fallback, samples) for one profile: the group's measured inputs with the boss swing mix, the
+    attackers' overlap, the dungeon history's enemy and adjust_fight applied."""
+    fight, fallback, samples = encounter_inputs(group, consts, label)
+    mix = boss_mixes.get((group[0][1].get("zone"), label))
+    if mix:
+        fight["swing_mix"] = mix
+    if activity:
+        apply_overlap(fight, activity)
+    if history:
+        fight = {**fight, **history["fight"]}
+        samples = history["samples"]
+    if adjust_fight:
+        fight = adjust_fight(fight)
+    return fight, fallback, samples
+
+
+def _scored_data(data, model, snap, fight, formulas, response, fix):
+    """The export as one profile scores it: ability values from game formulas at the encounter's enemy level when
+    formulas is set (not the logs' averages), the event simulation's block response and fix when given."""
+    scored = data
+    if formulas:
+        from rotation_theory import with_formulas
+        state = model_modes.merged(model, data, "buff_independent")[0]
+        scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
+    if response:
+        scored = dict(scored, _block_response=response)
+    if fix:
+        # Measured against the rate model with sampled blocks, so they add to them.
+        scored = dict(scored, _event_survival=fix[0], _event_threat=fix[1])
+    return scored
+
+
+def _survival_weights(model, result):
+    """{"survival_weights": ...} with every resistance present, or {} when the result has none."""
+    survival_weights = result.get("survival_weights")
+    if survival_weights is None:
+        return {}
+    return {"survival_weights": {**{name: 0.0 for name in model.RES_STAT.values()}, **survival_weights}}
+
+
+def _score_with_floor(model, scored, fight, samples, errors_table):
+    """(result, fight, floored) of encounter_scores.score_profile. When absorbs and block healing cover every hit
+    it scores again with model.FLOOR_SHARE of the incoming damage getting through, so threat, damage and mana
+    stats keep their value and the profile stays in the table. Raises model.SurvivalRateError if that fails too."""
+    try:
+        return encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table), fight, False
+    except model.SurvivalRateError:
+        fight = {**fight, "NET_FLOOR": model.FLOOR_SHARE}
+        return encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table), fight, True
+
+
+def _enemy_history(history, fix, count, dynamic):
+    """The profile's enemy_history entry: dungeon pulls and weight, event runs and simulated blocks when used."""
+    entry = dict(pulls=history["pulls"], weight=history["weight"])
+    if fix:
+        entry["event_runs"] = __import__("gear_comparison").EVENT_RUNS
+    if count:
+        entry["simulated_blocks"] = count
+        if dynamic and dynamic[0]:
+            entry["finite_pulls"] = dynamic[0]
+    return entry
+
+
+def _result_extras(profile, result):
+    """Copy the score result's effect rates, line values, weapon preview and aura scores into the profile."""
+    # ItemScores.lua scores effects on items outside the table with these rates, channel and line values
+    for key in ("effect_rates", "effect_weights", "line_values"):
+        if result.get(key):
+            profile[key] = result[key]
+    if result.get("weapon_preview"):
+        profile["weapon"] = result["weapon_preview"]
+    if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
+        profile["auras"] = result["auras"]
+
+
+def _record_scores(result, index, equipped, items, preview_scores):
+    """Add profile number index's scores of worn items, bag items and trinket previews from result."""
+    for slot, worn in (result.get("worn") or {}).items():
+        if slot in equipped:
+            equipped[slot].setdefault("scores", {})[index] = dict(
+                value=worn["value"], caveats=worn["caveats"],
+                **({"survival": worn["survival"]} if worn.get("survival") is not None else {}),
+                **({"margin": worn["margin"]} if worn.get("margin") is not None else {}),
+                **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
+    for row in result["rows"]:
+        r = row["item"]
+        if r.get("_preview"):
+            entry = preview_scores.setdefault(r["item_id"], dict(text=r["_preview"], scores={}))
+        else:
+            entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
+        existing = entry["scores"].get(index)
+        if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
+            entry["scores"][index] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
+                                          **({"margin": row["margin"]} if row.get("margin") is not None else {}),
+                                          **({"survival": row["survival"]} if row.get("survival") is not None else {}),
+                                          **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
+
+
+def _extras(db, snap, consts, profiles, sets, inventory, review_samples, previews, enchant_info):
+    """The table's fields beside the profiles: bank time, trinket previews, enchants, copies for the inventory
+    report, loadouts, ratings, struck cooldowns, proc rates and line reasons."""
+    bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
+    extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
+    extra.update(previews=previews, enchants=enchant_info)
+    if inventory is not None:
+        inventory["copies"] = []
+        for profile in profiles + sets:
+            label, plan = profile["label"], profile["gear"]
+            pulls, samples = review_samples[label]
+            inventory["copies"].extend(dict(row, label=label, pulls=pulls, samples=samples, exact=plan["exact"])
+                                       for row in plan.pop("copies", []))
+    selections = selected_loadouts(profiles + sets)
+    if selections:
+        extra["loadouts"] = selections
+    rates, _ = fpl_items.ratings_table(snap, consts)
+    extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
+                        for token, spec in consts["item_stats"].items()
+                        if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
+    if consts.get("struck_cooldowns"):
+        extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
+    # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
+    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
+    extra["proc_rates"], extra["line_reasons"] = item_effects.addon_rates(), line_values.line_reasons(fpl_sv.level_of(snap))
+    return extra
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
           recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
@@ -431,15 +573,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     check_resistances(data)
     errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
     snap, records, talents = saved_character(data, db, consts)
-    if inventory is not None:
-        # Keep hypothetical items out of copy counts and the inventory report.
-        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
-    if extra_bags:
-        hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
-        records = {**records, "bags": [*records["bags"], *hypothetical]}
-    previews = trinket_previews(records, consts, data)
-    data = {**data, "items": {**records, "bags": [*records["bags"], *previews]},
-            "enchant_catalog": enchants.catalog_records()}
+    records, data = _scored_items(data, records, consts, extra_bags, inventory)
     preview_scores = {}
     if recordings is None:
         observations, traces = match_recordings(data, consts, paths), {}
@@ -470,33 +604,14 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     boss_mixes = boss_swings(sessions, fpl_sv.level_of(snap))
     review_samples = {}
     for label, group in groups:
-        fight, fallback, samples = encounter_inputs(group, consts, label)
-        mix = boss_mixes.get((group[0][1].get("zone"), label))
-        if mix:
-            fight["swing_mix"] = mix
         activity, windows = attacker_activity(group, traces, costs_by_log) if label in mixed_labels else (None, {})
-        if activity:
-            apply_overlap(fight, activity)
-            if overlaps is not None:
-                overlaps[label] = activity
+        if activity and overlaps is not None:
+            overlaps[label] = activity
         history = enemies.get(label)
-        if history:
-            fight = {**fight, **history["fight"]}
-            samples = history["samples"]
-        if adjust_fight:
-            fight = adjust_fight(fight)
-        scored = data
-        if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
-            from rotation_theory import with_formulas
-            state = model_modes.merged(model, data, "buff_independent")[0]
-            scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
+        fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight)
         response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
         fix = (event_fixes or {}).get(label) if history else None
-        if history and response:
-            scored = dict(scored, _block_response=response)
-        if fix:
-            # Measured against the rate model with sampled blocks, so they add to them.
-            scored = dict(scored, _event_survival=fix[0], _event_threat=fix[1])
+        scored = _scored_data(data, model, snap, fight, formulas, response if history else None, fix)
         if label == "5+ attackers":
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
@@ -505,16 +620,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         if inventory is not None:
             scored = dict(scored, _compare_copies=True)
             review_samples[label] = (history["pulls"] if history else len(group), len(samples) or 1)
-        floored = False
         try:
-            try:
-                result = encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table)
-            except model.SurvivalRateError:
-                # Absorbs and block healing cover every hit. Score with a tenth of the incoming damage getting
-                # through, so threat, damage and mana stats keep their value and the profile stays in the table.
-                fight = {**fight, "NET_FLOOR": model.FLOOR_SHARE}
-                result = encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table)
-                floored = True
+            result, fight, floored = _score_with_floor(model, scored, fight, samples, errors_table)
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
             plan = encounter_scores.score_profile(model, scored, fight, samples, sets_only=True)
@@ -527,79 +634,22 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
         # weight for every stat it meets, the worn item's included
         weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
-        survival_weights = result.get("survival_weights")
-        if survival_weights is not None:
-            survival_weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **survival_weights}
         profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights, replacements=result["replacements"],
-                             **({"survival_weights": survival_weights} if survival_weights is not None else {}),
+                             **_survival_weights(model, result),
                              weight_errors=encounter_scores.weight_errors(result["weights"], errors_table), weapon_error=errors_table["Attack power"],
-                             add_auras=phases,
-                             aura_effects=effects, blessing_effects=choices,
-                             fight=fight, fallback=fallback,
+                             add_auras=phases, aura_effects=effects, blessing_effects=choices, fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
-            profiles[-1]["enemy_history"] = dict(pulls=history["pulls"], weight=history["weight"])
-            if fix:
-                profiles[-1]["enemy_history"]["event_runs"] = __import__("gear_comparison").EVENT_RUNS
-            if count:
-                profiles[-1]["enemy_history"]["simulated_blocks"] = count
-                if dynamic and dynamic[0]:
-                    profiles[-1]["enemy_history"]["finite_pulls"] = dynamic[0]
+            profiles[-1]["enemy_history"] = _enemy_history(history, fix, count, dynamic)
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
-        # ItemScores.lua scores effects on items outside the table with these rates, channel and line values
-        for key in ("effect_rates", "effect_weights", "line_values"):
-            if result.get(key):
-                profiles[-1][key] = result[key]
-        if result.get("weapon_preview"):
-            profiles[-1]["weapon"] = result["weapon_preview"]
-        if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
-            profiles[-1]["auras"] = result["auras"]
+        _result_extras(profiles[-1], result)
         profiles[-1]["kits"] = kit_values(records["equipped"], weights, detailed_levels)
         add_enchants(profiles[-1], result.get("enchants") or {}, enchant_info)
-        for slot, worn in (result.get("worn") or {}).items():
-            if slot in equipped:
-                equipped[slot].setdefault("scores", {})[len(profiles)] = dict(
-                    value=worn["value"], caveats=worn["caveats"],
-                    **({"survival": worn["survival"]} if worn.get("survival") is not None else {}),
-                    **({"margin": worn["margin"]} if worn.get("margin") is not None else {}),
-                    **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
-        for row in result["rows"]:
-            r = row["item"]
-            if r.get("_preview"):
-                entry = preview_scores.setdefault(r["item_id"], dict(text=r["_preview"], scores={}))
-            else:
-                entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
-            existing = entry["scores"].get(len(profiles))
-            if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
-                entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
-                                                      **({"margin": row["margin"]} if row.get("margin") is not None else {}),
-                                                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
-                                                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
+        _record_scores(result, len(profiles), equipped, items, preview_scores)
     if not profiles and not sets:
         raise ValueError("No encounter has an inventory comparison")
-    bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
-    extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
-    extra.update(previews=preview_scores, enchants=enchant_info)
-    if inventory is not None:
-        inventory["copies"] = []
-        for profile in profiles + sets:
-            label, plan = profile["label"], profile["gear"]
-            pulls, samples = review_samples[label]
-            inventory["copies"].extend(dict(row, label=label, pulls=pulls, samples=samples, exact=plan["exact"])
-                                       for row in plan.pop("copies", []))
-    selections = selected_loadouts(profiles + sets)
-    if selections:
-        extra["loadouts"] = selections
-    rates, _ = fpl_items.ratings_table(snap, consts)
-    extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
-                        for token, spec in consts["item_stats"].items()
-                        if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
-    if consts.get("struck_cooldowns"):
-        extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
-    # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
-    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
-    extra["proc_rates"], extra["line_reasons"] = item_effects.addon_rates(), line_values.line_reasons(fpl_sv.level_of(snap))
+    extra = _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview_scores, enchant_info)
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
                 equipped=equipped, talents=talents, profiles=profiles, items=items, omitted=omitted, extra_sets=sets,

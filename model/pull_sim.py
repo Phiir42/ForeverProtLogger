@@ -412,14 +412,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return False
         family = spell.family or name
         if forced:
-            if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
-                self.issues.append((now, name, "Forbearance"))
-            if spell.gcd and self.gcd_ready > now + 0.05:
-                self.issues.append((now, name, "global cooldown"))
-            if self.ready.get(family, 0.0) > now + 0.05:
-                self.issues.append((now, name, "cooldown"))
-            if self.mana + 0.5 < spell.cost:
-                self.issues.append((now, name, f"{spell.cost - self.mana:.0f} mana short"))
+            self._forced_issues(name, spell, family, now)
         elif not self.usable(name):
             return False
         if spell.cast_time > 0:
@@ -461,24 +454,13 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         elif name == JUSTICE and spell.stun_seconds:
             i = self.focus if target is None else target
             if i is not None and self.state[i] == 1 and not self.mobs[i].stuns:
-                rng = self.rng_out
-                if rng.random() >= JUSTICE_MISS:
-                    seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
-                    self.stunned_until[i] = max(self.stunned_until[i], now + seconds)
-                    self.counts["stuns"] += 1
+                self._justice(i, spell, now)
         elif name == BULWARK:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
             self.forbearance_end = now + self.setup.forbearance_seconds
         elif name in IMMUNITY:
-            seconds, physical, blocks_attacks, kept = IMMUNITY[name]
-            self.immune_end, self.immune_physical = now + seconds, physical
-            if blocks_attacks:
-                self.no_attack_end = now + seconds
-                self._push(self.no_attack_end, _WAKE, "melee")
-            if kept < 1:
-                self.kept_end, self.kept_share = now + seconds, kept
-            self.forbearance_end = now + self.setup.forbearance_seconds
+            self._immunity(name, now)
         elif spell.lay_on_hands:
             self._self_heal(name, self.max_hp)
             self.mana = min(self.max_mana, spell.mana_to_target)
@@ -516,6 +498,35 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
         return True
 
+    def _forced_issues(self, name, spell, family, now):
+        """Record what a replayed cast of name breaks: Forbearance, the global cooldown, its cooldown or mana."""
+        if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
+            self.issues.append((now, name, "Forbearance"))
+        if spell.gcd and self.gcd_ready > now + 0.05:
+            self.issues.append((now, name, "global cooldown"))
+        if self.ready.get(family, 0.0) > now + 0.05:
+            self.issues.append((now, name, "cooldown"))
+        if self.mana + 0.5 < spell.cost:
+            self.issues.append((now, name, f"{spell.cost - self.mana:.0f} mana short"))
+
+    def _justice(self, i, spell, now):
+        """Hammer of Justice on living enemy i without recorded stuns: it can miss or be halved."""
+        rng = self.rng_out
+        if rng.random() >= JUSTICE_MISS:
+            seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
+            self.stunned_until[i] = max(self.stunned_until[i], now + seconds)
+            self.counts["stuns"] += 1
+
+    def _immunity(self, name, now):
+        """Divine Shield, Divine Protection or Blessing of Protection on you (IMMUNITY)."""
+        seconds, physical, blocks_attacks, kept = IMMUNITY[name]
+        self.immune_end, self.immune_physical = now + seconds, physical
+        if blocks_attacks:
+            self.no_attack_end = now + seconds
+            self._push(self.no_attack_end, _WAKE, "melee")
+        if kept < 1:
+            self.kept_end, self.kept_share = now + seconds, kept
+        self.forbearance_end = now + self.setup.forbearance_seconds
 
     def _set_seal(self, name, now):
         """Put up a seal, wake at its refresh window and its end, and note that Seal of the Crusader was cast."""
@@ -617,27 +628,15 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 if not arg:
                     self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
             elif kind == _MAX_HEALTH:
-                # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
-                if self.health is not None and self.died_at is None:
-                    self.health *= arg / self.max_hp
-                self.max_hp = arg
-                if self.healer:
-                    self.healer.max_hp = arg
+                self._max_health(arg)
             elif kind == _TARGET:
-                if self.state[arg] == 1 and self.focus != arg:
-                    self.focus = arg
-                    if self.turned == arg and self.fleeing(arg):
-                        self.stunned_until[arg] = self.now
-                    self._set_rates()
+                self._retarget(arg)
             elif kind == _HEAL:
                 i, amount, source = arg[:3]
                 if source is not None and self._held(source, when, kind, arg):
                     continue
                 if self.state[i] == 1 and (source is None or self.state[source] != 2):
-                    self._group(i, when)
-                    if self.hp[i] > 0:
-                        self.hp[i] = min(self.mobs[i].hp, self.hp[i] + amount)
-                        self._schedule_death(i)
+                    self._enemy_healed(i, amount, when)
             elif kind == _HEALER:
                 if arg[0] == "free":
                     if self.health is not None and self.died_at is None:
@@ -647,17 +646,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             elif kind == _SELF_HEAL:
                 self._healed("self", arg)
             elif kind == _SPECIAL_BLOCK:
-                if arg is None:
-                    self._resolve()
-                else:
-                    # Spell damage is already net of the recorded block. Only its responses are missing.
-                    i, spike = arg
-                    if self.state[i] == 1:
-                        roll = self.rng_special_block.random
-                        self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS,
-                                              self.rng_special_reckoning.random())
-                        self._block_damage(i, self.shield_charges > 0 and self.shield_end > when + EPS,
-                                           roll(), roll() if spike else None)
+                self._special_block(arg, when)
             elif kind == _SPECIAL_REDOUBT:
                 if self.state[arg] == 1:
                     self._redoubt()
@@ -668,22 +657,13 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
             elif kind == _OTHER:
-                source, amount = arg[:2]
+                source = arg[0]
                 if source is not None and self._held(source, when, kind, arg):
                     continue
                 # For a sourced hit the third field is accumulated stun delay in seconds.
                 if source is None and len(arg) > 2 and arg[2] in self.dispelled:
                     continue
-                # Recorded damage other than swings is taken as spells: Blessing of Protection lets it through.
-                if when < self.immune_end and not self.immune_physical:
-                    self.counts["immune"] += 1
-                elif source is None or self.state[source] == 1:
-                    damage = self._absorb(amount, when)
-                    self._take(damage, "other", when)
-                    if damage > 0 and self.melee_specials and source is None and len(arg) == 2:
-                        attacker = self.melee_specials.get(when)
-                        if attacker is not None:
-                            self._retaliate(attacker, self.rng_special_ret.random())
+                self._other_damage(arg, when)
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))
@@ -706,6 +686,63 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 break
             if self.policy is not None and self.engaged:
                 self.policy(self)
+        return self._result(end)
+
+    def _retarget(self, i):
+        """A recorded change of your melee target to enemy i."""
+        if self.state[i] == 1 and self.focus != i:
+            self.focus = i
+            if self.turned == i and self.fleeing(i):
+                self.stunned_until[i] = self.now
+            self._set_rates()
+
+    def _enemy_healed(self, i, amount, when):
+        """A recorded heal of amount on living enemy i."""
+        self._group(i, when)
+        if self.hp[i] > 0:
+            self.hp[i] = min(self.mobs[i].hp, self.hp[i] + amount)
+            self._schedule_death(i)
+
+    def _max_health(self, health):
+        """A recorded change of your maximum health."""
+        # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
+        if self.health is not None and self.died_at is None:
+            self.health *= health / self.max_hp
+        self.max_hp = health
+        if self.healer:
+            self.healer.max_hp = health
+
+    def _special_block(self, arg, when):
+        """A recorded block of a special attack: arg is (enemy index, shield spike follows) or None to resolve."""
+        if arg is None:
+            self._resolve()
+            return
+        # Spell damage is already net of the recorded block. Only its responses are missing.
+        i, spike = arg
+        if self.state[i] == 1:
+            roll = self.rng_special_block.random
+            self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS,
+                                  self.rng_special_reckoning.random())
+            self._block_damage(i, self.shield_charges > 0 and self.shield_end > when + EPS,
+                               roll(), roll() if spike else None)
+
+    def _other_damage(self, arg, when):
+        """Recorded damage other than swings, arg = (source index or None, amount, ...), taken as spells."""
+        source, amount = arg[:2]
+        # Blessing of Protection lets spell damage through.
+        if when < self.immune_end and not self.immune_physical:
+            self.counts["immune"] += 1
+        elif source is None or self.state[source] == 1:
+            damage = self._absorb(amount, when)
+            self._take(damage, "other", when)
+            if damage > 0 and self.melee_specials and source is None and len(arg) == 2:
+                attacker = self.melee_specials.get(when)
+                if attacker is not None:
+                    self._retaliate(attacker, self.rng_special_ret.random())
+
+    def _result(self, end):
+        """The pull's Result once the event loop has stopped; end is the encounter's max_seconds."""
+        heap = self.heap
         seconds = self.end if self.end is not None else min(self.now, end)
         if self.end is None and self.now < end and not heap:
             seconds = self.now
