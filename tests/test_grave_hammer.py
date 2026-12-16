@@ -291,7 +291,7 @@ class BossOrder(unittest.TestCase):
                 mock.patch.object(le, "compare", compare), \
                 mock.patch.object(le.history, "weigh", return_value=[]), \
                 mock.patch.multiple(le, exorcism_spell=mock.DEFAULT, justice_spell=mock.DEFAULT, turn_spell=mock.DEFAULT,
-                                    devotion_armor=mock.DEFAULT):
+                                    holy_wrath_spell=mock.DEFAULT, devotion_armor=mock.DEFAULT):
             le.refine(ch, {}, cumulative)
         self.assertEqual(starts[0]["priority"], [ps.CRUSADER, ps.JUDGE, ps.SHIELD])
         self.assertFalse(starts[0]["crusader"])
