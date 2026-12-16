@@ -150,4 +150,43 @@ def _set_lines(cache, loadouts):
 def _table_lines(cache, profiles):
     """The aura values, the worn items' values and the gear swaps, one column per encounter."""
     rows = []
+    if all(p.get("auras") for p in profiles):
+        rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
+                 "model's whole value for your rank's armor, and this per-armor value only for a rank it has no value for. A resistance aura has a whole value for each number of points, which the "
+                 "addon looks up by your rank's points.", "",
+                 "| Aura | " + " | ".join(p["label"] for p in profiles) + " |", "|---|" + "---:|" * len(profiles),
+                 "| Retribution Aura | " + " | ".join(f"{p['auras']['Retribution Aura']:.1f}" for p in profiles) + " |",
+                 "| Devotion Aura, per 100 armor | "
+                 + " | ".join(f"{100 * p['auras']['Armor per point']:.1f}" for p in profiles) + " |"]
+    rows += ["", "## Worn items", "", "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
+             "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
+             "|---:|---|" + "---:|" * len(profiles) + "---|"]
+    for slot in sorted(cache["equipped"]):
+        e = cache["equipped"][slot]
+        sc = e.get("scores") or {}
+        cells = [f"{sc[i]['value']:.2f}" + scenario_totals(sc[i], sc[i]["value"])
+                 if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
+        notes = {}
+        for i in sorted(sc):
+            for n in sc[i]["caveats"]:
+                notes.setdefault(n, []).append(profiles[i - 1]["label"])
+        notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in notes.items()]
+        rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
+    rows += ["", "## Gear swaps", "", "Each value compares the item to the worn item in parentheses. "
+             "Conditional totals include the base score for that same swap.", "",
+             "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
+             "|---|" + "---|" * (len(profiles) + 1)]
+    for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):
+        cells, notes = [], []
+        for i in range(1, len(profiles) + 1):
+            s = entry["scores"].get(i)
+            if s is None:
+                cells.append("Unavailable")
+                continue
+            old = cache["equipped"].get(s["slot"])
+            within = " ±{:.2f}, within error".format(s["margin"]) if abs(s["delta"]) <= s.get("margin", 0) else ""
+            cells.append(f"{s['delta']:+.2f}{within} ({old['name'] if old else 'empty slot'})"
+                         + scenario_totals(s, s["delta"]))
+            notes.extend(s["caveats"])
+        rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
     return rows
