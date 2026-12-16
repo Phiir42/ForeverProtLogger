@@ -745,7 +745,7 @@ def replay_health(row, *, override=None):
     elif opening is None or not 0 < opening <= cap:
         reason = "invalid opening health"
     else:
-        setup = replace(setup, char=dict(setup.char, HP=cap), hp_changes=changes)
+        setup = replace(setup, char=dict(setup.char, HP=cap), hp_changes=changes, hp_base=cap)
         minimum = min(opening / cap, trace["lowest_share"])
         return setup, replace(row["start"], health=opening), minimum, None
     start = row["start"]

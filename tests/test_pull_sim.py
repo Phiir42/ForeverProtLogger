@@ -875,6 +875,7 @@ class RecordedPull(unittest.TestCase):
         marked = dict(row, trace={**row["trace"], "hp_changes": [(1, 3330), (61, 3000)]})
         s, start, low, reason = report.replay_health(marked)
         self.assertEqual((s.char["HP"], s.hp_changes, reason), (3000, ((1, 3330), (61, 3000)), None))
+        self.assertEqual(s.hp_base, 3000)
         native["mana"]["start_age_s"] = 1.001
         self.assertEqual(report.replay_health(row)[2:], (None, "no recent opening reading"))
 
@@ -885,6 +886,20 @@ class RecordedPull(unittest.TestCase):
         self.assertAlmostEqual(r.health_min, 313.5)
         self.assertAlmostEqual(r.lowest_share, .3)
         self.assertEqual(s.char["HP"], 1000)
+
+    def test_more_health_on_the_sheet_moves_each_recorded_maximum(self):
+        # The changes were recorded with 1000 HP; a sheet with 200 more keeps the extra 200 through them.
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, heal_per_second=0, other_hits=((3, 600),))
+        base = setup(char=dict(HP=1000), hp_changes=((1, 1300), (2, 1000)), hp_base=1000)
+        more = replace(base, char=dict(base.char, HP=1200))
+        r0 = one(base, enc, ps.Start(mana=0, seal=None, health=1000))
+        r1 = one(more, enc, ps.Start(mana=0, seal=None, health=1200))
+        self.assertAlmostEqual(r0.health_min, 400)
+        self.assertAlmostEqual(r1.health_min, 600)
+        self.assertAlmostEqual(r1.lowest_share, 0.5)
+        # Without hp_base the recorded maxima stand as they are.
+        r2 = one(replace(more, hp_base=None), enc, ps.Start(mana=0, seal=None, health=1200))
+        self.assertAlmostEqual(r2.health_min, 400)
 
     def test_replay_holds_gross_heals_fixed_and_compares_effective_healing(self):
         t = trace()

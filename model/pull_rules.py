@@ -422,6 +422,10 @@ class Setup:
     ret_changes: tuple = ()  # (seconds, active) from the player's native Retribution Aura events
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
+    # The maximum health the hp_changes were recorded under. A sheet with another maximum (a build or item with more
+    # Stamina played on a recorded pull) moves each recorded maximum by the same difference, so the change keeps its
+    # size and the sheet's extra health is not lost at the first buff the log shows. None: no shift.
+    hp_base: float | None = None
     resolve: Resolve | None = None
     ogre: Ogre | None = None
     # Spells of the spellbook that a recorded replay plays as recorded instead (its heals on you): a policy

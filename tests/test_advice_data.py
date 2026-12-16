@@ -201,5 +201,52 @@ class MainTest(unittest.TestCase):
             self.assertFalse((Path(d) / "AdviceData.lua").exists())
 
 
+
+class CheckedPlan(unittest.TestCase):
+    """A new talent search replaces the stored order only when its final build wins on whole runs."""
+
+    def plan(self, level, saved, names, first):
+        ranks, steps = dict(saved), []
+        for k, name in enumerate(names):
+            ranks[name] = ranks.get(name, 0) + 1
+            steps.append(dict(level=first + k, name=name, rank=ranks[name], max=5, value=float(k)))
+        return dict(schema=1, model="events", character_guid="G", level=level, snapshot_id=1, points=0,
+                    saved=dict(saved), steps=steps)
+
+    def setUp(self):
+        self.old = self.plan(52, {"Redoubt": 5}, ["Arbiter", "Deflection", "Deflection", "Deflection"], 53)
+        self.ranks = {"Redoubt": 5, "Arbiter": 1, "Deflection": 1}
+        self.new = self.plan(54, self.ranks, ["Toughness", "Deflection"], 55)
+        self.calls = []
+
+    def check(self, answer):
+        def run(kept, searched):
+            self.calls.append((kept, searched))
+            return answer, "note"
+        return run
+
+    def test_the_stored_order_stays_unless_the_new_build_wins(self):
+        plan, note = ad.checked_plan(self.old, self.new, self.ranks, self.check(False))
+        self.assertEqual(self.calls, [({"Deflection": 2}, {"Toughness": 1, "Deflection": 1})])
+        self.assertEqual([(s["level"], s["name"], s["rank"]) for s in plan["steps"]],
+                         [(55, "Deflection", 2), (56, "Deflection", 3)])
+        self.assertEqual((plan["level"], plan["saved"], plan["checked"]), (54, self.ranks, "whole runs"))
+        self.assertIn("kept the earlier talent order", note)
+
+    def test_the_new_order_is_taken_when_it_wins_or_the_check_cannot_run(self):
+        for answer in (True, None):
+            plan, note = ad.checked_plan(self.old, self.new, self.ranks, self.check(answer))
+            self.assertIs(plan, self.new)
+            self.assertEqual(note, "note")
+
+    def test_no_check_when_the_builds_match_or_the_old_plan_no_longer_holds(self):
+        same = self.plan(54, self.ranks, ["Deflection", "Deflection"], 55)
+        self.assertEqual(ad.checked_plan(self.old, same, self.ranks, self.check(False)), (same, None))
+        off = {"Redoubt": 5, "Toughness": 1}
+        self.assertEqual(ad.checked_plan(self.old, self.new, off, self.check(False)), (self.new, None))
+        self.assertEqual(ad.checked_plan(None, self.new, self.ranks, self.check(False)), (self.new, None))
+        self.assertEqual(self.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

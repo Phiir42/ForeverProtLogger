@@ -47,7 +47,8 @@ import switch_trials as st
 import carried_runs as wr
 from pull_bands import ABOVE, LEVEL_SCALE
 from rotation_cumulative import LEVEL_GAP
-from run_trials import BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_runs, near, paired, play, total, weights
+from run_trials import (BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_runs, near, paired, play, total, verdict,
+                        weights)
 
 ps = wr.ps
 # Trials per run and candidate on the PC. Twenty gave paired standard errors of 0.1 to 0.2 healer pools on nine
@@ -114,14 +115,6 @@ def log_job(args):
 
 
 # ----- choice -----
-
-def verdict(rows, w, label, base):
-    """(better, survival change, its se, threat change, its se) for `label` against `base` on these rows."""
-    cost, cost_se = paired(rows, w, label, base, "survival")
-    gain, gain_se = paired(rows, w, label, base, "threat")
-    better = cost < -2 * cost_se or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0)
-    return better, cost, cost_se, gain, gain_se
-
 
 def halves(rows):
     """The runs split by date into an earlier and a later half."""

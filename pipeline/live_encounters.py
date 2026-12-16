@@ -106,13 +106,22 @@ def group_swing_rate(enc):
             * next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most))
 
 
+def lowest_share(result, hp):
+    """Your lowest health as a share of your maximum at that moment: the simulator's own share when it has one (a
+    recorded pull's maximum changes with buffs, hp_changes), else the lowest health over `hp`."""
+    share = getattr(result, "lowest_share", None)
+    if share is not None:
+        return share
+    return max(0.0, result.health_min) / hp
+
+
 def survival_costs(results, enc, hp):
     """Each run's survival cost in the healer's mana pool (the formula above, plus DEATH_COST for a run in which you
     died), or None without the healer or a tracked health."""
     if enc.healer is None or not results or results[0].health_min is None:
         return None
     per_s = group_swing_rate(enc)
-    return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - max(0.0, r.health_min) / hp)
+    return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - lowest_share(r, hp))
             + TAKEN_RATE * r.at_risk * per_s / hp + DEATH_COST * (r.died_at is not None) for r in results]
 
 
