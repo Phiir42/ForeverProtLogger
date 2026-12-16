@@ -102,7 +102,9 @@ local function build()
         if not R.dirty and elapsed < (not R.pull and 1 or (R.due and elapsed >= 0.1 and GetTime() >= R.due and 0.1)
             or PULL_INTERVAL) then return end
         elapsed, R.dirty = 0, false
+        local started = R.pull and debugprofilestop and debugprofilestop()
         local ok, err = pcall(R.refresh)
+        if started and R.selfCheck then R.selfCheck.refreshed(debugprofilestop() - started) end
         if not ok then R.fail(err) end
     end)
     return frame

@@ -434,6 +434,27 @@ end
 
 -- Outline the buttons holding `name` and clear the rest.
 local ONE, WANT, EMPTY = {}, {}, {}
+-- The self-check (SelfCheck.lua): read each highlighted button's slot again and count a button whose slot now holds
+-- another spell. A slot that reads as nothing (an unresolved macro, a secret value) is not counted.
+local requested = {}
+local function verifyGlows(want, names)
+    for name in pairs(requested) do requested[name] = nil end
+    for _, name in ipairs(names) do requested[name] = true end
+    local checked, wrong, detail = 0, 0, nil
+    for button in pairs(want) do
+        local slot = slotOf(button)
+        local name = plainNumber(slot) and slotSpell(slot) or nil
+        if plainString(name) then
+            checked = checked + 1
+            if not requested[name] then
+                wrong = wrong + 1
+                detail = detail or (name .. " in slot " .. slot .. " highlighted for " .. tostring(names[1]))
+            end
+        end
+    end
+    R.selfCheck.glowResult(checked, wrong, detail)
+end
+
 function R.glow(names)
     R.groundMatch, R.blockedKey, R.groundHelp = nil, nil, nil
     if type(names) ~= "table" then ONE[1] = names; names = ONE end
@@ -499,6 +520,7 @@ function R.glow(names)
             note("ground_macro", key == true and plain or key)
         end
     end
+    if R.selfCheck and next(want) and R.selfCheck.glowDue() then verifyGlows(want, names) end
     -- A single panel hint cannot describe two macros with opposite key assignments.
     if not conflict then return modifier end
 end

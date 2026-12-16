@@ -1,0 +1,65 @@
+"""pipeline/self_checks.py: the PC's comparison of the addon's self-check rows with the installed addon."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import self_checks as sc
+
+INSTALLED = dict(version="0.5.112", rotation_data=216, gear_scores=216, advice=None)
+
+
+def results(db, recorder=None, installed=INSTALLED):
+    return {name: (result, detail) for name, result, detail in sc.checks(db, recorder or {}, installed)}
+
+
+class Checks(unittest.TestCase):
+    def test_no_session_is_no_data(self):
+        self.assertEqual(sc.checks({}, {}, INSTALLED)[0][1], "no data")
+
+    def test_a_clean_session_and_pulls_pass(self):
+        session = dict(version="0.5.112", rotation_data=216, gear_scores=216, view=True, ended=1, blocked=0, errors=0)
+        pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0))
+        out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}]))
+        self.assertTrue(all(r == "pass" for r, _ in out.values()), out)
+        self.assertIn("mean 0.50 ms, longest 2.50 ms", out["Panel refresh under one frame"][1])
+        self.assertNotIn("AdviceData.lua loaded", out)
+
+    def test_failures_name_what_differed(self):
+        session = dict(version="0.5.111", rotation_data=210, gear_scores=216, view=False, view_error="boom", ended=1,
+                       blocked=2, blocked_first=["Rotation -> TargetUnit()"], errors=1)
+        pull = dict(error="bad index", check=dict(refreshes=4, ms=80.0, max_ms=40.0, glow_checked=3, glow_wrong=1,
+                                                  wrong="Holy Shield in slot 1 highlighted for Consecration"))
+        recorder = dict(errors=[dict(where="ADDON_LOADED", msg="attempt to index nil")])
+        out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull]), recorder)
+        self.assertEqual(out["Installed version loaded"], ("fail", "loaded 0.5.111, installed 0.5.112"))
+        self.assertEqual(out["RotationData.lua loaded"][0], "fail")
+        self.assertEqual(out["Styled panel attached"], ("fail", "boom"))
+        self.assertIn("TargetUnit()", out["No action blocked by the client"][1])
+        self.assertIn("attempt to index nil", out["No Lua error in the addon"][1])
+        self.assertEqual(out["Panel ran every pull without an error"][0], "fail")
+        self.assertEqual(out["Panel refresh under one frame"][0], "fail")
+        self.assertIn("Holy Shield in slot 1", out["Highlight on the right button"][1])
+
+
+class Files(unittest.TestCase):
+    def test_reads_the_save_and_the_installed_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            addon = tmp / "ForeverProtLogger"
+            addon.mkdir()
+            (addon / "ForeverProtLogger.toc").write_text("## Title: x\n## Version: 0.5.112\nA.lua\n", encoding="utf-8")
+            (addon / "RotationData.lua").write_text("FPLRotationData = {snapshot_id=216}\n", encoding="utf-8")
+            sv = tmp / "ForeverProtLogger.lua"
+            sv.write_text('ForeverProtLoggerDB = {["errors"] = {}}\nFPLRotationDB = {["self_checks"] = {["sessions"] = '
+                          '{{["version"] = "0.5.112", ["rotation_data"] = 216, ["view"] = true}}}}\n', encoding="utf-8")
+            out = tmp / "in-game-checks.md"
+            found = {name: result for name, result, _ in sc.refresh(sv, addon, out)}
+            self.assertEqual(found["Installed version loaded"], "pass")
+            self.assertEqual(found["RotationData.lua loaded"], "pass")
+            self.assertIn("| Installed version loaded | pass |", out.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

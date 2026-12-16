@@ -9,6 +9,16 @@ instead of importing `live_encounters`. `addon_data`, `apply_timing` and `_live_
 `pipeline/rotation_table.py`, so `pull_sim_report` writes the addon table without importing `rotation_data`.
 `tests/test_import_graph.py` now fails on any cycle.
 
+## 0.5.112
+
+The addon records its own checks during play (`SelfCheck.lua`): a row per login in `FPLRotationDB.self_checks` with
+the version and generated tables the client loaded and whether the styled panel attached, and at logout the client's
+blocked-action reports and the addon's errors since login; each pull row gains `check` with the panel's refresh count
+and time (debugprofilestop) and the highlight check, which reads each highlighted button's slot again every 2 s and
+counts a slot that holds another spell. Nothing is shown. `pipeline/self_checks.py` compares the rows with the
+installed addon and writes `inputs/auto/in-game-checks.md`; the refresh runs it on every build.
+workflow/IN_GAME_CHECKS.md lists what is now automatic and the four items that still need a person.
+
 ## 2026-12-16: Pack objective plans from the event simulator
 
 The Speed, Sustain and Survival plans of the 1, 2-4 and 5+ attacker sizes in RotationData.lua come from
