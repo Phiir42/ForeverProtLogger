@@ -13,6 +13,10 @@ damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plu
 - mana_cost: a percent off your spells' mana cost, valued as MP5 at the encounter's casts and costs
 - school_taken: more damage taken from one school, valued through that school's share of the damage you take
 - melee_immune: no melee damage taken for a while, valued as the melee share of your damage taken it removes
+- stat_pct: a percent of your Strength, Agility, Stamina, Intellect, Spirit or Armor, turned into that many points by
+  in_points()
+- spell_taken: more spell damage taken by the target for a while, valued as threat: your spell damage's share of your
+  threat (SPELL_THREAT_SHARE) on the target's share of the pull at the debuff's uptime
 - enemy_silence: an enemy that can't cast for a while, valued as the share of the enemies' spell damage it stops;
   nothing on a boss profile
 - enemy_disarm: an enemy without its weapon for a while, valued as DISARM_CUT of its melee damage on the share of
@@ -29,7 +33,7 @@ still unread.
 """
 import re
 
-from item_effect_values import AP_PER_DPS
+from item_effect_values import AP_PER_DPS, STAT_KEYS
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane|Holyfire|Holystorm)"
@@ -126,8 +130,6 @@ NO_VALUE = (
                 r"Regeneration|your damage spells have a chance|Each spell you cast can trigger|absorbing 0 damage|"
                 r"Cheat Death|Return to Sender|Ranged damage taken|Off Hand attacks", re.I),
      "condition the model doesn't track (rare or not your play)"),
-    (re.compile(r"Armor contribution from items by \d+%|Increases \w+ by \d+%$", re.I),
-     "percent of a stat total (not a swap stat; small)"),
     (re.compile(r"Imbues your weapon with (?:Fire|Frost|Shadow|Arcane|Nature)|Thrown attacks|ranged auto-attacks|"
                 r"ranged attacks? (?:with|from)", re.I), "school or weapon type you don't use"),
     (re.compile(r"Must remain seated while drinking|Conjures? \d* ?food|Conjures food", re.I), "food or drink"),
@@ -160,8 +162,10 @@ NO_VALUE = (
                 re.I), "consumable or regeneration rule the model doesn't track"),
     (re.compile(r"\b(?:Dragonling|mobile bomb|Mechanical Dragonling|look-alike|Zombie Troll|Blood Parrot)\b", re.I),
      "summoned helper (damage unmeasured)"),
-    (re.compile(r"\bSpell damage taken by target|increases Fire damage done to target|Nature resistance by \d+\. "
-                r"Affects|decreases the magical resistances|Spell Piercing", re.I), "spell debuff for casters"),
+    (re.compile(r"\b(?:magical resistances of your spell targets|Spell Piercing)", re.I),
+     "enemies have no Holy resistance to lower (level-based resistance is not lowered)"),
+    (re.compile(r"\bincreases Fire damage done to target|Nature resistance by \d+\. Affects", re.I),
+     "spell debuff for casters"),
     (re.compile(r"\b(?:physical damage taken by \d+|Tenderize|lacerations)\b", re.I),
      "tiny physical damage taken increase (under 1 damage a hit)"),
     (re.compile(r"\bWeapon damage plus|weapon damage plus|alternates your attack speed|guaranteed to land and "
@@ -348,6 +352,9 @@ def _outcomes_1(r, base):
 
 def _outcomes_2(r, base):
     """One group of outcomes() rules: a list of effects, None to stop, or _NEXT."""
+    m = re.match(r"^Spell damage taken by target increased by " + NUM + r"% for " + NUM + r" sec$", r)
+    if m:
+        return [dict(kind="spell_taken", percent=_n(m.group(1)), seconds=_n(m.group(2)), targets=1)]
     m = re.match(r"^(?:heal for|[\w ]+, healing you for) " + NUM + SPAN + r"$", r)
     if m:
         return [dict(kind="heal", amount=_range(m.group(1), m.group(2)))]
@@ -618,6 +625,12 @@ def _passive_2(r):
 
 def _passive_3(r):
     """One group of passive() rules: a list of effects, None to stop, or _NEXT."""
+    m = re.match(r"^Increases (Strength|Agility|Stamina|Intellect|Spirit) by " + NUM + r"%$", r)
+    if m:
+        return [dict(kind="stat_pct", stat=m.group(1), percent=_n(m.group(2)))]
+    m = re.match(r"^Increases your Armor contribution from items by " + NUM + r"%$", r)
+    if m:     # the character's armor less Agility's part is about what items give; the rest is a judgement
+        return [dict(kind="stat_pct", stat="Armor", percent=_n(m.group(1)))]
     m = re.match(r"^Spells and attacks against (\w+) deal " + NUM + r" (\w+) damage$", r)
     if m:
         return [dict(kind="damage", amount=_n(m.group(2)), school=m.group(3), targets=1, every="attack",
@@ -934,7 +947,11 @@ def use(rest):
 
 def in_points(effect, r):
     """The effect with a share of your maximum health ("Heals yourself for 15% of your maximum health") turned into
-    health points at the encounter's maximum health (r["max_health"]; 0 when unknown, so the share counts nothing)."""
+    health points at the encounter's maximum health (r["max_health"]; 0 when unknown, so the share counts nothing),
+    and a stat_pct record into stats at the character's total (r["char"])."""
+    if effect["kind"] == "stat_pct":
+        total = (r.get("char") or {}).get(STAT_KEYS[effect["stat"]]) or 0.0
+        return dict(effect, kind="stats", stats={effect["stat"]: effect["percent"] / 100 * total})
     pct = effect.get("amount_pct")
     stats = effect.get("stats") or {}
     if pct is None and "Health (%)" not in stats:
