@@ -12,6 +12,29 @@
   combat. Setting `cleanse_overlay` (settings page, `/fpl rotation cleanse`); `FPLRotationDB.workarounds.cleanse_overlay`
   saves whether the containers were built and how many slots were coloured.
 
+## 2026-12-16: Snapshot archive on the PC
+
+### Added
+
+- The refresh keeps every snapshot it reads in `inputs/auto/save-copy/snapshot-archive.json.xz`
+  (`pipeline/snapshot_archive.py`), and `fpl_sv.load_sv` adds the archived snapshots older than the save's
+  oldest when the archive sits beside the save. This lets the addon keep fewer snapshots (Chris, 16 December
+  2026) without losing history on the PC.
+
+## 2026-12-16: Version read from the TOC, one tooltip number helper
+
+### Changed
+
+- The tests read the addon's version from the TOC, and `tests/test_version.py` checks that the Lua file, its
+  header, the README status line and a changelog heading match it.
+- `model/tooltip_numbers.py` holds the tooltip number and duration readers that `effect_text` and `paladin_mods`
+  each had.
+- `PARRY_HASTE` and `PARRY_FLOOR` name their source (the classic client's rule) and are marked unmeasured.
+
+### Removed
+
+- `item_effects.parse_lines`, which nothing called.
+
 ## 0.5.121: Cleanse cue removed
 
 ### Removed

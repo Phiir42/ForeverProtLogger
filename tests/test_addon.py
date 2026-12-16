@@ -32,7 +32,9 @@ import unittest
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.5.122"
+ADDON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "addon", "ForeverProtLogger")
+with open(os.path.join(ADDON_DIR, "ForeverProtLogger.toc"), encoding="utf-8") as _toc:
+    VERSION = re.search(r"^## Version:\s*(\S+)", _toc.read(), re.M).group(1)    # the TOC is the version's source
 SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
