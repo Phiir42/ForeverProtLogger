@@ -44,10 +44,12 @@ from pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
     EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result, Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
+    HOLY_WRATH,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.
 from pull_rules import (
-    FURY as FURY, EXORCISM_COEFFICIENT as EXORCISM_COEFFICIENT, LAY_ON_HANDS as LAY_ON_HANDS, HOLY_LIGHT as HOLY_LIGHT,
+    FURY as FURY, EXORCISM_COEFFICIENT as EXORCISM_COEFFICIENT, HOLY_WRATH_COEFFICIENT as HOLY_WRATH_COEFFICIENT,
+    LAY_ON_HANDS as LAY_ON_HANDS, HOLY_LIGHT as HOLY_LIGHT,
     FLASH as FLASH, HIT_SPREAD as HIT_SPREAD, GRAVE_HEAL_EXPONENT as GRAVE_HEAL_EXPONENT,
     DUAL_WIELD_MISS as DUAL_WIELD_MISS, WISDOM_SEAL_CHANCE as WISDOM_SEAL_CHANCE,
     WISDOM_JOF_CHANCE as WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS as WISDOM_JOF_RETURNS,
@@ -164,6 +166,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return self.hammer_target() is not None
         if name == EXORCISM:
             return self._exorcism_target(self.focus, spell)
+        if name == HOLY_WRATH:
+            # The addon offers it when your target is Undead or Demon (RotationAdvice.lua), so the model does too.
+            return (spell.holy_range is not None and not self.moving
+                    and self._exorcism_target(self.focus, spell))
         if name == TURN:
             return spell.flee_seconds is not None and not self.moving and self.turn_target() is not None
         if name == HOLY_SHOCK:
@@ -346,7 +352,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.counts["heals_cast"] += 1
             amount = self.rng_heal.uniform(*spell.heal)
             self._self_heal(name, amount)
-        elif self.state[i] == 1:
+        elif (self.state[i] == 1 if name != HOLY_WRATH else bool(self.holy_wrath_targets())):
             if spell.cost > 0:
                 self.paid += min(spell.cost, self.mana)
                 self.mana = max(0.0, self.mana - spell.cost)
@@ -359,9 +365,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 self._push(self.ready[family], _WAKE, family)
             if name == TURN:
                 self._turn(i, spell)
+            elif name == HOLY_WRATH:
+                self._holy_wrath(spell)
             else:
                 self._hammer(i)
-        elif name != TURN:
+        elif name == HAMMER:
             self.counts["hammer_lost"] += 1
         self._restart_swing()
 
@@ -514,6 +522,12 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         now = self.now
         if spell.heal is not None:
             i = None
+        elif name == HOLY_WRATH:
+            # Its hits land on every Undead and Demon enemy at the end of the cast; i only keeps the cast alive.
+            targets = self.holy_wrath_targets()
+            i = targets[0] if targets else (self.focus if forced else None)
+            if i is None:
+                return False
         else:
             i = (target if forced and target is not None and self.state[target] == 1
                  else self.turn_target() if name == TURN else self.hammer_target())

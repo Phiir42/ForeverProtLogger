@@ -551,6 +551,45 @@ def justice_check(full, key, mana_value, seed, spell):
     return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
 
 
+# Where Holy Wrath can go: ahead of everything ("first"), before the first of Holy Strike, Consecration, Hammer of
+# Wrath and Exorcism ("early"), or last. The addon adds it, like Exorcism, only against an Undead or Demon target.
+HOLY_WRATH_PLACES = ("first", "early", "last")
+
+
+def with_holy_wrath(order, place):
+    """The order with Holy Wrath at a place of HOLY_WRATH_PLACES. The addon (RotationAdvice.lua) inserts it the same
+    way, after Exorcism's own insertion."""
+    order = tuple(n for n in order if n != ps.HOLY_WRATH)
+    if place == "first":
+        return (ps.HOLY_WRATH,) + order
+    if place == "early":
+        i = next((i for i, n in enumerate(order) if n in (ps.STRIKE, ps.GROUND, ps.HAMMER, ps.EXORCISM)), len(order))
+        return order[:i] + (ps.HOLY_WRATH,) + order[i:]
+    return order + (ps.HOLY_WRATH,)
+
+
+def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None):
+    """Holy Wrath's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull. Its
+    2 s cast leaves you unable to dodge, parry or block and hits set it back (pull_sim); it hits and stuns every
+    engaged enemy. `exorcism` is (Spell, place) when the band's order uses Exorcism against these enemies: both
+    orders then hold it where the addon puts it. The rule is exorcism_check's."""
+    order, reserve = key
+    order = tuple(n for n in order if n not in (ps.HOLY_WRATH, ps.EXORCISM))
+    extra = {ps.HOLY_WRATH: spell}
+    if exorcism is not None:
+        extra[ps.EXORCISM] = exorcism[0]
+        order = with_exorcism(order, exorcism[1])
+    typed = [(w, (replace(sheet, spells={**sheet.spells, **extra}),
+                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+             for w, (sheet, enc, start) in full]
+    rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    rows += [measure(typed, (with_holy_wrath(order, place), reserve), mana_value, HAMMER_RUNS, seed)
+             for place in HOLY_WRATH_PLACES]
+    best = exorcism_choice(rows)
+    place = None if best is None else HOLY_WRATH_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
 # Where Turn Undead can go: ahead of everything, last, or ahead of everything under LOW_HEALTH.
 TURN_PLACES = ("first", "last", "low")
 
@@ -611,6 +650,36 @@ def exorcism_rule(ch):
     if not 0 < low <= high:
         raise ValueError("Invalid Exorcism damage range.")
     return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], holy_range=(low, high))
+
+
+def holy_wrath_rule(ch, stun=True):
+    """The learned Holy Wrath as a pull_sim Spell with its stun (none with stun=False). Raises ValueError when the
+    export lacks its tooltip, Holy power, cast time or costs at the character's level."""
+    rule = ch.spells.get(ps.HOLY_WRATH) or {}
+    power = fe.holy_sp(ch.snap)
+    text = rule.get("tooltip") or ""
+    match = re.search(r"causing (\d+) to (\d+) Holy damage to all Undead and Demon targets", text)
+    held = re.search(r"stunning them for (\d+(?:\.\d+)?) sec", text)
+    if (not match or not held or power is None or not (rule.get("cast_time") or 0) > 0
+            or fe.level_of(ch.snap) != ch.char["LEVEL"]
+            or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
+        raise ValueError("Need the learned Holy Wrath tooltip, Holy power, cast time and costs at this level.")
+    # The tooltip already includes the snapshot's Holy power, as Exorcism's does (assumed: no cast to check yet).
+    low, high = (int(x) - ps.HOLY_WRATH_COEFFICIENT * power for x in match.groups())
+    if not 0 < low <= high:
+        raise ValueError("Invalid Holy Wrath damage range.")
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
+                    holy_range=(low, high), stun_seconds=float(held[1]) if stun else None)
+
+
+def holy_wrath_spell(ch, stun=True):
+    """The learned Holy Wrath as a pull_sim Spell, or None when the export lacks what holy_wrath_rule needs."""
+    if ps.HOLY_WRATH not in (ch.spells or {}):
+        return None
+    try:
+        return holy_wrath_rule(ch, stun)
+    except ValueError:
+        return None
 
 
 def justice_spell(ch):
@@ -782,10 +851,11 @@ def qualifying_cases(weighted, band, summary, fight, base):
 BOSS_BAND = "Single boss"
 
 
-def boss_checks(ch, weighted, row, mana_value, exorcism):
-    """Hammer of Wrath and Exorcism on the boss order, on every qualifying boss pull. The boss order itself
-    stays the timed search's; only these two abilities are added or left out. None without two sessions of
-    complete, reproducible boss pulls."""
+def boss_checks(ch, weighted, row, mana_value, exorcism, holy_wrath=None):
+    """Hammer of Wrath, Exorcism and Holy Wrath on the boss order, on every qualifying boss pull. The boss order
+    itself stays the timed search's; only these abilities are added or left out. Holy Wrath goes in without its stun
+    (holy_wrath_spell(ch, stun=False)): bosses resisted Hammer of Justice (9 immune of 225 casts, mostly bosses).
+    None without two sessions of complete, reproducible boss pulls."""
     finite = finite_setup(ch, weighted, BOSS_BAND)
     if finite is None:
         return None
@@ -801,6 +871,10 @@ def boss_checks(ch, weighted, row, mana_value, exorcism):
         checks["hammer"] = hammer_check(full, key, mana_value, 9_000_000)
     if exorcism is not None:
         checks["exorcism"] = exorcism_check(full, key, mana_value, 9_500_000, exorcism)
+    if holy_wrath is not None:
+        place = (checks.get("exorcism") or {}).get("place")
+        checks["holy_wrath"] = holy_wrath_check(full, key, mana_value, 9_700_000, holy_wrath,
+                                                (exorcism, place) if place else None)
     return checks
 
 
@@ -845,10 +919,12 @@ def refine(ch, sessions, cumulative, installed=None):
     exorcism = exorcism_spell(ch)
     justice = justice_spell(ch)
     turn = turn_spell(ch)
+    holy_wrath = holy_wrath_spell(ch)
     armor = devotion_armor(ch)
     for band, row in cumulative["bands"].items():
         if band == BOSS_BAND and not row["faults"]:
-            checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
+            checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism,
+                                 holy_wrath and holy_wrath_spell(ch, stun=False))
             if checks:
                 row["checks"] = checks
         if band not in history.PACKS or row["faults"] or row["choice"]["crusader"]:
@@ -887,6 +963,13 @@ def refine(ch, sessions, cumulative, installed=None):
             checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                                  cumulative["mana_value"],
                                                  (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
+        if holy_wrath is not None and not checked["faults"]:
+            c = checked["choice"]
+            place = (checked.get("exorcism") or {}).get("place")
+            checked["holy_wrath"] = holy_wrath_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                                     cumulative["mana_value"],
+                                                     (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath,
+                                                     (exorcism, place) if place else None)
         if justice is not None and not checked["faults"]:
             c = checked["choice"]
             checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
@@ -989,7 +1072,7 @@ def band_lines(band):
 
 
 def check_lines(checks):
-    """Report lines for the Hammer of Wrath, Exorcism, Hammer of Justice, aura and Turn Undead checks of a band (an
+    """Report lines for the Hammer of Wrath, Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of a band (an
     event or a boss band's checks)."""
     hammer = checks.get("hammer")
     if hammer:
@@ -1011,6 +1094,16 @@ def check_lines(checks):
                f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
         for label, r in zip(labels, exorcism["rows"]):
             yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    wrath = checks.get("holy_wrath")
+    if wrath:
+        labels = ("Without Holy Wrath", "Holy Wrath first", "Holy Wrath early", "Holy Wrath last")
+        yield (f"Holy Wrath against Undead and Demon enemies, {wrath['pulls']} pulls with {wrath['runs']} trials "
+               f"each: " + ("left out." if wrath["place"] is None else f"{wrath['place']}."))
+        for label, r in zip(labels, wrath["rows"]):
+            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
+                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     justice = checks.get("justice")
     if justice:
