@@ -807,5 +807,37 @@ class NeutralCreatures(LogTest):
         self.assertEqual(pulls, [])
 
 
+class FearsOnYou(LogTest):
+    """Fears an enemy puts on you (constants fears): counted per pull with the seconds they last. Princess Theradras's
+    Repulsive Gaze (21869) in the log's aura layout, with made-up units and times."""
+
+    def aura(self, ms, ev, spell=21869, name="Repulsive Gaze", src=GUARD):
+        return HiddenBlocks.at(ms, f"{ev},{src},{PHIIR},{spell},\"{name}\",0x1,DEBUFF")
+
+    def test_fear_seconds_in_the_pull(self):
+        at = HiddenBlocks.at
+        pr, pulls = self.parse([
+            MINI_LOG[0],
+            at(1000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil"),
+            self.aura(2000, "SPELL_AURA_APPLIED"),
+            self.aura(3500, "SPELL_AURA_REMOVED"),
+            # not a fear: an ordinary debuff is not counted
+            self.aura(4000, "SPELL_AURA_APPLIED", spell=6533, name="Net"),
+            self.aura(5000, "SPELL_AURA_REMOVED", spell=6533, name="Net"),
+            at(6000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")])
+        (p,) = pulls
+        self.assertEqual((p["fears"], p["feared_s"]), (1, 1.5))
+
+    def test_a_fear_still_on_you_counts_to_the_pull_end(self):
+        at = HiddenBlocks.at
+        pr, pulls = self.parse([
+            MINI_LOG[0],
+            at(1000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil"),
+            self.aura(2000, "SPELL_AURA_APPLIED"),
+            at(4000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")])
+        (p,) = pulls
+        self.assertEqual((p["fears"], p["feared_s"]), (1, 2.0))
+
+
 if __name__ == "__main__":
     unittest.main()

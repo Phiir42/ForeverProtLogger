@@ -496,6 +496,30 @@ class ItemScoresTest(unittest.TestCase):
         # Pack has no rates in this table: the proc counts as nothing, and the row still shows.
         self.assertEqual(dict(lines)["  Pack"], "-3.0")
 
+    def test_resistances_and_fear_immunity_use_counts(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        link = "|Hitem:10418|h[Glimmering Mithril Insignia]|h"
+        effect = ("Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. "
+                  "(10 Min Cooldown)")
+        self.cache.profiles[1].weights["Fire resistance"] = 0.4
+        self.effect_profile(1, feared_s=2.0, fear_pulls=0.05)
+        self.cache.profiles[1].effect_weights["Threat (%)"] = 3.0
+        self.cache.effect_defaults.fear_lost_share = 0.78
+        lines = self.render(link, texts=["Glimmering Mithril Insignia", effect])
+        self.assertNotIn(("Not counted: " + effect, None), lines)
+        # One use per 600 s; the run's fear pulls are 5%, so a use is ready on min(1, 80 / 30) of them. Fire
+        # resistance 10 up min(1, 80/600) x 30/40 of the time at 0.4; fear: 100 x 0.78 x 2.0 x 30/40 / 40 Threat (%)
+        # at 3.0. Less the worn belt's 3 Stamina.
+        resist = 10 * (80 / 600) * 30 / 40 * 0.4
+        fear = 100 * 0.78 * 2.0 * 30 / 40 / 40 * 3.0
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), resist + fear - 3, places=1)
+        # A table without the Threat (%) weight names the effect as not counted for that profile.
+        self.cache.profiles[1].effect_weights["Threat (%)"] = None
+        self.shift(True)
+        self.assertIn(("Not counted: an item effect for Boss", None),
+                      self.render(link, texts=["Glimmering Mithril Insignia", effect]))
+
     def test_damage_heal_and_use_effects_count_through_the_channels(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("C_Item.GetItemStats = function() return {} end")

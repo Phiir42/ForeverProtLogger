@@ -21,7 +21,9 @@ import math
 from functools import lru_cache
 import numpy as np
 
-from ability_formulas import armor_constant, physical_share  # noqa: F401  (model.armor_constant for loaded copies)
+from ability_formulas import (  # noqa: F401  (model.armor_constant etc. for loaded copies)
+    ENEMY_CRIT_LEVEL, LOW_LEVEL_ENEMY_CRIT, armor_constant, enemy_crit, physical_share,
+)
 
 # Magic schools that resistance on gear reduces, with the model's stat names. FIGHT['MAG_<S>'] is the school's share
 # of the non-swing damage you take (the `mag` term); CHAR['RES_<S>'] your resistance to it as recorded.
@@ -63,7 +65,10 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
              MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
              # resistance worn during the logged pulls; None: the same as CHAR's
-             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
+             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None,
+             # fears on you (parse_combatlog, constants fears): seconds feared per pull and the share of pulls with a
+             # fear. Measured per export and per encounter; only fear immunity reads them (item_effects).
+             FEARED_S=0.0, FEAR_PULLS=0.0)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     REDOUBT_PROC=0.10,
@@ -326,22 +331,6 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):
                hs_up=S_hsup / n, rate=n / T, reck=reck / T)
     _SIMS[key] = out
     return out
-
-
-# Enemies did not crit while the character was below level 40: 26 crits in 36,460 swings (0.07%) in the logs of
-# 7 to 29 November at character levels 19 to 39, 4 of them in 637 swings from enemies of level 40 and up. At level
-# 41 on 1 December, before the class tuning of 4 December, they crit 3.3% of 5,253 swings, so the change came with
-# the character's level. Level 40 itself has no swings in the logs; it is put with the levels above by judgement.
-ENEMY_CRIT_LEVEL = 40
-LOW_LEVEL_ENEMY_CRIT = 26 / 36460 * 100     # percent
-
-
-def enemy_crit(defense, enemy_level, level):
-    """Percent chance that an enemy's swing crits you: Classic's 5 less 0.04 per point of your defense above the
-    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT while you are below ENEMY_CRIT_LEVEL."""
-    if level < ENEMY_CRIT_LEVEL:
-        return LOW_LEVEL_ENEMY_CRIT
-    return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
 
 
 FLOOR_SHARE = 0.10   # NET_FLOOR for a fight that raised SurvivalRateError: a tenth of incoming damage gets through
