@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.119: Every item in the Forever database
+
+`config/items/forever_items.json.gz` lists every wearable item in WoW Forever's client data (11,592 items, 2,088
+more that the item tables leave out, and 198 sets), built by `pipeline/forever_catalog.py` from wowsims/forever's
+extract of Forever's game files (MIT licence, pinned commit). Every one of its 1,225 distinct effect lines and set
+bonuses is now read by `model/item_effects.py` or the new `model/item_effect_rules.py`, or named with the reason it
+has no fight value; `tests/test_effect_lines.py` fails on any unread line. New effect kinds: enemy attack power
+lowered, enemy stuns, faster attacks, lower mana costs, more damage taken from one school and melee immunity, each
+valued through the existing item channels. `pipeline/effect_coverage.py --catalog` reports the coverage with a count
+of the no-value lines by reason.
+
+The refresh now gives the in-game estimate a per-profile value for every effect line of catalog items within 10
+levels of you (`model/line_values.py`, `model/item_catalog.py`), and the table carries `line_reasons`, so a line
+with no fight value shows "No fight value: <line> (<reason>)" in place of "Not counted". Two folded stat lines ("damage
+and healing done by up to N for all magical spells and effects", "chance to Block attacks with a shield") are read
+by ItemEstimate.lua itself so their stat token is not counted twice.
+
 ## 0.5.118: Enchants scored apart from items
 
 Item scores compare items without their enchants, and each enchant gets its own value (Chris, 2026-12-16). A worn

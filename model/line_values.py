@@ -1,14 +1,17 @@
-"""Stamina-equivalent values of the effect lines the candidate lists know (config/candidates/*.yaml), per encounter.
-ItemScores.lua uses them for an item outside the score table whose tooltip line it can't read itself, so a line the
-model reads is never shown as "Not counted" in game. Values are linear: each stat or item channel the line gives at
-the encounter's rates (item_effects.equivalents) times that profile's weight."""
+"""Stamina-equivalent values of item effect lines, per encounter, for the in-game estimate of items outside the score
+table. The lines are those of the candidate lists (config/candidates/*.yaml) and of every catalog item near your level
+(config/items/forever_items.json.gz, model/item_catalog.py). ItemScores.lua uses the values for a tooltip line it can't
+read itself, so a line the model reads is never shown as "Not counted" in game; line_reasons() gives the reason for each
+line the model gives no fight value, which the estimate prints in place of "Not counted". Values are linear: each stat
+or item channel the line gives at the encounter's rates (item_effects.equivalents) times that profile's weight."""
 from pathlib import Path
 import re
 
+import item_catalog
 import item_effects
 
 CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
-_known = None
+_known = {}
 
 
 def addon_key(line):
@@ -17,25 +20,61 @@ def addon_key(line):
     return re.sub(r"\s+", " ", line).strip()
 
 
-def known_lines():
-    """[(key, effect records)] for every effect line of the candidate lists the model reads (not "no fight value")."""
-    global _known
-    if _known is None:
-        import yaml
-        _known, seen = [], set()
-        for path in sorted(CANDIDATES.glob("*.yaml")):
-            for it in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("items") or []:
-                for text in it.get("unscored") or []:
-                    if text.startswith("Set bonuses of ") or re.match(r"^\(\d\) Set:|^Set:", text):
-                        continue
-                    line = text if re.match(r"^(?:Equip|Use|Chance on hit):", text) else "Equip: " + text
-                    key = addon_key(line)
-                    effects = [e for e in item_effects.parse(line) if e["kind"] != "none"]
-                    if key in seen or not effects:
-                        continue
-                    seen.add(key)
-                    _known.append((key, item_effects.with_known_rate(effects, it.get("id"), name=it.get("name"))))
-    return _known
+def _candidate_lines():
+    """[(line, item id, item name)] for the effect lines of the candidate lists."""
+    import yaml
+    out = []
+    for path in sorted(CANDIDATES.glob("*.yaml")):
+        for it in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("items") or []:
+            for text in it.get("unscored") or []:
+                if text.startswith("Set bonuses of ") or re.match(r"^\(\d\) Set:|^Set:", text):
+                    continue
+                line = text if re.match(r"^(?:Equip|Use|Chance on hit):", text) else "Equip: " + text
+                out.append((line, it.get("id"), it.get("name")))
+    return out
+
+
+def _catalog_lines(level):
+    """[(line, item id, item name)] for the effect lines of the catalog items near level. Set bonuses are left out:
+    they count only with the whole set worn, which the estimate of one item does not price."""
+    if level is None:
+        return []
+    return [(line, it["id"], it["name"]) for it in item_catalog.items_near(level) for line in it.get("lines") or []]
+
+
+def _read(level):
+    """(known, reasons): [(key, effect records)] for every line the model reads, and {key: reason} for the lines it
+    gives no fight value."""
+    if level not in _known:
+        known, reasons, seen = [], {}, set()
+        for line, item_id, name in _candidate_lines() + _catalog_lines(level):
+            key = addon_key(line)
+            if key in seen:
+                continue
+            seen.add(key)
+            parsed = item_effects.parse(line)
+            effects = [e for e in parsed if e["kind"] != "none"]
+            if effects:
+                known.append((key, item_effects.with_known_rate(effects, item_id, name=name)))
+            elif parsed:
+                reasons[key] = parsed[0].get("reason") or "no fight value"
+        _known[level] = (known, reasons)
+    return _known[level]
+
+
+def known_lines(level=None):
+    """[(key, effect records)] for every effect line the model reads (not "no fight value") of the candidate lists
+    and, given your level, of the catalog items near it."""
+    return _read(level)[0]
+
+
+def line_reasons(level=None):
+    """{key: reason} for the lines of the same items that the model gives no fight value."""
+    return _read(level)[1]
+
+
+def level_of(inputs):
+    return (inputs.get("CHAR") or {}).get("LEVEL")
 
 
 def values_for(inputs, weights, channels):
@@ -43,7 +82,7 @@ def values_for(inputs, weights, channels):
     left out (the addon then names it as not counted)."""
     r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
     out = {}
-    for key, effects in known_lines():
+    for key, effects in known_lines(level_of(inputs)):
         total = 0.0
         for stat, v in item_effects.stats_for(effects, r).items():
             w = weights.get(stat) if stat in weights else channels.get(stat)

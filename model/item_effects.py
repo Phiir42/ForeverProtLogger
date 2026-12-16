@@ -37,6 +37,7 @@ import re
 from ability_formulas import physical_share
 import biomes as biomes_mod
 from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
+import item_effect_rules as rules
 from item_products import PRODUCTS
 from procs import Proc
 
@@ -174,10 +175,8 @@ def parse(text):
     else:
         outs = outcomes(rest)
     if not outs:
-        for rx, reason in NO_VALUE:
-            if rx.search(t):
-                return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)]
-        return []
+        reason = next((why for rx, why in NO_VALUE if rx.search(t)), None) or rules.no_value(t)
+        return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)] if reason else []
     if trig == "struck_spell":
         trig = "struck"
         chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
@@ -241,11 +240,12 @@ def _zone_and_types(t):
 
 def _record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra):
     """One effect record with its rate and where the rate came from; extra's empty fields are left out."""
-    rec = _base(text, trig, **{k: v for k, v in o.items() if k != "seconds"})
+    own, own_cd = o.pop("chance", None), o.pop("cooldown_s", None)  # item_effect_rules: its own trigger etc.
+    rec = _base(text, o.pop("trigger", trig), **{k: v for k, v in o.items() if k != "seconds"})
     rec["seconds"] = o.get("seconds", 0.0)
-    rec["cooldown_s"] = cooldown
-    rec["chance"] = chance if chance is not None else chance_wh
-    if chance is not None:
+    rec["cooldown_s"] = own_cd or cooldown
+    rec["chance"] = own if own is not None else chance if chance is not None else chance_wh
+    if own is not None or chance is not None:
         rec["rate_source"] = "tooltip"
     elif chance_wh is not None or ppm_wh is not None:
         rec["rate_source"] = "wowhead"
@@ -339,7 +339,7 @@ def _passive(rest):
         school = next(g for g in (m.group(2), m.group(4), m.group(6)) if g)
         trig = "attack" if m.group(5) else "hit"
         return [dict(kind="damage", amount=_n(n), school=school, targets=1, every=trig)]
-    return None
+    return rules.passive(r, outcomes)
 
 
 def _use(rest):
@@ -413,7 +413,7 @@ def _use(rest):
     if m:
         kind = "heal" if m.group(3) == "health" else "mana"
         return [dict(kind=kind, amount=_range(m.group(1), m.group(2)))]
-    return None
+    return rules.use(r)
 
 
 def parse_lines(texts):
@@ -579,7 +579,7 @@ def rates(inputs, defaults=None):
                 n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {}, mag_shares={
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
-                spell_casts=spells + 1 / 10.0, feared_s=f.get("FEARED_S") or 0.0,
+                spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, feared_s=f.get("FEARED_S") or 0.0,
                 fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
                 biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d)
 
@@ -647,7 +647,7 @@ def equivalents(effect, r):
     biomes = r.get("biomes") or ()
     if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
         return {}
-    out = _equivalents(effect, r)
+    out = _equivalents(rules.in_points(effect, r), r)
     if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
         out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
     return out
@@ -741,8 +741,9 @@ def _equivalents(effect, r):
         stacks = min(effect["stacks"], rate * effect["seconds"])
         return {"Enemy armor": -effect["amount"] * stacks}
     if kind == "threat":
-        return {"Threat (%)": effect["percent"]}
-    return {}
+        share = r["types"].get(effect["only_vs"], 0.0) if effect.get("only_vs") else 1.0
+        return {"Threat (%)": effect["percent"] * share}
+    return rules.equivalents(effect, r, proc_rate, uptime)
 
 
 def fear_immunity(effect, r):

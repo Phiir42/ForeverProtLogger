@@ -499,6 +499,32 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Vendor belt", "Equip: +18 Attack Power against Beasts."])
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 2.5 - 3)
 
+    def test_a_line_with_no_fight_value_shows_its_reason(self):
+        """A line the PC gives no fight value (line_values.line_reasons) is named with the reason, not as not
+        counted."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        charm = "Equip: Reduces the hit chance of Charm effects against you by 10%."
+        self.cache.line_reasons = self.game.to_lua({charm: "charm resistance (charms on you are not modeled)"})
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        lines = self.render(link, texts=["Vendor belt", charm])
+        self.assertIn(("No fight value: Reduces the hit chance of Charm effects against you by 10%. (charm resistance "
+                       "(charms on you are not modeled))", None), lines)
+        self.assertNotIn(("Not counted: " + charm, None), lines)
+
+    def test_folded_stat_lines_replace_the_stat_token(self):
+        """Lines whose amount the game also gives as a stat token are read by the estimate itself, so the token and
+        the line don't both count."""
+        self.plain_belt("ITEM_MOD_SPELL_POWER_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_POWER_SHORT=21 } end")
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 1
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        line = "Equip: Increases damage and healing done by up to 21 for all magical spells and effects."
+        once = self.render(link, texts=["Vendor belt", line])
+        self.assertNotIn(("Not counted: " + line, None), once)
+        self.assertAlmostEqual(float(dict(once)["  Boss"]), 21 - 3)        # 21 Spell power once, less the worn belt
+
     def effect_profile(self, i, **rates):
         base = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40,
                     interval=80, n_mobs=1)

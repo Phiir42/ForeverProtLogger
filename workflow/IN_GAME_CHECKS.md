@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.119
+
+- [ ] After the next refresh and `/reload`, hover an item near your level with an effect the model gives no fight
+  value (for example a "Reduces the hit chance of Charm effects" line). Its note should read "No fight value: ..."
+  with the reason, not "Not counted: ...".
+
 ## 0.5.118
 
 - [ ] After the next refresh and `/reload`, hover Crest of Elucidation (or another shield) with Twilight Barrier worn.

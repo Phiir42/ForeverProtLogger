@@ -63,7 +63,7 @@ local equipPatterns = {
     { "Improves your chance to hit by ([%d.]+)%%", "Hit (1%)" },
     { "chance to [Pp]arry an attack by ([%d.]+)%%", "Parry (1%)" },
     { "chance to [Dd]odge an attack by ([%d.]+)%%", "Dodge (1%)" },
-    { "chance to block attacks with a shield by ([%d.]+)%%", "Block (1%)" },
+    { "chance to [Bb]lock attacks with a shield by ([%d.]+)%%", "Block (1%)" },
     { "chance to get a critical strike by ([%d.]+)%%", "Crit (1%)" },
     { "chance to get a critical strike with all spells and attacks by ([%d.]+)%%", "Crit (1%)" },
     { "to be dodged or parried by ([%d.]+)%%", "Expertise (1%)" },
@@ -71,6 +71,7 @@ local equipPatterns = {
     { "[Bb]lock [Vv]alue of your shield by (%d+)", "Block value" },
     { "damage and healing done by magical spells and effects by up to (%d+)", "Spell power" },
     { "damage done by up to (%d+) for all magical spells", "Spell power" },
+    { "damage and healing done by up to (%d+) for all magical spells and effects", "Spell power" },
     { "damage done by Holy spells and effects by up to (%d+)", "Spell power" },
     { "^Equip: Restores (%d+) [Mm]ana per 5 sec", "MP5" },
     { "Equip: %+(%d+) Attack Power", "Attack power" },
@@ -409,7 +410,12 @@ local function previewStats(link, data, cache)
                     found = true
                 end
             end
-            if not found then note("Not counted: " .. t) end
+            if not found then
+                -- a line the PC's model gives no fight value (model/line_values.py line_reasons): say why
+                local why = type(cache.line_reasons) == "table" and cache.line_reasons[t:gsub("%s+", " ")]
+                note(why and ("No fight value: " .. t:gsub("^%a+[%a ]*: ", "") .. " (" .. why .. ")")
+                    or ("Not counted: " .. t))
+            end
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")

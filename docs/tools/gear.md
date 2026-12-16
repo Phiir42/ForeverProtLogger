@@ -91,6 +91,28 @@ it is your logs' rate once they hold enough procs of a worn item (`defense_calib
 else wowsims/forever's table in `config/proc_rates.yaml`, and last a default (`item_effects.DEFAULTS`) with a
 wide error that widens the gear score's margin.
 
+`--catalog` adds every effect line and set bonus of every wearable item in Forever's game files
+(`config/items/forever_items.json.gz`), one row per distinct line, and a count of the no-value lines by reason.
+`tests/test_effect_lines.py` fails when any catalog line is unread, so a new rule or reason goes in
+`model/item_effect_rules.py`.
+
+## Forever item catalog (`forever_catalog.py`)
+
+Builds `config/items/forever_items.json.gz`, the list of every wearable item in WoW Forever's client data: slot,
+armor or weapon type, required and item level, stats in the model's names, weapon damage and speed, stats against a
+creature type or in an area type, set, and effect lines as the game prints them, plus each set's bonuses. The source
+is wowsims/forever (MIT licence), whose `assets/database` holds Forever's game files read into JSON; the script reads
+them at a pinned commit. Combat ratings are turned into percentages at Forever's fixed rates, and numbers that grow
+with the player are given at level 60. The refresh reads the catalog for the effect lines of items within 10 levels
+of yours (`model/line_values.py`), so the in-game estimate has a value or a reason for each.
+
+```powershell
+.venv\Scripts\python pipeline\forever_catalog.py
+```
+
+`--commit` reads another wowsims/forever commit, `--source` a local copy of its `assets/database` folder instead
+of downloading, and `--out` writes elsewhere. Rebuild it when Forever adds items and wowsims/forever has read them.
+
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
 The plan compares sources, lists their upgrades and gives the order of upgrades per slot.
