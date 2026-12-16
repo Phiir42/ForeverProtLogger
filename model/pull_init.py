@@ -268,16 +268,36 @@ class PullInit:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
                                 healer_casts=0.0)
 
-    def _queue_events(self, casts, seed):  # noqa: C901
-        """Push the recorded and scheduled events of the pull."""
-        setup, encounter = self.setup, self.enc
-        t = setup.talents
-        policy = self.policy
-        mobs = self.mobs
-        # Events at the same second run in the order they are pushed: a stretch without melee that starts with
-        # the pull has to be in force before the first enemy arrives.
-        # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
-        for when, pool, end in encounter.priest_shields:
+    def _queue_events(self, casts, seed):
+        """Push the recorded and scheduled events of the pull. Events at the same second run in the order they
+        are pushed, so the order of these steps matters."""
+        encounter = self.enc
+        self._queue_state_changes()
+        self._plan_movement()
+        self._queue_mobs()
+        for when, amount in encounter.mana_events:
+            self._push(when, _MANA, amount)
+        if self.healer:
+            # A pull that opens with health missing gets a look from the healer before the first hit.
+            self._push(0.0, _HEALER, ("free", 0.0))
+        for when, name, target in casts:
+            self._push(when, _CAST, (name, target))
+        self._queue_unattributed_damage()
+        self._queue_party_heals()
+        self._queue_specials(seed)
+        for hit in encounter.extra_hits:
+            when, amount = hit if isinstance(hit, tuple) else (hit, 0.0)
+            self._push(when, _EXTRA, amount)
+        self._queue_policy_wakes()
+        self._queue_recorded_attacks(seed)
+        self._push(encounter.max_seconds, _END, 0)
+
+    def _queue_state_changes(self):
+        """Recorded changes of your state. A stretch without melee that starts with the pull has to be in force
+        before the first enemy arrives. A replay treats the new aura state as effective for hits at the same
+        timestamp (assumption)."""
+        setup = self.setup
+        for when, pool, end in self.enc.priest_shields:
             self._push(when, _PRIEST_SHIELD, (pool, end))
         for when, active in setup.ret_changes:
             self._push(when, _RET_CHANGE, active)
@@ -285,7 +305,10 @@ class PullInit:
             self._push(when, _FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:
             self._push(when, _MAX_HEALTH, maximum)
-        self._plan_movement()
+
+    def _queue_mobs(self):
+        """Each enemy's arrival and departure, then its recorded target changes and heals."""
+        mobs = self.mobs
         for i, m in enumerate(mobs):
             self._push(m.arrive, _ARRIVE, i)
             if m.leave is not None:
@@ -297,13 +320,10 @@ class PullInit:
                 self._push(when, _TARGET, i)
             for when, amount, source in m.heals:
                 self._push(when, _HEAL, (i, amount, source))
-        for when, amount in encounter.mana_events:
-            self._push(when, _MANA, amount)
-        if self.healer:
-            # A pull that opens with health missing gets a look from the healer before the first hit.
-            self._push(0.0, _HEALER, ("free", 0.0))
-        for when, name, target in casts:
-            self._push(when, _CAST, (name, target))
+
+    def _queue_unattributed_damage(self):
+        """Hits on you with no recorded attacker, dispellable ticks and your recorded self-heals."""
+        encounter = self.enc
         for when, amount in encounter.other_hits:
             self._push(when, _OTHER, (None, amount))
         self.dispelled = set()
@@ -312,13 +332,21 @@ class PullInit:
                 self._push(when, _OTHER, (None, amount, k))
         for when, amount in encounter.self_heals:
             self._push(when, _SELF_HEAL, amount)
-        if encounter.party_heals:
-            if self.healer or encounter.heal_per_second:
-                raise ValueError("Recorded party heals cannot be combined with modeled healing")
-            self.healing.update(party=0.0, party_over=0.0)
-            for when, amount in encounter.party_heals:
-                self._push(when, _HEALER, ("party", amount))
-        if setup.resolve:
+
+    def _queue_party_heals(self):
+        encounter = self.enc
+        if not encounter.party_heals:
+            return
+        if self.healer or encounter.heal_per_second:
+            raise ValueError("Recorded party heals cannot be combined with modeled healing")
+        self.healing.update(party=0.0, party_over=0.0)
+        for when, amount in encounter.party_heals:
+            self._push(when, _HEALER, ("party", amount))
+
+    def _queue_specials(self, seed):
+        """Recorded blocks of special attacks, Redoubt chances on them and contacts that feed Ogre Dominance."""
+        encounter, t = self.enc, self.setup.talents
+        if self.setup.resolve:
             for when in encounter.special_blocks:
                 self._push(when, _SPECIAL_BLOCK, None)
         if encounter.block_responses:
@@ -336,21 +364,23 @@ class PullInit:
         if self.ogre:
             for when in encounter.special_contacts:
                 self._push(when, _SPECIAL_CONTACT, 0)
-        for hit in encounter.extra_hits:
-            when, amount = hit if isinstance(hit, tuple) else (hit, 0.0)
-            self._push(when, _EXTRA, amount)
+
+    def _queue_policy_wakes(self):
+        """Wake the policy when a cooldown or prepaid seal ends between two swings, and at its own times."""
+        policy, limit = self.policy, self.enc.max_seconds
         if isinstance(policy, Priority):
-            # A cooldown or prepaid seal can end between two swings.
             for when in (self.gcd_ready, self.shield_end, self.forbearance_end,
                          self.seal_end - policy.refresh_window, *self.ready.values()):
-                if 0 < when < encounter.max_seconds:
+                if 0 < when < limit:
                     self._push(when, _WAKE, "initial")
         for when in getattr(policy, "not_before", {}).values():
-            if 0 < when < encounter.max_seconds:
+            if 0 < when < limit:
                 self._push(when, _WAKE, "policy")
-        # The last logged exchange defines the pull length. Queue recorded attacks before
-        # the end marker so that a hit at exactly that time still counts.
-        for i, m in enumerate(mobs):
+
+    def _queue_recorded_attacks(self, seed):
+        """The enemies' recorded spell hits, other hits and swings. The last logged exchange defines the pull
+        length, so these go in before the end marker and a hit at exactly that time still counts."""
+        for i, m in enumerate(self.mobs):
             if m.magic_hits:
                 # Pair spell rolls by attacker and cast, even when a different order delays or skips a hit.
                 roll = _stream(seed, "spell_block", i).random
@@ -360,7 +390,6 @@ class PullInit:
                 self._push(when, _OTHER, (i, amount))
             for when in m.swing_times or ():
                 self._push(when, _MOB_SWING, (i, -1))
-        self._push(encounter.max_seconds, _END, 0)
 
 
     # ----- setup helpers -----
