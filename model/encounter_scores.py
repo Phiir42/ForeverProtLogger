@@ -5,6 +5,7 @@ import enchants
 import item_effects
 import line_values
 import model_modes
+import item_lines
 import gear_sets
 
 
@@ -295,9 +296,9 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         if swim or land:
             swim_keys[slot] = swim
         notes = []
-        if model_modes.has_eye(worn):
+        if item_lines.has_eye(worn):
             lose["Cursed Murloc Eye"] = 1
-            notes.append(model_modes.eye_note(a.get("MURLOC_SHARE", 0.)))
+            notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve, a)
         if loss:
             lose = model_modes.plus(lose, loss["stats"])

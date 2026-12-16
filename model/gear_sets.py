@@ -6,6 +6,8 @@ import re
 
 import model_modes as mm
 
+import item_lines
+
 
 # Search sizes, a judgement on run time rather than a measurement: up to EXACT_LIMIT loadouts (and 65,536 loadout
 # samples in all) are scored exhaustively; above that the search keeps BEAM_PER_GOAL plans per goal after each
@@ -335,8 +337,8 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
             lines.append(f"{mm.SLOT_NAMES.get(slot, 'slot')} {slot}: {old.get('name') or 'empty'} -> "
                          f"{new['name']} ({source})")
             notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
-            if mm.has_eye(new) != mm.has_eye(old):
-                notes.append(mm.eye_note(a.get("MURLOC_SHARE", 0.)))
+            if item_lines.has_eye(new) != item_lines.has_eye(old):
+                notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
         if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]
                if item.get("use_effect")):
             notes.append("Use effect averaged over pulls")

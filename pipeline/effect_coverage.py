@@ -23,6 +23,7 @@ import fpl_items
 import item_catalog
 import item_effects
 import model_modes
+import item_lines
 import candidate_items
 
 RATE_LABELS = {"tooltip": "tooltip number", "wowhead": "Wowhead Forever", "measured": "wowsims/forever measured",
@@ -53,7 +54,7 @@ def classify(effects, unscored, consts=None):
         got = item_effects.parse(line)      # an export written before a rule existed
         if got:
             rows += [(r[0], "counted (newer rule)", r[2]) for r in classify(got, [])]
-        elif (model_modes.movement_line(line) or model_modes.MITHRIL_SPIKE.match(line)
+        elif (item_lines.movement_line(line) or model_modes.MITHRIL_SPIKE.match(line)
               or any(rx.search(line) for rx in fpl_items.OTHER_READERS)):
             rows.append((line, "read by other code", ""))
         elif line.startswith("ITEM_MOD_"):

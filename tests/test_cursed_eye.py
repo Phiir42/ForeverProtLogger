@@ -2,7 +2,7 @@ import unittest
 
 from test_encounter_scores import item, score_profile
 from test_model_modes import inputs_file, m
-import model_modes as mm
+import item_lines
 import rotation_calibration
 from test_parse_combatlog import LogTest, MINI_LOG
 from score_tables import encounter_inputs
@@ -27,7 +27,7 @@ class EyeTargets(LogTest):
 class Eye(unittest.TestCase):
     def setUp(self):
         self.data = inputs_file()
-        self.eye = item("Cursed Murloc Eye", "INVTYPE_TRINKET", item_id=273840, unscored=[mm.EYE_LINE])
+        self.eye = item("Cursed Murloc Eye", "INVTYPE_TRINKET", item_id=273840, unscored=[item_lines.EYE_LINE])
         self.old = item("Plain", "INVTYPE_TRINKET", 13, item_id=222)
         inventory = self.data["items"]
         inventory["slots"]["INVTYPE_TRINKET"] = [13]
@@ -48,7 +48,7 @@ class Eye(unittest.TestCase):
         self.assertAlmostEqual(reverse["worn"][13]["value"], -reverse["rows"][0]["delta"])
 
     def test_unknown_text_stays_unscored(self):
-        self.eye["unscored"] = [mm.EYE_LINE.replace("2 Shadow", "3 Shadow")]
+        self.eye["unscored"] = [item_lines.EYE_LINE.replace("2 Shadow", "3 Shadow")]
         row, = score_profile(m, self.data, {}, [])["rows"]
         self.assertEqual(row["delta"], 0)
         self.assertIn("Unrecognized effect", row["caveats"][0])
