@@ -184,8 +184,8 @@ def main():
     args = parser.parse_args()
     guid = args.guid
     if not guid:
-        import fpl_export as fe
-        guid = fe.load_constants()["character"]["guid"]
+        import fpl_common
+        guid = fpl_common.load_constants()["character"]["guid"]
     recent = set(log_paths(args.logs, args.since))
     scans, dispels = [], []
     for path in log_paths(args.logs):

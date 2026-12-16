@@ -132,10 +132,10 @@ class MainTest(unittest.TestCase):
         result = dict(steps=[dict(level=s["level"], name=s["name"], rank=s["rank"], value=s["value"]) for s in STEPS])
         orders = orders or mock.Mock(return_value=(ctx, 48, [(None, result)]))
         patches = [mock.patch.object(ad.model_modes, "load_inputs", return_value={"saved_variables": str(Path(d) / "sv.lua")}),
-                   mock.patch.object(ad.fe, "load_constants", return_value={}),
-                   mock.patch.object(ad.fe, "load_sv", return_value={}),
-                   mock.patch.object(ad.fe, "load_model", return_value=None),
-                   mock.patch.object(ad.fe, "level_of", return_value=48),
+                   mock.patch.object(ad.fpl_common, "load_constants", return_value={}),
+                   mock.patch.object(ad.fpl_sv, "load_sv", return_value={}),
+                   mock.patch.object(ad.fpl_build, "load_model", return_value=None),
+                   mock.patch.object(ad.fpl_sv, "level_of", return_value=48),
                    mock.patch.object(ad.recordings, "saved_character", return_value=(snap, None, None)),
                    mock.patch.object(ad.tp, "orders", orders),
                    mock.patch.object(ad.cs, "load_config", return_value=[]),

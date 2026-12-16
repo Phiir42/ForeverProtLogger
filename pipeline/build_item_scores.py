@@ -11,7 +11,10 @@ import sys
 
 import _paths  # noqa: F401  (model/ on the import path)
 import encounter_scores
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_items
+import fpl_sv
 from fpl_logs import boss_names, boss_sample_exclusion
 import gear_payload
 import inventory_review
@@ -23,7 +26,7 @@ from rotation_cumulative import PACKS
 import model_modes
 import rotation_observations
 
-ROOT = Path(fe.REPO)
+ROOT = Path(fpl_common.REPO)
 
 
 def boss_label(name, reason):
@@ -48,7 +51,7 @@ def gear_groups(observations, zone=None):
 
 def confirmed_costs(traces, book):
     """Require a repeated majority debit and the same effective spellbook cost."""
-    learned = {spell["spell_id"]: fe.saved_num(fe.mana_cost(spell))
+    learned = {spell["spell_id"]: fpl_sv.saved_num(fpl_items.mana_cost(spell))
                for spell in book.values() if spell.get("spell_id")}
     sessions = collections.defaultdict(list)
     for (log, _), trace in traces.items():
@@ -206,7 +209,7 @@ def kit_values(equipped, weights, detailed_levels=None):
         r = worn.get(slot)
         if not r or enchant_id(r.get("link")) == KIT["enchant"]:
             continue
-        level = fe.saved_num(levels.get(slot, r.get("item_level")))
+        level = fpl_sv.saved_num(levels.get(slot, r.get("item_level")))
         if level is None or not math.isfinite(level) or level < KIT["item_level"]:
             continue
         if any(t.startswith("Enchanted:") for t in r.get("unscored") or []):
@@ -234,7 +237,7 @@ def blessing_swaps(snap, data):
     base = {}
     removed = [b.get("effects") or {} for b in buffs.get("removed", [])]
     for i, (key, name) in enumerate(zip(("str", "agi", "sta", "int", "spi"), names)):
-        now = fe.unit_stat(snap.get("stats") or {}, i)
+        now = fpl_sv.unit_stat(snap.get("stats") or {}, i)
         if now is None:
             return {}
         base[name] = now / mult - sum(e.get(key, 0) + e.get("all_stats", 0) for e in removed)
@@ -256,14 +259,14 @@ def blessing_swaps(snap, data):
         elif effects.get("stat_mult"):
             return {}
     swaps = {"off": (None, off)}
-    book = fe.spellbook(snap)
+    book = fpl_items.spellbook(snap)
     for name, pattern in (("Blessing of Kings", r"stats by (\d+)%"),
                           ("Blessing of Might", r"attack power by (\d+)"),
                           ("Blessing of Wisdom", r"(\d+) mana every 5")):
         spell = book.get(name)
         if not spell or not spell.get("spell_id"):
             continue
-        match = re.search(pattern, fe.spell_text(spell), re.I)
+        match = re.search(pattern, fpl_items.spell_text(spell), re.I)
         if not match:
             continue
         points = int(match[1])
@@ -283,7 +286,7 @@ def learned_auras(snap):
     resistance aura the model scores as that resistance, and Retribution Aura as one point. The points come from the
     spell's tooltip."""
     result = {}
-    for name, spell in fe.spellbook(snap).items():
+    for name, spell in fpl_items.spellbook(snap).items():
         if not spell.get("spell_id") or not name.endswith(" Aura"):
             continue
         if name == "Retribution Aura":
@@ -292,7 +295,7 @@ def learned_auras(snap):
             stat = "Armor" if name == "Devotion Aura" else name.split()[0] + " resistance"
             if stat != "Armor" and stat not in encounter_scores.RES_AURA_STATS:
                 continue
-            match = re.search(r"(\d+) additional|(?:armor|resistance) by (\d+)", fe.spell_text(spell))
+            match = re.search(r"(\d+) additional|(?:armor|resistance) by (\d+)", fpl_items.spell_text(spell))
             if not match:
                 continue
             points = int(match[1] or match[2])
@@ -416,7 +419,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
         raise ValueError("Krol'dok healing calibration belongs to a different zone")
-    model = fe.load_model()
+    model = fpl_build.load_model()
     equipped = {}
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
@@ -427,15 +430,15 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     profiles, items, omitted, sets = [], {}, {}, []
     learned = learned_auras(snap)
     blessings = blessing_swaps(snap, data)
-    book = fe.spellbook(snap)
+    book = fpl_items.spellbook(snap)
     costs_by_log = confirmed_costs(traces, book) if mixed_labels else {}
-    blessing_costs = {name: fe.saved_num(fe.mana_cost(book[name])) or 0 for name in blessings if name != "off"}
+    blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0 for name in blessings if name != "off"}
     # The prep list checks GetDetailedItemLevelInfo. Only the snapshot retains
     # that reading. Use the base level only when the detailed field is absent.
-    detailed_levels = {r["slot"]: r["detailed_ilvl"] for r in fe.as_list(snap.get("equipped"))
+    detailed_levels = {r["slot"]: r["detailed_ilvl"] for r in fpl_sv.as_list(snap.get("equipped"))
                        if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
-    enemies = history_enemies(sessions, fe.level_of(snap))
-    boss_mixes = boss_swings(sessions, fe.level_of(snap))
+    enemies = history_enemies(sessions, fpl_sv.level_of(snap))
+    boss_mixes = boss_swings(sessions, fpl_sv.level_of(snap))
     review_samples = {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
@@ -558,7 +561,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     selections = selected_loadouts(profiles + sets)
     if selections:
         extra["loadouts"] = selections
-    rates, _ = fe.ratings_table(snap, consts)
+    rates, _ = fpl_items.ratings_table(snap, consts)
     extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
                         for token, spec in consts["item_stats"].items()
                         if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
@@ -567,7 +570,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     # ItemScores.lua's rates for procs without a number: each item's known Forever rate, else the defaults
     extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
     extra["proc_rates"] = item_effects.addon_rates()
-    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
+    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, extra_sets=sets, slots=records["slots"], item_stats={
                     k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
@@ -631,7 +634,7 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     if write:
         write_atomic(write, json.dumps(dict(key=key, installed={b: [list(o), r] for b, (o, r) in installed.items()},
                                             measurements=evidence), allow_nan=False))
-    model = fe.load_model()
+    model = fpl_build.load_model()
     blocks = {}
     for band, row in evidence["blocks"].items():
         measured = row["measured"]
@@ -656,8 +659,8 @@ def main():
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
-        consts = fe.load_constants()
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        consts = fpl_common.load_constants()
+        db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         overlaps = {}
         recordings = None
         if args.report:
@@ -677,7 +680,7 @@ def main():
             plan = seal_planner.build(data, db, consts, pairs, traces)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
             write_atomic(args.report, item_score_report.report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
-    except (ValueError, fe.Stop, OSError) as exc:
+    except (ValueError, fpl_common.Stop, OSError) as exc:
         parser.exit(2, f"Cannot build item scores: {exc}\n")
     print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items -> {args.out}")
     for name, reason in cache["omitted"].items():

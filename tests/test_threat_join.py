@@ -16,7 +16,8 @@ import local_data
 
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import threat_join as tj
 
 ME = "Player-1-0000TEST"
@@ -94,7 +95,7 @@ class ThreatJoinTest(unittest.TestCase):
         cls.log = os.path.join(cls.tmp.name, "WoWCombatLog-121226_205955.txt")
         with open(cls.log, "w", encoding="utf-8", newline="\r\n") as fh:
             fh.write("\n".join(LOG) + "\n")
-        cls.consts = copy.deepcopy(fe.load_constants())
+        cls.consts = copy.deepcopy(fpl_common.load_constants())
         cls.consts["character"]["guid"] = ME
         cls.pull = dict(id=7, date="2026-12-12 21:00:00", start=T0.timestamp(), duration=5.0, threat=dict(THREAT))
         cls.single = set(cls.consts["threat_join"]["single_target"])
@@ -239,7 +240,7 @@ class ThreatJoinTest(unittest.TestCase):
 
 
 class RighteousFuryFit(unittest.TestCase):
-    CONSTS = fe.load_constants()
+    CONSTS = fpl_common.load_constants()
 
     def rows(self, a, b, n=12):
         """Intervals with white swings and their seal procs, and with a Consecration tick alone: delta = a P + b H."""
@@ -318,12 +319,12 @@ def burst_opener():
               ev(-0.003, "damage", "Retribution Aura", LOG_A, 20), ev(0.5, "damage", "melee", LOG_A, 85, 1)]
     samples = ["0.103 1 3 100 255 162 0", "0.600 1 3 100 255 476 0"]
     rows, _ = tj.intervals(dict(id=1, start=S, duration=4.0), threat(samples, [f"0 0.000 {MARK_A} 10"]), events, 0.0,
-                           set(fe.load_constants()["threat_join"]["single_target"]), lead=1.0)
+                           set(fpl_common.load_constants()["threat_join"]["single_target"]), lead=1.0)
     return rows
 
 
 class MatchingAndReadings(unittest.TestCase):
-    SINGLE = set(fe.load_constants()["threat_join"]["single_target"])
+    SINGLE = set(fpl_common.load_constants()["threat_join"]["single_target"])
     PULL = dict(id=1, start=S, duration=4.0)
 
     def spans(self, events, targets, lead=0.0):
@@ -452,7 +453,7 @@ class MatchingAndReadings(unittest.TestCase):
 
 
 class RighteousFuryState(unittest.TestCase):
-    CONSTS = fe.load_constants()
+    CONSTS = fpl_common.load_constants()
     AURAS = (CONSTS["names"]["righteous_fury"], "Blessing of Salvation", "Greater Blessing of Salvation")
     ROWS = [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)]
 
@@ -497,7 +498,7 @@ class CachedBuffRead(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.consts = copy.deepcopy(fe.load_constants())
+        self.consts = copy.deepcopy(fpl_common.load_constants())
         self.consts["character"]["guid"] = ME
 
     def run_pull(self, lines, **buffs):
@@ -552,13 +553,13 @@ class RighteousFuryTooltip(unittest.TestCase):
                     f"by an additional {holy}%.")
             return dict(id=i, complete=complete, spellbook=dict(spells=[dict(name="Righteous Fury", desc=text)]))
 
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         db = dict(snapshots=[snap(1, True, 33, 90), snap(2, True, 80, 90), snap(3, False, 50, 50)])
         self.assertEqual(tj.rf_tooltip(db, consts), (0.8, 0.9))
         self.assertIsNone(tj.rf_tooltip(dict(snapshots=[snap(3, False, 50, 50)]), consts))
 
 
-SV = local_data.saved_variables(fe.load_constants())
+SV = local_data.saved_variables(fpl_common.load_constants())
 
 
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
@@ -567,8 +568,8 @@ class RealDurotar(unittest.TestCase):
     Holy Strike of 84 logged 5 ms before the start, and the first reading is 316."""
 
     def test_markers_match_by_npc_id(self):
-        db = fe.load_sv(SV)
-        pulls = {p.get("id"): p for p in fe.as_list(db.get("pulls")) if isinstance(p, dict)}
+        db = fpl_sv.load_sv(SV)
+        pulls = {p.get("id"): p for p in fpl_sv.as_list(db.get("pulls")) if isinstance(p, dict)}
         if not all(str((pulls.get(i) or {}).get("date", "")).startswith("2026-12-09 13:42")
                    and isinstance(pulls[i].get("threat"), dict) for i in (101, 105)):
             self.skipTest("pulls #101 and #105 of 9 Dec aren't in these SavedVariables")
@@ -579,7 +580,7 @@ class RealDurotar(unittest.TestCase):
             lag_scan = summary_only = False
 
         out = io.StringIO()
-        code = tj.run(db, fe.load_constants(), Args, out=out)
+        code = tj.run(db, fpl_common.load_constants(), Args, out=out)
         if code == 1 and "No combat log covers" in out.getvalue():
             self.skipTest("the 9 Dec Durotar log isn't on this machine")
         text = out.getvalue()

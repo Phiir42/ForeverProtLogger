@@ -12,7 +12,9 @@ import re
 import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_sv
 import model_modes
 from generated import lua, write_atomic
 import build_item_scores as gear
@@ -455,7 +457,7 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
     snap, _, _ = recordings.saved_character(data, db, consts)
     ref = reference or data
     ref_snap, _, _ = recordings.saved_character(ref, db, consts)
-    if set(data["selection"]["pull_levels"]) != {fe.level_of(ref_snap)}:
+    if set(data["selection"]["pull_levels"]) != {fpl_sv.level_of(ref_snap)}:
         raise ValueError("Supply --reference-inputs for a sheet at the level of the recorded pulls")
     if reference is not None:
         def ledger(d):
@@ -463,16 +465,16 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
         if ledger(ref) != ledger(data):
             raise ValueError("The reference export and projected export must use the same pulls")
     spells = observations.spell_rules(snap)
-    snaps = fe.snapshots(db)
+    snaps = fpl_sv.snapshots(db)
     if traces is None:
         traces = {}
     traces.update(observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ref_snap]))
-    model = fe.load_model()
+    model = fpl_build.load_model()
     ref_char = model_modes.merged(model, ref, "buff_independent")[0]["CHAR"]
     inputs = model_modes.merged(model, data, "buff_independent")[0]
     char = inputs["CHAR"]
-    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
-    regen_sources = {s["id"]: s for s in snaps if s.get("id") and fe.level_of(s) == fe.level_of(ref_snap)}
+    addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
+    regen_sources = {s["id"]: s for s in snaps if s.get("id") and fpl_sv.level_of(s) == fpl_sv.level_of(ref_snap)}
     for name, group in groups:
         fight, _, _ = recordings.encounter_inputs(group, consts)
         coverage = ground_coverage([traces[s["log"], s["index"]] for s, _ in group])
@@ -791,8 +793,8 @@ def main():
         if not (args.beam_width > 0 and 0 < args.step <= 1):
             raise ValueError("Use a positive beam width and a decision interval of at most one second")
         data = model_modes.load_inputs(args.inputs)
-        c = fe.load_constants()
-        db = fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
+        c = fpl_common.load_constants()
+        db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
         ref = model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
         result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
         snap, _, _ = recordings.saved_character(data, db, c)
@@ -831,7 +833,7 @@ def main():
             write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
                               + lua(table) + "\n")
         write_atomic(args.report, report)
-    except (ValueError, OSError, fe.Stop) as exc:
+    except (ValueError, OSError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")
     print(f"{result['zone']}, {len(result['profiles'])} profiles -> {args.report}")
 

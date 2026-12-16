@@ -30,7 +30,7 @@ class Runs(unittest.TestCase):
         self.assertIn("Snapshot #3", log[1])
 
     def runs(self, pulls):
-        with mock.patch.object(fr.fe, "recorded_pulls", return_value=pulls):
+        with mock.patch.object(fr.fpl_sv, "recorded_pulls", return_value=pulls):
             return fr.runs({})
 
     def test_runs_are_dungeon_pulls_close_together_newest_first(self):
@@ -195,7 +195,7 @@ class Watch(unittest.TestCase):
 
     def test_restart_retries_only_failed_saves(self):
         def watch_steps(steps, outcome):
-            with mock.patch.object(fr.fe, "load_constants", return_value={"paths": {}}), \
+            with mock.patch.object(fr.fpl_common, "load_constants", return_value={"paths": {}}), \
                     mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
                     mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
                     mock.patch.object(fr.AfterRunJob, "start_if_due", return_value=False), \
@@ -344,11 +344,11 @@ class Refresh(unittest.TestCase):
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
-                       mock.patch.object(fr.fe, "load_constants", return_value={}),
-                       mock.patch.object(fr.fe, "load_sv", return_value={}),
-                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
-                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
-                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+                       mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fpl_sv, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fpl_sv, "level_of", return_value=48)]
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)
@@ -396,11 +396,11 @@ class Refresh(unittest.TestCase):
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
-                       mock.patch.object(fr.fe, "load_constants", return_value={}),
-                       mock.patch.object(fr.fe, "load_sv", return_value={}),
-                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
-                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
-                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+                       mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fpl_sv, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fpl_sv, "level_of", return_value=48)]
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)
@@ -456,11 +456,11 @@ class Refresh(unittest.TestCase):
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
-                       mock.patch.object(fr.fe, "load_constants", return_value={}),
-                       mock.patch.object(fr.fe, "load_sv", return_value={}),
-                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
-                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
-                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+                       mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fpl_sv, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fpl_sv, "level_of", return_value=48)]
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)
@@ -527,11 +527,11 @@ class Refresh(unittest.TestCase):
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), runs,
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
-                       mock.patch.object(fr.fe, "load_constants", return_value={}),
-                       mock.patch.object(fr.fe, "load_sv", return_value={}),
-                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
-                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
-                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+                       mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
+                       mock.patch.object(fr.fpl_sv, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fpl_sv, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fpl_sv, "level_of", return_value=48)]
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)

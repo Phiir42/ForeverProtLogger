@@ -22,7 +22,9 @@ from pathlib import Path
 import talent_path as tp
 import auction_prices
 import consumables as cs
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_sv
 import model_modes
 from generated import lua, write_atomic
 import recordings
@@ -162,12 +164,12 @@ def main():
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         sv = args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"]
-        snap, _, _ = recordings.saved_character(data, fe.load_sv(sv), consts)
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+        snap, _, _ = recordings.saved_character(data, fpl_sv.load_sv(sv), consts)
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot build the advice table: {exc!r}\n")
-    guid, level = snap["header"]["guid"], fe.level_of(snap)
+    guid, level = snap["header"]["guid"], fpl_sv.level_of(snap)
     table, notes = dict(schema=SCHEMA, character_guid=guid, snapshot_id=snap["id"], level=level), []
     try:
         plan = None if args.replan or not args.plan else load_plan(args.plan)
@@ -181,7 +183,7 @@ def main():
                 write_atomic(args.plan, json.dumps(plan, indent=1, sort_keys=True) + "\n")
             notes.append(f"talent order searched: {len(plan['steps'])} points")
         table["talents"] = talents_table(plan)
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         notes.append(f"no talent order ({exc!r})")
     try:
         try:
@@ -189,7 +191,7 @@ def main():
         except (ValueError, OSError) as exc:
             prices = {}
             notes.append(f"no prices, so nothing to buy is named ({exc!r})")
-        rows = cs.rows(fe.load_model(), data, cs.load_config(), prices)
+        rows = cs.rows(fpl_build.load_model(), data, cs.load_config(), prices)
         table["consumables"] = consumable_groups(rows, level, args.budget, consts.get("buffs"))
         table["budget"] = args.budget
         notes.append(f"{len(table['consumables'])} consumable groups")
@@ -197,7 +199,7 @@ def main():
             write_atomic(args.kept, json.dumps(dict(schema=SCHEMA, character_guid=guid, level=level,
                                                          budget=args.budget, consumables=table["consumables"]),
                                                     indent=1, sort_keys=True) + "\n")
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         # The model has no value for a consumable when healing covers all the damage of the export's pulls. The
         # groups of the last export that had values stand in, so the addon's prep list is not emptied.
         kept = load_plan(args.kept) if args.kept else None

@@ -14,13 +14,16 @@ import pull_chain
 import forecast_accuracy
 import pull_alternatives
 from generated import write_atomic
-import fpl_export as fe
+import fpl_common
+import fpl_items
+import fpl_logvalues
+import fpl_sv
 import model_modes
 
 
 def tanking_samples(saved, addons, losses=None):
     """Count changed target readings in the native window. Repeated readings are not stored."""
-    start = fe.epoch_of(saved["start"])
+    start = fpl_sv.epoch_of(saved["start"])
     readings = []
     for ident in dict.fromkeys(saved.get("addon_ids", [])):
         pull = addons.get(ident)
@@ -80,7 +83,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
     matched = recordings.match_recordings(data, consts, paths)
     recordings.saved_character(data, db, consts)
     zone, groups = recordings.encounter_groups(matched)
-    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
+    addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
     labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
     errors, traces, prepared = {}, {}, {}
     reason = None
@@ -88,12 +91,12 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
         for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
                                                 errors=errors, traces=traces):
             prepared.update({(p.log, p.index): p for p in pulls})
-    except (ValueError, fe.Stop) as exc:
+    except (ValueError, fpl_common.Stop) as exc:
         reason = str(exc)
     if not traces:
         traces = rr.observations.extract_timelines(matched, consts, paths)
-    snapshots = fe.snapshots(db)
-    ranks = fe.spell_ranks(snapshots)
+    snapshots = fpl_sv.snapshots(db)
+    ranks = fpl_logvalues.spell_ranks(snapshots)
     by_id = {s["id"]: s for s in snapshots if s.get("id")}
     rows = []
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
@@ -104,7 +107,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
         spirit = rr.rotation_conditions.spirit_income(sheet)
         recovery = []
         if spirit is not None:
-            passive = fe.as_list(sheet["stats"]["GetManaRegen"])[1]
+            passive = fpl_sv.as_list(sheet["stats"]["GetManaRegen"])[1]
             recovery = list(mana_audit.post_payment_windows(trace, passive, spirit))
         hits = [hit for hit in trace["incoming_damage"] if hit["event"] in pc.DAMAGE_EVENTS]
         damage = sum(hit["amount"] for hit in hits)
@@ -118,7 +121,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
             alt, issue, reserve, reserve_error = alternatives(pull, width)
         compare_creed = (alt and not pull.actual.issues and not native["health"]["died"]
                          and set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]}
-                         and fe.talents(sheet).get("Iron Creed", (0,))[0] == 1)
+                         and fpl_items.talents(sheet).get("Iron Creed", (0,))[0] == 1)
         losses = []
         tanking = tanking_samples(saved, addons, losses)
         rows.append(dict(saved=saved, label=labels.get(key, "Other"), damage=damage, casts=casts,
@@ -518,7 +521,7 @@ def reserve_lines(rows):
         if i < len(rows):
             nxt = rows[i]["saved"]
             if nxt["log"] == s["log"] and nxt["index"] == s["index"] + 1:
-                seconds = fe.epoch_of(nxt["start"]) - fe.epoch_of(s["start"]) - s["length"]
+                seconds = fpl_sv.epoch_of(nxt["start"]) - fpl_sv.epoch_of(s["start"]) - s["length"]
                 if seconds >= 0:
                     gap = f"{seconds:.1f} s"
         lines.append(f"| {i} | {gap} | {p.actual.threat/p.duration:.1f} → {keep.threat/p.duration:.1f} "
@@ -690,12 +693,12 @@ def main():
     try:
         data = model_modes.load_inputs(args.inputs)
         ref = model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
-        c = fe.load_constants()
+        c = fpl_common.load_constants()
         path = args.sv or data.get("saved_variables") or c["paths"]["saved_variables"]
-        db = fe.load_sv(path)
+        db = fpl_sv.load_sv(path)
         forecasts = forecast_accuracy.live(path, c["character"]["guid"])
         write_atomic(args.out, build(data, db, c, args.logs, ref, forecasts=forecasts))
-    except (ValueError, OSError, fe.Stop) as exc:
+    except (ValueError, OSError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot report dungeon performance: {exc}\n")
     print(f"Performance report written to {args.out}")
 

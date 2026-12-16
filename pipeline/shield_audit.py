@@ -2,7 +2,9 @@
 from collections import Counter, defaultdict
 import json
 
-import fpl_export as fe
+import fpl_common
+
+import fpl_logs
 import parse_combatlog as pc
 import rotation_observations as ro
 
@@ -102,8 +104,8 @@ def measure(events, me):
 
 
 def main():
-    cfg = fe.load_constants()
-    files = fe.find_logs(cfg, None, 0, float("inf"))
+    cfg = fpl_common.load_constants()
+    files = fpl_logs.find_logs(cfg, None, 0, float("inf"))
     rows = []
     for path in files:
         stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)

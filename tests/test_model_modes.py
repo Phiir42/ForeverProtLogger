@@ -556,19 +556,21 @@ class RealInputs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            import fpl_export as fe
+            import fpl_common
+            import fpl_export
+            import fpl_sv
         except ImportError as e:
             raise unittest.SkipTest(f"can't import fpl_export: {e}")
-        sv = local_data.saved_variables(fe.load_constants())
+        sv = local_data.saved_variables(fpl_common.load_constants())
         if not os.path.isfile(sv):
             raise unittest.SkipTest("the game's SavedVariables aren't on this machine")
-        lost = local_data.slimmed(fe.load_sv(sv), [9])
+        lost = local_data.slimmed(fpl_sv.load_sv(sv), [9])
         if lost:
             raise unittest.SkipTest(local_data.skip_message(lost))
         folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.path = os.path.join(folder, "zf.json")
         with contextlib.redirect_stdout(io.StringIO()):
-            code = fe.main(["--sv", sv, "--snapshot", "9", "--since", "2026-12-09T02:04",
+            code = fpl_export.main(["--sv", sv, "--snapshot", "9", "--since", "2026-12-09T02:04",
                             "--until", "2026-12-09T02:30", "--out", cls.path, "--bootstrap", "2", "--no-diff"])
         if code not in (0, None) or not os.path.exists(cls.path):
             raise unittest.SkipTest("the Zul'Farrak export didn't run here")

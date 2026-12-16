@@ -15,7 +15,9 @@ import math
 import time
 from pathlib import Path
 
-import fpl_export as fe
+import fpl_common
+
+import fpl_sv
 import parse_combatlog as pc
 
 KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
@@ -23,7 +25,7 @@ KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
 
 def pull_levels(pulls):
     """Sorted (start, stop, your level) of the recorded pulls, in epoch seconds."""
-    rows = [(p["start"], p["stop"], p["level"]) for p in fe.as_list(pulls)
+    rows = [(p["start"], p["stop"], p["level"]) for p in fpl_sv.as_list(pulls)
             if isinstance(p, dict) and p.get("start") and p.get("stop") and p.get("level")]
     return sorted(rows)
 
@@ -104,11 +106,11 @@ def main():
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--min-n", type=int, default=40)
     args = parser.parse_args()
-    consts = fe.load_constants()
-    db = fe.load_sv(args.sv or consts["paths"]["saved_variables"])
+    consts = fpl_common.load_constants()
+    db = fpl_sv.load_sv(args.sv or consts["paths"]["saved_variables"])
     me = args.guid
     if not me:
-        guids = {s["header"].get("guid") for s in fe.as_list(db.get("snapshots")) if isinstance(s, dict) and s.get("header")}
+        guids = {s["header"].get("guid") for s in fpl_sv.as_list(db.get("snapshots")) if isinstance(s, dict) and s.get("header")}
         guids.discard(None)
         if len(guids) != 1:
             parser.exit(2, f"Give --guid: the snapshots name {len(guids)} characters\n")

@@ -10,6 +10,8 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import build_item_scores as scores
 import item_score_report
+import fpl_logs
+import parse_combatlog as pc
 
 
 class ScoreProvenance(unittest.TestCase):
@@ -190,10 +192,10 @@ class ScoreProvenance(unittest.TestCase):
     def test_cached_export_requires_same_native_recording(self):
         native = self.native(1, 3)
         row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "length": 12.01}
-        rules = dict(pull_rules=scores.fe.pc.PULL_RULES)
+        rules = dict(pull_rules=pc.PULL_RULES)
         data = dict(selection=rules, per_pull=[row, dict(skip="short coverage")])
-        with patch.object(scores.fe, "find_logs", return_value=[native["log"]]), \
-                patch.object(scores.fe, "parse_logs", return_value=([native], [])):
+        with patch.object(fpl_logs, "find_logs", return_value=[native["log"]]), \
+                patch.object(fpl_logs, "parse_logs", return_value=([native], [])):
             self.assertEqual(scores.match_recordings(data, {}), [(row, native)])
             for key, value in (("start", "2026-12-09T02:04:52.700"), ("length", 6), ("n_attackers", 1)):
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, "differs"):
@@ -207,8 +209,8 @@ class ScoreProvenance(unittest.TestCase):
         native = self.native(4, 5)
         row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "index": 3, "length": 10.5,
                "n_attackers": 3, "addon_ids": [7]}
-        with patch.object(scores.fe, "find_logs", return_value=[native["log"]]), \
-                patch.object(scores.fe, "parse_logs", return_value=([native], [])):
+        with patch.object(fpl_logs, "find_logs", return_value=[native["log"]]), \
+                patch.object(fpl_logs, "parse_logs", return_value=([native], [])):
             for selection in ({}, dict(pull_rules=1)):
                 ((saved, paired),) = scores.match_recordings(dict(selection=selection, per_pull=[row]), {})
                 self.assertIs(paired, native)
@@ -262,8 +264,8 @@ class AdjustFight(unittest.TestCase):
                 patch.object(scores, "match_recordings", return_value=[]), \
                 patch.object(scores, "encounter_groups", return_value=("Dungeon", [("1 attacker", group)])), \
                 patch.object(scores, "encounter_inputs", return_value=(measured, [], [(0.5, 12.0)])), \
-                patch.object(scores.fe, "load_model", return_value=model), \
-                patch.object(scores.fe, "level_of", return_value=48), \
+                patch.object(scores.fpl_build, "load_model", return_value=model), \
+                patch.object(scores.fpl_sv, "level_of", return_value=48), \
                 patch.object(scores.encounter_scores, "aura_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
@@ -298,8 +300,8 @@ class AdjustFight(unittest.TestCase):
                 patch.object(scores, "encounter_groups",
                              return_value=("Outdoors", [("1 attacker", group), ("Boss", group)])), \
                 patch.object(scores, "encounter_inputs", return_value=(outdoor, [], [(0.5, 12.0)])), \
-                patch.object(scores.fe, "load_model", return_value=model), \
-                patch.object(scores.fe, "level_of", return_value=47), \
+                patch.object(scores.fpl_build, "load_model", return_value=model), \
+                patch.object(scores.fpl_sv, "level_of", return_value=47), \
                 patch.object(scores.encounter_scores, "aura_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
@@ -333,8 +335,8 @@ class AdjustFight(unittest.TestCase):
                 patch.object(scores, "match_recordings", return_value=[]), \
                 patch.object(scores, "encounter_groups", return_value=("Outdoors", [("1 attacker", group)])), \
                 patch.object(scores, "encounter_inputs", return_value=(dict(MOB_LVL=46), [], [(0.5, 12.0)])), \
-                patch.object(scores.fe, "load_model", return_value=model), \
-                patch.object(scores.fe, "level_of", return_value=49), \
+                patch.object(scores.fpl_build, "load_model", return_value=model), \
+                patch.object(scores.fpl_sv, "level_of", return_value=49), \
                 patch.object(scores.encounter_scores, "aura_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):

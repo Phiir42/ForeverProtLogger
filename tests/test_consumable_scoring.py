@@ -9,10 +9,10 @@ from test_rotation_display import Base
 
 
 def build_cache(db):
-    consts = scores.fe.load_constants()
-    snap = scores.fe.snapshots(db)[-1]
-    level = scores.fe.level_of(snap)
-    items = scores.fe.items_section(db, snap, consts, {})
+    consts = scores.fpl_common.load_constants()
+    snap = scores.fpl_sv.snapshots(db)[-1]
+    level = scores.fpl_sv.level_of(snap)
+    items = scores.fpl_items.items_section(db, snap, consts, {})
     data = inputs_file(snapshot=dict(id=snap["id"], date=snap["date"], hash=snap["hash"], level=level),
                        items=items, selection=dict(pull_levels=[level]))
     observations = [(dict(index=1, start_mana=.5, length=30), dict(zone="Dungeon", n_attackers=3))]
@@ -58,7 +58,7 @@ class ConsumableScoring(Base):
 
     def test_hidden_level_does_not_abort_other_scores(self):
         db = Game().login().db()
-        gear = {r["slot"]: r for r in scores.fe.snapshots(db)[-1]["equipped"]}
+        gear = {r["slot"]: r for r in scores.fpl_sv.snapshots(db)[-1]["equipped"]}
         gear[7].update(item_level="<secret>", detailed_ilvl=25)
         gear[8].update(item_level=40, detailed_ilvl="<secret>")
         gear[10].pop("detailed_ilvl")
