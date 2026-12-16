@@ -105,7 +105,7 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
 - [ ] Play normally through a low-mana fight and recovery. Leave the enemy targeted
   for some of the fight. No test heal is required. Check for Lua errors or pauses.
-  After combat, reload or log out and run the [mana comparison](../docs/pc-tools.md#mana-affordability-mana_probepy).
+  After combat, reload or log out and run the [mana comparison](../docs/tools/capture.md#mana-affordability-mana_probepy).
   Check for cast times, both mana flags and fixed prices on each Holy Light rank.
   Inspect disagreements before relying on any new threshold.
 

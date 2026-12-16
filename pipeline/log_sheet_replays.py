@@ -24,7 +24,7 @@ rank cast in the log), from the tooltips of a whole snapshot (the template expor
 COMBATANT_INFO at one value per rank. Pulls before the class tuning of 4 December get the stated pre-tuning
 values (config patches). Spirit regeneration comes from the Spirit in COMBATANT_INFO.
 
-The rows have sim_errors' layout; run sim_errors.py --rows over them for the report. See docs/pc-tools.md.
+The rows have sim_errors' layout; run sim_errors.py --rows over them for the report. See docs/tools/calibration.md.
 """
 import argparse
 import copy

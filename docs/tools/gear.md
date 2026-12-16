@@ -1,0 +1,167 @@
+# Gear scores and plans
+
+Tooltip scores, unowned items, effect coverage, the upgrade plan and the gear comparisons. The [PC tools index](../pc-tools.md) lists every page.
+
+## Gear scores in tooltips (`build_item_scores.py`)
+
+For a named encounter, the PC groups recorded swings by zone, boss and whether adds were
+present. The same level weights as the rotation report apply. The share of physical swings
+determines how often a block is possible. Damage shares also account for the hit size of each
+enemy. Missing schools count as physical. The report gives the sample for encounters with
+elemental swings. Resistance values use the Classic formula and have limited validation on
+Forever. See [boss gear scores](../validation/2026-12-15.md#boss-gear-scores-by-swing-school-15-december-2026).
+
+The report's **Before selling gear** table lists bag and bank locations,
+the best displayed swap for each saved variant, and which complete sets
+use it. It includes tools outside the combat model. Check crafting, travel
+and other utility separately. Duplicate locations do not imply that a set
+requires every copy. The report uses the saved bank scan, which may be older
+than the character snapshot.
+
+**Complete sets without one copy** excludes each piece in a winning set from
+all slots, then finds the best remaining tested result for that goal. A ring
+in another bag slot can still substitute. The mana comparison keeps the 5%
+threat limit. A limited search can miss a better substitute. Each comparison
+assumes you keep every other piece.
+
+Builds the table that the item tooltips read: each item's value per encounter profile of one dungeon, against what you wear.
+
+```powershell
+.venv\Scripts\python pipeline\build_item_scores.py --inputs inputs\fpl_inputs_zulfarrak.json --report inputs\item-scores.md
+```
+
+`--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs. `--history` names the dungeon history (default `inputs\auto\dungeon-history.json`): the 1, 2-4 and 5+ attacker profiles are scored against the enemy level, swing damage, swing rate and number alive of all its pulls near your level, and the report states the sample. The same weighted fight shapes supply starting mana and duration. The script runs the cumulative order through
+`pull_sim` to sample damage before each block and the available Light's Fury absorb. It uses those samples
+for block damage and Retribution Aura across equipment swaps. On the 2-4 and 5+ attacker profiles it also
+runs each item stat through the event simulation of those pulls (`gear_comparison.event_corrections`,
+40 paired runs per shape, with the group healer `incoming_healing.GROUP_HEALER` and survival measured by how
+low your health falls) and adds the difference from the rate model, per point, to the rate model's
+survival and threat. The rate model in that comparison uses the sampled blocks too, so the corrections add
+to them. `--rate-only` leaves the corrections out.
+The export still supplies damage schools and the timing of aura changes. Without the file each profile
+uses the export's own pulls.
+
+## Items you don't have yet (`prescore_items.py`)
+
+Scores items from a list of their stats against your gear, so you can compare drops before you have them.
+
+```powershell
+.venv\Scripts\python pipeline\prescore_items.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_45_52.yaml --report inputs\prescore.md
+```
+
+`--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
+
+## Item effect coverage (`effect_coverage.py`)
+
+Lists every effect line on your worn, bag and bank items and on candidate lists, and what each counts as:
+counted (with where its proc rate comes from), no fight value (with the reason), read by other code, or unread.
+An unread line needs a rule in `model/item_effects.py`.
+
+```powershell
+.venv\Scripts\python pipeline\effect_coverage.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --report inputs\effect-coverage.md
+```
+
+`--inputs` is a model export, `--items` a candidate list (repeat it for several), and `--report` writes the
+report to a file as well as printing it. A proc's rate is the tooltip's own number when it gives one. Otherwise
+it is your logs' rate once they hold enough procs of a worn item (`defense_calibration.py`, shown in
+`defense-validation.md` as `proc_<item id>` rows), else Wowhead Forever's "Proc chance" or "procs per minute",
+else wowsims/forever's table in `config/proc_rates.yaml`, and last a default (`item_effects.DEFAULTS`) with a
+wide error that widens the gear score's margin.
+
+## Upgrade plan by dungeon (`gear_plan.py`)
+
+The plan compares sources, lists their upgrades and gives the order of upgrades per slot.
+Both candidate tools accept `--history` (default `inputs/auto/dungeon-history.json`).
+They use the same level-weighted enemies, simulated blocks and stat corrections as
+the tooltip builder where available. The plan averages the change in Stamina equivalents
+using each pack profile's cumulative weight and the recorded pull count for other profiles.
+The encounter table shows gains above 0.5 Stamina equivalents for items that neither average would list.
+Its gains come from the ordinary profiles. Missing comparisons stay unknown and the place totals exclude
+these items. Check the required level, set losses and effects the model cannot price before keeping a drop.
+The plan shows swaps that change sign between zero and 20 stacks in a separate table. The
+harder-enemy calculation changes the enemy and omits corrections fitted to the original
+fight. The refresh shares the original measurements and the cumulative rotation search
+between processes in its temporary directory. It checks the export and the character's
+history with enemy profiles applied before reusing the results. The rotation report
+retains the original ability values even when the event simulation chooses another order.
+Each score carries its margin (± in the tables), averaged over the profiles with the score's weights. Armor whose
+list entry has an `armor_type` other than plate is marked ‡ as loot meant for other classes and stays out of the
+place totals and the upgrade order.
+
+```powershell
+.venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
+```
+
+`--inputs` is a single-dungeon export and `--items` a candidate list whose items name a `place`. `--harder LEVELS HIT_SCALE` adds a second score against enemies that many levels higher whose hits are that many times as large, with ability values from game formulas; `--harder 5 1.5` on a Zul'Farrak export stands for enemies 2 to 3 levels above a level 48 character. `--report` writes the plan to a file as well as printing it, `--quiet` with `--report` prints one summary line instead of the plan, and `--sv` and `--logs` override the export's SavedVariables path and log discovery.
+
+Read the plan with these limits in mind. Every score is for your current level and gear, so an item you can't equip for several levels is scored as if you wore it today. Procs, use effects and the set bonuses of a candidate's own set are not counted and are named in the last column. An item marked † replaces a piece of a set you wear: its score is for the first piece replaced, and a second swap loses further set bonuses that no row shows. Rerun the plan after a new recording or a few levels.
+
+`config\candidates\levels_48_60.yaml` holds 326 items for levels 48 to 60 from eleven dungeons, crafting, vendors and the auction house, read from Wowhead on 2026-12-11. Its header comment says what was left out.
+
+## Complete inventory sets
+
+`model/gear_sets.py` replays each supported land loadout on the encounter's starting mana fractions and
+durations. Each slot can keep its worn item. The search excludes hypothetical loot and checks copy and equip
+limits on the resulting set. It recomputes set thresholds, weapon speed, enchants and supported effects together.
+Unknown effects stay in the caveats. The mana objective maximizes mean ending mana subject to retaining 95%
+of equipped threat on average. Balanced uses Stamina equivalents. Survival maximizes mean relative change
+in time to death. Damage and threat use mean percentage changes in DPS and TPS.
+
+The generator enumerates up to 16,384 raw combinations and 65,536 combination and sample pairs per encounter.
+For larger inventories it retains the equipped set and up to ten leaders per goal as each slot is considered.
+This can miss a later set bonus or a swap that resolves an equip restriction. The report and addon label these
+searches as limited. Encounter sets without finite survival weights are in `extra_sets` so their other goals
+remain available without creating invalid tooltip weights.
+
+## Gear comparison (gear_comparison.py)
+
+Use `--inputs` for the current model export, `--history` for the character's dungeon archive
+(default `inputs/auto/dungeon-history.json`) and `--runs` for paired event simulations per fight shape.
+Use `--exposure` for a separate paired attack power check on every accepted pull, including spell
+damage. It reports the level-weighted duration, sum of enemy lifetimes, incoming swings and damage
+taken with the current character and priority. The default comparison uses the same finite HP rosters
+as the joint search for event simulation. The rate model keeps fixed durations as a control.
+Use `--sample-blocks` to include the simulated block adjustment in the rate calculation.
+`--control no-absorb` gives Seal of Fury no Light's Fury absorb in the event simulation and
+`--control fixed-length` makes every enemy leave at its recorded time whatever damage it took.
+Give `--control` twice for both. The rate columns do not change, so the event columns show how
+much of a difference each effect explains. `--healer` adds the group healer to the event simulation and
+measures survival by the health missing at each pull's lowest point instead of the melee damage taken; the
+item scores use that measure.
+The report compares one stat at a time with identical enemy rolls and starting mana fractions.
+It isolates melee damage taken. It excludes resistance, set healing and stacking health.
+
+## Joint equipment and rotation comparison (joint_search.py)
+
+Run `pipeline/dungeon_history.py` to refresh the local archive. Supply the current sheet with
+`--inputs`, choose `--band` from `1 attacker`, `2-4 attackers`, `5+ attackers` or `Single boss`, and optionally
+filter to pulls containing an exact `--enemy` name. The last band includes boss encounters with adds.
+Use `--history` to select another archive belonging to the same character. The search requires the
+cumulative minimum weight and at least two sessions. A named pack still includes the other attackers.
+
+```powershell
+.venv\Scripts\python pipeline\joint_search.py --inputs inputs\current.json --band "2-4 attackers" --enemy "Krol'dok Brute" --bulwark --runs 24
+```
+
+`--runs` is the number of simulations per shape and candidate. Repeat with a different nonnegative
+`--seed` to check stability. `--bulwark` means the cooldown is available and Forbearance is absent.
+It compares saving Bulwark with allowing it at the beginning, middle or end of a median pull. A delayed
+cast waits until affordable. The search knows the historical median duration but cannot see upcoming hits.
+The character starts with Fury already paid. The search tests the cumulative Fury priorities, including
+reserving Holy Shield mana, on the equipped character and each supported individual swap. It lists
+unsupported changes. It does not optimize sets, weapons, offhands, other seals or the next pull.
+
+The same enemy rolls and starting mana fractions apply to each candidate. The report shows one example
+sequence, the priorities, incoming damage, threat, damage dealt, mana spent, block refunds and ending mana.
+Both reports require the recorded hits to account for every enemy death at the logged time and
+at least two qualifying sessions. Each enemy starts with its recorded maximum HP. Other players
+and pets repeat their recorded hits. The simulated paladin replaces the character's recorded attacks.
+When a target dies its remaining attacks stop. The next available target follows the recorded order
+of first melee contact. The paladin repeats recorded melee target changes while the new target is alive. Enemies receive their recorded effective heals up to maximum HP while the recipient and
+any identified healer are alive. If a target survives longer, external damage continues at its observed effective
+rate and previous melee attackers continue at the band cadence. No extra spell hits are invented.
+The lowest mean total damage taken per completed pull defines the survival group using the existing 2% tolerance.
+With `--rival-tps`, minimize the fraction of enemy time above the melee aggro threshold within that group.
+This is a scenario with one rival generating the supplied threat per second on each enemy from contact.
+Without that input the comparison uses threat per second. Within 1% of the most threat, prefer more damage.
+This experimental report does not change addon priorities or item rankings.

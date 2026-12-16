@@ -1,0 +1,142 @@
+# Refresh, service and running the reports
+
+The background refresh, the hands-off service and the commands that run each report by hand. The [PC tools index](../pc-tools.md) lists every page.
+
+## Background refresh (`fpl_refresh.py`)
+
+Writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest successful export. Both addon tables use the latest snapshot and the most recent run that supports gear scores and rotation orders. If the run was recorded at a different level and no reference for those pulls at that level is available, the refresh tries older runs for both tables. If none qualify, it keeps both previous tables. Installed changes appear after the next `/reload`.
+
+After the rotation table, the same export builds the advice table (talent order and consumables), `AdviceData.lua`. The talent order is kept in `inputs\auto\talent-plan.json` and searched again only when `advice_data.py`'s rules say so, so most refreshes spend a few seconds on it. A failed advice step leaves the installed advice table as it is and doesn't hold back the gear scores and rotation orders. An installed addon whose manifest doesn't list `AdviceData.lua` gets the other two tables, and the refresh log says to run `tools\deploy.ps1`.
+
+The tables, the advice and the upgrade plan are for enemies near your level. A run whose median attacker is more than 5 levels below you is passed over for all of them, and the refresh uses the most recent run within 5 levels; the log names each run passed over. After six such runs, or with no nearer run, it uses the newest one and the log says so. The passed-over run still gets its performance report. The addon keeps the last 300 pulls (`/fpl keep`), so a run leaves the save file as later pulls arrive. When no near run is left there, the refresh uses the newest export of one that it kept in `inputs/auto/` at your level, with the worn gear of that export's snapshot, and the log names the file. A kept export from a lower level qualifies while its enemies are within 5 levels of your current level.
+
+Outdoor pulls in one zone with no gap over an hour form a run under the same rule, used only when no dungeon run near your level is in the save file or kept on disk: outdoor enemies hit for less than half as much as dungeon enemies of their level, and the model has no survival or consumable values against them. To the run it builds from, the refresh adds the pulls of the other kept near-level exports of the same kind (dungeon or outdoor) fought at the same character level (`*_pooled.json` in `inputs/auto/`), so each profile by attacker count is measured over all of them. The tables name the newest run's zone, and the per-zone calibrations are that zone's. Pulls fought at another level are not pooled, because the rotation comparison replays a pull with the character of its level. A near run with fewer than 15 measured pulls after pooling is passed over while another near run has more.
+
+Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the same export with `gear_plan.py --harder 5 1.5` and the list `config\candidates\levels_48_60.yaml`. The plan is a report to read: the addon doesn't load it. The step takes about a minute, and a failure leaves the last plan and holds back nothing else.
+
+```powershell
+.venv\Scripts\python pipeline\fpl_refresh.py --watch
+```
+
+`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers the hands-off service below, which runs `--watch`, as a scheduled task at logon, and `-Remove` deletes it.
+
+`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
+
+A refresh copies the save to `inputs\auto\save-copy\` when it starts and builds every table from that copy, so a save the game writes during the build (one every few minutes while playing; a build takes about 10) does not stop it. The tables install when the build ends, and the watcher then builds again from the newer save. The copy stays after the build: the exports name it as their save, so a script run by hand on a kept export reads the save that export came from.
+
+While no save waits to be built, the watcher also writes the report of each finished dungeon run (`after_run.py`
+above) to `inputs\auto\after-run.md`.
+
+After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
+
+## Hands-off service (`fpl_service.py`)
+
+The scheduled task from `tools\install-refresh-task.ps1` runs `pipeline\fpl_service.py` hidden from Windows logon, at below normal priority. It keeps `fpl_refresh.py --watch` running and starts it again if it stops; a watcher that stops within a minute of its start waits 1, 2, 4 and up to 30 minutes before the next start.
+
+Every 5 minutes the service fetches the checkout's upstream branch. When the branch has new commits that fast-forward the checkout and the tracked files have no local changes, it takes them, installs `pipeline\requirements.txt` and `tests\requirements-test.txt` again if either changed, and runs the fast tests (the refresh, the table loader, `deploy.ps1`, the addon in the mock and this service; about 35 s). If a test fails it moves the checkout back and doesn't try that commit again; the next new commit is tried. It then compares the installed addon with the checkout's files and runs `tools\deploy.ps1` when one differs, and restarts the watcher on the new code. The watcher's saved state names the code it built the tables with, so it rebuilds them from the current save without waiting for a new one. All of this also happens while the game runs: the client reads the addon's files, its `.toc` and any new file included, at each `/reload`, so the next `/reload` loads the update. A refresh in progress delays the update by two minutes. Changes to `fpl_service.py` or `checkout_lock.py` take effect when the task restarts (next logon, `install-refresh-task.ps1`, or `Stop-ScheduledTask` and `Start-ScheduledTask` on 'ForeverProtLogger refresh').
+
+`--no-update` keeps the watcher running and leaves the code and the installed addon alone (`install-refresh-task.ps1 -NoUpdate`). Events go to `inputs\auto\service.log`, the watcher's own output to `inputs\auto\watcher.log`, and the latest update attempt, with the tail of any failed test run, to `inputs\auto\last-update.md`. A fetch that needs a password fails instead of waiting for one, so git must have stored credentials for the remote.
+
+## Running the reports
+
+Commands for the reports named above, with what to read in each.
+
+### Post-dungeon performance
+
+The background refresh writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest run it can export. Its filename is in `inputs/auto/last-refresh.md`. The report still runs when the gear model cannot score the dungeon or the rotation search cannot find one priority for every pull.
+
+To review a single dungeon export separately, run the following from the repository root with your export path.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\performance_report.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json
+```
+
+Open `inputs/dungeon-performance.md` or choose a path with `--out`. The report accepts the rotation comparison's `--sv`, `--logs` and `--reference-inputs` options. Supply a reference for the same pulls at the recorded level when projecting a different level.
+
+In **Mana for the next pull**, compare threat and mana saved by keeping at least the replay's ending mana. Both searches preserve modeled damage prevention. The cast review shows the sequence to use when saving mana changes the recommendation.
+
+**Single-target seal decisions** compares Fury, Crusader and Wisdom by starting mana and time remaining. Expand the tables for threat, ending mana and damage. The rotation panel uses the PC table when it can read one enemy's falling health, your mana and tanking status. It keeps the ordinary priority when those readings are unavailable. Run the rotation export with `--addon-data` or let the background refresh generate the table.
+
+To compare talent changes near your build, run [`talent_path.py --nearby`](talents.md#talent-order-to-60-talent_pathpy).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\talent_path.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json --nearby 2 --report inputs\talents.md
+```
+
+Open `inputs/talents.md` for threat and defense picks. The report separates your saved point budget from hypothetical Legacy allocations. Use `--legacy-points 0` to compare only the points recorded on your character.
+
+The first table uses combat log damage, mana readings and casts. The addon records changes in your current target's threat readings. The tanking fraction counts usable readings, so it cannot tell you how long you held threat across the pack.
+
+The Effects section lists debuffs on you and effects other players or pets placed on enemies you fought. Expand a pull to see casters, targets, spell IDs, known ranks, timing, stack changes and overlapping hits. The summary counts effect records, so refreshing an effect does not add a second record. The native log labels some beneficial spells as debuffs. Missing events can leave the start or end uncertain. See [pull records](capture.md#pull-record-schema-1) for the exported fields.
+
+The second table compares two simulations on the selected snapshot. The timed search knows when the pull ends and can spend more mana. Check ending mana and the cast changes before trying a sequence. An asterisk marks a replay that conflicts with the modeled global cooldown. These comparisons are excluded from the total threat change. The cast review explains missing comparisons and the report lists excluded export records.
+
+### Rotation comparison
+
+When the export records a 1.15 haste multiplier at pull start, replay and search use a 1.304 s global cooldown after Consecration, Holy Shield, Seal of Fury, Seal of the Crusader, Righteous Fury and Blessing of Kings. The model assumes that haste lasts for the pull and applies it to any remaining global cooldown from a cast just before combat. Holy Strike keeps its 1.5 s global cooldown. Individual spell cooldowns and the saved cast time of Hammer of Wrath stay unchanged. See the [timing measurements](../validation/2026-12-08-to-11.md#warchiefs-blessing-and-the-global-cooldown-2026-12-11) for the sample sizes and mana limitations.
+
+Run this from the repository root to compare the current gear and talents with the casts recorded in Zul'Farrak. The single-instance exports must cover the same combat window. Use the combat-level export as both character and reference to analyze the original build.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\fpl_export.py --snapshot 2 --since 2026-12-09T02:04 --until 2026-12-09T02:30 --instance "Zul'Farrak" --no-diff --out inputs\fpl_inputs_zulfarrak_2026-12-09.json
+.\.venv\Scripts\python.exe pipeline\fpl_export.py --snapshot 13 --since 2026-12-09T02:04 --until 2026-12-09T02:30 --instance "Zul'Farrak" --no-diff --out inputs\fpl_rotation_level48_zulfarrak.json
+.\.venv\Scripts\python.exe pipeline\rotation_report.py --inputs inputs\fpl_rotation_level48_zulfarrak.json --reference-inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --refine --report inputs\rotation-comparison.md --json inputs\rotation-comparison.json
+```
+
+The addon has since slimmed snapshot #2, so the first command now stops. The reference export made before that still works: `rotation_report.py` checks a reference export against its saved snapshot, and accepts a slimmed one when the addon's text archive gives back every equipped item tooltip.
+
+The report compares the recorded cadence, a priority order shared across each profile, and a sequence optimized for each pull. Both alternatives aim to increase total threat while retaining modeled damage prevention. The shared priority uses an aggregate prevention requirement. The timed search applies the requirement to each pull. It preserves recorded utility casts and their resource costs. Its knowledge of enemy lifetimes and incoming swings makes it a retrospective comparison. A second shared-priority comparison requires each pull to retain its ending mana as well as its prevention. A holdout check chooses the primary shared priority on the other pulls when a profile has multiple samples.
+
+The search defaults to half-second decisions and up to 128 candidate states at each decision point. The optional `--refine` pass tries quarter-second decisions with 256 states and retains the better qualifying sequence. Use `--step` and `--beam-width` to set the initial resolution. The original timestamps, predicted alternatives, ending mana, constraint discrepancies and encounter assumptions are available in the local results. The [rotation guide](../model/forever-prot-rotation.md) also contains the earlier level-45 analysis.
+
+### Rotation from game formulas
+
+`pipeline/rotation_theory.py` finds the best priority for a fight you describe instead of one you recorded: enemy level, number of enemies, pull length and starting mana. It takes the character, spellbook and talents from an export, and each ability's damage from game formulas in [`model/ability_formulas.py`](../../model/ability_formulas.py): the rank's tooltip less its spell power coefficient times the spell power it was read at, plus the coefficient times your spell power, 43% of weapon damage for Holy Strike (the weapon's own damage plus attack power over a 2.4 s swing, whatever the weapon's speed), a Classic hit table from the level difference, armor on white swings, crits, and a multiplying Righteous Fury (x1.8, then x1.9 on Holy). It also tries each lower Consecration rank in place of the highest one, with no downrank penalty.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\rotation_theory.py --inputs inputs\auto\Wailing_Caverns_20261209_2031_snap41.json --mob-level 20 --mobs 1 2 3 5 --report inputs\rotation-theory.md
+.\.venv\Scripts\python.exe pipeline\rotation_theory.py --check inputs\auto\Wailing_Caverns_20261209_2031_snap41.json inputs\auto\Zul_Farrak_20261209_0204_snap41.json
+```
+
+`--length` and `--start-mana` set the pull (default: the export's median pull), `--mob-armor` the armor (default: the export's, or an estimate from the mob level), `--recorded` uses the sheet with its buffs, and `--set SP=120 AP=500 MOB_RAW_HIT=500` changes character and enemy values (a different AP moves the weapon's damage). `--check` compares the formula values with each export's log values and runs the search with both. `rotation_report.py --formulas` uses the same formula values for the recorded pulls. `build_item_scores.py --formulas` scores gear with them, for each encounter's enemy level.
+
+The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. In `rotation_theory.py`, `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
+
+`pipeline/talent_path.py --inputs <export>` orders the talent points from the saved build to level 60 with the same simulator: one point per level, each build valued against today's in Stamina equivalents, and the order chosen by the sum over the levels. `--drop "Pursuit of Justice"` adds the order with that talent's points freed, to show what keeping it costs. `pipeline/consumables.py --inputs <export>` values the consumables in [`config/consumables.yaml`](../../config/consumables.yaml) with the stat model and ranks them by value per gold per hour, at the prices of your last Auctionator scan. [PC tools](talents.md#talent-order-to-60-talent_pathpy) has the options of both. `pipeline/advice_data.py` writes the order and the consumables by group as `AdviceData.lua` for the addon ([Rotation in game](../user-guide.md#rotation-in-game)).
+
+Two values no tooltip shows come from the logs: Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit. Judgement of the Crusader adds 42.9% of its value to a Holy Strike and each other ability's spell power coefficient times its value; the measurements are in [parser validation](../validation/2026-12-08-to-11.md#open-model-values-measured-from-the-logs-2026-12-11).
+
+Enemies dodge and parry about half as often as in Classic: 0.51 and 0.64 of the Classic chance, measured on 1,976 attacks against enemies 1–9 levels below you. `pipeline/level_gap_outcomes.py <logs>` tabulates dodge, parry, miss, glancing and crit by level gap. It takes your level from the addon's pull records and the enemy's from the advanced log block.
+
+### Whole pulls, simulated
+
+`model/pull_sim.py` plays a pull event by event: every enemy swing, your swings and casts, Consecration ticks, Holy Shield charges, Redoubt, Reckoning, Light's Fury absorbs and mana, each rolled from the hit tables, with threat kept per enemy. `pipeline/pull_sim_report.py` runs it from an export in three ways:
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --validate --report inputs\pull-sim-validation.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --advise --report inputs\pull-sim-advice.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --mob-level 50 --mobs 1 3 5
+```
+
+`--validate` replays each recorded pull with your casts and compares it with the log: on the 17 Zul'Farrak pulls of 9 December the simulated threat is 1.4% above the log's in total and 4.0% off for a typical pull, and melee damage taken 3.0% below and 11.2% off. `--advise` plays the same pulls with every priority order and picks one per encounter group. With neither flag it ranks the orders on pulls you describe, at any character level. [Pull simulator](../model/pull-simulator.md) has the rules, the accuracy and the limits. The background refresh still builds the in-game orders with `rotation_report.py`.
+
+### Running the background refresh
+
+`pipeline\fpl_refresh.py` rebuilds the gear scores, the rotation orders and the advice table (talent order and
+consumables) from the latest save and copies the three tables (`ItemScoreData.lua`, `RotationData.lua`,
+`AdviceData.lua`) into the installed addon, so `/reload` in game loads them. It takes
+the latest snapshot (current gear, talents and level) and the most recent dungeon run with combat logging, and falls
+back to an older run when the score builder can't use one (a dungeon far below your level gives "attack table
+overflow"). It installs nothing when the gear scores can't be built or when the tables are unchanged, and a failed
+rotation or advice step leaves that table as it was; each run's steps are in `inputs\auto\last-refresh.md`. It
+doesn't install the addon's own code: run `deploy.ps1` for that, once after an addon update that adds a table.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\fpl_refresh.py            # once
+.\.venv\Scripts\python.exe pipeline\fpl_refresh.py --watch    # after every save (/reload or logout)
+.\tools\install-refresh-task.ps1                               # service at every Windows logon, hidden
+.\tools\install-refresh-task.ps1 -Remove
+```
+
+The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
+next `/reload`. The scripts run from this checkout. The service keeps it at the newest commit of its upstream branch (see [hands-off service](#hands-off-service-fpl_servicepy)).

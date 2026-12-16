@@ -7,14 +7,14 @@ scripts that build the tables the addon displays.
 
 During combat the addon records spell affordability automatically, even
 with the rotation panel hidden. It never casts a test spell. Finish combat
-and use `/reload` or log out to save the [mana checks](pc-tools.md#mana-affordability-mana_probepy).
+and use `/reload` or log out to save the [mana checks](tools/capture.md#mana-affordability-mana_probepy).
 The latest 100 pulls retain these observations.
 
-The watcher updates [prediction accuracy](../inputs/auto/accuracy.md) and [enemy profiles](../inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare your casts with the simulator's priority orders across a recorded run. The [PC tools guide](pc-tools.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
+The watcher updates [prediction accuracy](../inputs/auto/accuracy.md) and [enemy profiles](../inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare your casts with the simulator's priority orders across a recorded run. The [PC tools guide](tools/calibration.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
 
-The background refresh updates [Wisdom calibration](pc-tools.md#wisdom-calibration-wisdom_calibrationpy) after a save. Open `inputs/auto/wisdom-validation.md` for predicted and observed returns. The dungeon, rotation and gear reports include **Gear and Wisdom**, which compares single-item swaps at the same starting mana percentage and duration.
+The background refresh updates [Wisdom calibration](tools/calibration.md#wisdom-calibration-wisdom_calibrationpy) after a save. Open `inputs/auto/wisdom-validation.md` for predicted and observed returns. The dungeon, rotation and gear reports include **Gear and Wisdom**, which compares single-item swaps at the same starting mana percentage and duration.
 
-Open `inputs/auto/defense-validation.md` for defensive talent and item measurements. Each [dungeon report](pc-tools.md#post-dungeon-performance-performance_reportpy) includes a mana audit for same-level replays and simulated survival, mana and threat outcomes for each encounter profile with starting mana data.
+Open `inputs/auto/defense-validation.md` for defensive talent and item measurements. Each [dungeon report](tools/reports.md#post-dungeon-performance-performance_reportpy) includes a mana audit for same-level replays and simulated survival, mana and threat outcomes for each encounter profile with starting mana data.
 
 Read **Adaptive rotation** for one fight and **Consecutive pulls** for a series of fights. The latter carries mana between pulls and compares extra drinking with continuing immediately after the recorded gap. **Prediction accuracy** separates historical estimates from forecasts scored during play.
 
@@ -73,7 +73,7 @@ Put new gear in your bags and use `/fpl snapshot`. Open the bank to refresh
 its inventory. Use `/reload` or log out to write the save. If the PC watcher
 is running, wait for it to finish before reloading the UI to read the new
 tables. A first installation can require restarting the client. See the
-[PC tools](pc-tools.md#gear-scores-in-tooltips-build_item_scorespy) for manual builds.
+[PC tools](tools/gear.md#gear-scores-in-tooltips-build_item_scorespy) for manual builds.
 
 Pack scores use level-weighted dungeon history when available. The report
 distinguishes the export's pull count from the sample used for enemy stats,
@@ -134,7 +134,7 @@ See [addon commands](#addon-commands) for locking, scaling and resetting it.
 
 The built-in priorities use your spellbook for learned abilities and ranks. The panel identifies new
 abilities the model has yet to rank. To use newer fights, add `--addon-data inputs\RotationData.lua` to
-the [rotation comparison](pc-tools.md#rotation-comparison), run `.\tools\deploy.ps1` and reload the UI.
+the [rotation comparison](tools/refresh.md#rotation-comparison), run `.\tools\deploy.ps1` and reload the UI.
 The generator fills missing pull sizes from your character export. See the
 [addon design](addon-design.md#rotation-display-rotationlua) for details.
 

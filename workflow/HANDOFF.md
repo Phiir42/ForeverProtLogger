@@ -15,7 +15,7 @@ tests and deploys. Don't pull or deploy there by hand.
 
 OpenAI Codex implemented and self-reviewed `8fb095c..c8e26f3` after Claude Code's work through 0.5.92, and
 Claude Code reviewed it. The review found that the boss Hammer of Wrath check
-decided on one seed: see [Hammer of Wrath after an objective change](../docs/parser-validation.md#hammer-of-wrath-after-an-objective-change-15-december-2026).
+decided on one seed: see [Hammer of Wrath after an objective change](../docs/validation/2026-12-15.md#hammer-of-wrath-after-an-objective-change-15-december-2026).
 `hammer_check` now uses eight seed blocks and a paired standard error.
 The next refresh removes Hammer of Wrath from the boss orders.
 The 0.5.103 client performance changes were measured only in the Lua mock.
@@ -29,26 +29,26 @@ Timing, memory and API counts were measured in the Lua mock. Check
 `/fpl` against the trainer at level 50, then capture a fresh snapshot
 after learning new ranks.
 
-For review, check [elemental damage](../docs/parser-validation.md#elemental-swings-15-december-2026)
-in `model/pull_sim.py` and [gear scores](../docs/parser-validation.md#boss-gear-scores-by-swing-school-15-december-2026)
+For review, check [elemental damage](../docs/validation/2026-12-15.md#elemental-swings-15-december-2026)
+in `model/pull_sim.py` and [gear scores](../docs/validation/2026-12-15.md#boss-gear-scores-by-swing-school-15-december-2026)
 in `model/forever_prot_weights_model.py`. The 1,216 historical replays use
 recorded timing and casts. Check a new run before interpreting the remaining
 error as predictive. Resistance, full absorbs, external shields, mana at
 combat end and rank 4 Exorcism still need observations. The PC gear plan
 lists situational upgrades separately. Its general ranking is unchanged
-by the listing rule. See [excluding one copy](../docs/parser-validation.md#complete-sets-without-one-copy-15-december-2026)
+by the listing rule. See [excluding one copy](../docs/validation/2026-12-15.md#complete-sets-without-one-copy-15-december-2026)
 for the meaning of the tooltip gains. A tiny modeled gain or a tied
 alternative alone is insufficient to recommend selling a copy.
 
-Review `pipeline/replay_defense.py` for [absorbed critical swings](../docs/parser-validation.md#fully-absorbed-critical-swings-15-december-2026)
-and [party healing](../docs/parser-validation.md#effect-of-party-heal-timing-on-self-heals-15-december-2026).
-Check the [weapon comparison](../docs/parser-validation.md#weapon-formula-without-observed-hit-sizes-15-december-2026)
-in `pipeline/pull_sim_report.py` and [Crusader melee](../docs/parser-validation.md#crusader-melee-15-december-2026)
+Review `pipeline/replay_defense.py` for [absorbed critical swings](../docs/validation/2026-12-15.md#fully-absorbed-critical-swings-15-december-2026)
+and [party healing](../docs/validation/2026-12-15.md#effect-of-party-heal-timing-on-self-heals-15-december-2026).
+Check the [weapon comparison](../docs/validation/2026-12-15.md#weapon-formula-without-observed-hit-sizes-15-december-2026)
+in `pipeline/pull_sim_report.py` and [Crusader melee](../docs/validation/2026-12-15.md#crusader-melee-15-december-2026)
 in `model/pull_sim.py`. The separate timed search still omits Crusader's
-melee effects. Review [paired priority error](../docs/parser-validation.md#paired-priority-trials-15-december-2026)
+melee effects. Review [paired priority error](../docs/validation/2026-12-15.md#paired-priority-trials-15-december-2026)
 in `pipeline/priority_comparison.py`. It measures simulation noise only.
 
-For [older replays](../docs/parser-validation.md#reconstructed-weapon-timing-15-december-2026),
+For [older replays](../docs/validation/2026-12-15.md#reconstructed-weapon-timing-15-december-2026),
 check the main-hand assignment in `pipeline/log_sheet_replays.py` at a swap
 between bosses. The log-only estimate still assumes an attack power offset
 of 209 outside the snapshot exporter. The next independent comparison
@@ -58,10 +58,10 @@ the parser, `combatant_info.py` and `combat_summary.py` gave identical
 pulls, boss records, statistics and formatted encounter text on 35 files
 with 1,682 pulls and 241 encounters.
 
-The [mana comparison through pull 565](../docs/parser-validation.md#affordability-through-pull-565-15-december-2026)
+The [mana comparison through pull 565](../docs/validation/2026-12-15.md#affordability-through-pull-565-15-december-2026)
 supersedes the initial sample through pull 404. Keep the reserve policy unchanged
 until the cost of extra downranks has been compared over complete runs.
-The [seal grids](../docs/parser-validation.md#single-target-seal-grids-by-enemy-15-december-2026)
+The [seal grids](../docs/validation/2026-12-15.md#single-target-seal-grids-by-enemy-15-december-2026)
 affect only readable combat mana. Inspect the single-target hints separately
 from precombat seal choices.
 
@@ -78,7 +78,7 @@ Run `.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`
 Compare covered and shortage observations separately for Holy Light 1042,
 3472 and 10328 and Righteous Fury 25780. Check ranks, fixed prices,
 discounts, alignment and failed reads. Separate nearby samples from
-bracketed ones. The [PC guide](../docs/pc-tools.md#mana-affordability-mana_probepy)
+bracketed ones. The [PC guide](../docs/tools/capture.md#mana-affordability-mana_probepy)
 describes exclusions. A false shortage flag alone cannot establish
 affordability. See [hidden mana](../docs/model/hidden-mana.md) for the
 limits of these observations.
@@ -109,7 +109,7 @@ their remaining checks against the current checkout.
      play".
 - **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**
   `pipeline/talent_path.py`, `pipeline/consumables.py`, `pipeline/auction_prices.py` and `config/consumables.yaml`;
-  [PC tools](../docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options. Run on snapshot #49 with the 9
+  [PC tools](../docs/tools/talents.md#talent-order-to-60-talent_pathpy) has the options. Run on snapshot #49 with the 9
   December Zul'Farrak export: Iron Creed at 49 and 50, Toughness at 51, Shieldsworn at 52, Sanctified Judgement at
   53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
   saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
@@ -181,7 +181,7 @@ their remaining checks against the current checkout.
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
   pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
   readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
-  hasn't been checked in game. [PC tools](../docs/pc-tools.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  hasn't been checked in game. [PC tools](../docs/tools/capture.md#threat-samples-beside-the-log-threat_joinpy) describes the
   fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
@@ -290,4 +290,4 @@ Use the [project vision](../docs/project-vision.md) when extending the current m
 - The 15 saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 114 saved player aura rows are helpful; snapshot #12 lists none, probably because its aura reads failed. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
 - The parser supplies boss and pull records. The model already varies target count and uses per-pull mana and duration. Extend encounter descriptions with verified enemy classification, mechanics and timed interactions so that an elite pack and a boss can be compared explicitly.
 - **Tooltip verification.** Version 0.4.0 returns saved swap scores and estimates for eligible new plain gear. The local level-48 cache covers nine bag items and four Zul'Farrak encounter profiles. The Python and Lua paths have been replayed with SavedVariables and native logs. Verify an actual bag hover after reload and a first-seen drop in the next run. [Scoring and regeneration](../docs/user-guide.md#encounter-gear-scores)
-- **Rotation.** The [rotation comparison](../docs/pc-tools.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
+- **Rotation.** The [rotation comparison](../docs/tools/refresh.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
