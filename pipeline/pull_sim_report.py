@@ -898,7 +898,7 @@ def main():
             lines = advice_lines(result)
             if args.addon_data:
                 snap, _, _ = recordings.saved_character(data, db, consts)
-                table = rotation_table.addon_data(result, consts, observations.spell_rules(snap))
+                table = rotation_table.addon_data(result, consts, observations.replay_spells(snap))
                 write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
                                   "FPLRotationData = " + lua(table) + "\n")
         else:
