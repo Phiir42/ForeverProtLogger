@@ -562,7 +562,7 @@ def main():
         zones = set(args.zones.split(",")) if args.zones else {r["zone"] for r in sessions.get(key, {}).get("rows", [])
                                                                 if r.get("zone")}
         rows = run_rows(args.log, zones, sessions, scan, lsr.Template(data, db, consts), load_orders(args.rotation_data),
-                        args.runs, args.jobs, up.load_catalog())
+                        args.runs, args.jobs, up.load_catalog(before=key))
         args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
         print(f"{len(rows)} runs written to {args.rows[0]}")
         return
