@@ -151,6 +151,26 @@ class TextArchive(unittest.TestCase):
         self.assertTrue(hs and hs[0]["lines"], "Holy Shield tooltip archived")
         self.assertTrue(texts["talent"] and texts["aura"])
 
+    def test_snapshots_newer_than_the_installed_scores_stay_whole(self):
+        # Gear scores built from snapshot 2 mean the PC archived snapshots 1 and 2 whole: only those slim.
+        g = game().login(advance=12)
+        g.lua.execute('FPLGearScores = { character_guid = UnitGUID("player"), snapshot_id = 2 }')
+        settings = g.db_lua().settings
+        settings.keep_full_snapshots = 1
+        for _ in range(4):
+            g.slash("/fpl snapshot force")
+        slim = {s["id"]: bool(s.get("slim")) for s in g.db()["snapshots"]}
+        self.assertEqual(slim, {1: True, 2: True, 3: False, 4: False, 5: False})
+        # Scores for another character say nothing about this one's archive.
+        g.lua.execute('FPLGearScores.character_guid = "Player-0-0"')
+        g.slash("/fpl snapshot force")
+        self.assertEqual([s["id"] for s in g.db()["snapshots"] if not s.get("slim")], [6])
+        self.assertEqual(g.errors, [])
+
+    def test_the_old_default_of_twenty_whole_snapshots_becomes_three(self):
+        g = game(sv_text='ForeverProtLoggerDB = { settings = { keep_full_snapshots = 20 } }').login(advance=12)
+        self.assertEqual(g.db()["settings"]["keep_full_snapshots"], 3)
+
     def test_reset_snapshots_clears_the_archive(self):
         g = game().login(advance=12)
         g.slash("/fpl reset snapshots")

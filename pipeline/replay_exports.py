@@ -1,11 +1,11 @@
 """Write one export per recorded run for replaying it with the character sheet of its day.
 
-The addon keeps only the newest snapshots whole (settings.keep_full_snapshots, 20) and slims the rest, and an
-export of a run needs a whole one, so a run could only be replayed with a later sheet, and once every
-snapshot of its level was slimmed, not at all. Here each run (run_windows.runs: one dungeon instance or one
-outdoor zone, no gap over an hour, no level-up) is exported with `fpl_export.py --restored` and the newest
-snapshot taken at or before its first pull, or the first one taken during the run when none was. The exports
-feed `sim_errors.py --inputs` and `pull_sim_report.py --validate`, never gear scores or advice.
+The addon keeps only the newest snapshots whole (settings.keep_full_snapshots, 3, and those the PC has not archived)
+and slims the rest, and an export of a run needs a whole one, so a run could only be replayed with a later sheet,
+and once every snapshot of its level was slimmed, not at all. Here each run (run_windows.runs: one dungeon instance
+or one outdoor zone, no gap over an hour, no level-up) is exported with `fpl_export.py --restored` and the newest
+snapshot taken at or before its first pull, or the first one taken during the run when none was. The exports feed
+`sim_errors.py --inputs` and `pull_sim_report.py --validate`, never gear scores or advice.
 
     python pipeline/replay_exports.py --sv <SavedVariables> [<older copy> ...] [--out-dir inputs/replay]
 

@@ -37,7 +37,7 @@ with open(os.path.join(ADDON_DIR, "ForeverProtLogger.toc"), encoding="utf-8") as
     VERSION = re.search(r"^## Version:\s*(\S+)", _toc.read(), re.M).group(1)    # the TOC is the version's source
 SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
-DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 30,
+DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 3, "keep_snapshots": 30,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
 TIMERS = "C_Timer.After callback firing"     # the Mock.UNVERIFIED entry for timer callbacks
 SLOW_FRAME = 0.4                             # seconds: a frame too long to anchor the clock on

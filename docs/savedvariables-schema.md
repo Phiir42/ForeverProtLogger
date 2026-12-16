@@ -16,7 +16,7 @@ A file from a newer version is never changed. If `schema_version` is higher than
 | `debug` | bool | Debug mode |
 | `settings.autolog` | boolean or `"instance"` | `true` requests all-zone logging, `"instance"` limits it to dungeons and raids, and `false` leaves native logging under manual control. |
 | `settings.keep_pulls` | count | Pulls kept (default 300) |
-| `settings.keep_full_snapshots` | count | Snapshots kept whole (default 20, at least 1) |
+| `settings.keep_full_snapshots` | count | Snapshots kept whole (default 3, at least 1; a saved 20, the old default, becomes 3). With gear scores installed, a snapshot newer than the one they were built from stays whole until the PC has archived it, up to 20 whole |
 | `settings.keep_snapshots` | count | Snapshots kept in all (default 30; a saved 200, the old default, becomes 30); the oldest go first, and the PC keeps every snapshot it read (`pipeline/snapshot_archive.py`) |
 | `settings.keep_texts` | count | Texts kept per kind in `texts` (default 3000) |
 | `settings.threat` | bool | Threat samples in pulls (default true) |

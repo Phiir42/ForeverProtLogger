@@ -80,17 +80,35 @@ function Snap.pruneTexts(store, cap)
     for i = 1, #keys - cap do store[keys[i]] = nil end
 end
 
+-- The newest snapshot the PC has archived whole: the snapshot the installed gear scores were built from. The refresh
+-- adds every snapshot of its save copy to inputs/auto/save-copy/snapshot-archive.json.xz (pipeline/snapshot_archive.py)
+-- before it builds, so every snapshot up to that one is on the PC whole. nil without scores for this character.
+function Snap.archivedThrough(s)
+    local cache = FPLGearScores
+    if type(cache) ~= "table" or type(s) ~= "table" or type(s.header) ~= "table" then return nil end
+    if s.header.guid == nil or s.header.guid ~= cache.character_guid then return nil end
+    return tonumber(cache.snapshot_id)
+end
+
 -- Older snapshots keep header, stats, auras, ranked talents and equipped items
 -- (item strings and stats), so gear and level history stay; tooltips, spellbook,
 -- bags, raw links and unranked talent nodes go (the texts are in DB.texts).
+-- With gear scores installed, a snapshot newer than the one they were built from stays whole until the PC has
+-- archived it, up to Snap.WAIT_FULL whole snapshots. Without them (no PC refresh) the newest
+-- settings.keep_full_snapshots stay whole.
 -- Beyond settings.keep_snapshots the oldest are dropped.
+-- Measured in the mock with the 16 December 2026 save (30 snapshots): Lua memory 14.8 MB with 20 whole and 9.8 MB
+-- with 3 whole; the written file 5.0 MB and 3.0 MB.
+Snap.WAIT_FULL = 20
 function Snap.slimOld()
     local list = DB.snapshots
     -- At least the newest stays whole: its texts are archived after it is stored.
-    local keep = math.max(math.floor(tonumber(DB.settings.keep_full_snapshots) or 20), 1)
+    local keep = math.max(math.floor(tonumber(DB.settings.keep_full_snapshots) or 3), 1)
     for i = 1, #list - keep do
         local s = list[i]
-        if type(s) == "table" and not s.slim then
+        local through = Snap.archivedThrough(s)
+        local archived = through == nil or (tonumber(s.id) or math.huge) <= through or i <= #list - Snap.WAIT_FULL
+        if type(s) == "table" and not s.slim and archived then
             -- Archived tooltips can span a respec. Keep the observed ranks
             -- separately so the exporter can exclude spells lost in between.
             local book, ids = Snap.section(s, "spellbook"), {}
