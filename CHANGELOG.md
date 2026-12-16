@@ -8,6 +8,7 @@
   `check_lines`), so `live_encounters.py` is under the 1,000-line limit and `rotation_report` no longer imports it.
 - `replay_validation.validation_lines`, `item_score_report.report`, `rotation_report.describe` and `prepare`, and
   `performance_report.describe` are split into section helpers under the 100-line limit. Outputs are unchanged.
+
 ## 2026-12-16: Percent of Spirit and armor, spell damage taken debuff
 
 "Increases Spirit by 5%" and "Increases your Armor contribution from items by 4%" now count as that share of your
