@@ -468,6 +468,8 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
+        import condition_shares
+        log.extend(condition_shares.refresh_log(consts, WORK))
 
 
 MODIFIERS = Path(fpl_common.ABILITY_MODS)

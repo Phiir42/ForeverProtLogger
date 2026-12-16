@@ -210,6 +210,16 @@ constants.yaml.
 .venv\Scripts\python pipeline\debuff_scan.py --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs" --since 2026-12-06 --out inputs\debuffs.json
 ```
 
+
+## Bleeds and stuns on you per pull band (`condition_uptime.py`)
+
+Measures the share of pull time a bleed or a stun was on you, per pull band, for item lines that hold only then ("Increases Strength by 38 while affected by a Bleed", Ironweave's "reducing damage taken while Stunned by 15%"). Every debuff a creature put on you (`debuff_scan.scan`) is joined by time to the pulls of `dungeon-history.json`; the combat log carries no aura mechanic, so each condition is a list of effect names (`condition_shares.CONDITIONS`). The report lists every debuff seen on you during pulls with its seconds, so the lists can be checked. The refresh runs it once a day after the enemy kinds; `pipeline/fpl_common.py` loads the file into `model/conditions.py`, and the item scores count a conditional line at its band's share.
+
+```powershell
+.venv\Scripts\python pipeline\condition_uptime.py --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs" --history inputs\auto\dungeon-history.json --report inputs\auto\conditions-on-you.md
+```
+
+`--logs` takes log files or folders, `--history` the dungeon history, `--since` reads only logs started on or after a date, `--min-level` keeps pulls at or above a level, `--guid` your player GUID (default: `constants.yaml`), `--out` the JSON file (default `inputs\auto\conditions-on-you.json`) and `--report` a Markdown report.
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
 With `--validate`, the report includes **Mana before post-combat recovery** when native

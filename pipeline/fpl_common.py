@@ -7,6 +7,7 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the path for paladin_mods when a script is run directly)
 import combatlog_lines
+import conditions
 import paladin_mods
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -98,3 +99,18 @@ def load_ability_mods(path=ABILITY_MODS):
 
 
 load_ability_mods()
+
+
+CONDITIONS = os.path.join(REPO, "inputs", "auto", "conditions-on-you.json")
+
+
+def load_conditions(path=CONDITIONS):
+    """Give model/conditions.py pipeline/condition_uptime.py's shares of pull time under each condition."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            conditions.load(json.load(f))
+    except (OSError, ValueError):
+        conditions.load({})
+
+
+load_conditions()
