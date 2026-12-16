@@ -37,6 +37,12 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 - [ ] After the first table built with this version, a listed dungeon item you don't carry (for example Gizlock's
   Hypertech Buckler) shows its rows with no "Estimate from stats only" line.
 
+## 0.5.131
+
+- [ ] Take off an item the loaded scores were built with and put on another (for example Dusty Mail Boots off,
+  Gnomish Water Sinking Device on). Before the next rebuild, the old item in the bags shows "FPL upgrade score vs
+  <item worn now>", not "FPL item value equipped".
+
 ## 0.5.129 and 0.5.130
 
 - [ ] In Auto with a party threat warning, a ready and usable Holy Shield should cover the Next line
