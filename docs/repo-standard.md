@@ -108,11 +108,8 @@ usability checks run as they do in game. Before 0.5.69 the scenarios had no
 such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`959516e`) and 449,011 lines and
 2,367 KB at 0.5.68.
 
-At 0.5.110 (15 December) the same scenarios ran 41,318, 56,806 and 393,167 lines and allocated 220, 441 and
-2,344 KB, so the features added since 0.5.69 left the per-minute cost where it was. The largest single item left in
-the pull is the mana recorder: its price reads allocate 548 KB of the pull's 2,344 KB in the mock, and its rows
-were 0.63 MB of the 6.9 MB save on 15 December. The save itself is the largest memory item: the client keeps all of
-it loaded, and 200 snapshots hold 5.7 MB of it.
+The PC archive retains older snapshots. The addon keeps 30 and has no dedicated mana recorder.
+See the [0.5.127 mock comparison](validation/2026-12-16.md#addon-work-per-minute).
 
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and
@@ -127,9 +124,6 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - `pull_chain.py` tests fixed cast lists and recovery gaps with the payment audit in `model/cast_replay.py`.
   The performance and rotation reports use event simulations for their priority comparisons. The chain
   diagnostic still estimates threat and prevention analytically when it compares recorded schedules.
-- Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
-  grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
-  Entries from 16 December on use the groups.
 - The analytical model still supplies weapon and item effect comparisons, set searches, and fallback weights
   for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
 - Most tests that compare the parser and the simulator with recorded logs need the owner's logs and
