@@ -1,0 +1,100 @@
+"""The live gear table and item comparisons use the same measured stat responses."""
+from dataclasses import replace
+import unittest
+from unittest.mock import patch
+
+import checkout_paths  # noqa: F401
+import build_item_scores
+import encounter_scores
+import event_weights
+import forever_prot_weights_model as model
+import gear_comparison
+import model_modes
+import pull_sim as ps
+from test_pull_sim import mobs, setup
+
+
+def inputs():
+    survival = dict(Stamina=1, Armor=.04, swings=40, spells=20)
+    threat = dict(Stamina=0, Armor=.01, swings=0, spells=0)
+    return dict(CHAR=dict(RES_FIRE=100), FIGHT=dict(MOB_LVL=50, MAG_FIRE=.5),
+                ASSUMPTIONS=dict(LAM=2), event_weights=dict(survival=survival, threat=threat))
+
+
+class Prices(unittest.TestCase):
+    def test_only_unfinished_encounters_fall_back_to_cumulative_analytical_scores(self):
+        from types import SimpleNamespace
+        ch = SimpleNamespace(char=dict(LEVEL=52))
+        selected = {"1 attacker": dict(faults=[], choice={})}
+        live = gear_comparison.live_encounters
+        with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
+                patch.object(live, "orders", return_value=({}, selected)), \
+                patch.object(live, "finite_setup", return_value=({}, {}, {})), \
+                patch.object(gear_comparison, "pack_blocks", return_value={}), \
+                patch.object(gear_comparison, "stat_weights") as measure:
+            measure.side_effect = ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
+            self.assertEqual(gear_comparison.pack_measurements(ch, {})["weights"], {})
+            measure.side_effect = ValueError("broken data")
+            with self.assertRaisesRegex(ValueError, "broken data"):
+                gear_comparison.pack_measurements(ch, {})
+
+    def test_no_spell_sample_does_not_inherit_another_boss_school(self):
+        d = inputs()
+        data = dict(CHAR={}, _event_weights=d["event_weights"])
+        with patch.object(model_modes, "merged", return_value=(d, None, None)):
+            profile = encounter_scores.encounter_inputs(model, data, {})
+        self.assertEqual(event_weights.prices(model, profile)[0]["Fire resistance"], 0)
+
+    def test_missing_pack_uses_the_history_without_a_boss_use(self):
+        history = dict(fight=dict(MOB_LVL=49, N_MOBS=1), samples=[(.75, 15)])
+        groups = [("Boss", [1]), ("5+ attackers", [2])]
+        complete = build_item_scores._complete_groups(groups, {"1 attacker": history, "5+ attackers": history})
+        self.assertEqual(complete, [*groups, ("1 attacker", [])])
+        fight, _, samples = build_item_scores._profile_fight("1 attacker", [], {}, {}, {}, history, None, "Alcaz")
+        self.assertEqual(samples, history["samples"])
+        self.assertEqual((fight["ZONE"], fight["BOSS_PROFILE"], fight["MOB_LVL"]), ("Alcaz", 0, 49))
+
+    def test_stat_only_item_uses_the_event_price_without_rate_calculation(self):
+        d = inputs()
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], {"ring": dict(Stamina=-1, Armor=100)},
+                                             general=False, survival=survival)
+        self.assertAlmostEqual(values["ring"], 5)
+        self.assertAlmostEqual(survival["ring"], 3)
+
+    def test_mixed_weapon_keeps_its_weapon_sheet_and_only_unmeasured_channels(self):
+        d = inputs()
+        survival = {}
+        def remainder(m, data, pulls, changes, chars, *, general, survival):
+            self.assertEqual(changes, {"weapon": {"Enemy armor": -30}})
+            self.assertEqual(chars, {"weapon": {"SPEED": 2}})
+            survival["weapon"] = 1
+            return {"weapon": 3}
+        changes = {"weapon": {"Enemy armor": -30, "Stamina": 4}}
+        values = event_weights.swaps(model, d, [], changes, {"weapon": {"SPEED": 2}}, survival, remainder)
+        self.assertEqual(values["weapon"], 7)
+        self.assertEqual(survival["weapon"], 5)
+
+    def test_resistance_applies_only_to_its_school_and_caps_at_five_times_level(self):
+        d = inputs()
+        total, _ = event_weights.prices(model, d)
+        self.assertEqual(total["Nature resistance"], 0)
+        self.assertAlmostEqual(total["Fire resistance"], 20 * .5 * .003 / .7)
+        values = model_modes.swap_values(model, d, [], {"item": {"Fire resistance": 300}}, general=False)
+        self.assertAlmostEqual(values["item"], total["Fire resistance"] * 150)
+        d["CHAR"]["RES_FIRE"] = 250
+        values = model_modes.swap_values(model, d, [], {"loss": {"Fire resistance": -10}}, general=False)
+        self.assertLess(values["loss"], 0)
+
+    def test_different_damage_channels_preserve_timing_and_input(self):
+        mob, = mobs(swing=300)
+        mob = replace(mob, swing_bases=(300, None), other_hits=((1, 50),))
+        cases = [(1, (setup(), ps.Encounter(mobs=(mob,)), ps.Start(mana=100)))]
+        def reduced(swings):
+            return gear_comparison.reduced_hits(cases, swings)[0][1][1].mobs[0]
+        self.assertEqual(reduced(True).swing_bases, (270, None))
+        self.assertEqual(reduced(True).other_hits, ((1, 50),))
+        self.assertEqual(reduced(False).swing_bases, (300, None))
+        self.assertEqual(reduced(False).other_hits, ((1, 45),))
+        self.assertEqual(mob.other_hits, ((1, 50),))

@@ -32,12 +32,18 @@ Builds the table that the item tooltips read: each item's value per encounter pr
 
 `--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs. `--history` names the dungeon history (default `inputs\auto\dungeon-history.json`): the 1, 2-4 and 5+ attacker profiles are scored against the enemy level, swing damage, swing rate and number alive of all its pulls near your level, and the report states the sample. The same weighted fight shapes supply starting mana and duration. The script runs the cumulative order through
 `pull_sim` to sample damage before each block and the available Light's Fury absorb. It uses those samples
-for block damage and Retribution Aura across equipment swaps. On the 2-4 and 5+ attacker profiles it also
-runs each item stat through the event simulation of those pulls (`gear_comparison.event_corrections`,
-40 paired runs per shape, with the group healer `incoming_healing.GROUP_HEALER` and survival measured by how
-low your health falls) and adds the difference from the rate model, per point, to the rate model's
-survival and threat. The rate model in that comparison uses the sampled blocks too, so the corrections add
-to them. `--rate-only` leaves the corrections out.
+for block damage and Retribution Aura across equipment swaps. The event simulator measures each stat against the cumulative
+single-attacker, 2 to 4 attacker, 5 or more attacker and boss encounters. Each step uses 40 paired
+runs per shape, the same order and the group healer. The item report lists the sample. The survival
+part is the reduction in healer cost relative to the reduction from Stamina. Threat is net of mana.
+Resistance uses the profile's school shares and the change in simulated outcomes when swing damage or
+other damage falls by 10%. The conversion to resisted share uses the Classic estimate.
+
+The table and swaps use those values for measured stats. Weapon speed, weapon damage, set searches and
+other effect channels retain their separate calculations. When a band lacks complete encounters or a
+usable Stamina measurement the analytical calculation still supplies scores. `--rate-only` omits event
+stat measurements. The harder-enemy scenario uses its own analytical comparison.
+
 `--candidates` also scores a candidate list (the refresh passes `config\candidates\levels_48_60.yaml`) as items in your bags and keeps their rows by Wowhead item id in the table's `catalog`, apart from your own items. A tooltip for a listed item you don't carry shows that score; an item outside the list and the table falls back to the addon's estimate from its stats and effect lines.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.

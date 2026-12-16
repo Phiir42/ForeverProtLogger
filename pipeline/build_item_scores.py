@@ -435,9 +435,26 @@ def _scored_items(data, records, consts, extra_bags, inventory):
     return records, data
 
 
-def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight):
+def _kit_levels(snap):
+    # The prep list checks GetDetailedItemLevelInfo. Only the snapshot retains
+    # that reading. Use the base level only when the detailed field is absent.
+    return {r["slot"]: r["detailed_ilvl"] for r in fpl_sv.as_list(snap.get("equipped"))
+            if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
+
+
+def _complete_groups(groups, enemies):
+    """Keep cumulative pack profiles even when the latest export had no pulls of that size."""
+    seen = {label for label, _ in groups}
+    return [*groups, *((band, []) for band in PACKS if band in enemies and band not in seen)]
+
+
+def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight, zone=""):
     """(fight, fallback, samples) for one profile: the group's measured inputs with the boss swing mix, the
     attackers' overlap, the dungeon history's enemy and adjust_fight applied."""
+    if not group:
+        # No casts or damage school sample for this zone and size. It is a trash profile even in a boss run.
+        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0)
+        return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
     mix = boss_mixes.get((group[0][1].get("zone"), label))
     if mix:
@@ -562,22 +579,7 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
     return extra
 
 
-def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
-    """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
-
-    adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
-    (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
-    timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
-    profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
-    event_fixes holds, per pack band, the event simulation's survival and threat less the rate model's per point
-    of each stat (gear_comparison.pack_inputs); a band that has them takes them in place of the sampled blocks.
-    """
-    check_resistances(data)
-    errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
-    snap, records, talents = saved_character(data, db, consts)
-    records, data = _scored_items(data, records, consts, extra_bags, inventory)
-    preview_scores = {}
+def _groups(data, consts, paths, recordings):
     if recordings is None:
         observations, traces = match_recordings(data, consts, paths), {}
     else:
@@ -588,6 +590,26 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     if recordings is None and any(p.get("attackers") for label, group in groups
                                   if label in mixed_labels for _, p in group):
         traces = rotation_observations.extract_timelines(observations, consts, paths)
+    return zone, groups, mixed_labels, traces
+
+
+def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
+          recordings=None, sessions=None, block_samples=None, event_fixes=None, event_weights=None, inventory=None):
+    """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
+
+    adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
+    (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
+    timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
+    profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
+    event_weights gives each band's measured Stamina equivalents. Legacy event_fixes are the difference per point
+    against the rate model. Never combine those differences with the direct measurements.
+    """
+    check_resistances(data)
+    errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
+    snap, records, talents = saved_character(data, db, consts)
+    records, data = _scored_items(data, records, consts, extra_bags, inventory)
+    preview_scores = {}
+    zone, groups, mixed_labels, traces = _groups(data, consts, paths, recordings)
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
         raise ValueError("Krol'dok healing calibration belongs to a different zone")
@@ -599,22 +621,23 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     book = fpl_items.spellbook(snap)
     costs_by_log = confirmed_costs(traces, book) if mixed_labels else {}
     blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0 for name in blessings if name != "off"}
-    # The prep list checks GetDetailedItemLevelInfo. Only the snapshot retains
-    # that reading. Use the base level only when the detailed field is absent.
-    detailed_levels = {r["slot"]: r["detailed_ilvl"] for r in fpl_sv.as_list(snap.get("equipped"))
-                       if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
+    detailed_levels = _kit_levels(snap)
     enemies = history_enemies(sessions, fpl_sv.level_of(snap))
     boss_mixes = boss_swings(sessions, fpl_sv.level_of(snap))
     review_samples = {}
-    for label, group in groups:
+    for label, group in _complete_groups(groups, enemies):
         activity, windows = attacker_activity(group, traces, costs_by_log) if label in mixed_labels else (None, {})
         if activity and overlaps is not None:
             overlaps[label] = activity
         history = enemies.get(label)
-        fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight)
+        fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight, zone)
         response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
-        fix = (event_fixes or {}).get(label) if history else None
+        band = label if label in PACKS else "Single boss"
+        measured = (event_weights or {}).get(band) if not adjust_fight else None
+        fix = (event_fixes or {}).get(label) if history and not measured else None
         scored = _scored_data(data, model, snap, fight, formulas, response if history else None, fix)
+        if measured:
+            scored = dict(scored, _event_weights=measured)
         if label == "5+ attackers":
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
@@ -644,6 +667,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
             profiles[-1]["enemy_history"] = _enemy_history(history, fix, count, dynamic)
+        if measured:
+            profiles[-1]["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
         _result_extras(profiles[-1], result)
@@ -672,7 +697,7 @@ def measurement_key(data, guid, sessions, corrections=True, installed=None):
     orders the rotation comparison starts from."""
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
-    for part in (data, corrections, guid, *sessions.items(), orders):
+    for part in ("event-weights-1", data, corrections, guid, *sessions.items(), orders):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 
@@ -722,7 +747,8 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     for band, row in evidence["blocks"].items():
         measured = row["measured"]
         blocks[band] = model.block_response(**measured), len(measured["samples"]), row["pulls"]
-    return dict(sessions=sessions, block_samples=blocks, event_fixes=evidence["fixes"])
+    return dict(sessions=sessions, block_samples=blocks, event_fixes=evidence["fixes"],
+                event_weights=evidence.get("weights", {}))
 
 
 def main():
@@ -734,7 +760,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
     parser.add_argument("--rate-only", action="store_true",
-                        help="Score pack bands with the rate model alone, without the event simulation's corrections")
+                        help="Use analytical stat weights instead of event measurements")
     history_argument(parser)
     parser.add_argument("--write-measurements", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--candidates", type=Path,

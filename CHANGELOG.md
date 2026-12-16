@@ -30,6 +30,9 @@
 - Event item comparisons apply timed per-hit reductions and look up client proc rates by item ID.
   The command identifies unsupported effect lines instead of dropping them.
 
+- Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
+  the latest run still gets a gear profile when the cumulative history supports it.
+
 ## 0.5.124: Upgrade scores against the item worn now
 
 ### Changed

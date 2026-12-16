@@ -137,9 +137,8 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   by 13), against the shared-code rule above. `tests/test_import_graph.py` lists them in
   `SHARED_SCRIPTS`, which may only shrink; the shared functions belong in library modules that no command line
   lives in, as `fpl_build.py` is for `fpl_export.py` and `combatlog_pulls.py` for `parse_combatlog.py`.
-- The rate model (`model/forever_prot_weights_model.py`, `rotation_search` with 8 importers, `rotation_theory`
-  with 13, `seal_planner` with 5) still supplies the gear scores' rate weights and the orders above. The event
-  simulator no longer imports it; both take armor and enemy crits from `ability_formulas.py`.
+- The analytical model still supplies weapon and item effect comparisons, set searches, and fallback weights
+  for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
 - No file is over 1,000 lines. Four Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
   rate model's `model`, `evaluate` and `simulate`, and `fpl_refresh.build_tables`.
   Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
