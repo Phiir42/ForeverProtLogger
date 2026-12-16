@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: Snapshot archive on the PC
+
+### Added
+
+- The refresh keeps every snapshot it reads in `inputs/auto/save-copy/snapshot-archive.json.xz`
+  (`pipeline/snapshot_archive.py`), and `fpl_sv.load_sv` adds the archived snapshots older than the save's
+  oldest when the archive sits beside the save. This lets the addon keep fewer snapshots (Chris, 16 December
+  2026) without losing history on the PC.
+
 ## 2026-12-16: Version read from the TOC, one tooltip number helper
 
 ### Changed

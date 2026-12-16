@@ -36,6 +36,7 @@ import fpl_sv
 import defense_calibration
 from checkout_lock import RefreshBusy, builds_held, checkout_lock
 from generated import write_atomic
+import snapshot_archive
 import step_cache
 import table_install
 from table_install import drop, file_version
@@ -616,7 +617,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
     (sv when not given)."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()
-    db = fpl_sv.load_sv(sv)
+    db = snapshot_archive.load(sv)      # keeps every snapshot read, so the addon can drop its oldest
     verify()
     snaps = fpl_sv.snapshots(db)
     current = fpl_sv.pick_snapshot(snaps)
