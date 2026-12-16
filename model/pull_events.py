@@ -5,3 +5,5 @@
  _SPECIAL_REDOUBT) = range(24)
 # Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
 _RECORDED_ARGS = {_MOB_SWING: 2, _HEAL: 3, _OTHER: 2}
+# Tolerance for comparing simulated times and amounts that come from sums of floats.
+EPS = 1e-9

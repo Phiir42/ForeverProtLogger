@@ -9,6 +9,18 @@
   `fpl_buffs.classify_auras`, `fpl_fits.measure_conversions`, `fpl_items.item_record`, `fpl_sv.fill_for_replay`,
   `combat_summary.summarize` and `defense_calibration._scan_segment`. The export of Maraudon snapshot 216 and the
   defense calibration counts of the six newest logs are identical before and after.
+## 2026-12-16: Four long modules split
+
+### Changed
+
+- `Pull`'s setup methods (`_init_*`, `_queue_events`) and `_stream` moved from `model/pull_sim.py` to the
+  `PullInit` class in `model/pull_init.py`.
+- The group healer (`Healer`, `HealerState`, `draw_quantile` and the Renew and Prayer of Mending timings) moved
+  from `model/pull_rules.py` to `model/pull_healer.py`, and `EPS` to `model/pull_events.py`.
+- The recorded pull's sheet helpers (`regen_sheet`, `recorded_crit`, `recorded_creed`, `worn_item_procs`, the
+  set-bonus readers and `historical_weapon`) moved from `pull_sim_report.py` to `pipeline/recorded_sheet.py`.
+- Table installation (`addon_dir`, `toc_entries`, `publish`, `installed`, `install_tables`) moved from
+  `fpl_refresh.py` to `pipeline/table_install.py`.
 
 ## 2026-12-16: Review fixes
 
