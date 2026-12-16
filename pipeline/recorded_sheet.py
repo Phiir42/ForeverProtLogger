@@ -109,7 +109,7 @@ def set_pieces(snapshot, config):
 
 def recorded_ogre(snapshot, trace, config):
     """Five-piece tooltip. An isolated refresh cannot establish the starting dose."""
-    from defense_calibration import OGRE_ICD_MS
+    from defense_observations import OGRE_ICD_MS
     if set_pieces(snapshot, config) < 5:
         return None
     for aura in trace["carry_in"]["auras"]:
@@ -122,7 +122,7 @@ def recorded_ogre(snapshot, trace, config):
 
 def recorded_resolve(snapshot, zone, config):
     """Replay the four-piece bonus only on a confirmed set and a measured zone."""
-    from defense_calibration import RESOLVE_ICD_MS
+    from defense_observations import RESOLVE_ICD_MS
     if not config or set_pieces(snapshot, config) < config["pieces"]:
         return None
     # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's

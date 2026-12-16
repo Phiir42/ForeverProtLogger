@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import checkout_paths  # noqa: F401
-import wisdom_calibration as wc
+import wisdom_observations as wc
 
 
 def melee(t, rank=20166):

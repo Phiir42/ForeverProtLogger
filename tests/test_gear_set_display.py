@@ -6,7 +6,7 @@ from test_encounter_scores import item
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file, m
 from test_score_pipeline import LIVE_CHARACTER
-from build_item_scores import lua
+from generated import lua
 from encounter_scores import score_profile
 
 

@@ -14,7 +14,7 @@ import checkout_paths  # noqa: F401
 import fpl_build
 import fpl_common
 import fpl_sv
-import pull_sim_report
+import pull_replay as pull_sim_report
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 LOG = "WoWCombatLog-121426_214428.txt"

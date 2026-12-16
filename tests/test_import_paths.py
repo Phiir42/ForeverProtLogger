@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores
+import score_tables as build_item_scores
 import encounter_scores
 import fpl_export
 import forever_prot_weights_model

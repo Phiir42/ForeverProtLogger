@@ -18,7 +18,7 @@ from cast_replay import Action, DEFAULT_GCD, RotationRules
 
 import ability_formulas as af
 from rotation_ranks import missing_ranks as missing_ranks
-import wisdom_calibration
+import wisdom_observations as wisdom_calibration
 from cast_replay import WISDOM
 
 FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")

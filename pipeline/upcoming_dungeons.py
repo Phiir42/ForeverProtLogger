@@ -21,7 +21,7 @@ from pathlib import Path
 from statistics import median
 
 import _paths  # noqa: F401
-import enemy_profiles
+import enemy_observations as enemy_profiles
 from pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"

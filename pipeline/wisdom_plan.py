@@ -23,10 +23,10 @@ import statistics
 from pathlib import Path
 
 import _paths  # noqa: F401
-import advice_vs_play as avp
+import advice_trials as avp
 import pull_alternatives as pa
-import pull_sim_report as replay
-import switch_thresholds as st
+import pull_replay as replay
+import switch_trials as st
 from replay_experiment import load_orders
 
 ps = replay.ps

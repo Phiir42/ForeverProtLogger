@@ -16,7 +16,7 @@ import live_encounters as le
 import model_modes
 import pull_sim as ps
 from pull_rules import GROUND, JUDGE, SHIELD, STRIKE
-import pull_sim_report as replay
+import pull_replay as replay
 import rotation_cumulative as history
 from rotation_character import Character, FIGHT_KEYS, parse_overrides, rules_for, typical_haste
 from rotation_ranks import trainer_check

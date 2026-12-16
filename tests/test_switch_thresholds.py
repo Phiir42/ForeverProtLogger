@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_sim as ps
-import pull_sim_report as report
+import pull_replay as report
 import replay_experiment
-import switch_thresholds as st
+import switch_trials as st
 from test_pull_sim import ALL, mobs, one, setup
 
 

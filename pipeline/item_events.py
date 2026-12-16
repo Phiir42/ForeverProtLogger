@@ -24,7 +24,7 @@ import sys
 
 import _paths  # noqa: F401  (model/ on the import path)
 import fpl_common
-import gear_comparison
+import gear_trials as gear_comparison
 import item_effects
 import pull_rules
 import talent_history as te

@@ -8,7 +8,7 @@ from unittest import TestCase
 import checkout_paths  # noqa: F401
 import procs
 import rotation_character
-import wisdom_calibration as wc
+import wisdom_observations as wc
 from cast_replay import RotationRules, WISDOM
 
 

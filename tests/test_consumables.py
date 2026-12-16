@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import auction_prices as ap
-import consumables as cs
+import auction_data as ap
+import consumable_values as cs
 
 
 def enc(value):

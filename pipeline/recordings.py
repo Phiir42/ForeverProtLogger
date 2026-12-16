@@ -47,7 +47,7 @@ def saved_character(data, db, consts):
             or snap["header"].get("guid") != consts["character"]["guid"]):
         raise ValueError("Saved character, level or snapshot does not match the model export")
     records = fpl_items.items_section(db, snap, consts, fpl_items.ratings_table(snap, consts)[0])
-    import defense_calibration
+    import defense_observations as defense_calibration
     defense_calibration.satchel(records, data.get("defense_calibration", {}))
     defense_calibration.item_procs(records, data.get("defense_calibration", {}))
     if snapshot_equipment(records["equipped"]) != snapshot_equipment(data["items"]["equipped"]):

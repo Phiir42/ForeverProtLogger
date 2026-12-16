@@ -3,7 +3,7 @@ from copy import deepcopy
 import unittest
 
 import checkout_paths  # noqa: F401
-import build_item_scores
+import generated
 import gear_payload
 from lupa.lua51 import LuaRuntime
 
@@ -43,7 +43,7 @@ class GearPayload(unittest.TestCase):
         payload = gear_payload.for_addon(cache)
         self.assertIsInstance(payload["equipped"][7]["scores"], list)
         lua = LuaRuntime()
-        result = lua.eval(build_item_scores.lua(payload))
+        result = lua.eval(generated.lua(payload))
         self.assertIsNone(result.equipped[1])
         self.assertAlmostEqual(result.equipped[7].scores[1].value, -.02)
         self.assertEqual(result.equipped[7].scores[2].value, 2)

@@ -13,6 +13,8 @@ import pull_rules
 import rotation_data as rd
 import recorded_casts as rr
 import rotation_report as report
+from generated import lua
+import fpl_common
 import event_replays as er
 from test_model_modes import inputs_file, m
 
@@ -300,7 +302,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
         self.assertEqual(table["known"], sorted(spells))
         self.assertEqual(table["rank_levels"][rr.SHIELD][2], 50)
-        self.assertIn("FPLRotationData", "FPLRotationData = " + report.gear.lua(table))
+        self.assertIn("FPLRotationData", "FPLRotationData = " + lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
             rd.addon_data(result, consts, spells)
@@ -372,7 +374,7 @@ class RotationComparison(unittest.TestCase):
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
-        c = report.gear.fpl_common.load_constants()
+        c = fpl_common.load_constants()
         if not (current.is_file() and reference.is_file()):
             self.skipTest("Local Zul'Farrak exports required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:

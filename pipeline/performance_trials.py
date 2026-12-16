@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 import event_replays
-import pull_sim_report
+import pull_replay as pull_sim_report
 import recorded_casts
 import rotation_cumulative
 import rotation_character

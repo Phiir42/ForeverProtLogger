@@ -5,7 +5,7 @@ from unittest import mock
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import encounter_scores
 import forever_prot_weights_model as m
-import gear_comparison
+import gear_trials as gear_comparison
 import model_modes
 
 

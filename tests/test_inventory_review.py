@@ -2,7 +2,7 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import build_item_scores as scores
+import score_tables as scores
 import inventory_review as review
 
 

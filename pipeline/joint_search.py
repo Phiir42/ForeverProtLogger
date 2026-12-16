@@ -3,12 +3,12 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
-import enemy_health
-import gear_comparison as gc
-import build_item_scores as gear
+import enemy_lifetimes as enemy_health
+import gear_trials as gc
+import score_tables as gear
 import rotation_cumulative as history
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 import rotation_character as rt
 import fpl_common
 import fpl_sv

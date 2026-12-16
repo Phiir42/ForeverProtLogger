@@ -52,7 +52,7 @@ class GearSets(unittest.TestCase):
         self.assertEqual(plan["objectives"]["survival"]["slots"], plan["slots"])
         self.assertEqual(plan["objectives"]["damage"]["slots"], [])
         self.assertEqual(sum("Gain Test" in line for line in plan["lines"]), 1)
-        import build_item_scores as scores
+        import score_tables as scores
         uses = scores.selected_loadouts([dict(label="Boss", gear=plan)])
         self.assertEqual(set(uses), {scores.item_key(f"item:{i}") for i in (12, 13, 16)})
         self.assertIn("balanced", uses[scores.item_key("item:13")]["summary"])

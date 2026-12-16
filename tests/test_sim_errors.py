@@ -3,7 +3,7 @@ import unittest
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_sim as ps
-import sim_errors as se
+import simulation_residuals as se
 from test_pull_sim import SPELLS, mobs, one, setup
 
 

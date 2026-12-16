@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import dungeon_history as history
+import history_store as history
 import forecast_accuracy as fa
 import json
 import rotation_data as rd

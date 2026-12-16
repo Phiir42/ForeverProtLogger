@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores as scores
+import score_tables as scores
 import item_score_report
 import fpl_logs
 import combatlog_pulls
@@ -21,7 +21,7 @@ class ScoreProvenance(unittest.TestCase):
         row = dict(choice=first, event=dict(choice=simulated, faults=[]))
         result = dict(bands={band: row})
         ch = types.SimpleNamespace(char={"LEVEL": 49})
-        with patch("enemy_health.summary_for", return_value={"pulls": 17}), \
+        with patch("enemy_lifetimes.summary_for", return_value={"pulls": 17}), \
                 patch.object(comparison, "rotation_orders", side_effect=AssertionError("repeat search")):
             summaries, bands = comparison.orders(ch, {}, result)
         self.assertEqual(summaries[band]["pulls"], 17)
@@ -37,7 +37,7 @@ class ScoreProvenance(unittest.TestCase):
                         fixes={"pack": [{"Stamina": 0.05}, {}]})
         with tempfile.TemporaryDirectory() as folder, patch("rotation_cumulative.history_sessions", return_value=history), \
                 patch.object(scores, "history_enemies", return_value={"pack": {}}), \
-                patch("gear_comparison.rt.Character"), patch("gear_comparison.pack_measurements", return_value=evidence) as compute:
+                patch("gear_trials.rt.Character"), patch("gear_trials.pack_measurements", return_value=evidence) as compute:
             path = Path(folder) / "local.json"
             initial = scores.gear_inputs(data, {}, cfg, None, write=path)
             reused = scores.gear_inputs(data, {}, cfg, None, read=path)

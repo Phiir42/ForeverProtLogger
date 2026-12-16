@@ -16,9 +16,11 @@ import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
 import recorded_sheet
-import pull_sim_report as report
+import pull_replay as report
+import fpl_common
+import priority_comparison
 import replay_validation
-import gear_comparison
+import gear_trials as gear_comparison
 from test_ability_formulas import spellbook
 
 SPELLS = {
@@ -882,7 +884,7 @@ class RecordedPull(unittest.TestCase):
         item = dict(slot=16, item_id=123, name="Sword", stats={}, equip_loc="INVTYPE_WEAPON",
                     tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
         sheet = dict(header=dict(level=50), stats=dict(UnitAttackPower=[420, 140, 0]), equipped=[item])
-        cfg = report.fpl_common.load_constants()
+        cfg = fpl_common.load_constants()
         prior = report.historical_weapon(base, sheet, cfg)
         self.assertEqual(prior.char["W_SPEED"], 1.9)
         self.assertEqual(prior.char["W_MIN"], 25 + 57)
@@ -1126,7 +1128,7 @@ class Orders(unittest.TestCase):
                    threat_se=10.0, taken_se=0.0, threat_change_se=0.007)
         group = dict(best=row, recorded=dict(row, threat=1000.0), ranked=[row], tested=1, pulls=[1], mana_matched=row,
                      seconds=20.0)
-        text = "\n".join(report.advice_lines(dict(zone="Wailing Caverns", snapshot=1, level=48, runs=30,
+        text = "\n".join(priority_comparison.advice_lines(dict(zone="Wailing Caverns", snapshot=1, level=48, runs=30,
                                                   formulas=True, profiles={"Kresh": group})))
         self.assertIn("threat +20.0% (+/- 0.7%), damage taken 0 against 0 recorded", text)
         self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
@@ -1224,14 +1226,14 @@ class FromAnExport(unittest.TestCase):
         ch = self.character()
         result = report.describe(ch, mobs_list=(1, 4), length=20.0, runs=4)
         self.assertEqual(list(result["sizes"]), [1, 4])
-        text = "\n".join(report.description_lines(result))
+        text = "\n".join(priority_comparison.description_lines(result))
         self.assertIn("## 1 enemy", text)
         self.assertIn("## 4 enemies", text)
         self.assertEqual(text.count("(pick)"), 2)
 
     def test_real_zulfarrak_pulls_when_local_exports_and_logs_exist(self):
         export = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
-        c = report.fpl_common.load_constants()
+        c = fpl_common.load_constants()
         sv = Path(local_data.saved_variables(c))
         log = Path(c["paths"]["combat_logs_dir"]) / "WoWCombatLog-120826_223605.txt"
         if not (export.is_file() and sv.is_file() and log.is_file()):
@@ -1244,7 +1246,7 @@ class FromAnExport(unittest.TestCase):
         self.assertLess(summary["Modeled threat"]["error"], 0.06)
         self.assertLess(abs(summary["Melee damage taken"]["bias"]), 0.05)
         self.assertLess(abs(summary["Your white swings"]["bias"]), 0.05)
-        self.assertIn("| Modeled threat |", "\n".join(report.validation_lines(result, export.name)))
+        self.assertIn("| Modeled threat |", "\n".join(replay_validation.validation_lines(result, export.name)))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from test_parse_combatlog import MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores as scores
+import generated
 import fpl_common
 import fpl_items
 import fpl_logs
@@ -131,7 +131,7 @@ class ScorePipeline(unittest.TestCase):
                     equipped=[chest, boots, old], bags=dict(gear=[new]))
         sv = root / "SavedVariables.lua"
         db = dict(snapshots=[snap])
-        sv.write_text("ForeverProtLoggerDB = " + scores.lua(db), encoding="utf-8")
+        sv.write_text("ForeverProtLoggerDB = " + generated.lua(db), encoding="utf-8")
         items = fpl_items.items_section(db, snap, CONSTS, {})
         export = inputs_file(
             snapshot=dict(id=snap["id"], date=snap["date"], hash=snap["hash"], level=48),

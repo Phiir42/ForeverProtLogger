@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import reckoning_rate as rr
+import reckoning_observations as rr
 from test_parse_combatlog import GROX, REVELOSH
 
 ME = 'Player-1-00000001,"Tank-Realm",0x511,0x0'

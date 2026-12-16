@@ -3,7 +3,7 @@ import unittest
 from dataclasses import replace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_profiles as ep
+import enemy_observations as ep
 import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 

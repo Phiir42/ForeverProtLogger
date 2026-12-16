@@ -26,7 +26,7 @@ class EncounterScores(unittest.TestCase):
             self.assertTrue(all("fresh" not in row for row in rows.values()))
 
     def test_blessing_deltas_remove_kings_and_external_stats(self):
-        from build_item_scores import blessing_swaps
+        from score_tables import blessing_swaps
         snap = dict(stats=dict(UnitStat=[[100, 121]] * 5), spellbook=dict(spells=[
             dict(name="Blessing of Kings", spell_id=20217, desc="Increases total stats by 10%"),
             dict(name="Blessing of Might", spell_id=19837, desc="Melee attack power by 83"),

@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import dungeon_history
-import enemy_health as health
+import history_store as dungeon_history
+import enemy_lifetimes as health
 import live_encounters as live
 from ability_formulas import physical_share
 import pull_sim as ps

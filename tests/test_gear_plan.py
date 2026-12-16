@@ -5,7 +5,7 @@ import unittest
 import yaml
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores as bis
+import score_tables as bis
 import gear_plan as gp
 import prescore_items as pi
 

@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import build_item_scores
+import score_tables as build_item_scores
 import encounter_scores
 import event_weights
 import forever_prot_weights_model as model
-import gear_comparison
+import gear_trials as gear_comparison
 import model_modes
 import pull_sim as ps
 from test_pull_sim import mobs, setup

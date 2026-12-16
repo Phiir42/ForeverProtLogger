@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
-from build_item_scores import lua
+from generated import lua
 from encounter_scores import score_profile
 import gear_sets as gs
 

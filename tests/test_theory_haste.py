@@ -7,7 +7,7 @@ import checkout_paths  # noqa: F401
 import forever_prot_weights_model as model
 import rotation_character as rt
 import rotation_theory as cli
-import pull_sim_report as replay
+import pull_replay as replay
 from test_ability_formulas import spellbook
 
 

@@ -7,10 +7,10 @@ import unittest.mock
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import after_run as ar
+import run_predictions as ar
 import weight_error_file
 import fpl_refresh
-import holdout_runs as hr
+import holdout_trials as hr
 
 
 def history(*runs):

@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_health
+import enemy_lifetimes as enemy_health
 import pull_rules
 import pull_sim as ps
 import rotation_cumulative as rc

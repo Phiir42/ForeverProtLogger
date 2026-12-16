@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import self_checks as sc
+import client_checks as sc
 
 INSTALLED = dict(version="0.5.112", rotation_data=216, gear_scores=216, advice=None)
 

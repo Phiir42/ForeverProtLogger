@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import defense_calibration as dc
+import defense_observations as dc
 from test_parse_combatlog import GROX, ME, OTHER
 
 PLAYER = f'{ME},"Tank",0x511,0x0'

@@ -18,7 +18,7 @@ import local_data
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import fpl_common
 import fpl_sv
-import threat_join as tj
+import threat_observations as tj
 
 ME = "Player-1-0000TEST"
 MOB_A = "Creature-0-1-209-1-5650-00000000AA"

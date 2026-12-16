@@ -6,7 +6,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 import stun_comparison as check
 from test_pull_sim import mobs, one, setup
 
