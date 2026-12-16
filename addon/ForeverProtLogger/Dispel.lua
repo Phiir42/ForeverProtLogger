@@ -1,17 +1,13 @@
 -- ForeverProtLogger: the Cleanse cue. While an effect your Cleanse (or Purify, before you learn Cleanse) removes is on
 -- you or a party member, the effect's icon shows in a column beside the rotation panel with your dispel's icon next
--- to it, and your Cleanse buttons on the action bars light up (only for an effect on you).
+-- to it, and your Cleanse buttons on the action bars light up (only for an effect on you). Display only: nothing is
+-- cast.
 --
--- In combat the client hides auras from addons. An AuraContainer (a client frame type) with the filter
--- "HARMFUL|RAID" (debuffs you can dispel) finds and draws the effect itself, so the addon never reads it: the cue's
--- textures are children of the container's slot frame and show exactly while the client shows the slot. Without that
--- frame type the cue works out of combat only, from plain aura reads. Which path the client allowed is saved in
--- FPLRotationDB.workarounds.dispel. Display only: nothing is cast.
---
--- The slot is a Blizzard frame (Blizzard_AuraContainerFrameProviders.lua). Once the client puts an aura in it, the
--- slot and everything parented to it become forbidden to addon code, in and out of combat: any method call on them
--- raises "Attempt to access forbidden object" (Alcaz Prison, 16 December 2026, Hide on a bar tint). Every call on the
--- slot or the cue's pieces under it goes through open() first and is skipped while the client keeps it closed.
+-- The client allows plain aura reads out of combat only, so the cue shows out of combat, on the addon's own frames.
+-- No AuraContainer is made. Its slot is a Blizzard button (Blizzard_AuraContainerFrameProviders.lua) that the client
+-- closes to addon code while its aura is secret: Hide on a tint parented to it raised "Attempt to access forbidden
+-- object" in Alcaz Prison on 16 December 2026, also after an IsForbidden check returned false, and the slot never
+-- showed an effect there. Nothing in this file is parented or anchored to a client aura frame.
 --
 -- The rule it shows comes from pipeline/cleanse_comparison.py (docs/parser-validation.md, "Cleanse and Purify"):
 -- with an effect that deals damage on you, Cleanse first saved 90% of the effect's damage and added no damage taken
@@ -50,18 +46,6 @@ local function record()
     return w.dispel
 end
 
--- False while the client keeps a frame or texture closed to addon code. IsForbidden is callable on forbidden objects.
-local function open(obj)
-    if obj == nil then return false end
-    local ok, closed = pcall(obj.IsForbidden, obj)
-    return ok and not closed
-end
-D.open = open
-
-local function noteClosed()
-    record().closed = time()
-end
-
 local function inCombat()
     local ok, v = pcall(InCombatLockdown)
     return ok and v == true
@@ -96,8 +80,7 @@ local function anchor()
     return f
 end
 
--- Puts the cue's own pieces on a frame that is shown only while an effect is there: your dispel's icon left of
--- it and, for an effect on you, a tint over each of your dispel buttons.
+-- Your dispel's icon left of a frame that is shown only while an effect is there, and the party member's number.
 local function dress(holder, unit, index)
     local icon = holder:CreateTexture(nil, "OVERLAY")
     icon:SetSize(D.SIZE, D.SIZE)
@@ -106,7 +89,7 @@ local function dress(holder, unit, index)
     local label = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", 1, 1)
     label:SetText(unit == "player" and "" or tostring(index - 1))
-    D.slots[unit] = { frame = holder, icon = icon, label = label }
+    return { frame = holder, icon = icon, label = label }
 end
 
 -- Your dispel's icon on every slot; set out of combat, when the spellbook changes.
@@ -114,88 +97,57 @@ local function retexture()
     if inCombat() then return end
     local _, entry = D.spell()
     local icon = iconOf(entry)
-    for _, slot in pairs(D.slots) do
-        if open(slot.icon) then slot.icon:SetTexture(icon) else noteClosed() end
-    end
+    for _, slot in pairs(D.slots) do slot.icon:SetTexture(icon) end
 end
 
--- Tints over the dispel's bar buttons, as children of the player's slot so they show with it. Placed out of combat
--- and only while the client leaves the slot and the tints open; a closed set keeps the places it had.
-local function placeOverlays()
-    local slot = D.slots.player
-    if not slot or inCombat() then return end
-    if not open(slot.frame) then noteClosed() return end
-    for _, t in pairs(D.overlays) do
-        if not open(t) then noteClosed() return end
-    end
-    for _, t in pairs(D.overlays) do t:Hide() end
-    if settings().dispel == false or settings().buttons == false then return end
-    local map = R.buttonMap and R.buttonMap() or {}
-    local n = 0
-    for _, button in ipairs(map[D.spell() or ""] or {}) do
-        n = n + 1
-        local t = D.overlays[n]
+-- Places the tints over the dispel's bar buttons as children of the player's own frame, so they show with it.
+local function tint(holder, set, buttons)
+    for _, t in pairs(set) do t:Hide() end
+    for n, button in ipairs(buttons) do
+        local t = set[n]
         if not t then
-            t = slot.frame:CreateTexture(nil, "OVERLAY")
+            t = holder:CreateTexture(nil, "OVERLAY")
             t:SetColorTexture(1, 1, 1, 1)
             t:SetBlendMode("ADD")
             t:SetVertexColor(unpack(D.COLOR))
-            D.overlays[n] = t
+            set[n] = t
         end
         t:ClearAllPoints()
         t:SetAllPoints(button)
         t:Show()
     end
 end
+
+-- Tints over the dispel's bar buttons. Out of combat.
+local function placeOverlays()
+    if inCombat() then return end
+    local buttons = {}
+    if settings().dispel ~= false and settings().buttons ~= false then
+        local map = R.buttonMap and R.buttonMap() or {}
+        buttons = map[D.spell() or ""] or {}
+    end
+    if D.slots.player then tint(D.slots.player.frame, D.overlays, buttons) end
+end
 D.placeOverlays = placeOverlays
 
--- The client-drawn path: one AuraContainer per unit with a single slot. False when the client lacks it.
 function D.build()
     if D.mode ~= nil then return D.mode end
     local column = anchor()
     if not column then return nil end
     if inCombat() then return nil end
-    for k, t in pairs(D.overlays) do
-        if open(t) then t:Hide() end
-        D.overlays[k] = nil
+    for i, unit in ipairs(D.UNITS) do
+        local f = CreateFrame("Frame", nil, column)
+        f:SetSize(D.SIZE, D.SIZE)
+        f:SetPoint("TOPRIGHT", column, "TOPRIGHT", 0, -(i - 1) * (D.SIZE + 2))
+        local debuff = f:CreateTexture(nil, "ARTWORK")
+        debuff:SetAllPoints(f)
+        D.slots[unit] = dress(f, unit, i)
+        D.slots[unit].debuff = debuff
+        f:Hide()
     end
-    local made, containers = 0, {}
-    local ok, err = pcall(function()
-        for i, unit in ipairs(D.UNITS) do
-            local c = CreateFrame("AuraContainer", nil, column, "CustomAuraContainerTemplate")
-            containers[#containers + 1] = c
-            c:SetSize(D.SIZE, D.SIZE)
-            c:SetPoint("TOPRIGHT", column, "TOPRIGHT", 0, -(i - 1) * (D.SIZE + 2))
-            c:SetUnit(unit)
-            local slot = c:AddAuraSlot("dispel", D.FILTER, {})
-            if not slot then error("AddAuraSlot gave no frame") end
-            slot:ClearAllPoints()
-            slot:SetAllPoints(c)
-            dress(slot, unit, i)
-            made = made + 1
-        end
-    end)
-    D.mode = ok and made == #D.UNITS and "container" or "plain"
-    if D.mode == "plain" and made > 0 then
-        -- A half-built set of containers stays hidden; the plain frames replace it.
-        for _, c in ipairs(containers) do pcall(c.Hide, c) end
-    end
-    record().container = ok and "built" or ("error: " .. tostring(err):sub(1, 100))
+    D.mode = "plain"
+    record().mode, record().container = D.mode, "off"
     record().time = time()
-    if D.mode == "plain" then
-        -- Plain frames in the same places, shown from out of combat reads.
-        for k in pairs(D.slots) do D.slots[k] = nil end
-        for i, unit in ipairs(D.UNITS) do
-            local f = CreateFrame("Frame", nil, column)
-            f:SetSize(D.SIZE, D.SIZE)
-            f:SetPoint("TOPRIGHT", column, "TOPRIGHT", 0, -(i - 1) * (D.SIZE + 2))
-            local debuff = f:CreateTexture(nil, "ARTWORK")
-            debuff:SetAllPoints(f)
-            dress(f, unit, i)
-            D.slots[unit].debuff = debuff
-            f:Hide()
-        end
-    end
     retexture()
     placeOverlays()
     D.show()
@@ -222,17 +174,16 @@ function D.read(unit)
     end
 end
 
--- Shows or hides the whole column, and in the plain path each unit's slot.
+-- Shows or hides the whole column and, from plain reads out of combat, each unit's own frame.
 function D.show()
     local column = D.column
     if not column then return end
     local on = settings().dispel ~= false and D.spell() ~= nil
-    if not inCombat() then column:SetShown(on) end
-    if D.mode ~= "plain" then return end
-    local fighting = inCombat()
+    if inCombat() then return end
+    column:SetShown(on)
     for _, unit in ipairs(D.UNITS) do
         local slot = D.slots[unit]
-        local icon = on and not fighting and D.read(unit) or nil
+        local icon = on and D.read(unit) or nil
         if slot then
             if icon then slot.debuff:SetTexture(icon) end
             slot.frame:SetShown(icon ~= nil)
@@ -249,20 +200,18 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYE
 end
 events:SetScript("OnEvent", function(_, event, unit)
     if event == "UNIT_AURA" then
-        -- Only the plain path reads auras, and only out of combat. The client-drawn path ignores the event.
-        if D.mode ~= "plain" or (unit ~= "player" and not (type(unit) == "string" and not secret(unit)
+        -- Plain reads happen out of combat only.
+        if not D.mode or (unit ~= "player" and not (type(unit) == "string" and not secret(unit)
             and unit:match("^party%d$"))) or inCombat() then return end
         D.show()
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
-        if D.mode == "plain" then
-            for _, unit in ipairs(D.UNITS) do
-                local slot = D.slots[unit]
-                if slot then slot.frame:Hide() end
-            end
+        -- The own frames show out-of-combat reads, which go stale in combat.
+        for _, unit in ipairs(D.UNITS) do
+            local slot = D.slots[unit]
+            if slot then slot.frame:Hide() end
         end
-        record().mode = D.mode
         return
     end
     if not D.mode then D.build() end

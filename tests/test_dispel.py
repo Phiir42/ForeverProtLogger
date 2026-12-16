@@ -1,8 +1,7 @@
 """The Cleanse cue (addon/ForeverProtLogger/Dispel.lua) in the mock client.
 
-The mock has no AuraContainer frame type, so the default path is the plain one: out of combat reads only. One test
-stands in a container that records how the addon set it up. Whether the Forever client has the frame type, and
-whether its slot shows a debuff you can dispel in combat, is an in-game check (workflow/IN_GAME_CHECKS.md).
+The cue reads auras out of combat only and draws on its own frames. One test stands in an AuraContainer frame type
+to show the addon never makes one.
 """
 import unittest
 
@@ -17,7 +16,7 @@ BUTTON = """
     FPLRotation.buttonMap = function() return map end
 """
 
-# A container that keeps what it was given. Its slot is a plain frame: the client decides when it shows.
+# A client that offers the AuraContainer frame type and lists every one made.
 CONTAINER = """
     local create = CreateFrame
     containers = {}
@@ -82,10 +81,6 @@ class CleanseCue(unittest.TestCase):
         g.leave_combat()
         self.assertTrue(self.shown())
 
-    def test_the_record_names_the_missing_frame_type(self):
-        self.start()
-        self.assertIn("AuraContainer", self.g.G.FPLRotationDB.workarounds.dispel.container)
-
     def test_setting_off_hides_the_column(self):
         g = self.start()
         self.d.mode = None
@@ -96,56 +91,18 @@ class CleanseCue(unittest.TestCase):
         g.slash("/fpl rotation dispel")
         self.assertTrue(column.IsShown(column))
 
-    def test_container_path_hands_the_filter_to_the_client(self):
+    def test_no_client_aura_frame_is_made(self):
+        # Alcaz Prison, 16 December 2026: the client's aura slot raised "forbidden object" on a tint parented to it,
+        # also after IsForbidden returned false, and never showed an effect. The cue uses its own frames only.
         g = self.start(CONTAINER)
         self.d.mode = None
-        for k in list(self.d.slots.keys()):
-            self.d.slots[k] = None
         self.d.build()
-        self.assertEqual(self.d.mode, "container")
-        self.assertEqual(g.G.FPLRotationDB.workarounds.dispel.container, "built")
-        containers = g.G.containers
-        self.assertEqual([containers[i].unit for i in range(1, 6)],
-                         ["player", "party1", "party2", "party3", "party4"])
-        self.assertEqual(containers[1].filter, "HARMFUL|RAID")
-        # The bar tint belongs to the player's slot and covers the Cleanse button.
-        self.assertTrue(g.lua.eval("FPLRotation.dispel.overlays[1]:GetParent() == containers[1].slot"))
-
-    def test_closed_slot_is_left_alone(self):
-        # Alcaz Prison, 16 December 2026: once the client put an aura in the slot, Hide on the bar tint under it raised
-        # "Attempt to access forbidden object from code tainted by an AddOn" from ACTIONBAR_SLOT_CHANGED.
-        g = self.start(CONTAINER)
-        self.d.mode = None
-        for k in list(self.d.slots.keys()):
-            self.d.slots[k] = None
-        self.d.build()
-        self.assertEqual(self.d.mode, "container")
-        g.lua.execute("""
-            local function close(o)
-                o.IsForbidden = function() return true end
-                for _, m in ipairs({ "Hide", "Show", "SetShown", "CreateTexture", "SetTexture", "ClearAllPoints",
-                    "SetAllPoints", "SetText", "SetVertexColor" }) do
-                    o[m] = function()
-                        error("calling '" .. m .. "' on bad self (Attempt to access forbidden object from code "
-                            .. "tainted by an AddOn)")
-                    end
-                end
-            end
-            local d = FPLRotation.dispel
-            for _, slot in pairs(d.slots) do close(slot.frame); close(slot.icon); close(slot.label) end
-            for _, t in pairs(d.overlays) do close(t) end
-        """)
-        # The handler is called directly: the mock client lacks some of these events.
-        g.lua.execute("""
-            local f = FPLRotation.dispel.events
-            for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED",
-                "PLAYER_ENTERING_WORLD" }) do
-                f:GetScript("OnEvent")(f, e)
-            end
-            FPLRotation.dispel.refresh()
-        """)
-        self.assertIsNotNone(g.G.FPLRotationDB.workarounds.dispel.closed)
-
+        self.assertEqual(self.d.mode, "plain")
+        self.assertEqual(len(list(g.G.containers.values())), 0)
+        self.assertEqual(g.G.FPLRotationDB.workarounds.dispel.container, "off")
+        g.lua.execute("Mock.addAura(%s)" % POISON)
+        self.assertTrue(self.shown())
+        self.assertTrue(g.lua.eval("FPLRotation.dispel.overlays[1]:GetParent() == FPLRotation.dispel.slots.player.frame"))
 
 if __name__ == "__main__":
     unittest.main()
