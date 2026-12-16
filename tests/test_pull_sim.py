@@ -14,6 +14,7 @@ import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
+import recorded_sheet
 import pull_sim_report as report
 import replay_validation
 import gear_comparison
@@ -646,15 +647,15 @@ class RecordedPull(unittest.TestCase):
         snap = dict(time=10, auras=[dict(spell_id=22888)],
                     stats=dict(GetCritChance=21, GetSpellCritChance={2: 23}))
         active = dict(buffs=[22888])
-        buffed = report.recorded_crit(sheet, snap, 15, [active])
+        buffed = recorded_sheet.recorded_crit(sheet, snap, 15, [active])
         self.assertEqual((buffed.char["CRIT"], buffed.char["HOLY_CRIT"]), (21, 23))
         self.assertIsNot(buffed.table, sheet.table)
         for pulls in ([], [{}], [active, dict(buffs=[])], [dict(active, buffs_source="unknown")]):
-            self.assertIs(report.recorded_crit(sheet, snap, 15, pulls), sheet)
-        self.assertIs(report.recorded_crit(sheet, snap, 9, [active]), sheet)
-        self.assertIs(report.recorded_crit(sheet, dict(snap, auras=[]), 15, [active]), sheet)
+            self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, pulls), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 9, [active]), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, dict(snap, auras=[]), 15, [active]), sheet)
         snap["stats"]["GetSpellCritChance"] = {3: 22}
-        self.assertIs(report.recorded_crit(sheet, snap, 15, [active]), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [active]), sheet)
 
     def test_a_sheet_crit_buff_that_every_pull_started_without_is_taken_off(self):
         base = setup(char=dict(CRIT=20.5))
@@ -662,26 +663,26 @@ class RecordedPull(unittest.TestCase):
         snap = dict(time=10, auras=[dict(spell_id=22888)], stats=dict(GetCritChance=20.5, GetSpellCritChance={2: 22}))
         rally = [dict(spell_id=22888, effects=dict(crit_pct=10, sp=80, ap=140)),
                  dict(spell_id=11390, effects=dict(sp=20))]
-        gone = report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])], rally)
+        gone = recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])], rally)
         self.assertEqual((gone.char["CRIT"], gone.char["HOLY_CRIT"]), (10.5, 12.0))
         self.assertIsNot(gone.table, sheet.table)
         # one pull of the group still had it, or the start buffs are unknown: the sheet stays
-        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally), sheet)
-        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally), sheet)
-        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])]), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])]), sheet)
 
     def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
         nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
         tree = dict(points=6, nodes=nodes)
         snap = dict(time=100, slim=True, talents=tree)
-        self.assertEqual(report.recorded_creed(snap, 101), 1)
-        self.assertIsNone(report.recorded_creed(snap, 99))
-        self.assertIsNone(report.recorded_creed(snap, 101 + report.SAME_SESSION))
+        self.assertEqual(recorded_sheet.recorded_creed(snap, 101), 1)
+        self.assertIsNone(recorded_sheet.recorded_creed(snap, 99))
+        self.assertIsNone(recorded_sheet.recorded_creed(snap, 101 + recorded_sheet.SAME_SESSION))
         for change in (dict(staged=True), dict(unnamed=1), dict(points=7), dict(nodes=nodes[:1]),
                        dict(nodes=[*nodes, nodes[1]], points=7)):
-            self.assertIsNone(report.recorded_creed(dict(snap, talents=dict(tree, **change)), 101))
+            self.assertIsNone(recorded_sheet.recorded_creed(dict(snap, talents=dict(tree, **change)), 101))
         tree.update(points=5, nodes=nodes[:1])
-        self.assertEqual(report.recorded_creed(snap, 101), 0)
+        self.assertEqual(recorded_sheet.recorded_creed(snap, 101), 0)
 
     def test_ogre_requires_five_pieces_and_known_opening_charges(self):
         config = dict(set_id=2135)

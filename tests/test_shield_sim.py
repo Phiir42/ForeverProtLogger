@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 import joint_search as search
+import pull_init
 import pull_sim as ps
 import pull_sim_report as report
 import rotation_observations as ro
@@ -45,7 +46,7 @@ class Shields(unittest.TestCase):
         self.assertEqual(checked.block_responses, ((1, 0, True), (2, 0, False)))
         start = replace(self.start, shield_left=8, shield_charges=3, redoubt_left=5, redoubt_charges=4)
         self.assertEqual(checked.redoubt_attempts, ((1, 0, True), (4, 0, False)))
-        with patch.object(ps, "REDOUBT_CHANCE", 0):
+        with patch.object(pull_init, "REDOUBT_CHANCE", 0):
             sim = ps.Pull(self.sheet, checked, start)
         result = sim.run()
         self.assertEqual((sim.shield_charges, sim.redoubt_charges), (1, 2))
@@ -64,7 +65,7 @@ class Shields(unittest.TestCase):
     def test_redoubt_rolls_after_a_special_block_and_on_avoided_attacks(self):
         enc = replace(self.enc, block_responses=((1, 0, True),), redoubt_attempts=((1, 0, True), (2, 0, False)))
         start = replace(self.start, redoubt_left=6, redoubt_charges=1)
-        with patch.object(ps, "REDOUBT_CHANCE", 1):
+        with patch.object(pull_init, "REDOUBT_CHANCE", 1):
             for any_attack, procs in ((True, 2), (False, 1)):
                 sim = ps.Pull(setup(talents=dict(REDOUBT_ANY_SWING=any_attack)), enc, start)
                 self.assertEqual(sim.run().counts["redoubt"], procs)

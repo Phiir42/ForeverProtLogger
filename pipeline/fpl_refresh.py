@@ -14,7 +14,6 @@ upgrade plan are each left as they were when their step fails.
 `--watch` repeats the refresh whenever the SavedVariables file changes.
 """
 import argparse
-from contextlib import contextmanager, ExitStack
 import datetime as dt
 import collections
 import json
@@ -32,6 +31,8 @@ import fpl_export as fe
 import defense_calibration
 from checkout_lock import RefreshBusy, checkout_lock
 from generated import write_atomic
+import table_install
+from table_install import drop, file_version
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -245,15 +246,6 @@ def refresh_lock():
     return checkout_lock(WORK)
 
 
-def file_version(path):
-    """Detect in-place writes as well as replacement files with a preserved timestamp."""
-    try:
-        stat = os.stat(path)
-    except OSError:
-        return None
-    return stat.st_mtime_ns, stat.st_size, stat.st_ino
-
-
 class StepTimeout(Exception):
     """The watcher retries a timed-out build. A timeout in the optional performance report is logged separately."""
 
@@ -273,13 +265,6 @@ def part_outputs(args):
             args[i] = str(part)
             outputs.append((part, final))
     return args, outputs
-
-
-def drop(path):
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def rejected_run(script, stderr):
@@ -327,119 +312,6 @@ def step(log, *args):
     if result.returncode == 2 and rejected_run(name, result.stderr):
         return None
     return ok
-
-
-def addon_dir(sv):
-    """The installed addon beside the save file: <game>/WTF/Account/<account>/SavedVariables/<file> ->
-    <game>/Interface/AddOns/ForeverProtLogger."""
-    return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
-
-
-def toc_entries(sv):
-    """Only file lines in the manifest load Lua, even if the notes mention a table by name."""
-    try:
-        toc = (addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
-    except OSError:
-        return None
-    return {line.strip() for line in toc.splitlines() if not line.lstrip().startswith("#")}
-
-
-@contextmanager
-def publish(files, dest, verify, restore_errors=None):
-    """Keep the old files until every destination has accepted the same build."""
-    if restore_errors is None:
-        restore_errors = []
-    retained = set()
-
-    def discard(backup):
-        if backup not in retained:
-            drop(backup)
-
-    def restore(target, backup, version):
-        # A separate deploy.ps1 does not hold this checkout's refresh lock.
-        current = file_version(target)
-        if current is not None and current != version:
-            return
-        try:
-            if backup is None:
-                if current == version:
-                    target.unlink(missing_ok=True)
-            else:
-                retained.add(backup)
-                if current is None:
-                    raise OSError("Cannot verify which file is installed.")
-                os.replace(backup, target)
-                retained.discard(backup)
-        except OSError as exc:
-            note = f"Could not restore {target}. {exc}"
-            if backup is not None:
-                note += f" Previous file retained at {backup}."
-            restore_errors.append(note)
-            raise OSError("\n".join(restore_errors)) from exc
-
-    with tempfile.TemporaryDirectory(dir=dest, prefix=".fpl-") as folder, ExitStack() as backups, ExitStack() as rollback:
-        staged = []
-        for src in files:
-            target = dest / src.name
-            previous = file_version(target)
-            if same(src, target):
-                continue
-            part = Path(folder) / src.name
-            shutil.copyfile(src, part)
-            backup = None
-            if target.exists():
-                # A failed restore must survive the removal of the staging directory.
-                backup = dest / f"{part.parent.name}-{target.name}.old"
-                backups.callback(discard, backup)
-                shutil.copyfile(target, backup)
-            staged.append((part, target, backup, previous))
-        for part, target, backup, previous in staged:
-            verify()
-            if file_version(target) != previous:
-                raise OSError(f"{target} changed during publication.")
-            # Ctrl+C can arrive as soon as the replacement returns.
-            rollback.callback(restore, target, backup, file_version(part))
-            os.replace(part, target)
-        if not all(same(src, dest / src.name) for src in files):
-            raise OSError(f"Published files in {dest} differ from the build.")
-        verify()
-        yield
-        rollback.pop_all()
-
-
-def installed(sv, tables):
-    listed = toc_entries(sv) or set()
-    return all(t.name in listed and same(t, addon_dir(sv) / t.name) for t in tables)
-
-
-def install_tables(sv, tables, verify=None, restore_errors=None):
-    """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
-    code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
-    dest = addon_dir(sv)
-    listed = toc_entries(sv)
-    if listed is None:
-        return False, f"No installed addon at {dest}: run tools/deploy.ps1."
-    missing = [t.name for t in tables if t.name not in listed]
-    if missing:
-        return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run tools/deploy.ps1 once "
-                       "and /reload.")
-
-    def check_manifest():
-        if verify:
-            verify()
-        if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):
-            raise OSError("The addon manifest changed during installation.")
-
-    with publish(tables, dest, check_manifest, restore_errors):
-        return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
-
-
-def same(a, b):
-    """Whether two files hold the same bytes (a missing one differs)."""
-    try:
-        return Path(a).read_bytes() == Path(b).read_bytes()
-    except OSError:
-        return False
 
 
 def slug(run):
@@ -504,7 +376,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
     logged and keeps the previous files."""
     import self_checks
     try:
-        results = self_checks.refresh(sv, addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
+        results = self_checks.refresh(sv, table_install.addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
         failed = [name for name, result, _ in results if result == "fail"]
         log.append("In-game self-checks: " + (f"{len(failed)} failed ({', '.join(failed)}). See in-game-checks.md."
                                                if failed else "no failure. See in-game-checks.md."))
@@ -598,27 +470,27 @@ def build_and_install(export, reference, single, stage, sv, game_sv, deploy, ref
     built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
     restore_errors = []
-    with publish(built, WORK, verify, restore_errors):
+    with table_install.publish(built, WORK, verify, restore_errors):
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
             return True, log
         # deploy.ps1 needs the new inputs even if the installed manifest is missing.
-        with publish(built, ROOT / "inputs", verify, restore_errors):
+        with table_install.publish(built, ROOT / "inputs", verify, restore_errors):
             tables = [scores, rotation]
             if advised:
                 # An addon installed before this table existed doesn't load it: the other tables still go in,
                 # and deploy.ps1 adds this one from inputs/.
-                if advice.name in (toc_entries(game_sv) or set()):
+                if advice.name in (table_install.toc_entries(game_sv) or set()):
                     tables.append(advice)
                 else:
                     log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
                                "and a /reload.")
-            if installed(game_sv, tables):
+            if table_install.installed(game_sv, tables):
                 verify()
                 log.append("The generated tables are unchanged: nothing to install.")
                 return True, log
             try:
-                ok, note = install_tables(game_sv, tables, verify, restore_errors)
+                ok, note = table_install.install_tables(game_sv, tables, verify, restore_errors)
             except OSError as exc:
                 ok, note = False, f"Installation failed: {exc}"
             if not ok:
