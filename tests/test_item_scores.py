@@ -262,6 +262,30 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "+3.0"), lines)
         self.assertIn(("    Underwater (swim speed -33%)", "+5.5"), lines)
 
+    def test_a_worn_item_outside_the_table_is_priced_from_its_stats(self):
+        g = self.game.G
+        self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=4.0, margin=1.0), dict(value=4.0)])
+        belt = "|Hitem:20222|h[Belt candidate]|h"
+        self.cache["items"][variant(belt)] = self.game.to_lua(dict(name="Belt candidate", scores=[
+            dict(delta=6.0, slot=6, margin=1.0), dict(delta=2.0, slot=6)]))
+        self.game.lua.execute("""Mock.equip(6, { id = 30002, name = "Quest Belt", q = 2, ilvl = 50, req = 45,
+            loc = "INVTYPE_WAIST", classID = 4, subID = 4, sell = 100, s = { STA = 10 } })""")
+        self.assertIsNone(self.cache["items"][variant(g.GetInventoryItemLink("player", 6))])
+        # 10 Stamina at weight 1 less the old belt's 4.0 puts the worn belt at +6.0 against the old one.
+        lines = self.render(belt)
+        self.assertIn((HEADER, "vs Quest Belt"), lines)
+        self.assertIn(("  Boss", "0.0"), lines)
+        self.assertIn(("  Pack", "-4.0"), lines)
+        self.assertFalse(any((left or "").startswith("Compared with") for left, _ in lines))
+        self.shift(True)
+        lines = self.render(belt)
+        self.assertIn(("Quest Belt is not in the score table: its value is estimated from its stats.", None), lines)
+        # The worn belt's own tooltip still compares it with the belt worn when the table was built.
+        built = self.cache["equipped"][6]["name"]
+        self.cache["items"][variant(g.GetInventoryItemLink("player", 6))] = self.game.to_lua(
+            dict(name="Quest Belt", scores=[dict(delta=6.0, slot=6)]))
+        self.assertIn((HEADER, "vs " + built), self.worn(6))
+
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04

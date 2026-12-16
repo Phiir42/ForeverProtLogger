@@ -371,6 +371,28 @@ local function bestUpgrades(cache, slot)
     return best
 end
 
+-- The stats estimate of the item worn now in a slot, against the item the table was built with there, for a worn
+-- item the table never scored (a quest reward or drop equipped since the build). Kept per score table and item
+-- variant; a failed read is not kept, because item info may still be loading.
+local wornEstimates = setmetatable({}, { __mode = "k" })
+local function wornEstimate(cache, slot, key)
+    local known = wornEstimates[cache]
+    if not known then
+        known = {}
+        wornEstimates[cache] = known
+    end
+    local id = key .. "@" .. slot
+    if known[id] then return known[id] end
+    local link = read(GetInventoryItemLink, "player", slot)
+    local data = C_TooltipInfo and read(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if not plain(link, "string") or itemKey(link) ~= key or not plain(data, "table") then return nil end
+    local scores, _, _, _, twoHand = approximate(link, data, cache, slot)
+    if type(scores) ~= "table" or twoHand then return nil end
+    local name = C_Item and read(C_Item.GetItemInfo, link)
+    known[id] = { scores = scores, name = plain(name, "string") and name or link:match("%[(.-)%]") or "worn item" }
+    return known[id]
+end
+
 local function shortName(name)
     if type(name) ~= "string" or name == "" then return "unnamed item" end
     if #name <= 24 then return name end
@@ -754,7 +776,7 @@ local function onItem(tooltip, data)
     -- The scores always show; with Shift held, also what they rest on. Each row's delta is against the item the
     -- table was built with. When another item is worn in that slot now and the table scored it too, both deltas
     -- share that base, so their difference compares with the item worn now.
-    local rows, firstName, firstSlot, sameName, oldName = {}, nil, nil, true, nil
+    local rows, firstName, firstSlot, sameName, oldName, wornGuess = {}, nil, nil, true, nil, nil
     for i = 1, #cache.profiles do
         local row = scores[i]
         if row and type(row.delta) == "number" and row.delta == row.delta
@@ -787,7 +809,18 @@ local function onItem(tooltip, data)
                     margin = addMargins(margin, wornRow.margin)
                     list = combine(row.scenarios, wornRow.scenarios, 1)
                 else
-                    oldName = oldName and oldName ~= name and "" or name
+                    -- the worn item is not in the table: subtract its own stats estimate against the same old item
+                    local est = now and now ~= key and wornEstimate(cache, row.slot, now)
+                    local er = est and est.scores[i]
+                    local ed = type(er) == "table" and er.slot == row.slot and finite(er.delta)
+                    if ed then
+                        delta, name, wornGuess = delta - ed, est.name, est.name
+                        survival = survival and tonumber(er.survival) and survival - er.survival
+                        margin = addMargins(margin, er.margin)
+                        list = combine(row.scenarios, er.scenarios, -1)
+                    else
+                        oldName = oldName and oldName ~= name and "" or name
+                    end
                 end
             end
             if firstName and (firstName ~= name or firstSlot ~= row.slot) then sameName = false end
@@ -819,6 +852,10 @@ local function onItem(tooltip, data)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
     if enchantNote then extra[#extra + 1] = { enchantNote, 0.75, 0.75, 0.75 } end
+    if wornGuess then
+        extra[#extra + 1] = { wornGuess .. " is not in the score table: its value is estimated from its stats.",
+            0.75, 0.75, 0.75 }
+    end
     if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
     local zone = zoneLine()
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end

@@ -15,6 +15,18 @@
 
 - The Consecration report shows kill time for event plans and damage relative to Speed for single simulations.
 
+## 0.5.124: Upgrade scores against the item worn now
+
+### Changed
+
+- A candidate's upgrade score compares with the item worn now when the score table never scored that item (a
+  quest reward or drop equipped since the build). The worn item's value against the item the table was built
+  with comes from its stats estimate (`ItemEstimate.lua` `approximate` limited to that slot) and is subtracted
+  from the candidate's row, with survival, margin and scenario lines. Shift names the estimated item. Before,
+  the rows stayed against the old item under "Compared with <old item>, worn when the scores were built".
+  Requested by Chris, 16 December 2026 (Gizlock's Hypertech Buckler showed against Crest of Elucidation
+  while Fatebound Buckler was worn).
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed

@@ -445,10 +445,17 @@ local function previewStats(link, data, cache)
         bare = not next(stats) and not dps and not effects[1] }
 end
 
-local function approximate(link, data, cache)
+-- onlySlot limits the comparison to that slot: ItemScores.lua prices the item worn there now against the item the
+-- table was built with in the same slot.
+local function approximate(link, data, cache, onlySlot)
     local item, why, warnings = previewStats(link, data, cache)
     if not item then return nil, why, warnings end
     if item.preview then return item.preview, nil, {}, true end
+    local slots = item.slots
+    if onlySlot then
+        slots = {}
+        for _, slot in ipairs(item.slots) do if slot == onlySlot then slots[1] = slot end end
+    end
     local scores = {}
     for i, profile in ipairs(cache.profiles) do
         local best
@@ -488,7 +495,7 @@ local function approximate(link, data, cache)
             if surv then surv = surv + v * (sw[stat] or 0) end
         end
         if item.bare then counted = true end
-        for _, slot in ipairs(item.slots) do
+        for _, slot in ipairs(slots) do
             local allowed = counted
             if item.unique then
                 for _, other in ipairs(item.slots) do

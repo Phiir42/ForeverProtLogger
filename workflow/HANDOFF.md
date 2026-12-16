@@ -13,6 +13,13 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 minutes, runs the fast tests and deploys. Don't pull or deploy there by hand. Known gaps against the repository
 standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.md).
 
+### Upgrade scores against the item worn now (Claude Code, 07:40Z)
+
+Branch `claude/compare-worn-now`, addon 0.5.124 (next free 0.5.125). `ItemScores.lua` `wornEstimate` prices a
+worn item the table never scored from its stats (`C_TooltipInfo.GetInventoryItem`, `approximate(..., slot)`)
+and subtracts it from candidate rows. Two-handers and items the estimate can't read keep the old "Compared with"
+line. Mock test `test_a_worn_item_outside_the_table_is_priced_from_its_stats`; not yet seen in game.
+
 ### Repository standard and Chris's 16 December decisions (Claude Code, 06:40Z)
 
 Done and merged: PRs 195, 198, 210, 213 (exporter, combat log parser and item effects split into library modules
