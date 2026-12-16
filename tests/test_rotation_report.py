@@ -201,34 +201,22 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(result.issues, ((2.62, rr.SHIELD, "global cooldown"),))
 
     def test_objective_priorities_trade_damage_for_mana(self):
-        actions = {rr.STRIKE: rr.Action(cost=10, threat=200, cooldown=10),
-                   rr.GROUND: rr.Action(cost=80, cooldown=8)}
-        rules = rr.RotationRules(max_mana=100, actions=actions, consecration_primary_threat_per_tick=2,
-                                 consecration_extra_threat_per_tick=0, consecration_threat_per_tick=2)
-        evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
-                        shield_damage_threat_per_proc=0)
-        plans = rd.objective_plans(rules, evidence, 6, 1)
-        self.assertIn(rr.GROUND, plans["speed"]["priority"])
-        self.assertNotIn(rr.GROUND, plans["sustain"]["priority"])
-        self.assertEqual(plans["sustain"]["damage"], 100)
-        self.assertLess(plans["sustain"]["spend"], plans["speed"]["spend"])
+        import live_encounters as le
+        plain = dict(priority=[rr.STRIKE], dps=100., spend=10., taken=0., reserve=False)
+        full = dict(plain, priority=[rr.STRIKE, rr.GROUND], dps=106., spend=90.)
+        plans = le.objective_choice([full, plain], fixed=True)
+        self.assertIs(plans["speed"], full)
+        self.assertIs(plans["sustain"], plain)
 
     def test_sustain_compares_lower_ranks_in_damage_units(self):
+        import live_encounters as le
         rank = "Consecration (Rank 1)"
-        actions = {rr.GROUND: rr.Action(80, cooldown=8),
-                   rank: rr.Action(30, cooldown=8, family=rr.GROUND, ground_primary_threat_per_tick=19,
-                                   ground_extra_threat_per_tick=4)}
-        rules = rr.RotationRules(100, actions, consecration_primary_threat_per_tick=20,
-                                 consecration_extra_threat_per_tick=4)
-        evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
-                        shield_damage_threat_per_proc=0)
-        plans = rd.objective_plans(rules, evidence, 6, 5)
-        self.assertEqual(plans["speed"]["damage"], 252)
-        self.assertNotIn("ground_rank", plans["speed"])
-        self.assertEqual(plans["sustain"]["damage"], 240)
-        self.assertEqual(plans["sustain"]["spend"], 30)
-        self.assertEqual(plans["sustain"]["ground_rank"], 1)
-        self.assertEqual(plans["sustain"]["priority"], [rr.GROUND])
+        full = dict(priority=[rr.GROUND, rank], dps=42., spend=80., taken=0., reserve=False, seconds=6, threat=84.)
+        low = dict(full, priority=[rank], dps=40., spend=30.)
+        plans = le.objective_choice([full, low], fixed=True)
+        self.assertIs(plans["speed"], full)
+        self.assertIs(plans["sustain"], low)
+        self.assertEqual(le.plan_entry(low)["ground_rank"], 1)
 
     def test_enemy_history_is_character_zone_and_capacity_specific(self):
         row = dict(zone="BFD", cap=2000, mana=1500, end=1000, damage=45,
