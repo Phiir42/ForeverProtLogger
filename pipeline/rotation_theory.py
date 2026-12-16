@@ -203,8 +203,8 @@ def event_actions(ch, data, fight):
         action = wisdom_action(ch.spells[WISDOM])
         if action:
             actions[WISDOM] = action
-    haste = sheet_haste(data, getattr(ch, "which", "buff_independent"))
-    return (pull_actions(actions, haste) if haste != 1 else actions), power
+    # The event loop applies haste using the active sheet at cast time.
+    return actions, power
 
 
 # Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without

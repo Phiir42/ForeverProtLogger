@@ -319,7 +319,7 @@ def effective_gcd(name, base, haste):
 
 def _carry_in(start, casts, auras, energizes, rules, haste=None):
     cooldowns, last_casts = {}, {}
-    gcd, last_spend = 0, None
+    gcd, last_spend, resolved = 0, None, False
     for timestamp, cast in casts:
         age = _rel(start, timestamp)
         name = cast["name"]
@@ -331,7 +331,10 @@ def _carry_in(start, casts, auras, energizes, rules, haste=None):
         gcd_age = age
         if name == HAMMER:
             gcd_age += cast.get("cast_elapsed") or hammer_duration(rule.get("cast_time"), haste) or 0
-        gcd = max(gcd, effective_gcd(name, rule.get("gcd") or 0, haste) - gcd_age)
+        left = effective_gcd(name, rule.get("gcd") or 0, haste) - gcd_age
+        if left > gcd:
+            gcd = left
+            resolved = haste is not None or name == "Holy Strike"
         if (cast["native_cost"] or 0) > 0:
             last_spend = -age
     active = []
@@ -341,7 +344,7 @@ def _carry_in(start, casts, auras, energizes, rules, haste=None):
         if duration is None or duration > age:
             fields = {k: v for k, v in row.items() if k != "applied"}
             active.append(dict(fields, t=-age, remaining=None if duration is None else duration - age))
-    return dict(cooldowns=cooldowns, last_casts=last_casts, gcd=gcd, auras=active, last_spend=last_spend,
+    return dict(cooldowns=cooldowns, last_casts=last_casts, gcd=gcd, gcd_resolved=resolved, auras=active, last_spend=last_spend,
                 last_mana_gains={name: _rel(t, start) for name, t in energizes.items()})
 
 

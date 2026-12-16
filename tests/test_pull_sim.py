@@ -358,6 +358,13 @@ class Rules(unittest.TestCase):
         self.assertEqual(fast.issues, [])
         self.assertEqual([(n, what) for _, n, what in slow.issues], [(ps.SHIELD, "global cooldown")])
 
+    def test_holy_strike_starts_an_unhasted_global_cooldown(self):
+        s = setup(char=dict(SPEED=2.2 / 1.15, W_SPEED=2.2))
+        enc = ps.Encounter(mobs=mobs(), max_seconds=4)
+        r = one(s, enc, policy=ps.Priority((ps.STRIKE, ps.SHIELD, ps.GROUND)))
+        self.assertEqual(r.casts[:2], [(0, ps.STRIKE), (1.5, ps.SHIELD)])
+        self.assertAlmostEqual(r.casts[2][0], 1.5 + 1.5 / 1.15)
+
     def test_a_replayed_cast_goes_through_and_names_what_it_broke(self):
         enc = ps.Encounter(mobs=mobs(1), max_seconds=10)
         r = one(setup(), enc, ps.Start(mana=300), casts=[(1.0, ps.GROUND, None), (1.5, ps.SHIELD, None),
@@ -949,6 +956,18 @@ class RecordedPull(unittest.TestCase):
         self.assertAlmostEqual(hasted[2].gcd_left, 1.5 / 1.15 - 1.0)
         self.assertEqual(self.casts, [(0.5, ps.JUDGE, 0), (3.0, ps.GROUND, None), (9.5, "Cleanse", None)])
 
+    def test_carry_in_uses_haste_exactly_once_and_leaves_strike_alone(self):
+        from datetime import datetime, timedelta
+        import rotation_observations
+        now = datetime(2026, 12, 16)
+        for name, haste, expected in [(ps.FURY, 1.15, 1.5/1.15 - 1),
+                                      (ps.STRIKE, 1.15, .5), (ps.STRIKE, None, .5)]:
+            t = trace()
+            casts = [(now-timedelta(seconds=1), dict(name=name, native_cost=1))]
+            t["carry_in"] = rotation_observations._carry_in(now, casts, {}, {}, {name: dict(gcd=1.5)}, haste)
+            result = report.recorded_pull(t, CONDITIONS, setup(char=dict(W_SPEED=1.9)), {}, swing_seconds=1.9/1.15)
+            self.assertAlmostEqual(result[2].gcd_left, expected)
+
     def test_the_log_side_counts_hidden_blocks_and_extra_attacks(self):
         seen = report.observed(trace(), self.setup)
         self.assertEqual(seen["damage"]["white"], 5 * 70)
@@ -1171,6 +1190,8 @@ class FromAnExport(unittest.TestCase):
                 actual, info = report.setup_for(ch, fight, timing_only=True)
             self.assertEqual(info["crusader_power"], evidence["crusader_power"])
             self.assertEqual(actual.table(47), expected.table(47))
+            self.assertEqual(actual.spells[ps.SHIELD].gcd, 1.5)
+            self.assertEqual(actual.spells[ps.GROUND].gcd, 1.5)
             self.assertEqual(replace(actual, table=expected.table), expected)
 
     def test_the_setup_takes_costs_ranks_and_the_hit_table(self):

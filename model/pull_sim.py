@@ -431,7 +431,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if spell.dispel:
             self._dispel(now)
         if spell.gcd:
-            self.gcd_ready = now + spell.gcd * self.gcd_scale
+            self.gcd_ready = now + spell.global_cooldown(name, self.gcd_scale)
             self._push(self.gcd_ready, _WAKE, "gcd")
         cooldown = spell.cooldown
         if cooldown > 0:
@@ -568,7 +568,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return False
         self.casts.append((now, name))
         if spell.gcd:
-            self.gcd_ready = now + spell.gcd * self.gcd_scale
+            self.gcd_ready = now + spell.global_cooldown(name, self.gcd_scale)
             self._push(self.gcd_ready, _WAKE, "gcd")
         self.cast_ver += 1
         self.casting = (name, i, self.cast_ver)

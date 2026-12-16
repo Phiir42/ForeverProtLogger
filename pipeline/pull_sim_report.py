@@ -143,12 +143,10 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
         exported = data.get("TALENTS") or {}
         talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT")
                                    if talents[k] and (exported.get(k) or {}).get("source") != "tooltip"})
-    if timing_only:
-        actions, power = theory.event_actions(ch, data, fight)
-        evidence = dict(crusader_power=power)
-    else:
-        rules, evidence = theory.rules_for(ch, data, fight)
-        actions = dict(rules.actions)
+    actions, power = theory.event_actions(ch, data, fight)
+    evidence = dict(crusader_power=power)
+    if not timing_only:
+        _, evidence = theory.rules_for(ch, data, fight)
     if CRUSADER not in actions and CRUSADER in ch.spells and char["LEVEL"] >= af.learned_level(CRUSADER):
         rule = ch.spells[CRUSADER]
         cost = rule.get("mana_cost") or theory.fallback(CRUSADER, data, 0)
@@ -522,8 +520,9 @@ def _replay_start(trace, cond, setup, ids, modeled, last_ground):
         shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
         redoubt_left=redoubt.get("remaining") or 0.0, redoubt_charges=redoubt.get("charges"),
         cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
-        # The timeline counts the global cooldown of a cast before the pull without haste.
-        gcd_left=max(0.0, carry["gcd"] - GCD * (1 - ps.gcd_scale(setup.char))), ground_left=ground_left,
+        # A known pull-start multiplier is already in the timeline. Older traces only have base timing.
+        gcd_left=carry["gcd"] if carry.get("gcd_resolved") else max(
+            0., carry["gcd"] - GCD * (1 - ps.gcd_scale(setup.char))), ground_left=ground_left,
         ground_spell=ids.get(prior["spell_id"], GROUND) if prior else GROUND,
         since_spend=-carry["last_spend"] if carry["last_spend"] is not None else None,
         refund_left=max(0.0, setup.values["SS_ICD"] + refund) if refund is not None else 0.0,

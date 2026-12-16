@@ -257,6 +257,10 @@ class Spell:
     mana_to_target: float = 0.0
     dispel: bool = False  # removes the oldest running Encounter.dispellable effect on you (Cleanse, Purify)
 
+    def global_cooldown(self, name, scale):
+        """None of 88 hasted Alcaz gaps after Holy Strike were under 1.45 seconds."""
+        return self.gcd if (self.family or name) == STRIKE else self.gcd * scale
+
 
 @dataclass(frozen=True)
 class Resolve:

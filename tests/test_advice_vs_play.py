@@ -40,9 +40,8 @@ class Verdict(unittest.TestCase):
 
 class Reaction(unittest.TestCase):
     def test_median_wait_after_the_global_cooldown(self):
-        s = setup()
-        scale = ps.gcd_scale(s.char)
-        gcd = s.spells[ps.STRIKE].gcd * scale
+        s = setup(char=dict(SPEED=2.2/1.15, W_SPEED=2.2))
+        gcd = 1.5
         casts = [(0.0, ps.STRIKE, None), (gcd + 0.2, ps.STRIKE, None), (2 * gcd + 0.6, ps.STRIKE, None),
                  (3 * gcd + 0.6 + 5.0, ps.STRIKE, None)]                 # a 5 s wait is not reaction
         self.assertAlmostEqual(avp.reaction(casts, s), 0.3)

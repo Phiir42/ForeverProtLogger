@@ -154,7 +154,7 @@ def precast(sheet, mana, seal):
     if seal is None:
         return ps.Start(mana=mana, seal=FURY)
     spell = sheet.spells[seal]
-    lead = spell.gcd * ps.gcd_scale(sheet.char)
+    lead = spell.global_cooldown(seal, ps.gcd_scale(sheet.char))
     return ps.Start(mana=mana - spell.cost, seal=seal, seal_left=sheet.seal_seconds - lead, since_spend=lead)
 
 
