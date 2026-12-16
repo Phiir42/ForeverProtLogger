@@ -20,6 +20,11 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.116
+
+- [ ] After the next refresh and `/reload`, hover Glimmering Mithril Insignia and Satchel of Potions. The pack lines
+  (1 attacker, 2-4, 5+) should no longer count their use; boss lines should count it in full.
+
 ## 0.5.113
 
 - [ ] Hover Glimmering Mithril Insignia (vendor, Stranglethorn Vale) after the next refresh and `/reload`. Its use
