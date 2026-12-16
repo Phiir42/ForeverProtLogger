@@ -20,8 +20,8 @@ duration record when an encounter plan applies. The comparison uses the
 same objective and predicted duration as `planSpend`. A later objective
 change leaves both opening estimates intact.
 
-The generator estimates a trash reserve from the ordinary 12-second single
-attacker Sustain simulation at full mana. It reruns each objective candidate
+The generator estimates a trash reserve from the single attacker Sustain plan's
+mana at full mana, on the event simulator where that size is measured. It reruns each objective candidate
 with that reserve for Consecration. Within five seconds of Holy Shield becoming
 ready, the larger reserve applies. The addon uses `reserved_sustain` only for
 readable mana with a matching reserve. The full-mana comparison uses the same
@@ -451,13 +451,18 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   identity or a normalized name. Otherwise the panel uses Single boss. The generator fills gaps with modeled
   fights at full mana using 1 mob for 12 seconds, a boss for 45 seconds, 3 mobs for 20 seconds or 5 for 25
   seconds. Older tables use the built-in priorities for missing sizes.
-- **Objectives.** The generator compares permutations of Fury, Holy Strike, Holy Shield and Consecration,
-  including omissions of Shield and Consecration. Judgements lead each order. Speed maximizes modeled active
-  damage with threat multipliers removed. Sustain minimizes net mana cost at 90% or more of that damage.
-  Survival maximizes prevention, breaking ties by damage. These comparisons share the generic profile
-  durations and start at full mana. Threat retains the recorded priority where present. The live seal
-  planner, emergency Holy Shield, execute and party threat overrides can change the simulated order.
-  The reserve is one modeled single-trash Sustain pull. Speed, Sustain and Survival use their own modeled
+- **Objectives.** For the 1, 2-4 and 5+ attacker sizes the PC plays candidate orders on the event simulator
+  against every recorded pull of the size, weighted toward your level, with the group healer
+  (`live_encounters.event_plans`). The candidates are the size's Threat order, its variants and the rate model's
+  plans. Speed has the shortest kill time, Sustain the least mana among orders that kill within 1/0.9 of Speed's
+  time, and Survival the lowest survival cost in the healer's mana. Speed and Sustain only choose among orders tied
+  for the best survival, and a tie on any objective keeps the Threat order. Single boss and pull sizes without
+  calibrated enemies keep the rate model: it compares permutations of Fury, Holy Strike, Holy Shield and
+  Consecration from full mana, Speed maximizes modeled damage with threat multipliers removed, Sustain minimizes
+  net mana cost at 90% or more of that damage, and Survival maximizes prevention. Threat retains the recorded
+  priority where present. The live seal planner, emergency Holy Shield, execute and party threat overrides can
+  change the simulated order.
+  The reserve is one single-attacker Sustain pull's mana (event simulator where measured). Speed, Sustain and Survival use their own modeled
   net mana rates over the expected remaining time. Threat uses the historical rate when available.
   Enemy history requires the same character,
   zone and NPC with at least three isolated kills within 15% of current mana capacity. Group size is unknown.
