@@ -254,10 +254,12 @@ def profiles(rows):
             companions[key].update(other["name"] for other in row["enemies"] if other is not mob)
     result = []
     for (zone,npc), group in sorted(groups.items()):
-        hits, resisted = Counter(), Counter()
+        hits, resisted, health = Counter(), Counter(), Counter()
         schools = defaultdict(Counter)
         for mob in group:
             hits.update(mob["spells"])
+            if mob.get("level") and mob.get("hp"):
+                health[mob["level"], mob["hp"]] += 1
             resisted.update(mob["resisted"])
             for school, amounts in mob["schools"].items():
                 schools[school].update(amounts)
@@ -265,7 +267,8 @@ def profiles(rows):
         armor = [m["armor"] for m in group if m["armor"] is not None]
         result.append(dict(zone=zone, npc=npc, name=group[-1]["name"], seen=len(group), deaths=len(life),
                            life=median(life) if life else None, armor=median(armor) if armor else None,
-                           hits=hits, peak=max(m["peak"] for m in group), schools=schools, resisted=resisted,
+                           health=health, hits=hits, peak=max(m["peak"] for m in group),
+                           schools=schools, resisted=resisted,
                            damage=sum(m["damage"] for m in group), companions=companions[zone,npc].most_common(3)))
     return result
 
@@ -280,18 +283,19 @@ def describe_profiles(entries):
     for e in entries:
         if previous != e["zone"]:
             previous = e["zone"]
-            lines += ["", f"## {previous}", "", "| Enemy (ID) | Seen | Deaths | Lifetime | Mean damage | Peak | "
-                      "Frequent incoming hits | School resistance (resisted / dealt + resisted) | Companions |",
-                      "|---|---:|---:|---:|---:|---:|---|---|---|"]
+            lines += ["", f"## {previous}", "", "| Enemy (ID) | Level / max HP (count) | Seen | Deaths | Lifetime | Mean damage | Peak | "
+                      "Incoming hits | School resistance (resisted / dealt + resisted) | Companions |",
+                      "|---|---|---:|---:|---:|---:|---:|---|---|---|"]
         life = f"{e['life']:.1f}s" if e["life"] is not None else "—"
-        hits = ", ".join(f"{name} ×{n}" for name,n in e["hits"].most_common(3)) or "—"
+        hits = ", ".join(f"{name} ×{n}" for name,n in e["hits"].most_common()) or "—"
         names = {"2":"Holy", "4":"Fire", "8":"Nature", "16":"Frost", "32":"Shadow", "64":"Arcane"}
         res = ", ".join(f"{names.get(k,k)} {v['resisted']}/{v['resisted']+v['damage']}"
                         for k,v in sorted(e["schools"].items()) if v["damage"]+v["resisted"]) or "—"
         if e["resisted"]:
             res += " / full resists " + ", ".join(f"{k} ×{n}" for k,n in e["resisted"].most_common())
+        pairs = ", ".join(f"{lv} / {hp} ({n})" for (lv, hp), n in sorted(e["health"].items())) or "Unknown"
         pack = ", ".join(f"{name} ×{n}" for name,n in e["companions"]) or "—"
-        lines.append(f"| {e['name']} ({e['npc']}) | {e['seen']} | {e['deaths']} | {life} | "
+        lines.append(f"| {e['name']} ({e['npc']}) | {pairs} | {e['seen']} | {e['deaths']} | {life} | "
                      f"{e['damage']/e['seen']:.1f} | {e['peak']} | {hits} | {res} | {pack} |")
     return "\n".join(lines)+"\n"
 

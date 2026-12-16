@@ -138,7 +138,8 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
     scan = json.loads((work / "enemy-scan.json").read_text(encoding="utf-8"))
     orders = load_orders(work / "RotationData.lua")
     jobs = jobs or max(1, min(4, (os.cpu_count() or 2) // 2))   # used only where processes can fork
-    rows = hr.run_rows(str(log), {run["zone"]}, sessions, scan, tmpl, orders, runs, jobs, up.load_catalog(),
+    catalog = up.load_catalog(before=run["session"])
+    rows = hr.run_rows(str(log), {run["zone"]}, sessions, scan, tmpl, orders, runs, jobs, catalog,
                        sources=tuple(SOURCES))
     return rows[0] if rows else None
 
