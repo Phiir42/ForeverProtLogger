@@ -250,7 +250,7 @@ class AdjustFight(unittest.TestCase):
     def test_an_encounter_is_scored_with_the_adjusted_inputs(self):
         seen = []
 
-        def score_profile(model, data, fight, samples):
+        def score_profile(model, data, fight, samples, **kw):
             seen.append(fight)
             return dict(weights={}, replacements={}, auras=None, rows=[], gear={})
 
@@ -280,7 +280,7 @@ class AdjustFight(unittest.TestCase):
     def test_a_pack_is_scored_against_the_enemy_of_the_dungeon_history(self):
         seen = []
 
-        def score_profile(model, data, fight, samples):
+        def score_profile(model, data, fight, samples, **kw):
             seen.append(fight)
             return dict(weights={}, replacements={}, auras=None, rows=[], gear={})
 

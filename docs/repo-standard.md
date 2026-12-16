@@ -7,7 +7,9 @@ repository does not meet these rules yet.
 ## Layout
 
 - One directory per kind of thing: `addon/ForeverProtLogger/` holds only what the game loads, `pipeline/` the
-  scripts a person or the refresh task runs, `model/` code with no file or command-line handling, `config/`
+  scripts a person or the refresh task runs, `model/` the model and simulators, which read no local data (only
+  tracked files under `config/`) and have no command line except the stat-weight model's own (`model_modes.py`,
+  which the [project brief](prompt.md) asks for; `tests/test_import_graph.py` checks both), `config/`
   data that people edit, `tools/` PowerShell for the PC, `tests/` every test and fixture, `docs/` documents.
 - The addon folder carries the addon's name and holds the `.toc`, the Lua files in load order and `Bindings.xml`.
   Addon projects that publish to CurseForge or Wago describe their package in `.pkgmeta` and build it with the
@@ -140,9 +142,6 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - The rate model (`model/forever_prot_weights_model.py`, `rotation_search` with 8 importers, `rotation_theory`
   with 13, `seal_planner` with 5) still supplies the gear scores' rate weights and the orders above. The event
   simulator no longer imports it; both take armor and enemy crits from `ability_formulas.py`.
-- `model/` holds command-line and file handling: `model_modes.py` parses arguments and reads the export,
-  `forever_prot_weights_model.py` has a `__main__` block, and `encounter_scores.py` reads
-  `inputs/auto/weight-errors.json` when imported, so gear scores and tests depend on that local file.
 - Five files are over 1,000 lines and 36 Python functions over 100 (the lists in `tests/test_size_limits.py`).
   Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
   `RotationPanel.lua`'s `R.refresh` about 250.

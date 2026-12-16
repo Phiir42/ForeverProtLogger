@@ -15,6 +15,7 @@ import fpl_build
 import fpl_common
 import fpl_items
 import fpl_sv
+import weight_error_file
 from fpl_logs import boss_names, boss_sample_exclusion
 import gear_payload
 import inventory_review
@@ -366,28 +367,12 @@ def selected_loadouts(profiles):
     return index
 
 
-def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
-    """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
-
-    adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
-    (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
-    timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
-    profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
-    event_fixes holds, per pack band, the event simulation's survival and threat less the rate model's per point
-    of each stat (gear_comparison.pack_inputs); a band that has them takes them in place of the sampled blocks.
-    """
-    check_resistances(data)
-    snap, records, talents = saved_character(data, db, consts)
-    if inventory is not None:
-        # Keep hypothetical items out of copy counts and the inventory report.
-        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
-    if extra_bags:
-        hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
-        records = {**records, "bags": [*records["bags"], *hypothetical]}
+def trinket_previews(records, consts, data):
+    """Hypothetical bag entries for two trinkets whose effect is scored even without base stats: item 273840
+    (model_modes.EYE_LINE) and item 280766 when constants.yaml lists its use effect."""
+    previews = []
     # Known effects need a full swap even when the linked item has no base stats.
     # Keep these separate from inventory recommendations and exact variant scores.
-    previews = []
     if records["slots"].get("INVTYPE_TRINKET"):
         for item_id, text in ((273840, model_modes.EYE_LINE),
                               (280766, "Use: Reach into the bag and hope for the best. (10 Min Cooldown)")):
@@ -404,6 +389,30 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         import defense_calibration
         defense_calibration.satchel({"bags": previews}, data.get("defense_calibration", {}))
         defense_calibration.item_procs({"bags": previews}, data.get("defense_calibration", {}))
+    return previews
+
+
+def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
+          recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
+    """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
+
+    adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
+    (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
+    timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
+    profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
+    event_fixes holds, per pack band, the event simulation's survival and threat less the rate model's per point
+    of each stat (gear_comparison.pack_inputs); a band that has them takes them in place of the sampled blocks.
+    """
+    check_resistances(data)
+    errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
+    snap, records, talents = saved_character(data, db, consts)
+    if inventory is not None:
+        # Keep hypothetical items out of copy counts and the inventory report.
+        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
+    if extra_bags:
+        hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
+        records = {**records, "bags": [*records["bags"], *hypothetical]}
+    previews = trinket_previews(records, consts, data)
     data = {**data, "items": {**records, "bags": [*records["bags"], *previews]}}
     preview_scores = {}
     if recordings is None:
@@ -479,12 +488,12 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         floored = False
         try:
             try:
-                result = encounter_scores.score_profile(model, scored, fight, samples)
+                result = encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table)
             except model.SurvivalRateError:
                 # Absorbs and block healing cover every hit. Score with a tenth of the incoming damage getting
                 # through, so threat, damage and mana stats keep their value and the profile stays in the table.
                 fight = {**fight, "NET_FLOOR": model.FLOOR_SHARE}
-                result = encounter_scores.score_profile(model, scored, fight, samples)
+                result = encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table)
                 floored = True
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
@@ -503,7 +512,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             survival_weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **survival_weights}
         profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights, replacements=result["replacements"],
                              **({"survival_weights": survival_weights} if survival_weights is not None else {}),
-                             weight_errors=encounter_scores.weight_errors(result["weights"]), weapon_error=encounter_scores.WEAPON_ERROR,
+                             weight_errors=encounter_scores.weight_errors(result["weights"], errors_table), weapon_error=errors_table["Attack power"],
                              add_auras=phases,
                              aura_effects=effects, blessing_effects=choices,
                              fight=fight, fallback=fallback,
