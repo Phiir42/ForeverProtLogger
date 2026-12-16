@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-16: Item lines that change your abilities valued on the event simulator
+
+Item lines that change a paladin ability (cooldowns, mana costs, cast times, stun and fear seconds, Judgement damage
+and duration, seal duration, Judgement of the Crusader's bonus, Holy Shield block value) are read into modifiers by
+`model/paladin_mods.py` and played on the event simulator by `pipeline/modifier_events.py`: the same pulls, orders and
+scoring as `talent_events.py`, plus the single boss pulls. The values, in Stamina equivalents per band, go to
+`inputs/auto/ability-modifiers.json`, which the item scores and the in-game line values read. A modifier worth
+nothing in every band shows in game as "No fight value" with the reason ("your simulated pulls don't cast
+Cleanse"). The refresh runs the step after the rotation tables when the file is missing, a day old or from another
+level (about a minute on the PC's pulls). At level 51 on 397 pulls: Judgement of the Crusader +33 is worth +53
+Stamina on single targets, Hammer of Justice +0.5 s +20 on single targets, Judgement damage +4% +2 to +8, seal
+duration +4 s +5 to +8 on packs, Swift Judgement 10 s shorter +1 to +5, Holy Shield block value +30% +3 to +7.
+
 ## 0.5.119: Every item in the Forever database
 
 `config/items/forever_items.json.gz` lists every wearable item in WoW Forever's client data (11,592 items, 2,088

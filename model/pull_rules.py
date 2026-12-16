@@ -413,6 +413,7 @@ class Setup:
     # comparison on the replay can add them back.
     held_spells: dict = field(default_factory=dict)
     crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
+    shield_block_pct: float = 0.0  # percent more block value while Holy Shield is up (an item's ability modifier)
     crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
     item_procs: tuple = ()  # ItemProc records of the worn items
     # Talents that the saved build may not have yet (pipeline/talent_events.py prices them). strike_damage multiplies

@@ -25,6 +25,8 @@ still unread.
 """
 import re
 
+import paladin_mods
+
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane|Holyfire|Holystorm)"
 SPAN = r"(?: to " + NUM + r")?"
@@ -98,6 +100,10 @@ PALADIN_RX = re.compile(r"\b(?:Hammer of Justice|Seal spells|Seal of the Crusade
 
 NO_VALUE = (
     (re.compile(r"in the Battle Ring and The Maul", re.I), "only in Dire Maul's arena"),
+    (re.compile(r"duration of all Blessings", re.I), "Blessings already last longer than a pull; recast time only"),
+    (re.compile(r"(?:Your Flash of Light and Holy Light spells|Your casts of Greater Heal, Healing Touch, Healing Wave, "
+                r"or Holy Light)", re.I),
+     "procs from Flash of Light or Holy Light, which your simulated pulls don't cast"),
     (re.compile(r"\byour (?:Arcane|Fire|Frost|Shadow|Nature) spells|(?:Frost|Fire|Shadow|Arcane|Nature) and (?:Frost|Fire|"
                 r"Shadow|Arcane|Nature) spell damage", re.I), "school you don't cast"),
     (re.compile(r"\b(?:Charms?|chicken|knocking you both away|Knockback|unable to move|preventing all actions|"
@@ -940,6 +946,8 @@ def equivalents(effect, r, proc_rate, uptime):
             return {}
         up = 1.0 if effect["trigger"] == "equip" else uptime(effect, r)
         return {"Extra attack chance": effect["percent"] / 100 * up} if up > 0 else {}
+    if kind == "ability_mod":
+        return paladin_mods.equivalents(effect, r)
     if kind == "melee_immune":
         rate = proc_rate(effect, r)
         phys = r.get("phys_dps") or 0.0
