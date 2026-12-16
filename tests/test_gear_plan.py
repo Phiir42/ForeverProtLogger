@@ -57,14 +57,14 @@ SLOTS = {"Keep Helm": 1, "Keep Gloves": 10}
 
 
 def rows(harder=True):
-    cands = pi.records(SPEC, 1.25)
+    cands = pi.records(SPEC)
     return gp.plan_rows(cache_for(cands, DELTAS, slots=SLOTS), SPEC, cands,
                         cache_for(cands, HARDER, slots=SLOTS) if harder else None, set_slots={1, 10})
 
 
 class Scores(unittest.TestCase):
     def test_cumulative_weights_and_full_stack_totals_share_the_same_sample(self):
-        cands = pi.records(SPEC, 1.25)
+        cands = pi.records(SPEC)
         cache = cache_for(cands, {"Keep Helm": [10, -2]}, slots=SLOTS)
         for profile, weight in zip(cache["profiles"], (9, 3)):
             profile["enemy_history"] = dict(pulls=20, weight=weight)
@@ -150,7 +150,7 @@ class Places(unittest.TestCase):
 
 class Report(unittest.TestCase):
     def test_encounter_gains_survive_a_negative_average_without_changing_totals(self):
-        cands = pi.records(SPEC, 1.25)
+        cands = pi.records(SPEC)
         cache = cache_for(cands, {"Keep Helm": [3, -4, None], "Keep Belt": [.5, -1, -1],
                                   "Keep Shield": [8, 9, 10]}, samples=(1, 3, 1), slots=SLOTS)
         items = gp.plan_rows(cache, SPEC, cands, set_slots={1})
@@ -165,7 +165,7 @@ class Report(unittest.TestCase):
         self.assertEqual(gp.place_summaries(items, SPEC["places"], 48)[0]["listed"], 1)
 
     def test_tables(self):
-        cands = pi.records(SPEC, 1.25)
+        cands = pi.records(SPEC)
         text = gp.render(cache_for(cands, DELTAS, slots=SLOTS), rows(), SPEC["places"], SPEC["source"], "Note.")
         self.assertIn("averaged over the 4 recorded pulls", text)
         self.assertIn("| Keep | 48-53 | 4 of 4 | +87 | +101 | +55 | +13 | Keep Shield (+70), Keep Helm (+20), "
@@ -186,7 +186,7 @@ class Report(unittest.TestCase):
                          ["0.0", "0.0", "0.0", "-0.1", "+9.9", "+10", "—"])
 
     def test_no_harder_column_without_harder_scores(self):
-        cands = pi.records(SPEC, 1.25)
+        cands = pi.records(SPEC)
         cache = cache_for(cands, DELTAS, slots=SLOTS)
         text = gp.render(cache, gp.plan_rows(cache, SPEC, cands), SPEC["places"], SPEC["source"])
         self.assertNotIn("Harder enemies", text)
@@ -200,7 +200,7 @@ class ArmorTypeAndMargin(unittest.TestCase):
         self.spec = dict(SPEC, items=SPEC["items"] + [
             dict(name="Keep Mail Helm", place="Keep", **{"from": "Warden"}, chance=0.3, equip_loc="INVTYPE_HEAD",
                  req_level=48, armor_type="Mail", stats={"Stamina": 30})])
-        self.cands = pi.records(self.spec, 1.25)
+        self.cands = pi.records(self.spec)
         deltas = dict(DELTAS, **{"Keep Mail Helm": [30.0, 30.0]})
         self.cache = cache_for(self.cands, deltas, slots=SLOTS)
         for entry in self.cache["items"].values():

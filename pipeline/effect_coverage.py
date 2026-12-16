@@ -76,7 +76,7 @@ def export_rows(data):
 
 def candidate_rows(spec):
     out = []
-    for rec in candidate_items.records(spec, 1.0):
+    for rec in candidate_items.records(spec):
         for line, status, detail in classify(rec.get("effects"), rec.get("unscored")):
             out.append(("candidates", rec["name"], line, status, detail))
     return out

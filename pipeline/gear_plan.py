@@ -19,7 +19,6 @@ import yaml
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
 import recordings
-import fpl_build
 import fpl_common
 import fpl_sv
 import model_modes
@@ -101,13 +100,12 @@ def mean_margin(scores, profiles):
 
 
 def stats_text(rec, per_block=None):
-    """A candidate record's weapon and stats on one line. per_block is the list's stats_per_block_damage: the
-    record holds it only as a multiple of the Mithril Spike's damage."""
+    """A candidate record's weapon and stats on one line. Include the mean damage of each block."""
     parts = []
     w = rec.get("weapon")
     if w:
         parts.append(f"{w['min']:g}-{w['max']:g} dmg, speed {w['speed']:.2f}")
-    stats = {k: v for k, v in rec["stats"].items() if k != "Shield spike damage"}
+    stats = dict(rec["stats"])
     for k in STAT_SHORT:
         if k in stats:
             parts.append(f"{stats.pop(k):g} {STAT_SHORT[k]}")
@@ -379,8 +377,7 @@ def main(argv=None):
         data = model_modes.load_inputs(args.inputs)
         consts = fpl_common.load_constants()
         db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        spike = model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
-        cands = candidate_items.records(spec, spike)
+        cands = candidate_items.records(spec)
         inputs = bis.gear_inputs(data, db, consts, args.history, read=args.read_measurements)
         cache = bis.build(data, db, consts, args.logs, extra_bags=cands, **inputs)
         harder, note = None, ""

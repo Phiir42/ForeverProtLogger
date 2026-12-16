@@ -782,8 +782,7 @@ def main():
                              write=args.write_measurements)
         inventory = {}
         spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}
-        cands = candidate_items.records(spec, model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]
-                                        ["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]) if spec.get("items") else []
+        cands = candidate_items.records(spec) if spec.get("items") else []
         cache = build(data, db, consts, args.logs, args.formulas, extra_bags=cands, overlaps=overlaps,
                       recordings=recordings, inventory=inventory, **inputs)
         if cands:

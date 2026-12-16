@@ -14,25 +14,38 @@ ROOT = Path(__file__).resolve().parents[1]
 class Records(unittest.TestCase):
     def test_the_alcaz_list_loads_and_keys(self):
         spec = yaml.safe_load((ROOT / "config" / "candidates" / "alcaz_prison.yaml").read_text(encoding="utf-8"))
-        recs = pi.records(spec, 1.25)
+        recs = pi.records(spec)
         self.assertEqual(len(recs), len(spec["items"]))
         self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs))
         girdle = next(r for r in recs if r["name"] == "Girdle of Extracted Answers")
-        self.assertAlmostEqual(girdle["stats"]["Shield spike damage"], 25 / 1.25)
+        self.assertNotIn("Shield spike damage", girdle["stats"])
+        effect, = girdle["effects"]
+        self.assertEqual((effect["trigger"], effect["amount"], effect["school"]), ("block", 25, "Physical"))
         buckler = next(r for r in recs if r["name"] == "Fatebound Buckler")
         self.assertIs(buckler["mithril_spike"], False)
         self.assertTrue(all(r["usable"] and r["slot"] is None for r in recs))
 
+    def test_candidate_obeys_worn_copy_limit_without_sharing_its_cache_key(self):
+        spec = {"items": [dict(id=17774, name="Mark", equip_loc="INVTYPE_TRINKET")]}
+        mark, = pi.records(spec)
+        self.assertEqual(mark["item_id"], 17774)
+        self.assertNotEqual(bis.item_key(mark["link"]), bis.item_key("item:17774"))
+        worn = {13: dict(item_id=17774, equip_limit=dict(group=None, count=1))}
+        self.assertTrue(bis.model_modes.can_equip_copy(mark, worn, 13))
+        self.assertFalse(bis.model_modes.can_equip_copy(mark, worn, 14))
+        worn[13]["equip_limit"] = False
+        self.assertTrue(bis.model_modes.can_equip_copy(mark, worn, 14))
+
     def test_unscored_effects_are_kept(self):
         recs = pi.records({"items": [dict(name="T", equip_loc="INVTYPE_TRINKET", stats={"Defense": 1},
-                                          unscored=["Use: something"])]}, 1.2)
+                                          unscored=["Use: something"])]})
         self.assertEqual(recs[0]["unscored"], ["Use: something"])
         self.assertNotIn("mithril_spike", recs[0])
 
     def test_wowhead_struck_proc_is_read_with_its_cooldown(self):
         text = ("Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min. "
                 "(Proc chance: 2%, 2m cooldown)")
-        recs = pi.records({"items": [dict(name="Mark", equip_loc="INVTYPE_TRINKET", stats={}, unscored=[text])]}, 1.2)
+        recs = pi.records({"items": [dict(name="Mark", equip_loc="INVTYPE_TRINKET", stats={}, unscored=[text])]})
         self.assertEqual(recs[0]["unscored"], [])
         self.assertEqual(recs[0]["effects"][0]["cooldown_s"], 120)
         self.assertEqual(recs[0]["effects"][0]["chance"], 0.02)
@@ -41,7 +54,7 @@ class Records(unittest.TestCase):
     def test_every_candidate_list_loads(self):
         for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):
             spec = yaml.safe_load(path.read_text(encoding="utf-8"))
-            recs = pi.records(spec, 1.25)
+            recs = pi.records(spec)
             self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs), path.name)
             for r in recs:
                 if r["equip_loc"] in ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND"):
@@ -95,7 +108,7 @@ if __name__ == "__main__":
         import candidate_items
         spec = {"items": [dict(name="A", id=111, equip_loc="INVTYPE_WAIST", stats={}),
                           dict(name="B", equip_loc="INVTYPE_WAIST", stats={})]}
-        recs = candidate_items.records(spec, 1.0)
+        recs = candidate_items.records(spec)
         keys = [bis.item_key(r["link"]) for r in recs]
         cache = {"items": {keys[0]: {"name": "A"}, keys[1]: {"name": "B"}, "item:5:0:0:0:0:0:0": {"name": "own"}}}
         self.assertEqual(candidate_items.catalog(cache, recs, spec), {111: {"name": "A"}})
