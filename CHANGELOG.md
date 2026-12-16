@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-16: Replay test on an anonymised Maraudon log
+
+### Added
+
+- `tests/fixtures/replay/` holds 10 minutes of the 14 December 2026 Maraudon combat log and the SavedVariables
+  records of that time, gzipped, with every player's name and GUID and every pet's name replaced
+  (`tests/make_replay_fixture.py`). `tests/test_replay_fixture.py` exports its 7 pulls and replays them on the
+  simulator, so CI compares the parser and the simulator with a real log: threat bias -0.8% and 8.3% per pull,
+  mana at the end -6.8%.
+
 ## 2026-12-16: Percent of Spirit and armor, spell damage taken debuff
 
 "Increases Spirit by 5%" and "Increases your Armor contribution from items by 4%" now count as that share of your
