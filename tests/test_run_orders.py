@@ -96,6 +96,37 @@ class Choice(unittest.TestCase):
                                           self.lean: trials(5.0, 1100, spread=0.0)}) for d in range(1, 5)]
         self.assertEqual(ro.choose(rows, 52)["2-4 attackers"]["pick"], self.lean)
 
+    def full_rows(self):
+        def played(survival, threat):
+            return [dict(t, taken=500 + k, deaths=0) for k, t in enumerate(trials(survival, threat))]
+        return [row(f"2026-12-0{d}T20:00", 52, {self.base: played(5.0, 1000), self.lean: played(4.0, 900)})
+                for d in range(1, 5)]
+
+    def test_picks_file_names_base_and_pick_orders(self):
+        got = ro.picks(self.full_rows(), 52)["2-4 attackers"]
+        self.assertEqual(got, dict(base=[list(ORDER), False], pick=[list(ORDER[:-1]), False], runs=4, pulls=12))
+
+    def test_report_lists_each_run_and_the_candidate_against_the_installed_order(self):
+        text = ro.report(self.full_rows(), 52)
+        self.assertIn("4 runs, 12 pulls, 6 trials each", text)
+        self.assertIn("| Test 2026-12-01T20:00 | 52 | 3 | 0 | 1.00 |", text)
+        self.assertIn("## 2-4 attackers: 12 pulls in 4 runs", text)
+        self.assertIn(f"Pick: {' > '.join(ORDER[:-1])}.", text)
+        line = next(x for x in text.splitlines() if x.startswith(f"| {' > '.join(ORDER[:-1])} |"))
+        self.assertIn("| -19.98% ± 0.00 | -9.98% ± 0.00 | +0.00% ± 0.00 | +0.00 |", line)
+        self.assertTrue(line.endswith("| yes |"))
+
+    def test_digest_changes_with_a_log_size_and_the_extra_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log, data = Path(tmp) / "WoWCombatLog.txt", Path(tmp) / "history.json"
+            log.write_text("a", encoding="utf-8")
+            data.write_text("{}", encoding="utf-8")
+            first = ro.digest([log, data], dict(runs=4))
+            self.assertEqual(first, ro.digest([log, data], dict(runs=4)))
+            self.assertNotEqual(first, ro.digest([log, data], dict(runs=5)))
+            log.write_text("ab", encoding="utf-8")
+            self.assertNotEqual(first, ro.digest([log, data], dict(runs=4)))
+
     def test_older_runs_count_less(self):
         w = ro.weights([dict(level=52), dict(level=44)], 52)
         self.assertAlmostEqual(w[0], 1.0)

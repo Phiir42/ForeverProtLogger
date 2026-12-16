@@ -314,11 +314,19 @@ def positive(value):
     return type(value) in (int, float) and isfinite(value) and value > 0
 
 
-def validate(records, sessions):  # noqa: C901
+def validate(records, sessions):
     """Pair advisor observations to unique native pulls. Never infer an opening profile from the outcome."""
-    from collections import Counter, defaultdict
-    from itertools import groupby
+    from collections import defaultdict
+    linked, counts = _linked(records, sessions)
+    checks, groups = [], defaultdict(list)
+    for row, match in linked:
+        checks.append(_check(row, match if match and counts[id(match[1])] == 1 else None, groups))
+    return dict(checks=checks, fits=_fits(groups))
 
+
+def _linked(records, sessions):
+    """([(record, (session key, native pull) or None)], how many records each native pull matched)."""
+    from collections import Counter
     native = [(key, p) for key, session in sessions.items() for p in session["rows"]]
     linked, counts = [], Counter()
     for row in records:
@@ -336,53 +344,70 @@ def validate(records, sessions):  # noqa: C901
             counts[id(match[1])] += 1
         linked.append((row, match))
 
-    checks, groups = [], defaultdict(list)
-    for row, match in linked:
-        sample = row["duration"]
-        item = dict(start=row["start"], snapshot=row.get("snapshot"), opening=row.get("opening"),
-                    predicted=sample["predicted"], observed=sample["observed"], status="No unique match")
-        revised = row.get("revised") or {}
-        if (isinstance(revised, dict) and positive(revised.get("at")) and revised["at"] < sample["observed"]
-                and positive(revised.get("predicted"))):
-            item.update(revised=revised["predicted"], revision_time=revised["at"])
-        checks.append(item)
-        if not match or counts[id(match[1])] != 1:
-            continue
-        key, pull = match
-        name = PROFILE_BANDS.get(pull["profile"], pull["profile"])
-        item.update(zone=pull["zone"], profile=name, enemies=len(pull["enemies"]), time=pull["start"])
-        if positive(pull.get("cap")) and pull.get("mana") is not None and pull.get("end") is not None:
-            for field, error in (("spend", "native_mana_error"), ("planSpend", "plan_mana_error")):
-                spend = sample.get(field)
-                if type(spend) in (float, int) and isfinite(spend):
-                    item[error] = max(0, min(pull["cap"], pull["mana"] - spend)) - pull["end"]
-            if "plan_mana_error" in item:
-                item["objective"] = sample.get("objective")
-        if not row.get("opening") or not row.get("zone") or not positive(row.get("level")):
-            item["status"] = "Opening not recorded"
-        elif row["opening"] != name or row.get("expanded") or (row.get("final") and row["final"] != name):
-            item["status"] = "Profile changed"
-        elif row.get("uncertain") or row.get("failed"):
-            item["status"] = "Uncertain reading"
-        elif pull.get("boss_exclusion"):
-            item["status"] = pull["boss_exclusion"]
-        elif not name.endswith(" attacker") and not name.endswith(" attackers") and item["enemies"] > 1:
-            item["status"] = "Boss with adds"
-        elif not positive(sample.get("raw")):
-            item["status"] = "Missing baseline"
-        else:
-            item["status"] = "Eligible"
-            groups[pull["zone"], row["level"], name].append((key, row["start"], sample["raw"], sample["observed"]))
-            band, source, full = sample.get("planBand"), sample.get("bandSource"), sample.get("fullSpend")
-            if (band in (25, 50, 75) and source in ("live", "prepull")
-                    and row.get("final") == name and "revised" not in item
-                    and item.get("objective") in ("speed", "sustain", "survival")
-                    and type(full) in (float, int) and isfinite(full)
-                    and 0 <= pull["mana"] <= pull["cap"] and 0 <= pull["end"] <= pull["cap"]):
-                native_band = max(1, int(4 * pull["mana"] / pull["cap"] + .5)) * 25
-                item.update(plan_band=band, band_source=source, native_band=native_band,
-                            full_mana_error=max(0, min(pull["cap"], pull["mana"] - full)) - pull["end"])
+    return linked, counts
 
+
+def _check(row, match, groups):
+    """One forecast's check against its uniquely matched native pull (match, or None); an eligible one is added
+    to groups by zone, level and profile."""
+    sample = row["duration"]
+    item = dict(start=row["start"], snapshot=row.get("snapshot"), opening=row.get("opening"),
+                predicted=sample["predicted"], observed=sample["observed"], status="No unique match")
+    revised = row.get("revised") or {}
+    if (isinstance(revised, dict) and positive(revised.get("at")) and revised["at"] < sample["observed"]
+            and positive(revised.get("predicted"))):
+        item.update(revised=revised["predicted"], revision_time=revised["at"])
+    if not match:
+        return item
+    key, pull = match
+    name = PROFILE_BANDS.get(pull["profile"], pull["profile"])
+    item.update(zone=pull["zone"], profile=name, enemies=len(pull["enemies"]), time=pull["start"])
+    if positive(pull.get("cap")) and pull.get("mana") is not None and pull.get("end") is not None:
+        for field, error in (("spend", "native_mana_error"), ("planSpend", "plan_mana_error")):
+            spend = sample.get(field)
+            if type(spend) in (float, int) and isfinite(spend):
+                item[error] = max(0, min(pull["cap"], pull["mana"] - spend)) - pull["end"]
+        if "plan_mana_error" in item:
+            item["objective"] = sample.get("objective")
+    item["status"] = _status(row, item, pull, name, sample)
+    if item["status"] == "Eligible":
+        groups[pull["zone"], row["level"], name].append((key, row["start"], sample["raw"], sample["observed"]))
+        _mana_band(item, row, pull, name, sample)
+    return item
+
+
+def _status(row, item, pull, name, sample):
+    if not row.get("opening") or not row.get("zone") or not positive(row.get("level")):
+        return "Opening not recorded"
+    if row["opening"] != name or row.get("expanded") or (row.get("final") and row["final"] != name):
+        return "Profile changed"
+    if row.get("uncertain") or row.get("failed"):
+        return "Uncertain reading"
+    if pull.get("boss_exclusion"):
+        return pull["boss_exclusion"]
+    if not name.endswith(" attacker") and not name.endswith(" attackers") and item["enemies"] > 1:
+        return "Boss with adds"
+    if not positive(sample.get("raw")):
+        return "Missing baseline"
+    return "Eligible"
+
+
+def _mana_band(item, row, pull, name, sample):
+    """The starting-mana band the plan used against the native one, and the full-spend mana error."""
+    band, source, full = sample.get("planBand"), sample.get("bandSource"), sample.get("fullSpend")
+    if (band in (25, 50, 75) and source in ("live", "prepull")
+            and row.get("final") == name and "revised" not in item
+            and item.get("objective") in ("speed", "sustain", "survival")
+            and type(full) in (float, int) and isfinite(full)
+            and 0 <= pull["mana"] <= pull["cap"] and 0 <= pull["end"] <= pull["cap"]):
+        native_band = max(1, int(4 * pull["mana"] / pull["cap"] + .5)) * 25
+        item.update(plan_band=band, band_source=source, native_band=native_band,
+                    full_mana_error=max(0, min(pull["cap"], pull["mana"] - full)) - pull["end"])
+
+
+def _fits(groups):
+    """Each zone, level and profile's duration calibration, tested on later sessions held out from the fit."""
+    from itertools import groupby
     fits = []
     for (zone, level, name), values in sorted(groups.items()):
         ratios, baseline, candidate = [], [], []
@@ -403,7 +428,7 @@ def validate(records, sessions):  # noqa: C901
             fit["applied"] = (len(candidate) >= 8 and held >= 2 and mean(baseline) > 0
                               and mean(candidate) <= .90 * mean(baseline))
         fits.append(fit)
-    return dict(checks=checks, fits=fits)
+    return fits
 
 
 def validation_report(result):

@@ -229,7 +229,7 @@ class EnemyActions:
             self._push(self.melee_from, _WAKE, "melee")
         self._set_rates()
     # ----- enemy swings -----
-    def _mob_swing(self, i):  # noqa: C901
+    def _mob_swing(self, i):
         """Resolve enemy i's swing at the current time: schedule its next swing, roll it on the hit table (from the
         front, from behind or during a cast), apply block, absorbs and damage to you, and run what the swing triggers
         on the enemy (Retribution Aura, Holy Shield, Reckoning, Redoubt and procs). A stunned enemy swings when the
@@ -247,10 +247,62 @@ class EnemyActions:
                 return
         now = self.now
         t, counts = self.t, self.counts
-        miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
         counts["swings_in"] += 1
         mine = self.by_mob[i]
         mine["swings"] += 1
+        miss, dodge, parry, block, crit, crush, kept, shield_up, redoubt_up, attempt, physical = \
+            self._swing_chances(i, m, now)
+        avoid = miss + dodge + parry
+        # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
+        # you had up for this one.
+        u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
+        if now < self.immune_end and (physical or not self.immune_physical):
+            # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
+            counts["immune"] += 1
+            return
+        size = 1 + m.spread * (2 * size - 1)
+        any_swing = t.get("REDOUBT_ANY_SWING", True)
+        # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
+        outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
+        if outcome in ("contact", "unblocked", "contact_noncrit", "unblocked_noncrit"):
+            outcome, u = self._forced_contact(outcome, u, avoid, block, crit, crush, now)
+        if outcome is None and u < avoid:
+            outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
+        if outcome in ("miss", "dodge", "parry"):
+            self._avoided(outcome, mine, any_swing, proc)
+            return
+        if outcome is None:
+            outcome = _table_outcome(u, avoid, block, crit, crush)
+        amount = self._swing_size(i, m, attempt, size, kept, now)
+        blocked = outcome == "block"
+        counts[outcome] += 1
+        if outcome != "hit":
+            mine[outcome] += 1
+        if blocked:
+            if self.block_samples is not None:
+                # Record damage before block and the absorb available immediately after block.
+                self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
+            stopped = min(amount, self._block_value(now))
+            amount -= stopped
+            self.taken["blocked"] += stopped
+            self._block_resources(redoubt_up, reck)
+        elif outcome == "crit":
+            amount *= 2
+            if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
+                self.reck += 1
+                counts["reckoning"] += 1
+        elif outcome == "crush":
+            amount *= 1.5
+        if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
+            self._redoubt()
+        self._swing_landed(i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now)
+
+    def _swing_chances(self, i, m, now):
+        """Enemy i's hit table for this swing: (miss, dodge, parry, block, crit, crush, kept damage share, Holy Shield
+        up, Redoubt up, attempt index, physical). Block adds Holy Shield and Redoubt; a swing from behind or during
+        your cast is never dodged, parried or blocked."""
+        t, counts = self.t, self.counts
+        miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
@@ -278,54 +330,16 @@ class EnemyActions:
         avoid = miss + dodge + parry
         block = min(block, max(0.0, 1.0 - avoid))
         crit = min(crit, max(0.0, 1.0 - avoid - block))
-        # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
-        # you had up for this one.
-        u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
-        if now < self.immune_end and (physical or not self.immune_physical):
-            # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
-            counts["immune"] += 1
-            return
-        size = 1 + m.spread * (2 * size - 1)
-        any_swing = t.get("REDOUBT_ANY_SWING", True)
-        # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
-        outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
-        if outcome in ("contact", "unblocked", "contact_noncrit", "unblocked_noncrit"):
-            outcome, u = self._forced_contact(outcome, u, avoid, block, crit, crush, now)
-        if outcome is None and u < avoid:
-            outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
-        if outcome in ("miss", "dodge", "parry"):
-            counts[outcome] += 1
-            mine[outcome] += 1
-            if outcome == "parry":
-                self._hasten_me()
-            if any_swing and t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
-                self._redoubt()
-            return
-        if outcome is None:
-            outcome = _table_outcome(u, avoid, block, crit, crush)
-        amount = self._swing_size(i, m, attempt, size, kept, now)
-        blocked = outcome == "block"
-        counts[outcome] += 1
-        if outcome != "hit":
-            mine[outcome] += 1
-        if blocked:
-            if self.block_samples is not None:
-                # Record damage before block and the absorb available immediately after block.
-                self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
-            stopped = min(amount, self._block_value(now))
-            amount -= stopped
-            self.taken["blocked"] += stopped
-            self._block_resources(redoubt_up, reck)
-        elif outcome == "crit":
-            amount *= 2
-            if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
-                self.reck += 1
-                counts["reckoning"] += 1
-        elif outcome == "crush":
-            amount *= 1.5
-        if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
+        return miss, dodge, parry, block, crit, crush, kept, shield_up, redoubt_up, attempt, physical
+
+    def _avoided(self, outcome, mine, any_swing, proc):
+        """A missed, dodged or parried swing: counted; a parry hastens your next swing; Redoubt may proc."""
+        self.counts[outcome] += 1
+        mine[outcome] += 1
+        if outcome == "parry":
+            self._hasten_me()
+        if any_swing and self.t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
             self._redoubt()
-        self._swing_landed(i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now)
 
     def _swing_landed(self, i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now):
         """Absorbs and damage to you from enemy i's landed swing of amount after block and crit, and what it

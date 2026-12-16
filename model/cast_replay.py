@@ -140,6 +140,60 @@ class _State:
 _state_args = attrgetter(*(f.name for f in fields(_State) if f.init))
 
 
+def _check_fight(rules, duration, mana_events):
+    """Raise ValueError for a fight _Fight can't replay."""
+    if not isfinite(duration) or duration <= 0 or not isfinite(rules.max_mana) or rules.max_mana <= 0:
+        raise ValueError("Positive fight duration and maximum mana are required")
+    if rules.gcd <= 0 or rules.consecration_tick_interval <= 0:
+        raise ValueError("Positive GCD and Consecration tick interval are required")
+    if rules.wisdom and (rules.wisdom_mana_per_second or rules.judged_mana_per_second
+                         or any(event[2] in (WISDOM, "Judgement of Wisdom") for event in mana_events)):
+        raise ValueError("Use only one Wisdom income model")
+
+
+def _family_timers(families, initial_cooldowns):
+    """{cooldown family: seconds left} at the start, each family taking its longest member's remaining cooldown."""
+    timers = dict.fromkeys(families.values(), 0)
+    for name, remaining in (initial_cooldowns or {}).items():
+        family = families.get(name, name)
+        if family in timers:
+            timers[family] = max(timers[family], remaining)
+    return timers
+
+
+def _fight_events(rules, duration, marks, shield_opportunities, crusader_refresh_times, mana_events,
+                  shield_refund_events, mana_caps):
+    """(starting mana cap, event times, event values): at each time inside the fight, [Holy Shield block chance,
+    Crusader refresh, mana events, shield refunds, new mana cap]. marks are times that need an event of their own
+    (target count changes and blocked window bounds)."""
+    events = defaultdict(lambda: [0.0, False, [], [], None])
+    for t in marks:
+        if 0 < t <= duration:
+            events[t]
+    for t, probability in shield_opportunities or ():
+        if 0 <= t <= duration:
+            events[t][0] += probability
+    for t in crusader_refresh_times:
+        if 0 <= t <= duration:
+            events[t][1] = True
+    for t, amount, requires in mana_events:
+        if 0 <= t <= duration:
+            events[t][2].append((amount, requires))
+    for t, amount, observed_shield, base_fraction in shield_refund_events or ():
+        if 0 <= t <= duration:
+            events[t][3].append((amount, observed_shield, base_fraction))
+    initial_cap = rules.max_mana
+    for t, cap in sorted(mana_caps):
+        if not isfinite(cap) or cap <= 0:
+            raise ValueError("A maximum mana change requires positive capacity")
+        if t <= 0:
+            initial_cap = cap
+        elif t <= duration:
+            events[t][4] = cap
+    times = sorted(events)
+    return initial_cap, times, [events[t] for t in times]
+
+
 class _Fight:
     """One fight for the payment audit: the rules, length, starting seal, cooldowns and timers, the enemy count over
     time and Holy Shield's block opportunities. Its methods move a _State through the fight and apply casts."""
@@ -150,7 +204,7 @@ class _Fight:
     next_instant = None
     withheld = 0
 
-    def __init__(self, rules, duration, *, initial_seal=None, initial_seal_remaining=None,  # noqa: C901
+    def __init__(self, rules, duration, *, initial_seal=None, initial_seal_remaining=None,
                  initial_cooldowns=None, initial_gcd_remaining=0, initial_shield_remaining=0,
                  initial_shield_charges=None, initial_crusader_remaining=0, initial_consecration_remaining=0,
                  initial_spirit_delay=0, initial_wisdom_remaining=0, target_counts=(), shield_opportunities=None,
@@ -158,20 +212,10 @@ class _Fight:
                  observed_shield_windows=(), spent_shields=(), initial_refund_icd_remaining=0,
                  initial_consecration_action=GROUND,
                  mana_caps=(), crusader_windows=(), crusader_cast_limits=None, initial_crusader_limit=inf):
-        if not isfinite(duration) or duration <= 0 or not isfinite(rules.max_mana) or rules.max_mana <= 0:
-            raise ValueError("Positive fight duration and maximum mana are required")
-        if rules.gcd <= 0 or rules.consecration_tick_interval <= 0:
-            raise ValueError("Positive GCD and Consecration tick interval are required")
+        _check_fight(rules, duration, mana_events)
         self.rules, self.duration = rules, duration
-        if rules.wisdom and (rules.wisdom_mana_per_second or rules.judged_mana_per_second
-                             or any(event[2] in (WISDOM, "Judgement of Wisdom") for event in mana_events)):
-            raise ValueError("Use only one Wisdom income model")
         self.families = {name: action.family or name for name, action in rules.actions.items()}
-        timers = dict.fromkeys(self.families.values(), 0)
-        for name, remaining in (initial_cooldowns or {}).items():
-            family = self.families.get(name, name)
-            if family in timers:
-                timers[family] = max(timers[family], remaining)
+        timers = _family_timers(self.families, initial_cooldowns)
         indices = {family: i for i, family in enumerate(timers)}
         self.index = {name: indices[family] for name, family in self.families.items()}
         self.target_times = [t for t, _ in target_counts]
@@ -185,33 +229,9 @@ class _Fight:
         self.initial_charges = self.charges if initial_shield_charges is None else initial_shield_charges
         self.timed_shield = shield_opportunities is not None
         self.timed_refunds = shield_refund_events is not None
-        events = defaultdict(lambda: [0.0, False, [], [], None])
-        boundaries = [bound for window in self.blocked_windows for bound in window]
-        for t in (*self.target_times, *boundaries):
-            if 0 < t <= duration:
-                events[t]
-        for t, probability in shield_opportunities or ():
-            if 0 <= t <= duration:
-                events[t][0] += probability
-        for t in crusader_refresh_times:
-            if 0 <= t <= duration:
-                events[t][1] = True
-        for t, amount, requires in mana_events:
-            if 0 <= t <= duration:
-                events[t][2].append((amount, requires))
-        for t, amount, observed_shield, base_fraction in shield_refund_events or ():
-            if 0 <= t <= duration:
-                events[t][3].append((amount, observed_shield, base_fraction))
-        initial_cap = rules.max_mana
-        for t, cap in sorted(mana_caps):
-            if not isfinite(cap) or cap <= 0:
-                raise ValueError("A maximum mana change requires positive capacity")
-            if t <= 0:
-                initial_cap = cap
-            elif t <= duration:
-                events[t][4] = cap
-        self.event_times = sorted(events)
-        self.event_values = [events[t] for t in self.event_times]
+        initial_cap, self.event_times, self.event_values = _fight_events(
+            rules, duration, (*self.target_times, *(bound for window in self.blocked_windows for bound in window)),
+            shield_opportunities, crusader_refresh_times, mana_events, shield_refund_events, mana_caps)
         self.seal_durations = {CRUSADER: rules.crusader_seal_duration, FURY: rules.fury_duration,
                                WISDOM: rules.wisdom_duration}
         if initial_seal_remaining is None:

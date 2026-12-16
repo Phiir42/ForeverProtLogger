@@ -679,7 +679,7 @@ def equivalents(effect, r):
     return out
 
 
-def _equivalents(effect, r):  # noqa: C901
+def _equivalents(effect, r):
     kind = effect["kind"]
     if kind in ("none", "summon_weapon") or effect["trigger"] in ("kill", "death", "low_health"):
         return {}
@@ -689,90 +689,130 @@ def _equivalents(effect, r):  # noqa: C901
     if kind == "fear_immunity":
         return fear_immunity(effect, r)
     if kind == "stats":
-        if effect["trigger"] == "equip":
-            share = 1.0
-            if effect.get("only_vs"):
-                share = r["types"].get(effect["only_vs"], 0.0)
-            elif effect.get("vs"):
-                share = _type_factor(effect, r)
-            return {s: v * share for s, v in effect["stats"].items()}
-        up = uptime(effect, r)
-        out = {s: v * up for s, v in effect["stats"].items()}
-        for name, extra in (effect.get("vs_bonus") or {}).items():
-            for s in out:
-                out[s] += extra * up * r["types"].get(name, 0.0)
-        if "Health" in out:
-            out["Health"] = out.pop("Health")
-        if "Fire damage taken (%)" in out:
-            pct = out.pop("Fire damage taken (%)")
-            out["Incoming damage (%)"] = pct * r["mag_shares"].get("Fire", 0.0)
-        return out
+        return _stat_equivalents(effect, r)
+    rate = _event_rate(effect, r)
+    if rate <= 0:
+        return {}
+    if kind in _RATED:
+        return _RATED[kind](effect, r, rate)
+    return item_effect_values.equivalents(effect, r, proc_rate, uptime)
+
+
+def _stat_equivalents(effect, r):
+    """Stats on equip (scaled by the share of enemies it counts against) or for the effect's uptime."""
+    if effect["trigger"] == "equip":
+        share = 1.0
+        if effect.get("only_vs"):
+            share = r["types"].get(effect["only_vs"], 0.0)
+        elif effect.get("vs"):
+            share = _type_factor(effect, r)
+        return {s: v * share for s, v in effect["stats"].items()}
+    up = uptime(effect, r)
+    out = {s: v * up for s, v in effect["stats"].items()}
+    for name, extra in (effect.get("vs_bonus") or {}).items():
+        for s in out:
+            out[s] += extra * up * r["types"].get(name, 0.0)
+    if "Health" in out:
+        out["Health"] = out.pop("Health")
+    if "Fire damage taken (%)" in out:
+        pct = out.pop("Fire damage taken (%)")
+        out["Incoming damage (%)"] = pct * r["mag_shares"].get("Fire", 0.0)
+    return out
+
+
+def _event_rate(effect, r):
+    """Times per second the effect happens: per hit, attack or strike taken, a fixed rate, or its proc rate."""
     if effect.get("every"):
         rate = {"hit": r["hits"], "attack": r["attacks"], "struck": r["struck"]}[effect["every"]]
         if effect["trigger"] == "use":
             rate *= uptime(dict(effect, kind="stats"), r)
-    elif effect["trigger"] == "equip" and effect.get("per_s"):
-        rate = effect["per_s"]
+        return rate
+    if effect["trigger"] == "equip" and effect.get("per_s"):
+        return effect["per_s"]
+    return proc_rate(effect, r)
+
+
+def _damage(effect, r, rate):
+    """Item damage per second by school, less any share the effect deals to you."""
+    per = effect["amount"] * _type_factor(effect, r) * min(effect.get("targets") or 1, r["n_mobs"])
+    per *= 1 - (effect.get("self_share") or 0)
+    school = effect.get("school") or "Physical"
+    name = {"Physical": "Item physical damage per s", "Holy": "Item Holy damage per s"}.get(
+        school, "Item magic damage per s")
+    out = {name: per * rate}
+    if effect.get("self_share"):
+        out["Use healing per s"] = -effect["amount"] * effect["self_share"] * rate
+    return out
+
+
+def _heal(effect, r, rate):
+    """Healing per second."""
+    return {"Use healing per s": effect["amount"] * _type_factor(effect, r) * rate *
+            (1.0 if effect.get("per_s") else r["defaults"]["heal_efficiency"])}
+
+
+def _mana(effect, r, rate):
+    """Mana returned, as MP5."""
+    if effect.get("per_cast"):
+        amount = min(effect["per_cast"], r["mana_cost"]) * r["spell_casts"] * effect["seconds"]
     else:
-        rate = proc_rate(effect, r)
-    if rate <= 0:
+        amount = effect["amount"] * _type_factor(effect, r)
+    return {"MP5": amount * rate * 5}
+
+
+def _absorb(effect, r, rate):
+    """Damage absorbed per second, as healing: per hit, or a shield's size up to what comes in while it lasts."""
+    school = effect.get("school") or "All"
+    if school == "Physical":
+        incoming, hits = r["phys_dps"], r["struck"]
+    elif school == "Magic":
+        incoming, hits = r["magic_dps"], r["magic_hits"]
+    elif school == "All":
+        incoming, hits = r["phys_dps"] + r["magic_dps"], r["struck"] + r["magic_hits"]
+    else:
+        share = r["mag_shares"].get(school, 0.0)
+        incoming, hits = r["magic_dps"] * share, r["magic_hits"] * share
+    secs = effect.get("seconds") or 0
+    if effect.get("absorb_per_hit") is not None:
+        per_hit = effect["absorb_per_hit"]
+        per_hit = min(per_hit, r["landed_hit"]) if per_hit > 0 else per_hit
+        if effect["trigger"] == "equip":
+            return {"Use healing per s": per_hit * hits}
+        return {"Use healing per s": per_hit * hits * uptime(effect, r)}
+    # a shield takes what comes in while it lasts, up to its size
+    held = min(effect["amount"], incoming * secs) if secs else effect["amount"]
+    return {"Use healing per s": held * rate}
+
+
+def _extra_attacks(effect, r, rate):
+    """Extra attacks per swing, for effects on hit or attack."""
+    if effect["trigger"] not in ("hit", "attack"):
         return {}
-    if kind == "damage":
-        per = effect["amount"] * _type_factor(effect, r) * min(effect.get("targets") or 1, r["n_mobs"])
-        per *= 1 - (effect.get("self_share") or 0)
-        school = effect.get("school") or "Physical"
-        name = {"Physical": "Item physical damage per s", "Holy": "Item Holy damage per s"}.get(
-            school, "Item magic damage per s")
-        out = {name: per * rate}
-        if effect.get("self_share"):
-            out["Use healing per s"] = -effect["amount"] * effect["self_share"] * rate
-        return out
-    if kind == "heal":
-        return {"Use healing per s": effect["amount"] * _type_factor(effect, r) * rate *
-                (1.0 if effect.get("per_s") else r["defaults"]["heal_efficiency"])}
-    if kind == "mana":
-        if effect.get("per_cast"):
-            amount = min(effect["per_cast"], r["mana_cost"]) * r["spell_casts"] * effect["seconds"]
-        else:
-            amount = effect["amount"] * _type_factor(effect, r)
-        return {"MP5": amount * rate * 5}
-    if kind == "absorb":
-        school = effect.get("school") or "All"
-        if school == "Physical":
-            incoming, hits = r["phys_dps"], r["struck"]
-        elif school == "Magic":
-            incoming, hits = r["magic_dps"], r["magic_hits"]
-        elif school == "All":
-            incoming, hits = r["phys_dps"] + r["magic_dps"], r["struck"] + r["magic_hits"]
-        else:
-            share = r["mag_shares"].get(school, 0.0)
-            incoming, hits = r["magic_dps"] * share, r["magic_hits"] * share
-        secs = effect.get("seconds") or 0
-        if effect.get("absorb_per_hit") is not None:
-            per_hit = effect["absorb_per_hit"]
-            per_hit = min(per_hit, r["landed_hit"]) if per_hit > 0 else per_hit
-            if effect["trigger"] == "equip":
-                return {"Use healing per s": per_hit * hits}
-            return {"Use healing per s": per_hit * hits * uptime(effect, r)}
-        # a shield takes what comes in while it lasts, up to its size
-        held = min(effect["amount"], incoming * secs) if secs else effect["amount"]
-        return {"Use healing per s": held * rate}
-    if kind == "extra_attacks":
-        if effect["trigger"] not in ("hit", "attack"):
-            return {}
-        per_swing = rate / max(1e-9, r["hits"])
-        return {"Extra attack chance": per_swing * effect["attacks"]}
-    if kind == "enemy_slow":
-        share = min(1.0, (effect.get("targets") or 1) / max(1.0, r["n_mobs"]))
-        up = 1 - math.exp(-rate * effect["seconds"])
-        return {"Incoming damage (%)": -100 * (1 - 1 / (1 + effect["percent"] / 100)) * share * up}
-    if kind == "enemy_armor":
-        stacks = min(effect["stacks"], rate * effect["seconds"])
-        return {"Enemy armor": -effect["amount"] * stacks}
-    if kind == "threat":
-        share = r["types"].get(effect["only_vs"], 0.0) if effect.get("only_vs") else 1.0
-        return {"Threat (%)": effect["percent"] * share}
-    return item_effect_values.equivalents(effect, r, proc_rate, uptime)
+    per_swing = rate / max(1e-9, r["hits"])
+    return {"Extra attack chance": per_swing * effect["attacks"]}
+
+
+def _enemy_slow(effect, r, rate):
+    """Incoming damage removed by slowing enemies' attacks."""
+    share = min(1.0, (effect.get("targets") or 1) / max(1.0, r["n_mobs"]))
+    up = 1 - math.exp(-rate * effect["seconds"])
+    return {"Incoming damage (%)": -100 * (1 - 1 / (1 + effect["percent"] / 100)) * share * up}
+
+
+def _enemy_armor(effect, r, rate):
+    """Enemy armor removed at the mean stack count."""
+    stacks = min(effect["stacks"], rate * effect["seconds"])
+    return {"Enemy armor": -effect["amount"] * stacks}
+
+
+def _threat(effect, r, rate):
+    """Threat percent, against the enemy types it names."""
+    share = r["types"].get(effect["only_vs"], 0.0) if effect.get("only_vs") else 1.0
+    return {"Threat (%)": effect["percent"] * share}
+
+
+_RATED = dict(damage=_damage, heal=_heal, mana=_mana, absorb=_absorb, extra_attacks=_extra_attacks,
+              enemy_slow=_enemy_slow, enemy_armor=_enemy_armor, threat=_threat)
 
 
 def fear_immunity(effect, r):

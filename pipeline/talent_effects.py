@@ -100,6 +100,22 @@ def shifted(table, melee, spell):
     return out
 
 
+class _Ranks:
+    """A build's talent ranks against the saved ones, for the talents the tree has."""
+
+    def __init__(self, ctx, ranks):
+        self.saved, self.nodes, self.ranks = ctx.saved, ctx.nodes, ranks
+
+    def rank(self, name):
+        return self.ranks.get(name, 0) if name in self.nodes else 0
+
+    def moved(self, name):
+        return name in self.nodes and self.rank(name) != self.saved.get(name, 0)
+
+    def share(self, name):          # rank over the saved rank, for a saved talent whose effect scales with rank
+        return self.rank(name) / self.saved[name] if self.saved.get(name) else float(self.rank(name) > 0)
+
+
 class TalentEffects:
     """Relative talent changes on recorded and described fights."""
 
@@ -176,35 +192,32 @@ class TalentEffects:
             return default
         return number(node["text"], pattern, default * max(1, node["rank"])) / max(1, node["rank"])
 
-    def full_tree(self, sheet, enc, ranks, talents, values, spells, fields, char):  # noqa: C901
+    def full_tree(self, sheet, enc, ranks, talents, values, spells, fields, char):
         """Additional changes relative to the saved ranks, including Protection talents a
         build leaves out and the Holy and Retribution talents the saved build lacks."""
-        r0, nodes = self.ctx.saved, self.ctx.nodes
+        tree = _Ranks(self.ctx, ranks)
+        self._protection_changes(tree, sheet, talents, values, spells, fields)
+        self._shared_talents(tree, sheet, spells, fields, char)
+        enc = self._holy_and_retribution(tree, enc, spells, fields, char)
+        return talents, values, spells, fields, char, enc
 
-        def rank(name):
-            return ranks.get(name, 0) if name in nodes else 0
-
-        def moved(name):
-            return name in nodes and rank(name) != r0.get(name, 0)
-
-        def share(name):            # rank over the saved rank, for a saved talent whose effect scales with rank
-            return rank(name) / r0[name] if r0.get(name) else float(rank(name) > 0)
-
-        if moved("Redoubt"):
+    def _protection_changes(self, tree, sheet, talents, values, spells, fields):
+        """Protection talents whose rank differs from the saved build, and the spells of those left out."""
+        if tree.moved("Redoubt"):
             # Its proc chance scales with rank (10% at 5/5); the block bonus scaled instead keeps the mean block.
-            talents["REDOUBT"] = talents["REDOUBT"] * share("Redoubt")
-        if moved("Reckoning"):
-            talents["RECK_BLOCK"] = talents["RECK_BLOCK"] * share("Reckoning")
-            talents["RECK_CRIT"] = talents["RECK_CRIT"] * share("Reckoning")
-        if moved("Improved Righteous Fury"):
+            talents["REDOUBT"] = talents["REDOUBT"] * tree.share("Redoubt")
+        if tree.moved("Reckoning"):
+            talents["RECK_BLOCK"] = talents["RECK_BLOCK"] * tree.share("Reckoning")
+            talents["RECK_CRIT"] = talents["RECK_CRIT"] * tree.share("Reckoning")
+        if tree.moved("Improved Righteous Fury"):
             talents["IMP_RF"] = self.rank_value("Improved Righteous Fury", r"reduced by (\d+)%", 4.0) / 100 \
-                * rank("Improved Righteous Fury")
-        if moved("Shield Specialization"):
+                * tree.rank("Improved Righteous Fury")
+        if tree.moved("Shield Specialization"):
             per = self.rank_value("Shield Specialization", r"absorbed by your shield by (\d+)%", 15.0) / 100
-            talents["SHIELD_SPEC"] = 1 + per * rank("Shield Specialization")
-            values["SS_REFUND"] = values["SS_REFUND"] * share("Shield Specialization")
-        if moved("Sacred Duty"):
-            back = r0.get("Sacred Duty", 0) - rank("Sacred Duty")
+            talents["SHIELD_SPEC"] = 1 + per * tree.rank("Shield Specialization")
+            values["SS_REFUND"] = values["SS_REFUND"] * tree.share("Shield Specialization")
+        if tree.moved("Sacred Duty"):
+            back = tree.saved.get("Sacred Duty", 0) - tree.rank("Sacred Duty")
             cd = self.rank_value("Sacred Duty", r"spells by (\d+) sec", 30.0)
             forb = self.rank_value("Sacred Duty", r"Forbearance by (\d+) sec", 5.0)
             for name in (ps.BULWARK, "Divine Shield", "Divine Protection"):
@@ -213,68 +226,77 @@ class TalentEffects:
             fields["forbearance_seconds"] = sheet.forbearance_seconds + forb * back
         for name, spell in (("Templar's Bulwark", ps.BULWARK), ("Holy Shield", ps.SHIELD),
                             ("Swift Judgement", ps.SWIFT)):
-            if name in nodes and not rank(name):
+            if name in tree.nodes and not tree.rank(name):
                 spells.pop(spell, None)
-        if "Holy Shield" in nodes and not rank("Holy Shield"):
+        if "Holy Shield" in tree.nodes and not tree.rank("Holy Shield"):
             talents["HOLY_SHIELD"] = False
+
+    def _shared_talents(self, tree, sheet, spells, fields, char):
+        """Hit, procs and mana talents any build may take."""
         melee = spell = 0.0
-        if moved("Precision"):
-            melee = self.rank_value("Precision", r"hit by (\d+)%", 1.0) * (rank("Precision") - r0["Precision"])
+        if tree.moved("Precision"):
+            melee = self.rank_value("Precision", r"hit by (\d+)%", 1.0) \
+                * (tree.rank("Precision") - tree.saved["Precision"])
             char["HIT"] = char["HIT"] + melee
-        if rank("Divine Precision"):
-            spell = self.rank_value("Divine Precision", r"Holy spells by (\d+)%", 2.0) * rank("Divine Precision")
+        if tree.rank("Divine Precision"):
+            spell = self.rank_value("Divine Precision", r"Holy spells by (\d+)%", 2.0) * tree.rank("Divine Precision")
         if melee or spell:
             fields["table"] = shifted(sheet.table, melee / 100, spell / 100)
-        if rank("Vindication"):
+        if tree.rank("Vindication"):
             fields["vindication"] = (VINDICATION_CHANCE, self.rank_value("Vindication", r"Power by (\d+)", 58.0)
-                                     * rank("Vindication"), VINDICATION_SECONDS, self.spread)
-        if rank("Vengeance"):
-            fields["vengeance"] = (self.rank_value("Vengeance", r"dealt by (\d+)%", 1.0) / 100 * rank("Vengeance"),
+                                     * tree.rank("Vindication"), VINDICATION_SECONDS, self.spread)
+        if tree.rank("Vengeance"):
+            fields["vengeance"] = (self.rank_value("Vengeance", r"dealt by (\d+)%", 1.0) / 100 * tree.rank("Vengeance"),
                                    5, 30.0)
-        if rank("Eye for an Eye"):
+        if tree.rank("Eye for an Eye"):
             fields["crit_reflect"] = self.rank_value("Eye for an Eye", r"cause (\d+)%", 5.0) / 100 \
-                * rank("Eye for an Eye")
-        if rank("Spiritual Focus"):
+                * tree.rank("Eye for an Eye")
+        if tree.rank("Spiritual Focus"):
             fields["focus_chance"] = self.rank_value("Spiritual Focus", r"a (\d+)% chance", 14.0) / 100 \
-                * rank("Spiritual Focus")
-        if rank("Reverence"):
-            fields["casting_regen"] = self.rank_value("Reverence", r"Allows (\d+)%", 15.0) / 100 * rank("Reverence")
-        if rank("Consecrated Ground"):
+                * tree.rank("Spiritual Focus")
+        if tree.rank("Reverence"):
+            fields["casting_regen"] = self.rank_value("Reverence", r"Allows (\d+)%", 15.0) / 100 \
+                * tree.rank("Reverence")
+        if tree.rank("Consecrated Ground"):
             fields["ground_bonus"] = self.rank_value("Consecrated Ground", r"(\d+)% increased", 5.0) / 100 \
-                * rank("Consecrated Ground")
-        if rank("Healing Light"):
-            more = 1 + self.rank_value("Healing Light", r"by (\d+)%", 4.0) / 100 * rank("Healing Light")
+                * tree.rank("Consecrated Ground")
+
+    def _holy_and_retribution(self, tree, enc, spells, fields, char):
+        """Holy and Retribution talents the saved build lacks; returns enc, with creature types for Repentance."""
+        nodes = self.ctx.nodes
+        if tree.rank("Healing Light"):
+            more = 1 + self.rank_value("Healing Light", r"by (\d+)%", 4.0) / 100 * tree.rank("Healing Light")
             for name in (ps.HOLY_LIGHT, ps.FLASH):
                 if name in spells and spells[name].heal:
                     lo, hi = spells[name].heal
                     spells[name] = replace(spells[name], heal=(lo * more, hi * more))
-        if rank("Champion of the Light"):
-            r = rank("Champion of the Light")
+        if tree.rank("Champion of the Light"):
+            r = tree.rank("Champion of the Light")
             char["SP"] = char["SP"] + self.rank_value("Champion of the Light", r"(\d+)% of your Intellect", 12.0) \
                 / 100 * r * char["INT"]
             if ps.HAMMER in spells:
                 cut = self.rank_value("Champion of the Light", r"Hammer of Wrath by ([\d.]+) sec", 0.2) * r
                 spells[ps.HAMMER] = replace(spells[ps.HAMMER], cast_time=max(0.0, spells[ps.HAMMER].cast_time - cut))
-        if rank("Purifying Power") and ps.EXORCISM in spells:
+        if tree.rank("Purifying Power") and ps.EXORCISM in spells:
             cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%",
-                                  17.0) / 100 * rank("Purifying Power")
+                                  17.0) / 100 * tree.rank("Purifying Power")
             spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
-        if rank("Seal of Command"):
+        if tree.rank("Seal of Command"):
             spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST, gcd=GCD)
             fields["command"] = (ps.COMMAND_PPM, self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100,
                                  *COMMAND_JUDGEMENT)
-        if rank("Holy Shock"):
+        if tree.rank("Holy Shock"):
             low, high = (number(nodes["Holy Shock"]["text"], p, d) for p, d in ((r"causing (\d+) to", 161.0),
                                                                                 (r"to (\d+) Holy damage", 172.0)))
             spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
                                              holy_range=(low, high))
-        if rank("Repentance"):
+        if tree.rank("Repentance"):
             spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
                                              flee_seconds=REPENTANCE_SECONDS)
             # Upper bound: the pulls carry no creature types, so every enemy counts as a Humanoid.
             enc = replace(enc, mobs=tuple(m if m.creature_type else replace(m, creature_type="Humanoid")
                                           for m in enc.mobs))
-        return talents, values, spells, fields, char, enc
+        return enc
 
     def orders_for(self, b, spells):
         """The band's orders a build can play: the base orders without spells it lacks, then with Seal of Command
