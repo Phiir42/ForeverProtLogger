@@ -26,6 +26,7 @@ from ability_formulas import (  # noqa: F401  (model.armor_constant etc. for loa
     ENEMY_CRIT_LEVEL, LOW_LEVEL_ENEMY_CRIT, armor_constant, enemy_crit, physical_share,
 )
 
+from run_rejected import RunRejected
 from stat_changes import RES_BY_STAT, RES_SCHOOLS, RES_STAT, stat_steps  # noqa: F401 (loaded model API)
 
 
@@ -256,7 +257,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):  # n
     two = tal.get('TWO_ROLL', False)
     # A full table leaves no hits; the two-roll table also divides by the share not avoided.
     if avoid > 1.0 or (two and avoid >= 1.0):
-        raise ValueError('attack table overflow')
+        raise RunRejected('attack table overflow')
     c_front = min(c, 1.0 - avoid)       # two-roll first roll: crits past the avoidance fall off the table
     S_hit = S_crit = S_blk = S_bcrit = S_hs = S_red = S_hsup = 0.0
     for i in range(len(t)):

@@ -18,6 +18,8 @@
    changes larger than their standard error. It never edits the model.
 
 Stops (exit status 2) and lists them when an active buff isn't in constants.yaml's buff table.
+Exits with status 3 (run_rejected.EXIT_STATUS) when the selected run can't be exported: no matching pulls, none of
+them in a combat log, or an unusable snapshot.
 """
 import argparse
 import sys

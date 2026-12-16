@@ -38,6 +38,7 @@ import defense_observations
 from checkout_lock import RefreshBusy, builds_held, checkout_lock
 from generated import write_atomic
 import snapshot_archive
+import run_rejected
 from run_windows import local, runs, slug
 import step_cache
 import table_install
@@ -273,20 +274,6 @@ def part_outputs(args):
     return args, outputs
 
 
-def rejected_run(script, stderr):
-    """The exporters also use exit code 2 for I/O errors. Only known data rejections permit an older run."""
-    message = stderr.strip()
-    if script == "fpl_export.py":
-        return message.removeprefix("fpl_export: ").startswith((
-            "no pulls match:", "none of the selected pulls is in a combat log", "snapshot #", "no snapshot #"))
-    if script == "build_item_scores.py":
-        return message.removeprefix("Cannot build item scores: ").startswith((
-            "attack table overflow", "No matched pulls with both starting mana and duration",
-            "No named boss or incoming attackers", "No encounter has an inventory comparison",
-            "Use a single-instance export", "Krol'dok healing calibration belongs to a different zone"))
-    return False
-
-
 def reuse(cache, key, outputs):
     """The stored entry for key, its files written back, or None when the step has to run. A cache that can't be
     read or written runs the step."""
@@ -343,7 +330,7 @@ def step(log, *args, cache=None):
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
     took = "reused: nothing it reads changed" if entry else f"{time.monotonic() - started:.0f} s"
     log.append(f"- `{name}` {'ok' if ok else 'failed'} ({took}): " + " / ".join(tail))
-    if result.returncode == 2 and rejected_run(name, result.stderr):
+    if result.returncode == run_rejected.EXIT_STATUS:
         return None
     return ok
 

@@ -9,6 +9,7 @@ import fpl_logs
 import fpl_logvalues
 import fpl_sv
 import combatlog_pulls
+from run_rejected import RunRejected
 def item_key(link):
     """Match Lua's item variant key. Omit display level, specialization and instance owner."""
     if not isinstance(link, str):
@@ -80,7 +81,7 @@ def match_recordings(data, consts, paths=None):
     selected = [p for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
                 and p.get("length", 0) > 0]
     if not selected:
-        raise ValueError("No matched pulls with both starting mana and duration")
+        raise RunRejected("No matched pulls with both starting mana and duration")
     times = [fpl_sv.epoch_of(p["start"]) for p in selected]
     wanted = {log_id(p["log"]) for p in selected}
     found = {}
@@ -128,7 +129,7 @@ def encounter_groups(observations, zone=None):
     one that the per-zone calibrations and the tables' heading use for pulls pooled from several."""
     zones = {p["zone"] for _, p in observations} if zone is None else {zone}
     if len(zones) != 1:
-        raise ValueError("Use a single-instance export to retain its combat calibration")
+        raise RunRejected("Use a single-instance export to retain its combat calibration")
     bosses, packs = collections.defaultdict(list), collections.defaultdict(list)
     for pair in observations:
         native = pair[1]
@@ -144,7 +145,7 @@ def encounter_groups(observations, zone=None):
     groups = sorted(bosses.items())
     groups.extend((k, packs[k]) for k in BANDS if packs[k])
     if not groups:
-        raise ValueError("No named boss or incoming attackers in this export")
+        raise RunRejected("No named boss or incoming attackers in this export")
     return zones.pop(), groups
 
 

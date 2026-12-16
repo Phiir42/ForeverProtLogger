@@ -139,7 +139,8 @@ consumables) from the latest save and copies the three tables (`ItemScoreData.lu
 `AdviceData.lua`) into the installed addon, so `/reload` in game loads them. It takes
 the latest snapshot (current gear, talents and level) and the most recent dungeon run with combat logging, and falls
 back to an older run when the score builder can't use one (a dungeon far below your level gives "attack table
-overflow"). It installs nothing when the gear scores can't be built or when the tables are unchanged, and a failed
+overflow"). The export and the score builder mark such a run by exiting with status 3
+(`model/run_rejected.py`); any other failure stops the refresh. It installs nothing when the gear scores can't be built or when the tables are unchanged, and a failed
 rotation or advice step leaves that table as it was; each run's steps are in `inputs\auto\last-refresh.md`. It
 doesn't install the addon's own code: run `deploy.ps1` for that, once after an addon update that adds a table.
 

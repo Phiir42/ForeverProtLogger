@@ -15,6 +15,7 @@ from recordings import item_key, match_recordings
 import model_modes
 import rotation_observations
 from score_tables import ROOT, build, gear_inputs, history_argument
+from run_rejected import EXIT_STATUS, RunRejected
 
 
 def main():
@@ -66,6 +67,8 @@ def main():
             plan = seal_planner.build(data, db, consts, pairs, traces, gear_only=True)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
             write_atomic(args.report, item_score_report.report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
+    except RunRejected as exc:
+        parser.exit(EXIT_STATUS, f"Cannot build item scores: {exc}\n")
     except (ValueError, fpl_common.Stop, OSError) as exc:
         parser.exit(2, f"Cannot build item scores: {exc}\n")
     print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items, "
