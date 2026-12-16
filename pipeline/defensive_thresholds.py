@@ -91,7 +91,7 @@ def experiment_row(orders, runs):
     def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
                 low=None):
         n = len(encounter.mobs)
-        band = st.band_of(n)
+        band = st.band_of_count(n)
         spells = {**setup.spells, **setup.held_spells}
         if not any(name in spells for name in DEFENSIVE):
             return None

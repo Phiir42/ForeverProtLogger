@@ -169,7 +169,8 @@ def _error_text(err, measure):
 
 def summary(row, errors=None, previous=None):
     """The run's Markdown summary. `errors` and `previous` are this and the earlier weight-errors.json."""
-    when = dt.datetime.fromisoformat(row["session"]).strftime("%d %B %Y").lstrip("0")
+    first = min((p["start"] for p in row["pulls"] if p.get("start")), default=row["session"])
+    when = dt.datetime.fromisoformat(first).strftime("%d %B %Y").lstrip("0")
     lines = [f"# {row['zone']}, {when}", "",
              f"Level {row['level']}, {len(row['pulls'])} pulls replayed from the log ({row['history_pulls']} in the "
              f"history), {'first visit' if row['first_visit'] else 'seen before'}, "
@@ -222,10 +223,13 @@ def advice_lines(row):
             continue
         r, a = recorded[band], advice[band]
         parts = []
-        for m in ("taken", "lowest", "threat", "spent"):
+        for m in ("taken", "lowest", "threat"):
             err = _error(a.get(m), r.get(m), m)
             if err is not None:
                 parts.append(f"{SHORT[m].lower()}{_error_text(err, m)}")
+        # Mana regeneration can make net spending zero or negative, reversing percentage comparisons.
+        if a.get("spent") is not None and r.get("spent") is not None:
+            parts.append(f"net mana spent per pull ({a['spent'] - r['spent']:+.0f})")
         if parts:
             out.append(f"- {band} ({r['pulls']} pulls): " + ", ".join(parts))
     if not out:

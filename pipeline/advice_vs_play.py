@@ -85,7 +85,7 @@ def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
     def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
                 low=None):
-        band = st.band_of(len(encounter.mobs))
+        band = st.band_of_count(len(encounter.mobs))
         spells = setup.spells
         policies = policies_for(orders, setup, encounter)
         fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
@@ -107,7 +107,7 @@ def experiment_row(orders, runs):
 
 
 def policies_for(orders, setup, encounter):
-    band = st.band_of(len(encounter.mobs))
+    band = st.band_of_count(len(encounter.mobs))
     spells = setup.spells
     policies = {k: st.priority(order, reserve, spells) for k, (order, reserve) in orders[band].items()}
     order, reserve = orders[band]["sustain"]

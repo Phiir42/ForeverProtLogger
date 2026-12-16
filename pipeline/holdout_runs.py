@@ -149,7 +149,7 @@ _JOB = {}
 
 def _case(setup, fight, shape, healer):
     fight = dict(fight, MOB_ARMOR=af.mob_armor(fight["MOB_LVL"]))
-    sheet, enc, start = gc.dynamic_case(setup, fight, shape)
+    sheet, enc, start = eh.dynamic_case(setup, fight, shape)
     if healer:
         enc = replace(enc, healer=healer)
     return sheet, enc, start
@@ -176,7 +176,7 @@ def play_shape(task):
         auto = st.Auto(policies_for(orders, sheet, enc), LOW_HEALTH, SAVE_SHARE)
         results = ps.simulate(sheet, enc, start, auto, runs=runs, seed=seed)
         out["advice"] = _measures(results, sheet, start, enc)
-        trash = st.band_of(len(enc.mobs))
+        trash = st.band_of_count(len(enc.mobs))
         out["orders"] = {}
         for label, (order, reserve) in candidates(orders[trash], sheet.spells):
             policy = st.priority(order, reserve, sheet.spells)

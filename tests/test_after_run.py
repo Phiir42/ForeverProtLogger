@@ -48,6 +48,17 @@ def row(first_visit=True):
 
 
 class Finished(unittest.TestCase):
+    def test_run_after_midnight_with_net_mana_gain(self):
+        run = row()
+        for pull in run["pulls"]:
+            pull["start"] = "2026-12-16T00:43:31.259"
+            pull["recorded"]["spent"] = -23
+            pull["advice"]["spent"] = 569
+        text = ar.summary(run)
+        self.assertIn("# Alcaz Prison, 16 December 2026", text)
+        self.assertIn("net mana spent per pull (+592)", text)
+
+
     def test_a_run_counts_once_its_last_pull_is_settle_seconds_old(self):
         sessions = history(("2026-12-15T11:43:09", "Alcaz Prison", 12, 10_000.0),
                            ("2026-12-15T11:43:09", "Maraudon", ar.MIN_RUN_PULLS - 1, 5_000.0))
