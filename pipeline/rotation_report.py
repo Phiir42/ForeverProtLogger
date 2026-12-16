@@ -871,7 +871,7 @@ def main():
             report += rd.event_plan_report(complete)
             if complete["cumulative"]:
                 report += rotation_cumulative.report(complete["cumulative"], event_report.band_lines)
-            table = rd.addon_data(complete, c, observations.spell_rules(snap))
+            table = rd.addon_data(complete, c, observations.replay_spells(snap))
             rd.apply_timing(table, args.addon_data.with_name("forecast-validation.json"))
             table["enemies"] = enemies
             table["ground_ranks"] = [dict(rank=k, spell_id=v["spell_id"], cost=v["mana"])
