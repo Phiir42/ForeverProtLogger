@@ -147,7 +147,10 @@ class DungeonHistory(unittest.TestCase):
         self.assertIsNone(add["life"])
         self.assertEqual(add["damage"],10)
         row["enemies"][0].update(level=48, hp=8311, spells={"Melee": 10, "Bolt": 3, "Burn": 2, "Cleave": 1})
-        report = history.describe_profiles(history.profiles([row]))
+        entries = history.profiles([row])
+        saved = json.loads(json.dumps(dict(guid="player", enemies=entries), allow_nan=False))
+        self.assertIn([48, 8311, 1], [triple for e in saved["enemies"] for triple in e["health"]])
+        report = history.describe_profiles(entries)
         self.assertIn("48 / 8311 (1)", report)
         self.assertIn("Cleave ×1", report)
 

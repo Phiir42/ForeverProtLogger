@@ -267,7 +267,8 @@ def profiles(rows):
         armor = [m["armor"] for m in group if m["armor"] is not None]
         result.append(dict(zone=zone, npc=npc, name=group[-1]["name"], seen=len(group), deaths=len(life),
                            life=median(life) if life else None, armor=median(armor) if armor else None,
-                           health=health, hits=hits, peak=max(m["peak"] for m in group),
+                           health=[(lv, hp, n) for (lv, hp), n in sorted(health.items())],
+                           hits=hits, peak=max(m["peak"] for m in group),
                            schools=schools, resisted=resisted,
                            damage=sum(m["damage"] for m in group), companions=companions[zone,npc].most_common(3)))
     return result
@@ -293,7 +294,7 @@ def describe_profiles(entries):
                         for k,v in sorted(e["schools"].items()) if v["damage"]+v["resisted"]) or "—"
         if e["resisted"]:
             res += " / full resists " + ", ".join(f"{k} ×{n}" for k,n in e["resisted"].most_common())
-        pairs = ", ".join(f"{lv} / {hp} ({n})" for (lv, hp), n in sorted(e["health"].items())) or "Unknown"
+        pairs = ", ".join(f"{lv} / {hp} ({n})" for lv, hp, n in e["health"]) or "Unknown"
         pack = ", ".join(f"{name} ×{n}" for name,n in e["companions"]) or "—"
         lines.append(f"| {e['name']} ({e['npc']}) | {pairs} | {e['seen']} | {e['deaths']} | {life} | "
                      f"{e['damage']/e['seen']:.1f} | {e['peak']} | {hits} | {res} | {pack} |")
