@@ -350,3 +350,27 @@ Version 0.4.0 returns saved swap scores and estimates for eligible new plain gea
 ### Rotation
 
 The [rotation comparison](../docs/tools/refresh.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
+
+### Item model: every Forever item, ability modifiers, conditions (16 December)
+
+Merged: PR 203 (catalog of every Forever item, `config/items/forever_items.json.gz`, 0 unread lines), 204 (item lines
+that change paladin abilities valued on the event simulator, `pipeline/modifier_events.py` ->
+`inputs/auto/ability-modifiers.json`), 206 (silence and disarm procs, Mana Spring Totem), 207 (percent of Spirit and
+armor, spell damage taken debuff as threat), 215 (bleed and stun conditional lines at the measured share of pull time,
+`pipeline/condition_shares.py` -> `inputs/auto/conditions-on-you.json`, refreshed daily). This branch adds
+`pipeline/item_events.py` (one item swap scored on the event simulator, per band and per boss) and corrects the
+condition name lists.
+
+Open:
+- `condition_shares.CONDITIONS` matches bleeds and stuns by effect name. On Chris's logs (1,253 pulls) bleeds were
+  0-2.2% of pull time and stuns 0.6-2%. Rend Flesh, Muscle Tear, Tendon Rip, Grievous Garrote and Rending Whirl were
+  added as bleeds from the names alone; check each on Wowhead /forever (Mechanic: Bleeding) and remove any that is not.
+- The in-game estimate and gear tables still use the rate model for item swaps. `item_events.py` gives the event
+  simulator's value for one swap (Girdle of Extracted Answers vs Warder's Belt with Shieldsworn: +3 single target, +12
+  2-4, +16 5+, +15 bosses, Stamina equivalents). A next step is running it for the gear plan's top candidates and
+  comparing with the rate model's scores.
+- Summoned helpers (whelps, ancestors, dragonling) stay unvalued: Forever's NPC data has no damage or healing numbers.
+- Ability modifier values come from 2 runs per pull; Judgement of the Crusader and Hammer of Justice values on single
+  targets have standard errors of about 8 Stamina. Dungeons hide creature types, so the Beast Holy Strike line is 0.
+- Alcaz Prison has no recorded pulls; its bosses in the single boss band are projected (`upcoming_dungeons.py`), and
+  condition shares there use the recorded bands.

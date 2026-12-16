@@ -11,16 +11,18 @@ from generated import write_atomic
 from pull_bands import band_of
 
 # Effect names of each condition. Bleeds: the physical damage-over-time effects of creatures (Wowhead's "Mechanic:
-# Bleeding"); stuns: creature stuns and knockdowns.
+# Bleeding"); stuns: creature stuns and knockdowns, not roots (Frost Nova) or incapacitates (Gouge, Sap). Rend Flesh,
+# Muscle Tear, Tendon Rip, Grievous Garrote and Rending Whirl are counted as bleeds by name from Chris's 12-16 logs;
+# their tooltips are not checked yet.
 CONDITIONS = {
     "bleed": {"Rend", "Deep Wound", "Deep Wounds", "Rupture", "Garrote", "Lacerate", "Gash", "Gore", "Rip", "Rake",
               "Puncture", "Puncture Armor", "Bleed", "Bleeding", "Bloodletting", "Hemorrhage", "Serrated Bite",
               "Savage Rend", "Rending Claws", "Wound", "Infected Wound", "Flay", "Impale", "Thrash", "Tear Flesh",
-              "Shred", "Barbed Sting", "Bloody Bite", "Rending Strike"},
+              "Shred", "Barbed Sting", "Bloody Bite", "Rending Strike", "Rend Flesh", "Muscle Tear", "Tendon Rip",
+              "Grievous Garrote", "Rending Whirl"},
     "stun": {"Stun", "Bash", "Kidney Shot", "Cheap Shot", "War Stomp", "Knockdown", "Trample", "Charge Stun",
              "Concussion Blow", "Hammer of Justice", "Stomp", "Ground Stomp", "Head Crack", "Smite Stomp",
-             "Sap", "Gouge", "Pounce", "Ravage", "Crushing Blow", "Shield Slam", "Earthquake", "Thunderclap Stun",
-             "Paralyze", "Petrify", "Freeze", "Frost Nova", "Web", "Web Spray", "Fist of Ragnaros", "Boulder"},
+             "Pounce", "Ravage", "Crushing Blow", "Earthquake", "Fist of Ragnaros", "Boulder"},
 }
 OUT = Path(fpl_common.CONDITIONS)
 
