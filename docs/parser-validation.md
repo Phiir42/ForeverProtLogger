@@ -37,6 +37,31 @@ the safe rows by less than the survival tolerance, even when the incumbent was a
 on net threat; on the boss band that kept the Seal of the Crusader order (survival cost 1.028 +/- 0.005 against
 1.003 +/- 0.005, net threat 285.6 against 337.6). It now keeps the incumbent only when its net threat is within the
 tolerance of the best (`survival_only_reversal`). On this snapshot no pack band changed.
+## Holy Wrath, 16 December 2026
+
+Holy Wrath rank 1 (spell 2812) is modeled from its WoW Forever spell data, since no cast is logged yet: 368 to 434
+Holy damage plus 0.19 of spell power to every engaged Undead and Demon enemy, a 2 s stun on each, 2 s cast, 1 min
+cooldown, 645 mana before talents. Its miss and crit follow Exorcism (Judgement's spell miss, 1.5 times on the
+spell crit chance) and the stun follows Hammer of Justice's miss rate. As with Hammer of Wrath, nothing is dodged,
+parried or blocked during the cast, hits set it back, and the cost and cooldown start at the end of the cast.
+
+`live_encounters.holy_wrath_check` tries it first, early (before the first of Holy Strike, Consecration, Hammer of
+Wrath and Exorcism) and last in each band's installed order, with every enemy typed Undead, Exorcism kept where its
+own check put it, and the exorcism_choice rule (8% margin). Maraudon snapshot 217 (level 51, 76 Holy power, cost
+taken as 580 for the 10% discount the saved Consecration rank 3 shows), 4 trials per pull with the group healer,
+two seed blocks:
+
+| Band | Pulls | Without: net TPS, taken | Best place | Its net TPS, taken | Verdict |
+|---|---:|---|---|---|---|
+| 1 attacker | 28 | 393 to 413, 637 to 641 | last | 357 to 371 (-9%), 635 to 641 | out |
+| 2-4 attackers | 168 | 410 to 412, 3,700 to 3,732 | last | 439 to 440 (+7%), 3,753 to 3,779 (+1.3%) | out (under 8%) |
+| 5+ attackers | 161 | 457 to 461, 7,774 to 7,776 | early | 478 (+4%), 7,888 to 7,927 (+1.7%) | out (under 8%) |
+
+It casts about once per pull (60 s cooldown against 31 s and 48 s pulls) for 940 and 1,255 damage on 2-4 and 5+
+pulls, against 1,220 mana spent per pull without it. The 2 s without avoidance cancels most of what the stun saves:
+last on 5+ pulls raises damage taken by 4.6%, because it then comes at low health in long pulls. With these margins
+the refresh leaves it out of every band; it enters when a later sheet (more Holy power, rank 2 at level 60) or logged
+casts move it past the margin. The addon then adds it against Undead and Demon targets as it does Exorcism.
 
 ## Single boss plans on the event simulator, 16 December 2026
 

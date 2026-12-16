@@ -5,10 +5,10 @@
 ### Changed
 
 - `live_encounters.refine` compares the Single boss order on the event simulator, with the timed search's order
-  without Seal of the Crusader as an added candidate, and runs the Hammer of Wrath, Exorcism, Hammer of Justice,
-  Turn Undead and aura checks on the chosen order. `boss_checks` is removed. On Maraudon snapshot 216 the boss
-  order drops Seal of the Crusader (18% more net threat, 379 less mana per pull), Hammer of Wrath leaves it and
-  the boss aura is Retribution Aura (docs/parser-validation.md).
+  without Seal of the Crusader as an added candidate, and runs the Hammer of Wrath, Exorcism, Holy Wrath, Hammer
+  of Justice, Turn Undead and aura checks on the chosen order. `boss_checks` is removed. On Maraudon snapshot 216
+  the boss order drops Seal of the Crusader (18% more net threat, 379 less mana per pull), Hammer of Wrath leaves
+  it and the boss aura is Retribution Aura (docs/parser-validation.md).
 - The boss opener is Seal of Fury at any mana when the event simulator's boss order has no Seal of the Crusader
   (`rotation_data.event_opening`).
 
@@ -16,6 +16,14 @@
 
 - `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
   when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+## 0.5.114: Holy Wrath
+
+The event simulator models Holy Wrath (`pull_sim`, `live_encounters.holy_wrath_check`): a 2 s cast that hits and
+stuns every engaged Undead and Demon enemy. The refresh checks it first, early and last in each band against
+all-Undead pulls; on Maraudon snapshot 217 it stays out of every band (docs/parser-validation.md, "Holy Wrath").
+RotationData.lua carries `holy_wrath` on a profile where the check places it, and the addon then adds it against
+Undead and Demon targets after Exorcism (`RotationAdvice.lua`).
+
 ## 2026-12-16: Fear immunity and resistance use effects (addon 0.5.113)
 
 Glimmering Mithril Insignia's "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min

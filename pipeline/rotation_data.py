@@ -16,7 +16,7 @@ import pull_bands
 import rotation_cumulative
 import seal_planner
 from pull_rules import (
-    CRUSADER, EXORCISM, FURY, GROUND, HAMMER, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
+    CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
 )
 from rotation_search import run_priority
 from rotation_table import ATTACKERS, addon_data, apply_timing, _live_plans  # noqa: F401  (rd.addon_data etc.)
@@ -335,10 +335,10 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             opening = event_opening(label, checks, order)
             if opening:
                 profiles[name]["opening"] = opening
-            # Where Exorcism goes when the target is Undead or Demon (live_encounters.exorcism_check).
-            exorcism = checks.get("exorcism")
-            if exorcism and exorcism["place"] and EXORCISM in character.spells:
-                profiles[name]["exorcism"] = exorcism["place"]
+            # Where Exorcism and Holy Wrath go against Undead and Demon targets (live_encounters checks).
+            for field, spell in (("exorcism", EXORCISM), ("holy_wrath", HOLY_WRATH)):
+                if (checks.get(field) or {}).get("place") and spell in character.spells:
+                    profiles[name][field] = checks[field]["place"]
             # The aura the event simulator picks for the band (live_encounters.aura_check).
             aura = checks.get("aura")
             if aura and aura["pick"] in character.spells:

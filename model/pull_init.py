@@ -12,7 +12,8 @@ from pull_events import (
     _SPECIAL_REDOUBT,
 )
 from pull_rules import (
-    EXORCISM, HOLY_SHOCK, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE, SOURCES, TURN,
+    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
+    SOURCES, TURN,
     HealerState, OgreState, Priority, gcd_scale, regen,
 )
 
@@ -44,6 +45,8 @@ class PullInit:
             self.rng_exorcism = _stream(seed, "exorcism")
         if HOLY_SHOCK in self.spells:
             self.rng_shock = _stream(seed, "shock")
+        if HOLY_WRATH in self.spells:
+            self.rng_wrath = _stream(seed, "holy_wrath")
         # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
         self.rng_heal = _stream(seed, "heal")
         # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
@@ -111,7 +114,7 @@ class PullInit:
         self.swing_at = [math.inf] * n
         # The end of a stun or a fear on each enemy: it acts again then.
         self.stunned_until = ([0.0] * n if JUSTICE in setup.spells or TURN in setup.spells
-                              or REPENTANCE in setup.spells
+                              or REPENTANCE in setup.spells or HOLY_WRATH in setup.spells
                               or (JUSTICE_SEAL in setup.spells and setup.justice_stun_seconds) else None)
         self.turned = None                   # the enemy Turn Undead last sent fleeing
         self.repented = None                 # the enemy Repentance holds; any damage to it ends that

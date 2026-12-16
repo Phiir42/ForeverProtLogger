@@ -8,7 +8,7 @@ import statistics
 import _paths  # noqa: F401  (model/ on the import path)
 import ability_formulas as af
 import seal_planner
-from pull_rules import CRUSADER, EXORCISM, FURY, GROUND, JUDGE, SHIELD, SWIFT, WISDOM
+from pull_rules import CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUDGE, SHIELD, SWIFT, WISDOM
 
 
 ATTACKERS = re.compile(r"(\d+)(?:-(\d+)|(\+))? attackers?")
@@ -60,6 +60,9 @@ def addon_data(result, consts, spells):
         if profile.get("exorcism"):
             entry["exorcism"] = profile["exorcism"]
             used.add(EXORCISM)
+        if profile.get("holy_wrath"):
+            entry["holy_wrath"] = profile["holy_wrath"]
+            used.add(HOLY_WRATH)
         if profile.get("aura"):
             entry["aura"] = profile["aura"]
         if profile.get("theory"):
