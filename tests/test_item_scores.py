@@ -271,6 +271,14 @@ class ItemScoresTest(unittest.TestCase):
         self.game.lua.execute("""Mock.equip(6, { id = 30002, name = "Quest Belt", q = 2, ilvl = 50, req = 45,
             loc = "INVTYPE_WAIST", classID = 4, subID = 4, sell = 100, s = { STA = 10 } })""")
         self.assertIsNone(self.cache["items"][variant(g.GetInventoryItemLink("player", 6))])
+        self.game.lua.execute("""
+            local read = C_TooltipInfo.GetInventoryItem
+            C_TooltipInfo.GetInventoryItem = function(...)
+                local data = read(...)
+                table.insert(data.lines, {leftText="Use: Grow wings."})
+                return data
+            end
+        """)
         # 10 Stamina at weight 1 less the old belt's 4.0 puts the worn belt at +6.0 against the old one.
         lines = self.render(belt)
         self.assertIn((HEADER, "vs Quest Belt"), lines)
@@ -280,6 +288,7 @@ class ItemScoresTest(unittest.TestCase):
         self.shift(True)
         lines = self.render(belt)
         self.assertIn(("Quest Belt is not in the score table: its value is estimated from its stats.", None), lines)
+        self.assertIn(("Quest Belt - Not counted: Use: Grow wings. (no matching effect rule)", None), lines)
         # The worn belt's own tooltip still compares it with the belt worn when the table was built.
         built = self.cache["equipped"][6]["name"]
         self.cache["items"][variant(g.GetInventoryItemLink("player", 6))] = self.game.to_lua(
@@ -473,12 +482,12 @@ class ItemScoresTest(unittest.TestCase):
         texts = ["Vendor belt", "Use: Grow wings.", "(2) Set: More armor"]
         lines = self.render(link, texts=texts)
         self.assertIn(("  Boss", "+15.0"), lines)
-        self.assertIn(("Not counted: Use: Grow wings.", None), lines)
+        self.assertIn(("Not counted: Use: Grow wings. (no matching effect rule)", None), lines)
         self.shift(True)
         lines = self.render(link, texts=texts + ["Equip: Improves your chance to hit by 2%."])
         self.assertIn(("  Boss", "+17.0"), lines)
-        self.assertIn(("Not counted: UNKNOWN 4", None), lines)
-        self.assertIn(("Not counted: candidate set bonuses", None), lines)
+        self.assertIn(("Not counted: UNKNOWN 4 (unknown stat mapping)", None), lines)
+        self.assertIn(("Not counted: candidate set bonuses (requires a full set comparison)", None), lines)
 
     def test_permanent_mana_regeneration_is_not_counted_twice(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -496,7 +505,7 @@ class ItemScoresTest(unittest.TestCase):
                 """)
             effect = f"Equip: Restores 6 {mana} per 5 sec."
             lines = self.render(link, texts=["Vendor belt", effect])
-            self.assertNotIn(("Not counted: " + effect, None), lines)
+            self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
     def test_biome_bonus_counts_in_the_tables_zone(self):
@@ -512,7 +521,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.zone = "Maraudon"
         self.cache.biomes = self.game.to_lua(["marsh and swamp", "haunted", "cavernous or underground"])
         lines = self.render(link, texts=["Vendor belt", effect])
-        self.assertNotIn(("Not counted: " + effect, None), lines)
+        self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
         self.assertIn(("Base value only: tripled in Forest and Grassland areas, not Maraudon", None), lines)
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 8 * 0.5 - 3)
         self.cache.zone = "Dire Maul"
@@ -545,7 +554,7 @@ class ItemScoresTest(unittest.TestCase):
         link = "|Hitem:20111|h[Vendor belt]|h"
         for key in keys:
             lines = self.render(link, texts=["Vendor belt", key])
-            self.assertNotIn(("Not counted: " + key, None), lines)
+            self.assertFalse(any(t.startswith("Not counted: " + key) for t, _ in lines))
         lines = self.render(link, texts=["Vendor belt", "Equip: +18 Attack Power against Beasts."])
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 2.5 - 3)
 
@@ -560,7 +569,7 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Vendor belt", charm])
         self.assertIn(("No fight value: Reduces the hit chance of Charm effects against you by 10%. (charm resistance "
                        "(charms on you are not modeled))", None), lines)
-        self.assertNotIn(("Not counted: " + charm, None), lines)
+        self.assertFalse(any(t.startswith("Not counted: " + charm) for t, _ in lines))
 
     def test_folded_stat_lines_replace_the_stat_token(self):
         """Lines whose amount the game also gives as a stat token are read by the estimate itself, so the token and
@@ -572,7 +581,7 @@ class ItemScoresTest(unittest.TestCase):
         link = "|Hitem:20111|h[Vendor belt]|h"
         line = "Equip: Increases damage and healing done by up to 21 for all magical spells and effects."
         once = self.render(link, texts=["Vendor belt", line])
-        self.assertNotIn(("Not counted: " + line, None), once)
+        self.assertFalse(any(t.startswith("Not counted: " + line) for t, _ in once))
         self.assertAlmostEqual(float(dict(once)["  Boss"]), 21 - 3)        # 21 Spell power once, less the worn belt
 
     def effect_profile(self, i, **rates):
@@ -597,7 +606,7 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
         base = dict(lines)["  Boss"]          # a table without effect rates counts the proc as nothing
         self.shift(True)
-        self.assertIn(("Not counted: an item effect for Boss", None),
+        self.assertIn(("Not counted: mana for Boss (no recorded effect rates)", None),
                       self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."]))
         self.shift(False)
         self.effect_profile(1)
@@ -615,7 +624,7 @@ class ItemScoresTest(unittest.TestCase):
         self.effect_profile(1, struck=1.0)
         self.cache.struck_cooldowns = self.game.to_lua({17774: 120})
         lines = self.render(link, texts=["Mark", effect])
-        self.assertNotIn(("Not counted: " + effect, None), lines)
+        self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
         # 1 landed swing a second x 2% = 0.02 procs a second, 0.02 / (1 + 0.02 x 120) with the cooldown;
         # up 60 x that of combat. 21 x uptime Stamina and Agility (weights 1 and 0.5), less the worn belt's 3.
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 1.2 / 3.4 * 1.5 - 3, places=1)
@@ -633,7 +642,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.profiles[1].effect_weights["Threat (%)"] = 3.0
         self.cache.effect_defaults.fear_lost_share = 0.78
         lines = self.render(link, texts=["Glimmering Mithril Insignia", effect])
-        self.assertNotIn(("Not counted: " + effect, None), lines)
+        self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
         # One use per 600 s; the run's fear pulls are 5%, so a use is ready on min(1, 80 / 30) of them. Fire
         # resistance 10 up min(1, 80/600) x 30/40 of the time at 0.4; fear: 100 x 0.78 x 2.0 x 30/40 / 40 Threat (%)
         # at 3.0. Less the worn belt's 3 Stamina.
@@ -658,7 +667,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.effect_defaults.long_use_s = 300
         self.cache.effect_defaults.fear_lost_share = 0.78
         self.shift(True)
-        self.assertIn(("Not counted: an item effect for Boss", None),
+        self.assertIn(("Not counted: stats for Boss (no fear threat weight)", None),
                       self.render(link, texts=["Glimmering Mithril Insignia", effect]))
 
     def test_damage_heal_and_use_effects_count_through_the_channels(self):
@@ -706,7 +715,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "+5.0"), self.render(link, texts=["Equip: Test"]))
         lines = self.render(link, texts=["Equip: Different effect"])
         self.assertNotIn(("  Boss", "+5.0"), lines)
-        self.assertIn(("Not counted: Equip: Different effect", None), lines)
+        self.assertIn(("Not counted: Equip: Different effect (no matching effect rule)", None), lines)
 
     def test_weapon_damage_and_speed_without_other_stats(self):
         self.game.lua.execute("""
@@ -721,6 +730,20 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render("|Hitem:20112|h[Sword]|h", texts=[dict(leftText="20 - 40 Damage", rightText="Speed 2.00")])
         self.assertIn(("  Boss", "+5.0"), lines)
         self.assertNotIn(("  Pack", "+5.0"), lines)
+
+    def test_missing_profile_weight_still_prices_the_worn_item(self):
+        self.plain_belt("ITEM_MOD_INTELLECT_SHORT")
+        self.cache.item_stats.ITEM_MOD_INTELLECT_SHORT = "Intellect"
+        lines = self.render("|Hitem:20111|h[Belt]|h")
+        self.assertIn(("  Boss", "-3.0"), lines)
+        self.assertIn(("Not counted: Intellect (no stat weight)", None), lines)
+
+    def test_missing_saved_line_price_is_not_a_measured_zero(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        text = "Use: Grow wings."
+        self.cache.profiles[1].line_values = self.game.to_lua({text: 0})
+        lines = self.render("|Hitem:20111|h[Belt]|h", texts=["Belt", text])
+        self.assertIn(("Not counted: Use: Grow wings. for Pack (no saved effect value)", None), lines)
 
     def test_approximate_only_for_plain_items_with_modeled_stats(self):
         self.game.lua.execute("""
@@ -744,7 +767,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
         self.assertIn(("  Boss", "-3.0"), lines)
-        self.assertIn(("Not counted: ITEM_MOD_HIT_RATING_SHORT 12", None), lines)
+        self.assertIn(("Not counted: ITEM_MOD_HIT_RATING_SHORT 12 (unknown stat mapping)", None), lines)
         self.assertNotIn((UNSAVED, None), lines)
         # Stats the client hasn't loaded yet: no estimate.
         self.game.lua.execute("C_Item.GetItemStats = function() return nil end")

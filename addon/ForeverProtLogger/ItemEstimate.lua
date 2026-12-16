@@ -288,11 +288,11 @@ end
 local CHANNEL = { Physical = "Item physical damage per s", Holy = "Item Holy damage per s" }
 local function effectValue(e, profile, cache, stats)
     if e.kind == "known" then
-        local v = type(profile.line_values) == "table" and tonumber(profile.line_values[e.key])
-        return v or 0, v ~= nil, v or 0
+        local v = type(profile.line_values) == "table" and tonumber(profile.line_values[e.key]) or nil
+        return v or 0, v ~= nil, v or 0, "no saved effect value"
     end
     local r = type(profile.effect_rates) == "table" and profile.effect_rates
-    if not r then return 0, false end
+    if not r then return 0, false, 0, "no recorded effect rates" end
     local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
     local w = type(profile.effect_weights) == "table" and profile.effect_weights or {}
     local weights = profile.weights or {}
@@ -303,14 +303,14 @@ local function effectValue(e, profile, cache, stats)
         if threat ~= 0 and not per then fearOk = false
         else fear = threat * (per or 0) end
     end
-    if e.kind == "fear" then return fear, fearOk, fear end
+    if e.kind == "fear" then return fear, fearOk, fear, "no fear threat weight" end
     if e.kind == "stats" then
         local up, worth = effectUptime(e, r, d), 0
         for _, stat in ipairs(e.stats) do
             stats[stat] = (stats[stat] or 0) + e.amount * up
             worth = worth + e.amount * up * (tonumber(weights[stat]) or 0)
         end
-        return fear, fearOk, worth + fear
+        return fear, fearOk, worth + fear, "no fear threat weight"
     end
     local rate = effectRate(e, r, d)
     if e.kind == "mana" then
@@ -326,8 +326,58 @@ local function effectValue(e, profile, cache, stats)
         channel, amount = "Extra attack chance", hits > 0 and e.amount * rate / hits or 0
     end
     local per = tonumber(w[channel])
-    if not per then return 0, false, 0 end
+    if not per then return 0, false, 0, "no effect weight" end
     return amount * per, true, amount * per
+end
+
+local function note(notes, seen, t)
+    if not seen[t] then notes[#notes+1], seen[t] = t, true end
+end
+
+local function previewEffect(t, id, cache, printed, effects, notes, seen)
+    local found
+    local line, mult, biome, how, inside = biomeFactor(t, cache)
+    if biome and not inside then
+        note(notes, seen, how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
+            or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
+    end
+    if line:find("^Equip:") then
+        for _, pair in ipairs(equipPatterns) do
+            local v = tonumber((line:match(pair[1] .. "%.?$")))
+            if v then
+                printed[pair[2]] = (printed[pair[2]] or 0) + v * mult
+                found = true
+                break
+            end
+        end
+    end
+    if not found then
+        -- a line the PC's model reads (model/line_values.py): its value per profile
+        local key = t:gsub("%s+", " ")
+        for _, profile in ipairs(cache.profiles or {}) do
+            if type(profile.line_values) == "table" and profile.line_values[key] ~= nil then
+                effects[#effects + 1], found = { kind = "known", key = key, sd = 0, cooldown = 0 }, true
+                break
+            end
+        end
+    end
+    if not found then
+        local e = readEffect(line, tonumber(id), cache)
+        if e and e.amount then e.amount = e.amount * mult end
+        if e then
+            effects[#effects + 1] = e
+            if not e.chance and not e.known and e.trigger ~= "use" then
+                note(notes, seen, "Assumed proc rate: " .. t:gsub("^Equip: ", ""):gsub("^Chance on hit:? ", ""):gsub("^to ", ""))
+            end
+            found = true
+        end
+    end
+    if not found then
+        -- a line the PC's model gives no fight value (model/line_values.py line_reasons): say why
+        local why = type(cache.line_reasons) == "table" and cache.line_reasons[t:gsub("%s+", " ")]
+        note(notes, seen, why and ("No fight value: " .. t:gsub("^%a+[%a ]*: ", "") .. " (" .. why .. ")")
+            or ("Not counted: " .. t .. " (no matching effect rule)"))
+    end
 end
 
 local function previewStats(link, data, cache)
@@ -343,15 +393,12 @@ local function previewStats(link, data, cache)
     local id, _, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
     local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
-    local function note(t)
-        if not seen[t] then notes[#notes+1], seen[t] = t, true end
-    end
-    if plain(level, "number") and level > cache.level then note("Requires level " .. level) end
-    if plain(setID, "number") and setID > 0 then note("Not counted: candidate set bonuses") end
-    if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note("Gems not evaluated separately") end
+    if plain(level, "number") and level > cache.level then note(notes, seen, "Requires level " .. level) end
+    if plain(setID, "number") and setID > 0 then note(notes, seen, "Not counted: candidate set bonuses (requires a full set comparison)") end
+    if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note(notes, seen, "Gem stats may already be included in item totals") end
     -- A held item or a two-hander takes the shield off: its block and Holy Shield aren't in a stat estimate.
     if loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
-        note("Not counted: shield mechanics and special effects on worn hand gear")
+        note(notes, seen, "Not counted: shield and hand effects (stat estimate only)")
     end
     local unique, matched, block, speed, dps
     for _, line in ipairs(data.lines) do
@@ -365,61 +412,19 @@ local function previewStats(link, data, cache)
         end
         if t:find("^Unique") then
             unique = true
-            if t:find(":") then note("Check unique group limits") end
+            if t:find(":") then note(notes, seen, "Check unique group limits") end
         elseif t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$")) then
-            note(t)
-        elseif t:find("Set:") then note("Not counted: candidate set bonuses")
+            note(notes, seen, t)
+        elseif t:find("Set:") then note(notes, seen, "Not counted: candidate set bonuses (requires a full set comparison)")
         elseif t:find("^Enchanted:") then -- left out of item scores; ItemEnchants.lua shows its value
-        elseif t:find("[Ss]ocket") then note("Not evaluated separately: " .. t)
+        elseif t:find("[Ss]ocket") then note(notes, seen, "Socket stats may already be in item totals: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
-            local found
-            local line, mult, biome, how, inside = biomeFactor(t, cache)
-            if biome and not inside then
-                note(how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
-                    or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
-            end
-            if line:find("^Equip:") then
-                for _, pair in ipairs(equipPatterns) do
-                    local v = tonumber((line:match(pair[1] .. "%.?$")))
-                    if v then
-                        printed[pair[2]] = (printed[pair[2]] or 0) + v * mult
-                        found = true
-                        break
-                    end
-                end
-            end
-            if not found then
-                -- a line the PC's model reads (model/line_values.py): its value per profile
-                local key = t:gsub("%s+", " ")
-                for _, profile in ipairs(cache.profiles or {}) do
-                    if type(profile.line_values) == "table" and profile.line_values[key] ~= nil then
-                        effects[#effects + 1], found = { kind = "known", key = key, sd = 0, cooldown = 0 }, true
-                        break
-                    end
-                end
-            end
-            if not found then
-                local e = readEffect(line, tonumber(id), cache)
-                if e and e.amount then e.amount = e.amount * mult end
-                if e then
-                    effects[#effects + 1] = e
-                    if not e.chance and not e.known and e.trigger ~= "use" then
-                        note("Assumed proc rate: " .. t:gsub("^Equip: ", ""):gsub("^Chance on hit:? ", ""):gsub("^to ", ""))
-                    end
-                    found = true
-                end
-            end
-            if not found then
-                -- a line the PC's model gives no fight value (model/line_values.py line_reasons): say why
-                local why = type(cache.line_reasons) == "table" and cache.line_reasons[t:gsub("%s+", " ")]
-                note(why and ("No fight value: " .. t:gsub("^%a+[%a ]*: ", "") .. " (" .. why .. ")")
-                    or ("Not counted: " .. t))
-            end
+            previewEffect(t, id, cache, printed, effects, notes, seen)
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
-            and c.r > 0.85 and c.g < 0.25 and c.b < 0.25 then note("Check equip requirements") end
+            and c.r > 0.85 and c.g < 0.25 and c.b < 0.25 then note(notes, seen, "Check equip requirements") end
     end
     for _, token in ipairs(cache.item_stats_twice or {}) do twice[token] = true end
     for token, v in pairs(raw) do
@@ -430,19 +435,59 @@ local function previewStats(link, data, cache)
         if stat then stats[stat] = (stats[stat] or 0) + v
         elseif v ~= 0 and not twice[token] and not (dps and token == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT") then
             local label = _G[token]
-            note("Not counted: " .. (plain(label, "string") and label or token) .. " " .. v)
+            note(notes, seen, "Not counted: " .. (plain(label, "string") and label or token) .. " " .. v .. " (unknown stat mapping)")
         end
     end
     for stat, v in pairs(printed) do stats[stat] = v end
     if block then stats["Block value"] = (stats["Block value"] or 0) + block end
     if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
-    if matched then note("Not counted: " .. preview.text) end
-    if loc:find("WEAPON") and not dps then note("Not counted: weapon damage and speed on both items") end
+    if matched then note(notes, seen, "Not counted: " .. preview.text .. " (preview requires an exact match)") end
+    if loc:find("WEAPON") and not dps then note(notes, seen, "Not counted: weapon damage and speed (incomplete tooltip)") end
     -- An item with nothing the scores read still gets a value: what you lose by taking the worn item off, with
     -- its effects named as not counted (Chris, 2026-12-14: never leave a score blank).
-    return { slots = slots, stats = stats, notes = notes, note = note, twoHand = loc == "INVTYPE_2HWEAPON",
-        unique = unique and id, speed = speed, dps = dps, effects = effects,
-        bare = not next(stats) and not dps and not effects[1] }
+    return { slots = slots, stats = stats, notes = notes, seen = seen, twoHand = loc == "INVTYPE_2HWEAPON",
+        unique = unique and id, speed = speed, dps = dps, effects = effects }
+end
+
+local function profileValue(item, profile, cache)
+    local weights, value = profile.weights or {}, 0
+    -- The survival part alone, from the survival weights; nil when a part of the comparison has none (weapon
+    -- damage and speed are scored as one blended value).
+    local sw = type(profile.survival_weights) == "table" and profile.survival_weights or nil
+    local surv = sw and 0 or nil
+    -- The margin from the net stat change, the weapon part and any scored worn item; nil for an older table.
+    local errors = type(profile.weight_errors) == "table" and profile.weight_errors or nil
+    local weaponPart = 0
+    if item.dps then
+        surv = nil
+        local w = profile.weapon
+        if w then
+            value = (item.dps - w.dps) * w.per_dps + (item.speed - w.speed) * w.per_second
+            weaponPart = value * (tonumber(profile.weapon_error) or 0)
+        else note(item.notes, item.seen, "Not counted: weapon damage and speed (no weights for " .. profile.label .. ")") end
+    end
+    local stats, rateError = item.stats, 0
+    if item.effects[1] then
+        stats = {}
+        for stat, v in pairs(item.stats) do stats[stat] = v end
+        for _, e in ipairs(item.effects) do
+            local v, ok, worth, reason = effectValue(e, profile, cache, stats)
+            -- an effect this table can't price counts as nothing, with a note; the score still shows
+            value = value + v
+            if not ok then
+                note(item.notes, item.seen, "Not counted: " .. (e.key or e.kind) .. " for " .. profile.label
+                    .. " (" .. reason .. ")")
+            end
+            if v ~= 0 and not e.fear then surv = nil end  -- a fear counts no survival cost
+            rateError = rateError + ((worth or 0) * e.sd) ^ 2
+        end
+    end
+    for stat, v in pairs(stats) do
+        if weights[stat] then value = value + v * weights[stat]
+        else note(item.notes, item.seen, "Not counted: " .. stat .. " (no stat weight)") end
+        if surv then surv = surv + v * (sw[stat] or 0) end
+    end
+    return weights, sw, errors, value, surv, weaponPart, rateError
 end
 
 -- onlySlot limits the comparison to that slot: ItemScores.lua prices the item worn there now against the item the
@@ -459,44 +504,9 @@ local function approximate(link, data, cache, onlySlot)
     local scores = {}
     for i, profile in ipairs(cache.profiles) do
         local best
-        local weights, value, counted = profile.weights or {}, 0, false
-        -- The survival part alone, from the survival weights; nil when a part of the comparison has none (weapon
-        -- damage and speed are scored as one blended value).
-        local sw = type(profile.survival_weights) == "table" and profile.survival_weights or nil
-        local surv = sw and 0 or nil
-        -- The margin from the net stat change, the weapon part and any scored worn item; nil for an older table.
-        local errors = type(profile.weight_errors) == "table" and profile.weight_errors or nil
-        local weaponPart = 0
-        if item.dps then
-            surv = nil
-            local w = profile.weapon
-            if w then
-                value = (item.dps - w.dps) * w.per_dps + (item.speed - w.speed) * w.per_second
-                weaponPart = value * (tonumber(profile.weapon_error) or 0)
-                counted = true
-            else item.note("Not counted: weapon damage and speed for " .. profile.label) end
-        end
-        local stats, rateError = item.stats, 0
-        if item.effects[1] then
-            stats = {}
-            for stat, v in pairs(item.stats) do stats[stat] = v end
-            for _, e in ipairs(item.effects) do
-                local v, ok, worth = effectValue(e, profile, cache, stats)
-                -- an effect this table can't price counts as nothing, with a note; the score still shows
-                value, counted = value + v, true
-                if not ok then item.note("Not counted: an item effect for " .. profile.label) end
-                if v ~= 0 and not e.fear then surv = nil end  -- a fear counts no survival cost
-                rateError = rateError + ((worth or 0) * e.sd) ^ 2
-            end
-        end
-        for stat, v in pairs(stats) do
-            if weights[stat] then value, counted = value + v * weights[stat], true
-            else item.note("Not counted: " .. stat) end
-            if surv then surv = surv + v * (sw[stat] or 0) end
-        end
-        if item.bare then counted = true end
+        local weights, sw, errors, value, surv, weaponPart, rateError = profileValue(item, profile, cache)
         for _, slot in ipairs(slots) do
-            local allowed = counted
+            local allowed = true
             if item.unique then
                 for _, other in ipairs(item.slots) do
                     local keep = cache.equipped[other]
@@ -523,12 +533,12 @@ local function approximate(link, data, cache, onlySlot)
                         extra = extra and tonumber(replacement.margin) and extra + replacement.margin ^ 2
                         survival = survival and tonumber(replacement.survival) and survival + replacement.survival
                     elseif not worn.simple then
-                        item.note("Not counted: special effects on " .. worn.name)
+                        note(item.notes, item.seen, "Not counted: special effects on " .. worn.name .. " (no replacement score)")
                     end
                     for stat, v in pairs(worn.stats) do
                         if not (replacement and stat == "Hit (1%)") then
                             if weights[stat] then delta = delta - v * weights[stat]
-                            else item.note("Not counted on equipped gear: " .. stat) end
+                            else note(item.notes, item.seen, "Not counted on equipped gear: " .. stat .. " (no stat weight)") end
                             if survival then survival = survival - v * (sw[stat] or 0) end
                             net[stat] = (net[stat] or 0) - v
                         end
