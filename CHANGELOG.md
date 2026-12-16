@@ -27,6 +27,9 @@
 - The event simulator compares pre-casting Fury or Crusader and keeping an active Fury before a boss.
   Without enough isolated kills it uses the cumulative boss duration.
 
+- Event item comparisons apply timed per-hit reductions and look up client proc rates by item ID.
+  The command identifies unsupported effect lines instead of dropping them.
+
 ## 0.5.124: Upgrade scores against the item worn now
 
 ### Changed

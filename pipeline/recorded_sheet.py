@@ -96,7 +96,7 @@ def worn_item_procs(snapshot, weapon_speed):
         for ln in fpl_sv.as_list(it.get("tooltip")):
             text = ln.get("l") if isinstance(ln, dict) else None
             if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
-                effects += item_effects.parse(text)
+                effects += item_effects.with_known_rate(item_effects.parse(text), it.get("item_id"))
     return ps.item_procs(effects, weapon_speed)
 
 

@@ -273,7 +273,7 @@ class ItemProc:
     `chance` per event and `cooldown` seconds after a proc. It deals `damage` to `targets` enemies (Holy damage
     takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
     `heal`, returns `mana`, or adds `extra_attacks` to your next swing (as Reckoning's are). A damage over time is
-    dealt at the proc. Stat buffs and absorbs stay in the rate model (model/item_effects.py)."""
+    dealt at the proc. A timed all-school reduction applies to each subsequent hit while active."""
     name: str
     triggers: tuple
     chance: float
@@ -285,6 +285,8 @@ class ItemProc:
     heal: float = 0.0
     mana: float = 0.0
     extra_attacks: int = 0
+    reduction: float = 0.0
+    reduction_seconds: float = 0.0
 
 
 SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",), "struck": ("struck",),
@@ -302,7 +304,7 @@ def item_procs(effects, weapon_speed, defaults=None):
     out = []
     for e in effects or ():
         triggers = SIM_TRIGGERS.get(e.get("trigger"))
-        if not triggers or e["kind"] not in ("damage", "heal", "mana", "extra_attacks") or e.get("every"):
+        if not triggers or e["kind"] not in ("damage", "heal", "mana", "extra_attacks", "absorb") or e.get("every"):
             continue
         if e.get("per_cast") or e.get("self_share") or e.get("zone_only"):
             continue
@@ -316,13 +318,19 @@ def item_procs(effects, weapon_speed, defaults=None):
         if e["kind"] == "damage":
             kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
                       vs=tuple(sorted((e.get("vs") or {}).items())))
+        elif e["kind"] == "absorb":
+            # Force of Will (11810) reduces every hit. A fixed pool or a school restriction needs other rules.
+            if e.get("school") != "All" or not e.get("absorb_per_hit") or not e.get("seconds"):
+                continue
+            kw = dict(reduction=e["absorb_per_hit"], reduction_seconds=e["seconds"])
         elif e["kind"] == "heal":
             kw = dict(heal=amount)
         elif e["kind"] == "mana":
             kw = dict(mana=amount)
         else:
             kw = dict(extra_attacks=int(e.get("attacks") or 1))
-        out.append(ItemProc(name=e["text"], triggers=triggers, chance=min(1.0, chance),
+        out.append(ItemProc(name=e["text"].removeprefix("Equip: "), triggers=triggers,
+                            chance=min(1.0, chance),
                             cooldown=e.get("cooldown_s") or 0.0, **kw))
     return tuple(out)
 

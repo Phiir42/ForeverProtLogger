@@ -6,7 +6,7 @@ boss pulls), with the group healer, each band's installed order and paired seeds
 The swap's stat changes go onto each pull's sheet through the rate model's conversions (stat_steps: Strength to
 attack power and block value, Stamina to health, Defense to avoidance and armor with Toughness, as
 gear_comparison.changed applies them). The new item's procs that the simulator plays (pull_rules.item_procs: damage,
-heals, mana and extra attacks on hits, spells, swings at you and blocks) are added to the worn items' procs and the
+heals, mana, per-hit reductions and extra attacks) are added to the worn items' procs and the
 old item's are taken off. Item damage counts as damage and threat like any other. The value is talent_events.Scorer's,
 in Stamina equivalents per band, and per boss for the single boss band.
 
@@ -16,7 +16,7 @@ Usage: python pipeline/item_events.py --inputs EXPORT.json --history inputs/auto
        [--talent Shieldsworn] [--runs 4] [--report out.md]
 """
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 import math
 from pathlib import Path
@@ -52,8 +52,20 @@ def sheet_delta(steps, stats):
     return dict(delta)
 
 
-def procs_of(lines, speed):
-    return tuple(pull_rules.item_procs([e for t in lines for e in item_effects.parse(t)], speed))
+def procs_of(lines, speed, item_id=None):
+    """Use the same client proc rates for candidate and worn gear. Reject partial comparisons."""
+    procs = []
+    for text in lines:
+        effects = item_effects.with_known_rate(item_effects.parse(text), item_id)
+        if not effects:
+            raise ValueError(f"unrecognized item effect: {text}")
+        for effect in effects:
+            played = pull_rules.item_procs([effect], speed)
+            if not played:
+                reason = effect.get("reason") or f"no event rule for {effect.get('trigger')} {effect.get('kind')}"
+                raise ValueError(f"{text}: {reason}")
+            procs.extend(played)
+    return tuple(procs)
 
 
 class ItemEvents(te.Events):
@@ -66,8 +78,14 @@ class ItemEvents(te.Events):
             stats, added, removed = self.swap
             steps = self.ctx.base.model.stat_steps(sheet.char, {}, sheet.talents, sheet.values)
             sheet = gear_comparison.changed(sheet, sheet_delta(steps, stats), 1)
-            kept = tuple(p for p in sheet.item_procs if p.name not in removed)
-            sheet = replace(sheet, item_procs=kept + added)
+            remaining = Counter(removed)
+            kept = []
+            for proc in sheet.item_procs:
+                if remaining[proc.name]:
+                    remaining[proc.name] -= 1
+                else:
+                    kept.append(proc)
+            sheet = replace(sheet, item_procs=tuple(kept) + added)
         return sheet, enc
 
 
@@ -98,7 +116,8 @@ def per_boss(events, scorer, metrics, base, band=te.le.BOSS_BAND):
     return out
 
 
-def value(inputs, sv, history, rotation, stats, lines, old_lines=(), talents=(), runs=4):
+def value(inputs, sv, history, rotation, stats, lines, old_lines=(), talents=(), runs=4,
+          *, item_id=None, old_id=None):
     ctx = te.tp.make_context(inputs, sv, te.tp.MOBS, None, None, te.tp.STEP, False, None, 1.0)
     events = ItemEvents(ctx, history, rotation, runs, boss=True)
     ranks = dict(ctx.saved)
@@ -107,7 +126,9 @@ def value(inputs, sv, history, rotation, stats, lines, old_lines=(), talents=(),
     base = events.run(ranks)
     scorer = te.Scorer(events, events.run(ranks, stamina=events.stamina_hp), ctx.lam)
     speed = ctx.base.char.get("W_SPEED") or ctx.base.char.get("SPEED") or 2.0
-    events.swap = (stats, procs_of(lines, speed), {p.name for p in procs_of(old_lines, speed)})
+    events.added_procs = procs_of(lines, speed, item_id)
+    removed = tuple(p.name for p in procs_of(old_lines, speed, old_id))
+    events.swap = (stats, events.added_procs, removed)
     metrics = events.run(ranks)
     bands = scorer.bands(metrics, base)
     bosses = per_boss(events, scorer, metrics, base)
@@ -122,6 +143,9 @@ def report(ctx, events, bands, bosses, stats, lines, talents):
            "Stats: " + ", ".join(f"{k} {v:+g}" for k, v in stats.items()) + (". Lines: " + " ".join(lines) if lines else ""),
            "", "Stamina equivalents (survival part in Stamina, threat net of mana in percent, standard error of survival).",
            "", "| Band | Pulls | Value | Survival | Threat % | SE |", "|---|---:|---:|---:|---:|---:|"]
+    if events.added_procs:
+        out[4:4] = [f"Proc on {', '.join(p.triggers)} at {p.chance:.2%} per event, cooldown {p.cooldown:g} s."
+                    for p in events.added_procs]
     for band, row in bands.items():
         out.append(f"| {band} | {len(events.bands[band]['cases'])} | {row['value']:+.1f} | {row['survival']:+.1f} | "
                    f"{row['threat']:+.1f} | {row['se'] * 100 / max(row['s1'], 1e-9):.1f} |")
@@ -139,6 +163,8 @@ def main(argv=None):
     ap.add_argument("--history", type=Path, required=True, help="dungeon-history.json")
     ap.add_argument("--rotation", type=Path, required=True, help="the installed RotationData.lua")
     ap.add_argument("--stats", required=True, help='the swap\'s stat changes, "Armor=181,Strength=12"')
+    ap.add_argument("--item-id", type=int, help="candidate item ID for its client proc rate")
+    ap.add_argument("--old-id", type=int, help="replaced item ID for its client proc rate")
     ap.add_argument("--line", action="append", default=[], help="an effect line of the new item (repeatable)")
     ap.add_argument("--old-line", action="append", default=[], help="an effect line of the item it replaces")
     ap.add_argument("--talent", action="append", default=[], help="a talent point added to the saved build")
@@ -148,7 +174,8 @@ def main(argv=None):
     stats = parse_stats(args.stats)
     try:
         ctx, events, bands, bosses = value(args.inputs, args.sv, args.history, args.rotation, stats, args.line,
-                                           args.old_line, args.talent, args.runs)
+                                           args.old_line, args.talent, args.runs,
+                                           item_id=args.item_id, old_id=args.old_id)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         ap.exit(2, f"Cannot score the item: {exc!r}\n")
     text = report(ctx, events, bands, bosses, stats, args.line, args.talent)

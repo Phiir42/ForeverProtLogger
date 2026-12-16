@@ -49,7 +49,14 @@ class EnemyActions:
         kept = physical_share(c["ARMOR"], m.level) if m.physical_swing else 1.0
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
     # ----- damage taken and healing -----
-    def _absorb(self, amount, when):
+    def _absorb(self, amount, when, *, discrete=True):
+        # Judgement pending worn logs: flat reductions follow armor and block and precede shield pools.
+        # A continuous damage rate has no hit count. Never subtract a per-hit amount on each scheduler step.
+        if discrete and self.item_reductions:
+            reduction = sum(value for end, value in self.item_reductions.values() if when < end)
+            saved = min(amount, reduction)
+            self.taken["item"] = self.taken.get("item", 0.0) + saved
+            amount -= saved
         # Light's Fury precedes Bulwark in all 282 split hits in 32 native logs.
         if self.lf_pool > 0 and self.lf_end > when:
             used = min(amount, self.lf_pool)
