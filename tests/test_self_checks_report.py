@@ -44,6 +44,13 @@ class Checks(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    def test_generated_tables_use_quoted_keys(self):
+        from generated import lua
+        with tempfile.TemporaryDirectory() as tmp:
+            for key, name in sc.TABLES:
+                (Path(tmp) / name).write_text("Table = " + lua(dict(snapshot_id=249)), encoding="utf-8")
+                self.assertEqual(sc.installed_state(tmp)[key], 249)
+
     def test_reads_the_save_and_the_installed_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

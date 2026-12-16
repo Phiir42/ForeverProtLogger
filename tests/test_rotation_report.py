@@ -16,6 +16,24 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_shieldsworn_shortens_only_the_learned_strike_in_the_replay(self):
+        from unittest.mock import patch
+        base = {rr.STRIKE: dict(cooldown=10, gcd=1.5)}
+        with patch.object(rr.observations, "spell_rules", side_effect=lambda _: base.copy()):
+            for rank, seconds in [(1, 6), (0, 10)]:
+                snap = dict(talents=dict(nodes=[dict(name="Shieldsworn", rank=rank)]))
+                self.assertEqual(rr.observations.replay_spells(snap)[rr.STRIKE], dict(cooldown=seconds, gcd=1.5))
+            self.assertEqual(base[rr.STRIKE]["cooldown"], 10)
+
+    def test_hasted_utility_casts_preserve_the_alcaz_cleanse_times(self):
+        for name, gap in [("Cleanse", 1.292), ("Devotion Aura", 1.297), ("Retribution Aura", 1.286),
+                          ("Hammer of Justice", 1.303), ("Divine Shield", 1.300)]:
+            gcd = rr.observations.effective_gcd(name, 1.5, 1.15)
+            self.assertAlmostEqual(gcd, 1.5 / 1.15)
+            self.assertLessEqual(gcd, gap + 0.025)
+            self.assertEqual(rr.observations.effective_gcd(name, 1.5, 1), 1.5)
+        self.assertEqual(rr.observations.effective_gcd(rr.STRIKE, 1.5, 1.15), 1.5)
+
     def test_trainer_check_requires_a_known_lower_rank_even_without_tooltips(self):
         snap = dict(spellbook=dict(spells=[dict(name=rr.GROUND, rank="Rank 3"),
                                            dict(name=rr.SHIELD, rank=None),
@@ -47,6 +65,24 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(list(result["profiles"]), ["Boss"])
         self.assertEqual(result["skipped_pulls"], [dict(log="log", index=45, reason=(
             "No comparable saved Consecration rank for spell 26573 on pull 45"))])
+
+    def test_infeasible_shared_priority_only_skips_the_retrospective_comparison(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        pull = SimpleNamespace(log="log", index=88, actual=SimpleNamespace(prevented=0))
+        data = dict(snapshot=dict(id=249, level=52), selection=dict(pull_levels=[52]))
+        with patch.object(rr.recordings, "match_recordings", return_value=[]), \
+                patch.object(rr.recordings, "encounter_groups", return_value=("Zone", [])), \
+                patch.object(rr.recordings, "pooled_zone", return_value=None), \
+                patch.object(rr, "replay_groups", return_value=[("Boss", {}, [], [pull])]), \
+                patch.object(rr, "priorities", return_value=[]), \
+                patch.object(rr.seal_planner, "build", return_value={}):
+            result = rr.analyze(data, {}, {}, None, 8, 0.5)
+            self.assertEqual(result["profiles"], {})
+            self.assertIn("pull 88 (Boss: No common tested priority", rr.describe(result))
+            with patch.object(rr, "compare_profile", side_effect=ValueError("bad input")):
+                with self.assertRaisesRegex(ValueError, "bad input"):
+                    rr.analyze(data, {}, {}, None, 8, 0.5)
 
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))

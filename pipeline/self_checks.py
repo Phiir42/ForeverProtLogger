@@ -47,7 +47,8 @@ def installed_state(addon):
         state["version"] = None
     for key, name in TABLES:
         try:
-            match = re.search(r"\bsnapshot_id\s*=\s*(\d+)", (addon / name).read_text(encoding="utf-8"))
+            table = (addon / name).read_text(encoding="utf-8")
+            match = re.search(r'(?:\bsnapshot_id|\["snapshot_id"\])\s*=\s*(\d+)', table)
             state[key] = int(match[1]) if match else True
         except OSError:
             state[key] = None

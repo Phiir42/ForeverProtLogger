@@ -363,6 +363,10 @@ def test_priority(pulls, priority, shield_reserve, step, keep_ending=False, *, c
     return results
 
 
+class NoSharedPriority(ValueError):
+    """No tested order can preserve every recorded utility cast across this encounter group."""
+
+
 def compare_profile(pulls, width, step, refine=False):
     """The shared priority with the most threat that keeps the recorded total prevention, the best
     mana-matched priority, and per-pull timed searches with leave-one-out holdout results."""
@@ -385,7 +389,7 @@ def compare_profile(pulls, width, step, refine=False):
 
     best = select(range(len(pulls)), trials)
     if best is None:
-        raise ValueError("No common tested priority could preserve all fixed utility casts")
+        raise NoSharedPriority("No common tested priority could preserve all fixed utility casts")
     rank, priority, reserve, policies = best
     # Historical ending mana supplies a second budget for players who want to chain pulls.
     # Require every pull to retain both its modeled prevention and its ending mana.
@@ -477,7 +481,7 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             return {(p["log"], p["index"], p["start"]) for p in d["per_pull"] if not p.get("skip")}
         if ledger(ref) != ledger(data):
             raise ValueError("The reference export and projected export must use the same pulls")
-    spells = observations.spell_rules(snap)
+    spells = observations.replay_spells(snap)
     snaps = fpl_sv.snapshots(db)
     if traces is None:
         traces = {}
@@ -555,7 +559,14 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
                                                       errors=errors, traces=traces):
         if not pulls:
             continue
-        profiles[name] = dict(coverage=coverage, states=states, **compare_profile(pulls, width, step, refine))
+        try:
+            comparison = compare_profile(pulls, width, step, refine)
+        except NoSharedPriority as exc:
+            # Only the retrospective comparison needs one order to fit every pull. Keep the cumulative history.
+            for pull in pulls:
+                errors[pull.log, pull.index] = f"{name}: {exc}"
+            continue
+        profiles[name] = dict(coverage=coverage, states=states, **comparison)
     snap = data["snapshot"]
     ref_snap = (reference or data)["snapshot"]
     for name, group in groups:
@@ -627,7 +638,7 @@ def describe(result):
         lines += ["Check with a trainer for " + ", ".join(result["trainer_check"])
                   + ". The saved spellbook has lower ranks.", ""]
     if result.get("skipped_pulls"):
-        lines += ["Left out because they could not be replayed: "
+        lines += ["Excluded from the shared priority comparison: "
                   + "; ".join(f"pull {p['index']} ({p['reason']})" for p in result["skipped_pulls"]) + ".", ""]
     lines += ["The objective is total threat while preventing at least as much modeled damage as the recorded casts. "
              "The shared priority checks total prevention across the profile. The timed search checks prevention on each "

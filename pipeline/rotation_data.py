@@ -361,25 +361,31 @@ def ground_plan_report(result):
              "A later refund or a different fight length can change the live choice.", "",
              "Sustain with reserve protects the next trash budget when mana is readable. The other Sustain "
              "row uses the plan for hidden mana. The simulations protect Holy Shield when due within "
-             "five seconds. Damage compares each result with Speed at the same opening mana.", ""]
+             "five seconds. Single simulations show damage relative to Speed at the same opening mana. "
+             "Event plans average multiple pulls and show kill time in seconds. They retain the rank limit "
+             "but no individual cast sequence.", ""]
     for name, full in measured.items():
         starts = {**result.get("opening_plans", {}).get(name, {}), 100: full}
         lines += [f"### {name}", "",
-                  "| Start | Objective | Limit | Casts | Net mana spent | Damage vs Speed |",
+                  "| Start | Objective | Limit | Casts | Net mana spent | Damage vs Speed or kill time |",
                   "|---:|---|---|---|---:|---:|"]
         for pct, plans in sorted(starts.items()):
             if not plans:
                 continue
-            fastest = plans["speed"]["damage"]
+            fastest = plans["speed"].get("damage")
             for key, label in (("reserved_sustain", "Sustain with reserve"), ("sustain", "Sustain"),
                                ("speed", "Speed"), ("survival", "Survival")):
                 if key not in plans:
                     continue
                 plan = plans[key]
                 limit = plan.get("ground_rank", "Full") if GROUND in plan["priority"] else "Skip"
-                casts = ", ".join(map(str, plan["ground_casts"])) or "None"
-                ratio = f"{plan['damage']/fastest:.1%}" if fastest > 0 else "Unknown"
-                lines.append(f"| {pct}% | {label} | {limit} | {casts} | {plan['spend']:.1f} | {ratio} |")
+                if fastest is None:
+                    casts = "Not recorded" if GROUND in plan["priority"] else "None"
+                    comparison = f"{plan['seconds']:.1f} s"
+                else:
+                    casts = ", ".join(map(str, plan["ground_casts"])) or "None"
+                    comparison = f"{plan['damage']/fastest:.1%}" if fastest > 0 else "Unknown"
+                lines.append(f"| {pct}% | {label} | {limit} | {casts} | {plan['spend']:.1f} | {comparison} |")
         lines.append("")
     return "\n".join(lines)
 
