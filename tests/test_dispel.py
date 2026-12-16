@@ -111,6 +111,41 @@ class CleanseCue(unittest.TestCase):
         # The bar tint belongs to the player's slot and covers the Cleanse button.
         self.assertTrue(g.lua.eval("FPLRotation.dispel.overlays[1]:GetParent() == containers[1].slot"))
 
+    def test_closed_slot_is_left_alone(self):
+        # Alcaz Prison, 16 December 2026: once the client put an aura in the slot, Hide on the bar tint under it raised
+        # "Attempt to access forbidden object from code tainted by an AddOn" from ACTIONBAR_SLOT_CHANGED.
+        g = self.start(CONTAINER)
+        self.d.mode = None
+        for k in list(self.d.slots.keys()):
+            self.d.slots[k] = None
+        self.d.build()
+        self.assertEqual(self.d.mode, "container")
+        g.lua.execute("""
+            local function close(o)
+                o.IsForbidden = function() return true end
+                for _, m in ipairs({ "Hide", "Show", "SetShown", "CreateTexture", "SetTexture", "ClearAllPoints",
+                    "SetAllPoints", "SetText", "SetVertexColor" }) do
+                    o[m] = function()
+                        error("calling '" .. m .. "' on bad self (Attempt to access forbidden object from code "
+                            .. "tainted by an AddOn)")
+                    end
+                end
+            end
+            local d = FPLRotation.dispel
+            for _, slot in pairs(d.slots) do close(slot.frame); close(slot.icon); close(slot.label) end
+            for _, t in pairs(d.overlays) do close(t) end
+        """)
+        # The handler is called directly: the mock client lacks some of these events.
+        g.lua.execute("""
+            local f = FPLRotation.dispel.events
+            for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED",
+                "PLAYER_ENTERING_WORLD" }) do
+                f:GetScript("OnEvent")(f, e)
+            end
+            FPLRotation.dispel.refresh()
+        """)
+        self.assertIsNotNone(g.G.FPLRotationDB.workarounds.dispel.closed)
+
 
 if __name__ == "__main__":
     unittest.main()

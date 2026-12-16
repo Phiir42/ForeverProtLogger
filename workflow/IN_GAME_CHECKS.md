@@ -20,6 +20,11 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.120
+
+- [ ] In a dungeon with a dispellable debuff on you or a party member, BugSack shows no Dispel.lua error, before or
+  after combat. The cue's icon may stay visible while the client keeps its slot closed.
+
 ## 0.5.119
 
 - [ ] After the next refresh and `/reload`, hover an item near your level with an effect the model gives no fight

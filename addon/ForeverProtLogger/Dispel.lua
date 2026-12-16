@@ -8,6 +8,11 @@
 -- frame type the cue works out of combat only, from plain aura reads. Which path the client allowed is saved in
 -- FPLRotationDB.workarounds.dispel. Display only: nothing is cast.
 --
+-- The slot is a Blizzard frame (Blizzard_AuraContainerFrameProviders.lua). Once the client puts an aura in it, the
+-- slot and everything parented to it become forbidden to addon code, in and out of combat: any method call on them
+-- raises "Attempt to access forbidden object" (Alcaz Prison, 16 December 2026, Hide on a bar tint). Every call on the
+-- slot or the cue's pieces under it goes through open() first and is skipped while the client keeps it closed.
+--
 -- The rule it shows comes from pipeline/cleanse_comparison.py (docs/parser-validation.md, "Cleanse and Purify"):
 -- with an effect that deals damage on you, Cleanse first saved 90% of the effect's damage and added no damage taken
 -- through the delayed order, on every pack size; it cost 1.5 to 10 threat per second over the pull and 15 to 60 mana.
@@ -43,6 +48,18 @@ local function record()
     local w = FPLRotationDB.workarounds
     if type(w.dispel) ~= "table" then w.dispel = {} end
     return w.dispel
+end
+
+-- False while the client keeps a frame or texture closed to addon code. IsForbidden is callable on forbidden objects.
+local function open(obj)
+    if obj == nil then return false end
+    local ok, closed = pcall(obj.IsForbidden, obj)
+    return ok and not closed
+end
+D.open = open
+
+local function noteClosed()
+    record().closed = time()
 end
 
 local function inCombat()
@@ -97,14 +114,20 @@ local function retexture()
     if inCombat() then return end
     local _, entry = D.spell()
     local icon = iconOf(entry)
-    for _, slot in pairs(D.slots) do slot.icon:SetTexture(icon) end
+    for _, slot in pairs(D.slots) do
+        if open(slot.icon) then slot.icon:SetTexture(icon) else noteClosed() end
+    end
 end
 
 -- Tints over the dispel's bar buttons, as children of the player's slot so they show with it. Placed out of combat
--- only: in combat the slot is closed to addon code.
+-- and only while the client leaves the slot and the tints open; a closed set keeps the places it had.
 local function placeOverlays()
     local slot = D.slots.player
     if not slot or inCombat() then return end
+    if not open(slot.frame) then noteClosed() return end
+    for _, t in pairs(D.overlays) do
+        if not open(t) then noteClosed() return end
+    end
     for _, t in pairs(D.overlays) do t:Hide() end
     if settings().dispel == false or settings().buttons == false then return end
     local map = R.buttonMap and R.buttonMap() or {}
@@ -132,7 +155,10 @@ function D.build()
     local column = anchor()
     if not column then return nil end
     if inCombat() then return nil end
-    for k, t in pairs(D.overlays) do t:Hide(); D.overlays[k] = nil end
+    for k, t in pairs(D.overlays) do
+        if open(t) then t:Hide() end
+        D.overlays[k] = nil
+    end
     local made, containers = 0, {}
     local ok, err = pcall(function()
         for i, unit in ipairs(D.UNITS) do
