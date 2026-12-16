@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The group healer is fitted on Victoria's pulls only. The Alcaz Prison run of 16 December was healed by another
+  priest while Victoria played Shadow; its 36 pulls had been part of her fit and made her look like she cast more,
+  smaller heals. That healer has a fit of its own (OTHER_HEALERS) and replays of the pulls it healed use it.
 - The group healer's direct heals are fitted on the newest 320 healed pulls and Prayer of Mending on every pull since
   the healer learned it. The model had given her about two thirds of her recent heal casts and 506 Prayer of Mending
   heals where the logs have 370.
