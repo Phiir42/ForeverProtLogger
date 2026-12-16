@@ -123,11 +123,15 @@ Pass a single dungeon export with `--inputs`. The report shows recorded casts, h
 
 ## Recorded pulls against other priorities (`rotation_report.py`)
 
-Both reports include a separate single-target projection. The model averages the export's single-target encounters, uses the snapshot's formula damage and starts with ready cooldowns and either no seal or a fresh Fury. It compares five policies at four mana levels and ten target lifetimes. All use the same spell order. A winner must preserve Fury's ending mana and net damage. These are sampled decisions, not exact lifetime thresholds.
+The single-target diagnostic compares Fury, Wisdom and Hold at four starting mana levels and ten
+lifetimes. With Fury already active it also checks Late. Each cell uses eight paired event trials on
+the export's single-target enemy and the snapshot's character. A switch must judge the chosen seal
+and retain at least Fury's mean ending mana. The comparison then checks survival cost, threat and damage.
+The event simulator rolls Wisdom returns on eligible hits. The gear table separates gross returns
+from mana retained below the cap. It changes convertible stats and weapon damage and speed, holding
+worn procs fixed. This diagnostic does not set the in-game advice.
 
-The projection uses the most common recorded haste multiplier among single-target pulls, with missing readings treated as 1. It models regular swings, extra attacks, Reckoning, landed Holy Strikes and Fury judgements, and one opportunity per Consecration cast. The spellbook supplies mana per return. The ordinary replay still uses observed return timestamps. The projection uses expected mana, so a real cast may be unaffordable when a roll fails.
-
-The addon uses separate in-combat tables for ordinary single targets and bosses. Each uses the level-weighted enemy from the corresponding cumulative rotation comparison. A band without enough history gets no table. The rotation report shows every choice, with and without Fury active. All surrounding samples must agree between tested mana percentages and durations. An alternative must leave at least 1% of maximum mana more than Fury. Wisdom must also win at half both estimated return rates and with a flat Seal prior. The hint waits for a falling health sample over at least two seconds and checks tanking, mana for the planned casts and Judgement availability. A target change resets the health estimate. Combat API availability needs verification on Forever.
+The addon uses separate in-combat tables for ordinary single targets and bosses. Each uses the level-weighted enemy from the corresponding cumulative rotation comparison. A band without enough history gets no table. The rotation report shows every choice, with and without Fury active. All surrounding samples must agree between tested mana percentages and durations. An alternative must leave at least 1% of maximum mana more than Fury. Wisdom must also win with the mana per return halved and on independent trials. The hint waits for a falling health sample over at least two seconds and checks tanking, mana for the planned casts and Judgement availability. A target change resets the health estimate. Combat API availability needs verification on Forever.
 
 Replays your recorded pulls with the shared priorities and a timed search, and compares the threat with what you did.
 

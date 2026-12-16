@@ -677,6 +677,7 @@ class Result:
     by_mob: list = field(default_factory=list)
     health_min: float | None = None
     lowest_share: float | None = None
+    wisdom_overflow: float = 0.0
 
 
 def fixed_table(values):

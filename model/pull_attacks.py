@@ -197,6 +197,8 @@ class YourAttacks:
         before = self.mana
         self.mana = min(self.max_mana, self.mana + amount)
         self.mana_gained[key] += self.mana - before
+        if key in ("wisdom_seal", "wisdom_judged"):
+            self.wisdom_overflow += max(0., before + amount - self.max_mana)
 
     def _wisdom(self, i, seal=True):
         """Seal of Wisdom's and Judgement of Wisdom's rolls for a landed white swing or Holy Strike on enemy i

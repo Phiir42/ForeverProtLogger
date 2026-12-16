@@ -6,7 +6,7 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401
 import forever_prot_weights_model as model
 import rotation_theory as rt
-import seal_planner
+import pull_sim_report as replay
 from test_ability_formulas import spellbook
 
 
@@ -31,8 +31,9 @@ class TheoryHaste(unittest.TestCase):
     def test_pull_timing_matches_seal_projection_without_hasting_reckoning(self):
         base, evidence = rt.rules_for(self.ch, self.data, self.fight)
         fast, _ = rt.rules_for(self.ch, self.data, self.fight, haste=1.15)
-        projected, _ = seal_planner.projected(self.ch, self.fight, 1.15)
-        self.assertEqual(projected, fast)
+        projected = replay.event_setup(self.ch, self.fight)
+        self.assertEqual(projected.spells[rt.STRIKE].cooldown, base.actions[rt.STRIKE].cooldown)
+        self.assertEqual(projected.spells[rt.FURY].gcd, base.actions[rt.FURY].gcd)
         self.assertEqual(base.melee_swing_seconds, 1.9)
         self.assertEqual(fast.melee_swing_seconds, 1.9 / 1.15)
         reckoning = evidence["incoming"]["reck_per_s"]

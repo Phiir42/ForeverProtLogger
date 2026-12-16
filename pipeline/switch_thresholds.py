@@ -216,22 +216,23 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
     taken. The fight comes from the export's one-enemy pulls as seal_planner.build takes it."""
     import rotation_theory as rt
     import seal_planner as sp
-    from collections import Counter
     matched = recordings.match_recordings(data, consts)
     singles = [(s, n) for s, n in matched if s.get("n_attackers") == 1] or matched
     ch = rt.Character(data, db, consts)
     measured, _, _ = recordings.encounter_inputs(singles, consts)
-    fight = {**{k: ch.fight[k] for k in rt.FIGHT_KEYS}, **measured, "N_MOBS": 1}
-    haste = Counter(s.get("haste") or 1 for s, _ in singles).most_common(1)[0][0]
-    rules, _ = sp.projected(ch, fight, haste)
+    fight = dict(ch.fight, **measured)
+    fight.update(N_MOBS=1, MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]))
+    sheet = sp.replay.event_setup(ch, fight)
     out = []
+    if sp.WISDOM not in sheet.spells:
+        return out
     for pct in percents:
         for t in seconds:
-            fury = sp.simulate(rules, t, pct, "Fury", fury_up=True)
-            wisdom, reason = sp._attempt(rules, t, pct, "Wisdom", fury_up=True)
-            out.append(dict(percent=pct, seconds=t, mana=wisdom.mana_remaining - fury.mana_remaining,
-                            threat=wisdom.threat - fury.threat, taken=wisdom.damage_taken - fury.damage_taken,
-                            incomplete=reason or bool(wisdom.issues), max_mana=rules.max_mana))
+            _, results = sp.comparison(sheet, fight, t, pct, True)
+            fury, wisdom = results["Fury"], results["Wisdom"]
+            out.append(dict(percent=pct, seconds=t, mana=wisdom["end"] - fury["end"],
+                            threat=wisdom["threat"] - fury["threat"], taken=wisdom["taken"] - fury["taken"],
+                            incomplete=wisdom["reason"], max_mana=sheet.char["MANA"]))
     return out
 
 
