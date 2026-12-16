@@ -2,7 +2,8 @@
 
 The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon. It runs
 `fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
-checkout's upstream branch. A fast-forward that passes FAST_TESTS is kept; a failing one is undone and that commit is
+checkout's upstream branch. A commit on GitHub waits until every CI check on it passed. A fast-forward that passes
+FAST_TESTS is kept; a failing one is undone and that commit is
 not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
 game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
 update. After a change to the table code (TABLE_CODE) the watcher restarts on the new code, and because its saved
@@ -25,6 +26,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 import yaml
 
@@ -49,6 +52,11 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
               "tests.test_workarounds", "tests.test_fpl_service")
 REQUIREMENTS = ("pipeline/requirements.txt", "tests/requirements-test.txt")
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"}   # lines deploy.ps1 adds to the toc
+# An upstream commit on GitHub is taken only once every check GitHub ran on it passed (the project's rule: install
+# after CI). The public API allows 60 unauthenticated requests an hour; the service asks at most once per CHECK_S.
+GITHUB_REMOTE = re.compile(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$")
+CI_TIMEOUT_S = 30
+CI_PASSED = {"success", "neutral", "skipped"}
 
 
 def note(message, log=None):
@@ -123,7 +131,34 @@ def pending():
     dirty = [line[3:] for line in dirty if line.strip()]
     if dirty:
         return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
+    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target)
+    if ci is not None:
+        return ci
     return head, target
+
+
+def ci_result(url, sha):
+    """None when commit sha may be installed: every GitHub check on it passed, or the remote isn't on GitHub (a
+    checkout without CI). Otherwise a str saying why it waits: checks running, a check failed, or none readable."""
+    found = GITHUB_REMOTE.search(url)
+    if not found:
+        return None
+    api = f"https://api.github.com/repos/{found[1]}/{found[2]}/commits/{sha}/check-runs?per_page=100"
+    request = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json",
+                                                   "User-Agent": "ForeverProtLogger-service"})
+    try:
+        with urllib.request.urlopen(request, timeout=CI_TIMEOUT_S) as response:
+            runs = json.load(response).get("check_runs") or []
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        return f"cannot read CI for {sha[:7]}: {exc}"
+    if not runs:
+        return f"no CI result for {sha[:7]} yet"
+    if any(run.get("status") != "completed" for run in runs):
+        return f"CI still running on {sha[:7]}"
+    failed = sorted(run.get("name") or "?" for run in runs if run.get("conclusion") not in CI_PASSED)
+    if failed:
+        return f"CI failed on {sha[:7]} ({', '.join(failed)}); waiting for a newer commit"
+    return None
 
 
 def load_state(path=None):

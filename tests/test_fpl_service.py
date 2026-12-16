@@ -1,5 +1,7 @@
 """pipeline/fpl_service.py: the game check, the fast-forward and its undo on failed tests, the checks that stop an
 update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
+import io
+import json
 import shutil
 import subprocess
 import sys
@@ -262,6 +264,41 @@ class WatcherRestarts(unittest.TestCase):
         with mock.patch.object(w, "start") as start:
             w.keep_running(5)
         start.assert_not_called()
+
+
+
+class CiGate(unittest.TestCase):
+    URL = "https://github.com/Owner/Repo.git"
+
+    def result(self, runs=None, error=None):
+        body = io.BytesIO(json.dumps({"check_runs": runs or []}).encode())
+        opener = mock.MagicMock(side_effect=error) if error else mock.MagicMock(return_value=body)
+        with mock.patch.object(fs.urllib.request, "urlopen", opener):
+            return fs.ci_result(self.URL, "a" * 40), opener
+
+    def test_a_remote_outside_github_has_no_ci_to_wait_for(self):
+        self.assertIsNone(fs.ci_result("/tmp/origin.git", "a" * 40))
+
+    def test_every_check_passed(self):
+        runs = [dict(name="unittest", status="completed", conclusion="success"),
+                dict(name="lint", status="completed", conclusion="skipped")]
+        found, opener = self.result(runs)
+        self.assertIsNone(found)
+        self.assertIn("/repos/Owner/Repo/commits/" + "a" * 40, opener.call_args[0][0].full_url)
+
+    def test_running_failed_missing_or_unreadable_checks_wait(self):
+        running = [dict(name="unittest", status="in_progress", conclusion=None)]
+        failed = [dict(name="unittest", status="completed", conclusion="failure"),
+                  dict(name="lint", status="completed", conclusion="success")]
+        self.assertIn("still running", self.result(running)[0])
+        self.assertIn("CI failed on aaaaaaa (unittest)", self.result(failed)[0])
+        self.assertIn("no CI result", self.result([])[0])
+        self.assertIn("cannot read CI", self.result(error=OSError("offline"))[0])
+
+    def test_ssh_remote_names_the_repository(self):
+        self.URL = "git@github.com:Owner/Repo.git"
+        _, opener = self.result([dict(name="t", status="completed", conclusion="success")])
+        self.assertIn("/repos/Owner/Repo/", opener.call_args[0][0].full_url)
 
 
 if __name__ == "__main__":
