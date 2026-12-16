@@ -84,6 +84,9 @@ local buffWords = {
     ["chance to block attacks"] = "Block (1%)", ["spell damage and healing"] = "Spell power",
     ["spell damage"] = "Spell power", ["damage and healing done by magical spells and effects"] = "Spell power",
 }
+local RESISTANCES = { "Fire resistance", "Nature resistance", "Frost resistance", "Shadow resistance",
+    "Arcane resistance" }
+for _, stat in ipairs(RESISTANCES) do buffWords[stat:lower()] = stat end
 
 -- Item effects on items outside the table: the common forms of model/item_effects.py. A proc on your hits, harmful
 -- spells, the swings that reach you or your blocks, or a use effect, that gives stats, deals damage, heals or returns
@@ -144,10 +147,22 @@ local function readEffect(t, id, cache)
             e.sd = tonumber(d.default_rate_sd) or 0
         end
     end
+    -- "Grants Immunity to Fear for 30 sec", alone or after a buff joined by "and grants" (Glimmering Mithril
+    -- Insignia): e.fear holds its seconds (item_effects.fear_immunity)
+    local before, fn, funit = rest:match("^(.-) and grants [Ii]mmunity to [Ff]ear for (%d+) (%a+)$")
+    if not fn then before, fn, funit = "", rest:match("^[Gg]rants [Ii]mmunity to [Ff]ear for (%d+) (%a+)$") end
+    if fn and TIME_UNITS[funit] then
+        e.fear = tonumber(fn) * TIME_UNITS[funit]
+        if before == "" then
+            e.kind = "fear"
+            return e
+        end
+        rest = before .. " for " .. fn .. " " .. funit
+    end
     local what, v, pct, n, unit = rest:match("^[Ii]ncreas%a* (.-) by ([%d.]+)(%%?) for (%d+) (%a+)")
     if what then
         what = what:lower():gsub("^your ", ""):gsub("^up to ", "")
-        local stats = what == "all stats" and ALL_STATS or { buffWords[what] }
+        local stats = what == "all stats" and ALL_STATS or what == "all resistances" and RESISTANCES or { buffWords[what] }
         if not stats[1] or (pct == "%") ~= (stats[1]:find("(1%)", 1, true) ~= nil) or not TIME_UNITS[unit] then return end
         e.kind, e.stats, e.amount, e.seconds = "stats", stats, tonumber(v), tonumber(n) * TIME_UNITS[unit]
         return e
@@ -217,6 +232,16 @@ local function effectUptime(e, r, d)
     return 1 - math.exp(-p / math.max(1e-9, 1 - p * e.cooldown) * secs)
 end
 
+-- Threat immunity to fear keeps, in Threat (%), as item_effects.fear_immunity: the profile's feared seconds per
+-- pull that a use covers, on the pulls with a fear, times the share of threat a feared second loses.
+local function fearThreat(e, r, d)
+    local feared, share = tonumber(r.feared_s) or 0, tonumber(r.fear_pulls) or 0
+    if feared <= 0 or share <= 0 or not e.fear or e.cooldown <= 0 then return 0 end
+    local t = tonumber(r.t_pull) or 37
+    local ready = math.min(1, (tonumber(r.interval) or 92) / (e.cooldown * share))
+    return 100 * (tonumber(d.fear_lost_share) or 0) * feared * ready * math.min(1, e.fear / t) / t
+end
+
 -- Stats the effect adds in this profile, and its value through the item channels (Stamina equivalents).
 local CHANNEL = { Physical = "Item physical damage per s", Holy = "Item Holy damage per s" }
 local function effectValue(e, profile, cache, stats)
@@ -225,13 +250,21 @@ local function effectValue(e, profile, cache, stats)
     local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
     local w = type(profile.effect_weights) == "table" and profile.effect_weights or {}
     local weights = profile.weights or {}
+    local fear, fearOk = 0, true
+    if e.fear then
+        local threat = fearThreat(e, r, d)
+        local per = tonumber(w["Threat (%)"])
+        if threat ~= 0 and not per then fearOk = false
+        else fear = threat * (per or 0) end
+    end
+    if e.kind == "fear" then return fear, fearOk, fear end
     if e.kind == "stats" then
         local up, worth = effectUptime(e, r, d), 0
         for _, stat in ipairs(e.stats) do
             stats[stat] = (stats[stat] or 0) + e.amount * up
             worth = worth + e.amount * up * (tonumber(weights[stat]) or 0)
         end
-        return 0, true, worth
+        return fear, fearOk, worth + fear
     end
     local rate = effectRate(e, r, d)
     if e.kind == "mana" then
@@ -377,7 +410,7 @@ local function approximate(link, data, cache)
                 -- an effect this table can't price counts as nothing, with a note; the score still shows
                 value, counted = value + v, true
                 if not ok then item.note("Not counted: an item effect for " .. profile.label) end
-                if v ~= 0 then surv = nil end
+                if v ~= 0 and not e.fear then surv = nil end  -- a fear counts no survival cost
                 rateError = rateError + ((worth or 0) * e.sd) ^ 2
             end
         end
