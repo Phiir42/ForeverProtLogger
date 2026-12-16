@@ -29,10 +29,10 @@ Chris answered two cards at 06:16Z:
 
 1. "Keep 30, PC keeps the rest". PR 218 adds `pipeline/snapshot_archive.py`: the refresh reads its save copy
    through `snapshot_archive.load`, which keeps every snapshot in `inputs/auto/save-copy/snapshot-archive.json.xz`,
-   and `fpl_sv.load_sv` adds archived snapshots older than the save's oldest. Draft PR 219 (addon 0.5.122) sets
+   and `fpl_sv.load_sv` adds archived snapshots older than the save's oldest. Draft PR 219 (addon 0.5.123) sets
    `keep_snapshots` to 30 and removes the mana recorder. Merge 219 only after 218 is installed by the service
    and `snapshot-archive.json.xz` exists on the PC holding about 200 snapshots; otherwise the older snapshots are
-   lost. If another PR takes 0.5.122 first, renumber 219.
+   lost. PR 221 takes 0.5.122. If another PR takes 0.5.123 first, renumber 219.
 2. "Move them, then delete": move the remaining rate-model advice to the event simulator (`model/pull_sim.py`
    through `live_encounters`), each step with before and after tables in its PR, then delete the rate model's
    rotation code. Steps: the in-game seal table (`seal_planner`, `rotation_theory` seal grids), the boss opener
