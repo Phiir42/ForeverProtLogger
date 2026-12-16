@@ -18,7 +18,11 @@ standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.
 Branch `claude/compare-worn-now`, addon 0.5.124 (next free 0.5.125). `ItemScores.lua` `wornEstimate` prices a
 worn item the table never scored from its stats (`C_TooltipInfo.GetInventoryItem`, `approximate(..., slot)`)
 and subtracts it from candidate rows. Two-handers and items the estimate can't read keep the old "Compared with"
-line. Mock test `test_a_worn_item_outside_the_table_is_priced_from_its_stats`; not yet seen in game.
+line. `build_item_scores.py --candidates` (passed by the refresh) scores `config/candidates/levels_48_60.yaml` into
+`FPLGearScores.catalog` by item id, so listed items outside the bags get a full model score; this adds 395
+hypothetical swaps per profile to the build (not timed on the PC yet; gear_plan.py scores the same list twice in
+about 260 s). Mock tests `test_a_worn_item_outside_the_table_is_priced_from_its_stats`,
+`test_a_listed_item_uses_the_pc_score_by_item_id` and the synthetic pipeline test; not yet seen in game.
 
 ### Repository standard and Chris's 16 December decisions (Claude Code, 06:40Z)
 

@@ -77,7 +77,7 @@ def cycles(graph):
 SHARED_SCRIPTS = {
     "advice_vs_play", "after_run", "auction_prices", "build_item_scores", "consumables", "defense_calibration",
     "dungeon_history", "enemy_health", "enemy_profiles", "forever_prot_weights_model", "fpl_refresh",
-    "gear_comparison", "holdout_runs", "incoming_healing", "log_sheet_replays", "prescore_items",
+    "gear_comparison", "holdout_runs", "incoming_healing", "log_sheet_replays",
     "pull_sim_report", "reckoning_rate", "redoubt_rate", "rotation_report", "rotation_theory", "self_checks",
     "shieldsworn_respec", "sim_errors", "switch_thresholds", "talent_events", "talent_path", "threat_join",
     "wisdom_calibration",

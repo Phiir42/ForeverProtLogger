@@ -26,6 +26,12 @@
   the rows stayed against the old item under "Compared with <old item>, worn when the scores were built".
   Requested by Chris, 16 December 2026 (Gizlock's Hypertech Buckler showed against Crest of Elucidation
   while Fatebound Buckler was worn).
+- The PC scores the item list `config/candidates/levels_48_60.yaml` (395 dungeon drops, quest rewards and other
+  items for levels 48 to 60) into the score table's `catalog`, by Wowhead item id (`build_item_scores.py
+  --candidates`, `pipeline/candidate_items.py`). A tooltip for a listed item that is not in your bags or bank shows
+  that model score instead of "Estimate from stats only", and a listed item worn since the build is compared through
+  it. Items with a random suffix and items outside the list still use the in-game estimate. Before, the table held
+  only worn, bag and bank items (5 scored items in the 16 December Alcaz Prison build).
 
 ## 0.5.123: Thirty snapshots, no mana recorder
 

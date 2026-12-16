@@ -286,6 +286,32 @@ class ItemScoresTest(unittest.TestCase):
             dict(name="Quest Belt", scores=[dict(delta=6.0, slot=6)]))
         self.assertIn((HEADER, "vs " + built), self.worn(6))
 
+    def test_a_listed_item_uses_the_pc_score_by_item_id(self):
+        g = self.game.G
+        listed = "Scored on your PC from its Forever tooltip stats: not in your bags or bank"
+        self.cache.catalog = self.game.to_lua({20222: dict(name="Listed belt", scores=[
+            dict(delta=3.0, slot=6), dict(delta=-1.0, slot=6)])})
+        lines = self.render("|Hitem:20222::::::::46:1486::11:::::::|h[Listed belt]|h")
+        self.assertIn((HEADER, "vs " + self.cache["equipped"][6]["name"]), lines)
+        self.assertIn(("  Boss", "+3.0"), lines)
+        self.assertFalse(any((left or "").startswith("Estimate") for left, _ in lines))
+        self.shift(True)
+        self.assertIn((listed, None), self.render("|Hitem:20222|h[Listed belt]|h"))
+        self.shift(False)
+        # A random suffix changes the stats: no catalog score for that variant.
+        self.assertNotIn(("  Boss", "+3.0"), self.render("|Hitem:20222::::::7|h[Listed belt of the Bear]|h"))
+        # Worn now and listed: candidates for the slot compare with it through its catalog row.
+        self.game.lua.execute("""Mock.equip(6, { id = 20222, name = "Listed belt", q = 2, ilvl = 50, req = 45,
+            loc = "INVTYPE_WAIST", classID = 4, subID = 4, sell = 100, s = { STA = 1 } })""")
+        belt = "|Hitem:20223|h[Belt candidate]|h"
+        self.cache["items"][variant(belt)] = self.game.to_lua(dict(name="Belt candidate", scores=[
+            dict(delta=5.0, slot=6), dict(delta=2.0, slot=6)]))
+        lines = self.render(belt)
+        self.assertIn((HEADER, "vs Listed belt"), lines)
+        self.assertIn(("  Boss", "+2.0"), lines)
+        self.assertIn(("  Pack", "+3.0"), lines)
+        self.assertIsNotNone(g.FPLGearScores)
+
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04
