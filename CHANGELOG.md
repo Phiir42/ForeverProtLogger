@@ -22,6 +22,9 @@
 
 ### Changed
 
+- The cumulative search plays each order on the event simulator. The 2 to 4 attacker comparison
+  measures the threat gained per additional mana spent on Consecration.
+
 - The event simulator builds the in-combat seal tables for single enemies and bosses. It checks the
   group healer's cost, net threat and damage on the cumulative enemy for each band.
 
@@ -30,6 +33,9 @@
 
 - Event item comparisons apply timed per-hit reductions and look up client proc rates by item ID.
   The command identifies unsupported effect lines instead of dropping them.
+
+- Order comparisons read the installed Holy Shield reserve and generic boss priority. They repeat the
+  search with Hammer of Justice when its position affects the order.
 
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.

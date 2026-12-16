@@ -4,7 +4,8 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import rotation_cumulative as rc
-from rotation_search import Action, RotationRules
+import live_encounters as le
+from test_pull_sim import SPELLS, setup as sheet
 
 
 def row(profile, level, seconds=30, mobs=3, t0=0, mana=1500, end=900, cap=2000, raw=200):
@@ -13,21 +14,23 @@ def row(profile, level, seconds=30, mobs=3, t0=0, mana=1500, end=900, cap=2000, 
                 swings=round(seconds * mobs / 3), raw=raw, boss_exclusion=None)
 
 
-def rules(mobs, enemy):
-    """Holy Shield prevents damage and is cheap threat on packs; Consecration scales with enemies."""
-    actions = {rc.JUDGE: Action(60, cooldown=8, gcd=False, threat=400, crusader_threat=200, requires_target=True),
-               rc.SWIFT: Action(0, cooldown=30, gcd=False, threat=400, crusader_threat=200, requires_target=True),
-               rc.STRIKE: Action(15, cooldown=6, threat=300, crusader_threat=250, requires_target=True),
-               rc.SHIELD: Action(135, cooldown=10),
-               rc.FURY: Action(120, seal=rc.FURY),
-               rc.CRUSADER: Action(110, seal=rc.CRUSADER),
-               rc.GROUND: Action(290, cooldown=8)}
-    return RotationRules(4000, actions, base_threat_per_second=50, base_mana_per_second=5,
-                         base_damage_per_second=60 * mobs, fury_threat_per_second=30,
-                         crusader_fury_threat_per_second=15,
-                         shield_charges=4, shield_procs_per_second=.13 * mobs, shield_threat_per_proc=300,
-                         shield_prevention_per_proc=35, consecration_threat_per_tick=45 * mobs,
-                         melee_swing_seconds=2)
+def trial(names, reserve=False, crusader=False, *, threat=100., taken=50., spend=0.):
+    return dict(priority=tuple(names), reserve=reserve, crusader=crusader, threat=threat, taken=taken,
+                seconds=20., spend=spend, dps=threat / 2, survival=taken / 100, survival_se=0.)
+
+
+def choose(total):
+    rows = [total(*c) for c in rc.candidates(SPELLS, False)]
+    return rc.choose(rows, SPELLS, total, le.select, 0.)[0]
+
+
+def synthetic(weighted, name, summary):
+    def measure(names, reserve):
+        # On the single enemy Consecration adds little. In packs it supplies half the threat.
+        gain = (1 if name == "1 attacker" else 100) if rc.GROUND in names else 0
+        return trial(names, reserve, taken=50 if rc.SHIELD in names else 70, spend=300 if gain else 0,
+                     threat=100 + gain + (50 if rc.CRUSADER in names else 0))
+    return SPELLS, measure, summary
 
 
 class Weights(unittest.TestCase):
@@ -113,7 +116,7 @@ class Choice(unittest.TestCase):
                 + [row("5+", 47, seconds=50, mobs=6)] * 10 + [row("Boss", 47, seconds=40, mobs=1)] * 10)
         # Half of what a pull leaves is there at the next pull's start.
         rows = [dict(r, t0=i, end=200 * (i % 5), mana=1000 + 100 * ((i - 1) % 5)) for i, r in enumerate(rows)]
-        cls.result = rc.build({"a": dict(rows=rows)}, 49, rules)
+        cls.result = rc.build({"a": dict(rows=rows)}, 49, synthetic, le.select)
 
     def test_every_band_keeps_holy_shield_and_passes_the_consistency_check(self):
         self.assertEqual(set(self.result["bands"]), set(rc.BANDS))
@@ -125,9 +128,10 @@ class Choice(unittest.TestCase):
         for name, band in self.result["bands"].items():
             order = band["choice"]["priority"]
             if name == "Single boss":
+                self.assertEqual(band["candidates"], 87)
                 self.assertFalse(band["without"][rc.CRUSADER]["crusader"])
                 self.assertEqual(band["without"][rc.CRUSADER]["priority"], order[1:])
-                self.assertEqual(order[:4], [rc.CRUSADER, rc.JUDGE, rc.FURY, rc.SWIFT])
+                self.assertEqual(order[:4], (rc.CRUSADER, rc.JUDGE, rc.FURY, rc.SWIFT))
             else:
                 self.assertNotIn(rc.CRUSADER, order)
 
@@ -137,66 +141,57 @@ class Choice(unittest.TestCase):
         self.assertIn(rc.GROUND, self.result["bands"]["5+ attackers"]["choice"]["priority"])
 
     def test_a_tie_keeps_the_ability(self):
-        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
-        rows = {True: dict(threat=100.5, taken=50.0, spend=0), False: dict(threat=101.0, taken=49.9, spend=0)}
-        band.total = lambda names, reserve=False, crusader=False: dict(
-            rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
-        self.assertIn(rc.STRIKE, band.choose(0)[0]["priority"])
-
-    def test_an_ability_just_past_the_limit_is_kept(self):
-        # The 5+ band on 13 December: the least-damage order took 73.99 per second, the best order without Holy
-        # Strike 75.34 (+1.8%) and the same order with it 75.78 (+2.4%, 0.6% above the one without).
-        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
-
         def total(names, reserve=False, crusader=False):
-            if rc.STRIKE in names:
-                row = dict(threat=516.5, taken=75.78, spend=0)
-            elif names[2] == rc.SHIELD:
-                row = dict(threat=498.8, taken=75.34, spend=0)
-            else:
-                row = dict(threat=450.0, taken=73.99, spend=0)
-            return dict(row, priority=names, reserve=reserve, crusader=crusader)
-        band.total = total
-        self.assertIn(rc.STRIKE, band.choose(0)[0]["priority"])
+            return trial(names, reserve, threat=100.5 if rc.STRIKE in names else 101.)
+        self.assertIn(rc.STRIKE, choose(total)["priority"])
 
-    def test_an_ability_that_costs_more_damage_than_the_limit_is_dropped(self):
-        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
-        rows = {True: dict(threat=520.0, taken=77.5, spend=0), False: dict(threat=500.0, taken=75.0, spend=0)}
-        band.total = lambda names, reserve=False, crusader=False: dict(
-            rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
-        self.assertNotIn(rc.STRIKE, band.choose(0)[0]["priority"])
+    def test_removal_within_replay_error_keeps_the_ability(self):
+        def total(names, reserve=False, crusader=False):
+            return trial(names, reserve, taken=75.78 if rc.STRIKE in names else 73.99)
+        self.assertIn(rc.STRIKE, choose(total)["priority"])
+
+    def test_removal_outside_the_survival_margin_wins(self):
+        def total(names, reserve=False, crusader=False):
+            return trial(names, reserve, taken=90 if rc.STRIKE in names else 75)
+        self.assertNotIn(rc.STRIKE, choose(total)["priority"])
 
     def test_adding_strike_must_not_make_ground_fail_its_removal_check(self):
-        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
-
         def total(names, reserve=False, crusader=False):
-            # The highest threat extension passes the Strike check alone. Moving
-            # Consecration after Holy Shield keeps both reductions within 2%.
-            if rc.GROUND not in names:
-                taken, threat = (73.54, 460) if rc.STRIKE in names else (73.21, 440)
-            elif rc.STRIKE not in names:
-                taken, threat = 74.45, 515
-            elif names.index(rc.GROUND) < names.index(rc.SHIELD):
-                taken, threat = 75.25, 532
-            else:
-                taken, threat = 74.86, 531
-            return dict(taken=taken, threat=threat, spend=0, priority=names, reserve=reserve, crusader=crusader)
-
-        band.total = total
-        best, rows, _ = band.choose(0)
+            both = rc.STRIKE in names and rc.GROUND in names
+            unsafe = both and rc.SHIELD in names and names.index(rc.GROUND) < names.index(rc.SHIELD)
+            return trial(names, reserve, taken=90 if unsafe else 75, threat=600 if unsafe else 531 if both else 440)
+        rows = [total(*c) for c in rc.candidates(SPELLS, False)]
+        best, without = rc.choose(rows, SPELLS, total, le.select, 0.)
         self.assertEqual(best["threat"], 531)
-        without = {n: band.without(best, n) for n in (rc.GROUND, rc.STRIKE)}
-        self.assertEqual(rc.faults(best, without, band.at(1).actions, 0), [])
+        self.assertEqual(rc.faults(best, without, SPELLS, le.select), [])
         self.assertEqual(len(rows), 68)
+
+    def test_price_uses_each_orders_own_elapsed_seconds(self):
+        rows = [dict(trial([rc.GROUND], threat=120, spend=200), seconds=18), trial([], spend=100)]
+        self.assertAlmostEqual(rc.ground_price(rows), 1.6)
+        self.assertIsNone(rc.ground_price(rows[1:]))
+
+    def test_sparse_history_runs_with_a_healer_and_only_one_boss(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        shape = dict(mobs=3, seconds=12, start=.5, behind=.2)
+        summary = dict(fight={"MOB_LVL": 49, "MOB_SPEED": 2, "MOB_RAW_HIT": 160}, mobs=3, shapes=[shape])
+        with patch.object(le.replay, "event_setup", return_value=sheet()):
+            cases = le.historical_cases(SimpleNamespace(fight={}), "Single boss", summary)
+        _, (base, enc, start) = cases[0]
+        self.assertEqual([mob.boss for mob in enc.mobs], [True, False, False])
+        self.assertEqual(start.mana, base.char["MANA"] / 2)
+        result = le.measure(cases, ((rc.JUDGE, rc.SHIELD), False), 0, 2, 0)
+        self.assertIsNotNone(result["survival"])
 
     def test_dropping_holy_shield_raises_damage_taken(self):
         for band in self.result["bands"].values():
             self.assertGreater(band["without"][rc.SHIELD]["taken"], band["choice"]["taken"])
 
     def test_a_contradicting_order_is_reported(self):
-        best = dict(priority=[rc.JUDGE, rc.GROUND], threat=100, taken=50, spend=500)
-        without = {rc.GROUND: dict(threat=99, taken=50, spend=100)}
-        found = rc.faults(best, without, {rc.SHIELD: None, rc.GROUND: None}, .01)
+        best = dict(trial([rc.JUDGE, rc.GROUND]), value=50)
+        without = {rc.GROUND: dict(trial([rc.JUDGE]), value=99)}
+        found = rc.faults(best, without, {rc.SHIELD: None, rc.GROUND: None}, le.select)
         self.assertEqual(len(found), 2)
 
     def test_the_report_states_the_data_and_the_check(self):

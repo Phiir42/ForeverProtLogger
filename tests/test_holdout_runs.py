@@ -91,12 +91,13 @@ class Incumbent(unittest.TestCase):
 
     def test_installed_orders_reads_the_pack_profiles(self):
         text = ('FPLRotationData = {profiles={{label="2-4 attackers",priority={"Judgement","Holy Shield"},'
-                'reserve=true},{label="Single boss",priority={"Judgement"}}}}')
+                'reserve_shield=true},{label="Single boss",priority={"Judgement"},reserve=false}}}')
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "RotationData.lua"
             self.assertEqual(le.installed_orders(path), {})
             path.write_text(text, encoding="utf-8")
-            self.assertEqual(le.installed_orders(path), {"2-4 attackers": (("Judgement", "Holy Shield"), True)})
+            self.assertEqual(le.installed_orders(path), {"2-4 attackers": (("Judgement", "Holy Shield"), True),
+                                                          "Single boss": (("Judgement",), False)})
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ def lines(event):
         status = "kept the original after a failed check"
     yield (f"Finite HP comparison {status}. {event['pulls']} pulls across {event['sessions']} sessions, "
            f"{event['weight']:.1f} weighted, {event['runs']} trials per shape, {event['candidates']} candidates.")
-    yield ("Both batches agreed." if event["agree"] else "The batches disagreed. The original order stays.")
+    yield ("Both batches agreed." if event["agree"] else "The batches disagreed before the recorded pull comparison.")
     if event["rejected"]:
         yield "The proposed change failed its removal check. The table checks the original order."
     tiebreak = event.get("tiebreak")
@@ -33,11 +33,13 @@ def lines(event):
     yield "Priority with Seal of Fury prepaid"
     yield ", ".join(c["priority"]) + (". Reserve Holy Shield mana." if c["reserve"] else ".")
     yield ""
-    yield "| Omitted | Total taken | Seconds | TPS | Net TPS | DPS | Mana spent |"
-    yield "|---|---:|---:|---:|---:|---:|---:|"
+    yield "| Omitted | Lowest HP | Survival cost | Total taken | Seconds | TPS | Net TPS | DPS | Mana spent |"
+    yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
     for name, r in [("Original", event["original"]), ("None", c), *event["without"].items()]:
         label = "Both Judgements" if name == ps.JUDGE else name
-        yield (f"| {label} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
+        low = f"{r['lowest']:.1%}" if r.get("lowest") is not None else "Unknown"
+        cost = f"{r['survival']:.4f}" if r.get("survival") is not None else "Unknown"
+        yield (f"| {label} | {low} | {cost} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
                f"{r['value']:.1f} | {r['dps']:.1f} | {r['spend']:.0f} |")
     yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
     yield from check_lines(event)
