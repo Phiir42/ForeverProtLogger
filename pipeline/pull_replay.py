@@ -32,7 +32,7 @@ from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows,
 import rotation_conditions
 from recorded_sheet import (
     IRON_CREED, historical_strike, historical_weapon, recorded_creed, recorded_crit, recorded_ogre, recorded_resolve,
-    regen_sheet, worn_item_procs,
+    recorded_block_value, regen_sheet, worn_item_procs,
 )
 import rotation_observations as observations
 from rotation_cumulative import FURY_TUNING
@@ -546,6 +546,10 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
         last = max(addon_pulls, key=lambda p: p["start"])
         row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
     sheet = fpl_sv.snapshot_at(snaps, when)
+    block = recorded_block_value(sheet, when)
+    if block is not None:
+        setup = replace(setup, recorded_block_value=block)
+        row["block_snapshot"] = sheet.get("id")
     if formulas and len(addon_pulls) == len(saved["addon_ids"]):
         # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
         on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
@@ -751,6 +755,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             pulls.append(dict(index=saved["index"], log=saved["log"], skipped=row["skipped"]))
             continue
         setup, start, low, reason = replay_health(row, override=(overrides or {}).get("HP"))
+        if "STR" in (overrides or {}):
+            setup = replace(setup, recorded_block_value=None)
         encounter = validation_encounter(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         lowest = ps._stats([r.lowest_share for r in results])
@@ -766,6 +772,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
             special_blocks=len(encounter.block_responses),
+            block_value=setup.recorded_block_value,
+            block_snapshot=row.get("block_snapshot") if setup.recorded_block_value is not None else None,
             creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
                                         if trace["targets"].get(m.guid, {}).get("creature_type"))),
             opening_ogre=setup.ogre.stacks if setup.ogre else None, creed_rank=row.get("creed_rank"),

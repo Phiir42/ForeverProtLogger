@@ -1051,6 +1051,21 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(summary["Consecration"]["pulls"], 1)
         self.assertAlmostEqual(summary["Consecration"]["log"], 220)
 
+    def test_prior_block_value_is_limited_to_recent_recorded_sheets(self):
+        snapshot = dict(time=100, stats={"GetShieldBlock": 62})
+        block = recorded_sheet.recorded_block_value(snapshot, 101)
+        self.assertEqual(block, 62)
+        self.assertIsNone(recorded_sheet.recorded_block_value(snapshot, 99))
+        self.assertIsNone(recorded_sheet.recorded_block_value(snapshot, 100 + replay_validation.SAME_SESSION + 1))
+        for bad in (None, False, "secret", 0, -1, float("inf"), float("nan")):
+            snapshot["stats"]["GetShieldBlock"] = bad
+            self.assertIsNone(recorded_sheet.recorded_block_value(snapshot, 101))
+        enc = ps.Encounter(mobs=mobs(swing_times=(1,), swing_bases=(1000,), swing_outcomes=("block",)), max_seconds=2)
+        current = setup()
+        prior = replace(current, recorded_block_value=block)
+        self.assertEqual(one(prior, enc).taken["blocked"], 62)
+        self.assertIsNone(current.recorded_block_value)
+
     def test_historical_strike_uses_the_cast_rank_without_changing_current_advice(self):
         current = setup()
         ranks = {ps.STRIKE: {6: dict(spell_id=5569, weapon=.43, holy=24, mana=13)}}
