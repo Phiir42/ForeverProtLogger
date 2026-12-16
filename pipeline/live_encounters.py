@@ -90,6 +90,13 @@ TOP_THREAT_SHARE = 0.635
 GROUP_SCALE = ((1, 197 / 263), (4, 245 / 1150), (math.inf, 769 / 2942))
 LOWEST_RATE, TAKEN_RATE = 1.198, 0.327
 LOWEST_SHIFT = 0.7
+# A run in which you die stops there, so the healer's mana and the group's damage after it are never counted, and its
+# cost could fall below a run that survives a long pull (on Lethtendris a resistance aura that kept you alive scored
+# worse). Survival comes first, so a death also costs DEATH_COST healer pools: a judgement set so that every run that
+# died costs more than the costliest run that survived. On 800 runs of 21 projected bosses at level 52 (snapshot 268)
+# runs that died cost 1.5 to 2.8 without it and surviving runs at most 3.3 (docs/validation/2026-12-16.md,
+# "Boss-specific auras and stuns").
+DEATH_COST = 2.0
 
 
 def group_swing_rate(enc):
@@ -100,13 +107,13 @@ def group_swing_rate(enc):
 
 
 def survival_costs(results, enc, hp):
-    """Each run's survival cost in the healer's mana pool (the formula above), or None without the healer or a
-    tracked health."""
+    """Each run's survival cost in the healer's mana pool (the formula above, plus DEATH_COST for a run in which you
+    died), or None without the healer or a tracked health."""
     if enc.healer is None or not results or results[0].health_min is None:
         return None
     per_s = group_swing_rate(enc)
     return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - max(0.0, r.health_min) / hp)
-            + TAKEN_RATE * r.at_risk * per_s / hp for r in results]
+            + TAKEN_RATE * r.at_risk * per_s / hp + DEATH_COST * (r.died_at is not None) for r in results]
 
 
 def survival(r):

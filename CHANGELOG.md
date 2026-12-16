@@ -23,6 +23,8 @@
 
 ### Changed
 
+- The survival cost (live_encounters.survival_costs) adds DEATH_COST, 2.0 healer pools, to a run in which you die.
+  A death ended the run's costs early, so it could score less than surviving a long pull.
 - The in-game self-check report (pipeline/client_checks.py) says "waiting" instead of "fail" for an addon or table
   file installed after the game last loaded the addon: the client reads the AddOns folder only at login and
   /reload. The refresh log counts these apart from failures.

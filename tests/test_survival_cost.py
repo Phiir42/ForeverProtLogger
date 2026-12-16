@@ -1,6 +1,7 @@
 """The survival cost in pipeline/live_encounters.py: which rows tie on it, when an incumbent or an order without an
 added ability stays, and the earlier rule for rows without the group healer."""
 import unittest
+from types import SimpleNamespace as NS
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import live_encounters as le
@@ -50,6 +51,17 @@ class Picks(unittest.TestCase):
     def test_an_added_ability_with_a_survival_gain_past_the_error(self):
         without, added = row(1.20, 100), row(1.00, 90)
         self.assertIs(le.exorcism_choice([without, added]), added)
+
+
+class DeathCostTest(unittest.TestCase):
+    def test_a_death_never_costs_less_than_surviving(self):
+        enc = NS(healer=object(), mobs=(NS(swing=500.0, speed=2.0, swing_uptime=1.0),))
+        survived = NS(healing=dict(healer_mana=1.8), health_min=100.0, at_risk=0.0, died_at=None)
+        died = NS(healing=dict(healer_mana=0.3), health_min=0.0, at_risk=0.0, died_at=12.0)
+        alive, dead = le.survival_costs([survived, died], enc, 5000.0)
+        self.assertGreater(dead, alive)
+        self.assertAlmostEqual(dead, 0.3 + le.LOWEST_RATE + le.DEATH_COST)
+
 
 
 if __name__ == "__main__":
