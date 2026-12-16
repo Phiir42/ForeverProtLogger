@@ -7,7 +7,9 @@ from pathlib import Path
 import build_item_scores as gear
 import recordings
 import combatlog_lines
-import rotation_report as rr
+import recorded_casts as rr
+import seal_planner
+from rotation_search import optimize
 import threat_join
 import mana_audit
 import pull_chain
@@ -52,7 +54,7 @@ def compare(pull, width, minimum_end_mana=0):
         return None, "Recorded replay failed. " + ", ".join(
             f"{t:.1f}s {name} ({reason})" for t, name, reason in actual.issues)
     try:
-        alt = rr.optimize(pull.rules, pull.duration, pull.mana, minimum_prevention=actual.prevented,
+        alt = optimize(pull.rules, pull.duration, pull.mana, minimum_prevention=actual.prevented,
                           incumbent=actual, beam_width=width, step=0.5, fixed_casts=pull.fixed,
                           minimum_end_mana=minimum_end_mana, **pull.fight)
     except ValueError as exc:
@@ -140,13 +142,13 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
     report = describe(zone, data, rows, width)
     report += forecast_accuracy.describe(groups, forecasts, traces)
     if prepared:
-        plan = rr.seal_planner.build(data, db, consts, matched, traces)
+        plan = seal_planner.build(data, db, consts, matched, traces)
         report += ("\n## Simulation assumptions\n\n"
                    "The following plans compare simulated scenarios. Trial counts describe simulated fights. "
                    "A profile based on one recorded pull has no repeat observation to verify a plan.\n\n"
                    "Matched pulls by profile: " + ", ".join(f"{name} ({len(group)})" for name, group in groups)
                    + ".\n\n")
-        report += "\n".join(rr.seal_planner.describe(plan)) + "\n"
+        report += "\n".join(seal_planner.describe(plan)) + "\n"
         report += pull_alternatives.describe(data, db, consts, paths)
     return report
 

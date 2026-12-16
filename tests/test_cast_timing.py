@@ -32,7 +32,7 @@ def timeline(*lines):
 class CastTiming(unittest.TestCase):
     def test_pull_timing_drives_alternatives_but_preserves_observed_pushback(self):
         import rotation_conditions as rc
-        import rotation_report as rr
+        import recorded_casts as rr
         from test_rotation_conditions import CONSTS, HOSTILE, SNAPSHOT, mana
 
         spells = {rr.HAMMER: dict(cast_time=.87, mana_cost=295, gcd=1, cooldown=6,

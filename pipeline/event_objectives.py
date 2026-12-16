@@ -34,7 +34,9 @@ def limits(order, spells):
     if GROUND not in order:
         yield order
         return
-    ranks = sorted(((int(m[1]), n) for n in spells if (m := re.fullmatch(r"Consecration \(Rank (\d+)\)", n))),
+    ranks = sorted(((int(m[1]), n) for n, spell in spells.items()
+                    if spell.family == GROUND and 0 < spell.cost < spells[GROUND].cost
+                    and (m := re.fullmatch(r"Consecration \(Rank (\d+)\)", n))),
                    reverse=True)
     names = (GROUND, *(name for _, name in ranks))
     index = order.index(GROUND)

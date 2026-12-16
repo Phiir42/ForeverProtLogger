@@ -594,8 +594,21 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
     return setup, encounter
 
 
+def projected_resources(cond, current, original):
+    """Retain the observed mana deficit and temporary spell power when changing sheets."""
+    out = dict(cond)
+    if cond["max_mana"]:
+        delta = current["MANA"] - original["MANA"]
+        out["max_mana"] += delta
+        if cond["start_mana"] is not None:
+            out["start_mana"] = max(0., min(out["max_mana"], cond["start_mana"] + delta))
+    if cond["spell_power"] is not None:
+        out["spell_power"] += current["SP"] - original["SP"]
+    return out
+
+
 def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,
-                   historical_build=False):
+                   historical_build=False, reference=None):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
     reading or enemies has only `skipped`. With regen_by_pull the Spirit rate comes from the snapshot of the
@@ -619,8 +632,10 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         regen, kind = regen_sheet(snaps, saved["start"]) if regen_by_pull else (None, None)
         addon_pulls = [addons[i] for i in saved["addon_ids"] if i in addons]
         cond = rotation_conditions.conditions(
-            trace, saved, native, ch.snap, consts, addon_pulls=addon_pulls,
+            trace, saved, native, (reference or ch).snap, consts, addon_pulls=addon_pulls,
             buff_info=db.get("buff_info", {}), regen_snapshot=regen)
+        if reference is not None:
+            cond = projected_resources(cond, ch.char, reference.char)
         row = dict(saved=saved, native=native, trace=trace,
                    regen=dict(snapshot=regen.get("id"), kind=kind) if regen is not None else None)
         out.append(row)
@@ -671,7 +686,9 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         health = native.get("health") or {}
         if health.get("max") and health.get("start") is not None:
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
-        row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)))
+        row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)),
+                   blocked=cond.get("blocked_windows", ()),
+                   armed=rotation_conditions.strike_windows(trace, casts, cond) or ())
     return matched, out
 
 

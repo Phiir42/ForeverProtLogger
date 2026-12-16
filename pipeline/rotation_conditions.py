@@ -268,6 +268,25 @@ def spirit_income(snapshot):
             return total - casting
 
 
+def strike_windows(trace, casts, conditions):
+    """Holy Strike's legal windows: from first melee contact, outside disarms (it needs a weapon; unarmed swings still
+    establish contact). None when there was no contact. An empty tuple would mean unrestricted, so a pull disarmed
+    throughout gets one zero-length window, which admits no cast."""
+    contact = [x["t"] for x in trace["melee"]] + [t for t, name, *_ in casts if name == "Holy Strike"]
+    if not contact:
+        return None
+    start = min(contact)
+    disarms = conditions.get("disarm_windows", ())
+    armed = []
+    for left, right in disarms:
+        if start < left:
+            armed.append((start, left))
+        start = max(start, right)
+    if not disarms or disarms[-1][1] < trace["length"]:
+        armed.append((start, trace["length"] + 0.001))
+    return tuple(armed) or ((0, 0),)
+
+
 def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls=(), buff_info=None,
                regen_snapshot=None):
     """Read fixed restrictions and measured resources without assuming a mana residual is a refund."""
