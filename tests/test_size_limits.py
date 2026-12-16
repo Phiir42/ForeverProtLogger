@@ -11,7 +11,6 @@ FUNCTION_LIMIT = 100
 
 # Files over FILE_LIMIT: {path: lines when listed}.
 LONG_FILES = {
-    "pipeline/live_encounters.py": 1045,
 }
 
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
