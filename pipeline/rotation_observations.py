@@ -10,6 +10,7 @@ import fpl_logvalues
 import fpl_sv
 import combatlog_lines
 PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
+RESOLVE_HEAL = 1324296     # Krol'dok Resolve's heal (config/constants.yaml)
 PRIEST_SHIELD = "Power Word: Shield"
 
 
@@ -396,31 +397,16 @@ class _Pull:
             if e.src != me and (e.src or "").startswith(("Player-", "Pet-")):
                 self.other_damage[e.dst].append((t, e.src, amount))
 
-    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):  # noqa: C901
+    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         """Add event e to this pull's timeline: your health readings and lowest share, absorbs, incoming swings and
         spells with their sizes, health changes on enemies, heals from the party and your casts, auras and mana."""
         t = _rel(e.ts, self.start)
         events = self.events
         if e.adv and e.adv[combatlog_lines.A_GUID] == me:
-            hp, maximum = _adv_num(e, combatlog_lines.A_HP), _adv_num(e, combatlog_lines.A_HPMAX)
-            if maximum and maximum > 0 and hp is not None and 0 <= hp <= maximum:
-                if "player_max_hp" not in events:
-                    events["player_max_hp"] = maximum
-                caps = events.get("hp_changes")
-                if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
-                    events.setdefault("hp_changes", []).append((t, maximum))
-                events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
+            self._your_health(e, t)
         absorb = player_absorb(e, me)
         if absorb and source_hostile:
-            source, name, value, melee = absorb
-            if source != me:
-                # External absorbs explain replay error but cannot predict the next shield.
-                totals = events.setdefault("external_absorbs", {}).setdefault(name, dict(melee=0, other=0))
-                totals["melee" if melee else "other"] += value
-                if name == PRIEST_SHIELD and not melee:
-                    events.setdefault("priest_spell_absorbs", []).append((t, value))
-            elif name in OWN_SHIELDS:
-                events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
+            self._absorb(e, me, t, absorb)
         if cast:
             events["casts"].append(dict(cast, t=t))
         if aura:
@@ -431,32 +417,72 @@ class _Pull:
             events["mana_readings"].append(dict(reading, t=t))
         if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
             events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
-        if (e.dst == me and e.src == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
-                and e.spell_name in SELF_HEALS):
-            events["self_heals"].append(dict(t=t, name=e.spell_name, amount=combatlog_lines.log_num(e.sfx[0]),
-                                             over=combatlog_lines.log_num(e.sfx[2])))
-        if e.dst == me and e.src == me and e.ev == "SPELL_HEAL" and e.spell_id == 1324296 and len(e.sfx) >= 4:
-            amount, over, absorbed = (combatlog_lines.log_num(e.sfx[i]) for i in (0, 2, 3))
-            heals = events.setdefault("resolve", dict(count=0, gross=0, effective=0))
-            heals["count"] += 1
-            heals["gross"] += amount
-            heals["effective"] += max(0, amount - over - absorbed)
-        if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
-                and e.src.startswith("Player-") and (combatlog_lines.flag(e.src_flags) or 0) & PARTY_FLAGS):
-            # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
-            events["party_heals"].append(dict(t=t, src=e.src, amount=combatlog_lines.log_num(e.sfx[0]),
-                                              over=combatlog_lines.log_num(e.sfx[2])))
+        if e.dst == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
+            self._heal_on_you(e, me, t)
         if e.src == me and target_hostile and e.ev in SWING_EVENTS:
             events["melee"].append(dict(_swing(e, e.dst), t=t))
         damage = e.ev in combatlog_lines.DAMAGE_EVENTS or e.ev in combatlog_lines.MISS_EVENTS
         if target_hostile:
             self.record_damage(e, me)
-        if damage and e.src == me and target_hostile:
+        if damage:
+            self._damage(e, me, t, order, source_hostile, target_hostile)
+        if e.ev == "SWING_DAMAGE_LANDED" and e.dst == me and source_hostile:
+            self.record_armor(e, me, order)
+        self._activity(e, me, t, damage, source_hostile, target_hostile)
+
+    def _your_health(self, e, t):
+        """Your maximum health, its changes and the lowest share of it, from the event's advanced fields."""
+        events = self.events
+        hp, maximum = _adv_num(e, combatlog_lines.A_HP), _adv_num(e, combatlog_lines.A_HPMAX)
+        if not (maximum and maximum > 0 and hp is not None and 0 <= hp <= maximum):
+            return
+        if "player_max_hp" not in events:
+            events["player_max_hp"] = maximum
+        caps = events.get("hp_changes")
+        if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
+            events.setdefault("hp_changes", []).append((t, maximum))
+        events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
+
+    def _absorb(self, e, me, t, absorb):
+        """An absorb on a hostile hit on you: external ones as totals, your own shields one by one."""
+        events = self.events
+        source, name, value, melee = absorb
+        if source != me:
+            # External absorbs explain replay error but cannot predict the next shield.
+            totals = events.setdefault("external_absorbs", {}).setdefault(name, dict(melee=0, other=0))
+            totals["melee" if melee else "other"] += value
+            if name == PRIEST_SHIELD and not melee:
+                events.setdefault("priest_spell_absorbs", []).append((t, value))
+        elif name in OWN_SHIELDS:
+            events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
+
+    def _heal_on_you(self, e, me, t):
+        """Your own self-heals and Resolve heals, and heals from a party or raid member."""
+        events = self.events
+        if e.src == me:
+            if e.spell_name in SELF_HEALS:
+                events["self_heals"].append(dict(t=t, name=e.spell_name, amount=combatlog_lines.log_num(e.sfx[0]),
+                                                 over=combatlog_lines.log_num(e.sfx[2])))
+            if e.ev == "SPELL_HEAL" and e.spell_id == RESOLVE_HEAL and len(e.sfx) >= 4:
+                amount, over, absorbed = (combatlog_lines.log_num(e.sfx[i]) for i in (0, 2, 3))
+                heals = events.setdefault("resolve", dict(count=0, gross=0, effective=0))
+                heals["count"] += 1
+                heals["gross"] += amount
+                heals["effective"] += max(0, amount - over - absorbed)
+        elif e.src.startswith("Player-") and (combatlog_lines.flag(e.src_flags) or 0) & PARTY_FLAGS:
+            # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
+            events["party_heals"].append(dict(t=t, src=e.src, amount=combatlog_lines.log_num(e.sfx[0]),
+                                              over=combatlog_lines.log_num(e.sfx[2])))
+
+    def _damage(self, e, me, t, order, source_hostile, target_hostile):
+        """A damage or miss event: your hits on enemies, and enemy hits on you with their school and contact."""
+        events = self.events
+        if e.src == me and target_hostile:
             hit = _damage(e, e.dst, t)
             if hit["name"] in ("Holy Shield", "Mithril Shield Spike"):
                 hit["order"] = order
             events["damage"].append(hit)
-        if damage and e.dst == me and source_hostile:
+        if e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
             if e.ev in ("SPELL_DAMAGE", "SPELL_MISSED") and not hit.get("school"):
                 hit["school"] = e.school
@@ -465,8 +491,9 @@ class _Pull:
             events["incoming_damage"].append(hit)
             if e.ev == "SWING_DAMAGE":
                 self.swings[e.src, tuple(e.sfx)].append(hit)
-        if e.ev == "SWING_DAMAGE_LANDED" and e.dst == me and source_hostile:
-            self.record_armor(e, me, order)
+
+    def _activity(self, e, me, t, damage, source_hostile, target_hostile):
+        """When each enemy was active, died and what health it showed, for the enemy timelines."""
         if damage or e.ev == "SPELL_CAST_SUCCESS":
             if target_hostile:
                 self.activity[e.dst].append((t, "activity", None))

@@ -46,6 +46,7 @@ OGRE_ICD_MS = 3000
 # Satchel of Potions (item 280766) outcomes by the spell ID each use logs (config/constants.yaml use_effects, read
 # from the owner's logs): a Healing Potion, Restore Mana, Speed, or Nature damage on yourself.
 SATCHEL_HEAL, SATCHEL_MANA, SATCHEL_SPEED, SATCHEL_HIT = 1309725, 1309726, 1309728, 1309685
+RESOLVE_HEAL = 1324296     # Krol'dok Resolve's heal (config/constants.yaml)
 
 
 def _amount(fields, index, optional=False):
@@ -229,7 +230,7 @@ def _scan_segment(events, me, counts, cooldowns=None):  # noqa: C901
             effects["red"].append(t)
         if sid == 1326084 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
             effects["reck"].append(t)
-        if sid == 1324296 and v == "SPELL_HEAL":
+        if sid == RESOLVE_HEAL and v == "SPELL_HEAL":
             effects["resolve"].append(t)
         if sid == 1324308 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
             effects["stack"].append(t)
