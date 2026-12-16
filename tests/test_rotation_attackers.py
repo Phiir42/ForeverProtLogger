@@ -52,7 +52,7 @@ class RotationAttackers(display.Base):
         g.lua.execute(setup)
         g.enter_combat()
         self.addCleanup(lambda: self.assertEqual(g.errors, []))
-        return g.G.FPLRotation.pull
+        return g.ns.rotation.R.pull
 
     def test_zero_attackers_are_not_a_pack_or_a_positive_last_count(self):
         p = self.pull('mobs.nameplate1 = {id="A", idle=true}; UnitThreatSituation = function() return nil end')
@@ -207,7 +207,7 @@ class RotationAttackers(display.Base):
         p = self.pull("""
             mobs.target = {id="A"}
             GetInstanceInfo = function() return "Zul'Farrak" end
-            local profiles = FPLRotation.d.profiles
+            local profiles = Mock.addon.rotation.R.d.profiles
             profiles[1].seconds, profiles[1].npcs = 50, {123}
             profiles[2].seconds = 10
         """)

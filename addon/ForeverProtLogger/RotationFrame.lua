@@ -3,7 +3,9 @@
 -- Fonts are GameFont* objects, so font replacers such as EllesmereUI's apply to them. With the EllesmereUI
 -- style on, each font string takes EllesmereUI's font at its own size instead.
 local V = {}
-FPLRotationView = V
+local _, ns = ...
+ns.rotationView = V
+local rotation = ns.rotation and ns.rotation.R
 
 local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
 -- The panel's width follows its text, between these two. Past MAX the conditions are cut, never the names.
@@ -31,7 +33,7 @@ local ATTACK_ID = 6603
 
 -- Rotation.lua loads first (the .toc order) and shares these two helpers. If it failed to load, this file
 -- still loads, with its own copy of secret(); nothing draws the panel then.
-local R0 = type(FPLRotation) == "table" and FPLRotation or {}
+local R0 = rotation or {}
 local secret = R0.secret or function(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- Icons are cached until the spellbook changes. The question mark isn't cached: V.missing makes the next
@@ -286,7 +288,7 @@ function V.attach(frame, legacy)
     holder:SetAllPoints(ui.icon)
     ui.glowEdge = edges(holder, 0, "OVERLAY", C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 1)
     ui.glowHolder = holder
-    -- The Survival cover (FPLRotation.survivalCover): Holy Shield over the Next icon and its two lines, every part
+    -- The Survival cover (rotation.survivalCover): Holy Shield over the Next icon and its two lines, every part
     -- coloured through a health step curve so it is opaque only under the Survival share. Hidden until needed.
     local cover = CreateFrame("Frame", nil, f)
     cover:SetFrameLevel((f:GetFrameLevel() or 0) + 5)
@@ -384,10 +386,10 @@ function V.grip(f)
                     local s = rotationSettings()
                     if n == drag.maximum then s.prepRows = nil else s.prepRows = n end
                 else
-                    FPLRotation.command("rows", function() end, n == drag.maximum and 8 or n)
+                    rotation.command("rows", function() end, n == drag.maximum and 8 or n)
                 end
                 V.last = nil
-                FPLRotation.refresh()
+                rotation.refresh()
             end
         end)
     end)
@@ -401,8 +403,8 @@ function V.grip(f)
         local changedWidth = self.dragging.w ~= V.width
         self.dragging = nil
         V.last = nil                -- lay out again at the new width, even if the saved width didn't change
-        if type(FPLRotation) == "table" and FPLRotation.command then
-            if changedWidth then FPLRotation.command("width", function() end, V.width) end
+        if type(rotation) == "table" and rotation.command then
+            if changedWidth then rotation.command("width", function() end, V.width) end
             if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
         end
         update()
@@ -449,7 +451,7 @@ local function coverCurve(share, key, r, g, b)
     local byShare = coverCurves[share]
     if not byShare then byShare = {}; coverCurves[share] = byShare end
     if byShare[key] == nil then
-        local R = type(FPLRotation) == "table" and FPLRotation or nil
+        local R = rotation
         local make = R and R.workarounds and R.workarounds.stepCurve
         byShare[key] = make and make(share, r, g, b) or false
     end
@@ -490,7 +492,7 @@ local function setGlow(ui, on)
     ui.glowOn = on                                  -- for the change check, which runs on every refresh
     ui.glow:SetShown(on)
     ui.glowHolder:SetShown(on)
-    local style = type(FPLRotation) == "table" and FPLRotation.glow_style or "proc"
+    local style = type(rotation) == "table" and rotation.glow_style or "proc"
     if on and style ~= ui.glowStyle then
         ui.glowStyle = style
         local c = C.glow[style] or C.glow.proc
@@ -527,7 +529,7 @@ local function same(st, last)
     if V.missing then return false end
     -- The glow colour follows the action bars' style, which can change without the state changing.
     local ui = V.ui
-    if ui and ui.glowOn and ui.glowStyle ~= (type(FPLRotation) == "table" and FPLRotation.glow_style or "proc") then
+    if ui and ui.glowOn and ui.glowStyle ~= (type(rotation) == "table" and rotation.glow_style or "proc") then
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
@@ -668,7 +670,7 @@ function V.render(st)
             ui.name:SetText("Melee")
             ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
         end
-        local R = type(FPLRotation) == "table" and FPLRotation or nil
+        local R = rotation
         local share = R and R.LOW_HEALTH
         if st.survival and share and not (st.casting or st.fury or st.opening or st.lost
             or (st.buffs and #st.buffs > 0)) then
@@ -864,7 +866,7 @@ events:SetScript("OnEvent", function(_, event)
         -- A font replacer can change the fonts a moment after login: measure once more.
         C_Timer.After(3, function()
             V.last = nil
-            if type(FPLRotation) == "table" then FPLRotation.dirty = true end
+            if type(rotation) == "table" then rotation.dirty = true end
         end)
     end
 end)

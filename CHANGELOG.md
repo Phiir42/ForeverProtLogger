@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.125
+
+### Changed
+
+- Rotation state, the panel and the gear command use the private addon namespace.
+  Other addons can use the former global names without interfering with the panel.
+
 ## 2026-12-16
 
 ### Fixed

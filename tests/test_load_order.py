@@ -48,6 +48,13 @@ class LoadOrder(unittest.TestCase):
                       "FPLLauncher.tooltip(GameTooltip)")
         return g
 
+    def test_foreign_globals_are_untouched(self):
+        g = self.run_through(" FPLRotation, FPLShowGear, FPLRotationView = 11, 12, 13 ")
+        self.assertEqual((g.G.FPLRotation, g.G.FPLShowGear, g.G.FPLRotationView), (11, 12, 13))
+        self.assertEqual(g.errors, [])
+        self.assertIsNotNone(g.ns.rotation.R.view)
+        self.assertIsNotNone(g.ns.showGear)
+
     def test_panel_files_load_without_rotation_lua(self):
         # RotationFrame.lua and Options.lua take shared helpers from Rotation.lua; without it they still load,
         # and the settings page still shows the saved values.
@@ -58,8 +65,8 @@ class LoadOrder(unittest.TestCase):
                  if os.path.join(ADDON_DIR, f) not in ROTATION_FILES]
         g = Game(addon_files=files, prelude=SETTINGS_STUB + MINIMAP_STUB,
                  sv_text="FPLRotationDB = { settings = { locked = true, scale = 1.5 } }").login()
-        self.assertIsNotNone(g.G.FPLRotationView)
-        self.assertIsNone(g.G.FPLRotation)
+        self.assertIsNotNone(g.ns.rotationView)
+        self.assertIsNone(g.ns.rotation)
         self.assertIsNone(g.G.FPLOptions.error)
         self.assertIs(g.G.FPLTestSettings["FPL_locked"].get(), True)
         self.assertEqual(g.G.FPLTestSettings["FPL_scale"].get(), 1.5)
@@ -73,10 +80,10 @@ class LoadOrder(unittest.TestCase):
                 db = g.db() or {}
                 errors = db.get("errors")
                 self.assertFalse(errors and len(errors), "%s: DB.errors %s" % (name, errors))
-                self.assertIsNone(g.G.FPLRotation.view_error, name)
-                self.assertIsNotNone(g.G.FPLRotation.view, name)       # the styled panel stayed up
+                self.assertIsNone(g.ns.rotation.R.view_error, name)
+                self.assertIsNotNone(g.ns.rotation.R.view, name)       # the styled panel stayed up
                 # Errors the modules catch and keep instead of raising.
-                for where in ("FPLRotation.error", "FPLRotation.glow_error", "FPLOptions.error", "FPLLauncher.error"):
+                for where in ("Mock.addon.rotation.R.error", "Mock.addon.rotation.R.glow_error", "FPLOptions.error", "FPLLauncher.error"):
                     self.assertIsNone(g.lua.eval(where), "%s: %s" % (name, where))
 
 

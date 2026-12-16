@@ -12,7 +12,7 @@ BUTTON = """
     cleanseButton = CreateFrame("Button", nil, UIParent)
     otherButton = CreateFrame("Button", nil, UIParent)
     map = { Cleanse = { cleanseButton } }
-    FPLRotation.buttonMap = function() return map end
+    Mock.addon.rotation.R.buttonMap = function() return map end
 """
 
 # A client with AuraContainer: each slot is a plain frame, handed to initializeFrame as the client does.
@@ -53,7 +53,7 @@ class CleanseOverlay(unittest.TestCase):
     def start(self):
         self.g = Game().login()
         self.g.lua.execute(BUTTON + CONTAINER)
-        self.c = self.g.G.FPLRotation.cleanseOverlay
+        self.c = self.g.ns.rotation.R.cleanseOverlay
         self.c.holder = None
         self.c.build()
         return self.g
@@ -63,7 +63,7 @@ class CleanseOverlay(unittest.TestCase):
 
     def holder_on(self, button="cleanseButton"):
         return self.g.lua.eval("""(function()
-            local h = FPLRotation.cleanseOverlay.holder
+            local h = Mock.addon.rotation.R.cleanseOverlay.holder
             local _, rel = h:GetPoint(1)
             return h:IsShown() and rel == %s
         end)()""" % button)
@@ -86,7 +86,7 @@ class CleanseOverlay(unittest.TestCase):
         g.lua.execute(CLOSE)
         g.lua.execute("""
             map.Cleanse = { otherButton }
-            local f = FPLRotation.cleanseOverlay.events
+            local f = Mock.addon.rotation.R.cleanseOverlay.events
             for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED",
                 "PLAYER_ENTERING_WORLD" }) do
                 f:GetScript("OnEvent")(f, e)
@@ -94,22 +94,22 @@ class CleanseOverlay(unittest.TestCase):
         """)
         self.assertTrue(self.holder_on("otherButton"))
         g.slash("/fpl rotation cleanse")
-        self.assertFalse(g.lua.eval("FPLRotation.cleanseOverlay.holder:IsShown()"))
+        self.assertFalse(g.lua.eval("Mock.addon.rotation.R.cleanseOverlay.holder:IsShown()"))
         g.slash("/fpl rotation cleanse")
         self.assertTrue(self.holder_on("otherButton"))
 
     def test_no_button_hides_the_holder(self):
         g = self.start()
-        g.lua.execute("map.Cleanse = nil; FPLRotation.cleanseOverlay.place()")
-        self.assertFalse(g.lua.eval("FPLRotation.cleanseOverlay.holder:IsShown()"))
+        g.lua.execute("map.Cleanse = nil; Mock.addon.rotation.R.cleanseOverlay.place()")
+        self.assertFalse(g.lua.eval("Mock.addon.rotation.R.cleanseOverlay.holder:IsShown()"))
 
     def test_bar_changes_in_combat_wait(self):
         g = self.start()
         g.enter_combat()
-        g.lua.execute("map.Cleanse = { otherButton }; FPLRotation.cleanseOverlay.place()")
+        g.lua.execute("map.Cleanse = { otherButton }; Mock.addon.rotation.R.cleanseOverlay.place()")
         self.assertTrue(self.holder_on("cleanseButton"))
         g.leave_combat()
-        g.lua.execute("FPLRotation.cleanseOverlay.place()")
+        g.lua.execute("Mock.addon.rotation.R.cleanseOverlay.place()")
         self.assertTrue(self.holder_on("otherButton"))
 
 

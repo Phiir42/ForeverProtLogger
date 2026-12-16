@@ -320,6 +320,7 @@ class Game(object):
             addon_files = [os.path.join(base, f) for f in toc_files]
         self.addon_files = list(addon_files)
         self.ns = self.lua.table()
+        self.mock.addon = self.ns
         for path in self.addon_files:
             chunk = "@%s/%s" % (addon_name, os.path.basename(path))
             res = self.mock.loadChunk(read_text(path), chunk, addon_name, self.ns)

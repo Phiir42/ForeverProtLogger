@@ -45,7 +45,7 @@ class Bindings(unittest.TestCase):
         for name in names:
             self.assertTrue(g.G["BINDING_NAME_" + name])
         self.assertEqual(g.G.BINDING_HEADER_FPL, "ForeverProtLogger")
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         shown = frame.IsShown(frame)
         g.lua.execute(root.find("Binding[@name='FPL_TOGGLE_PANEL']").text)
         self.assertNotEqual(frame.IsShown(frame), shown)

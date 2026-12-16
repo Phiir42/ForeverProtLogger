@@ -7,14 +7,14 @@ from harness import Game
 class RestrictedAuras(unittest.TestCase):
     def setUp(self):
         self.g = Game().login()
-        self.rotation = self.g.G.FPLRotation
+        self.rotation = self.g.ns.rotation.R
 
     def tearDown(self):
         self.assertEqual(self.g.errors, [])
 
     def refresh(self):
         self.rotation.refresh()
-        return self.g.G.FPLRotationView.state
+        return self.g.ns.rotationView.state
 
     def test_hidden_spell_name_still_replaces_fury_with_a_learned_seal(self):
         g, r = self.g, self.rotation
@@ -46,8 +46,8 @@ class RestrictedAuras(unittest.TestCase):
     def test_hidden_expiration_keeps_the_observed_timer_until_removal(self):
         g, r = self.g, self.rotation
         g.lua.execute("""
-            FPLRotation.d.lifetimes = {["Ghamoo-ra"]={seconds=15}}
-            local boss = FPLRotation.d.profiles[1]
+            Mock.addon.rotation.R.d.lifetimes = {["Ghamoo-ra"]={seconds=15}}
+            local boss = Mock.addon.rotation.R.d.profiles[1]
             boss.label, boss.opening = "Ghamoo-ra", {seal = "Seal of the Crusader"}
             local read = C_UnitAuras.GetAuraDataByIndex
             C_UnitAuras.GetAuraDataByIndex = function(...)
@@ -75,7 +75,7 @@ class RestrictedAuras(unittest.TestCase):
         g, r = self.g, self.rotation
         g.lua.execute("""
             FPLGearScores = { character_guid = UnitGUID("player"), level = UnitLevel("player"), profiles = {} }
-            for i, p in ipairs(FPLRotation.d.profiles) do
+            for i, p in ipairs(Mock.addon.rotation.R.d.profiles) do
                 FPLGearScores.profiles[i] = {
                     label = p.label, weights = {Stamina = 1},
                     auras = {["Retribution Aura"] = 35, ["Armor per point"] = 0.01},
@@ -120,7 +120,7 @@ class RestrictedAuras(unittest.TestCase):
     def test_event_aura_pick_decides_under_auto_sustain_and_survival(self):
         g, r = self.g, self.rotation
         g.lua.execute("""
-            for _, p in ipairs(FPLRotation.d.profiles) do p.aura = "Devotion Aura" end
+            for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do p.aura = "Devotion Aura" end
         """)
         for mode in ("auto", "sustain", "survival"):
             with self.subTest(mode=mode):
@@ -132,13 +132,13 @@ class RestrictedAuras(unittest.TestCase):
         self.assertIsNone(r.aura)
 
     def set_band_auras(self, picks):
-        self.g.lua.execute("for _, p in ipairs(FPLRotation.d.profiles) do p.aura = nil end")
+        self.g.lua.execute("for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do p.aura = nil end")
         for label, aura, pulls in picks:
             self.g.lua.execute("""
-                for _, p in ipairs(FPLRotation.d.profiles) do
+                for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do
                     if p.label == "%s" then p.aura, p.pulls = "%s", %d end
                 end
-                FPLRotation.need = nil
+                Mock.addon.rotation.R.need = nil
             """ % (label, aura, pulls))
 
     def test_out_of_combat_keeps_a_running_aura_that_any_pull_size_picks(self):
@@ -194,7 +194,7 @@ class RestrictedAuras(unittest.TestCase):
         g.addAura(dict(name="Holy Power", spellId=1310077, duration=1800))
         g.addAura(dict(name="Greater Arcane Elixir", spellId=17539, duration=3600))
         self.refresh()
-        self.assertEqual(g.G.FPLRotationView.prepCount, 0)
+        self.assertEqual(g.ns.rotationView.prepCount, 0)
         g.removeAura(1310077)
         g.addAura(dict(name="Holy Power", spellId=990127, duration=30))
         notes = self.refresh().notes

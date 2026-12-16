@@ -24,8 +24,8 @@ end
 class ReloadTimers(Base):
     def cooling(self, g, name, now=None):
         L = g.ns.rotation
-        rule = g.G.FPLRotation.d.spells[name]
-        R = g.G.FPLRotation
+        rule = g.ns.rotation.R.d.spells[name]
+        R = g.ns.rotation.R
         R.cooldowns = None
         return L.onCooldown(name, rule, now or g.lua.eval("GetTime()"))[0]
 
@@ -61,7 +61,7 @@ class ReloadTimers(Base):
         self.cast("Holy Shield")
         g.advance(1)
         g = self.reloaded(g)
-        c = g.G.FPLRotation.casts
+        c = g.ns.rotation.R.casts
         now = g.lua.eval("GetTime()")
         self.assertEqual(c.seal_name, "Seal of Fury")
         self.assertGreater(c.seal, now + 20)
@@ -71,7 +71,7 @@ class ReloadTimers(Base):
         g = self.start(prelude=SWITCHABLE)
         self.cast("Holy Shield")
         g = self.reloaded(g, clock_shift=-5000)
-        self.assertIsNone(g.G.FPLRotation.casts["Holy Shield"])
+        self.assertIsNone(g.ns.rotation.R.casts["Holy Shield"])
         self.assertFalse(self.cooling(g, "Holy Shield"))
 
     def test_the_out_of_combat_read_at_login_carries_into_combat(self):
@@ -108,7 +108,7 @@ class EmergencyAcrossReload(unittest.TestCase):
     def test_lay_on_hands_and_forbearance_survive_a_reload(self):
         g = Game()
         g.login()
-        R, E = g.G.FPLRotation, g.G.FPLRotation.emergency
+        R, E = g.ns.rotation.R, g.ns.rotation.R.emergency
         now = g.lua.eval("GetTime()")
         E.lastCast["Lay on Hands"] = now
         E.forbearanceUntil = now + 50
@@ -119,7 +119,7 @@ class EmergencyAcrossReload(unittest.TestCase):
         new = g.load_sv(text)
         new.mock.T.now_us = elapsed + 1000000
         new.login(advance=0.5)
-        E2 = new.G.FPLRotation.emergency
+        E2 = new.ns.rotation.R.emergency
         self.assertEqual(E2.lastCast["Lay on Hands"], now)
         self.assertEqual(E2.forbearanceUntil, now + 50)
         self.assertIsNotNone(R)

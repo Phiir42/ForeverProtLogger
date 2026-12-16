@@ -7,7 +7,6 @@
 -- hidden, missing or raises, it shows the list only. Each pull records which reads were
 -- plain, so a dungeon run shows what the Forever client allows.
 local R = { casts = {}, readyAt = {}, pull = nil }
-FPLRotation = R
 
 -- The rotation display is split over several files (the .toc lists them after this one). The names they share
 -- go through this table: each file adds what later files use and takes its own copies as locals when it loads.

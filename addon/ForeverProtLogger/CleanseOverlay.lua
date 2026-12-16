@@ -9,7 +9,8 @@
 -- addon write to a slot and anything parented to it, also with IsForbidden false and out of combat (Alcaz Prison, 16
 -- December 2026), so each slot gets its size and colour inside its creation callback and is never touched again.
 -- Only the addon's own holder frame moves, when the Cleanse button changes, out of combat.
-local R = type(FPLRotation) == "table" and FPLRotation or nil
+local _, ns = ...
+local R = ns.rotation and ns.rotation.R
 if not R then return end
 local C = {}
 R.cleanseOverlay = C

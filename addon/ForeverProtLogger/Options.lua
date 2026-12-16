@@ -3,6 +3,7 @@
 -- (Aegis Instance Journal, ProfessionShoppingList) use the Settings API on this client. Clients without
 -- it get the old interface options panel with the checkboxes.
 local _, ns = ...
+local R = ns.rotation and ns.rotation.R
 local O = {}
 FPLOptions = O
 
@@ -16,7 +17,6 @@ local function silent() end
 -- Rotation.lua's reader of the saved panel settings. Without Rotation.lua the saved table is read here, so
 -- the controls still show the saved values.
 local function rotationSettings()
-    local R = FPLRotation
     if type(R) == "table" and type(R.savedSettings) == "function" then return R.savedSettings() end
     local db = FPLRotationDB
     return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
@@ -24,8 +24,8 @@ end
 
 -- /fpl rotation <arg> [value], without its chat line: the control shows the result.
 local function rotation(arg, value)
-    if type(FPLRotation) == "table" and type(FPLRotation.command) == "function" then
-        FPLRotation.command(arg, silent, value)
+    if type(R) == "table" and type(R.command) == "function" then
+        R.command(arg, silent, value)
     end
 end
 
@@ -68,7 +68,7 @@ O.CONTROLS = {
         function(v) if (rotationSettings().prep ~= false) ~= v then rotation("prep") end end },
     { "button", "missing", "Missing consumables", "List useful consumables missing from your bags.", "Show list",
         run = function()
-            local ok, lines = pcall(FPLRotation.missingConsumables)
+            local ok, lines = pcall(R.missingConsumables)
             ns.core.UI.showLines("Missing consumables", ok and lines or { "Could not read consumables." })
         end },
     { "check", "talents", "Talent hint",
@@ -97,7 +97,7 @@ O.CONTROLS = {
         function(v) rotation(v) end, options = PROFILES,
         -- Only the pull sizes the installed rotation data has; the command refuses the others.
         choices = function()
-            local ok, list = pcall(function() return FPLRotation.choices() end)
+            local ok, list = pcall(function() return R.choices() end)
             return ok and type(list) == "table" and #list > 0 and list or PROFILES
         end },
     { "check", "buttons", "Glow on action bars",

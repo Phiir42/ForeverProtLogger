@@ -83,7 +83,7 @@ class Options(unittest.TestCase):
 
     def test_rotation_controls_use_the_rotation_commands(self):
         g = self.start()
-        rot = g.G.FPLRotation
+        rot = g.ns.rotation.R
         frame = rot.ui.frame
         self.assertTrue(self.get("shown"))
         self.set("shown", False)
@@ -119,7 +119,7 @@ class Options(unittest.TestCase):
         self.assertEqual(self.get("objective"), "sustain")
         self.set("profile", "5+")
         self.assertEqual(self.get("profile"), "5+")
-        self.assertEqual(g.G.FPLRotationView.state.badge, "5+ mobs")
+        self.assertEqual(g.ns.rotationView.state.badge, "5+ mobs")
 
         self.set("buttons", False)
         self.assertFalse(g.G.FPLRotationDB.settings.buttons)
@@ -127,7 +127,7 @@ class Options(unittest.TestCase):
         self.assertFalse(self.get("buttons"))
 
     def text_title(self):
-        ui = self.g.G.FPLRotation.ui
+        ui = self.g.ns.rotation.R.ui
         return ui.title.GetText(ui.title)
 
     def test_no_first_run_line_with_a_pc_table(self):
@@ -221,7 +221,7 @@ class Options(unittest.TestCase):
         self.set("minimap", True)
         self.assertTrue(button.IsShown(button))
 
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         g.G.FPLLauncher.click("RightButton")
         self.assertFalse(frame.IsShown(frame))
         g.G.FPL_OnAddonCompartmentClick("ForeverProtLogger", "RightButton")
@@ -272,7 +272,7 @@ class Options(unittest.TestCase):
         self.assertTrue(g.G.FPLRotationDB.launcher.hide)
         self.set("minimap", True)
         self.assertTrue(g.G.FPLTestIcon.shown["ForeverProtLogger"])
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         g.G.FPLTestObject.OnClick(None, "RightButton")
         self.assertFalse(frame.IsShown(frame))
 

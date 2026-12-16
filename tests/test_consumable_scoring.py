@@ -43,7 +43,7 @@ class ConsumableScoring(Base):
 
         def reminders():
             game.advance(1.5)
-            return {e[2] for e in game.G.FPLRotationView.state.notes.values() if e[1] == "prep"}
+            return {e[2] for e in game.ns.rotationView.state.notes.values() if e[1] == "prep"}
 
         self.assertEqual(reminders(), {"Armor kit: legs (2 in bags)", "Armor kit: hands (2 in bags)"})
         game.setInstance(game.to_lua({"name": "Another dungeon"}))

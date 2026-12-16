@@ -63,7 +63,7 @@ class SelfCheck(display.Base):
         g.advance(1.1)
         g.setTarget({})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         r.glow("Consecration")
         g.advance(2.1)
         # The bar map is cached between scans; a moved spell leaves the old button highlighted until the next scan.

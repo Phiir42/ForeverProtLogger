@@ -46,8 +46,9 @@ function Cmd.status()
         Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
     print("  " .. Threat.describe())
-    if FPLRotation and FPLRotation.trainerCheck then
-        local check = FPLRotation.trainerCheck()
+    local R = ns.rotation and ns.rotation.R
+    if R and R.trainerCheck then
+        local check = R.trainerCheck()
         if check then print("  " .. check) end
     end
     if not DB.detached and (Snap.unsaved > 0 or Pulls.session > 0) then
@@ -254,10 +255,11 @@ function Cmd.run(msg)
         elseif args[2] ~= nil then U.say("/fpl armor on|off"); return end
         U.say("armor type warning in item tooltips " .. (DB.settings.armor_warning == false and "off" or "on"))
     elseif cmd == "gear" then
-        if type(FPLShowGear) == "function" then FPLShowGear(U.say, args[2], table.concat(args, " ", 3))
+        if type(ns.showGear) == "function" then ns.showGear(U.say, args[2], table.concat(args, " ", 3))
         else U.say("Install ItemScores.lua to see gear sets.") end
     elseif cmd == "rotation" then
-        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say, args[3])
+        local R = ns.rotation and ns.rotation.R
+        if type(R) == "table" then R.command(args[2], U.say, args[3])
         else U.say("the rotation panel (Rotation.lua) is not installed") end
     elseif cmd == "options" or cmd == "config" then
         if type(FPLOptions) == "table" then FPLOptions.open(U.say)

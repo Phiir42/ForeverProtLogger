@@ -25,7 +25,7 @@ class OpenerContinuity(StyledBase):
             d.spells.Consecration.cost = 288
             UnitPowerMax = function() return 1000 end
             UnitPower = function() return power end
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         if already_active:
             self.cast(FURY)
@@ -44,7 +44,7 @@ class OpenerContinuity(StyledBase):
                 self.cast("Judgement")
                 if not in_combat:
                     g.enter_combat()
-                self.assertIsNone(g.G.FPLRotation.prepared)
+                self.assertIsNone(g.ns.rotation.R.prepared)
                 self.assertIn("Swift Judgement", self.state().name)
                 self.cast("Swift Judgement")
                 g.advance(4)
@@ -75,7 +75,7 @@ class OpenerContinuity(StyledBase):
         g = self.boss(500, already_active=True)
         g.lua.execute("""
             FPLRotationData.profiles[1].opening.with_fury = {[50]="Seal of the Crusader"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.G.power = g.secret("number", "mana")
         self.assertEqual(self.state().name, "Judgement")
@@ -90,7 +90,7 @@ class OpenerContinuity(StyledBase):
         g.enter_combat()
         self.cast("Judgement")
         g.lua.execute("""
-            local r = FPLRotation
+            local r = Mock.addon.rotation.R
             r.d.seal_rows = {{up=true, mana=50, seconds=20, plan="Crusader"}}
             r.pull.sealSample = {}
             r.lifetime = function() return 20 end
@@ -108,7 +108,7 @@ class OpenerContinuity(StyledBase):
         self.assertEqual(self.state().name, CRUSADER)
         self.cast(CRUSADER)
         g.G.power = g.secret("number", "mana")
-        g.lua.execute('FPLRotation.pressure = function() return "Recover threat" end')
+        g.lua.execute('Mock.addon.rotation.R.pressure = function() return "Recover threat" end')
         g.enter_combat()
         self.assertEqual(self.state().name, FURY)
         self.assertEqual(g.errors, [])
@@ -118,7 +118,7 @@ class OpenerContinuity(StyledBase):
         g.enter_combat()
         self.cast(FURY)
         g.lua.execute("""
-            local r, d = FPLRotation, FPLRotation.d
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
             r.pull.sealSample, r.pull.attackers = {}, 1
             r.lifetime = function() return 20 end
             d.seal_rows = {{up=true, mana=50, seconds=20, plan="Crusader"}}
@@ -139,7 +139,7 @@ class OpenerContinuity(StyledBase):
         g = self.boss(180)
         g.lua.execute("""
             C_Spell.IsSpellUsable = function(id)
-                return id ~= FPLRotation.d.spells["Swift Judgement"].spell_id, false
+                return id ~= Mock.addon.rotation.R.d.spells["Swift Judgement"].spell_id, false
             end
         """)
         self.assertEqual(self.state().name, CRUSADER)
@@ -153,7 +153,7 @@ class OpenerContinuity(StyledBase):
             with self.subTest(reply=reply):
                 g.lua.execute(f"""
                     C_Spell.IsSpellUsable = function(id)
-                        local s = FPLRotation.d.spells
+                        local s = Mock.addon.rotation.R.d.spells
                         if id == s["{FURY}"].spell_id or id == s["{CRUSADER}"].spell_id then
                             return {reply}
                         end
@@ -170,7 +170,7 @@ class OpenerContinuity(StyledBase):
         g.G.power = g.secret("number", "mana")
         g.lua.execute("""
             C_Spell.IsSpellUsable = function(id)
-                if id == FPLRotation.d.spells.Judgement.spell_id then
+                if id == Mock.addon.rotation.R.d.spells.Judgement.spell_id then
                     return Mock.secret("boolean", "can"), true
                 end
                 return true, false
@@ -179,5 +179,5 @@ class OpenerContinuity(StyledBase):
         self.assertEqual(self.state().name, "Swift Judgement")
         g.enter_combat()
         self.assertEqual(self.state().name, "Swift Judgement")
-        self.assertIn("short", g.G.FPLRotation.pull.reads.usable_mana)
+        self.assertIn("short", g.ns.rotation.R.pull.reads.usable_mana)
         self.assertEqual(g.errors, [])

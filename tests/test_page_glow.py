@@ -18,7 +18,7 @@ class PageGlow(unittest.TestCase):
             local shield = C_Spell.GetSpellInfo("Holy Shield").spellID
             GetActionInfo = function(slot) return "spell", slot == 1 and ground or shield end
         """).login()
-        self.r = self.g.G.FPLRotation
+        self.r = self.g.ns.rotation.R
 
     def tearDown(self):
         self.assertEqual(self.g.errors, [])

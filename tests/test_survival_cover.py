@@ -14,7 +14,7 @@ EXTRA = [os.path.join(ADDON_DIR, f) for f in ("Workarounds.lua", "Emergency.lua"
 
 SETUP = """
     Mock.allowSyntheticEvents()
-    FPLRotation.emergency.events:RegisterUnitEvent("UNIT_HEALTH", "player")
+    Mock.addon.rotation.R.emergency.events:RegisterUnitEvent("UNIT_HEALTH", "player")
     C_CurveUtil = { CreateColorCurve = function()
         local c = { points = {} }
         function c:SetType(t) self.kind = t end
@@ -32,7 +32,7 @@ SETUP = """
     UnitHealth = function() if hiddenHealth then return Mock.secret("number", "health") end return 500 end
     UnitHealthMax = function() if hiddenHealth then return Mock.secret("number", "health max") end return 1000 end
     function coverAlpha()
-        local ui = FPLRotationView.ui
+        local ui = Mock.addon.rotationView.ui
         return ui.cover:IsShown() and Mock.F.state[ui.coverIcon].vertex[4] or 0
     end
 """
@@ -51,9 +51,9 @@ class SurvivalCover(Base):
         self.assertEqual(self.g.errors, [])
 
     def draw(self):
-        self.g.G.FPLRotation.dirty = True
+        self.g.ns.rotation.R.dirty = True
         self.g.advance(0.2)
-        return self.g.G.FPLRotationView.state
+        return self.g.ns.rotationView.state
 
     def health(self, share):
         self.g.lua.execute("testHealth = %r" % share)
@@ -75,7 +75,7 @@ class SurvivalCover(Base):
         self.assertEqual(st.survival, "Holy Shield")
         self.assertEqual(self.health(0.9), 0)
         self.assertEqual(self.health(0.45), 1)
-        ui = self.g.G.FPLRotationView.ui
+        ui = self.g.ns.rotationView.ui
         self.assertEqual(ui.coverSub.GetText(ui.coverSub), "Survival   health under 50%")
         self.assertEqual(self.health(0.6), 0)
 

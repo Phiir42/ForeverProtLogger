@@ -6,6 +6,8 @@
 -- If another addon loaded LibDataBroker-1.1, the launcher also registers a data object, and if LibDBIcon-1.0
 -- is loaded it draws the button. Otherwise the launcher draws its own, the same size. No library is embedded.
 -- FPLRotationDB.launcher holds { hide, minimapPos } in LibDBIcon's format.
+local _, ns = ...
+local R = ns.rotation and ns.rotation.R
 local L = {}
 FPLLauncher = L
 
@@ -37,9 +39,9 @@ end
 
 function L.click(button)
     if button == "RightButton" then
-        if type(FPLRotation) == "table" then
-            local shown = FPLRotation.ui and FPLRotation.ui.frame and FPLRotation.ui.frame:IsShown()
-            FPLRotation.command(shown and "hide" or "show", function() end)
+        if type(R) == "table" then
+            local shown = R.ui and R.ui.frame and R.ui.frame:IsShown()
+            R.command(shown and "hide" or "show", function() end)
             if type(FPLOptions) == "table" and FPLOptions.refresh then FPLOptions.refresh() end
         end
     elseif type(FPLOptions) == "table" then

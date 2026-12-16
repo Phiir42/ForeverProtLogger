@@ -15,9 +15,9 @@ class PrepInventory(unittest.TestCase):
                                           ilvl=55, icon=133899, stack=20), count)
 
     def reminders(self):
-        self.g.G.FPLRotation.refresh()
+        self.g.ns.rotation.R.refresh()
         self.assertEqual(self.g.errors, [])
-        return [note[2] for note in self.g.G.FPLRotationView.state.notes.values() if note[1] == "prep"]
+        return [note[2] for note in self.g.ns.rotationView.state.notes.values() if note[1] == "prep"]
 
     def test_unreadable_slots_keep_other_items_and_retry_without_a_bag_event(self):
         g = self.g
@@ -35,11 +35,11 @@ class PrepInventory(unittest.TestCase):
             end
         """)
         self.assertEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)"])
-        self.assertIsNone(g.G.FPLRotation.bags)
+        self.assertIsNone(g.ns.rotation.R.bags)
         g.G.C_Container.GetContainerItemInfo = original
         g.fire("UNIT_AURA", "player", {})
         self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)", "Lobster Stew (3 in bags)"])
-        self.assertIsNotNone(g.G.FPLRotation.bags)
+        self.assertIsNotNone(g.ns.rotation.R.bags)
 
     def test_outdoors_the_list_shows_in_a_group_and_alone(self):
         self.item(0, 11, 21546, "Elixir of Holy Power", 2)
@@ -145,14 +145,14 @@ class PrepInventory(unittest.TestCase):
         self.item(0, 11, 13933, "Lobster Stew", 3)
         self.assertEqual(self.reminders(), [])
         self.assertEqual(g.G.BagReads, 0)
-        self.assertIsNone(g.G.FPLRotation.prep)
+        self.assertIsNone(g.ns.rotation.R.prep)
         g.G.FPLTestSettings.FPL_prep.set(True)
         self.assertEqual(self.reminders(), ["Lobster Stew (3 in bags)"])
         self.assertGreater(g.G.BagReads, 0)
-        self.assertIsNotNone(g.G.FPLRotation.bags)
+        self.assertIsNotNone(g.ns.rotation.R.bags)
         g.slash("/fpl rotation prep")
-        self.assertIsNone(g.G.FPLRotation.bags)
-        self.assertIsNone(g.G.FPLRotation.prep)
+        self.assertIsNone(g.ns.rotation.R.bags)
+        self.assertIsNone(g.ns.rotation.R.prep)
 
     def test_open_bank_does_not_supply_items_or_change_food_choice(self):
         g = self.g
@@ -163,7 +163,7 @@ class PrepInventory(unittest.TestCase):
         self.item(bank, 9, 252462, "Mystic Thick Armor Kit", 4)
         self.assertEqual(g.G.C_Container.GetContainerItemInfo(bank, 7).stackCount, 10)
         self.assertEqual(self.reminders(), [])
-        self.assertEqual(g.G.FPLRotationView.prepCount, 0)
+        self.assertEqual(g.ns.rotationView.prepCount, 0)
         self.item(0, 11, 21546, "Elixir of Holy Power", 2)
         self.item(4, 1, 21546, "Elixir of Holy Power", 3)
         self.item(1, 3, 13933, "Lobster Stew", 1)

@@ -85,12 +85,12 @@ local function build()
     end
     frame:SetScale(tonumber(s.scale) or 1)
     -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
-    if type(FPLRotationView) == "table" then
-        local ok, err = pcall(FPLRotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
-        if ok then R.view = FPLRotationView
+    if type(ns.rotationView) == "table" then
+        local ok, err = pcall(ns.rotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
+        if ok then R.view = ns.rotationView
         else
             R.view_error = tostring(err)
-            pcall(FPLRotationView.detach)        -- hide whatever attach made before it raised
+            pcall(ns.rotationView.detach)        -- hide whatever attach made before it raised
         end
     end
     -- Out of combat the panel refreshes once a second. In a pull it refreshes on an event (R.dirty), when the

@@ -203,7 +203,7 @@ local function matchesBaseline(cache)
     return baselineOK
 end
 
-function FPLShowGear(say, goal, encounter)
+function ns.showGear(say, goal, encounter)
     goal = goal or "balanced"
     local goals = { balanced = true, survival = true, damage = true, threat = true, mana = true }
     if not goals[goal] then

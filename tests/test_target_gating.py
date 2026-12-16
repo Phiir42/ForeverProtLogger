@@ -32,7 +32,7 @@ class TargetGating(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS + self.PARTY)
         g.setTarget({"name": "Gahz'rilla"})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         self.assertEqual(self.state().name, "Seal of Fury")
         self.cast("Seal of Fury")
         self.assertIsNotNone(r.pull.group)
@@ -60,7 +60,7 @@ class TargetGating(StyledBase):
         """)
         g.setTarget({"name": "Gahz'rilla"})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         for amount in ("0", "nil", 'Mock.secret("number","threat")'):
             g.lua.execute("amount = " + amount)
             g.advance(.6)
@@ -80,7 +80,7 @@ class TargetGating(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS + self.PARTY)
         g.setTarget({"name": "Gahz'rilla"})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         g.lua.execute("""
             tanking, amount = true, 1000
             UnitDetailedThreatSituation = function(unit)
@@ -111,8 +111,8 @@ class TargetGating(StyledBase):
         for status in ("true", 'Mock.secret("boolean", "tanking")'):
             g.lua.execute("tanking = " + status)
             g.advance(0.6)
-            self.assertIsNone(g.G.FPLRotation.mode)
-            self.assertIsNone(g.G.FPLRotation.pull.group)
+            self.assertIsNone(g.ns.rotation.R.mode)
+            self.assertIsNone(g.ns.rotation.R.pull.group)
         self.assertEqual(g.errors, [])
 
     def test_dead_attackable_target_blocks_targeted_pair_until_retarget(self):
@@ -125,8 +125,8 @@ class TargetGating(StyledBase):
             end
             targetDead = false
             UnitPower = function() return 1000 end
-            FPLRotation.d.spells.Judgement.cost = 65
-            FPLRotation.d.spells.Consecration.cost = 288
+            Mock.addon.rotation.R.d.spells.Judgement.cost = 65
+            Mock.addon.rotation.R.d.spells.Consecration.cost = 288
         """)
         g.setTarget({})
         g.enter_combat()
@@ -135,9 +135,9 @@ class TargetGating(StyledBase):
         g.G.targetDead = True
         self.assertTrue(g.lua.eval('UnitCanAttack("player", "target")'))
         self.assertEqual(self.state().name, "Consecration")
-        self.assertIsNone(g.G.FPLRotation.pair)
+        self.assertIsNone(g.ns.rotation.R.pair)
         g.advance(0.6)
-        self.assertIsNone(g.G.FPLRotation.pull.attackers)
+        self.assertIsNone(g.ns.rotation.R.pull.attackers)
         g.lua.execute('targetDead = Mock.secret("boolean", "death")')
         g.setTarget({"guid": "Creature-0-1-0-1-100-B"})
         self.assertEqual(self.state().name, "Judgement + Consecration")

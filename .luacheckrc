@@ -13,8 +13,8 @@ ignore = { "211/ADDON_NAME", "311/ADDON_NAME", "212", "42.", "43.", "542" }
 
 globals = {
     "BINDING_HEADER_FPL", "BINDING_NAME_FPL_OPEN_SETTINGS", "BINDING_NAME_FPL_TOGGLE_PANEL",
-    "FPLLauncher", "FPLOptions", "FPLRotation", "FPLRotationDB", "FPLRotationView", "FPLSettings",
-    "FPLShowGear", "FPL_OnAddonCompartmentClick", "FPL_OnAddonCompartmentEnter",
+    "FPLLauncher", "FPLOptions", "FPLRotationDB", "FPLSettings",
+    "FPL_OnAddonCompartmentClick", "FPL_OnAddonCompartmentEnter",
     "FPL_OnAddonCompartmentLeave", "ForeverProtLoggerDB", "SLASH_FPL1", "SlashCmdList",
     "StaticPopupDialogs",
 }

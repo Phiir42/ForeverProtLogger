@@ -12,7 +12,7 @@ from harness import Game, to_py
 class Workarounds(unittest.TestCase):
     def setUp(self):
         self.g = Game().login()
-        self.r = self.g.G.FPLRotation
+        self.r = self.g.ns.rotation.R
         self.w = self.r.workarounds
 
     def tearDown(self):
@@ -43,7 +43,7 @@ class Workarounds(unittest.TestCase):
         g.lua.execute("""
             C_Spell.IsSpellUsable = function() return false, Mock.secret("boolean", "short") end
             C_UnitAuras.GetPlayerAuraBySpellID = function(id)
-                if id == FPLRotation.book["Seal of Fury"].spell_id then
+                if id == Mock.addon.rotation.R.book["Seal of Fury"].spell_id then
                     return { name = Mock.secret("string", "name"), spellId = id }
                 end
             end
