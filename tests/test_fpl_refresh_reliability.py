@@ -37,7 +37,7 @@ class RefreshFiles(unittest.TestCase):
 
         self.run_info = dict(instance="ZF", since=1765000000, until=1765003000, level=48, pulls=9)
         snap = dict(id=21, complete=True, time=1764999999, level=48)
-        self.enterContext(mock.patch.multiple(fr, ROOT=self.root, WORK=self.work))
+        self.enterContext(mock.patch.multiple(fr, ROOT=self.root, WORK=self.work, STEP_CACHE=False))
         self.enterContext(mock.patch.object(fr, "runs", return_value=[self.run_info]))
         self.enterContext(mock.patch.object(fr.fpl_common, "load_constants", return_value={}))
         self.enterContext(mock.patch.multiple(fr.fpl_sv, load_sv=mock.Mock(return_value={}),
@@ -212,8 +212,9 @@ class RefreshFiles(unittest.TestCase):
         used = [(Path(argv[1]).name, Path(argv[argv.index("--inputs") + 1]).name)
                 for (argv,), _ in self.process.call_args_list if "--inputs" in argv]
         export = fr.slug(self.run_info) + "_snap21.json"
-        self.assertEqual(used, [("performance_report.py", export), ("build_item_scores.py", export),
-                                ("rotation_report.py", export), ("advice_data.py", export)])
+        # The performance report runs beside the table steps, so its place in the order varies.
+        self.assertEqual(sorted(used), sorted([("performance_report.py", export), ("build_item_scores.py", export),
+                                               ("rotation_report.py", export), ("advice_data.py", export)]))
         reference = [argv[argv.index("--reference-inputs") + 1] for (argv,), _ in self.process.call_args_list
                      if Path(argv[1]).name == "rotation_report.py"]
         self.assertEqual([Path(r).name for r in reference], [export])

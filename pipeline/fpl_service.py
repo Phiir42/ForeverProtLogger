@@ -5,8 +5,13 @@ The scheduled task from tools/install-refresh-task.ps1 starts this script at Win
 checkout's upstream branch. A fast-forward that passes FAST_TESTS is kept; a failing one is undone and that commit is
 not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
 game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
-update. After a code change the watcher restarts on the new code, and because its saved state names the code
-revision (fpl_refresh.code_revision) it rebuilds the tables from the current save.
+update. After a change to the table code (TABLE_CODE) the watcher restarts on the new code, and because its saved
+state names the code revision (fpl_refresh.code_revision) it rebuilds the tables from the current save.
+
+A running build is never stopped for an update. An update that leaves TABLE_CODE alone (the addon, docs, tests,
+tools) is applied while the build runs. One that changes it waits: the service keeps the update-waiting file
+fresh (checkout_lock.hold_builds), the watcher starts no new build meanwhile, and the update takes the lock as
+soon as the running build ends, so a run of merges can't keep the tables from being built.
 
 The process and its children run below normal priority. Events go to inputs/auto/service.log and the latest
 update attempt to inputs/auto/last-update.md.
@@ -23,7 +28,7 @@ import time
 
 import yaml
 
-from checkout_lock import RefreshBusy, checkout_lock
+from checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -34,7 +39,8 @@ LOOP_S = 30                      # seconds between looks at the watcher
 CHECK_S = 300                    # seconds between fetches of the upstream branch
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
-LOCK_WAIT_S = 60                 # seconds to wait for the lock after stopping the watcher's build
+# Folders whose files build the tables; fpl_refresh.code_revision names the same three.
+TABLE_CODE = ("pipeline/", "model/", "config/")
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
 # The tests an update must pass on this PC: the refresh, the table loader, deploy.ps1 and the addon in the mock.
 # They take about 35 s; the full suite runs on GitHub for every pull request.
@@ -143,9 +149,9 @@ def run(cmd, timeout):
         return subprocess.CompletedProcess(cmd, 1, "", f"stopped after {timeout} s")
 
 
-def apply_update(head, target, report):
-    """Fast-forward to target and run FAST_TESTS. A failure moves HEAD back to head. Returns True when kept."""
-    changed = git("diff", "--name-only", head, target).stdout.split()
+def apply_update(head, target, report, changed):
+    """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failure moves HEAD back to
+    head. Returns True when kept."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
@@ -229,46 +235,37 @@ def write_report(report):
         note(f"Cannot write last-update.md: {exc}")
 
 
-def update(dest, state, stop_watcher):
-    """One update check under the checkout lock, which also keeps the watcher from starting a build. Calls
-    stop_watcher before the checkout changes, so the next watcher runs the new code.
+class UpdateWaiting(RefreshBusy):
+    """An update that changes the table code waits for the running build to finish."""
 
-    While the watcher holds the lock and a fast-forward is waiting, the watcher's build runs on code the update
-    replaces, and the new watcher builds the tables again, so that build is stopped. Without this the update
-    waits for a moment when no build runs, and a save that comes before each build finishes starts a new build
-    and holds the lock again. Raises RefreshBusy when the lock is still held LOCK_WAIT_S after the watcher stopped
-    (a refresh started by hand), or when no update is waiting."""
+
+def touches_tables(changed):
+    """True when a changed file builds the tables, or changes the packages they run on."""
+    return any(name.startswith(TABLE_CODE) or name in REQUIREMENTS for name in changed)
+
+
+def update(dest, state, stop_watcher):
+    """One update check. Under the checkout lock (no build running) the update is applied at once. While a build
+    holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
+    UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
+    no update is waiting."""
     try:
         return locked(lambda: checkout_update(dest, state, stop_watcher))
+    except UpdateWaiting:
+        raise
     except RefreshBusy:
-        found = pending()                       # fetch changes only remote refs and needs no lock
-        if not isinstance(found, tuple) or found[1] == state.get("rejected"):
-            raise
-    note(f"Stopping the watcher's build to update to {found[1][:7]}.")
-    stop_watcher()
-    return locked(lambda: checkout_update(dest, state, stop_watcher), LOCK_WAIT_S)
+        return checkout_update(dest, state, stop_watcher, build_running=True)
 
 
-def locked(action, wait_s=0):
-    """action() under the checkout lock, trying again every 2 s for up to wait_s seconds while it is held."""
-    deadline = time.monotonic() + wait_s
-    while True:
-        lock = checkout_lock(WORK)
-        try:
-            lock.__enter__()
-        except RefreshBusy:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(2)
-            continue
-        try:
-            return action()
-        finally:
-            lock.__exit__(None, None, None)
+def locked(action):
+    """action() under the checkout lock; RefreshBusy when another process holds it."""
+    with checkout_lock(WORK):
+        return action()
 
 
-def checkout_update(dest, state, stop_watcher):
-    """The body of update, run while this process holds the checkout lock."""
+def checkout_update(dest, state, stop_watcher, build_running=False):
+    """The body of update. With build_running the lock is held by a build: the checkout may change only outside
+    TABLE_CODE, and the watcher keeps running."""
     found = pending()
     report = []
     if isinstance(found, str):
@@ -278,17 +275,34 @@ def checkout_update(dest, state, stop_watcher):
         found = None
     else:
         state.pop("blocked", None)
-    if found and found[1] != state.get("rejected"):
+    if found and found[1] == state.get("rejected"):
+        found = None
+    if build_running and not found:
+        release_builds(WORK)
+        raise RefreshBusy("A build is running and no update waits.")
+    if found:
         head, target = found
+        changed = git("diff", "--name-only", head, target).stdout.split()
+        tables = touches_tables(changed)
+        if build_running and tables:
+            if state.get("waiting") != target:
+                note(f"Waiting for the running build to finish before updating to {target[:7]}.")
+                state["waiting"] = target
+            hold_builds(WORK)
+            raise UpdateWaiting(f"{target[:7]} waits for the running build.")
         subject = git("log", "-1", "--format=%s", target).stdout.strip()
-        report.append(f"Updating {head[:7]} -> {target[:7]} ({subject}).")
-        stop_watcher()
-        if apply_update(head, target, report):
+        report.append(f"Updating {head[:7]} -> {target[:7]} ({subject})"
+                      + (" beside the running build: the table code is unchanged." if build_running else "."))
+        if tables:
+            stop_watcher()
+        if apply_update(head, target, report, changed):
             state.pop("rejected", None)
-            note(f"Updated to {target[:7]}")
+            note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
         else:
             state["rejected"] = target
             note(f"Update to {target[:7]} not kept; see last-update.md")
+    state.pop("waiting", None)
+    release_builds(WORK)
     differ = addon_differs(dest)
     if differ:
         ok, tail = deploy(dest)
@@ -382,7 +396,7 @@ def end_stale_watcher():
 def serve(update_code=True):
     """Run until the process ends: every CHECK_S seconds look for new code on the upstream branch (update), and keep
     the refresh watcher running. A failed update check is logged and retried; a busy checkout is retried in two
-    minutes."""
+    minutes, or in LOOP_S while an update waits for the build."""
     lower_priority()
     note("Service started.")
     end_stale_watcher()
@@ -397,6 +411,8 @@ def serve(update_code=True):
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
+            except UpdateWaiting:
+                last_check = now - CHECK_S + LOOP_S          # look again in 30 s: update as the build ends
             except RefreshBusy:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
