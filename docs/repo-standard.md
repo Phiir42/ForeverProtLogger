@@ -24,10 +24,8 @@ repository does not meet these rules yet.
 - A script in `pipeline/` has a module docstring that says what it reads and writes, and every command-line flag
   of a script in `pipeline/` or `model/` has a line in a [PC tools](pc-tools.md) page under `docs/tools/`, in the
   section whose heading names the script (`tests/test_docs_flags.py` checks this).
-- A Lua file or Python module is split by responsibility before it passes 1,000 lines, and a Python function
-  before it passes 100. This is a project rule, set after `Rotation.lua` grew past 3,000 lines (it is eight
-  `Rotation*.lua` files now). `tests/test_size_limits.py` checks both and lists the files and functions that were
-  over when the limits became tests; a listed one may shrink but not grow.
+- Split Lua and Python files by responsibility before they exceed 1,000 lines. Functions in both languages
+  have a 100-line limit, including anonymous callbacks. `tests/test_size_limits.py` checks both limits.
 - Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
   Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
   encoder) is the example. `tests/test_import_graph.py` checks both rules.
@@ -134,9 +132,6 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   Entries from 16 December on use the groups.
 - The analytical model still supplies weapon and item effect comparisons, set searches, and fallback weights
   for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
-- No file is over 1,000 lines. Three Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
-  rate model's `model`, `evaluate` and `simulate`.
-  The same test checks Lua functions including anonymous callbacks. All meet the limit.
 - Most tests that compare the parser and the simulator with recorded logs need the owner's logs and
   SavedVariables, so CI skips them (29 tests). CI runs one such comparison: `tests/test_replay_fixture.py` exports
   and replays 7 Maraudon pulls from the anonymised 10-minute fixture.

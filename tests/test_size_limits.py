@@ -1,6 +1,5 @@
 """Size limits from docs/repo-standard.md: a Python module or addon Lua file stays under FILE_LIMIT lines and a
-Python or Lua function under FUNCTION_LIMIT lines. The files and functions listed below were over the limit when the
-limits became tests; each may shrink but not grow, and leaves its list once it is under the limit."""
+Python or Lua function under FUNCTION_LIMIT lines."""
 import ast
 import re
 import unittest
@@ -9,18 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILE_LIMIT = 1000
 FUNCTION_LIMIT = 100
-
-# Files over FILE_LIMIT: {path: lines when listed}.
-LONG_FILES = {
-}
-
-# Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
-LONG_FUNCTIONS = {
-    "forever_prot_weights_model.evaluate": 205,
-    "forever_prot_weights_model.model": 369,
-    "forever_prot_weights_model.simulate": 127,
-}
-
 
 def sources():
     """Every checked file: Python in pipeline/ and model/, Lua in the addon except the generated tables."""
@@ -97,22 +84,14 @@ end"""
         for path in sources():
             name = path.relative_to(ROOT).as_posix()
             lines = len(path.read_text(encoding="utf-8").splitlines())
-            if lines > LONG_FILES.get(name, FILE_LIMIT):
+            if lines > FILE_LIMIT:
                 over[name] = lines
         self.assertEqual(over, {}, f"split these below {FILE_LIMIT} lines")
 
     def test_functions(self):
         lengths = function_lengths()
-        over = {k: n for k, n in lengths.items() if n > LONG_FUNCTIONS.get(k, FUNCTION_LIMIT)}
+        over = {k: n for k, n in lengths.items() if n > FUNCTION_LIMIT}
         self.assertEqual(over, {}, f"split these below {FUNCTION_LIMIT} lines")
-
-    def test_lists_are_current(self):
-        # An entry that dropped under the limit leaves the list, so it cannot grow back unnoticed.
-        lengths = function_lengths()
-        stale = sorted(k for k in LONG_FUNCTIONS if lengths.get(k, 0) <= FUNCTION_LIMIT)
-        stale += sorted(k for k in LONG_FILES
-                        if not (ROOT / k).exists() or len((ROOT / k).read_text(encoding="utf-8").splitlines()) <= FILE_LIMIT)
-        self.assertEqual(stale, [])
 
 
 if __name__ == "__main__":
