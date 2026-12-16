@@ -1,10 +1,24 @@
 # In-game checks for the panel, tooltips and settings
 
-The mock client tests cover the logic behind these items, but not how the
-panel and tooltips look, taint or frame time, so each item needs a check in the
-Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
-and go through the list. Mark each item with the date and what you saw, or
-write down what was wrong.
+The mock client tests cover the logic behind these items, but not the real client. Since 0.5.112 the addon checks
+part of this itself during normal play (`SelfCheck.lua`) and the refresh writes the result to
+`inputs\auto\in-game-checks.md` (`pipeline/self_checks.py`). Checked automatically, with no action from you:
+
+- the installed version and the installed RotationData, ItemScoreData and AdviceData tables are the ones the client
+  loaded, and the styled panel attached;
+- no action blocked by the client and no Lua error in the addon, per session;
+- the panel ran every pull without an error, and its longest refresh stayed under one frame;
+- each highlighted action button still held the highlighted spell (checked every 2 s in a pull).
+
+Items below that these cover are marked "(automatic)". What still needs you, because only a person can see it or
+it needs a particular action in game:
+
+1. How the panel, the bar highlight and the tooltips look (layout, colours, the Survival cover at low health).
+2. At level 50 and later, `/fpl` against the trainer's ranks after learning a rank.
+3. Hovering items: a worn item, a bag item in the score table and one outside it show score lines.
+4. The settings page (`/fpl options`) and the launcher button open and change settings.
+
+Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
 ## 0.5.111
 
@@ -39,7 +53,7 @@ write down what was wrong.
   the aura ID, elapsed time and mana regeneration. Check that the next
   pull starts without inheriting the prior reading.
 
-- [ ] With no highlighted spell, wait for the action bars to load. Move
+- [ ] (automatic: highlight check) With no highlighted spell, wait for the action bars to load. Move
   a spell or edit its macro, then target an enemy. Verify the highlight
   follows the correct button and clears when no spell is needed.
 
@@ -54,7 +68,7 @@ write down what was wrong.
 - [ ] Hover Earth Warder's Vest and verify its passive mana effect has no
   unsupported-effect warning. Check the Noxxion and Razorlash scores against
   the installed gear report for the same snapshot.
-- [ ] Compare frame time during repeated pulls. After a save, check mana
+- [ ] (automatic: refresh time) Compare frame time during repeated pulls. After a save, check mana
   probe counts, price and rank coverage and whether any pull reached the cap.
 
 ## 0.5.72 through 0.5.77
@@ -80,7 +94,7 @@ write down what was wrong.
   cooldown is highlighted when it comes ready, with no visible delay compared with 0.5.68. Countdown numbers may
   change up to a quarter second late.
 - [ ] The attacker count and the profile badge follow enemies joining and dying as before.
-- [ ] No Lua errors over a dungeon run, and after `/reload` the newest pulls still carry `mana_probe` rows.
+- [ ] (automatic: Lua errors) No Lua errors over a dungeon run, and after `/reload` the newest pulls still carry `mana_probe` rows.
 
 ## 0.5.68
 

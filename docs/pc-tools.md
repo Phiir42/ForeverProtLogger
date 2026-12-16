@@ -1390,3 +1390,16 @@ Run `pipeline/shield_audit.py` to print per-session JSON from current and archiv
 paired Seal of Fury damage and absorb grants by zone and level, checks remaining pools at removal,
 counts split hits, and compares native cost fields with short intervals between mana readings.
 The output belongs in local `inputs/`.
+
+## In-game self-checks (self_checks.py)
+
+The addon records its own checks during normal play (`SelfCheck.lua`, from 0.5.112): a row per login with the
+version and generated tables the client loaded and whether the styled panel attached, the client's blocked-action
+reports and the addon's Lua errors at logout, and on each pull row the panel's refresh time and whether each
+highlighted button still held the highlighted spell. `self_checks.py` compares those rows with the installed addon
+and writes a pass, fail or no data line per check to `inputs\auto\in-game-checks.md`. The refresh runs it on every
+build and names any failure in `last-refresh.md`.
+
+`--sv` is the SavedVariables file, `--addon` the installed addon folder (default: `Interface\AddOns\ForeverProtLogger`
+of the game folder that holds the save), and `--out` the report (default `inputs\auto\in-game-checks.md`). A panel
+refresh longer than 16.7 ms (one frame at 60 frames a second, a judgement) fails the timing check.

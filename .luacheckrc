@@ -23,7 +23,7 @@ read_globals = {
     "C_Item", "C_Spell", "C_SpellBook", "C_Texture", "C_Timer", "C_TooltipInfo", "C_Traits",
     "C_UnitAuras", "CombatLogGetCurrentEventInfo", "CreateColor", "CreateFrame",
     "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",
-    "ERR_OUT_OF_MANA", "EllesmereUI", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
+    "ERR_OUT_OF_MANA", "EllesmereUI", "debugprofilestop", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
     "FPLRotationData", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
     "GetBindingAction", "GetBuildInfo", "GetCursorPosition", "GetInstanceInfo",
     "GetInventoryItemID", "GetInventoryItemLink", "GetMacroBody", "GetMacroIndexByName",
