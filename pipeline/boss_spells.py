@@ -209,10 +209,12 @@ def casts(spell, seconds, rng, data=None):
     return [t for t in times if t < seconds and rng.random() < chance]
 
 
-def timeline(npc, level, seconds, raw, rng, data=None):
+def timeline(npc, level, seconds, raw, rng, data=None, resist=None):
     """(magic, other): the boss's spell damage on you as (second, amount) pairs. magic holds direct spells of a magic
     school before block and your absorbs; other holds physical specials and damage over time, net of armor and
-    avoidance. None when the catalog has no profile for the boss."""
+    avoidance. None when the catalog has no profile for the boss. `resist` maps a school (1.12 school mask) to a
+    factor on that school's direct spells and damage over time: a resistance aura (boss_auras). The random draws
+    do not depend on it, so the same rng gives the same casts."""
     data = load() if data is None else data
     boss = profile(npc, data)
     if not boss:
@@ -230,7 +232,7 @@ def timeline(npc, level, seconds, raw, rng, data=None):
             busy = when + CAST_SECONDS
         for part in spell["parts"]:
             factor, avoid = mitigation(part, spell["school"], data)
-            amount = hit_amount(spell, part, level, raw, data) * factor
+            amount = hit_amount(spell, part, level, raw, data) * factor * (resist or {}).get(spell["school"], 1.0)
             ticks = max(1, round(part.get("hits", 1)))
             step = part.get("tick", 0.0)
             for j in range(ticks):

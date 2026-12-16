@@ -251,13 +251,13 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
     return out
 
 
-def boss_timeline(enemy, npc, level, hit):
+def boss_timeline(enemy, npc, level, hit, resist=None):
     """(magic, other) for a boss's own spells over the recorded enemy's life, at times from the pull's start, or None
-    when the boss has no profile or the enemy no recorded life."""
+    when the boss has no profile or the enemy no recorded life. `resist` is boss_spells.timeline's."""
     life, first = enemy.get("life"), enemy.get("first") or 0.0
     if not life or not hit:
         return None
-    own = boss_spells.timeline(npc, level, life, hit, _rng("boss spells", npc, first, life))
+    own = boss_spells.timeline(npc, level, life, hit, _rng("boss spells", npc, first, life), resist=resist)
     if own is None:
         return None
     return tuple([(round(first + t, 3), amount) for t, amount in part] for part in own)
