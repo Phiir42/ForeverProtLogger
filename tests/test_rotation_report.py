@@ -60,7 +60,7 @@ class RotationComparison(unittest.TestCase):
               patch.object(report.recordings, "pooled_zone", return_value=None),
               patch.object(report, "comparison", side_effect=[dict(pulls=[{}]), None]),
               patch.object(rr, "ground_coverage"),
-              patch.object(report, "boss_identity", return_value={}),
+              patch.object(report, "boss_identity", side_effect=lambda n, g: {"npcs": [55]} if n == "Other" else {}),
               patch.object(report, "boss_sample_exclusion", return_value=None),
               patch.object(report.seal_planner, "build", return_value={})):
             data = dict(snapshot=dict(id=216, level=51), selection=dict(pull_levels=[51]))
@@ -69,6 +69,27 @@ class RotationComparison(unittest.TestCase):
         skipped = {r["index"]: r["reason"] for r in result["skipped_pulls"]}
         self.assertEqual(skipped[45], "no starting mana")
         self.assertIn("no common order", skipped[88])
+        self.assertEqual(result["boss_identities"], {"Other": {"npcs": [55]}})
+
+    def test_excluded_boss_keeps_identity_and_cumulative_plan_without_measured_pulls(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        data = dict(profiles={}, level=52, combat_levels=[52], zone="Zone",
+                    boss_identities={"Other": dict(npcs=[55], encounters=[22], aliases=["Other"])})
+        chosen = dict(priority=["Judgement", "Seal of Fury"], reserve=True)
+        band = dict(seconds=40, mobs=1, event=dict(choice=chosen, faults=[]), choice=chosen)
+        plans = dict(plans=dict(sustain=dict(spend=10), survival=chosen), openings={})
+        with (patch.object(rd.event_objectives, "event_band_plans", return_value=plans),
+              patch.object(rd.seal_events, "history_grids", return_value={})):
+            complete = rd.complete_profiles(data, SimpleNamespace(char={"LEVEL": 52}, spells={}), sessions={},
+                                            cumulative=dict(bands={"Single boss": band}, mana_value=1))
+        boss = complete["profiles"]["Other"]
+        self.assertEqual(boss["npcs"], [55])
+        self.assertEqual(boss["encounters"], [22])
+        self.assertEqual(boss["priority"], complete["profiles"]["Single boss"]["priority"])
+        self.assertTrue(boss["reserve"])
+        self.assertFalse(boss["pulls"])
+        self.assertNotIn("Other", complete["encounter_plans"])
 
     def test_projected_sheet_keeps_the_deficit_and_temporary_spell_power(self):
         cond = dict(max_mana=1600, start_mana=300, spell_power=92)
