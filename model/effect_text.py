@@ -6,6 +6,9 @@ model/item_effects.py adds the trigger, chance and cooldown.
 """
 import re
 
+from tooltip_numbers import number as _n
+from tooltip_numbers import seconds as _seconds
+
 import item_effect_rules as rules
 
 # Model stat names for the words a buff or a passive line uses.
@@ -30,15 +33,6 @@ CREATURE_TYPES = ("Undead", "Demon", "Beast", "Elemental", "Dragonkin", "Giant",
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane)"
-
-
-def _n(s):
-    return float(s.replace(",", "")) if s is not None else None
-
-
-def _seconds(n, unit):
-    unit = unit.lower()
-    return _n(n) * (60 if unit.startswith("min") else 3600 if unit.startswith(("hr", "hour")) else 1)
 
 
 def _range(a, b=None):
