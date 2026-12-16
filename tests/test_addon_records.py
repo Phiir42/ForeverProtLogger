@@ -167,6 +167,23 @@ class TextArchive(unittest.TestCase):
         self.assertEqual([s["id"] for s in g.db()["snapshots"] if not s.get("slim")], [6])
         self.assertEqual(g.errors, [])
 
+    def test_texts_the_pc_has_archived_are_dropped(self):
+        g = game().login(advance=12)
+        g.slash("/fpl snapshot force")
+        texts = lambda: sum(len(v) for v in g.db()["texts"].values())
+        before = texts()
+        self.assertGreater(before, 0)
+        # Scores built from snapshot 2 by a refresh that archives texts: texts last seen in 1 or 2 go.
+        g.lua.execute('FPLGearScores = { character_guid = UnitGUID("player"), snapshot_id = 2 }')
+        g.slash("/fpl snapshot force")
+        self.assertEqual(texts(), before, "kept until the scores say the PC archives texts")
+        g.lua.execute('FPLGearScores.texts_archived = true')
+        g.slash("/fpl snapshot force")
+        lasts = [e["last"] for v in g.db()["texts"].values() for e in v.values()]
+        self.assertTrue(lasts)
+        self.assertTrue(all(last > 2 for last in lasts))
+        self.assertEqual(g.errors, [])
+
     def test_the_old_default_of_twenty_whole_snapshots_becomes_three(self):
         g = game(sv_text='ForeverProtLoggerDB = { settings = { keep_full_snapshots = 20 } }').login(advance=12)
         self.assertEqual(g.db()["settings"]["keep_full_snapshots"], 3)

@@ -262,7 +262,10 @@ spellbook tooltips (`spell_id#h`), talent descriptions (`entry_id:rank#h`) and a
 (`spell_id#h`), where `h` is the first 8 hex digits of the text's hash. Entries hold the
 stable lines only (no `v` lines, no `v_left`) and `first`, `last` (snapshot IDs),
 `first_time`, `last_time`. At most `settings.keep_texts` (default 3000) per kind; past
-that, the entries with the oldest `last` go first.
+that, the entries with the oldest `last` go first. When the installed gear scores carry
+`texts_archived = true`, entries last seen at or before their `snapshot_id` are dropped: the
+PC refresh keeps every text it read in `text-archive.json.xz` beside its save copy, and
+`fpl_sv.load_sv` adds them back.
 
 ## Pull windows
 

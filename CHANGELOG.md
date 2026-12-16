@@ -148,6 +148,17 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.135 (2026-12-16)
+
+### Changed
+
+- The PC refresh keeps every text of the addon's text archive (`DB.texts`) it reads in
+  `inputs/auto/save-copy/text-archive.json.xz` (`snapshot_archive.update`), and `fpl_sv.load_sv` adds them back
+  with each entry's first and last snapshot widened over all reads. The gear scores carry `texts_archived = true`,
+  and the addon then drops the texts last seen at or before the scores' snapshot. In the mock with the 16 December
+  save the addon's Lua memory fell from 14.2 MB to 10.2 MB and the saved file from 2.9 MB to 1.5 MB; the save read
+  back through the archive held all 2,350 texts with the same snapshot ranges.
+
 ## 0.5.134 (2026-12-16)
 
 ### Changed

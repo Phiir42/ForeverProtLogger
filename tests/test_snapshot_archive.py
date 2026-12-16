@@ -58,6 +58,20 @@ class SnapshotArchive(unittest.TestCase):
             fh.write(text)
         self.assertEqual(self.ids_and_notes(), [(1, "slimmed")])
 
+    def test_texts_the_addon_dropped_come_back_from_the_text_archive(self):
+        def save(texts):
+            with open(self.sv, "w", encoding="utf-8") as fh:
+                fh.write('ForeverProtLoggerDB = { ["snapshots"]={}, ["texts"]={ ["item"]={' + texts + '} } }\n')
+        save('["a#1"]={["first"]=1, ["last"]=2}, ["b#1"]={["first"]=2, ["last"]=3}')
+        snapshot_archive.update(self.sv)
+        save('["b#1"]={["first"]=2, ["last"]=5}')                     # the addon dropped a, b seen again in 5
+        snapshot_archive.update(self.sv)
+        db = fpl_sv.load_sv(self.sv)
+        self.assertEqual({k: (e["first"], e["last"]) for k, e in db["texts"]["item"].items()},
+                         {"a#1": (1, 2), "b#1": (2, 5)})
+        entries, pruned = fpl_sv.archived_texts(db, "item")
+        self.assertEqual((len(entries), pruned), (2, False))
+
     def test_load_archives_what_it_reads(self):
         self.write([(1, "whole"), (2, "whole")])
         snapshot_archive.load(self.sv)
