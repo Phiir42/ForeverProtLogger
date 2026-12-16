@@ -13,6 +13,8 @@
   Devotion Aura, Retribution Aura, Hammer of Justice and Divine Shield. A group with no shared priority
   no longer stops the cumulative build. The PC self-check reads snapshot IDs from generated Lua tables.
 
+- The Consecration report shows kill time for event plans and damage relative to Speed for single simulations.
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed

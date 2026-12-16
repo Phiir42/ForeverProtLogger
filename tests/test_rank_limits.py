@@ -25,6 +25,15 @@ def spells(mana=125):
 
 
 class RankLimits(unittest.TestCase):
+    def test_event_plan_reports_kill_time_without_inventing_a_cast_sequence(self):
+        from live_encounters import plan_entry
+        plan = plan_entry(dict(priority=[MID, LOW], seconds=29, spend=72, taken=3000, threat=2500))
+        skip = dict(plan, priority=[], seconds=33)
+        result = dict(encounter_plans={"Boss": dict(speed=plan)}, opening_plans={"Boss": {25: dict(speed=skip)}})
+        text = rd.ground_plan_report(result)
+        self.assertIn("| 25% | Speed | Skip | None | 72.0 | 33.0 s |", text)
+        self.assertIn("| 100% | Speed | 2 | Not recorded | 72.0 | 29.0 s |", text)
+
     def test_rank_report_distinguishes_skipped_unaffordable_and_mixed_casts(self):
         plans = rd.objective_plans(spells(), EVIDENCE, 12, 1, ground_reserve=100)
         self.assertEqual(plans["speed"]["ground_casts"], ["Full", 1])
