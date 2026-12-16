@@ -135,7 +135,10 @@ class PullWithHealer(unittest.TestCase):
         self.assertIsNotNone(alone.died_at)
         self.assertIsNone(healed.died_at)
         self.assertGreater(healed.healing["healer"], 0)
-        self.assertEqual(healed.taken, alone.taken)           # the healer changes no roll
+        self.assertEqual(alone.seconds, alone.died_at)
+        self.assertLess(alone.taken["melee"], healed.taken["melee"])
+        # Without health tracking the same rolls run to the end, as with the healer.
+        self.assertEqual(healed.taken, one(s, enc, start).taken)
         self.assertGreater(healed.health_min, 0)
         self.assertAlmostEqual(healed.healing["healer_mana"], 0.1 * healed.healing["healer_casts"])
 

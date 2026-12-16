@@ -239,7 +239,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
     spells = cases[0][1][0].spells
     policy = policy or replay.policy_for(order, reserve, spells)
     policy.below = below or {}
-    damage = seconds = threat = spend = dealt = n = 0.
+    damage = seconds = threat = spend = dealt = deaths = n = 0.
     low = low_var = 0.
     tracked = True
     scored = all(enc.healer is not None for _, (_, enc, _) in cases)
@@ -258,9 +258,10 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
             group += weight * sum(r.at_risk * per_s for r in results) / len(results)
         for r in results:
-            enemy_health.require_kill(r, enc)
+            elapsed = enemy_health.comparison_seconds(r, enc)
+            deaths += weight * (r.died_at is not None)
             damage += weight * (r.taken["melee"] + r.taken["other"])
-            seconds += weight * r.seconds
+            seconds += weight * elapsed
             threat += weight * r.threat
             spend += weight * (start.mana - r.mana_end)
             dealt += weight * sum(r.damage_by_source.values())
@@ -277,6 +278,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
     weights = sum(w for w, _ in cases)
     scored = scored and tracked
     return dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
+                died=deaths/n,
                 **({"paired_costs": samples} if paired and scored else {}),
                 value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
                 lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None,

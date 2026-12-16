@@ -237,7 +237,7 @@ class PullInit:
                      if s.gcd and s.cost > 0 and s.heal is None and n not in IMMUNITY]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.max_hp = c["HP"]
-        tracked = (encounter.heal_per_second is not None or encounter.healer is not None
+        tracked = (start.health is not None or encounter.heal_per_second is not None or encounter.healer is not None
                    or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health

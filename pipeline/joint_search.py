@@ -78,17 +78,17 @@ def cases(setup, summary, fight, rival):
 
 def play(cases_, label, order, reserve, runs, seed=0, delay=0):
     """Play one order on every case with runs trials each and return its means: damage taken, length, swings, threat
-    and damage per second, time at risk, mana paid and left, refunds and one example cast list. Every enemy must die."""
+    and damage per second, risk, mana and a cast list. Deaths retain at least the recorded duration."""
     spells = cases_[0][0].spells
     policy = replay.policy_for(order, reserve, spells)
     if ps.BULWARK in order:
         policy.not_before[ps.BULWARK] = delay
     results = []
+    seconds = 0.
     for i, (setup, enc, start) in enumerate(cases_):
         for result in ps.simulate(setup, enc, start, policy, runs=runs, seed=seed + i*runs):
-            enemy_health.require_kill(result, enc)
+            seconds += enemy_health.comparison_seconds(result, enc)
             results.append(result)
-    seconds = sum(r.seconds for r in results)
     example = results[len(results)//2]
     enemy_seconds = sum(r.enemy_seconds for r in results)
     return dict(label=label, order=order, delay=delay, reserve=reserve, rival=cases_[0][1].rival_tps,
