@@ -62,12 +62,12 @@ class HolyWrath(unittest.TestCase):
         self.assertEqual((r.paid, r.damage_by_source["holy_wrath"]), (0, 0))
 
     def test_rule_reads_the_tooltip_without_spell_power(self):
-        rule = dict(mana_cost=387, gcd=1.5, cooldown=60, cast_time=2.0, tooltip=TOOLTIP)
+        rule = dict(mana_cost=387, gcd=1.5, cooldown=60, cast_time=1.7, tooltip=TOOLTIP)   # hasted tooltip
         ch = SimpleNamespace(spells={ps.HOLY_WRATH: rule}, char=dict(LEVEL=51),
                              snap=dict(header=dict(level=51), stats=dict(GetSpellBonusDamage=[0, 100])))
         spell = le.holy_wrath_rule(ch)
         self.assertAlmostEqual(spell.holy_range[0] + ps.HOLY_WRATH_COEFFICIENT * 100, 400)
-        self.assertEqual((spell.cast_time, spell.stun_seconds, spell.cost), (2.0, 2.0, 387))
+        self.assertEqual((spell.cast_time, spell.stun_seconds, spell.cost), (ps.HOLY_WRATH_CAST, 2.0, 387))
         self.assertIsNone(le.holy_wrath_rule(ch, stun=False).stun_seconds)
         for key in rule:
             ch.spells[ps.HOLY_WRATH] = {k: v for k, v in rule.items() if k != key}

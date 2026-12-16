@@ -44,6 +44,9 @@ EXORCISM_COEFFICIENT = 3 / 7
 # while it runs and hits set it back (PUSHBACK).
 HOLY_WRATH = "Holy Wrath"
 HOLY_WRATH_COEFFICIENT = 0.19
+# Its cast without haste. The saved tooltip shows the hasted time (1.7 s under Warchief's Blessing, snapshot 221),
+# and pull_sim applies the sheet's haste itself.
+HOLY_WRATH_CAST = 2.0
 HOLY_WRATH_TYPES = ("Undead", "Demon")
 # Seals never cast in the logs to 15 December (docs/parser-validation.md, "Seal of Light, Seal of Justice and
 # Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
