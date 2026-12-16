@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Replay Krol'dok Resolve in Alcaz Prison and halve that heal during recorded Mortal Strike windows.
 - Use the 30 second Force of Will cooldown when the item tooltip omits it.
 - Simulate worn Fiery Weapon procs. Compare the same damage sources for logged and simulated threat.
 - Score Bloodclot Band from level-weighted periodic bleed damage. Exclude non-bleeding debuffs.

@@ -135,7 +135,8 @@ def recorded_resolve(snapshot, zone, config):
         return None
     # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's
     # 14-22 range fits the other three (788 heals including crits). Krol'dok itself was mixed.
-    if zone in ("Zul'Farrak", "Blackfathom Deeps"):
+    # Alcaz Prison had 338 unmodified noncrits at 44 and six at 22 during Mortal Strike.
+    if zone in ("Zul'Farrak", "Blackfathom Deeps", "Alcaz Prison"):
         return ps.Resolve(44, 44, RESOLVE_ICD_MS / 1000)
     if zone in ("Wailing Caverns", "The Hinterlands", "Stranglethorn Vale"):
         return ps.Resolve(14, 22, RESOLVE_ICD_MS / 1000)

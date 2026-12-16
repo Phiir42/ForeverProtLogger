@@ -227,6 +227,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(baseline.damage_by_source, r.damage_by_source)
         crit = one(replace(s, char=dict(s.char, HOLY_CRIT=100)), enc, start)
         self.assertEqual(crit.healing["resolve"], 198)
+        wounded = replace(s, resolve=replace(s.resolve, mortal_strike=((.5, 1.999),)))
+        self.assertEqual(one(wounded, enc, start).healing["resolve"], 110)
 
     def test_resolve_exact_cooldown_and_overheal(self):
         s = setup(char=dict(HP=1000), resolve=ps.Resolve(14, 22, 1))
@@ -787,6 +789,7 @@ class RecordedPull(unittest.TestCase):
         self.assertIsNone(report.recorded_resolve(snap, "Krol'dok Stronghold", config))
         self.assertEqual(report.recorded_resolve(snap, "Wailing Caverns", config), ps.Resolve(14, 22, 1))
         self.assertEqual(report.recorded_resolve(snap, "Blackfathom Deeps", config), ps.Resolve(44, 44, 1))
+        self.assertEqual(report.recorded_resolve(snap, "Alcaz Prison", config), ps.Resolve(44, 44, 1))
 
     def test_conditioned_replay_matches_enemy_and_preserves_the_original_encounter(self):
         t = trace()

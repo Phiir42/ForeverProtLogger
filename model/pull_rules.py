@@ -268,6 +268,7 @@ class Resolve:
     low: int
     high: int
     cooldown: float
+    mortal_strike: tuple = ()  # seconds from recorded application to removal on the tank
 
 
 @dataclass(frozen=True)
