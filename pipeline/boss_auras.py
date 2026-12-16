@@ -281,7 +281,7 @@ def main():
     import fpl_common
     import fpl_sv
     import model_modes
-    from slpp import slpp as lua
+    import lua_data
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--sv", type=Path, required=True)
@@ -298,7 +298,7 @@ def main():
     if not key:
         parser.exit(2, "The rotation table has no single-boss order.\n")
     text = args.rotation.read_text(encoding="utf-8")
-    profiles = lua.decode(text[text.index("{"):]).get("profiles") or []
+    profiles = lua_data.decode(text[text.index("{"):].strip()).get("profiles") or []
     band_pick = next((p.get("aura") for p in profiles if p.get("label") == le.BOSS_BAND), None) or le.RETRIBUTION
     text = report(check(ch, sessions, key, 0.0, band_pick, kinds), justice(ch, sessions, key, 0.0, kinds), band_pick)
     if args.out:

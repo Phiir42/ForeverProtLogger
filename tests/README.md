@@ -9,7 +9,7 @@ expects.
 | File | What it is |
 |---|---|
 | `wowmock.lua` | The mock (Lua 5.1, one global control table `Mock`). |
-| `harness.py` | Python side: `Game` (one client session), the SavedVariables writer, slpp helpers. |
+| `harness.py` | Python side: `Game` (one client session), the SavedVariables writer, `parse_saved`/`saved_view`. |
 | `test_addon.py` | The 21 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S21` (`S20`: every stored field has the design's name; `S21`: the threat samples, driven by `Mock.setThreat`), run against `addon/ForeverProtLogger/`. |
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
@@ -152,12 +152,11 @@ assert g.errors == [] and g.secret_path() is None
   `g.load_sv(text)` is a new session started from that text, as after `/reload`. The same
   file loaded twice is written with the same bytes; the real fixture comes back with the
   same lines in another order (the client's own hash order), the same line shapes, and the
-  same data through slpp (`test_mock_selftest.SavedVariablesTest`).
-- `parse_sv_with_slpp(text)` parses like the project's Python side. slpp quirks: an empty
-  table is `{}`; a table with both an array part and other keys gets a 0-based array part;
-  in strings only `\"` is decoded (`\\`, `\n` stay as written). `slpp_view(g.db())` applies
-  the same quirks to the DB, so `parse_sv_with_slpp(g.save_sv()) == slpp_view(g.db())` is
-  the round-trip check.
+  same data through `pipeline/lua_data.py` (`test_mock_selftest.SavedVariablesTest`).
+- `parse_saved(text)` parses with `pipeline/lua_data.py`, as the project's Python side does: an empty
+  table is `{}`, a table with keyless entries and other keys counts the keyless ones from 1, and every
+  string escape is decoded. `saved_view(g.db())` rounds floats to the 14 significant digits the writer
+  keeps, so `parse_saved(g.save_sv()) == saved_view(g.db())` is the round-trip check.
 - `to_py()` turns a Lua table with keys exactly 1..n into a list, any other table into a
   dict (an empty table becomes `{}`), and a secret value into `harness.SECRET`.
 

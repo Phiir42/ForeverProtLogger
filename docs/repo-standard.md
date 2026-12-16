@@ -26,9 +26,9 @@ repository does not meet these rules yet.
   section whose heading names the script (`tests/test_docs_flags.py` checks this).
 - Split Lua and Python files by responsibility before they exceed 1,000 lines. Functions in both languages
   have a 100-line limit, including anonymous callbacks. `tests/test_size_limits.py` checks both limits.
-- A Python function has at most 20 branches (ruff's McCabe complexity, `C901`). The 28 functions above that when
-  the limit was set (16 December 2026) carry `# noqa: C901` until they are split; ruff's `RUF100` reports the
-  comment once one is under the limit.
+- A Python function has at most 20 branches (ruff's McCabe complexity, `C901`). Only
+  `forever_prot_weights_model.simulate` carries `# noqa: C901`, for the speed of its per-swing loop; ruff's
+  `RUF100` reports the comment once a function is under the limit. Ruff's count leaves out `and` and `or`.
 - Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
   Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
   encoder) is the example. `tests/test_import_graph.py` checks both rules.

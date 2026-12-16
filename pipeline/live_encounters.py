@@ -788,10 +788,10 @@ BOSS_BAND = "Single boss"
 def installed_orders(path):
     """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without
     one."""
-    from slpp import slpp as lua
+    import lua_data
     try:
         text = path.read_text(encoding="utf-8")
-        data = lua.decode(text[text.index("{"):])
+        data = lua_data.decode(text[text.index("{"):].strip())
     except (OSError, ValueError, AttributeError):
         return {}
     profiles = data.get("profiles") if isinstance(data, dict) else None

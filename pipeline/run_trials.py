@@ -23,10 +23,10 @@ MAX_LEVELS_BELOW = 12
 
 def installed(path):
     """{band or BOSS: {objective: (order, reserve)}} from a RotationData.lua: rx.load_orders plus the boss profile."""
-    from slpp import slpp as lua
+    import lua_data
     out = rx.load_orders(path)
     text = Path(path).read_text(encoding="utf-8")
-    data = lua.decode(text[text.index("{"):])
+    data = lua_data.decode(text[text.index("{"):].strip())
     plans = (data.get("plans") or {}).get(BOSS)
     profile = next((p for p in data["profiles"] if p.get("label") == BOSS), None)
     if profile and plans:

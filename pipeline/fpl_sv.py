@@ -7,8 +7,7 @@ import lzma
 import os
 import re
 
-from slpp import slpp as lua
-
+import lua_data
 from fpl_common import NoPulls, RejectedRun, Stop
 
 
@@ -26,7 +25,7 @@ def load_sv(path):
     m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
     if not m:
         raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
-    return with_archive(resolve_shared(lua.decode(text[m.end():])), path)
+    return with_archive(resolve_shared(lua_data.assigned(text, "ForeverProtLoggerDB")), path)
 
 
 # The addon keeps the newest settings.keep_snapshots snapshots. The refresh keeps every snapshot it has read in this
@@ -43,8 +42,7 @@ def archived_snapshots(sv_path):
     path = archive_path(sv_path)
     if not os.path.isfile(path):
         return []
-    with lzma.open(path, "rt", encoding="utf-8") as fh:
-        return json.load(fh)
+    return read_archive(path)
 
 
 # The addon's text archive (DB.texts) as the PC has read it, in this file beside the save copy: every entry any read
@@ -63,8 +61,22 @@ def archived_text_store(sv_path):
     path = text_archive_path(sv_path)
     if not os.path.isfile(path):
         return {}
+    return read_archive(path)
+
+
+# Archives are written as {"format": ARCHIVE_FORMAT, "value": ...} (snapshot_archive.write_archive). A file without
+# the mark was written while the save reader (slpp) left Lua escapes in strings; its strings are resolved on reading,
+# and the next write stores them resolved with the mark, so they are never resolved twice.
+ARCHIVE_FORMAT = 2
+
+
+def read_archive(path):
+    """The value stored in the archive file at path."""
     with lzma.open(path, "rt", encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+    if isinstance(data, dict) and data.get("format") == ARCHIVE_FORMAT and "value" in data:
+        return data["value"]
+    return lua_data.resolve_escapes(data)
 
 
 def text_store(db):
