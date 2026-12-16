@@ -11,7 +11,6 @@ FUNCTION_LIMIT = 100
 
 # Files over FILE_LIMIT: {path: lines when listed}.
 LONG_FILES = {
-    "pipeline/live_encounters.py": 1045,
 }
 
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
@@ -20,11 +19,6 @@ LONG_FUNCTIONS = {
     "forever_prot_weights_model.model": 369,
     "forever_prot_weights_model.simulate": 127,
     "fpl_refresh.build_tables": 149,
-    "item_score_report.report": 153,
-    "performance_report.describe": 115,
-    "replay_validation.validation_lines": 176,
-    "rotation_report.describe": 153,
-    "rotation_report.prepare": 107,
 }
 
 

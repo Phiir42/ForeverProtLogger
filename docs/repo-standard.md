@@ -142,7 +142,8 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - The rate model (`model/forever_prot_weights_model.py`, `rotation_search` with 8 importers, `rotation_theory`
   with 13, `seal_planner` with 5) still supplies the gear scores' rate weights and the orders above. The event
   simulator no longer imports it; both take armor and enemy crits from `ability_formulas.py`.
-- Five files are over 1,000 lines and 36 Python functions over 100 (the lists in `tests/test_size_limits.py`).
+- No file is over 1,000 lines. Four Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
+  rate model's `model`, `evaluate` and `simulate`, and `fpl_refresh.build_tables`.
   Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
   `RotationPanel.lua`'s `R.refresh` about 250.
 - The tests that compare the parser and the simulator with recorded logs need the owner's logs and

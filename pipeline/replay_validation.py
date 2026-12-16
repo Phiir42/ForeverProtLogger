@@ -300,6 +300,19 @@ def validation_lines(result, name):
         mana = f"{e['log']:,.0f}" if e["log"] is not None else "n/a"
         lines.append(f"| {p['index']} | {p['seconds']:.0f} | {p['enemies']} | {t['log']:,.0f} | {cell(t)} | "
                      f"{m['log']:,.0f} | {cell(m)} | {mana} | {cell(e)} |")
+    lines += _absorb_lines(done)
+    controlled = [p for p in done if "swing_check" in p]
+    lines += _swing_check_lines(controlled)
+    lines += party_healing_lines(controlled)
+    lines += _sheet_lines(result, done)
+    lines += _issue_lines(done)
+    return lines
+
+
+def _absorb_lines(done):
+    """Shields from other players, Power Word: Shield, melee damage by absorb coverage, creature types and blocked
+    special attacks."""
+    lines = []
     external = [p for p in done if p.get("external_absorbs")]
     if external:
         lines += ["", "### Shields from other players", "",
@@ -341,35 +354,47 @@ def validation_lines(result, name):
     if specials:
         lines += ["", f"The replay uses {specials} recorded blocks of special attacks for charge use, refunds "
                   "and damage responses. The Blocks row counts ordinary swings. The Holy Shield blocks row includes both."]
-    controlled = [p for p in done if "swing_check" in p]
-    if controlled:
-        fixed = sum(p["swing_check"]["fixed"] for p in controlled)
-        unknown = sum(p["swing_check"]["unknown"] for p in controlled)
-        contacts = sum(p["swing_check"].get("contacts", 0) for p in controlled)
-        unblocked = sum(p["swing_check"].get("unblocked", 0) for p in controlled)
-        lines += ["", "### Recorded enemy swing outcomes", "",
-                  f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
-                  f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
-                  f"For {unblocked} isolated absorbs with no spike response in a pull with a spike, "
-                  "the diagnostic assumes no block. It uses recorded critical flags and rolls for unresolved crushing blows. "
-                  "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
-                  "not whether the predicted hit chances are right.", "",
-                  "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
-                  "|---|---:|---:|---:|---:|---:|---:|"]
-        for label, key in (("Melee damage taken", "melee"), ("Blocks", "blocks"), ("Holy Shield blocks", "shield_blocks"),
-                           ("Shield Specialization refunds", "refunds"), ("Shield spike", "spike"), ("Holy Shield", "shield"),
-                           ("Effective healing from recorded self-heals", "self_healing"),
-                           ("Ogre Dominance stack-seconds", "ogre_seconds")):
-            matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled
-                       if key in p["swing_check"] and p["rows"][label]["log"] is not None]
-            if not matches:
-                continue
-            normal = statistics.mean(abs(r["mean"] - r["log"]) for r, _ in matches)
-            check = statistics.mean(abs(v - r["log"]) for r, v in matches)
-            lines.append(f"| {label} | {len(matches)} | {sum(r['log'] for r, _ in matches):,.0f} | "
-                         f"{sum(r['mean'] for r, _ in matches):,.1f} | {sum(v for _, v in matches):,.1f} | "
-                         f"{normal:.2f} | {check:.2f} |")
-    lines += party_healing_lines(controlled)
+    return lines
+
+
+def _swing_check_lines(controlled):
+    """The second replay that fixes recorded enemy swing outcomes, against the normal replay."""
+    lines = []
+    if not controlled:
+        return lines
+    fixed = sum(p["swing_check"]["fixed"] for p in controlled)
+    unknown = sum(p["swing_check"]["unknown"] for p in controlled)
+    contacts = sum(p["swing_check"].get("contacts", 0) for p in controlled)
+    unblocked = sum(p["swing_check"].get("unblocked", 0) for p in controlled)
+    lines += ["", "### Recorded enemy swing outcomes", "",
+              f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
+              f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
+              f"For {unblocked} isolated absorbs with no spike response in a pull with a spike, "
+              "the diagnostic assumes no block. It uses recorded critical flags and rolls for unresolved crushing blows. "
+              "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
+              "not whether the predicted hit chances are right.", "",
+              "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
+              "|---|---:|---:|---:|---:|---:|---:|"]
+    for label, key in (("Melee damage taken", "melee"), ("Blocks", "blocks"), ("Holy Shield blocks", "shield_blocks"),
+                       ("Shield Specialization refunds", "refunds"), ("Shield spike", "spike"), ("Holy Shield", "shield"),
+                       ("Effective healing from recorded self-heals", "self_healing"),
+                       ("Ogre Dominance stack-seconds", "ogre_seconds")):
+        matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled
+                   if key in p["swing_check"] and p["rows"][label]["log"] is not None]
+        if not matches:
+            continue
+        normal = statistics.mean(abs(r["mean"] - r["log"]) for r, _ in matches)
+        check = statistics.mean(abs(v - r["log"]) for r, v in matches)
+        lines.append(f"| {label} | {len(matches)} | {sum(r['log'] for r, _ in matches):,.0f} | "
+                     f"{sum(r['mean'] for r, _ in matches):,.1f} | {sum(v for _, v in matches):,.1f} | "
+                     f"{normal:.2f} | {check:.2f} |")
+    return lines
+
+
+def _sheet_lines(result, done):
+    """How the replay set the character: Ogre Dominance, lowest health, ending mana, weapon, crit, Iron Creed, Spirit
+    regeneration and the fixed-return mana check."""
+    lines = []
     stacking = [p for p in done if p.get("opening_ogre") is not None and p["seconds"] > 0
                 and p["rows"]["Ogre Dominance stack-seconds"]["log"] is not None]
     if stacking:
@@ -421,6 +446,12 @@ def validation_lines(result, name):
         lines += ["", f"With recorded net Shield Specialization and Wisdom returns, absolute ending mana error "
                   f"is {error:.1%} across {len(checks)} pulls. This diagnostic holds return amounts and times fixed."]
     lines += replay_mana.exit_lines(done)
+    return lines
+
+
+def _issue_lines(done):
+    """Exits from replay_mana, recorded casts the simulated state refused, and notes."""
+    lines = []
     issues = Counter()
     for p in done:
         for k, v in p["issues"].items():

@@ -67,10 +67,16 @@ class Update(unittest.TestCase):
     def test_fast_forward_with_passing_tests_is_kept(self):
         target = self.commit("other.txt", "x\n")
         state = {}
-        self.assertEqual(self.update(state), [True])
+        self.assertEqual(self.update(state), [])                # no table code changed: the watcher keeps going
         self.assertEqual(self.head(), target)
         self.assertNotIn("rejected", state)
         self.assertIn("Fast tests passed", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+
+    def test_a_table_code_change_restarts_the_watcher(self):
+        (self.dev / "pipeline").mkdir()
+        target = self.commit("pipeline/x.py", "x = 1\n")
+        self.assertEqual(self.update({}), [True])
+        self.assertEqual(self.head(), target)
 
     def test_failing_tests_move_back_and_the_commit_is_not_retried(self):
         before = self.head()
@@ -111,19 +117,36 @@ class Update(unittest.TestCase):
             return real(folder)
         return mock.patch.object(fs, "checkout_lock", lock)
 
-    def test_a_waiting_update_stops_the_watchers_build(self):
-        target = self.commit("other.txt", "x\n")
+    def test_a_table_code_update_waits_for_the_running_build(self):
+        (self.dev / "pipeline").mkdir()
+        before = self.head()
+        target = self.commit("pipeline/x.py", "x = 1\n")
         stopped, state = [], {}
-        with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]):
+        with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]), \
+                self.assertRaises(fs.UpdateWaiting):
             fs.update(self.tmp, state, lambda: stopped.append(True))
+        self.assertEqual(stopped, [])                            # the build goes on
+        self.assertEqual(self.head(), before)
+        self.assertTrue((fs.WORK / "update-waiting").is_file())
+        self.assertIn("Waiting for the running build", (fs.WORK / "service.log").read_text(encoding="utf-8"))
+        self.assertEqual(self.update(state), [True])             # the build ended: the lock is free
         self.assertEqual(self.head(), target)
-        self.assertTrue(stopped)
-        self.assertIn("Stopping the watcher's build", (fs.WORK / "service.log").read_text(encoding="utf-8"))
+        self.assertFalse((fs.WORK / "update-waiting").exists())
+
+    def test_an_update_outside_the_table_code_goes_in_beside_the_build(self):
+        target = self.commit("other.txt", "x\n")
+        stopped = []
+        with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]):
+            fs.update(self.tmp, {}, lambda: stopped.append(True))
+        self.assertEqual(stopped, [])
+        self.assertEqual(self.head(), target)
+        self.assertIn("beside the running build", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
 
     def test_a_busy_lock_without_an_update_leaves_the_watcher(self):
         stopped = []
-        with self.held_until(stopped), self.assertRaises(fs.RefreshBusy):
+        with self.held_until(stopped), self.assertRaises(fs.RefreshBusy) as raised:
             fs.update(self.tmp, {}, lambda: stopped.append(True))
+        self.assertNotIsInstance(raised.exception, fs.UpdateWaiting)
         self.assertEqual(stopped, [])
 
     def test_a_rejected_update_does_not_stop_the_watcher(self):
@@ -132,16 +155,6 @@ class Update(unittest.TestCase):
         with self.held_until(stopped), self.assertRaises(fs.RefreshBusy):
             fs.update(self.tmp, {"rejected": target}, lambda: stopped.append(True))
         self.assertEqual(stopped, [])
-
-    def test_a_lock_still_held_after_the_stop_defers_the_update(self):
-        self.commit("other.txt", "x\n")
-        before = self.head()
-        stopped = []
-        with mock.patch.object(fs, "checkout_lock", side_effect=fs.RefreshBusy("busy")), \
-                mock.patch.object(fs, "LOCK_WAIT_S", 0), self.assertRaises(fs.RefreshBusy):
-            fs.update(self.tmp, {}, lambda: stopped.append(True))
-        self.assertEqual(stopped, [True])
-        self.assertEqual(self.head(), before)
 
 
 class Addon(unittest.TestCase):
