@@ -73,8 +73,9 @@ F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE, F_NEUTRAL = 0x400, 0x800, 0x40, 0x20
 ME_KEYS = ("hp", "hp_max", "ap", "sp", "armor", "mana", "mana_max", "adv_level")
 
 
-def load_constants(path=None):
-    """config/constants.yaml (or the file at path) as plain data."""
+def read_constants(path=None):
+    """config/constants.yaml (or the file at path) as read, without the consumable buffs that
+    fpl_common.load_constants adds."""
     with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
@@ -923,7 +924,7 @@ def main(argv=None):
     ap.add_argument("--out", help="write pull records to this JSON file (default inputs/pulls_<log>.json)")
     ap.add_argument("--no-write", action="store_true")
     args = ap.parse_args(argv)
-    consts = load_constants()
+    consts = read_constants()
 
     all_pulls, meta, all_encs = [], [], []
     for path in args.log:

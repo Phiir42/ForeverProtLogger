@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-16: Review fixes
+
+### Changed
+
+- `parse_combatlog.load_constants` is now `read_constants`, so it is not confused with
+  `fpl_common.load_constants`, which adds the consumable buffs.
+- `enemy_profiles.npc_id` is now `guid_npc_id` (it reads any unit type, unlike `parse_combatlog.npc_id`), and
+  `switch_thresholds.band_of` is now `band_of_count`. `prescore_items` uses `build_item_scores.enchant_id` instead
+  of its own copy.
+- Luacheck reports a name redefined in the same scope (41x); it still ignores names that reuse an outer scope's.
+- `workflow/HANDOFF.md` opens with the current state, and its entries are headed sections.
+
+### Added
+
+- `tests/test_size_limits.py` fails on a module or addon file over 1,000 lines or a Python function over 100,
+  with the current exceptions listed. `tests/test_docs_flags.py` also checks `model/` scripts and single-quoted
+  flags, and `tests/test_import_graph.py` checks that module names are unique.
+
 ## 2026-12-16: Single boss plans from the event simulator
 
 The Single boss Speed, Sustain and Survival plans in RotationData.lua come from `live_encounters.event_plans`, as

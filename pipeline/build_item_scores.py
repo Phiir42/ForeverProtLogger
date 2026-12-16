@@ -190,6 +190,7 @@ KIT = dict(enchant=8489, slots=(5, 7, 10, 8), item_level=25, stats={"Spell power
 
 
 def enchant_id(link):
+    """The enchant field of an item link (0 when none)."""
     m = re.search(r"item:\d+:(\d*)", link or "")
     return int(m.group(1) or 0) if m else 0
 

@@ -44,7 +44,8 @@ GAPS = ((-math.inf, 2, "0-2 levels below or higher"), (3, 5, "3-5 below"), (6, 7
         (8, 10, "8-10 below"), (11, math.inf, "11+ below"))
 
 
-def band_of(n):
+def band_of_count(n):
+    """The pack band of n attackers."""
     return BANDS[0] if n <= 1 else BANDS[1] if n <= 4 else BANDS[2]
 
 
@@ -174,7 +175,7 @@ def experiment_row(orders, runs):
         Survival at each health share, under Auto at each sustain threshold (grouped pulls) or under Threat and Speed
         with enemies dying from your damage (solo pulls)."""
         n = len(encounter.mobs)
-        band = band_of(n)
+        band = band_of_count(n)
         spells = setup.spells
         policies = {k: priority(order, reserve, spells) for k, (order, reserve) in orders[band].items()}
         order, reserve = orders[band]["sustain"]

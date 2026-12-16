@@ -596,7 +596,7 @@ def main(argv=None):
                     help="with --validate, compare these lookbacks on the earlier pulls first")
     args = ap.parse_args(argv)
     if args.log:
-        rows = scan(args.log, pc.load_constants())
+        rows = scan(args.log, pc.read_constants())
         Path(args.out).write_text(json.dumps(rows), encoding="utf-8")
         print(f"{args.log}: {len(rows)} pulls")
     if args.report:

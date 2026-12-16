@@ -20,10 +20,12 @@ repository does not meet these rules yet.
   here because every worktree shares one virtual environment, and an editable install would point all of them
   and the refresh task at one checkout.
 - A script in `pipeline/` has a module docstring that says what it reads and writes, and every command-line flag
-  has a line in [PC tools](pc-tools.md) under the heading that names the script (`tests/test_docs_flags.py`
-  checks this).
-- A Lua file or Python module is split by responsibility before it passes about 1,000 lines. This is a project
-  rule, set after `Rotation.lua` grew past 3,000 lines; it is seven files since 0.5.62.
+  of a script in `pipeline/` or `model/` has a line in a [PC tools](pc-tools.md) page under `docs/tools/`, in the
+  section whose heading names the script (`tests/test_docs_flags.py` checks this).
+- A Lua file or Python module is split by responsibility before it passes 1,000 lines, and a Python function
+  before it passes 100. This is a project rule, set after `Rotation.lua` grew past 3,000 lines (it is eight
+  `Rotation*.lua` files now). `tests/test_size_limits.py` checks both and lists the files and functions that were
+  over when the limits became tests; a listed one may shrink but not grow.
 - Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
   Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
   encoder) is the example. `tests/test_import_graph.py` checks both rules.
@@ -66,6 +68,8 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
+| `workflow/review-*.md` | Review records the handoff links to: who reviewed which commits, the findings and which were addressed. |
+| `workflow/TEXT_CHANGES.md` | The in-game wording changes of one text pass (old -> new, for the owner to veto) and the terms new text uses. |
 
 - A fact is written in one document and linked from the others.
 - Put new measurements in [parser validation](parser-validation.md). When moving earlier results to the
@@ -127,5 +131,20 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - The boss Threat order comes from the timed search (`rotation_cumulative`), and the in-game seal table and the
   boss opening seal from `seal_planner`, both on the rate model. On Maraudon snapshot 216 the event simulator gives
   another boss order 23% more threat (docs/parser-validation.md).
-- Changelog entries before 0.5.8 (in `docs/changelog/2026-12-08-to-14.md`) run to several thousand characters
-  each, longer than the rule above allows.
+- Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
+  grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
+  Entries from 16 December on use the groups.
+- 31 of the 50 modules with a command line are also imported by other modules (`fpl_export` by 40,
+  `parse_combatlog` by 20, `pull_sim_report` by 17), against the shared-code rule above. The shared functions
+  belong in library modules that no command line lives in.
+- The event simulator imports `physical_share` and `enemy_crit` from the rate model
+  (`model/forever_prot_weights_model.py`), and the rate model still supplies `rotation_search` (8 importers),
+  `rotation_theory` (13), `seal_planner` (5), the gear scores' rate weights and the orders above.
+- `model/` holds command-line and file handling: `model_modes.py` parses arguments and reads the export,
+  `forever_prot_weights_model.py` has a `__main__` block, and `encounter_scores.py` reads
+  `inputs/auto/weight-errors.json` when imported, so gear scores and tests depend on that local file.
+- Five files are over 1,000 lines and 36 Python functions over 100 (the lists in `tests/test_size_limits.py`).
+  Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
+  `RotationPanel.lua`'s `R.refresh` about 250.
+- The tests that compare the parser and the simulator with recorded logs need the owner's logs and
+  SavedVariables, so CI skips them (29 tests).

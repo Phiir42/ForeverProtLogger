@@ -252,7 +252,7 @@ def unit_rows(sessions):
         for spell in scan["spells"]:
             casts[spell[1]].append(spell)
         for guid, (name, first, last, death, level, hp) in scan["units"].items():
-            npc = npc_id(guid)
+            npc = guid_npc_id(guid)
             if npc is None:
                 continue
             before = [lv for t, lv in levels if t <= first]
@@ -277,7 +277,9 @@ def unit_rows(sessions):
     return rows
 
 
-def npc_id(guid):
+def guid_npc_id(guid):
+    """The sixth GUID field as an NPC ID for any unit type, pets included (parse_combatlog.npc_id takes only
+    Creature and Vehicle GUIDs), or None."""
     parts = guid.split("-")
     return int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else None
 

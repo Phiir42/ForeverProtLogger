@@ -153,7 +153,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     paths = args.logs
     if not paths:
-        folder = pc.load_constants()["paths"]["combat_logs_dir"]
+        folder = pc.read_constants()["paths"]["combat_logs_dir"]
         paths = sorted(glob.glob(os.path.join(folder, "WoWCombatLog-*.txt")))
     since = dt.date.fromisoformat(args.since) if args.since else None
     total = collections.defaultdict(collections.Counter)

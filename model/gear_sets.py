@@ -7,6 +7,10 @@ import re
 import model_modes as mm
 
 
+# Search sizes, a judgement on run time rather than a measurement: up to EXACT_LIMIT loadouts (and 65,536 loadout
+# samples in all) are scored exhaustively; above that the search keeps BEAM_PER_GOAL plans per goal after each
+# group of slots, and joins slots that share items or unique limits into groups of at most JOINT_LIMIT loadouts.
+# Unmeasured: how often the beam misses the exhaustive best.
 EXACT_LIMIT = 16384
 BEAM_PER_GOAL = 10
 JOINT_LIMIT = 256

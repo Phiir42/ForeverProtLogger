@@ -9,7 +9,7 @@ from performance_report import effect_lines
 
 
 def parse(lines):
-    consts = pc.load_constants()
+    consts = pc.read_constants()
     consts["character"]["guid"] = ME
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.txt"
