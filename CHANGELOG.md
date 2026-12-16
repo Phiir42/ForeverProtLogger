@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: No import cycles
+
+The pull size bands (PACKS, BANDS, band_of and the level scale) moved to `pipeline/pull_bands.py`, which
+`rotation_cumulative` and `upcoming_dungeons` both import. `projected_weights` moved to `upcoming_dungeons`.
+`rotation_cumulative.report` takes the event simulator's band lines as an argument (`live_encounters.band_lines`)
+instead of importing `live_encounters`. `addon_data`, `apply_timing` and `_live_plans` moved to
+`pipeline/rotation_table.py`, so `pull_sim_report` writes the addon table without importing `rotation_data`.
+`tests/test_import_graph.py` now fails on any cycle.
+
 ## 2026-12-16: Pack objective plans from the event simulator
 
 The Speed, Sustain and Survival plans of the 1, 2-4 and 5+ attacker sizes in RotationData.lua come from

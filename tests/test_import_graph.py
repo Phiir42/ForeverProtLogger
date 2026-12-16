@@ -1,19 +1,13 @@
 """The import graph of pipeline/ and model/: no module in model/ imports a script, and no new import cycle appears.
 
 Imports inside functions count, because a function-level import that closes a cycle still makes the two modules
-depend on each other. KNOWN_CYCLE lists the modules of the one cycle not yet broken (docs/repo-standard.md); a module
-may leave it but not join it.
+depend on each other.
 """
 import ast
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-
-KNOWN_CYCLE = frozenset({
-    "enemy_health", "live_encounters", "pull_sim_report", "rotation_cumulative", "rotation_data", "upcoming_dungeons",
-})
-
 
 def modules():
     """{module name: folder} for every Python file in pipeline/ and model/."""
@@ -87,14 +81,8 @@ class ImportGraph(unittest.TestCase):
                 scripts = sorted(m for m in self.graph[name] if self.found[m] == "pipeline")
                 self.assertEqual(scripts, [], f"model/{name}.py imports pipeline modules")
 
-    def test_no_new_import_cycle(self):
-        for group in cycles(self.graph):
-            self.assertLessEqual(group, KNOWN_CYCLE, f"new import cycle: {sorted(group - KNOWN_CYCLE)}")
-
-    def test_known_cycle_is_current(self):
-        # A module that left the cycle is removed from KNOWN_CYCLE, so it cannot rejoin unnoticed.
-        members = set().union(*cycles(self.graph)) if cycles(self.graph) else set()
-        self.assertEqual(sorted(KNOWN_CYCLE - members), [], "modules no longer in a cycle")
+    def test_no_import_cycle(self):
+        self.assertEqual([sorted(group) for group in cycles(self.graph)], [])
 
     def test_cycle_finder(self):
         graph = {"a": {"b"}, "b": {"c"}, "c": {"a"}, "d": {"a"}, "e": set()}

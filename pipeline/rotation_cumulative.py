@@ -7,23 +7,17 @@ import json
 import math
 from statistics import median
 
+from pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
 from pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
+import upcoming_dungeons
 from rotation_search import run_priority
 
-# The pull-size bands of trash pulls, by the number of enemies attacking you.
-PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
-BANDS = ("2-4 attackers", "1 attacker", "5+ attackers", "Single boss")   # 2-4 first: it prices unspent mana
-PROFILE_BANDS = {"Solo": "1 attacker", "2–4": "2-4 attackers", "5+": "5+ attackers"}
 
-# Levels between the character and a dungeon's median enemy when the run was at level. Zul'Farrak on 8 December:
-# median enemy 45 against a level 47 snapshot. The logs do not carry the player's level, so earlier sessions use it.
-ABOVE = 2
 LEVEL_GAP = 5       # fpl_refresh passes over runs whose enemies are more than this far below the character
-LEVEL_SCALE = 8     # levels after which a pull counts 1/e as much
 MIN_WEIGHT = 5.0    # weighted pulls a band needs before its order comes from here
 SHAPES = 24         # fight shapes simulated per band
 # Plans whose damage taken differs by less than this share count as equal for survival. A judgement, not a
@@ -44,10 +38,6 @@ MAX_MOBS = 8
 # (5+), and at Maraudon from -16% and -20% to +3% and +17% (docs/parser-validation.md, "First visits at level and
 # the healer's Prayer of Mending").
 HIT_PER_LEVEL = 0.046
-
-
-def band_of(row):
-    return PROFILE_BANDS.get(row["profile"], "Single boss")
 
 
 def weighted_median(pairs):
@@ -95,27 +85,16 @@ def behind_pools(sessions):
     return {band: behind / n for band, (behind, n) in counts.items() if n >= BEHIND_PRIOR_SWINGS}
 
 
-def projected_weights(sessions, level):
-    """{session key: weight per pull} for the projected dungeons (upcoming_dungeons) that count at this level. A
-    dungeon counts when the level it is run at, its median trash level plus ABOVE, is within PROJECT_RANGE of the
-    character; its weight falls with that distance as a recorded session's does, and the dungeons in range share
-    PROJECTED_SHARE between them."""
-    import upcoming_dungeons as up
-    near = {key: abs(s["typical"] + ABOVE - level) for key, s in sessions.items()
-            if s.get("projected") and abs(s["typical"] + ABOVE - level) <= up.PROJECT_RANGE}
-    return {key: up.PROJECTED_SHARE * math.exp(-gap / LEVEL_SCALE) / len(near) for key, gap in near.items()}
-
-
 def weigh(sessions, level):
     """(weight, row) for every usable row. A session's character level is the highest median enemy level seen
     up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
     carries its dungeon's lowest enemy level as grave_base. Projected sessions take their weight from
-    projected_weights. Each row carries level_weight, the weight its level alone gives, which decides whose
+    upcoming_dungeons.projected_weights. Each row carries level_weight, the weight its level alone gives, which decides whose
     enemies stand for the level (summarize)."""
     recorded = {k: s for k, s in sessions.items() if not s.get("projected")}
     bases, behind = zone_bases(recorded), behind_pools(recorded)
     reached, out = 0, []
-    projected = projected_weights(sessions, level)
+    projected = upcoming_dungeons.projected_weights(sessions, level)
     for key in sorted(sessions):
         if sessions[key].get("projected"):
             weight = projected.get(key)
@@ -201,7 +180,6 @@ def planning_sessions(path, guid):
     if not sessions:
         return sessions
     import enemy_profiles
-    import upcoming_dungeons
     kinds = enemy_profiles.load_kinds(path.with_name("enemy-kinds.json"), guid) if path else None
     return dict(sessions, **upcoming_dungeons.projected_sessions(sessions, kinds))
 
@@ -447,7 +425,6 @@ def build(sessions, level, rules_for):
     """Orders for every band with enough weighted pulls, plus the evidence for the report."""
     weighted = weigh(sessions, level)
     kept = carry(sessions) or 0.0
-    import upcoming_dungeons
     out = dict(carry=kept, mana_value=0.0, bands={}, rows_used=len(weighted),
                projected=upcoming_dungeons.summary(sessions, level))
     for name, summary in summarize(weighted, level).items():
@@ -488,9 +465,10 @@ def faults(best, without, actions, mana_per_second):
     return found
 
 
-def report(result):
+def report(result, band_lines=None):
     """The "Orders from all recorded dungeon pulls" section: the weighting and level rules, the mana carried between
-    pulls and its value, the selection rule, then the projected dungeon lines."""
+    pulls and its value, the selection rule, the projected dungeon lines, then each band. band_lines(band) adds the
+    event simulator's lines to a band (live_encounters.band_lines)."""
     lines = ["", "## Orders from all recorded dungeon pulls", "",
              f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
              f"enemies were more than {LEVEL_GAP} levels below the character at the time are left out. The "
@@ -502,7 +480,6 @@ def report(result):
              f"{TAKEN_TOLERANCE:.0%} of the least. An ability that order leaves out is put back when the order "
              f"with it takes at most {TAKEN_TOLERANCE:.0%} more damage than the one without it and its threat net "
              f"of mana is not more than {VALUE_TOLERANCE:.0%} lower.", ""]
-    import upcoming_dungeons
     lines += upcoming_dungeons.lines(result.get("projected"))
     for band, b in result["bands"].items():
         c, f = b["choice"], b["fight"]
@@ -523,11 +500,6 @@ def report(result):
                              f"{row['spend'] - c['spend']:+.0f} |")
         lines += ["", "Consistency check: " + ("passed." if not b["faults"] else "FAILED: " + "; ".join(b["faults"]) + "."),
                   ""]
-        if b.get("event"):
-            import live_encounters
-            lines.extend(live_encounters.lines(b["event"]))
-        if b.get("checks"):
-            import live_encounters
-            lines.extend(live_encounters.check_lines(b["checks"]))
-            lines.append("")
+        if band_lines:
+            lines.extend(band_lines(b))
     return "\n".join(lines)

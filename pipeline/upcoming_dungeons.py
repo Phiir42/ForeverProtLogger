@@ -22,6 +22,7 @@ from statistics import median
 
 import _paths  # noqa: F401
 import enemy_profiles
+from pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",
@@ -38,7 +39,7 @@ BOSS_NAMES = frozenset({
 # enemy 41 to 45), which were played at level, and leaves out the low dungeons replayed for loot.
 TEMPLATE_GAP = 4
 # A projected dungeon counts when the level the character would run it at (its median trash level plus
-# rotation_cumulative.ABOVE) is within this many levels of the character. A judgement: one dungeon band either side.
+# pull_bands.ABOVE) is within this many levels of the character. A judgement: one dungeon band either side.
 PROJECT_RANGE = 4
 # All projected dungeons in range together count as this share of the recorded pulls they were built from, at the
 # same level. A judgement: simulated enemies rest on fallbacks for most creatures, so a recorded at-level run
@@ -134,7 +135,6 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
 def templates(sessions):
     """The recorded rows that are projected: every row with a level and an attacker band from the sessions within
     TEMPLATE_GAP of the highest median enemy level."""
-    import rotation_cumulative as history
     typical = {}
     for key, session in sessions.items():
         levels = [r["level"] for r in session["rows"] if r.get("level")]
@@ -145,7 +145,7 @@ def templates(sessions):
     top = max(typical.values())
     return [(key, row) for key in sorted(typical) if typical[key] >= top - TEMPLATE_GAP
             for row in sessions[key]["rows"] if row.get("level") and (row.get("seconds") or 0) > 0
-            and row.get("profile") and history.band_of(row)]
+            and row.get("profile") and band_of(row)]
 
 
 def _scaled(pairs, factor):
@@ -230,7 +230,6 @@ def project(dungeon, creatures, rows, kinds, fit):
     ordinary enemies (adds, totems, critters) its ordinary creatures, each drawn at random with a seed fixed by
     dungeon, session and pull; each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary
     creature for the dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level."""
-    import rotation_cumulative as history
     trash = [c for c in creatures if c["elite"] and not c["boss"]]
     # A named creature with over twice the median trash health is an event or wing boss in all but name; it joins
     # the bosses. A judgement against Wowhead's flags, which miss Sunken Temple's troll minibosses and Baron Rivendare.
@@ -247,8 +246,8 @@ def project(dungeon, creatures, rows, kinds, fit):
     out, boss_turn = [], 0
     for key, row in rows:
         rng = _rng(dungeon, key, row.get("index"), row.get("t0"))
-        named = set(row["profile"].split(" + ")) if history.band_of(row) == "Single boss" else set()
-        chance = convert.get(history.band_of(row), stay)
+        named = set(row["profile"].split(" + ")) if band_of(row) == "Single boss" else set()
+        chance = convert.get(band_of(row), stay)
         boss = None
         if named and bosses:
             boss = bosses[boss_turn % len(bosses)]
@@ -337,8 +336,7 @@ def mix(rows, ordinary, trash, fit):
 
 
 def rc_band(row):
-    import rotation_cumulative as history
-    return history.band_of(row)
+    return band_of(row)
 
 
 def recorded_zones(sessions):
@@ -347,7 +345,7 @@ def recorded_zones(sessions):
 
 def projected_sessions(sessions, kinds, catalog=None):
     """{"projected <dungeon>": session} for every catalog dungeon without recorded pulls, each built from the
-    template rows. Weights are set in rotation_cumulative.weigh by the character's level."""
+    template rows. Weights are set by projected_weights, through rotation_cumulative.weigh, by the character's level."""
     catalog = load_catalog() if catalog is None else catalog
     rows = templates(sessions)
     if not rows:
@@ -367,8 +365,7 @@ def projected_sessions(sessions, kinds, catalog=None):
 
 def summary(sessions, level):
     """The projected dungeons and the weight each pull of theirs has at this level (0 when out of range)."""
-    import rotation_cumulative as history
-    weights = history.projected_weights(sessions, level)
+    weights = projected_weights(sessions, level)
     return [dict(dungeon=s["dungeon"], typical=s["typical"], pulls=len(s["rows"]), weight=round(weights.get(key, 0.0), 4),
                  health=s.get("health_fit"))
             for key, s in sorted(sessions.items(), key=lambda kv: kv[1].get("typical", 0)) if s.get("projected")]
@@ -391,3 +388,13 @@ def lines(projected):
         out += ["", f"Health: a creature's recorded health, else Wowhead's times {fit['ratio']:.2f} (recorded over "
                 f"Wowhead on {fit['pairs']} creatures), else the replaced enemy's grown by level."]
     return out + [""]
+
+
+def projected_weights(sessions, level):
+    """{session key: weight per pull} for the projected dungeons (upcoming_dungeons) that count at this level. A
+    dungeon counts when the level it is run at, its median trash level plus ABOVE, is within PROJECT_RANGE of the
+    character; its weight falls with that distance as a recorded session's does, and the dungeons in range share
+    PROJECTED_SHARE between them."""
+    near = {key: abs(s["typical"] + ABOVE - level) for key, s in sessions.items()
+            if s.get("projected") and abs(s["typical"] + ABOVE - level) <= PROJECT_RANGE}
+    return {key: PROJECTED_SHARE * math.exp(-gap / LEVEL_SCALE) / len(near) for key, gap in near.items()}

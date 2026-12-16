@@ -1,9 +1,8 @@
 """The addon's RotationData.lua table, built from a rotation_report.analyze result.
 
 complete_profiles adds the planned orders for each pack size and objective (objective_plans), the seal plans, the
-Consecration plan and the orders from all recorded pulls (rotation_cumulative); addon_data turns the result into the
-table the addon loads. rotation_report.py --addon-data writes it; pull_sim_report.py --advise --addon-data writes one
-from the pull simulator's advice.
+Consecration plan and the orders from all recorded pulls (rotation_cumulative); rotation_table.addon_data turns the
+result into the table the addon loads, which rotation_report.py --addon-data writes.
 """
 import json
 from itertools import permutations, product
@@ -12,32 +11,15 @@ import statistics
 from dataclasses import replace
 
 import _paths  # noqa: F401  (model/ on the import path)
-import ability_formulas as af
+import live_encounters
+import pull_bands
 import rotation_cumulative
 import seal_planner
 from pull_rules import (
     CRUSADER, EXORCISM, FURY, GROUND, HAMMER, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
 )
 from rotation_search import run_priority
-
-
-ATTACKERS = re.compile(r"(\d+)(?:-(\d+)|(\+))? attackers?")
-
-
-def apply_timing(table, path):
-    """Set profile["timing"] from forecast-validation.json: the applied fit's factor (0.75 to 1.25) for this
-    character, zone and level. The profile's own median seconds stay as they are."""
-    try:
-        validation = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        return
-    if not isinstance(validation, dict) or validation.get("guid") != table["guid"]:
-        return
-    for fit in validation.get("fits", []):
-        if fit["applied"] and fit["zone"] == table["zone"] and fit["level"] == table["level"]:
-            for profile in table["profiles"]:
-                if profile["label"] == fit["profile"] and profile.get("seconds") and .75 <= fit["factor"] <= 1.25:
-                    profile["timing"] = fit["factor"]
+from rotation_table import ATTACKERS, addon_data, apply_timing, _live_plans  # noqa: F401  (rd.addon_data etc.)
 
 
 def enemy_history(path, guid, cap):
@@ -225,8 +207,7 @@ def event_band_plans(character, sessions, label, band, rate_plans, cumulative, r
     the band's event order, its variants and the rate model's plans as candidates. Also the Sustain spend without a
     reserve, which prices the 1 attacker reserve. None for the boss band, a band with a consistency fault or without
     calibrated enemies, and without the dungeon history; the rate model's plans stay there."""
-    import live_encounters
-    if not sessions or band is None or band.get("faults") or label not in rotation_cumulative.PACKS:
+    if not sessions or band is None or band.get("faults") or label not in pull_bands.PACKS:
         return None
     selected = live_encounters.choice(band)
     orders = [tuple(selected["priority"])]
@@ -260,7 +241,6 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
         # The separate seal table handles mana-dependent Wisdom decisions.
         return replace(rules, wisdom=None, actions={k:v for k,v in rules.actions.items() if k != WISDOM}), evidence
 
-    import live_encounters
     if sessions and cumulative is None:
 
         cumulative = live_encounters.rotation_orders(character, sessions)
@@ -411,96 +391,3 @@ def event_plan_report(result):
             lines.append(f"| {name} | {order} | {plan['seconds']:.1f} | {plan['spend']:.0f} | {cost} |")
         lines.append("")
     return "\n".join(lines)
-
-
-def _live_plans(profiles):
-    """The plans without the simulated rank sequence: the addon checks what it can afford on each decision."""
-    return {label: {mode: {k: v for k, v in plan.items() if k != "ground_casts"}
-                    for mode, plan in variants.items()} for label, variants in profiles.items()}
-
-
-def addon_data(result, consts, spells):
-    """The in-game display's table: each profile's shared priority and the timers the addon needs to follow it."""
-    for label, band in (result.get("cumulative") or {}).get("bands", {}).items():
-        if band.get("faults"):
-            raise ValueError(f"Rotation consistency check failed for {label}. " + ". ".join(band["faults"]))
-    profiles, used = [], set()
-    for name, profile in result["profiles"].items():
-        order = []
-        ground_rank = None
-        for action in profile["priority"]:
-            match = re.fullmatch(r"(.+) \(Rank (\d+)\)", action)
-            base = match[1] if match else action
-            if base not in order:
-                if base == GROUND and match:
-                    ground_rank = int(match[2])
-                order.append(base)
-        used.update(order)
-        entry = dict(label=name, priority=order, reserve_shield=bool(profile["reserve"]), pulls=len(profile["pulls"]),
-                     lower_ranks=[a for a in profile["priority"] if a not in order])
-        if ground_rank is not None:
-            entry["ground_rank"] = ground_rank
-        if profile.get("exorcism"):
-            entry["exorcism"] = profile["exorcism"]
-            used.add(EXORCISM)
-        if profile.get("aura"):
-            entry["aura"] = profile["aura"]
-        if profile.get("theory"):
-            entry.update(theory=True, generic=name == "Single boss",
-                         model_seconds=profile["model_seconds"], model_mobs=profile["model_mobs"])
-        samples = [p for p in profile["pulls"] if p.get("policy") and not p["policy"]["issues"]
-                   and not p.get("boss_exclusion")]
-        if samples:
-            entry["seconds"] = statistics.median(p["duration"] for p in samples)
-            entry["spend"] = statistics.median(p["start_mana"]-p["policy"]["ending_mana"] for p in samples)
-        match = ATTACKERS.fullmatch(name)
-        if match:
-            low = int(match[1])
-            entry.update(kind="pack", min=low, max=int(match[2]) if match[2] else (99 if match[3] else low))
-        else:
-            entry.update(kind="boss")
-            if profile.get("opening"):
-                entry["opening"] = profile["opening"]
-                used.add(profile["opening"]["seal"])
-                used.update(profile["opening"].get("by_mana", {}).values())
-            for key in ("encounters", "npcs", "aliases"):
-                if profile.get(key):
-                    entry[key] = profile[key]
-        profiles.append(entry)
-    for field in ("plans", "encounter_plans"):
-        for variants in result.get(field, {}).values():
-            for variant in variants.values():
-                used.update(variant["priority"])
-    for starts in result.get("opening_plans", {}).values():
-        for variants in starts.values():
-            for variant in variants.values():
-                used.update(variant["priority"])
-    grids = {label: seal_planner.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
-    if grids:
-        used.update(n for n in (FURY, CRUSADER, WISDOM, JUDGE, SWIFT) if n in spells)
-    missing = sorted(n for n in used if n not in spells)
-    if missing:
-        raise ValueError("The saved spellbook has no " + ", ".join(missing))
-    rules = {}
-    for name in sorted(used):
-        spell = spells[name]
-        rule = dict(spell_id=spell["spell_id"], cooldown=spell["cooldown"] or 0, gcd=spell["gcd"] != 0)
-        if name == SHIELD:
-            rule["duration"] = spell["duration"] or 10
-        elif name == GROUND:
-            rule["duration"] = 8                      # rotation_search: consecration_ticks x tick interval
-        elif name in (FURY, CRUSADER, WISDOM):
-            rule["duration"] = spell["duration"] or 30
-            if spell.get("judgement_duration"):
-                rule["judgement_duration"] = spell["judgement_duration"]
-        if spell.get("mana_cost") is not None:
-            rule["cost"] = spell["mana_cost"]
-        rules[name] = rule
-    # Every active spell the model saw, so the addon can name abilities learned since.
-    return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
-                guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
-                known=sorted(spells), lifetimes=result.get("lifetimes", {}),
-                rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
-                seal_grids=grids, plans=_live_plans(result.get("plans", {})),
-                encounter_plans=_live_plans(result.get("encounter_plans", {})),
-                opening_plans={name: _live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
