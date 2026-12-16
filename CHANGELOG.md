@@ -17,6 +17,14 @@ with no fight value shows "No fight value: <line> (<reason>)" in place of "Not c
 and healing done by up to N for all magical spells and effects", "chance to Block attacks with a shield") are read
 by ItemEstimate.lua itself so their stat token is not counted twice.
 
+## 2026-12-16: Guard Captain trinkets in the candidate list
+
+### Added
+
+- Jewel of the Guard Captain (270225) and Rune of the Guard Captain (19120), sold at Revantusk Village, are in
+  `config/candidates/levels_48_60.yaml`, so the gear plan scores them and the table carries their tripled-in-Forest
+  lines in `line_values`.
+
 ## 0.5.117: Biome item effects and every read line counted in game
 
 Items whose effect changes by area type now count it by the table's zone. `config/biomes.yaml` lists the biomes of

@@ -2747,6 +2747,26 @@ items:
     unscored:
       - "Set bonuses of Battlegear of Valor"
   # Other sources
+  # Revantusk Village vendor (The Hinterlands). Tooltips from Chris's screenshots, 2026-12-16; item level 51 and no
+  # level requirement per Wowhead Forever's Biomes Overview Guide.
+  - name: "Jewel of the Guard Captain"
+    id: 270225
+    place: Other sources
+    from: "Vendor, Revantusk Village"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 1
+    stats: {"Crit (1%)": 0.5}
+    unscored:
+      - "Increases damage and healing done by magical spells and effects by up to 8. This effect is tripled in Forest and Grassland areas."
+  - name: "Rune of the Guard Captain"
+    id: 19120
+    place: Other sources
+    from: "Vendor, Revantusk Village"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 1
+    stats: {"Hit (1%)": 0.7}
+    unscored:
+      - "+14 Attack Power. This effect is tripled in Forest and Grassland areas."
   - name: "Warder's Wristguards"
     id: 250583
     place: Other sources
