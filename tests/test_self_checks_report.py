@@ -43,6 +43,17 @@ class Checks(unittest.TestCase):
         self.assertIn("Holy Shield in slot 1", out["Highlight on the right button"][1])
 
 
+    def test_a_file_installed_after_the_session_began_waits(self):
+        session = dict(time=1000, version="0.5.112", rotation_data=210, gear_scores=210, view=True)
+        installed = dict(INSTALLED, installed_at=dict(version=900, rotation_data=1500, gear_scores=900))
+        out = results(dict(self_checks=dict(sessions=[session])), installed=installed)
+        self.assertEqual(out["Installed version loaded"][0], "pass")
+        self.assertEqual(out["RotationData.lua loaded"][0], "waiting")
+        self.assertIn("/reload", out["RotationData.lua loaded"][1])
+        # Installed before the session began and still not loaded: the client did not load it.
+        self.assertEqual(out["ItemScoreData.lua loaded"][0], "fail")
+
+
 class Files(unittest.TestCase):
     def test_generated_tables_use_quoted_keys(self):
         from generated import lua

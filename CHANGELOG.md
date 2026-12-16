@@ -19,6 +19,9 @@
 
 ### Changed
 
+- The in-game self-check report (pipeline/client_checks.py) says "waiting" instead of "fail" for an addon or table
+  file installed after the game last loaded the addon: the client reads the AddOns folder only at login and
+  /reload. The refresh log counts these apart from failures.
 - The carried-run simulator adds a fitted step per gap besides the fitted rate between pulls
   (carried_runs.fit_outside); the shared run code moved from whole_runs.py to pipeline/carried_runs.py.
 - replay_experiment.load_orders reads the threat profile's reserve_shield: the installed 2-4, 5+ and boss orders
