@@ -26,6 +26,8 @@
 
 ### Changed
 
+- Shieldsworn allows direct spell blocks for six seconds after Holy Strike. The simulator
+  accounts for the blocked damage, Holy Shield charges and mana returns.
 - Talent comparisons and the Shieldsworn respec use the same event mechanics on described and recorded
   fights. Removing Shieldsworn or Sanctified Judgement removes its effects. Holy Conduit discounts all
   four spells in its saved text. Failed replanning keeps a compatible cached talent order.

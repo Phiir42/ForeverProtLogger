@@ -185,6 +185,7 @@ def reduced_hits(cases, swings):
             return replace(mob, swing=mob.swing * factor,
                            swing_bases=tuple(x * factor if x else x for x in mob.swing_bases))
         return replace(mob, other_hits=tuple((t, amount * factor) for t, amount in mob.other_hits),
+                       magic_hits=tuple((t, amount * factor) for t, amount in mob.magic_hits),
                        other_dps=mob.other_dps * factor)
     return [(w, (sheet, replace(enc, mobs=tuple(map(reduce, enc.mobs))), start))
             for w, (sheet, enc, start) in cases]

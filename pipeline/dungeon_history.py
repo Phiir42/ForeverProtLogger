@@ -81,6 +81,8 @@ def health_record(trace, guid, enemy):
     for i, gap in corrections:
         t, mine, amount, over = events[i]
         events[i] = (t, mine, amount + gap, over)
+    other, magic = ro.split_magic_hits({k: [e for e in trace.get(k, ()) if e["target"] == guid]
+                                        for k in ("incoming_damage", "absorbs")})
     return dict(unit=indices[guid], heals=heals, health_events=events, corrections=corrections,
                 hp=next(iter(maxima)) if len(maxima) == 1 else None,
                 sides=[e.get("behind") for e in swings],
@@ -91,8 +93,7 @@ def health_record(trace, guid, enemy):
                 first=enemy["first"], focus=switches[0] if switches else None, switches=switches,
                 level=enemy.get("level"),
                 swing_times=[e["t"] for e in swings], raw=mean(bases) if bases else None,
-                other=ro.other_hits({k: [e for e in trace.get(k, []) if e["target"] == guid]
-                                     for k in ("incoming_damage", "absorbs")}))
+                other=other, magic=magic.get(guid, ()))
 
 
 def observation(p, trace):
@@ -322,7 +323,8 @@ def refresh(cfg, db, sv, root=ROOT):
         stamp = "".join(fpl_logs.LOG_NAME.fullmatch(path.name).groups())
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
-        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","health-2","geometry-4","swing-outcomes-1","mana-boundaries-1"]
+        fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
+                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-1", "spell-block-1", "mana-boundaries-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue

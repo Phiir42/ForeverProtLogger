@@ -74,6 +74,7 @@ def finite(mob, unit, index, melee_only=False):
                    retarget=tuple(unit.get("switches", ())[1:]),
                    behind=tuple(unit.get("sides", ())), swing_bases=tuple(unit.get("swing_bases", ())),
                    swing_times=tuple(t for t in unit["swing_times"] if t <= party.end),
+                   magic_hits=() if melee_only else tuple(map(tuple, unit.get("magic", ()))),
                    other_hits=() if melee_only else tuple(map(tuple, unit["other"])))
 
 

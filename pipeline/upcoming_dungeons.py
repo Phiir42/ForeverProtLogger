@@ -221,6 +221,7 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
                heals=heals, corrections=[(i, gap * factor) for i, gap in enemy.get("corrections", ())],
                raw=enemy["raw"] * swing if enemy.get("raw") else None,
                swing_bases=[base * swing if base else base for base in enemy.get("swing_bases", ())],
+               magic=_scaled(enemy.get("magic", ()), grow),
                other=_scaled(enemy.get("other", ()), grow), damage=enemy.get("damage", 0) * swing,
                peak=enemy.get("peak", 0) * swing, dual_wield=bool(profile and profile.get("dual_wield")),
                projected=True)

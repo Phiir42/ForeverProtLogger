@@ -9,7 +9,7 @@ from ability_formulas import physical_share
 from pull_events import (
     _ARRIVE, _LEAVE, _MOB_SWING, _TICK, _WAKE, _CAST, _MANA, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
     _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT,
+    _SPECIAL_REDOUBT, _MAGIC,
 )
 from pull_rules import (
     EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
@@ -157,6 +157,7 @@ class PullInit:
         self.seal = start.seal
         self.seal_lock = False               # set by a policy that keeps the current seal (Priority.wants)
         self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
+        self.spell_block_end = start.spell_block_left if setup.shieldsworn else 0.
         self.shield_end = start.shield_left
         self.shield_charges = ((start.shield_charges if start.shield_charges is not None else setup.shield_charges)
                                if start.shield_left > 0 else 0)
@@ -210,7 +211,7 @@ class PullInit:
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
                            cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0,
-                           item_procs=0)
+                           item_procs=0, spell_blocks=0, spell_attempts=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
@@ -338,6 +339,11 @@ class PullInit:
         # The last logged exchange defines the pull length. Queue recorded attacks before
         # the end marker so that a hit at exactly that time still counts.
         for i, m in enumerate(mobs):
+            if m.magic_hits:
+                # Pair spell rolls by attacker and cast, even when a different order delays or skips a hit.
+                roll = _stream(seed, "spell_block", i).random
+                for when, amount in m.magic_hits:
+                    self._push(when, _MAGIC, (i, amount, (roll(), roll(), roll())))
             for when, amount in m.other_hits:
                 self._push(when, _OTHER, (i, amount))
             for when in m.swing_times or ():
