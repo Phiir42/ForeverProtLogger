@@ -7,9 +7,7 @@ import statistics
 from fpl_char import RES_SCHOOLS
 from fpl_items import main_hand, spellbook, weapon_lost
 from fpl_sv import as_list, saved_num, snapshot_at
-import parse_combatlog as pc
-
-
+import combat_summary
 # ---------------------------------------------------------------------------
 # Values from the combat logs (computed on the selected pulls and on bootstrap resamples)
 # ---------------------------------------------------------------------------
@@ -178,7 +176,7 @@ def fear_values(pulls):
 
 def log_values(pulls, consts, ctx):
     """Every scalar the export takes from the logs, for one set of pulls."""
-    s = pc.summarize(pulls, consts)
+    s = combat_summary.summarize(pulls, consts)
     out = {"summary": s, "pulls": len(pulls)}
     _fight_values(out, s, pulls, ctx)
     _white_values(out, s, pulls, consts)
@@ -228,7 +226,7 @@ def _fight_values(out, s, pulls, ctx):
             inc.update(oc)
     out["crits_taken"] = inc["crit"] + inc["crit_blocked"] + inc["crit_absorbed"]
     out["crits_blocked"] = inc["crit_blocked"]
-    out["blocks"] = sum(inc[k] for k in pc.BLOCK_KINDS)
+    out["blocks"] = sum(inc[k] for k in combat_summary.BLOCK_KINDS)
 
 
 def _white_values(out, s, pulls, consts):
@@ -309,7 +307,7 @@ def _ability_values(out, name, keys, a, pulls, consts, ctx):
     out[f"{name}|mean_sp"], out[f"{name}|mean"] = msp, mean
     out[f"{name}|base_mean"] = sum(v[2] for v in vals) / n
     out[f"{name}|sp_range"] = max(v[0] for v in vals) - min(v[0] for v in vals)
-    fit = pc.linfit(bk)
+    fit = combat_summary.linfit(bk)
     if fit:
         out[f"{name}|fit_base"], out[f"{name}|fit_coef"], out[f"{name}|fit_se"] = fit
 

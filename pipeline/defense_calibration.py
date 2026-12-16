@@ -12,7 +12,8 @@ from generated import write_atomic
 import fpl_common
 import fpl_logs
 import item_effects
-import parse_combatlog as pc
+import combatant_info
+import combatlog_lines
 import reckoning_rate
 import redoubt_rate
 import rotation_observations as ro
@@ -51,7 +52,7 @@ def _amount(fields, index, optional=False):
         raw = fields[index]
         if raw in ("nil", "") and not optional:
             return None
-        value = pc.log_num(raw)
+        value = combatlog_lines.log_num(raw)
     except (IndexError, ValueError):
         return None
     return value if isfinite(value) and value >= 0 else None
@@ -81,7 +82,7 @@ def _potion_amount(sid, fields):
 def scan(path, me, cooldowns=None):
     """Counts for one log. cooldowns: {item id: internal cooldown in seconds} of worn procs."""
     counts = Counter()
-    events = pc.iter_events(path, dict(bad_lines=0, events=Counter(), unexpected_layout=Counter()))
+    events = combatlog_lines.iter_events(path, dict(bad_lines=0, events=Counter(), unexpected_layout=Counter()))
     # Logging can restart in the same file. No observations span that gap.
     for header, segment in groupby(events, key=lambda e: e.ev == "COMBAT_LOG_VERSION"):
         if not header:
@@ -94,7 +95,7 @@ def _combatant(e, cooldowns):
     worn set pieces, worn items with known proc rates and their proc spell IDs, the main hand and whether it has
     Shadow Oil (enchant 25). None when the record can't be read."""
     try:
-        info = pc.parse_combatant_info(e.raw)
+        info = combatant_info.parse_combatant_info(e.raw)
     except ValueError:
         return None
     known = e.t + 1800
@@ -117,11 +118,11 @@ def _attack_outcome(e, v):
     """An enemy attack on you: (its block or crit kind, whether it did damage), or None for a row without the fields
     a trial needs."""
     hurt = False
-    if v in pc.DAMAGE_EVENTS:
+    if v in combatlog_lines.DAMAGE_EVENTS:
         if len(e.sfx) < 8 or _amount(e.sfx, 0) is None or _amount(e.sfx, 5, optional=True) is None:
             return None
         try:
-            damage = pc.damage_fields(e.sfx)
+            damage = combatlog_lines.damage_fields(e.sfx)
         except ValueError:
             return None
         hurt = damage["amount"] > 0
@@ -163,7 +164,7 @@ def _scan_segment(events, me, counts, cooldowns=None):
     pool = None
     for e in events:
         if e.ev == "COMBATANT_INFO":
-            if len(e.row) <= pc.CI_GUID or e.row[pc.CI_GUID] != me:
+            if len(e.row) <= combatant_info.CI_GUID or e.row[combatant_info.CI_GUID] != me:
                 continue
             state = _combatant(e, cooldowns)
             if state is None:
@@ -180,7 +181,7 @@ def _scan_segment(events, me, counts, cooldowns=None):
         if worn and t <= known:
             _count_procs(e, me, worn, proc_ids, last_proc, counts)
         if (v in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and weapon
-                and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and pc.int_or_none(e.row[10]) == weapon):
+                and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and combatlog_lines.int_or_none(e.row[10]) == weapon):
             coated = v == "ENCHANT_APPLIED"
         if e.src == me:
             if v == "SPELL_CAST_SUCCESS" and sid == 1309685:
@@ -199,7 +200,7 @@ def _scan_segment(events, me, counts, cooldowns=None):
                         counts["oil_damage"] += amount
         if e.dst != me:
             continue
-        if pc.is_hostile_npc(e.src, e.src_flags) and v in pc.DAMAGE_EVENTS | pc.MISS_EVENTS:
+        if combatlog_lines.is_hostile_npc(e.src, e.src_flags) and v in combatlog_lines.DAMAGE_EVENTS | combatlog_lines.MISS_EVENTS:
             outcome = _attack_outcome(e, v)
             if outcome is None:
                 continue
@@ -268,7 +269,7 @@ def _count_procs(e, me, worn, proc_ids, last_proc, counts):
             trigger = "hit"
         elif e.spell_name and e.spell_name.startswith(PROC_SPELLS):
             trigger = "spell"
-    elif e.dst == me and v in pc.DAMAGE_EVENTS and pc.is_hostile_npc(e.src, e.src_flags):
+    elif e.dst == me and v in combatlog_lines.DAMAGE_EVENTS and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
         trigger = "struck"
     if trigger is None or _amount(e.sfx, 0) is None:
         return

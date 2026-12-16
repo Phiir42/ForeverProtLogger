@@ -19,7 +19,7 @@ from unittest import mock
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import fpl_common
 import fpl_logs
-import parse_combatlog as pc
+import combatlog_lines
 import target_effects as te
 
 ME = "Player-1-0000TEST"
@@ -92,7 +92,7 @@ class Tracking(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         try:
-            return list(pc.iter_events(fh.name, stats))
+            return list(combatlog_lines.iter_events(fh.name, stats))
         finally:
             os.unlink(fh.name)
 

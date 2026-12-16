@@ -24,7 +24,8 @@ import _paths  # noqa: F401  (model/ on the import path)
 import fpl_common
 import pull_rules
 import fpl_sv as sv
-import parse_combatlog as pc
+import combatant_info
+import combatlog_lines
 from fpl_buffs import UnknownBuffs, buff_sum, classify_auras
 
 SAME_SESSION = 6 * 3600
@@ -43,16 +44,16 @@ def read_log(path, me, kind):
     None, crit 0/1]; an aura event (epoch, spell ID, 1 on or 0 off); a COMBATANT_INFO row (epoch, talent points)."""
     stats = collections.defaultdict(collections.Counter)
     level, attacks, auras, info = {}, [], [], []
-    for e in pc.iter_events(str(path), stats):
-        if e.adv and e.adv[pc.A_GUID].startswith("Creature-"):
+    for e in combatlog_lines.iter_events(str(path), stats):
+        if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
             try:
-                level[e.adv[pc.A_GUID]] = int(e.adv[pc.A_LEVEL])
+                level[e.adv[combatlog_lines.A_GUID]] = int(e.adv[combatlog_lines.A_LEVEL])
             except ValueError:
                 pass
         if e.ev == "COMBATANT_INFO":
             if me in e.raw:
                 try:
-                    r = pc.parse_combatant_info(e.raw)
+                    r = combatant_info.parse_combatant_info(e.raw)
                 except ValueError:
                     continue
                 if r["guid"] == me:
@@ -61,10 +62,10 @@ def read_log(path, me, kind):
             if ("white" if e.ev.startswith("SWING") else e.spell_name) != kind:
                 continue
             if e.ev.endswith("DAMAGE"):
-                crit = pc.damage_fields(e.sfx)["crit"]
+                crit = combatlog_lines.damage_fields(e.sfx)["crit"]
             else:
                 # a crit that a block or an absorb took whole is logged as a miss with the critical flag
-                crit = pc.miss_fields(e.sfx)["miss_type"] in ("BLOCK", "ABSORB") and len(e.sfx) > 4 and e.sfx[4] == "1"
+                crit = combatlog_lines.miss_fields(e.sfx)["miss_type"] in ("BLOCK", "ABSORB") and len(e.sfx) > 4 and e.sfx[4] == "1"
             attacks.append([epoch(e.ts), e.dst, int(crit)])
         elif e.dst == me and e.ev in AURAS and e.spell_id:
             auras.append((epoch(e.ts), e.spell_id, int(e.ev != "SPELL_AURA_REMOVED")))

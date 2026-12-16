@@ -38,9 +38,8 @@ from fpl_sv import (
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
-import parse_combatlog as pc
-
-
+import combatlog_lines
+import combatlog_pulls
 # ---------------------------------------------------------------------------
 # Model and diff
 # ---------------------------------------------------------------------------
@@ -153,7 +152,7 @@ def creature_types(addon_pulls, native):
         if not isinstance(types, dict):
             continue
         for guid, kind in types.items():
-            if isinstance(guid, str) and guid in enemies and pc.npc_id(guid):
+            if isinstance(guid, str) and guid in enemies and combatlog_lines.npc_id(guid):
                 valid = isinstance(kind, str) and kind.strip() and not kind.startswith("<")
                 observations[guid].add(kind if valid else None)
     return {guid: next(iter(values)) for guid, values in observations.items() if len(values) == 1 and None not in values}
@@ -576,7 +575,7 @@ def build(args, consts, out=None):
         "snapshot": _snapshot_brief(snap),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
-                          log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
+                          log_pulls=n, logs=log_meta, pull_rules=combatlog_pulls.PULL_RULES, pull_levels=pull_levels,
                           patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
         "CHAR": {"recorded": rec, "buff_independent": bi},
         "buffs": {"removed": removed, "kept": kept, "summary": bi_info},

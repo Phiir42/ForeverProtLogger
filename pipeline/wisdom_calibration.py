@@ -14,8 +14,8 @@ import procs
 import fpl_common
 import fpl_logs
 import fpl_sv
-import parse_combatlog as pc
-
+import combatant_info
+import combatlog_lines
 S = "Seal of Wisdom"
 J = "Judgement of Wisdom"
 HITS = {"Melee", "Holy Strike", "Windfury Totem", "Judgement of Fury", "Hammer of Wrath", "Exorcism"}
@@ -31,10 +31,10 @@ def read(path, me, *, ground_casts=None):
     gains = defaultdict(list)
     weapons = set()
     stats = dict(bad_lines=0, events=Counter(), unexpected_layout=Counter())
-    for e in pc.iter_events(path, stats):
+    for e in combatlog_lines.iter_events(path, stats):
         if e.ev == "COMBATANT_INFO" and me in e.raw:
             try:
-                info = pc.parse_combatant_info(e.raw)
+                info = combatant_info.parse_combatant_info(e.raw)
             except ValueError:
                 weapons.add("unknown")
                 continue

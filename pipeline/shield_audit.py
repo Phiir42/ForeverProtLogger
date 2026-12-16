@@ -5,7 +5,7 @@ import json
 import fpl_common
 
 import fpl_logs
-import parse_combatlog as pc
+import combatlog_lines
 import rotation_observations as ro
 
 LF, BULWARK = "Light's Fury", "Templar's Bulwark"
@@ -31,10 +31,10 @@ def measure(events, me):
             continue
         name = e.spell_name
         if e.src == me and name == "Seal of Fury" and e.ev == "SPELL_DAMAGE":
-            last_hit = (e.t, pc.damage_fields(e.sfx)["amount"],
-                        e.adv[pc.A_LEVEL] if e.adv and e.adv[pc.A_GUID] == e.dst else "?")
+            last_hit = (e.t, combatlog_lines.damage_fields(e.sfx)["amount"],
+                        e.adv[combatlog_lines.A_LEVEL] if e.adv and e.adv[combatlog_lines.A_GUID] == e.dst else "?")
         if e.src == me and e.dst == me and name in (LF, BULWARK) and len(e.sfx) >= 2:
-            amount = pc.log_num(e.sfx[1])
+            amount = combatlog_lines.log_num(e.sfx[1])
             if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
                 counts[name + " grants"] += 1
                 pools[name] = (e.t, amount)
@@ -63,7 +63,7 @@ def measure(events, me):
             counts["bulwark casts"] += 1
             if BULWARK in pools and abs(e.t - pools[BULWARK][0]) <= .1:
                 counts["bulwark paired"] += 1
-                counts["bulwark max HP"] += pools[BULWARK][1] == pc.log_num(e.adv[pc.A_HPMAX])
+                counts["bulwark max HP"] += pools[BULWARK][1] == combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX])
             if last_cast is not None:
                 counts["shortest gap ms"] = min(counts.get("shortest gap ms", float("inf")), round(1000*(e.t-last_cast)))
             last_cast = e.t
@@ -83,7 +83,7 @@ def measure(events, me):
                     counts["refund gaps"] += 1
                     counts["refund under 2.95s"] += e.t - last_refund < 2.95
                 last_refund = e.t
-                total = sum(pc.log_num(x) for x in e.sfx[:2])
+                total = sum(combatlog_lines.log_num(x) for x in e.sfx[:2])
                 counts["refunds"] += 1
                 counts["four percent"] += abs(total - .04 * cap) <= 1
         if mana is not None:
@@ -94,8 +94,8 @@ def measure(events, me):
                 if cap == maximum and 0 < e.t - at <= .25 and mana < before:
                     payments[spell][round((before - mana) / cost, 2)] += 1
             last_payment = None
-            if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and pc.log_num(e.adv[pc.A_COST]) > 0:
-                last_payment = e.t, mana, cap, pc.log_num(e.adv[pc.A_COST]), name
+            if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]) > 0:
+                last_payment = e.t, mana, cap, combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]), name
     for order in split.values():
         if len(order) == 2 and set(order) == {LF, BULWARK}:
             counts["split hits"] += 1
@@ -109,7 +109,7 @@ def main():
     rows = []
     for path in files:
         stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
-        counts, payments, grants = measure(pc.iter_events(path, stats), cfg["character"]["guid"])
+        counts, payments, grants = measure(combatlog_lines.iter_events(path, stats), cfg["character"]["guid"])
         rows.append(dict(log=path.split("WoWCombatLog-")[-1], counts=counts, payments=payments,
                          grants=grants, bad_lines=stats["bad_lines"]))
     print(json.dumps(rows, indent=2))
