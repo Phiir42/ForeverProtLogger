@@ -47,18 +47,29 @@ The gear scores, the gear plan and the ability orders add pulls for dungeons you
 
 Projected boss pulls cast the boss's own spells from `config/boss_spells.json` (`boss_spells.timeline`); a boss the
 file does not list keeps the template boss's spell damage moved by level. Each boss lists its spells with when it
-first casts each one, how often it repeats it, the chance the cast reaches the tank and the damage of each part.
-Evidence: [boss spells](../validation/2026-12-16.md#boss-spells).
+first casts each one, how often it repeats it, the chance the cast reaches the tank and the damage of each part. A
+boss in the classic data that the logs have not met also gets a melee hit: the dungeon's projected elite trash hit
+times the classic ratio of the boss's melee to the trash's (`melee_ratio`, times `melee_adjust` from level 40).
+Evidence: [boss spells](../validation/2026-12-16.md#boss-spells) and
+[boss spells from logs and scripts](../validation/2026-12-16.md#boss-spells-from-logs-and-scripts).
 
-Rebuild the file in two steps. `boss_spell_scan.py LOG [LOG ...] --player GUID` reads combat logs and adds the
-creature spells cast and the spell damage on the player (`--player`, the character's GUID in the logs) to the scan
-at `--out` (default `inputs/auto/boss-spell-scan.json`); logs already in it are skipped. `boss_spell_build.py` then
-writes `--out` (default `config/boss_spells.json`) from the scan (`--scan-file`), the creature levels in the enemy
-scan (`--levels`, default `inputs/auto/enemy-scan.json`), the recorded bosses in the dungeon history (`--history`,
-default `inputs/auto/dungeon-history.json`), the cmangos classic world database (`--classic-db`, the uncompressed
-Full_DB SQL from github.com/cmangos/classic-db) and the 1.12 spell table (`--spell-sql`,
-`sql/base/dbc/original_data/Spell.sql` from github.com/cmangos/mangos-classic). The build takes about five minutes,
-most of it parsing the two SQL files.
+The background refresh keeps the file current without the classic sources. `fpl_refresh.refresh_boss_spells` scans
+new or grown logs into `inputs/auto/boss-spell-scan.json` (one entry per log, so the log the game is writing is
+scanned again alone) and runs `boss_spell_model.refresh()` (the rules of the build live in `boss_spell_model.py`, the scan in `boss_spell_logs.py`), which applies every log to each boss's classic spells
+(kept in the file as `classic`) and writes `inputs/auto/boss-spells.json`. `boss_spells.load()` reads that copy
+while its `base` matches the committed file's `version`, and the committed file once a new build replaces it. The
+same step by hand: `boss_spell_build.py --refresh`.
+
+A full build reads the classic sources. `boss_spell_scan.py LOG [LOG ...] --player GUID` reads combat logs and adds
+the creature spells cast, the spells' uses on the group and the spell damage on the player (`--player`, the
+character's GUID in the logs) to the scan at `--out` (default `inputs/auto/boss-spell-scan.json`); logs already in
+it are skipped unless they grew. `boss_spell_build.py` then writes `--out` (default `config/boss_spells.json`) from
+the scan (`--scan-file`), the creature levels in the enemy scan (`--levels`, default `inputs/auto/enemy-scan.json`),
+the recorded bosses in the dungeon history (`--history`, default `inputs/auto/dungeon-history.json`), the cmangos
+classic world database (`--classic-db`, the uncompressed Full_DB SQL from github.com/cmangos/classic-db), the 1.12
+spell table (`--spell-sql`, `sql/base/dbc/original_data/Spell.sql` from github.com/cmangos/mangos-classic) and the
+ScriptDevAI boss scripts (`--scripts`, `src/game/AI/ScriptDevAI/scripts` from the same repository) for the timers of
+bosses with C++ AI. The build takes under a minute once the logs are scanned.
 
 ## Attack outcomes by level gap (`level_gap_outcomes.py`)
 

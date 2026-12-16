@@ -1,36 +1,41 @@
 {
  "adjust": {
-  "10452": 0.573,
-  "10734": 0.709,
+  "10452": 0.575,
+  "10734": 0.705,
+  "11015": 0.348,
   "11264": 1.3,
   "11825": 1.796,
+  "11898": 0.423,
   "12251": 2.769,
-  "12471": 1.321,
-  "12540": 0.391,
-  "12555": 0.717,
+  "12471": 1.323,
+  "12540": 0.392,
+  "12555": 0.713,
   "14517": 0.79,
-  "14518": 0.591,
-  "15548": 0.539,
-  "15655": 0.332,
+  "14518": 0.593,
+  "15548": 0.541,
+  "15655": 0.326,
+  "17173": 0.639,
   "18266": 0.777,
-  "21067": 3.021,
+  "21067": 2.021,
   "21749": 2.933,
   "22595": 0.345,
-  "26367": 0.361,
+  "26367": 0.364,
+  "2767": 0.35,
   "2941": 0.576,
   "3054": 1.607,
   "7124": 0.696,
   "7367": 0.261,
-  "7978": 0.621,
-  "8078": 0.671,
-  "9275": 0.717,
+  "7978": 0.623,
+  "8078": 0.678,
+  "9275": 0.713,
   "970": 0.726,
-  "9770": 0.568
+  "9770": 0.612
  },
  "bosses": {
   "10080": {
    "dungeon": "Zul'Farrak",
    "level": 45,
+   "melee_ratio": 1.021,
    "name": "Sandarr Dunereaver",
    "source": "cmangos EventAI",
    "spells": [
@@ -71,7 +76,7 @@
      "name": "Pummel",
      "parts": [
       {
-       "adjust": 0.717,
+       "adjust": 0.713,
        "base": 15.0,
        "cap": 0,
        "kind": "spell",
@@ -93,6 +98,7 @@
   "10081": {
    "dungeon": "Zul'Farrak",
    "level": 45,
+   "melee_ratio": 1.021,
    "name": "Dustwraith",
    "source": "cmangos EventAI",
    "spells": [
@@ -155,8 +161,59 @@
    ]
   },
   "10082": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 12551,
+     "name": "Frost Shot",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 0.6
+      }
+     ],
+     "repeat": null,
+     "school": 16,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 15547,
+     "name": "Shoot",
+     "parts": [
+      {
+       "base": 63.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Zul'Farrak",
    "level": 45,
+   "logged_parts": {},
+   "melee_ratio": 1.021,
    "name": "Zerillis",
    "source": "cmangos EventAI",
    "spells": [
@@ -189,6 +246,7 @@
   "10220": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 1.722,
    "name": "Halycon",
    "source": "cmangos EventAI",
    "spells": [
@@ -226,6 +284,7 @@
   "10263": {
    "dungeon": "Blackrock Spire",
    "level": 56,
+   "melee_ratio": 1.136,
    "name": "Burning Felguard",
    "source": "cmangos EventAI",
    "spells": [
@@ -267,7 +326,7 @@
      "name": "Thunderclap",
      "parts": [
       {
-       "adjust": 0.539,
+       "adjust": 0.541,
        "base": 37.0,
        "cap": 0,
        "kind": "spell",
@@ -315,6 +374,7 @@
   "10264": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.626,
    "name": "Solakar Flamewreath",
    "source": "cmangos EventAI",
    "spells": [
@@ -349,6 +409,7 @@
   "10268": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.763,
    "name": "Gizrul the Slavener",
    "source": "cmangos EventAI",
    "spells": [
@@ -380,12 +441,40 @@
      "school": 8,
      "source": "cmangos",
      "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      10.0,
+      10.0
+     ],
+     "id": 16495,
+     "name": "Fatal Bite",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 6,
+       "per_level": 16.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      10.0,
+      10.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
     }
    ]
   },
   "10339": {
    "dungeon": "Blackrock Spire",
    "level": 62,
+   "melee_ratio": 1.407,
    "name": "Gyth",
    "source": "cmangos C++ AI, default timing",
    "spells": [
@@ -488,6 +577,7 @@
   "10366": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.643,
    "name": "Rage Talon Dragon Guard",
    "source": "cmangos EventAI",
    "spells": [
@@ -502,7 +592,7 @@
      "name": "Shield Slam",
      "parts": [
       {
-       "adjust": 0.332,
+       "adjust": 0.326,
        "base": 40.0,
        "cap": 0,
        "kind": "spell",
@@ -550,6 +640,7 @@
   "10371": {
    "dungeon": "Blackrock Spire",
    "level": 62,
+   "melee_ratio": 1.688,
    "name": "Rage Talon Captain",
    "source": "cmangos EventAI",
    "spells": [
@@ -633,6 +724,7 @@
   "10372": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.643,
    "name": "Rage Talon Fire Tongue",
    "source": "cmangos EventAI",
    "spells": [
@@ -723,6 +815,7 @@
   "10376": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.003,
    "name": "Crystal Fang",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -730,6 +823,7 @@
   "10393": {
    "dungeon": "Stratholme",
    "level": 58,
+   "melee_ratio": 3.774,
    "name": "Skul",
    "source": "cmangos EventAI",
    "spells": [
@@ -821,6 +915,7 @@
   "10432": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.169,
    "name": "Vectus",
    "source": "cmangos EventAI",
    "spells": [
@@ -884,6 +979,7 @@
   "10433": {
    "dungeon": "Scholomance",
    "level": 58,
+   "melee_ratio": 1.559,
    "name": "Marduk Blackpool",
    "source": "cmangos EventAI",
    "spells": [
@@ -945,9 +1041,37 @@
   "10435": {
    "dungeon": "Stratholme",
    "level": 58,
+   "melee_ratio": 1.687,
    "name": "Magistrate Barthilas",
    "source": "cmangos EventAI",
    "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      20.0,
+      20.0
+     ],
+     "id": 16793,
+     "name": "Draining Blow",
+     "parts": [
+      {
+       "base": 250.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 0,
+       "per_level": 0.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
+    },
     {
      "chance": 1.0,
      "event": "timer",
@@ -1005,6 +1129,7 @@
   "10436": {
    "dungeon": "Stratholme",
    "level": 59,
+   "melee_ratio": 1.548,
    "name": "Baroness Anastari",
    "source": "cmangos C++ AI, default timing",
    "spells": [
@@ -1041,6 +1166,7 @@
   "10437": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.757,
    "name": "Nerub'enkan",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -1048,16 +1174,17 @@
   "10438": {
    "dungeon": "Stratholme",
    "level": 61,
+   "melee_ratio": 1.039,
    "name": "Maleki the Pallid",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      0.0,
+      0.0
      ],
      "id": 17503,
      "name": "Frostbolt",
@@ -1072,18 +1199,48 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      3.0,
+      4.0
      ],
      "school": 16,
-     "source": "cmangos template spell, default timing",
-     "tank": 1.0
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 0.2
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      20.0,
+      20.0
+     ],
+     "id": 17238,
+     "name": "Drain Life",
+     "parts": [
+      {
+       "base": 96.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 9.6,
+       "scaled": true,
+       "tick": 1.0
+      }
+     ],
+     "repeat": [
+      15.0,
+      20.0
+     ],
+     "school": 32,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 0.2
     }
    ]
   },
   "10439": {
    "dungeon": "Stratholme",
    "level": 61,
+   "melee_ratio": 2.147,
    "name": "Ramstein the Gorger",
    "source": "cmangos EventAI",
    "spells": [
@@ -1144,6 +1301,7 @@
   "10440": {
    "dungeon": "Stratholme",
    "level": 62,
+   "melee_ratio": 1.355,
    "name": "Baron Rivendare",
    "source": "cmangos EventAI",
    "spells": [
@@ -1223,12 +1381,43 @@
      "school": 32,
      "source": "cmangos",
      "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      15.0,
+      15.0
+     ],
+     "id": 17473,
+     "name": "Raise Dead",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 12.0
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
     }
    ]
   },
   "10502": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.689,
    "name": "Lady Illucia Barov",
    "source": "cmangos EventAI",
    "spells": [
@@ -1293,6 +1482,7 @@
   "10503": {
    "dungeon": "Scholomance",
    "level": 61,
+   "melee_ratio": 1.322,
    "name": "Jandice Barov",
    "source": "cmangos C++ AI, default timing",
    "spells": [
@@ -1338,6 +1528,7 @@
   "10504": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.677,
    "name": "Lord Alexei Barov",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -1345,6 +1536,7 @@
   "10505": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.299,
    "name": "Instructor Malicia",
    "source": "cmangos EventAI",
    "spells": [
@@ -1412,6 +1604,7 @@
   "10506": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 3.119,
    "name": "Kirtonos the Herald",
    "source": "cmangos EventAI",
    "spells": [
@@ -1473,6 +1666,7 @@
   "10507": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.957,
    "name": "The Ravenian",
    "source": "cmangos EventAI",
    "spells": [
@@ -1559,6 +1753,7 @@
   "10508": {
    "dungeon": "Scholomance",
    "level": 62,
+   "melee_ratio": 1.076,
    "name": "Ras Frostwhisper",
    "source": "cmangos EventAI",
    "spells": [
@@ -1678,6 +1873,7 @@
   "10516": {
    "dungeon": "Stratholme",
    "level": 57,
+   "melee_ratio": 0.816,
    "name": "The Unforgiven",
    "source": "cmangos EventAI",
    "spells": [
@@ -1713,6 +1909,7 @@
   "10584": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.26,
    "name": "Urok Doomhowl",
    "source": "cmangos EventAI",
    "spells": [
@@ -1774,8 +1971,11 @@
    ]
   },
   "10596": {
+   "classic": [],
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "logged_parts": {},
+   "melee_ratio": 1.514,
    "name": "Mother Smolderweb",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -1783,13 +1983,43 @@
   "10808": {
    "dungeon": "Stratholme",
    "level": 58,
+   "melee_ratio": 2.924,
    "name": "Timmy the Cruel",
-   "source": "cmangos, no damaging spells",
-   "spells": []
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      10.0,
+      10.0
+     ],
+     "id": 17470,
+     "name": "Ravenous Claw",
+     "parts": [
+      {
+       "base": 1000.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 0,
+       "per_level": 0.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ]
   },
   "10809": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.172,
    "name": "Stonespine",
    "source": "cmangos EventAI",
    "spells": [
@@ -1827,6 +2057,7 @@
   "10811": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.417,
    "name": "Archivist Galford",
    "source": "cmangos EventAI",
    "spells": [
@@ -1930,22 +2161,23 @@
   "10812": {
    "dungeon": "Stratholme",
    "level": 62,
+   "melee_ratio": 1.923,
    "name": "Grand Crusader Dathrohan",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      6.0,
+      6.0
      ],
-     "id": 20830,
+     "id": 17287,
      "name": "Mind Blast",
      "parts": [
       {
-       "base": 105.0,
+       "base": 400.0,
        "cap": 0,
        "kind": "spell",
        "level": 20,
@@ -1954,11 +2186,91 @@
       }
      ],
      "repeat": [
-      10.0,
+      15.0,
       20.0
      ],
      "school": 32,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      12.0,
+      12.0
+     ],
+     "id": 17281,
+     "name": "Crusader Strike",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 3.75,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      18.0,
+      18.0
+     ],
+     "id": 17284,
+     "name": "Holy Strike",
+     "parts": [
+      {
+       "base": 3.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 8.4
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 2,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      4.0,
+      4.0
+     ],
+     "id": 17399,
+     "name": "Shadow Shock",
+     "parts": [
+      {
+       "base": 226.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      11.0,
+      11.0
+     ],
+     "school": 32,
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     }
    ]
@@ -1966,6 +2278,7 @@
   "10814": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 2.445,
    "name": "Chromatic Elite Guard",
    "source": "cmangos EventAI",
    "spells": [
@@ -2050,6 +2363,7 @@
   "10901": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 1.118,
    "name": "Lorekeeper Polkelt",
    "source": "cmangos EventAI",
    "spells": [
@@ -2088,15 +2402,43 @@
   "10997": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.64,
    "name": "Cannon Master Willey",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      7.0,
+      7.0
+     ],
+     "id": 15615,
+     "name": "Pummel",
+     "parts": [
+      {
+       "base": 45.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      12.0,
+      12.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      11.0,
+      11.0
      ],
      "id": 10101,
      "name": "Knock Away",
@@ -2110,18 +2452,43 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      14.0,
+      14.0
      ],
      "school": 1,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 16496,
+     "name": "Shoot",
+     "parts": [
+      {
+       "base": 252.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 0.2
     }
    ]
   },
   "11032": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.472,
    "name": "Malor the Zealous",
    "source": "cmangos EventAI",
    "spells": [
@@ -2157,6 +2524,7 @@
   "11058": {
    "dungeon": "Stratholme",
    "level": 61,
+   "melee_ratio": 2.027,
    "name": "Ezra Grimm",
    "source": "cmangos EventAI",
    "spells": [
@@ -2193,6 +2561,7 @@
   "11082": {
    "dungeon": "Stratholme",
    "level": 57,
+   "melee_ratio": 0.6,
    "name": "Stratholme Courier",
    "source": "cmangos EventAI",
    "spells": [
@@ -2255,6 +2624,7 @@
   "11120": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.406,
    "name": "Crimson Hammersmith",
    "source": "cmangos EventAI",
    "spells": [
@@ -2290,6 +2660,7 @@
   "11121": {
    "dungeon": "Stratholme",
    "level": 62,
+   "melee_ratio": 2.15,
    "name": "Black Guard Swordsmith",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -2297,6 +2668,7 @@
   "11143": {
    "dungeon": "Stratholme",
    "level": 60,
+   "melee_ratio": 1.797,
    "name": "Postmaster Malown",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -2304,6 +2676,7 @@
   "11261": {
    "dungeon": "Scholomance",
    "level": 60,
+   "melee_ratio": 3.066,
    "name": "Doctor Theolen Krastinov",
    "source": "cmangos EventAI",
    "spells": [
@@ -2341,6 +2714,7 @@
   "11467": {
    "dungeon": "Dire Maul",
    "level": 59,
+   "melee_ratio": 2.206,
    "name": "Tsu'zee",
    "source": "cmangos EventAI",
    "spells": [
@@ -2375,6 +2749,7 @@
   "11486": {
    "dungeon": "Dire Maul",
    "level": 61,
+   "melee_ratio": 2.571,
    "name": "Prince Tortheldrin",
    "source": "cmangos EventAI",
    "spells": [
@@ -2436,6 +2811,7 @@
   "11487": {
    "dungeon": "Dire Maul",
    "level": 60,
+   "melee_ratio": 1.833,
    "name": "Magister Kalendris",
    "source": "cmangos EventAI",
    "spells": [
@@ -2530,6 +2906,7 @@
   "11488": {
    "dungeon": "Dire Maul",
    "level": 60,
+   "melee_ratio": 1.571,
    "name": "Illyanna Ravenoak",
    "source": "cmangos EventAI",
    "spells": [
@@ -2561,6 +2938,7 @@
   "11489": {
    "dungeon": "Dire Maul",
    "level": 60,
+   "melee_ratio": 2.251,
    "name": "Tendris Warpwood",
    "source": "cmangos EventAI",
    "spells": [
@@ -2678,6 +3056,7 @@
   "11490": {
    "dungeon": "Dire Maul",
    "level": 57,
+   "melee_ratio": 1.723,
    "name": "Zevrim Thornhoof",
    "source": "cmangos EventAI",
    "spells": [
@@ -2710,12 +3089,43 @@
      "school": 32,
      "source": "cmangos",
      "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.0,
+      10.0
+     ],
+     "id": 22651,
+     "name": "Sacrifice",
+     "parts": [
+      {
+       "base": 300.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 60,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 1.0
+      }
+     ],
+     "repeat": [
+      16.0,
+      24.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 0.2
     }
    ]
   },
   "11492": {
    "dungeon": "Dire Maul",
    "level": 58,
+   "melee_ratio": 1.383,
    "name": "Alzzin the Wildshaper",
    "source": "cmangos EventAI",
    "spells": [
@@ -2843,6 +3253,7 @@
   "11496": {
    "dungeon": "Dire Maul",
    "level": 61,
+   "melee_ratio": 2.292,
    "name": "Immol'thar",
    "source": "cmangos EventAI",
    "spells": [
@@ -2906,6 +3317,7 @@
   "11501": {
    "dungeon": "Dire Maul",
    "level": 62,
+   "melee_ratio": 1.522,
    "name": "King Gordok",
    "source": "cmangos EventAI",
    "spells": [
@@ -2989,6 +3401,7 @@
   "11622": {
    "dungeon": "Scholomance",
    "level": 61,
+   "melee_ratio": 1.851,
    "name": "Rattlegore",
    "source": "cmangos EventAI",
    "spells": [
@@ -3073,11 +3486,7 @@
    ]
   },
   "12201": {
-   "dungeon": "Maraudon",
-   "level": 51,
-   "name": "Princess Theradras",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
@@ -3131,19 +3540,38 @@
      "school": 1,
      "source": "cmangos",
      "tank": 0.2
-    },
+    }
+   ],
+   "dungeon": "Maraudon",
+   "level": 51,
+   "logged_parts": {
+    "21868": [
+     {
+      "base": 150.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 0,
+      "per_level": 0.0,
+      "scaled": false
+     }
+    ]
+   },
+   "melee_ratio": 1.323,
+   "name": "Princess Theradras",
+   "source": "cmangos EventAI",
+   "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      7.54
+      32.65,
+      32.65
      ],
-     "id": 21868,
+     "id": 21909,
      "measured": {
-      "amount": 154,
-      "casts": 0,
-      "hits": 9,
+      "amount": 151,
+      "casts": 2,
+      "hits": 13,
       "level": 51
      },
      "name": "Dust Field",
@@ -3151,27 +3579,109 @@
       {
        "base": 150.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 4,
        "kind": "spell",
        "level": 0,
        "per_level": 0.0,
-       "scaled": false
+       "scaled": false,
+       "tick": 1.0
       }
      ],
-     "rate": 0.0,
+     "rate": 1.185,
      "repeat": [
-      7.54,
-      7.54
+      29.62,
+      29.62
      ],
      "school": 8,
-     "source": "logs, logs",
+     "source": "cmangos, logs",
      "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      43.18,
+      43.18
+     ],
+     "id": 21832,
+     "name": "Boulder",
+     "parts": [
+      {
+       "base": 450.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos, logs",
+     "tank": 0.133
     }
    ]
   },
   "12203": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2.0,
+      3.0
+     ],
+     "id": 5568,
+     "name": "Trample",
+     "parts": [
+      {
+       "base": 8.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 8,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      8.0,
+      9.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.0,
+      10.0
+     ],
+     "id": 18670,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      18.0,
+      20.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Maraudon",
    "level": 50,
+   "logged_parts": {},
+   "melee_ratio": 1.123,
    "name": "Landslide",
    "source": "cmangos EventAI",
    "spells": [
@@ -3193,10 +3703,10 @@
        "per_level": 1.0
       }
      ],
-     "rate": 0.907,
+     "rate": 1.186,
      "repeat": [
-      8.0,
-      9.0
+      12.21,
+      12.21
      ],
      "school": 1,
      "source": "cmangos, logs",
@@ -3231,8 +3741,99 @@
    ]
   },
   "12225": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      4.0,
+      5.0
+     ],
+     "id": 21807,
+     "name": "Wrath",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      7.0,
+      9.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      7.0,
+      10.0
+     ],
+     "id": 12747,
+     "name": "Entangling Roots",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      15.0,
+      20.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      50.0,
+      60.0
+     ],
+     "id": 21793,
+     "name": "Twisted Tranquility",
+     "parts": [
+      {
+       "base": 69.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 2.0
+      }
+     ],
+     "repeat": [
+      50.0,
+      60.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Maraudon",
    "level": 49,
+   "logged_parts": {},
+   "melee_ratio": 1.092,
    "name": "Celebras the Cursed",
    "source": "cmangos EventAI",
    "spells": [
@@ -3263,7 +3864,7 @@
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 1.0
+     "tank": 0.467
     },
     {
      "cast": true,
@@ -3327,8 +3928,59 @@
    ]
   },
   "12236": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 21390,
+     "name": "Multi-Shot",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 5.0
+      }
+     ],
+     "repeat": null,
+     "school": 64,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 16100,
+     "name": "Shoot",
+     "parts": [
+      {
+       "base": 168.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Maraudon",
    "level": 47,
+   "logged_parts": {},
+   "melee_ratio": 1.033,
    "name": "Lord Vyletongue",
    "source": "cmangos EventAI",
    "spells": [
@@ -3384,6 +4036,7 @@
   "12237": {
    "dungeon": "Maraudon",
    "level": 48,
+   "melee_ratio": 3.986,
    "name": "Meshlok the Harvester",
    "source": "cmangos EventAI",
    "spells": [
@@ -3442,31 +4095,21 @@
    ]
   },
   "12258": {
-   "dungeon": "Maraudon",
-   "level": 48,
-   "name": "Razorlash",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
       0.0,
-      3.2
+      2.0
      ],
      "id": 15976,
-     "measured": {
-      "amount": 149.0,
-      "casts": 0,
-      "hits": 10,
-      "level": 48
-     },
      "name": "Puncture",
      "parts": [
       {
        "base": 10.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 5,
        "kind": "dot",
        "level": 20,
        "per_level": 0.0,
@@ -3474,13 +4117,12 @@
        "tick": 2.0
       }
      ],
-     "rate": 0.0,
      "repeat": [
-      3.2,
-      3.2
+      2.0,
+      2.0
      ],
      "school": 1,
-     "source": "cmangos proc of 15978 at 100% per swing, logs",
+     "source": "cmangos proc of 15978 at 100% per swing",
      "tank": 1.0
     },
     {
@@ -3508,6 +4150,60 @@
      "school": 1,
      "source": "cmangos",
      "tank": 1.0
+    }
+   ],
+   "dungeon": "Maraudon",
+   "level": 48,
+   "logged_parts": {
+    "11427": [
+     {
+      "base": 10.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 10,
+      "per_level": 1.0
+     }
+    ]
+   },
+   "melee_ratio": 1.061,
+   "name": "Razorlash",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      13.45,
+      13.45
+     ],
+     "id": 15976,
+     "measured": {
+      "amount": 149.0,
+      "casts": 3,
+      "hits": 10,
+      "level": 48
+     },
+     "name": "Puncture",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "hits": 5.0,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 2.0
+      }
+     ],
+     "rate": 0.761,
+     "repeat": [
+      2.22,
+      8.56
+     ],
+     "school": 1,
+     "source": "cmangos proc of 15978 at 100% per swing, logs",
+     "tank": 0.8
     },
     {
      "chance": 1.0,
@@ -3516,20 +4212,24 @@
       21.97,
       21.97
      ],
-     "id": 11427,
+     "id": 15584,
      "name": "Cleave",
      "parts": [
       {
-       "base": 10.0,
+       "base": 30.0,
        "cap": 0,
        "kind": "weapon",
        "level": 10,
-       "per_level": 1.0
+       "per_level": 3.0
       }
      ],
-     "repeat": null,
+     "rate": 0.619,
+     "repeat": [
+      7.0,
+      11.0
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "cmangos, logs",
      "tank": 1.0
     }
    ]
@@ -3537,6 +4237,7 @@
   "13280": {
    "dungeon": "Dire Maul",
    "level": 57,
+   "melee_ratio": 1.602,
    "name": "Hydrospawn",
    "source": "cmangos EventAI",
    "spells": [
@@ -3570,17 +4271,13 @@
    ]
   },
   "13282": {
-   "dungeon": "Maraudon",
-   "level": 48,
-   "name": "Noxxion",
-   "source": "cmangos C++ AI, default timing",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      7.0,
+      7.0
      ],
      "id": 21687,
      "name": "Toxic Volley",
@@ -3605,40 +4302,93 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      9.0,
+      9.0
      ],
      "school": 8,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     },
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      16.0,
+      16.0
      ],
-     "id": 21547,
-     "name": "Spore Cloud",
+     "id": 22916,
+     "name": "Uppercut",
      "parts": [
       {
-       "base": 100.0,
+       "base": 50.0,
        "cap": 0,
-       "hits": 5,
-       "kind": "dot",
-       "level": 0,
-       "per_level": 0.0,
-       "scaled": false,
-       "tick": 1.0
+       "kind": "weapon",
+       "level": 40,
+       "per_level": 0.0
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      12.0,
+      12.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Maraudon",
+   "level": 48,
+   "logged_parts": {
+    "10966": [
+     {
+      "base": 50.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 40,
+      "per_level": 0.0
+     }
+    ]
+   },
+   "melee_ratio": 1.061,
+   "name": "Noxxion",
+   "source": "cmangos ScriptDevAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      7.0,
+      7.0
+     ],
+     "id": 21687,
+     "name": "Toxic Volley",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 70,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": false
+      },
+      {
+       "base": 5.0,
+       "cap": 70,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 3.0
+      }
+     ],
+     "rate": 0.0,
+     "repeat": [
+      9.0,
+      9.0
      ],
      "school": 8,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers, not in logs",
      "tank": 1.0
     },
     {
@@ -3648,7 +4398,7 @@
       16.54,
       16.54
      ],
-     "id": 10966,
+     "id": 22916,
      "measured": {
       "amount": 436.5,
       "casts": 2,
@@ -3665,39 +4415,33 @@
        "per_level": 0.0
       }
      ],
-     "repeat": null,
+     "rate": 0.962,
+     "repeat": [
+      9.54,
+      9.54
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "cmangos ScriptDevAI timers, logs",
      "tank": 1.0
     }
    ]
   },
   "13596": {
-   "dungeon": "Maraudon",
-   "level": 50,
-   "name": "Rotgrip",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
       0.0,
-      4.43
+      2.0
      ],
      "id": 15976,
-     "measured": {
-      "amount": 100,
-      "casts": 0,
-      "hits": 13,
-      "level": 50
-     },
      "name": "Puncture",
      "parts": [
       {
        "base": 10.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 5,
        "kind": "dot",
        "level": 20,
        "per_level": 0.0,
@@ -3705,30 +4449,124 @@
        "tick": 2.0
       }
      ],
-     "rate": 0.0,
      "repeat": [
-      4.43,
-      4.43
+      2.0,
+      2.0
+     ],
+     "school": 1,
+     "source": "cmangos proc of 15978 at 100% per swing",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      15.0
+     ],
+     "id": 16495,
+     "name": "Fatal Bite",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 6,
+       "per_level": 16.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      11.0,
+      15.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Maraudon",
+   "level": 50,
+   "logged_parts": {},
+   "melee_ratio": 1.123,
+   "name": "Rotgrip",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      16.37,
+      16.37
+     ],
+     "id": 15976,
+     "measured": {
+      "amount": 100.0,
+      "casts": 5,
+      "hits": 14,
+      "level": 50
+     },
+     "name": "Puncture",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "hits": 2.8,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 2.0
+      }
+     ],
+     "rate": 0.458,
+     "repeat": [
+      2.65,
+      5.26
      ],
      "school": 1,
      "source": "cmangos proc of 15978 at 100% per swing, logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      15.0
+     ],
+     "id": 16495,
+     "name": "Fatal Bite",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 6,
+       "per_level": 16.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.0,
+     "repeat": [
+      11.0,
+      15.0
+     ],
+     "school": 1,
+     "source": "cmangos, not in logs",
      "tank": 1.0
     }
    ]
   },
   "13601": {
-   "dungeon": "Maraudon",
-   "level": 50,
-   "name": "Tinkerer Gizlock",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      4.41,
-      4.41
+      9.0,
+      12.0
      ],
      "id": 9143,
      "name": "Bomb",
@@ -3741,14 +4579,13 @@
        "per_level": 1.5
       }
      ],
-     "rate": 1.344,
      "repeat": [
       14.0,
       17.0
      ],
      "school": 4,
-     "source": "cmangos, logs",
-     "tank": 0.5
+     "source": "cmangos",
+     "tank": 1.0
     },
     {
      "chance": 1.0,
@@ -3783,6 +4620,112 @@
      "chance": 1.0,
      "event": "timer",
      "first": [
+      0.0,
+      0.0
+     ],
+     "id": 16100,
+     "name": "Shoot",
+     "parts": [
+      {
+       "base": 168.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Maraudon",
+   "level": 50,
+   "logged_parts": {
+    "21910": [
+     {
+      "base": 175.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 1,
+      "per_level": 0.0,
+      "scaled": false
+     }
+    ]
+   },
+   "melee_ratio": 1.123,
+   "name": "Tinkerer Gizlock",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      4.41,
+      4.41
+     ],
+     "id": 9143,
+     "name": "Bomb",
+     "parts": [
+      {
+       "base": 1.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 1.5
+      }
+     ],
+     "rate": 0.557,
+     "repeat": [
+      4.96,
+      4.96
+     ],
+     "school": 4,
+     "source": "cmangos, logs",
+     "tank": 0.75
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      11.02,
+      11.02
+     ],
+     "id": 21833,
+     "measured": {
+      "amount": 171,
+      "casts": 1,
+      "hits": 7,
+      "level": 50
+     },
+     "name": "Goblin Dragon Gun",
+     "parts": [
+      {
+       "base": 175.0,
+       "cap": 0,
+       "hits": 3,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 1.0
+      }
+     ],
+     "repeat": [
+      16.0,
+      19.0
+     ],
+     "school": 4,
+     "source": "cmangos, logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
       1.78,
       1.78
      ],
@@ -3802,47 +4745,13 @@
      "school": 1,
      "source": "cmangos, logs",
      "tank": 1.0
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      0.0,
-      2.82
-     ],
-     "id": 21910,
-     "measured": {
-      "amount": 171,
-      "casts": 0,
-      "hits": 7,
-      "level": 50
-     },
-     "name": "Goblin Dragon Gun",
-     "parts": [
-      {
-       "base": 175.0,
-       "cap": 0,
-       "hits": 1,
-       "kind": "spell",
-       "level": 1,
-       "per_level": 0.0,
-       "scaled": false
-      }
-     ],
-     "rate": 0.0,
-     "repeat": [
-      2.82,
-      2.82
-     ],
-     "school": 4,
-     "source": "logs, logs",
-     "tank": 1.0
     }
    ]
   },
   "14308": {
    "dungeon": "Dire Maul",
    "level": 60,
+   "melee_ratio": 1.689,
    "name": "Ferra",
    "source": "cmangos EventAI",
    "spells": [
@@ -3903,6 +4812,7 @@
   "14324": {
    "dungeon": "Dire Maul",
    "level": 60,
+   "melee_ratio": 1.489,
    "name": "Cho'Rush the Observer",
    "source": "cmangos EventAI",
    "spells": [
@@ -4078,6 +4988,7 @@
   "14325": {
    "dungeon": "Dire Maul",
    "level": 61,
+   "melee_ratio": 1.383,
    "name": "Captain Kromcrush",
    "source": "cmangos EventAI",
    "spells": [
@@ -4109,6 +5020,7 @@
   "14327": {
    "dungeon": "Dire Maul",
    "level": 57,
+   "melee_ratio": 1.479,
    "name": "Lethtendris",
    "source": "cmangos EventAI",
    "spells": [
@@ -4210,6 +5122,7 @@
   "14349": {
    "dungeon": "Dire Maul",
    "level": 56,
+   "melee_ratio": 0.966,
    "name": "Pimgib",
    "source": "cmangos EventAI",
    "spells": [
@@ -4300,6 +5213,7 @@
   "14506": {
    "dungeon": "Dire Maul",
    "level": 62,
+   "melee_ratio": 4.0,
    "name": "Lord Hel'nurath",
    "source": "cmangos EventAI",
    "spells": [
@@ -4363,6 +5277,7 @@
   "16059": {
    "dungeon": "Blackrock Depths",
    "level": 60,
+   "melee_ratio": 0.681,
    "name": "Theldren",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -4370,6 +5285,7 @@
   "16080": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 2.081,
    "name": "Mor Grayhoof",
    "source": "cmangos EventAI",
    "spells": [
@@ -4582,8 +5498,41 @@
    ]
   },
   "1763": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      15.0
+     ],
+     "id": 5213,
+     "name": "Molten Metal",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 1.5,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      25.0,
+      50.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "The Deadmines",
    "level": 20,
+   "logged_parts": {},
    "name": "Gilnid",
    "source": "cmangos EventAI",
    "spells": [
@@ -4615,10 +5564,10 @@
        "tick": 3.0
       }
      ],
-     "rate": 1.267,
+     "rate": 0.957,
      "repeat": [
-      25.0,
-      50.0
+      25.42,
+      25.42
      ],
      "school": 4,
      "source": "cmangos, logs",
@@ -4629,43 +5578,91 @@
   "1853": {
    "dungeon": "Scholomance",
    "level": 61,
+   "melee_ratio": 0.661,
    "name": "Darkmaster Gandling",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      4.5,
+      4.5
      ],
-     "id": 10212,
+     "id": 15790,
      "name": "Arcane Missiles",
      "parts": [
       {
-       "base": 192.0,
-       "cap": 60,
+       "base": 112.0,
+       "cap": 0,
        "hits": 5,
        "kind": "spell",
-       "level": 56,
-       "per_level": 0.9,
-       "scaled": false,
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
        "tick": 1.0
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      8.0,
+      8.0
      ],
      "school": 64,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     }
    ]
   },
+  "245999": {
+   "classic": [],
+   "dungeon": "Dalaran",
+   "level": 30,
+   "logged_parts": {},
+   "name": "Arcane Anomaly",
+   "source": "logs",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.93,
+      9.93
+     ],
+     "id": 1240682,
+     "name": "Arcane Bolt",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 1,
+       "kind": "spell",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 546,
+        "level": 30
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "rate": 1.204,
+     "repeat": [
+      13.25,
+      13.25
+     ],
+     "school": 64,
+     "source": "logs",
+     "tank": 0.75
+    }
+   ]
+  },
   "246003": {
+   "classic": [],
    "dungeon": "Dalaran",
    "level": 32,
+   "logged_parts": {},
    "name": "Fel Ancient",
    "source": "logs",
    "spells": [
@@ -4691,21 +5688,83 @@
        "hits": 1,
        "kind": "weapon",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 173.0,
+        "level": 32
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "rate": 0.812,
+     "repeat": [
+      10.95,
+      10.95
+     ],
+     "school": 1,
+     "source": "logs",
+     "tank": 1.0
+    }
+   ]
+  },
+  "246008": {
+   "classic": [],
+   "dungeon": "Dalaran",
+   "level": 31,
+   "logged_parts": {},
+   "name": "Mana Devourer",
+   "source": "logs",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      22.49,
+      22.49
+     ],
+     "id": 1240750,
+     "name": "Debilitate",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 1,
+       "kind": "spell",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 70,
+        "level": 31
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
      "repeat": null,
-     "school": 1,
-     "source": "logs, logs",
+     "school": 64,
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "246017": {
+   "classic": [],
    "dungeon": "Dalaran",
    "level": 31,
+   "logged_parts": {
+    "16169": [
+     {
+      "base": 5.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 1,
+      "per_level": 5.0
+     }
+    ]
+   },
    "name": "Unstable Sentinel",
    "source": "logs",
    "spells": [
@@ -4739,20 +5798,20 @@
       26.44
      ],
      "school": 1,
-     "source": "logs, logs",
-     "tank": 0.5
+     "source": "logs",
+     "tank": 0.667
     },
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      23.51
+      46.5,
+      46.5
      ],
      "id": 1241325,
      "measured": {
       "amount": 163,
-      "casts": 0,
+      "casts": 3,
       "hits": 3,
       "level": 31
      },
@@ -4764,25 +5823,32 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 163,
+        "level": 31
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "rate": 0.0,
+     "rate": 0.239,
      "repeat": [
-      23.51,
-      23.51
+      1.99,
+      2.0
      ],
      "school": 64,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "246020": {
+   "classic": [],
    "dungeon": "Dalaran",
    "level": 33,
+   "logged_parts": {},
    "name": "Shade of the Archmage",
    "source": "logs",
    "spells": [
@@ -4808,6 +5874,11 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 204.0,
+        "level": 33
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -4819,8 +5890,8 @@
       2.45
      ],
      "school": 64,
-     "source": "logs, logs",
-     "tank": 0.5
+     "source": "logs",
+     "tank": 0.571
     },
     {
      "chance": 1.0,
@@ -4844,21 +5915,43 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 117.0,
+        "level": 33
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "repeat": null,
+     "rate": 0.774,
+     "repeat": [
+      13.76,
+      13.76
+     ],
      "school": 64,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "247032": {
+   "classic": [],
    "dungeon": "Dalaran",
    "level": 31,
+   "logged_parts": {
+    "17228": [
+     {
+      "base": 150.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ]
+   },
    "name": "Lyn the Ignored",
    "source": "logs",
    "spells": [
@@ -4887,16 +5980,32 @@
        "scaled": true
       }
      ],
-     "repeat": null,
+     "rate": 0.978,
+     "repeat": [
+      12.11,
+      12.11
+     ],
      "school": 32,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "247126": {
+   "classic": [],
    "dungeon": "Dalaran",
    "level": 29,
+   "logged_parts": {
+    "12057": [
+     {
+      "base": 8.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 1,
+      "per_level": 2.25
+     }
+    ]
+   },
    "name": "Atrexis the Grave Knight",
    "source": "logs",
    "spells": [
@@ -4930,14 +6039,29 @@
       4.62
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "250483": {
+   "classic": [],
    "dungeon": "Ruins of Lordaeron",
    "level": 17,
+   "logged_parts": {
+    "3358": [
+     {
+      "base": 15.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 21,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 5.0
+     }
+    ]
+   },
    "name": "Witherfang",
    "source": "logs",
    "spells": [
@@ -4958,26 +6082,39 @@
      "name": "Leech Poison",
      "parts": [
       {
-       "base": 0.0,
+       "base": 15.0,
        "cap": 0,
        "hits": 2.0,
        "kind": "dot",
-       "level": 0,
+       "level": 21,
        "per_level": 0.0,
        "scaled": true,
-       "tick": 3.0
+       "tick": 5.0
       }
      ],
      "repeat": null,
      "school": 8,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "250631": {
+   "classic": [],
    "dungeon": "Ruins of Lordaeron",
    "level": 18,
+   "logged_parts": {
+    "14907": [
+     {
+      "base": 30.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ]
+   },
    "name": "The Abandoned",
    "source": "logs",
    "spells": [
@@ -5002,14 +6139,58 @@
      ],
      "repeat": null,
      "school": 16,
-     "source": "logs, logs",
+     "source": "logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.45,
+      8.45
+     ],
+     "id": 1266011,
+     "name": "Life Drain",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 1,
+       "kind": "spell",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 49,
+        "level": 18
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": null,
+     "school": 32,
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "250657": {
+   "classic": [],
    "dungeon": "Ruins of Lordaeron",
    "level": 20,
+   "logged_parts": {
+    "13376": [
+     {
+      "base": 1.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 1,
+      "per_level": 1.2,
+      "scaled": false
+     }
+    ]
+   },
    "name": "Rath'mael",
    "source": "logs",
    "spells": [
@@ -5017,13 +6198,13 @@
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      8.04
+      28.29,
+      28.29
      ],
      "id": 13376,
      "measured": {
       "amount": 25.0,
-      "casts": 0,
+      "casts": 7,
       "hits": 6,
       "level": 20
      },
@@ -5032,27 +6213,35 @@
       {
        "base": 1.0,
        "cap": 0,
-       "hits": 1,
        "kind": "spell",
        "level": 1,
        "per_level": 1.2,
        "scaled": false
       }
      ],
-     "rate": 0.0,
+     "rate": 0.98,
      "repeat": [
-      8.04,
-      8.04
+      3.0,
+      3.01
      ],
      "school": 4,
-     "source": "logs, logs",
-     "tank": 1.0
+     "source": "logs",
+     "tank": 0.889
     }
    ]
   },
   "255391": {
+   "classic": [],
    "dungeon": "Alcaz Prison",
    "level": 50,
+   "logged_parts": {
+    "16856": [
+     {
+      "base": 200.0,
+      "kind": "percent"
+     }
+    ]
+   },
    "name": "Overseer Wrex",
    "source": "logs",
    "spells": [
@@ -5061,9 +6250,15 @@
      "event": "timer",
      "first": [
       11.3,
-      106.04
+      14.41
      ],
      "id": 16856,
+     "measured": {
+      "amount": 1603.5,
+      "casts": 4,
+      "hits": 2,
+      "level": 50.0
+     },
      "name": "Mortal Strike",
      "parts": [
       {
@@ -5073,14 +6268,47 @@
      ],
      "repeat": null,
      "school": 1,
-     "source": "logs, logs",
-     "tank": 0.5
+     "source": "logs",
+     "tank": 0.667
     }
    ]
   },
   "255702": {
+   "classic": [],
    "dungeon": "Alcaz Prison",
    "level": 53,
+   "logged_parts": {
+    "12466": [
+     {
+      "base": 150.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ],
+    "18399": [
+     {
+      "base": 164.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ],
+    "9573": [
+     {
+      "base": 10.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 1,
+      "per_level": 10.0,
+      "scaled": false
+     }
+    ]
+   },
    "name": "Blazeroar",
    "source": "logs",
    "spells": [
@@ -5115,8 +6343,8 @@
       7.31
      ],
      "school": 4,
-     "source": "logs, logs",
-     "tank": 0.778
+     "source": "logs",
+     "tank": 0.818
     },
     {
      "chance": 1.0,
@@ -5129,7 +6357,7 @@
      "measured": {
       "amount": 129.0,
       "casts": 2,
-      "hits": 2,
+      "hits": 4,
       "level": 53.0
      },
      "name": "Flamestrike",
@@ -5145,7 +6373,7 @@
      ],
      "repeat": null,
      "school": 4,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5159,7 +6387,7 @@
      "measured": {
       "amount": 118.0,
       "casts": 4,
-      "hits": 16,
+      "hits": 24,
       "level": 53.0
      },
      "name": "Searing Scales",
@@ -5167,9 +6395,14 @@
       {
        "base": 0.0,
        "cap": 0,
-       "hits": 4.0,
+       "hits": 6.0,
        "kind": "dot",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 118.0,
+        "level": 53.0
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -5177,11 +6410,11 @@
      ],
      "rate": 0.9,
      "repeat": [
-      23.83,
-      26.13
+      24.21,
+      25.75
      ],
      "school": 4,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5192,6 +6425,12 @@
       35.88
      ],
      "id": 9573,
+     "measured": {
+      "amount": 540.0,
+      "casts": 4,
+      "hits": 4,
+      "level": 53.0
+     },
      "name": "Flame Breath",
      "parts": [
       {
@@ -5205,51 +6444,44 @@
      ],
      "rate": 0.625,
      "repeat": [
-      11.37,
-      16.23
+      12.18,
+      15.42
      ],
      "school": 4,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "255997": {
+   "classic": [],
    "dungeon": "Alcaz Prison",
    "level": 50,
+   "logged_parts": {
+    "15532": [
+     {
+      "base": 45.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ],
+    "8398": [
+     {
+      "base": 233.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ]
+   },
    "name": "Tidemistress Ca'zass",
    "source": "logs",
    "spells": [
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      6.86,
-      19.62
-     ],
-     "id": 8398,
-     "measured": {
-      "amount": 892.0,
-      "casts": 3,
-      "hits": 2,
-      "level": 50.0
-     },
-     "name": "Frostbolt Volley",
-     "parts": [
-      {
-       "base": 233.0,
-       "cap": 0,
-       "kind": "spell",
-       "level": 20,
-       "per_level": 0.0,
-       "scaled": true
-      }
-     ],
-     "repeat": null,
-     "school": 16,
-     "source": "logs, logs",
-     "tank": 0.667
-    },
     {
      "chance": 1.0,
      "event": "timer",
@@ -5275,16 +6507,100 @@
        "scaled": true
       }
      ],
+     "rate": 0.919,
+     "repeat": [
+      15.81,
+      15.81
+     ],
+     "school": 16,
+     "source": "logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      16.35,
+      17.5
+     ],
+     "id": 1271375,
+     "name": "Blizzard",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 0.5,
+       "kind": "dot",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 283,
+        "level": 50.0
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
      "repeat": null,
      "school": 16,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      6.86,
+      19.62
+     ],
+     "id": 8398,
+     "measured": {
+      "amount": 892.0,
+      "casts": 3,
+      "hits": 2,
+      "level": 50.0
+     },
+     "name": "Frostbolt Volley",
+     "parts": [
+      {
+       "base": 233.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.798,
+     "repeat": [
+      12.16,
+      12.16
+     ],
+     "school": 16,
+     "source": "logs",
+     "tank": 0.8
     }
    ]
   },
   "256035": {
+   "classic": [],
    "dungeon": "Ruins of Lordaeron",
    "level": 19,
+   "logged_parts": {
+    "3358": [
+     {
+      "base": 15.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 21,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 5.0
+     }
+    ]
+   },
    "name": "Viktor the Vile",
    "source": "logs",
    "spells": [
@@ -5305,26 +6621,38 @@
      "name": "Leech Poison",
      "parts": [
       {
-       "base": 0.0,
+       "base": 15.0,
        "cap": 0,
        "hits": 6.0,
        "kind": "dot",
-       "level": 0,
+       "level": 21,
        "per_level": 0.0,
        "scaled": true,
-       "tick": 3.0
+       "tick": 5.0
       }
      ],
      "repeat": null,
      "school": 8,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "256097": {
+   "classic": [],
    "dungeon": "Ruins of Lordaeron",
    "level": 19,
+   "logged_parts": {
+    "14099": [
+     {
+      "base": 25.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 20,
+      "per_level": 2.0
+     }
+    ]
+   },
    "name": "Bjork",
    "source": "logs",
    "spells": [
@@ -5354,18 +6682,45 @@
      ],
      "rate": 1.151,
      "repeat": [
-      6.7,
-      10.41
+      7.32,
+      9.79
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "256236": {
+   "classic": [],
    "dungeon": "Alcaz Prison",
    "level": 51,
+   "logged_parts": {
+    "12054": [
+     {
+      "base": 13.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 3.0
+     }
+    ],
+    "17620": [
+     {
+      "base": 48.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 20,
+      "per_level": 4.8,
+      "scaled": true,
+      "tick": 1.0
+     }
+    ]
+   },
    "name": "The Questioner",
    "source": "logs",
    "spells": [
@@ -5378,9 +6733,9 @@
      ],
      "id": 12054,
      "measured": {
-      "amount": 46,
+      "amount": 46.0,
       "casts": 7,
-      "hits": 25,
+      "hits": 30,
       "level": 51.0
      },
      "name": "Rend",
@@ -5388,7 +6743,7 @@
       {
        "base": 13.0,
        "cap": 0,
-       "hits": 3.57,
+       "hits": 4.29,
        "kind": "dot",
        "level": 20,
        "per_level": 0.0,
@@ -5402,7 +6757,7 @@
       18.19
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5422,14 +6777,14 @@
      "name": "Drain Life",
      "parts": [
       {
-       "base": 0.0,
+       "base": 48.0,
        "cap": 0,
        "hits": 3.0,
        "kind": "dot",
-       "level": 0,
-       "per_level": 0.0,
+       "level": 20,
+       "per_level": 4.8,
        "scaled": true,
-       "tick": 3.0
+       "tick": 1.0
       }
      ],
      "rate": 0.759,
@@ -5438,14 +6793,29 @@
       17.06
      ],
      "school": 32,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "257016": {
+   "classic": [],
    "dungeon": "Alcaz Prison",
    "level": 52,
+   "logged_parts": {
+    "3583": [
+     {
+      "base": 2.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 1,
+      "per_level": 1.7,
+      "scaled": false,
+      "tick": 10.0
+     }
+    ]
+   },
    "name": "Katerina the Cleaner",
    "source": "logs",
    "spells": [
@@ -5453,50 +6823,14 @@
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      28.11
-     ],
-     "id": 3583,
-     "measured": {
-      "amount": 90,
-      "casts": 0,
-      "hits": 7,
-      "level": 52.0
-     },
-     "name": "Deadly Poison",
-     "parts": [
-      {
-       "base": 2.0,
-       "cap": 0,
-       "hits": 1,
-       "kind": "dot",
-       "level": 1,
-       "per_level": 1.7,
-       "scaled": false,
-       "tick": 10.0
-      }
-     ],
-     "rate": 0.0,
-     "repeat": [
-      28.11,
-      28.11
-     ],
-     "school": 8,
-     "source": "logs, logs",
-     "tank": 1.0
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      0.0,
-      13.12
+      4.54,
+      6.44
      ],
      "id": 1271761,
      "measured": {
       "amount": 236,
-      "casts": 0,
-      "hits": 15,
+      "casts": 9,
+      "hits": 19,
       "level": 52.0
      },
      "name": "Grievous Garrote",
@@ -5505,27 +6839,85 @@
        "base": 0.0,
        "cap": 0,
        "hits": 1,
+       "kind": "weapon",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 616,
+        "level": 52.0
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      },
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 4.67,
        "kind": "dot",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 236.0,
+        "level": 52.0
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "rate": 0.0,
+     "rate": 0.539,
      "repeat": [
-      13.12,
-      13.12
+      12.09,
+      12.17
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
+     "tank": 0.455
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      7.1,
+      9.47
+     ],
+     "id": 3583,
+     "measured": {
+      "amount": 90,
+      "casts": 4,
+      "hits": 7,
+      "level": 52.0
+     },
+     "name": "Deadly Poison",
+     "parts": [
+      {
+       "base": 2.0,
+       "cap": 0,
+       "hits": 1.75,
+       "kind": "dot",
+       "level": 1,
+       "per_level": 1.7,
+       "scaled": false,
+       "tick": 10.0
+      }
+     ],
+     "rate": 0.495,
+     "repeat": [
+      8.2,
+      43.93
+     ],
+     "school": 8,
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "258905": {
+   "classic": [],
    "dungeon": "The Drowned City",
    "level": 37,
+   "logged_parts": {},
    "name": "Zul'Alai",
    "source": "logs",
    "spells": [
@@ -5551,6 +6943,11 @@
        "hits": 1,
        "kind": "weapon",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 998.0,
+        "level": 37.0
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -5558,14 +6955,57 @@
      ],
      "repeat": null,
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      14.39,
+      14.43
+     ],
+     "id": 1282519,
+     "name": "Rotted Strike",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 1,
+       "kind": "weapon",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 124,
+        "level": 37.0
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "258924": {
+   "classic": [],
    "dungeon": "The Drowned City",
    "level": 38,
+   "logged_parts": {
+    "15284": [
+     {
+      "base": 10.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 10,
+      "per_level": 1.0
+     }
+    ]
+   },
    "name": "Var'Taka",
    "source": "logs",
    "spells": [
@@ -5578,9 +7018,9 @@
      ],
      "id": 15284,
      "measured": {
-      "amount": 301.0,
+      "amount": 300,
       "casts": 5,
-      "hits": 4,
+      "hits": 5,
       "level": 38
      },
      "name": "Cleave",
@@ -5599,14 +7039,27 @@
       8.55
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "258966": {
+   "classic": [],
    "dungeon": "Krol'dok Stronghold",
    "level": 42,
+   "logged_parts": {
+    "11428": [
+     {
+      "base": 70.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 1,
+      "per_level": 1.5,
+      "scaled": false
+     }
+    ]
+   },
    "name": "Slavecrusher Grox",
    "source": "logs",
    "spells": [
@@ -5635,16 +7088,32 @@
        "scaled": false
       }
      ],
-     "repeat": null,
+     "rate": 0.882,
+     "repeat": [
+      13.3,
+      13.3
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "258972": {
+   "classic": [],
    "dungeon": "Krol'dok Stronghold",
    "level": 43,
+   "logged_parts": {
+    "12057": [
+     {
+      "base": 8.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 1,
+      "per_level": 2.25
+     }
+    ]
+   },
    "name": "Twilight Commander Zarmok",
    "source": "logs",
    "spells": [
@@ -5678,7 +7147,7 @@
       9.38
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5700,24 +7169,50 @@
       {
        "base": 0.0,
        "cap": 0,
+       "hits": 1,
+       "kind": "weapon",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 890.5,
+        "level": 43.0
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      },
+      {
+       "base": 0.0,
+       "cap": 0,
        "hits": 3.33,
        "kind": "dot",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 203.0,
+        "level": 43.0
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "repeat": null,
+     "rate": 0.661,
+     "repeat": [
+      11.84,
+      11.84
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "260243": {
+   "classic": [],
    "dungeon": "The Drowned City",
    "level": 40,
+   "logged_parts": {},
    "name": "Min'loth the Serpent",
    "source": "logs",
    "spells": [
@@ -5743,27 +7238,36 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 650.0,
+        "level": 40
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "repeat": null,
+     "rate": 0.458,
+     "repeat": [
+      10.4,
+      10.4
+     ],
      "school": 16,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      22.94
+      16.75,
+      16.75
      ],
-     "id": 1283239,
+     "id": 1283233,
      "measured": {
       "amount": 81.0,
-      "casts": 0,
+      "casts": 1,
       "hits": 2,
       "level": 40
      },
@@ -5773,20 +7277,21 @@
        "base": 0.0,
        "cap": 0,
        "hits": 1,
-       "kind": "spell",
+       "kind": "weapon",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 81.0,
+        "level": 40
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "rate": 0.0,
-     "repeat": [
-      22.94,
-      22.94
-     ],
-     "school": 16,
-     "source": "logs, logs",
+     "repeat": null,
+     "school": 1,
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5811,6 +7316,26 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 323,
+        "level": 40
+       },
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      },
+      {
+       "base": 0.0,
+       "cap": 0,
+       "hits": 1,
+       "kind": "dot",
+       "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 38,
+        "level": 40
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -5818,14 +7343,16 @@
      ],
      "repeat": null,
      "school": 8,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "260322": {
+   "classic": [],
    "dungeon": "Excavation Site: Wetlands",
    "level": 28,
+   "logged_parts": {},
    "name": "Saltspine",
    "source": "logs",
    "spells": [
@@ -5851,6 +7378,11 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 327,
+        "level": 28.0
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -5862,14 +7394,29 @@
       22.58
      ],
      "school": 8,
-     "source": "logs, logs",
-     "tank": 0.714
+     "source": "logs",
+     "tank": 0.778
     }
    ]
   },
   "260325": {
+   "classic": [],
    "dungeon": "Excavation Site: Wetlands",
    "level": 29,
+   "logged_parts": {
+    "13445": [
+     {
+      "base": 13.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 3.0
+     }
+    ]
+   },
    "name": "Shadetooth",
    "source": "logs",
    "spells": [
@@ -5878,13 +7425,13 @@
      "event": "timer",
      "first": [
       2.62,
-      6.98
+      6.05
      ],
      "id": 13445,
      "measured": {
-      "amount": 20.0,
+      "amount": 20,
       "casts": 9,
-      "hits": 28,
+      "hits": 29,
       "level": 29
      },
      "name": "Rend",
@@ -5892,7 +7439,7 @@
       {
        "base": 13.0,
        "cap": 0,
-       "hits": 3.11,
+       "hits": 3.22,
        "kind": "dot",
        "level": 20,
        "per_level": 0.0,
@@ -5900,20 +7447,60 @@
        "tick": 3.0
       }
      ],
-     "rate": 0.533,
+     "rate": 0.529,
      "repeat": [
       15.13,
       23.35
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "260326": {
+   "classic": [],
    "dungeon": "Excavation Site: Wetlands",
    "level": 31,
+   "logged_parts": {
+    "10101": [
+     {
+      "base": 30.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 20,
+      "per_level": 0.0
+     }
+    ],
+    "11876": [
+     {
+      "base": 23.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 45,
+      "per_level": 0.5
+     }
+    ],
+    "8078": [
+     {
+      "base": 25.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 1.0,
+      "scaled": true
+     }
+    ],
+    "8374": [
+     {
+      "base": 0.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 1,
+      "per_level": 0.0
+     }
+    ]
+   },
    "name": "Relic Guardian",
    "source": "logs",
    "spells": [
@@ -5934,7 +7521,7 @@
      "name": "Thunderclap",
      "parts": [
       {
-       "adjust": 0.671,
+       "adjust": 0.678,
        "base": 25.0,
        "cap": 0,
        "kind": "spell",
@@ -5943,9 +7530,13 @@
        "scaled": true
       }
      ],
-     "repeat": null,
+     "rate": 0.959,
+     "repeat": [
+      30.57,
+      30.57
+     ],
      "school": 8,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     },
     {
@@ -5972,16 +7563,22 @@
        "per_level": 0.0
       }
      ],
-     "repeat": null,
+     "rate": 0.887,
+     "repeat": [
+      23.23,
+      23.23
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "263886": {
+   "classic": [],
    "dungeon": "Atal'Byzal",
    "level": 38,
+   "logged_parts": {},
    "name": "Primeval Elemental",
    "source": "logs",
    "spells": [
@@ -6007,39 +7604,79 @@
        "hits": 1,
        "kind": "spell",
        "level": 0,
+       "logged": true,
+       "measured": {
+        "amount": 439.5,
+        "level": 38
+       },
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
       }
      ],
-     "rate": 0.907,
+     "rate": 0.896,
      "repeat": [
       3.54,
       5.16
      ],
      "school": 16,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "2748": {
+   "classic": [],
    "dungeon": "Uldaman",
    "level": 47,
+   "logged_parts": {},
+   "melee_ratio": 1.272,
    "name": "Archaedas",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3653": {
+   "classic": [],
    "dungeon": "Wailing Caverns",
    "level": 20,
+   "logged_parts": {},
    "name": "Kresh",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3654": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      10.0
+     ],
+     "id": 8150,
+     "name": "Thundercrack",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 26,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 2.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      10.0,
+      16.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Wailing Caverns",
    "level": 22,
+   "logged_parts": {},
    "name": "Mutanus the Devourer",
    "source": "cmangos EventAI",
    "spells": [
@@ -6074,11 +7711,7 @@
    ]
   },
   "3669": {
-   "dungeon": "Wailing Caverns",
-   "level": 20,
-   "name": "Lord Cobrahn",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -6107,20 +7740,52 @@
      "source": "cmangos",
      "tank": 1.0
     }
-   ]
-  },
-  "3670": {
+   ],
    "dungeon": "Wailing Caverns",
-   "level": 21,
-   "name": "Lord Pythas",
+   "level": 20,
+   "logged_parts": {},
+   "name": "Lord Cobrahn",
    "source": "cmangos EventAI",
    "spells": [
     {
+     "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
       0.0,
-      19.26
+      3.8
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.0,
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 8,
+     "source": "cmangos, not in logs",
+     "tank": 1.0
+    }
+   ]
+  },
+  "3670": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      5.0,
+      9.0
      ],
      "id": 8147,
      "name": "Thunderclap",
@@ -6134,14 +7799,76 @@
        "scaled": true
       }
      ],
-     "rate": 1.012,
+     "repeat": [
+      12.0,
+      15.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Wailing Caverns",
+   "level": 21,
+   "logged_parts": {},
+   "name": "Lord Pythas",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.98
+     ],
+     "id": 8147,
+     "name": "Thunderclap",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 2.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.759,
      "repeat": [
       18.29,
       23.34
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.947
+     "tank": 0.952
     },
     {
      "cast": true,
@@ -6149,7 +7876,7 @@
      "event": "timer",
      "first": [
       2.99,
-      12.65
+      3.01
      ],
      "id": 9532,
      "measured": {
@@ -6169,20 +7896,51 @@
        "scaled": true
       }
      ],
-     "rate": 0.885,
+     "rate": 0.693,
      "repeat": [
       3.66,
       8.55
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.93
+     "tank": 0.933
     }
    ]
   },
   "3671": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Wailing Caverns",
    "level": 20,
+   "logged_parts": {},
    "name": "Lady Anacondra",
    "source": "cmangos EventAI",
    "spells": [
@@ -6192,7 +7950,7 @@
      "event": "timer",
      "first": [
       2.99,
-      41.74
+      3.01
      ],
      "id": 9532,
      "measured": {
@@ -6212,52 +7970,51 @@
        "scaled": true
       }
      ],
-     "rate": 1.5,
+     "rate": 0.647,
      "repeat": [
       3.66,
       7.62
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.92
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      1.02,
-      47.29
-     ],
-     "id": 8148,
-     "measured": {
-      "amount": 39,
-      "casts": 17,
-      "hits": 281,
-      "level": 20
-     },
-     "name": "Thorns Aura",
-     "parts": [
-      {
-       "base": 0.0,
-       "cap": 0,
-       "hits": 1,
-       "kind": "spell",
-       "level": 0,
-       "per_level": 0.0,
-       "scaled": true,
-       "tick": 3.0
-      }
-     ],
-     "repeat": null,
-     "school": 8,
-     "source": "logs, logs",
-     "tank": 1.0
+     "tank": 0.923
     }
    ]
   },
   "3673": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Wailing Caverns",
    "level": 21,
+   "logged_parts": {},
    "name": "Lord Serpentis",
    "source": "cmangos EventAI",
    "spells": [
@@ -6267,7 +8024,7 @@
      "event": "timer",
      "first": [
       3.0,
-      7.57
+      3.0
      ],
      "id": 9532,
      "measured": {
@@ -6287,7 +8044,7 @@
        "scaled": true
       }
      ],
-     "rate": 0.81,
+     "rate": 0.74,
      "repeat": [
       3.66,
       6.46
@@ -6299,8 +8056,39 @@
    ]
   },
   "3674": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      7.0
+     ],
+     "id": 6254,
+     "name": "Chained Bolt",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 21,
+       "per_level": 1.5,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      4.0,
+      7.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    }
+   ],
    "dungeon": "Wailing Caverns",
    "level": 21,
+   "logged_parts": {},
    "name": "Skum",
    "source": "cmangos EventAI",
    "spells": [
@@ -6310,13 +8098,13 @@
      "event": "timer",
      "first": [
       1.79,
-      26.78
+      1.81
      ],
      "id": 6254,
      "measured": {
-      "amount": 62.5,
+      "amount": 62,
       "casts": 100,
-      "hits": 8,
+      "hits": 9,
       "level": 21
      },
      "name": "Chained Bolt",
@@ -6330,84 +8118,194 @@
        "scaled": true
       }
      ],
-     "rate": 1.087,
+     "rate": 0.721,
      "repeat": [
       2.44,
       6.11
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.99
+     "tank": 0.975
     }
    ]
   },
   "3886": {
+   "classic": [],
    "dungeon": "Shadowfang Keep",
    "level": 22,
+   "logged_parts": {},
    "name": "Razorclaw the Butcher",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3887": {
+   "classic": [],
    "dungeon": "Shadowfang Keep",
    "level": 24,
+   "logged_parts": {},
    "name": "Baron Silverlaine",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3914": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      1.3,
+      14.6
+     ],
+     "id": 7295,
+     "name": "Soul Drain",
+     "parts": [
+      {
+       "base": 35.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      14.2,
+      36.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Shadowfang Keep",
    "level": 20,
+   "logged_parts": {},
    "name": "Rethilgore",
-   "source": "cmangos, no damaging spells",
-   "spells": []
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      5.48,
+      5.48
+     ],
+     "id": 7295,
+     "name": "Soul Drain",
+     "parts": [
+      {
+       "base": 35.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.27,
+     "repeat": [
+      14.2,
+      36.0
+     ],
+     "school": 32,
+     "source": "cmangos, logs",
+     "tank": 1.0
+    }
+   ]
   },
   "3927": {
+   "classic": [],
    "dungeon": "Shadowfang Keep",
    "level": 25,
+   "logged_parts": {},
    "name": "Wolf Master Nandos",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3974": {
+   "classic": [],
    "dungeon": "Scarlet Monastery",
    "level": 34,
+   "logged_parts": {},
    "name": "Houndmaster Loksey",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "3975": {
-   "dungeon": "Scarlet Monastery",
-   "level": 40,
-   "name": "Herod",
-   "source": "cmangos C++ AI, default timing",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      3.0,
+      15.0
      ],
-     "id": 15579,
+     "id": 22540,
      "name": "Cleave",
      "parts": [
       {
-       "base": 40.0,
+       "base": 20.0,
        "cap": 0,
        "kind": "weapon",
        "level": 10,
-       "per_level": 4.0
+       "per_level": 2.0
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      8.0,
+      24.0
      ],
      "school": 1,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      10.0,
+      15.0
+     ],
+     "id": 8989,
+     "name": "Whirlwind",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 2.0,
+       "tick": 2.0
+      }
+     ],
+     "repeat": [
+      15.0,
+      25.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Scarlet Monastery",
+   "level": 40,
+   "logged_parts": {
+    "15578": [
+     {
+      "base": 100.0,
+      "cap": 0,
+      "kind": "weapon",
+      "level": 1,
+      "per_level": 2.0
+     }
+    ]
+   },
+   "name": "Herod",
+   "source": "cmangos ScriptDevAI",
+   "spells": [
     {
      "chance": 1.0,
      "event": "timer",
@@ -6417,9 +8315,9 @@
      ],
      "id": 22540,
      "measured": {
-      "amount": 446,
+      "amount": 448.0,
       "casts": 5,
-      "hits": 3,
+      "hits": 4,
       "level": 40.0
      },
      "name": "Cleave",
@@ -6438,20 +8336,20 @@
       19.98
      ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "cmangos ScriptDevAI timers, logs",
      "tank": 1.0
     },
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      30.4
+      10.86,
+      13.3
      ],
-     "id": 15578,
+     "id": 8989,
      "measured": {
       "amount": 648,
-      "casts": 0,
+      "casts": 4,
       "hits": 3,
       "level": 40.0
      },
@@ -6463,23 +8361,55 @@
        "hits": 1,
        "kind": "weapon",
        "level": 1,
-       "per_level": 2.0
+       "per_level": 2.0,
+       "tick": 2.0
       }
      ],
-     "rate": 0.0,
+     "rate": 0.9,
      "repeat": [
-      30.4,
-      30.4
+      18.27,
+      20.66
      ],
      "school": 1,
-     "source": "logs, logs",
-     "tank": 1.0
+     "source": "cmangos ScriptDevAI timers, logs",
+     "tank": 0.833
     }
    ]
   },
   "3977": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      5.0,
+      10.0
+     ],
+     "id": 9481,
+     "name": "Holy Smite",
+     "parts": [
+      {
+       "base": 150.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 40,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      10.0,
+      20.0
+     ],
+     "school": 2,
+     "source": "cmangos template spell, default timing",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Scarlet Monastery",
    "level": 42,
+   "logged_parts": {},
    "name": "High Inquisitor Whitemane",
    "source": "cmangos C++ AI, default timing",
    "spells": [
@@ -6516,72 +8446,26 @@
      ],
      "school": 2,
      "source": "cmangos template spell, default timing, logs",
-     "tank": 0.688
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      0.0,
-      5.21
-     ],
-     "id": 8990,
-     "measured": {
-      "amount": 23.0,
-      "casts": 0,
-      "hits": 24,
-      "level": 42.0
-     },
-     "name": "Retribution Aura",
-     "parts": [
-      {
-       "base": 0.0,
-       "cap": 0,
-       "hits": 1,
-       "kind": "spell",
-       "level": 0,
-       "per_level": 0.0,
-       "scaled": true,
-       "tick": 3.0
-      }
-     ],
-     "rate": 0.0,
-     "repeat": [
-      5.21,
-      5.21
-     ],
-     "school": 2,
-     "source": "logs, logs",
-     "tank": 1.0
+     "tank": 0.722
     }
    ]
   },
   "3983": {
-   "dungeon": "Scarlet Monastery",
-   "level": 32,
-   "name": "Interrogator Vishas",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
       0.0,
-      10.95
+      20.0
      ],
      "id": 9034,
-     "measured": {
-      "amount": 29.0,
-      "casts": 0,
-      "hits": 8,
-      "level": 32.0
-     },
      "name": "Immolate",
      "parts": [
       {
        "base": 30.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 5,
        "kind": "dot",
        "level": 34,
        "per_level": 0.0,
@@ -6591,20 +8475,18 @@
       {
        "base": 116.0,
        "cap": 0,
-       "hits": 1,
        "kind": "spell",
        "level": 34,
        "per_level": 0.0,
        "scaled": true
       }
      ],
-     "rate": 0.0,
      "repeat": [
-      10.95,
-      10.95
+      20.0,
+      20.0
      ],
      "school": 4,
-     "source": "cmangos proc of 8981 at 10% per swing, logs",
+     "source": "cmangos proc of 8981 at 10% per swing",
      "tank": 1.0
     },
     {
@@ -6635,6 +8517,70 @@
      "school": 32,
      "source": "cmangos",
      "tank": 1.0
+    }
+   ],
+   "dungeon": "Scarlet Monastery",
+   "level": 32,
+   "logged_parts": {
+    "2767": [
+     {
+      "base": 61.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 34,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 3.0
+     }
+    ]
+   },
+   "name": "Interrogator Vishas",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      34.14,
+      34.14
+     ],
+     "id": 9034,
+     "measured": {
+      "amount": 29.0,
+      "casts": 1,
+      "hits": 8,
+      "level": 32.0
+     },
+     "name": "Immolate",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "hits": 7.0,
+       "kind": "dot",
+       "level": 34,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      },
+      {
+       "base": 116.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 34,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.509,
+     "repeat": [
+      20.0,
+      20.0
+     ],
+     "school": 4,
+     "source": "cmangos proc of 8981 at 10% per swing, logs",
+     "tank": 1.0
     },
     {
      "chance": 1.0,
@@ -6643,7 +8589,7 @@
       4.16,
       9.75
      ],
-     "id": 2767,
+     "id": 14032,
      "measured": {
       "amount": 47,
       "casts": 5,
@@ -6653,11 +8599,11 @@
      "name": "Shadow Word: Pain",
      "parts": [
       {
-       "base": 61.0,
+       "base": 36.0,
        "cap": 0,
        "hits": 2.6,
        "kind": "dot",
-       "level": 34,
+       "level": 20,
        "per_level": 0.0,
        "scaled": true,
        "tick": 3.0
@@ -6669,14 +8615,47 @@
       29.1
      ],
      "school": 32,
-     "source": "logs, logs",
+     "source": "cmangos, logs",
      "tank": 1.0
     }
    ]
   },
   "4274": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2.6,
+      7.2
+     ],
+     "id": 7125,
+     "name": "Toxic Saliva",
+     "parts": [
+      {
+       "base": 17.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 0,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 6.0
+      }
+     ],
+     "repeat": [
+      23.3,
+      49.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    }
+   ],
    "dungeon": "Shadowfang Keep",
    "level": 25,
+   "logged_parts": {},
    "name": "Fenrus the Devourer",
    "source": "cmangos EventAI",
    "spells": [
@@ -6708,7 +8687,7 @@
        "tick": 6.0
       }
      ],
-     "rate": 0.738,
+     "rate": 0.699,
      "repeat": [
       23.3,
       49.0
@@ -6720,11 +8699,7 @@
    ]
   },
   "4275": {
-   "dungeon": "Shadowfang Keep",
-   "level": 24,
-   "name": "Archmage Arugal",
-   "source": "cmangos C++ AI, default timing",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -6757,6 +8732,86 @@
      "chance": 1.0,
      "event": "timer",
      "first": [
+      5.0,
+      10.0
+     ],
+     "id": 7803,
+     "name": "Thundershock",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 27,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      10.0,
+      20.0
+     ],
+     "school": 8,
+     "source": "cmangos template spell, default timing",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Shadowfang Keep",
+   "level": 24,
+   "logged_parts": {
+    "7588": [
+     {
+      "base": 275.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 24,
+      "per_level": 1.0,
+      "scaled": true
+     }
+    ]
+   },
+   "name": "Archmage Arugal",
+   "source": "cmangos C++ AI, default timing",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      3.0,
+      3.0
+     ],
+     "id": 22709,
+     "measured": {
+      "amount": 292.5,
+      "casts": 11,
+      "hits": 4,
+      "level": 24
+     },
+     "name": "Void Bolt",
+     "parts": [
+      {
+       "base": 1000.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 24,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.71,
+     "repeat": [
+      3.65,
+      8.82
+     ],
+     "school": 32,
+     "source": "cmangos template spell, default timing, logs",
+     "tank": 0.538
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
       9.72,
       9.72
      ],
@@ -6774,66 +8829,66 @@
      ],
      "rate": 0.969,
      "repeat": [
-      32.55,
-      34.3
+      32.84,
+      34.01
      ],
      "school": 8,
      "source": "cmangos template spell, default timing, logs",
-     "tank": 0.333
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      3.0,
-      3.0
-     ],
-     "id": 7588,
-     "measured": {
-      "amount": 292.5,
-      "casts": 11,
-      "hits": 4,
-      "level": 24
-     },
-     "name": "Void Bolt",
-     "parts": [
-      {
-       "base": 275.0,
-       "cap": 0,
-       "kind": "spell",
-       "level": 24,
-       "per_level": 1.0,
-       "scaled": true
-      }
-     ],
-     "rate": 0.71,
-     "repeat": [
-      3.65,
-      8.82
-     ],
-     "school": 32,
-     "source": "logs, logs",
-     "tank": 0.455
+     "tank": 0.6
     }
    ]
   },
   "4278": {
+   "classic": [],
    "dungeon": "Shadowfang Keep",
    "level": 24,
+   "logged_parts": {},
    "name": "Commander Springvale",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "4279": {
+   "classic": [],
    "dungeon": "Shadowfang Keep",
    "level": 24,
+   "logged_parts": {},
    "name": "Odo the Blindwatcher",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "4420": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      14.0
+     ],
+     "id": 15548,
+     "name": "Thunderclap",
+     "parts": [
+      {
+       "base": 37.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 1.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      8.0,
+      14.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Kraul",
    "level": 32,
+   "logged_parts": {},
    "name": "Overlord Ramtusk",
    "source": "cmangos EventAI",
    "spells": [
@@ -6854,7 +8909,7 @@
      "name": "Thunderclap",
      "parts": [
       {
-       "adjust": 0.539,
+       "adjust": 0.541,
        "base": 37.0,
        "cap": 0,
        "kind": "spell",
@@ -6863,56 +8918,51 @@
        "scaled": true
       }
      ],
-     "rate": 0.591,
+     "rate": 1.033,
      "repeat": [
-      8.0,
-      14.0
+      22.98,
+      22.98
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 1.0
-    },
-    {
-     "chance": 1.0,
-     "event": "timer",
-     "first": [
-      0.0,
-      219.19
-     ],
-     "id": 8148,
-     "measured": {
-      "amount": 49.0,
-      "casts": 0,
-      "hits": 8,
-      "level": 32
-     },
-     "name": "Thorns Aura",
-     "parts": [
-      {
-       "base": 0.0,
-       "cap": 0,
-       "hits": 1,
-       "kind": "spell",
-       "level": 0,
-       "per_level": 0.0,
-       "scaled": true,
-       "tick": 3.0
-      }
-     ],
-     "rate": 0.0,
-     "repeat": [
-      219.19,
-      219.19
-     ],
-     "school": 8,
-     "source": "logs, logs",
      "tank": 1.0
     }
    ]
   },
   "4421": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      4.0
+     ],
+     "id": 8292,
+     "name": "Chain Bolt",
+     "parts": [
+      {
+       "base": 147.0,
+       "cap": 35,
+       "kind": "spell",
+       "level": 30,
+       "per_level": 4.9,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      3.0,
+      4.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Kraul",
    "level": 33,
+   "logged_parts": {},
    "name": "Charlga Razorflank",
    "source": "cmangos EventAI",
    "spells": [
@@ -6949,13 +8999,69 @@
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.875
+     "tank": 0.9
     }
    ]
   },
   "4422": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.0,
+      14.0
+     ],
+     "id": 8285,
+     "name": "Rampage",
+     "parts": [
+      {
+       "base": 7.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 8,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      25.0,
+      31.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 8555,
+     "name": "Left for Dead",
+     "parts": [
+      {
+       "base": 200.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 30,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      21.0,
+      35.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 0.0
+    }
+   ],
    "dungeon": "Razorfen Kraul",
    "level": 33,
+   "logged_parts": {},
    "name": "Agathelos the Raging",
    "source": "cmangos EventAI",
    "spells": [
@@ -7016,15 +9122,48 @@
    ]
   },
   "4424": {
+   "classic": [],
    "dungeon": "Razorfen Kraul",
    "level": 30,
+   "logged_parts": {},
    "name": "Aggem Thorncurse",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "4428": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 9613,
+     "name": "Shadow Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Kraul",
    "level": 30,
+   "logged_parts": {},
    "name": "Death Speaker Jargba",
    "source": "cmangos EventAI",
    "spells": [
@@ -7060,15 +9199,140 @@
    ]
   },
   "4542": {
+   "classic": [],
    "dungeon": "Scarlet Monastery",
    "level": 40,
+   "logged_parts": {},
    "name": "High Inquisitor Fairbanks",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "4543": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      8.0
+     ],
+     "id": 8814,
+     "name": "Flame Spike",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 15,
+       "per_level": 6.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      8.0,
+      16.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      9.0
+     ],
+     "id": 12470,
+     "name": "Fire Nova",
+     "parts": [
+      {
+       "base": 159.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      9.0,
+      12.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      16.0
+     ],
+     "id": 8053,
+     "name": "Flame Shock",
+     "parts": [
+      {
+       "base": 86.0,
+       "cap": 33,
+       "kind": "spell",
+       "level": 28,
+       "per_level": 1.7,
+       "scaled": false
+      },
+      {
+       "base": 24.0,
+       "cap": 33,
+       "hits": 5,
+       "kind": "dot",
+       "level": 28,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      16.0,
+      60.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.0
+     ],
+     "id": 9613,
+     "name": "Shadow Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      3.0,
+      5.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Scarlet Monastery",
    "level": 34,
+   "logged_parts": {},
    "name": "Bloodmage Thalnos",
    "source": "cmangos spell list",
    "spells": [
@@ -7146,7 +9410,7 @@
      "measured": {
       "amount": 23.0,
       "casts": 5,
-      "hits": 14,
+      "hits": 16,
       "level": 34.0
      },
      "name": "Flame Shock",
@@ -7162,7 +9426,7 @@
       {
        "base": 24.0,
        "cap": 33,
-       "hits": 2.8,
+       "hits": 3.2,
        "kind": "dot",
        "level": 28,
        "per_level": 0.0,
@@ -7212,16 +9476,12 @@
      ],
      "school": 32,
      "source": "cmangos, logs",
-     "tank": 0.833
+     "tank": 0.875
     }
    ]
   },
   "4829": {
-   "dungeon": "Blackfathom Deeps",
-   "level": 28,
-   "name": "Aku'mai",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -7252,55 +9512,186 @@
      "source": "cmangos",
      "tank": 1.0
     }
+   ],
+   "dungeon": "Blackfathom Deeps",
+   "level": 28,
+   "logged_parts": {},
+   "name": "Aku'mai",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.04,
+      8.04
+     ],
+     "id": 3815,
+     "name": "Poison Cloud",
+     "parts": [
+      {
+       "base": 50.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 35,
+       "per_level": 1.5,
+       "scaled": true,
+       "tick": 5.0
+      }
+     ],
+     "rate": 0.617,
+     "repeat": [
+      29.32,
+      29.32
+     ],
+     "school": 8,
+     "source": "cmangos, logs",
+     "tank": 0.5
+    }
    ]
   },
   "4830": {
+   "classic": [],
    "dungeon": "Blackfathom Deeps",
    "level": 26,
+   "logged_parts": {
+    "8433": [
+     {
+      "base": 50.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 0,
+      "per_level": 0.0,
+      "scaled": false
+     }
+    ]
+   },
    "name": "Old Serra'kis",
-   "source": "logs",
+   "source": "cmangos, no damaging spells",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      17.08
+      2.87,
+      2.87
      ],
      "id": 8433,
      "measured": {
       "amount": 50.0,
-      "casts": 0,
+      "casts": 5,
       "hits": 4,
       "level": 26
      },
      "name": "Leech Pulse",
      "parts": [
       {
-       "base": 0.0,
+       "base": 50.0,
        "cap": 0,
-       "hits": 1,
        "kind": "spell",
        "level": 0,
        "per_level": 0.0,
-       "scaled": true,
-       "tick": 3.0
+       "scaled": false
       }
      ],
-     "rate": 0.0,
+     "rate": 0.297,
      "repeat": [
-      17.08,
-      17.08
+      3.99,
+      4.01
      ],
      "school": 32,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "4831": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      13.0
+     ],
+     "id": 865,
+     "name": "Frost Nova",
+     "parts": [
+      {
+       "base": 35.0,
+       "cap": 31,
+       "kind": "spell",
+       "level": 26,
+       "per_level": 0.5,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      9.0,
+      13.0
+     ],
+     "school": 16,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.0,
+      12.0
+     ],
+     "id": 8435,
+     "name": "Forked Lightning",
+     "parts": [
+      {
+       "base": 5.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 5.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      12.0,
+      15.0
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 6660,
+     "name": "Shoot",
+     "parts": [
+      {
+       "base": 42.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": null,
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Blackfathom Deeps",
    "level": 25,
+   "logged_parts": {},
    "name": "Lady Sarevess",
    "source": "cmangos EventAI",
    "spells": [
@@ -7323,6 +9714,7 @@
        "scaled": false
       }
      ],
+     "rate": 0.814,
      "repeat": [
       9.0,
       13.0
@@ -7357,10 +9749,10 @@
        "scaled": false
       }
      ],
-     "rate": 1.437,
+     "rate": 0.476,
      "repeat": [
-      12.0,
-      15.0
+      5.1,
+      5.1
      ],
      "school": 8,
      "source": "cmangos, logs",
@@ -7393,11 +9785,7 @@
    ]
   },
   "4832": {
-   "dungeon": "Blackfathom Deeps",
-   "level": 27,
-   "name": "Twilight Lord Kelris",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -7426,11 +9814,107 @@
      "source": "cmangos",
      "tank": 1.0
     }
+   ],
+   "dungeon": "Blackfathom Deeps",
+   "level": 27,
+   "logged_parts": {},
+   "name": "Twilight Lord Kelris",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2.0,
+      5.0
+     ],
+     "id": 15587,
+     "name": "Mind Blast",
+     "parts": [
+      {
+       "base": 150.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.0,
+     "repeat": [
+      7.0,
+      9.0
+     ],
+     "school": 32,
+     "source": "cmangos, not in logs",
+     "tank": 1.0
+    }
    ]
   },
   "4854": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      4.4,
+      10.9
+     ],
+     "id": 8292,
+     "name": "Chain Bolt",
+     "parts": [
+      {
+       "base": 147.0,
+       "cap": 35,
+       "kind": "spell",
+       "level": 30,
+       "per_level": 4.9,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      9.6,
+      15.7
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      4.8
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      3.6,
+      4.8
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 45,
+   "logged_parts": {},
+   "melee_ratio": 1.051,
    "name": "Grimlok",
    "source": "cmangos EventAI",
    "spells": [
@@ -7454,14 +9938,14 @@
        "scaled": false
       }
      ],
-     "rate": 0.799,
+     "rate": 0.798,
      "repeat": [
       9.6,
       15.7
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 1.0
+     "tank": 0.467
     },
     {
      "cast": true,
@@ -7473,9 +9957,9 @@
      ],
      "id": 9532,
      "measured": {
-      "amount": 230.5,
+      "amount": 245.5,
       "casts": 4,
-      "hits": 2,
+      "hits": 4,
       "level": 45
      },
      "name": "Lightning Bolt",
@@ -7489,7 +9973,7 @@
        "scaled": true
       }
      ],
-     "rate": 1.242,
+     "rate": 1.24,
      "repeat": [
       3.63,
       15.77
@@ -7501,8 +9985,49 @@
    ]
   },
   "4857": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      4.3,
+      10.9
+     ],
+     "id": 5568,
+     "name": "Trample",
+     "parts": [
+      {
+       "base": 8.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 8,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      13.3,
+      22.9
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 46,
+   "logged_parts": {
+    "9874": [
+     {
+      "base": 700.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 35,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ]
+   },
+   "melee_ratio": 1.384,
    "name": "Stone Keeper",
    "source": "cmangos EventAI",
    "spells": [
@@ -7511,7 +10036,7 @@
      "event": "timer",
      "first": [
       8.5,
-      13.42
+      13.36
      ],
      "id": 5568,
      "measured": {
@@ -7530,7 +10055,7 @@
        "per_level": 1.0
       }
      ],
-     "rate": 0.947,
+     "rate": 0.945,
      "repeat": [
       13.3,
       22.9
@@ -7544,7 +10069,7 @@
      "event": "timer",
      "first": [
       14.4,
-      18.32
+      16.12
      ],
      "id": 9874,
      "measured": {
@@ -7566,14 +10091,43 @@
      ],
      "repeat": null,
      "school": 4,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "4887": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      5.0,
+      8.0
+     ],
+     "id": 5568,
+     "name": "Trample",
+     "parts": [
+      {
+       "base": 8.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 8,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      9.0,
+      13.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Blackfathom Deeps",
    "level": 25,
+   "logged_parts": {},
    "name": "Ghamoo-ra",
    "source": "cmangos EventAI",
    "spells": [
@@ -7582,13 +10136,13 @@
      "event": "timer",
      "first": [
       0.0,
-      6.18
+      0.99
      ],
      "id": 5568,
      "measured": {
-      "amount": 117,
+      "amount": 118.5,
       "casts": 27,
-      "hits": 15,
+      "hits": 16,
       "level": 25
      },
      "name": "Trample",
@@ -7601,7 +10155,7 @@
        "per_level": 1.0
       }
      ],
-     "rate": 0.971,
+     "rate": 0.919,
      "repeat": [
       8.53,
       14.46
@@ -7615,6 +10169,7 @@
   "5709": {
    "dungeon": "Sunken Temple",
    "level": 55,
+   "melee_ratio": 1.105,
    "name": "Shade of Eranikus",
    "source": "cmangos EventAI",
    "spells": [
@@ -7686,6 +10241,7 @@
   "5710": {
    "dungeon": "Sunken Temple",
    "level": 54,
+   "melee_ratio": 1.15,
    "name": "Jammal'an the Prophet",
    "source": "cmangos EventAI",
    "spells": [
@@ -7722,6 +10278,7 @@
   "5711": {
    "dungeon": "Sunken Temple",
    "level": 53,
+   "melee_ratio": 1.228,
    "name": "Ogom the Wretched",
    "source": "cmangos EventAI",
    "spells": [
@@ -7766,7 +10323,7 @@
      "name": "Shadow Bolt",
      "parts": [
       {
-       "adjust": 1.321,
+       "adjust": 1.323,
        "base": 112.0,
        "cap": 0,
        "kind": "spell",
@@ -7795,7 +10352,7 @@
      "name": "Shadow Bolt",
      "parts": [
       {
-       "adjust": 1.321,
+       "adjust": 1.323,
        "base": 112.0,
        "cap": 0,
        "kind": "spell",
@@ -7817,6 +10374,7 @@
   "5716": {
    "dungeon": "Sunken Temple",
    "level": 52,
+   "melee_ratio": 1.228,
    "name": "Zul'Lor",
    "source": "cmangos EventAI",
    "spells": [
@@ -7851,6 +10409,7 @@
   "5719": {
    "dungeon": "Sunken Temple",
    "level": 52,
+   "melee_ratio": 1.076,
    "name": "Morphaz",
    "source": "cmangos EventAI",
    "spells": [
@@ -7894,11 +10453,7 @@
    ]
   },
   "5720": {
-   "dungeon": "Sunken Temple",
-   "level": 51,
-   "name": "Weaver",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
@@ -7936,11 +10491,58 @@
      "source": "cmangos",
      "tank": 1.0
     }
+   ],
+   "dungeon": "Sunken Temple",
+   "level": 51,
+   "logged_parts": {},
+   "melee_ratio": 1.035,
+   "name": "Weaver",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 12884,
+     "name": "Acid Breath",
+     "parts": [
+      {
+       "base": 2.0,
+       "cap": 0,
+       "hits": 0.0,
+       "kind": "dot",
+       "level": 1,
+       "per_level": 0.3,
+       "scaled": false,
+       "tick": 5.0
+      },
+      {
+       "base": 10.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 5.0,
+       "scaled": false
+      }
+     ],
+     "rate": 0.819,
+     "repeat": [
+      6.0,
+      18.0
+     ],
+     "school": 8,
+     "source": "cmangos, logs",
+     "tank": 0.667
+    }
    ]
   },
   "5721": {
    "dungeon": "Sunken Temple",
    "level": 53,
+   "melee_ratio": 1.076,
    "name": "Dreamscythe",
    "source": "cmangos EventAI",
    "spells": [
@@ -7986,6 +10588,7 @@
   "5722": {
    "dungeon": "Sunken Temple",
    "level": 53,
+   "melee_ratio": 1.035,
    "name": "Hazzas",
    "source": "cmangos EventAI",
    "spells": [
@@ -8029,18 +10632,14 @@
    ]
   },
   "5775": {
-   "dungeon": "Wailing Caverns",
-   "level": 21,
-   "name": "Verdan the Everliving",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      17.81,
-      34.69
+      0.0,
+      16.0
      ],
      "id": 8142,
      "name": "Grasping Vines",
@@ -8054,10 +10653,45 @@
        "scaled": true
       }
      ],
-     "rate": 0.747,
      "repeat": [
       13.0,
       16.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
+   "dungeon": "Wailing Caverns",
+   "level": 21,
+   "logged_parts": {},
+   "name": "Verdan the Everliving",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      17.81,
+      26.57
+     ],
+     "id": 8142,
+     "name": "Grasping Vines",
+     "parts": [
+      {
+       "base": 200.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 1.031,
+     "repeat": [
+      34.15,
+      34.15
      ],
      "school": 1,
      "source": "cmangos, logs",
@@ -8066,11 +10700,7 @@
    ]
   },
   "6168": {
-   "dungeon": "Razorfen Kraul",
-   "level": 30,
-   "name": "Roogug",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -8099,11 +10729,128 @@
      "source": "cmangos",
      "tank": 1.0
     }
+   ],
+   "dungeon": "Razorfen Kraul",
+   "level": 30,
+   "logged_parts": {},
+   "name": "Roogug",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2124.65,
+      2124.65
+     ],
+     "id": 9532,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 0.132,
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 8,
+     "source": "cmangos, logs",
+     "tank": 0.667
+    }
    ]
   },
   "6229": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      10.0
+     ],
+     "id": 10887,
+     "name": "Crowd Pummel",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 34,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      17.2,
+      33.4
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.6,
+      22.9
+     ],
+     "id": 5568,
+     "name": "Trample",
+     "parts": [
+      {
+       "base": 8.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 8,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      16.9,
+      33.7
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      11.9,
+      13.4
+     ],
+     "id": 8374,
+     "name": "Arcing Smash",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      8.3,
+      18.1
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Gnomeregan",
    "level": 32,
+   "logged_parts": {},
    "name": "Crowd Pummeler 9-60",
    "source": "cmangos EventAI",
    "spells": [
@@ -8163,18 +10910,14 @@
    ]
   },
   "6235": {
-   "dungeon": "Gnomeregan",
-   "level": 32,
-   "name": "Electrocutioner 6000",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      10.26,
-      10.26
+      0.0,
+      27.4
      ],
      "id": 11082,
      "name": "Megavolt",
@@ -8193,7 +10936,7 @@
       27.4
      ],
      "school": 8,
-     "source": "cmangos, logs",
+     "source": "cmangos",
      "tank": 1.0
     },
     {
@@ -8250,6 +10993,52 @@
      "school": 8,
      "source": "cmangos",
      "tank": 0.2
+    }
+   ],
+   "dungeon": "Gnomeregan",
+   "level": 32,
+   "logged_parts": {
+    "11084": [
+     {
+      "base": 269.0,
+      "cap": 41,
+      "kind": "spell",
+      "level": 36,
+      "per_level": 1.75,
+      "scaled": false
+     }
+    ]
+   },
+   "name": "Electrocutioner 6000",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      10.26,
+      10.26
+     ],
+     "id": 11082,
+     "name": "Megavolt",
+     "parts": [
+      {
+       "base": 5.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 5.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      14.5,
+      27.4
+     ],
+     "school": 8,
+     "source": "cmangos, logs",
+     "tank": 1.0
     },
     {
      "chance": 1.0,
@@ -8258,42 +11047,107 @@
       13.11,
       13.11
      ],
-     "id": 11084,
+     "id": 15605,
      "name": "Shock",
      "parts": [
       {
-       "base": 269.0,
-       "cap": 41,
+       "base": 283.0,
+       "cap": 25,
        "kind": "spell",
-       "level": 36,
-       "per_level": 1.75,
+       "level": 20,
+       "per_level": 0.0,
        "scaled": false
       }
      ],
-     "repeat": null,
+     "repeat": [
+      10.9,
+      27.3
+     ],
      "school": 8,
-     "source": "logs, logs",
-     "tank": 1.0
+     "source": "cmangos, logs",
+     "tank": 0.467
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      17.2,
+      33.7
+     ],
+     "id": 11085,
+     "name": "Chain Bolt",
+     "parts": [
+      {
+       "base": 147.0,
+       "cap": 35,
+       "kind": "spell",
+       "level": 30,
+       "per_level": 4.9,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      17.8,
+      38.3
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
     }
    ]
   },
   "639": {
+   "classic": [],
    "dungeon": "The Deadmines",
    "level": 21,
+   "logged_parts": {},
    "name": "Edwin VanCleef",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "643": {
+   "classic": [],
    "dungeon": "The Deadmines",
    "level": 20,
+   "logged_parts": {},
    "name": "Sneed",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "644": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      15.0
+     ],
+     "id": 6304,
+     "name": "Rhahk'Zor Slam",
+     "parts": [
+      {
+       "base": 75.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      15.0,
+      25.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "The Deadmines",
    "level": 19,
+   "logged_parts": {},
    "name": "Rhahk'Zor",
    "source": "cmangos EventAI",
    "spells": [
@@ -8324,18 +11178,51 @@
      ],
      "rate": 1.099,
      "repeat": [
-      24.51,
-      37.34
+      26.65,
+      35.2
      ],
      "school": 1,
      "source": "cmangos, logs",
-     "tank": 0.667
+     "tank": 0.8
     }
    ]
   },
   "645": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2.4,
+      3.7
+     ],
+     "id": 6306,
+     "name": "Acid Splash",
+     "parts": [
+      {
+       "base": 50.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 1.6,
+       "scaled": true,
+       "tick": 5.0
+      }
+     ],
+     "repeat": [
+      57.0,
+      66.2
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "The Deadmines",
    "level": 20,
+   "logged_parts": {},
    "name": "Cookie",
    "source": "cmangos EventAI",
    "spells": [
@@ -8378,10 +11265,40 @@
    ]
   },
   "646": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.0,
+      9.0
+     ],
+     "id": 6435,
+     "name": "Smite Slam",
+     "parts": [
+      {
+       "base": 50.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      11.0,
+      11.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "The Deadmines",
    "level": 20,
+   "logged_parts": {},
    "name": "Mr. Smite",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "chance": 1.0,
@@ -8402,20 +11319,86 @@
        "scaled": true
       }
      ],
-     "rate": 0.982,
+     "rate": 0.828,
      "repeat": [
-      10.0,
-      20.0
+      11.0,
+      11.0
      ],
      "school": 1,
-     "source": "cmangos template spell, default timing, logs",
+     "source": "cmangos ScriptDevAI timers, logs",
      "tank": 1.0
     }
    ]
   },
   "647": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      6.2,
+      13.4
+     ],
+     "id": 5208,
+     "name": "Poisoned Harpoon",
+     "parts": [
+      {
+       "base": 45.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 21,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 10.0
+      },
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 21,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      37.4,
+      97.5
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      5.0,
+      18.0
+     ],
+     "id": 5532,
+     "name": "Cleave",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 10,
+       "per_level": 1.0
+      }
+     ],
+     "repeat": [
+      17.7,
+      42.6
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "The Deadmines",
    "level": 20,
+   "logged_parts": {},
    "name": "Captain Greenskin",
    "source": "cmangos EventAI",
    "spells": [
@@ -8455,7 +11438,7 @@
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 1.0
+     "tank": 0.467
     },
     {
      "chance": 1.0,
@@ -8477,8 +11460,8 @@
      ],
      "rate": 0.958,
      "repeat": [
-      15.83,
-      26.06
+      17.54,
+      24.36
      ],
      "school": 1,
      "source": "cmangos, logs",
@@ -8487,11 +11470,98 @@
    ]
   },
   "6487": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 9435,
+     "name": "Detonation",
+     "parts": [
+      {
+       "base": 750.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 35,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      0.0,
+      0.0
+     ],
+     "school": 4,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      1.0,
+      3.0
+     ],
+     "id": 9433,
+     "name": "Arcane Explosion",
+     "parts": [
+      {
+       "base": 192.0,
+       "cap": 42,
+       "kind": "spell",
+       "level": 38,
+       "per_level": 0.5,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      2.5,
+      8.5
+     ],
+     "school": 64,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Scarlet Monastery",
    "level": 37,
+   "logged_parts": {},
    "name": "Arcanist Doan",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      29.23,
+      29.23
+     ],
+     "id": 9435,
+     "name": "Detonation",
+     "parts": [
+      {
+       "base": 750.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 35,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "rate": 1.0,
+     "repeat": [
+      0.0,
+      0.0
+     ],
+     "school": 4,
+     "source": "cmangos ScriptDevAI timers, logs",
+     "tank": 1.0
+    },
     {
      "chance": 1.0,
      "event": "timer",
@@ -8523,38 +11593,68 @@
       6.1
      ],
      "school": 64,
-     "source": "logs, logs",
+     "source": "cmangos ScriptDevAI timers, logs",
+     "tank": 1.0
+    }
+   ]
+  },
+  "6906": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      7.0
+     ],
+     "id": 14516,
+     "name": "Strike",
+     "parts": [
+      {
+       "base": 10.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 3.0
+      }
+     ],
+     "repeat": [
+      5.0,
+      7.0
+     ],
+     "school": 1,
+     "source": "cmangos",
      "tank": 1.0
     },
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      29.23,
-      29.23
+      0.0,
+      0.0
      ],
-     "id": 9435,
-     "name": "Detonation",
+     "id": 15620,
+     "name": "Shoot",
      "parts": [
       {
-       "base": 750.0,
+       "base": 84.0,
        "cap": 0,
        "kind": "spell",
-       "level": 35,
+       "level": 20,
        "per_level": 0.0,
        "scaled": true
       }
      ],
      "repeat": null,
-     "school": 4,
-     "source": "logs, logs",
+     "school": 1,
+     "source": "cmangos",
      "tank": 1.0
     }
-   ]
-  },
-  "6906": {
+   ],
    "dungeon": "Uldaman",
    "level": 41,
+   "logged_parts": {},
+   "melee_ratio": 0.6,
    "name": "Baelog",
    "source": "cmangos EventAI",
    "spells": [
@@ -8612,15 +11712,49 @@
    ]
   },
   "6907": {
+   "classic": [],
    "dungeon": "Uldaman",
    "level": 40,
+   "logged_parts": {},
+   "melee_ratio": 0.6,
    "name": "Eric \"The Swift\"",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "6908": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      16.0
+     ],
+     "id": 8242,
+     "name": "Shield Slam",
+     "parts": [
+      {
+       "base": 20.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 10,
+       "per_level": 1.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      6.0,
+      16.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 40,
+   "logged_parts": {},
+   "melee_ratio": 0.6,
    "name": "Olaf",
    "source": "cmangos EventAI",
    "spells": [
@@ -8654,8 +11788,68 @@
    ]
   },
   "6910": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      6.7,
+      11.2
+     ],
+     "id": 16006,
+     "name": "Chain Lightning",
+     "parts": [
+      {
+       "base": 200.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      18.1,
+      24.9
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      4.8
+     ],
+     "id": 15801,
+     "name": "Lightning Bolt",
+     "parts": [
+      {
+       "base": 150.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      3.6,
+      4.8
+     ],
+     "school": 8,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 40,
+   "logged_parts": {},
+   "melee_ratio": 0.623,
    "name": "Revelosh",
    "source": "cmangos EventAI",
    "spells": [
@@ -8687,12 +11881,12 @@
      ],
      "rate": 0.818,
      "repeat": [
-      13.44,
-      28.09
+      15.88,
+      25.65
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 1.0
+     "tank": 0.68
     },
     {
      "cast": true,
@@ -8704,9 +11898,9 @@
      ],
      "id": 15801,
      "measured": {
-      "amount": 348,
+      "amount": 344.5,
       "casts": 11,
-      "hits": 7,
+      "hits": 8,
       "level": 40.0
      },
      "name": "Lightning Bolt",
@@ -8727,34 +11921,124 @@
      ],
      "school": 8,
      "source": "cmangos, logs",
-     "tank": 0.909
+     "tank": 0.923
     }
    ]
   },
   "7023": {
+   "classic": [],
    "dungeon": "Uldaman",
    "level": 42,
+   "logged_parts": {},
+   "melee_ratio": 1.305,
    "name": "Obsidian Sentinel",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "7079": {
+   "classic": [],
    "dungeon": "Gnomeregan",
    "level": 30,
+   "logged_parts": {},
    "name": "Viscous Fallout",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "7206": {
+   "classic": [],
    "dungeon": "Uldaman",
    "level": 44,
+   "logged_parts": {},
+   "melee_ratio": 1.291,
    "name": "Ancient Stone Keeper",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "7228": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      7.3
+     ],
+     "id": 8374,
+     "name": "Arcing Smash",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 1,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      2.9,
+      7.3
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      20.8,
+      31.4
+     ],
+     "id": 10101,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      28.9,
+      49.4
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      29.2,
+      37.4
+     ],
+     "id": 11876,
+     "name": "War Stomp",
+     "parts": [
+      {
+       "base": 23.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 45,
+       "per_level": 0.5
+      }
+     ],
+     "repeat": [
+      26.5,
+      43.4
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 40,
+   "logged_parts": {},
+   "melee_ratio": 1.507,
    "name": "Ironaya",
    "source": "cmangos EventAI",
    "spells": [
@@ -8848,6 +12132,7 @@
   "7267": {
    "dungeon": "Zul'Farrak",
    "level": 48,
+   "melee_ratio": 1.39,
    "name": "Chief Ukorz Sandscalp",
    "source": "cmangos EventAI",
    "spells": [
@@ -8908,16 +12193,17 @@
   "7271": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 1.008,
    "name": "Witch Doctor Zum'rah",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      1.0,
+      1.0
      ],
      "id": 12739,
      "name": "Shadow Bolt",
@@ -8932,20 +12218,20 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      3.5,
+      5.0
      ],
      "school": 32,
-     "source": "cmangos template spell, default timing",
-     "tank": 1.0
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 0.2
     },
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      6.0,
+      30.0
      ],
      "id": 15245,
      "name": "Shadow Bolt Volley",
@@ -8961,10 +12247,10 @@
      ],
      "repeat": [
       10.0,
-      20.0
+      18.0
      ],
      "school": 32,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     }
    ]
@@ -8972,6 +12258,7 @@
   "7272": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 1.085,
    "name": "Theka the Martyr",
    "source": "cmangos EventAI",
    "spells": [
@@ -9016,11 +12303,7 @@
    ]
   },
   "7273": {
-   "dungeon": "Zul'Farrak",
-   "level": 46,
-   "name": "Gahz'rilla",
-   "source": "cmangos EventAI",
-   "spells": [
+   "classic": [
     {
      "cast": true,
      "chance": 1.0,
@@ -9055,6 +12338,99 @@
      "chance": 1.0,
      "event": "timer",
      "first": [
+      27.7,
+      31.2
+     ],
+     "id": 11902,
+     "name": "Gahz'rilla Slam",
+     "parts": [
+      {
+       "base": 50.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      16.9,
+      28.9
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.4,
+      36.1
+     ],
+     "id": 11131,
+     "name": "Icicle",
+     "parts": [
+      {
+       "base": 375.0,
+       "cap": 48,
+       "kind": "spell",
+       "level": 44,
+       "per_level": 2.5,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      8.5,
+      27.7
+     ],
+     "school": 16,
+     "source": "cmangos",
+     "tank": 0.2
+    }
+   ],
+   "dungeon": "Zul'Farrak",
+   "level": 46,
+   "logged_parts": {},
+   "melee_ratio": 1.46,
+   "name": "Gahz'rilla",
+   "source": "cmangos EventAI",
+   "spells": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      33.26,
+      33.26
+     ],
+     "id": 11836,
+     "name": "Freeze Solid",
+     "parts": [
+      {
+       "base": 100.0,
+       "cap": 36,
+       "hits": 5,
+       "kind": "dot",
+       "level": 30,
+       "per_level": 2.5,
+       "scaled": false,
+       "tick": 3.0
+      }
+     ],
+     "rate": 0.606,
+     "repeat": [
+      22.8,
+      33.8
+     ],
+     "school": 16,
+     "source": "cmangos, logs",
+     "tank": 0.667
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
       14.58,
       14.58
      ],
@@ -9076,7 +12452,7 @@
      ],
      "school": 1,
      "source": "cmangos, logs",
-     "tank": 1.0
+     "tank": 0.467
     },
     {
      "cast": true,
@@ -9106,18 +12482,19 @@
      ],
      "rate": 0.394,
      "repeat": [
-      -0.41,
-      17.12
+      2.51,
+      14.2
      ],
      "school": 16,
      "source": "cmangos, logs",
-     "tank": 0.667
+     "tank": 0.48
     }
    ]
   },
   "7274": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 1.335,
    "name": "Sandfury Executioner",
    "source": "cmangos EventAI",
    "spells": [
@@ -9152,6 +12529,7 @@
   "7275": {
    "dungeon": "Zul'Farrak",
    "level": 47,
+   "melee_ratio": 1.074,
    "name": "Shadowpriest Sezz'ziz",
    "source": "cmangos EventAI",
    "spells": [
@@ -9186,8 +12564,104 @@
    ]
   },
   "7291": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      13.5,
+      14.8
+     ],
+     "id": 3356,
+     "name": "Flame Lash",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 19,
+       "per_level": 0.7,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      11.6,
+      22.5
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.9,
+      12.8
+     ],
+     "id": 8053,
+     "name": "Flame Shock",
+     "parts": [
+      {
+       "base": 86.0,
+       "cap": 33,
+       "kind": "spell",
+       "level": 28,
+       "per_level": 1.7,
+       "scaled": false
+      },
+      {
+       "base": 24.0,
+       "cap": 33,
+       "hits": 5,
+       "kind": "dot",
+       "level": 28,
+       "per_level": 0.0,
+       "scaled": false,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      9.2,
+      16.5
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      17.2,
+      18.4
+     ],
+     "id": 11969,
+     "name": "Fire Nova",
+     "parts": [
+      {
+       "base": 106.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      8.4,
+      14.5
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Uldaman",
    "level": 45,
+   "logged_parts": {},
+   "melee_ratio": 0.6,
    "name": "Galgann Firehammer",
    "source": "cmangos EventAI",
    "spells": [
@@ -9211,7 +12685,7 @@
        "scaled": true
       }
      ],
-     "rate": 0.881,
+     "rate": 0.42,
      "repeat": [
       11.6,
       22.5
@@ -9255,10 +12729,10 @@
        "tick": 3.0
       }
      ],
-     "rate": 1.113,
+     "rate": 0.551,
      "repeat": [
-      9.2,
-      16.5
+      12.12,
+      12.12
      ],
      "school": 4,
      "source": "cmangos, logs",
@@ -9273,9 +12747,9 @@
      ],
      "id": 11969,
      "measured": {
-      "amount": 325.5,
+      "amount": 316,
       "casts": 3,
-      "hits": 2,
+      "hits": 3,
       "level": 45
      },
      "name": "Fire Nova",
@@ -9289,10 +12763,10 @@
        "scaled": true
       }
      ],
-     "rate": 0.929,
+     "rate": 0.506,
      "repeat": [
-      7.01,
-      8.74
+      7.3,
+      8.45
      ],
      "school": 4,
      "source": "cmangos, logs",
@@ -9301,8 +12775,68 @@
    ]
   },
   "7354": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      3.0,
+      5.0
+     ],
+     "id": 11639,
+     "name": "Shadow Word: Pain",
+     "parts": [
+      {
+       "base": 24.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      20.0,
+      25.0
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 12471,
+     "name": "Shadow Bolt",
+     "parts": [
+      {
+       "base": 112.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 32,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Downs",
    "level": 40,
+   "logged_parts": {},
    "name": "Ragglesnout",
    "source": "cmangos EventAI",
    "spells": [
@@ -9335,8 +12869,8 @@
      ],
      "rate": 0.669,
      "repeat": [
-      4.51,
-      13.62
+      6.03,
+      12.1
      ],
      "school": 32,
      "source": "cmangos, logs",
@@ -9360,7 +12894,7 @@
      "name": "Shadow Bolt",
      "parts": [
       {
-       "adjust": 1.321,
+       "adjust": 1.323,
        "base": 112.0,
        "cap": 0,
        "kind": "spell",
@@ -9381,22 +12915,37 @@
    ]
   },
   "7355": {
+   "classic": [],
    "dungeon": "Razorfen Downs",
    "level": 40,
+   "logged_parts": {
+    "12251": [
+     {
+      "base": 18.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true,
+      "tick": 3.0
+     }
+    ]
+   },
    "name": "Tuten'kash",
-   "source": "cmangos EventAI",
+   "source": "cmangos, no damaging spells",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      29.52
+      10.44,
+      10.44
      ],
      "id": 12251,
      "measured": {
       "amount": 35.0,
-      "casts": 0,
+      "casts": 1,
       "hits": 10,
       "level": 40.0
      },
@@ -9406,7 +12955,7 @@
        "adjust": 2.769,
        "base": 18.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 10.0,
        "kind": "dot",
        "level": 20,
        "per_level": 0.0,
@@ -9414,29 +12963,40 @@
        "tick": 3.0
       }
      ],
-     "rate": 0.0,
-     "repeat": [
-      29.52,
-      29.52
-     ],
+     "repeat": null,
      "school": 8,
-     "source": "logs, logs",
+     "source": "logs",
      "tank": 1.0
     }
    ]
   },
   "7356": {
+   "classic": [],
    "dungeon": "Razorfen Downs",
    "level": 40,
+   "logged_parts": {
+    "11442": [
+     {
+      "base": 2.0,
+      "cap": 0,
+      "hits": 5,
+      "kind": "dot",
+      "level": 1,
+      "per_level": 1.7,
+      "scaled": false,
+      "tick": 10.0
+     }
+    ]
+   },
    "name": "Plaguemaw the Rotting",
-   "source": "cmangos EventAI",
+   "source": "cmangos, no damaging spells",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      46.61
+      0.04,
+      0.04
      ],
      "id": 11442,
      "name": "Withered Touch",
@@ -9444,7 +13004,7 @@
       {
        "base": 2.0,
        "cap": 0,
-       "hits": 1,
+       "hits": 1.0,
        "kind": "dot",
        "level": 1,
        "per_level": 1.7,
@@ -9452,20 +13012,78 @@
        "tick": 10.0
       }
      ],
-     "rate": 0.0,
+     "rate": 0.14,
      "repeat": [
-      46.61,
-      46.61
+      4.0,
+      4.0
      ],
      "school": 32,
-     "source": "logs, logs",
-     "tank": 1.0
+     "source": "logs",
+     "tank": 0.75
     }
    ]
   },
   "7357": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.0,
+      12.0
+     ],
+     "id": 12470,
+     "name": "Fire Nova",
+     "parts": [
+      {
+       "base": 159.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      11.0,
+      16.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      3.8
+     ],
+     "id": 12466,
+     "name": "Fireball",
+     "parts": [
+      {
+       "base": 150.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      2.4,
+      3.8
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Downs",
    "level": 39,
+   "logged_parts": {},
    "name": "Mordresh Fire Eye",
    "source": "cmangos EventAI",
    "spells": [
@@ -9488,10 +13106,10 @@
        "scaled": true
       }
      ],
-     "rate": 1.087,
+     "rate": 1.088,
      "repeat": [
-      16.18,
-      21.55
+      17.08,
+      20.66
      ],
      "school": 4,
      "source": "cmangos, logs",
@@ -9523,10 +13141,10 @@
        "scaled": true
       }
      ],
-     "rate": 0.141,
+     "rate": 0.312,
      "repeat": [
-      2.4,
-      3.8
+      7.28,
+      7.28
      ],
      "school": 4,
      "source": "cmangos, logs",
@@ -9535,8 +13153,66 @@
    ]
   },
   "7358": {
+   "classic": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      10.0,
+      15.0
+     ],
+     "id": 15531,
+     "name": "Frost Nova",
+     "parts": [
+      {
+       "base": 120.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      15.0,
+      15.0
+     ],
+     "school": 16,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      0.0,
+      0.0
+     ],
+     "id": 15530,
+     "name": "Frostbolt",
+     "parts": [
+      {
+       "base": 196.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true
+      }
+     ],
+     "repeat": [
+      3.6,
+      4.2
+     ],
+     "school": 16,
+     "source": "cmangos",
+     "tank": 1.0
+    }
+   ],
    "dungeon": "Razorfen Downs",
    "level": 41,
+   "logged_parts": {},
    "name": "Amnennar the Coldbringer",
    "source": "cmangos EventAI",
    "spells": [
@@ -9565,10 +13241,10 @@
        "scaled": true
       }
      ],
-     "rate": 0.934,
+     "rate": 0.795,
      "repeat": [
-      7.53,
-      20.86
+      9.75,
+      18.64
      ],
      "school": 16,
      "source": "cmangos, logs",
@@ -9584,9 +13260,9 @@
      ],
      "id": 15530,
      "measured": {
-      "amount": 491,
+      "amount": 479.0,
       "casts": 12,
-      "hits": 5,
+      "hits": 6,
       "level": 41.0
      },
      "name": "Frostbolt",
@@ -9600,20 +13276,22 @@
        "scaled": true
       }
      ],
-     "rate": 0.938,
+     "rate": 0.821,
      "repeat": [
       3.6,
       8.04
      ],
      "school": 16,
      "source": "cmangos, logs",
-     "tank": 0.667
+     "tank": 0.714
     }
    ]
   },
   "7361": {
+   "classic": [],
    "dungeon": "Gnomeregan",
    "level": 32,
+   "logged_parts": {},
    "name": "Grubbis",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -9621,6 +13299,7 @@
   "7604": {
    "dungeon": "Zul'Farrak",
    "level": 45,
+   "melee_ratio": 0.6,
    "name": "Sergeant Bly",
    "source": "cmangos EventAI",
    "spells": [
@@ -9683,6 +13362,7 @@
   "7795": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 0.913,
    "name": "Hydromancer Velratha",
    "source": "cmangos EventAI",
    "spells": [
@@ -9747,6 +13427,7 @@
   "7796": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 1.085,
    "name": "Nekrum Gutchewer",
    "source": "cmangos EventAI",
    "spells": [
@@ -9793,6 +13474,7 @@
   "7797": {
    "dungeon": "Zul'Farrak",
    "level": 46,
+   "melee_ratio": 1.502,
    "name": "Ruuzlu",
    "source": "cmangos EventAI",
    "spells": [
@@ -9825,17 +13507,39 @@
    ]
   },
   "7800": {
-   "dungeon": "Gnomeregan",
-   "level": 34,
-   "name": "Mekgineer Thermaplugg",
-   "source": "cmangos C++ AI, default timing",
-   "spells": [
+   "classic": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      13.13,
-      13.13
+      12.0,
+      20.0
+     ],
+     "id": 11130,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      12.0,
+      12.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      12.0,
+      20.0
      ],
      "id": 10101,
      "name": "Knock Away",
@@ -9848,15 +13552,21 @@
        "per_level": 0.0
       }
      ],
-     "rate": 0.449,
      "repeat": [
-      10.0,
+      17.0,
       20.0
      ],
      "school": 1,
-     "source": "cmangos template spell, default timing, logs",
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
-    },
+    }
+   ],
+   "dungeon": "Gnomeregan",
+   "level": 34,
+   "logged_parts": {},
+   "name": "Mekgineer Thermaplugg",
+   "source": "cmangos ScriptDevAI",
+   "spells": [
     {
      "chance": 1.0,
      "event": "timer",
@@ -9875,9 +13585,39 @@
        "per_level": 0.0
       }
      ],
-     "repeat": null,
+     "repeat": [
+      12.0,
+      12.0
+     ],
      "school": 1,
-     "source": "logs, logs",
+     "source": "cmangos ScriptDevAI timers, logs",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      13.13,
+      13.13
+     ],
+     "id": 10101,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "rate": 0.526,
+     "repeat": [
+      17.0,
+      20.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers, logs",
      "tank": 1.0
     }
    ]
@@ -9885,27 +13625,41 @@
   "8127": {
    "dungeon": "Zul'Farrak",
    "level": 48,
+   "melee_ratio": 1.723,
    "name": "Antu'sul",
    "source": "cmangos, no damaging spells",
    "spells": []
   },
   "8567": {
+   "classic": [],
    "dungeon": "Razorfen Downs",
    "level": 40,
+   "logged_parts": {
+    "12626": [
+     {
+      "base": 18.0,
+      "cap": 0,
+      "kind": "spell",
+      "level": 20,
+      "per_level": 0.0,
+      "scaled": true
+     }
+    ]
+   },
    "name": "Glutton",
-   "source": "cmangos EventAI",
+   "source": "cmangos, no damaging spells",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      0.0,
-      15.4
+      40.1,
+      223.66
      ],
      "id": 12626,
      "measured": {
       "amount": 40.5,
-      "casts": 0,
+      "casts": 26,
       "hits": 22,
       "level": 40.0
      },
@@ -9914,27 +13668,27 @@
       {
        "base": 18.0,
        "cap": 0,
-       "hits": 1,
        "kind": "spell",
        "level": 20,
        "per_level": 0.0,
        "scaled": true
       }
      ],
-     "rate": 0.0,
+     "rate": 1.0,
      "repeat": [
-      15.4,
-      15.4
+      2.99,
+      3.01
      ],
      "school": 8,
-     "source": "logs, logs",
-     "tank": 1.0
+     "source": "logs",
+     "tank": 0.929
     }
    ]
   },
   "8580": {
    "dungeon": "Sunken Temple",
    "level": 50,
+   "melee_ratio": 1.076,
    "name": "Atal'alarion",
    "source": "cmangos EventAI",
    "spells": [
@@ -9969,6 +13723,7 @@
   "8923": {
    "dungeon": "Blackrock Depths",
    "level": 57,
+   "melee_ratio": 1.762,
    "name": "Panzor the Invincible",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -9976,16 +13731,17 @@
   "8929": {
    "dungeon": "Blackrock Depths",
    "level": 58,
+   "melee_ratio": 1.279,
    "name": "Princess Moira Bronzebeard",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "cast": true,
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      16.0,
+      16.0
      ],
      "id": 15587,
      "name": "Mind Blast",
@@ -10000,11 +13756,68 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      14.0,
+      14.0
      ],
      "school": 32,
-     "source": "cmangos template spell, default timing",
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      2.0,
+      2.0
+     ],
+     "id": 15654,
+     "name": "Shadow Word: Pain",
+     "parts": [
+      {
+       "base": 48.0,
+       "cap": 0,
+       "hits": 5,
+       "kind": "dot",
+       "level": 20,
+       "per_level": 0.0,
+       "scaled": true,
+       "tick": 3.0
+      }
+     ],
+     "repeat": [
+      18.0,
+      18.0
+     ],
+     "school": 32,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      8.0,
+      8.0
+     ],
+     "id": 10934,
+     "name": "Smite",
+     "parts": [
+      {
+       "base": 393.0,
+       "cap": 59,
+       "kind": "spell",
+       "level": 54,
+       "per_level": 2.7,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      10.0,
+      10.0
+     ],
+     "school": 2,
+     "source": "cmangos ScriptDevAI timers",
      "tank": 1.0
     }
    ]
@@ -10012,6 +13825,7 @@
   "8983": {
    "dungeon": "Blackrock Depths",
    "level": 57,
+   "melee_ratio": 1.743,
    "name": "Golem Lord Argelmach",
    "source": "cmangos EventAI",
    "spells": [
@@ -10073,8 +13887,94 @@
    ]
   },
   "9017": {
+   "classic": [
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      6.0,
+      11.0
+     ],
+     "id": 13900,
+     "name": "Fiery Burst",
+     "parts": [
+      {
+       "base": 600.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 0.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      9.0,
+      16.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      9.0,
+      17.0
+     ],
+     "id": 14099,
+     "name": "Mighty Blow",
+     "parts": [
+      {
+       "base": 25.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 2.0
+      }
+     ],
+     "repeat": [
+      18.0,
+      24.0
+     ],
+     "school": 1,
+     "source": "cmangos",
+     "tank": 0.2
+    },
+    {
+     "cast": true,
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      12.0,
+      16.0
+     ],
+     "id": 13899,
+     "name": "Fire Storm",
+     "parts": [
+      {
+       "base": 350.0,
+       "cap": 0,
+       "kind": "spell",
+       "level": 1,
+       "per_level": 0.0,
+       "scaled": false
+      }
+     ],
+     "repeat": [
+      11.0,
+      14.0
+     ],
+     "school": 4,
+     "source": "cmangos",
+     "tank": 0.2
+    }
+   ],
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "logged_parts": {},
+   "melee_ratio": 1.44,
    "name": "Lord Incendius",
    "source": "cmangos EventAI",
    "spells": [
@@ -10165,15 +14065,16 @@
   "9018": {
    "dungeon": "Blackrock Depths",
    "level": 52,
+   "melee_ratio": 0.83,
    "name": "High Interrogator Gerstahn",
-   "source": "cmangos C++ AI, default timing",
+   "source": "cmangos ScriptDevAI",
    "spells": [
     {
      "chance": 1.0,
      "event": "timer",
      "first": [
-      5.0,
-      10.0
+      4.0,
+      4.0
      ],
      "id": 14032,
      "name": "Shadow Word: Pain",
@@ -10190,18 +14091,19 @@
       }
      ],
      "repeat": [
-      10.0,
-      20.0
+      7.0,
+      7.0
      ],
      "school": 32,
-     "source": "cmangos template spell, default timing",
-     "tank": 1.0
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 0.2
     }
    ]
   },
   "9023": {
    "dungeon": "Blackrock Depths",
    "level": 52,
+   "melee_ratio": 0.936,
    "name": "Marshal Windsor",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -10209,6 +14111,7 @@
   "9024": {
    "dungeon": "Blackrock Depths",
    "level": 52,
+   "melee_ratio": 3.926,
    "name": "Pyromancer Loregrain",
    "source": "cmangos EventAI",
    "spells": [
@@ -10282,6 +14185,7 @@
   "9025": {
    "dungeon": "Blackrock Depths",
    "level": 51,
+   "melee_ratio": 0.951,
    "name": "Lord Roccor",
    "source": "cmangos EventAI",
    "spells": [
@@ -10354,6 +14258,7 @@
   "9027": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 1.762,
    "name": "Gorosh the Dervish",
    "source": "cmangos EventAI",
    "spells": [
@@ -10413,6 +14318,7 @@
   "9028": {
    "dungeon": "Blackrock Depths",
    "level": 54,
+   "melee_ratio": 1.693,
    "name": "Grizzle",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -10420,6 +14326,7 @@
   "9029": {
    "dungeon": "Blackrock Depths",
    "level": 54,
+   "melee_ratio": 1.967,
    "name": "Eviscerator",
    "source": "cmangos EventAI",
    "spells": [
@@ -10485,6 +14392,7 @@
   "9030": {
    "dungeon": "Blackrock Depths",
    "level": 53,
+   "melee_ratio": 1.09,
    "name": "Ok'thor the Breaker",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -10492,6 +14400,7 @@
   "9031": {
    "dungeon": "Blackrock Depths",
    "level": 54,
+   "melee_ratio": 1.574,
    "name": "Anub'shiah",
    "source": "cmangos EventAI",
    "spells": [
@@ -10528,6 +14437,7 @@
   "9032": {
    "dungeon": "Blackrock Depths",
    "level": 53,
+   "melee_ratio": 1.517,
    "name": "Hedrum the Creeper",
    "source": "cmangos EventAI",
    "spells": [
@@ -10573,6 +14483,7 @@
   "9033": {
    "dungeon": "Blackrock Depths",
    "level": 57,
+   "melee_ratio": 1.949,
    "name": "General Angerforge",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -10580,6 +14491,7 @@
   "9034": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 1.071,
    "name": "Hate'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10642,6 +14554,7 @@
   "9035": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 1.152,
    "name": "Anger'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10676,6 +14589,7 @@
   "9036": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 0.984,
    "name": "Vile'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10712,6 +14626,7 @@
   "9037": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 1.644,
    "name": "Gloom'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10795,6 +14710,7 @@
   "9038": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 0.984,
    "name": "Seeth'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10885,6 +14801,7 @@
   "9039": {
    "dungeon": "Blackrock Depths",
    "level": 57,
+   "melee_ratio": 1.011,
    "name": "Doom'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -10959,6 +14876,7 @@
   "9040": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 1.174,
    "name": "Dope'rel",
    "source": "cmangos EventAI",
    "spells": [
@@ -11022,6 +14940,7 @@
   "9041": {
    "dungeon": "Blackrock Depths",
    "level": 56,
+   "melee_ratio": 0.956,
    "name": "Warder Stilgiss",
    "source": "cmangos EventAI",
    "spells": [
@@ -11083,8 +15002,11 @@
    ]
   },
   "9042": {
+   "classic": [],
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "logged_parts": {},
+   "melee_ratio": 1.296,
    "name": "Verek",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11092,6 +15014,7 @@
   "9056": {
    "dungeon": "Blackrock Depths",
    "level": 54,
+   "melee_ratio": 1.754,
    "name": "Fineous Darkvire",
    "source": "cmangos EventAI",
    "spells": [
@@ -11126,6 +15049,7 @@
   "9156": {
    "dungeon": "Blackrock Depths",
    "level": 57,
+   "melee_ratio": 1.499,
    "name": "Ambassador Flamelash",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11133,6 +15057,7 @@
   "9196": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 1.328,
    "name": "Highlord Omokk",
    "source": "cmangos EventAI",
    "spells": [
@@ -11167,6 +15092,7 @@
   "9217": {
    "dungeon": "Blackrock Spire",
    "level": 58,
+   "melee_ratio": 1.453,
    "name": "Spirestone Lord Magus",
    "source": "cmangos EventAI",
    "spells": [
@@ -11231,6 +15157,7 @@
   "9218": {
    "dungeon": "Blackrock Spire",
    "level": 58,
+   "melee_ratio": 1.877,
    "name": "Spirestone Battle Lord",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11238,6 +15165,7 @@
   "9219": {
    "dungeon": "Blackrock Spire",
    "level": 57,
+   "melee_ratio": 1.534,
    "name": "Spirestone Butcher",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11245,6 +15173,7 @@
   "9236": {
    "dungeon": "Blackrock Spire",
    "level": 58,
+   "melee_ratio": 1.932,
    "name": "Shadow Hunter Vosh'gajin",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11252,6 +15181,7 @@
   "9237": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 1.951,
    "name": "War Master Voone",
    "source": "cmangos EventAI",
    "spells": [
@@ -11417,6 +15347,7 @@
   "9319": {
    "dungeon": "Blackrock Depths",
    "level": 52,
+   "melee_ratio": 1.001,
    "name": "Houndmaster Grebmar",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11424,6 +15355,7 @@
   "9437": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Vorfalk",
    "source": "cmangos EventAI",
    "spells": [
@@ -11487,6 +15419,7 @@
   "9438": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Bethek",
    "source": "cmangos EventAI",
    "spells": [
@@ -11523,6 +15456,7 @@
   "9439": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Uggel",
    "source": "cmangos EventAI",
    "spells": [
@@ -11588,6 +15522,7 @@
   "9441": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Zimrel",
    "source": "cmangos EventAI",
    "spells": [
@@ -11624,6 +15559,7 @@
   "9442": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Ofgut",
    "source": "cmangos EventAI",
    "spells": [
@@ -11660,6 +15596,7 @@
   "9443": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 0.937,
    "name": "Dark Keeper Pelver",
    "source": "cmangos EventAI",
    "spells": [
@@ -11696,6 +15633,7 @@
   "9476": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 1.339,
    "name": "Watchman Doomgrip",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11703,6 +15641,7 @@
   "9537": {
    "dungeon": "Blackrock Depths",
    "level": 55,
+   "melee_ratio": 2.163,
    "name": "Hurley Blackbreath",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11710,6 +15649,7 @@
   "9543": {
    "dungeon": "Blackrock Depths",
    "level": 53,
+   "melee_ratio": 0.908,
    "name": "Ribbly Screwspigot",
    "source": "cmangos EventAI",
    "spells": [
@@ -11744,13 +15684,94 @@
   "9568": {
    "dungeon": "Blackrock Spire",
    "level": 60,
+   "melee_ratio": 1.899,
    "name": "Overlord Wyrmthalak",
-   "source": "cmangos, no damaging spells",
-   "spells": []
+   "source": "cmangos ScriptDevAI",
+   "spells": [
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      20.0,
+      20.0
+     ],
+     "id": 11130,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      20.0,
+      20.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      6.0,
+      6.0
+     ],
+     "id": 20691,
+     "name": "Cleave",
+     "parts": [
+      {
+       "base": 0.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 62,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      7.0,
+      7.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    },
+    {
+     "chance": 1.0,
+     "event": "timer",
+     "first": [
+      12.0,
+      12.0
+     ],
+     "id": 20686,
+     "name": "Knock Away",
+     "parts": [
+      {
+       "base": 30.0,
+       "cap": 0,
+       "kind": "weapon",
+       "level": 20,
+       "per_level": 0.0
+      }
+     ],
+     "repeat": [
+      14.0,
+      14.0
+     ],
+     "school": 1,
+     "source": "cmangos ScriptDevAI timers",
+     "tank": 1.0
+    }
+   ]
   },
   "9596": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 0.6,
    "name": "Bannok Grimaxe",
    "source": "cmangos EventAI",
    "spells": [
@@ -11782,6 +15803,7 @@
   "9718": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 0.6,
    "name": "Ghok Bashguud",
    "source": "cmangos, no damaging spells",
    "spells": []
@@ -11789,6 +15811,7 @@
   "9736": {
    "dungeon": "Blackrock Spire",
    "level": 59,
+   "melee_ratio": 1.328,
    "name": "Quartermaster Zigris",
    "source": "cmangos EventAI",
    "spells": [
@@ -11872,25 +15895,27 @@
   }
  },
  "logs": 39,
+ "melee_adjust": 1.177,
+ "melee_bosses": 65,
  "mitigation": {
   "magic": {
-   "avoid": 0.136,
-   "factor": 0.888,
-   "hits": 1235
+   "avoid": 0.172,
+   "factor": 0.88,
+   "hits": 932
   },
   "periodic": {
-   "avoid": 0.07,
-   "factor": 0.841,
-   "hits": 1305
+   "avoid": 0.064,
+   "factor": 0.839,
+   "hits": 1472
   },
   "physical": {
-   "avoid": 0.172,
-   "factor": 0.402,
-   "hits": 1575
+   "avoid": 0.157,
+   "factor": 0.399,
+   "hits": 1750
   }
  },
  "rate": 0.786,
- "rate_bosses": 28,
+ "rate_bosses": 29,
  "scale": {
   "levels": [
    19,
@@ -11910,14 +15935,14 @@
    1.06,
    1.46,
    1.526,
-   1.329,
+   1.34,
    1.935,
    2.107,
-   2.333,
-   2.558,
-   3.067,
-   3.463,
-   3.534,
+   2.323,
+   2.55,
+   3.06,
+   3.458,
+   3.62,
    3.833
   ],
   "spells": [
@@ -11927,13 +15952,14 @@
    6,
    8,
    15,
-   21,
-   26,
-   19,
+   22,
+   27,
    20,
-   6,
+   22,
+   7,
    5
   ]
  },
- "source": "Spell lists and timers: cmangos classic-db creature_ai_scripts, creature_spell_list and creature_template_spells. Spell values: mangos-classic Spell.sql (1.12 Spell.dbc). Scale, mitigation, adjustments and measured spells: the player's combat logs (pipeline/boss_spell_scan.py)."
+ "source": "Spell lists and timers: cmangos classic-db creature_ai_scripts, creature_spell_list and creature_template_spells, and the mangos-classic ScriptDevAI scripts. Melee ratios: creature_template. Spell values: mangos-classic Spell.sql (1.12 Spell.dbc). Scale, mitigation, adjustments and measured spells: the player's combat logs (pipeline/boss_spell_scan.py).",
+ "version": "9b498c0e067a8c17"
 }

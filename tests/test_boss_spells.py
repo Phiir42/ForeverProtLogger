@@ -1,10 +1,14 @@
 """Boss spell profiles: amounts, cast timing, the timeline a projected boss pull gets, and the catalog builder."""
+import json
 import random
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import boss_spell_build as build
+import boss_spell_logs as scan
+import boss_spell_model as build
 import boss_spells as bs
 import upcoming_dungeons as up
 
@@ -134,6 +138,220 @@ class BuilderTest(unittest.TestCase):
         fit = build.fit_scale(obs)
         self.assertEqual(fit["levels"], [40])
         self.assertAlmostEqual(fit["ratio"][0], 2.02)
+
+
+BOSS = 'Creature-0-1-2-3-700-0000000001,"Boss",0xa48,0x80000000'
+ME = "Player-1-00000001"
+MATE = "Player-1-00000002"
+DAMAGE_TAIL = ("Player-1-00000001,0000000000000000,100,100,0,0,0,0,0,0,0,1,1,0,0,0,0,0,44,{amount},{base},-1,1,0,0,0,"
+               "nil,nil,nil,ST")
+
+
+def line(clock, body):
+    return f"12/16/2026 01:00:{clock:06.3f}-5  {body}\n"
+
+
+def log_lines():
+    """A boss that casts Bolt on you (a cast, a hit, a hit absorbed whole) and lands Garrote, which has no cast event,
+    on you once and on a party member once."""
+    return [
+        line(0.0, f'SWING_DAMAGE,{BOSS},{ME},"Me",0x511,0x80000000,' + DAMAGE_TAIL.format(amount=50, base=60)),
+        line(2.0, f'SPELL_CAST_SUCCESS,{BOSS},{ME},"Me",0x511,0x80000000,1,"Bolt",0x4,x,0,1,1'),
+        line(2.2, f'SPELL_DAMAGE,{BOSS},{ME},"Me",0x511,0x80000000,1,"Bolt",0x4,' + DAMAGE_TAIL.format(amount=80,
+                                                                                                        base=100)),
+        line(8.0, f'SPELL_CAST_SUCCESS,{BOSS},{ME},"Me",0x511,0x80000000,1,"Bolt",0x4,x,0,1,1'),
+        line(8.2, f'SPELL_MISSED,{BOSS},{ME},"Me",0x511,0x80000000,1,"Bolt",0x4,ABSORB,nil,90,110,nil,ST'),
+        line(10.0, f'SPELL_AURA_APPLIED,{BOSS},{ME},"Me",0x511,0x80000000,2,"Garrote",0x1,DEBUFF'),
+        line(10.0, f'SPELL_DAMAGE,{BOSS},{ME},"Me",0x511,0x80000000,2,"Garrote",0x1,' + DAMAGE_TAIL.format(
+            amount=300, base=400)),
+        line(22.0, f'SPELL_AURA_APPLIED,{BOSS},{MATE},"Mate",0x512,0x80000000,2,"Garrote",0x1,DEBUFF'),
+        line(30.0, f'UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,{BOSS}'),
+    ]
+
+
+class ScanTest(unittest.TestCase):
+    def scanned(self, folder, lines, name="WoWCombatLog-121626_010000.txt"):
+        path = Path(folder) / name
+        path.write_text("".join(lines), encoding="utf-8")
+        return path
+
+    def test_casts_uses_and_absorbed_hits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.scanned(folder, log_lines())
+            data = scan.scan([str(path)], ME, Path(folder) / "scan.json")
+        rec = data["npcs"]["700"]
+        bolt, garrote = rec["spells"]["1"], rec["spells"]["2"]
+        self.assertEqual((bolt["success"], bolt["hits"], bolt["gaps"]), (2, 2, [6.0]))
+        # The hit absorbed whole counts with its absorbed amount and its amount before mitigation.
+        self.assertEqual((bolt["amount"], bolt["absorbed"], bolt["base"], bolt["miss"]), (80, 90, 210, {}))
+        self.assertEqual((garrote["success"], garrote["uses"], garrote["uses_me"]), (0, 2, 1))
+        self.assertEqual((garrote["use_first"], garrote["use_gaps"]), ([10.0], [12.0]))
+
+    def test_grown_log_is_scanned_again_alone_and_archive_copies_count_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "scan.json"
+            first = self.scanned(folder, log_lines()[:3])
+            other = self.scanned(folder, log_lines(), "WoWCombatLog-121526_010000.txt")
+            scan.scan([str(first), str(other)], ME, out)
+            first.write_text("".join(log_lines()), encoding="utf-8")
+            archived = self.scanned(folder, log_lines(), "Archive-WoWCombatLog-121526_010000.txt")
+            data = scan.scan([str(first), str(archived)], ME, out)
+            self.assertEqual(sorted(json.loads(out.read_text())["logs"]),
+                             ["WoWCombatLog-121526_010000.txt", "WoWCombatLog-121626_010000.txt"])
+        self.assertEqual(data["npcs"]["700"]["spells"]["1"]["success"], 4)
+        self.assertEqual(data["npcs"]["700"]["units"], 2)
+
+
+SCRIPT = """
+enum
+{
+    SPELL_CLEAVE     = 20691,
+    SPELL_BLAST      = 11130,
+    SPELL_BOLT       = 7588,
+};
+
+struct boss_testAI : public ScriptedAI
+{
+    void Reset() override
+    {
+        m_uiCleaveTimer = 6000;
+        m_uiBlastTimer = urand(5 * IN_MILLISECONDS, 10 * IN_MILLISECONDS);
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (m_uiCleaveTimer < uiDiff)
+        {
+            DoCastSpellIfCan(m_creature->GetVictim(), SPELL_CLEAVE);
+            m_uiCleaveTimer = 7000;
+        }
+        else
+            m_uiCleaveTimer -= uiDiff;
+
+        if (m_uiBlastTimer < uiDiff)
+        {
+            if (Unit* pTarget = m_creature->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 1))
+                if (DoCastSpellIfCan(pTarget, SPELL_BLAST) == CAST_OK)
+                    m_uiBlastTimer = urand(15000, 20000);
+        }
+        else
+            m_uiBlastTimer -= uiDiff;
+    }
+};
+
+struct boss_otherAI : public CombatAI
+{
+    boss_otherAI(Creature* creature) : CombatAI(creature, 1)
+    {
+        AddCombatAction(OTHER_BOLT, 1000u);
+    }
+
+    void ExecuteAction(uint32 action) override
+    {
+        switch (action)
+        {
+            case OTHER_BOLT:
+                if (DoCastSpellIfCan(m_creature->GetVictim(), SPELL_BOLT) == CAST_OK)
+                    ResetCombatAction(action, urand(2900, 4800));
+                break;
+        }
+    }
+};
+
+UnitAI* GetAI_boss_test(Creature* pCreature)
+{
+    return new boss_testAI(pCreature);
+}
+
+UnitAI* GetAI_boss_other(Creature* pCreature)
+{
+    return new boss_otherAI(pCreature);
+}
+
+void AddSC_boss_test()
+{
+    Script* pNewScript = new Script;
+    pNewScript->Name = "boss_test";
+    pNewScript->GetAI = &GetAI_boss_test;
+    pNewScript->RegisterSelf();
+    pNewScript = new Script;
+    pNewScript->Name = "boss_other";
+    pNewScript->GetAI = &GetAI_boss_other;
+    pNewScript->RegisterSelf();
+}
+"""
+
+
+class LogMeasureTest(unittest.TestCase):
+    def test_spell_without_casts_takes_timing_and_share_from_uses(self):
+        rec = dict(success=0, start=0, first=[], gaps=[], hits=3, miss={}, periodic=2, uses=4, uses_me=1,
+                   use_first=[6.0], use_gaps=[12.0, 12.0, 12.0], hit_list=[[90, 100, 0], [20, 30, 1], [20, 30, 1]],
+                   school="0x1", name="Garrote")
+        spell = build.measured_only(5, rec, [])
+        build.measured(spell, rec, 52, 48.0)
+        self.assertEqual((spell["first"], spell["repeat"], spell["tank"]), ([6.0, 6.0], [12.0, 12.0], 0.5))
+        self.assertGreater(spell["rate"], 0)
+        direct, dot = spell["parts"]
+        self.assertEqual((direct["kind"], direct["measured"]["amount"]), ("weapon", 100))
+        self.assertEqual((dot["kind"], dot["measured"]["amount"], dot["hits"]), ("dot", 30, 2.0))
+        self.assertEqual(bs.hit_amount(spell, dot, 52, 500, DATA), 30)
+
+    def test_late_first_casts_and_wide_gaps_stay_in_range(self):
+        spell = dict(DATA["bosses"]["900"]["spells"][1], parts=[dict(kind="weapon", base=1.0)])
+        rec = dict(success=3, start=0, first=[13.4, 11.3, 106.0], gaps=[8.2, 43.9], hits=1, miss={}, periodic=0,
+                   hit_list=[[10, 20, 0]])
+        build.measured(spell, rec, 50, 60.0, 3)
+        self.assertEqual(spell["first"], [11.3, 13.4])
+        self.assertEqual(spell["repeat"], [8.2, 43.9])
+
+    def test_script_timers(self):
+        casts = build.script_casts(SCRIPT, "boss_test")
+        self.assertEqual(casts, [(20691, (6.0, 6.0), (7.0, 7.0), "victim"),
+                                 (11130, (5.0, 10.0), (15.0, 20.0), "not tank")])
+        self.assertEqual(build.script_casts(SCRIPT, "boss_other"), [(7588, (1.0, 1.0), (2.9, 4.8), "victim")])
+
+
+class MeleeTest(unittest.TestCase):
+    def test_ratio_is_adjusted_from_level_40(self):
+        data = dict(DATA, melee_adjust=1.2, bosses={"1": dict(level=50, melee_ratio=2.0, spells=[]),
+                                                    "2": dict(level=30, melee_ratio=2.0, spells=[])})
+        self.assertAlmostEqual(bs.melee_ratio(1, data), 2.4)
+        self.assertAlmostEqual(bs.melee_ratio(2, data), 2.0)
+        self.assertIsNone(bs.melee_ratio(3, data))
+
+    def test_classic_melee_per_two_seconds(self):
+        row = dict(MinMeleeDmg="90", MaxMeleeDmg="110", DamageMultiplier="2", MeleeBaseAttackTime="1000")
+        self.assertEqual(build.classic_melee(row), 400.0)
+
+
+class RefreshTest(unittest.TestCase):
+    def test_refresh_applies_new_logs_to_the_classic_spells(self):
+        bolt = DATA["bosses"]["900"]["spells"][0]
+        base = dict(DATA, adjust={}, version="abc", bosses={"900": dict(DATA["bosses"]["900"], spells=[bolt])})
+        rec = dict(name="Chief", units=1, life=40.0, spells={"1": dict(
+            name="Bolt", school="0x4", success=4, start=0, first=[1.0], gaps=[9.0, 9.0, 9.0], hits=4, miss={},
+            periodic=0, hit_list=[[150, 150, 0]] * 4, uses=4, uses_me=4)})
+        out = build.refresh({"logs": ["a"], "npcs": {"900": rec}}, {}, {}, base)
+        boss = out["bosses"]["900"]
+        self.assertEqual(out["base"], "abc")
+        self.assertEqual(boss["classic"], [bolt])
+        self.assertEqual(boss["spells"][0]["repeat"], [9.0, 9.0])
+        self.assertEqual(boss["spells"][0]["measured"]["amount"], 150)
+        again = build.refresh({"logs": [], "npcs": {}}, {}, {}, dict(out, version="abc"))
+        self.assertEqual(again["bosses"]["900"]["spells"], [bolt])
+
+    def test_load_takes_the_refreshed_copy_only_for_the_current_catalog(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config, auto = Path(folder) / "config.json", Path(folder) / "auto.json"
+            config.write_text(json.dumps(dict(version="v1", bosses={"1": {}})), encoding="utf-8")
+            auto.write_text(json.dumps(dict(base="v1", bosses={"2": {}})), encoding="utf-8")
+            with mock.patch.object(bs, "CONFIG", config), mock.patch.object(bs, "AUTO", auto):
+                bs.load.cache_clear()
+                self.assertEqual(list(bs.load()["bosses"]), ["2"])
+                config.write_text(json.dumps(dict(version="v2", bosses={"1": {}})), encoding="utf-8")
+                bs.load.cache_clear()
+                self.assertEqual(list(bs.load()["bosses"]), ["1"])
+            bs.load.cache_clear()
 
 
 if __name__ == "__main__":

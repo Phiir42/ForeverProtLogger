@@ -437,8 +437,20 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
+        log.append(refresh_boss_spells(consts))
         import condition_shares
         log.extend(condition_shares.refresh_log(consts, WORK))
+
+
+def refresh_boss_spells(consts):
+    """Apply the logs to the boss spell catalog (boss_spell_model.refresh_from_logs()); a failure keeps the old copy."""
+    import boss_spell_model
+    import fpl_logs
+    try:
+        logs = fpl_logs.find_logs(consts, None, 0, 4102444800)
+        return boss_spell_model.refresh_from_logs(logs, consts["character"]["guid"], WORK)
+    except (OSError, ValueError, KeyError, IndexError, fpl_common.Stop) as exc:
+        return f"Could not update boss spells. {exc}"
 
 
 MODIFIERS = Path(fpl_common.ABILITY_MODS)
@@ -478,10 +490,7 @@ def build_and_install(export, reference, single, stage, sv, game_sv, deploy, ref
         return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
                         "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
 
-    # The whole-run comparison (run_orders.py) writes the picks that hold the ability orders in the comparison
-    # build_item_scores runs. It keeps its own key of what it read, so an unchanged history and installed table
-    # cost seconds. A failure or a timeout leaves the earlier picks and holds back nothing else.
-    try:
+    try:  # whole-run picks the rotation build holds; a failure or timeout keeps the earlier picks
         generate("run_orders.py", "--auto", "--sv", sv)
     except StepTimeout:
         log.append("The whole-run order comparison timed out. Keeping its earlier picks.")
