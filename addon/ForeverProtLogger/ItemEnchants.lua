@@ -1,6 +1,6 @@
 -- Enchant lines in the item tooltips. Scores compare items without their enchants (Chris, 2026-12-16); the PC
 -- scores each enchant on its own per profile (FPLGearScores.profiles[i].enchants, keyed by the enchant ID of an item
--- link or, for an enchant read without one, its name; FPLGearScores.enchants holds each one's name and slots).
+-- link as a string or, for an enchant read without one, its name; FPLGearScores.enchants holds each one's name and slots).
 -- ItemScores.lua calls worn() under a worn item's value and candidate() under a candidate's rows.
 local _, ns = ...
 local E = ns.itemEstimate
@@ -9,11 +9,11 @@ local NOTE = "Scores compare the items without enchants. An enchant line is its 
     .. " item to keep it."
 local ALTERNATIVES = 3      -- catalogue enchants listed for a slot with Shift
 
--- The enchant field of an item link, or nil for none.
+-- The enchant field of an item link as the table's key (a string), or nil for none.
 local function enchantOf(link)
     if not plain(link, "string") then return nil end
     local id = tonumber((link:match("item:%-?%d+:(%d*)")))
-    if id and id > 0 then return id end
+    if id and id > 0 then return tostring(id) end
 end
 
 local function finite(v)

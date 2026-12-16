@@ -802,13 +802,14 @@ class ItemScoresTest(unittest.TestCase):
     def enchant_table(self):
         """Enchant values as the PC writes them: the worn shield's Mithril Spike (463), the worn sword's
         Beastslayer (853), the candidate's enchant 4 and a catalogue shield enchant 7663."""
-        self.cache["enchants"] = self.game.to_lua({463: dict(name="Mithril Shield Spike", slot=17, slots=[17]),
-                                                   853: dict(name="Lesser Beastslayer", slot=16),
-                                                   4: dict(name="Crusader", slots=[16]),
-                                                   7663: dict(name="+12 Stamina", slots=[17])})
+        self.cache["enchants"] = self.game.to_lua({"463": dict(name="Mithril Shield Spike", slot=17, slots=[17]),
+                                                   "853": dict(name="Lesser Beastslayer", slot=16),
+                                                   "4": dict(name="Crusader", slots=[16]),
+                                                   "7663": dict(name="+12 Stamina", slots=[17])})
         for i, (spike, slayer, crusader, stamina) in enumerate(((3.0, 0.5, 4.0, 12.0), (2.0, 0.4, 2.0, 11.0))):
             self.cache["profiles"][i + 1]["enchants"] = self.game.to_lua(
-                {463: dict(value=spike), 853: dict(value=slayer), 4: dict(value=crusader), 7663: dict(value=stamina)})
+                {"463": dict(value=spike), "853": dict(value=slayer), "4": dict(value=crusader),
+                 "7663": dict(value=stamina)})
 
     def test_enchants_show_beside_the_item_score(self):
         self.enchant_table()

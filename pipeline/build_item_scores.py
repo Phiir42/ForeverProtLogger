@@ -247,7 +247,7 @@ def add_enchants(profile, scored, info):
     worn place in info, keyed like equipped_entries' enchant field."""
     profile["enchants"] = {}
     for key, e in scored.items():
-        profile["enchants"][key] = {k: e[k] for k in ("value", "survival", "margin", "caveats", "scenarios") if k in e}
+        profile["enchants"][key] = {k: e[k] for k in ("value", "survival", "margin", "scenarios") if k in e}
         info.setdefault(key, {k: e[k] for k in ("name", "slots", "slot", "item") if e.get(k) is not None})
 
 

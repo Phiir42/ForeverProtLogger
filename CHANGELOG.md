@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.117: Enchants scored apart from items
+
+Item scores compare items without their enchants, and each enchant gets its own value (Chris, 2026-12-16). A worn
+item's value and every swap leave out the enchant on either item (`model/enchants.py` `base_item`); Mithril Spike no
+longer counts for or against a shield. `model/enchant_values.py` scores each enchant per profile: one on worn gear
+by what taking it off would lose, one on a bag or bank item or in the catalogue by what it would add. Weapon damage
+enchants count on the worn main hand; a slaying enchant keeps its "vs <type>s" line, now on the enchant.
+
+The catalogue `config/enchants.yaml` (64 enchants) is written by `pipeline/enchant_catalog.py` from wowsims/forever's
+item database, which carries Forever's enchant IDs, with proc, spike, weapon damage, block, crit, dodge, threat and
+speed effects from Wowhead Forever's spell tooltips. Minor Speed counts 4% movement speed (Forever's spell 13890),
+not Classic's 8%.
+
+In game, `ItemEnchants.lua` adds the lines: under a worn item's value "Enchant: <name>" with its value, and with
+Shift up to three other enchants for the slot as the change from yours; under a candidate's rows "Not counted: your
+<name>" for the enchant on the item it replaces, and for an enchanted candidate "Its enchant" and "As enchanted"
+(the rows plus its enchant less yours). Estimates for items outside the table no longer note enchant lines.
+
 ## 2026-12-16: Export builder separate from its command line
 
 ### Changed

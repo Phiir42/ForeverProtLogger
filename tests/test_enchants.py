@@ -30,7 +30,7 @@ class BaseItem(unittest.TestCase):
         self.assertEqual([e["text"] for e in base["effects"]], ["Chance on hit: x"])
         self.assertEqual(base["stats"], {"Strength": 5})
         part = base["enchant_part"]
-        self.assertEqual((part["key"], part["id"], part["name"]), (803, 803, "Weapon Damage +4"))
+        self.assertEqual((part["key"], part["id"], part["name"]), ("803", 803, "Weapon Damage +4"))
         self.assertEqual(part["weapon_damage"], 4)
         self.assertEqual(part["stats"], {"Agility": 3})
         self.assertEqual([e["text"] for e in part["effects"]], ["Enchanted: Fiery Weapon"])
@@ -48,7 +48,7 @@ class BaseItem(unittest.TestCase):
     def test_a_stats_enchant_without_a_line_is_named_by_its_stats(self):
         bracer = dict(item("Shackles", "INVTYPE_WRIST", 9, link="item:17746:927:::"), enchant={"Strength": 7})
         part = enchants.enchant_part(bracer)
-        self.assertEqual((part["key"], part["name"]), (927, "+7 Strength"))
+        self.assertEqual((part["key"], part["name"]), ("927", "+7 Strength"))
         self.assertEqual(enchants.enchant_part(dict(bracer, link=None))["key"], "+7 Strength")
 
 
@@ -67,7 +67,7 @@ class Catalogue(unittest.TestCase):
     def test_records_parse_the_proc_enchants(self):
         records = {r["link"]: r for r in enchants.catalog_records()}
         crusader = enchants.enchant_part(records["item:0:1900"])
-        self.assertEqual(crusader["key"], 1900)
+        self.assertEqual(crusader["key"], "1900")
         self.assertEqual({e["kind"] for e in crusader["effects"]}, {"heal", "stats"})
         self.assertEqual(enchants.enchant_part(records["item:0:805"])["weapon_damage"], 4)
         self.assertTrue(enchants.enchant_part(records["item:0:463"])["spike"])
@@ -92,10 +92,10 @@ class Values(unittest.TestCase):
                       enchant={"Strength": 7})
         result = self.score([bracer])
         run = m.model(N_MOBS=3, START_MANA=0.5, T_PULL=30, swaps={"e": {"Strength": -7}, "i": {"Strength": -8}})
-        self.assertAlmostEqual(result["enchants"][927]["value"], -run["swaps"]["e"]["value"])
+        self.assertAlmostEqual(result["enchants"]["927"]["value"], -run["swaps"]["e"]["value"])
         self.assertAlmostEqual(result["worn"][9]["value"], -run["swaps"]["i"]["value"])
-        self.assertTrue(result["enchants"][927]["worn"])
-        self.assertEqual(result["enchants"][927]["slot"], 9)
+        self.assertTrue(result["enchants"]["927"]["worn"])
+        self.assertEqual(result["enchants"]["927"]["slot"], 9)
 
     def test_spike_crusader_and_striking_have_value(self):
         data_sword = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, link="item:17719:0:::", Strength=5),
@@ -103,11 +103,11 @@ class Values(unittest.TestCase):
         catalog = [r for r in enchants.catalog_records() if r["link"] in ("item:0:1900", "item:0:805")]
         result = self.score([SPIKED, data_sword], catalog)
         values = result["enchants"]
-        self.assertGreater(values[463]["value"], 0)       # the worn spike: what taking it off would lose
-        self.assertGreater(values[1900]["value"], 0)
-        self.assertGreater(values[805]["value"], 0)
-        self.assertIn("Procs counted at their rates", values[1900]["caveats"])
-        self.assertEqual(values[1900]["slots"], [16])
+        self.assertGreater(values["463"]["value"], 0)       # the worn spike: what taking it off would lose
+        self.assertGreater(values["1900"]["value"], 0)
+        self.assertGreater(values["805"]["value"], 0)
+        self.assertIn("Procs counted at their rates", values["1900"]["caveats"])
+        self.assertEqual(values["1900"]["slots"], [16])
 
 
 class TableFields(unittest.TestCase):
@@ -115,14 +115,14 @@ class TableFields(unittest.TestCase):
         import build_item_scores as bis
         shield = dict(SPIKED, link="|Hitem:275051:463:::::::51:1486::|h[Twilight Barrier]|h")
         out = bis.equipped_entries([shield])
-        self.assertEqual(out[17]["enchant"], 463)
+        self.assertEqual(out[17]["enchant"], "463")
         self.assertEqual(out[17]["stats"], {"Armor": 1500})
         self.assertTrue(out[17]["simple"])                  # without the spike a shield is its stats
         profile, info = {}, {}
-        bis.add_enchants(profile, {463: dict(name="Mithril Spike", worn=True, value=2.5, caveats=[], slot=17,
+        bis.add_enchants(profile, {"463": dict(name="Mithril Spike", worn=True, value=2.5, caveats=[], slot=17,
                                              item="Twilight Barrier")}, info)
-        self.assertEqual(profile["enchants"], {463: {"value": 2.5, "caveats": []}})
-        self.assertEqual(info, {463: {"name": "Mithril Spike", "slot": 17, "item": "Twilight Barrier"}})
+        self.assertEqual(profile["enchants"], {"463": {"value": 2.5}})
+        self.assertEqual(info, {"463": {"name": "Mithril Spike", "slot": 17, "item": "Twilight Barrier"}})
 
 
 if __name__ == "__main__":

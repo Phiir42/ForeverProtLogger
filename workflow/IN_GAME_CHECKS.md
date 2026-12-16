@@ -20,6 +20,13 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.117
+
+- [ ] After the next refresh and `/reload`, hover Crest of Elucidation (or another shield) with Twilight Barrier worn.
+  The rows compare the two shields without Mithril Spike, and a line "Not counted: your Mithril Shield Spike" gives
+  the spike's value. Hover the worn Twilight Barrier: an "Enchant: Mithril Shield Spike" line under its value, and
+  with Shift up to three other shield enchants as the change from the spike.
+
 ## 0.5.116
 
 - [ ] After the next refresh and `/reload`, hover Glimmering Mithril Insignia and Satchel of Potions. The pack lines

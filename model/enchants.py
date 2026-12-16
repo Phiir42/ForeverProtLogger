@@ -90,8 +90,8 @@ def stats_name(stats):
 
 def enchant_part(r):
     """The item's enchant alone, or None: dict(key, id, name, slot, equip_loc, item, stats, effects, texts, spike,
-    slaying, weapon_damage, partial). key is the enchant ID from the link when there is one (the addon looks values
-    up by it), else the name. slaying is (creature type, damage) for a slaying enchant, weapon_damage the damage a
+    slaying, weapon_damage, partial). key is the enchant ID from the link as a string when there is one (the addon
+    looks values up by it; a string so the table's keys sort), else the name. slaying is (creature type, damage) for a slaying enchant, weapon_damage the damage a
     Striking enchant adds to every swing."""
     if not has_enchant(r):
         return None
@@ -103,7 +103,7 @@ def enchant_part(r):
     slaying = next(((m.group(1), int(m.group(2))) for m in map(SLAYING.match, texts) if m), None)
     damage = r.get("enchant_weapon_damage") or next((int(m.group(1) or m.group(2))
                                                     for m in map(WEAPON_DAMAGE.match, texts) if m), None)
-    return dict(key=eid or name, id=eid or None, name=name, slot=r.get("slot"), equip_loc=r.get("equip_loc"),
+    return dict(key=str(eid) if eid else name, id=eid or None, name=name, slot=r.get("slot"), equip_loc=r.get("equip_loc"),
                 item=r.get("name"), stats=dict(r.get("enchant") or {}),
                 effects=[e for e in r.get("effects") or [] if is_enchant_text(e.get("text"))],
                 texts=texts, spike=spike, slaying=slaying, weapon_damage=damage,
