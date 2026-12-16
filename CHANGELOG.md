@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-16: Version read from the TOC, one tooltip number helper
+
+### Changed
+
+- The tests read the addon's version from the TOC, and `tests/test_version.py` checks that the Lua file, its
+  header, the README status line and a changelog heading match it.
+- `model/tooltip_numbers.py` holds the tooltip number and duration readers that `effect_text` and `paladin_mods`
+  each had.
+- `PARRY_HASTE` and `PARRY_FLOOR` name their source (the classic client's rule) and are marked unmeasured.
+
+### Removed
+
+- `item_effects.parse_lines`, which nothing called.
+
 ## 2026-12-16: Shorter simulator, replay and scoring functions
 
 ### Changed

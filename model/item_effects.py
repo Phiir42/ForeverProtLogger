@@ -418,18 +418,6 @@ def _use(rest):
     return rules.use(r)
 
 
-def parse_lines(texts):
-    """(effect records, lines nothing read) for a list of tooltip lines."""
-    effects, unread = [], []
-    for t in texts:
-        got = parse(t)
-        if got:
-            effects.extend(got)
-        else:
-            unread.append(t)
-    return effects, unread
-
-
 # ---------------------------------------------------------------------------
 # Where a proc's rate comes from, and how far it can be off
 # ---------------------------------------------------------------------------

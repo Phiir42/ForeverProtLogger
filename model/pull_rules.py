@@ -70,6 +70,8 @@ BULWARK = "Templar's Bulwark"
 # Spell 1311015 tooltip and 109 casts. Forbearance is separate from the four-minute cooldown.
 BULWARK_SECONDS, FORBEARANCE_SECONDS, BULWARK_CD = 8.0, 50.0, 240.0
 LF_SECONDS = 10.0     # Light's Fury lasts this long unused (logs: 10.0 s between applied and removed)
+# Parry haste, the classic client's rule (a parry takes 40% of the swing time off the parrying side's next swing,
+# leaving at least 20%). Not measured in Forever logs: unmeasured until a comparison is in parser validation.
 PARRY_HASTE = 0.40    # share of the swing time a parry takes off the next swing
 PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
 # Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
