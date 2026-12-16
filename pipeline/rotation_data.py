@@ -131,6 +131,11 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             if (name if ATTACKERS.fullmatch(name) else "Single boss") == label:
                 measured[name] = trial["plans"]
                 openings[name] = trial["openings"]
+        if label == "Single boss":
+            # Failed utility comparisons exclude timing samples, but the panel still needs the boss IDs.
+            for name, identity in result.get("boss_identities", {}).items():
+                if name not in profiles:
+                    profiles[name] = dict(identity, pulls=[], theory=True, model_seconds=seconds, model_mobs=mobs)
         if label not in profiles:
             profiles[label] = dict(pulls=[], theory=True, model_seconds=seconds, model_mobs=mobs)
         if not band:

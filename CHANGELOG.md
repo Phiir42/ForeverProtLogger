@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Named bosses keep their cumulative order when no comparison can preserve every utility cast.
 - Historical pulls use the preceding sheet for block value when available.
 - Enemy profiles recognize off-hand swings even when too few attacks establish a higher miss rate.
 - Historical formula replays use the recorded Holy Strike rank for weapon scaling, Holy damage and mana.

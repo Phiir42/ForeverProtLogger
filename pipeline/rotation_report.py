@@ -44,8 +44,12 @@ def analyze(data, db, consts, paths, width=128, step=.5, reference=None, refine=
     # Eight paired runs per order balance sampling error against PC refresh time, a judgement.
     runs = 16 if refine else 8
     rules = observations.replay_spells(ch.snap)
-    profiles = {}
+    profiles, identities = {}, {}
     for name, group in groups:
+        if name not in rotation_cumulative.PACKS:
+            identity = boss_identity(name, group)
+            if identity:
+                identities[name] = identity
         keys = [(s["log"], s["index"]) for s, _ in group]
         rows = [utility_timing(by_id[k], rules) for k in keys if k not in skipped]
         if not rows:
@@ -59,12 +63,12 @@ def analyze(data, db, consts, paths, width=128, step=.5, reference=None, refine=
             reason = boss_sample_exclusion(r["native"])
             if reason:
                 row["boss_exclusion"] = reason
-        result.update(boss_identity(name, group))
+        result.update(identities.get(name, {}))
         result["coverage"] = recorded_casts.ground_coverage([r["trace"] for r in rows])
         profiles[name] = result
     return dict(zone=zone, snapshot=snap["id"], level=snap["level"], runs=runs, formulas=formulas,
                 seals=seal_planner.build(data, db, consts, matched, traces),
-                combat_levels=data["selection"]["pull_levels"], profiles=profiles,
+                combat_levels=data["selection"]["pull_levels"], profiles=profiles, boss_identities=identities,
                 reference_snapshot=(reference or data)["snapshot"]["id"],
                 skipped_pulls=[dict(log=k[0], index=k[1], reason=v) for k, v in skipped.items()])
 
