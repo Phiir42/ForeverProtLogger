@@ -39,6 +39,21 @@ against 339) with a survival cost that is not higher. The band order is the Thre
 the timed search (`rotation_cumulative`), which the event simulator does not yet check for the boss band
 (`live_encounters.refine` checks only Hammer of Wrath and Exorcism there).
 
+A trial of the pack bands' order comparison (`live_encounters.compare`) on the same 98 boss pulls, with one added
+variant that drops Seal of the Crusader, kept the boss order because its two batches of 8 trials per shape chose
+different winners. Its removal table, on the same seed:
+
+| Omitted | Damage taken | Seconds | Threat per second | Net threat per second | Mana spent |
+|---|---:|---:|---:|---:|---:|
+| None | 5602 | 40.84 | 340.9 | 287.0 | 922 |
+| Seal of the Crusader | 5458 | 40.40 | 368.2 | 335.6 | 551 |
+| Holy Strike | 5764 | 41.23 | 294.0 | 243.0 | 880 |
+| Holy Shield | 5968 | 42.03 | 257.9 | 221.0 | 650 |
+
+Opening with Seal of the Crusader costs 371 mana per boss pull and lowers threat on the event simulator, while the
+timed search keeps it. The game still shows the timed search's boss order; which model decides the boss opener is
+open in the [handoff](../workflow/HANDOFF.md).
+
 ## Objective plans on the event simulator, 16 December 2026
 
 The 1, 2-4 and 5+ attacker plans (Speed, Sustain, Survival) now come from `live_encounters.event_plans`: each
