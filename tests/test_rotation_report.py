@@ -48,6 +48,21 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(result["skipped_pulls"], [dict(log="log", index=45, reason=(
             "No comparable saved Consecration rank for spell 26573 on pull 45"))])
 
+    def test_a_pull_no_shared_priority_replays_is_left_out(self):
+        from types import SimpleNamespace as NS
+
+        def select(indices, trials):
+            fits = [t for t in trials if all(t[2][i] is not None for i in indices)]
+            return fits[0] if fits else None
+        pulls = [NS(log="log", index=i, fixed=[(1.0, "Blessing of Freedom")] if i == 2 else []) for i in range(3)]
+        trials = [(["A"], False, ["r", "r", None]), (["B"], False, ["r", None, "r"]), (["C"], False, ["r", "r", None])]
+        kept, narrowed, dropped = rr._common_pulls(pulls, trials, select)
+        self.assertEqual([p.index for p in kept], [0, 1])
+        self.assertEqual(narrowed, [(["A"], False, ["r", "r"]), (["B"], False, ["r", None]), (["C"], False, ["r", "r"])])
+        self.assertEqual([(d["index"], d["reason"][:8]) for d in dropped], [(2, "1 of 3 t")])
+        self.assertIn("Blessing of Freedom", dropped[0]["reason"])
+        self.assertEqual(rr._common_pulls(pulls[:2], trials[:1], select)[2], [])
+
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):

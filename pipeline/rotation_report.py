@@ -363,6 +363,23 @@ def test_priority(pulls, priority, shield_reserve, step, keep_ending=False, *, c
     return results
 
 
+def _common_pulls(pulls, trials, select):
+    """Leave out pulls until one tested priority replays all the rest: each time the pull that the fewest
+    priorities replay. Returns the kept pulls, trials narrowed to them, and the left-out pulls with a reason."""
+    dropped = []
+    while len(pulls) > 1 and select(range(len(pulls)), trials) is None:
+        works = [sum(results[i] is not None for _, _, results in trials) for i in range(len(pulls))]
+        i = min(range(len(pulls)), key=lambda j: (works[j], j))
+        p = pulls[i]
+        fixed = ", ".join(sorted({n for _, n in p.fixed})) or "none"
+        dropped.append(dict(log=p.log, index=p.index, reason=(
+            f"{works[i]} of {len(trials)} tested priorities replay it without issues and with its recorded "
+            f"utility casts ({fixed}); no priority replays it together with the other pulls")))
+        pulls = pulls[:i] + pulls[i + 1:]
+        trials = [(order, guard, results[:i] + results[i + 1:]) for order, guard, results in trials]
+    return pulls, trials, dropped
+
+
 def compare_profile(pulls, width, step, refine=False):
     """The shared priority with the most threat that keeps the recorded total prevention, the best
     mana-matched priority, and per-pull timed searches with leave-one-out holdout results."""
@@ -383,8 +400,8 @@ def compare_profile(pulls, width, step, refine=False):
                 best = rank, priority, reserve, results
         return best
 
-    best = select(range(len(pulls)), trials)
-    if best is None:
+    pulls, trials, dropped = _common_pulls(pulls, trials, select)
+    if (best := select(range(len(pulls)), trials)) is None:
         raise ValueError("No common tested priority could preserve all fixed utility casts")
     rank, priority, reserve, policies = best
     # Historical ending mana supplies a second budget for players who want to chain pulls.
@@ -462,7 +479,7 @@ def compare_profile(pulls, width, step, refine=False):
                      mana_delta=statistics.median(o.mana_remaining - base.mana_remaining
                                                   for o, base in zip(outcomes, policies)))
     return dict(priority=[n for n in priority if any(n in p.rules.actions for p in pulls)], reserve=reserve, spacing_trials=timing,
-                policies_tested=len(trials), policy_floor=rank[0], mana_matched=efficient, pulls=rows)
+                policies_tested=len(trials), policy_floor=rank[0], mana_matched=efficient, pulls=rows, dropped=dropped)
 
 
 def replay_groups(data, db, consts, reference, formulas, matched, groups, paths, *, errors=None, traces=None):
@@ -555,7 +572,10 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
                                                       errors=errors, traces=traces):
         if not pulls:
             continue
-        profiles[name] = dict(coverage=coverage, states=states, **compare_profile(pulls, width, step, refine))
+        profile = compare_profile(pulls, width, step, refine)
+        for row in profile.pop("dropped", ()):
+            errors[row["log"], row["index"]] = row["reason"]
+        profiles[name] = dict(coverage=coverage, states=states, **profile)
     snap = data["snapshot"]
     ref_snap = (reference or data)["snapshot"]
     for name, group in groups:
