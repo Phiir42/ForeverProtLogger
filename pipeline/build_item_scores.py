@@ -447,7 +447,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     boss_mixes = boss_swings(sessions, fe.level_of(snap))
     review_samples = {}
     for label, group in groups:
-        fight, fallback, samples = encounter_inputs(group, consts)
+        fight, fallback, samples = encounter_inputs(group, consts, label)
         mix = boss_mixes.get((group[0][1].get("zone"), label))
         if mix:
             fight["swing_mix"] = mix

@@ -29,18 +29,19 @@ class Parse(unittest.TestCase):
 
 
 class Value(unittest.TestCase):
-    def test_a_use_covers_the_fears_in_its_duration_on_the_pulls_with_a_fear(self):
-        _, fear = ie.parse(INSIGNIA)
-        # 5% of pulls have a fear, so a use every 600 s reaches min(1, 60 / 30) = all of them; it covers 30 of 40 s.
+    def test_a_short_cooldown_covers_the_fears_in_its_duration_on_the_pulls_with_a_fear(self):
+        (fear,) = ie.parse("Use: Grants immunity to Fear for 30 sec. (3 Min Cooldown)")
+        # 5% of pulls have a fear, so a use every 180 s reaches min(1, 60 / 9) = all of them; it covers 30 of 40 s.
         got = ie.equivalents(fear, rates())["Threat (%)"]
         self.assertAlmostEqual(got, 100 * 0.78 * 2.0 * 30 / 40 / 40)
-        # Fears in half the pulls: a use reaches 60 / 300 of them.
-        self.assertAlmostEqual(ie.equivalents(fear, rates(fear_pulls=0.5))["Threat (%)"], got * 0.2)
+        # Fears in half the pulls: a use reaches 60 / 90 of them.
+        self.assertAlmostEqual(ie.equivalents(fear, rates(fear_pulls=0.5))["Threat (%)"], got * 60 / 90)
 
     def test_no_fears_no_value(self):
         _, fear = ie.parse(INSIGNIA)
-        self.assertEqual(ie.equivalents(fear, rates(feared_s=0.0)), {})
-        self.assertEqual(ie.equivalents(fear, rates(fear_pulls=0.0)), {})
+        self.assertIn("Threat (%)", ie.equivalents(fear, rates(boss=True)))
+        self.assertEqual(ie.equivalents(fear, rates(boss=True, feared_s=0.0)), {})
+        self.assertEqual(ie.equivalents(fear, rates(boss=True, fear_pulls=0.0)), {})
 
     def test_an_equip_share_prevents_that_share_of_the_fears(self):
         (mark,) = ie.parse("Equip: Reduces the hit chance of Stun and Fear effects against you by 1%.")
@@ -62,3 +63,34 @@ class Value(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongCooldownUses(unittest.TestCase):
+    """Chris, 16 Dec: a long-cooldown trinket use is saved for bosses (item_effects.uses_per_pull)."""
+
+    def test_long_cooldowns_are_ready_on_bosses_and_unused_on_trash(self):
+        self.assertEqual(ie.uses_per_pull(600, 70, True), 1.0)
+        self.assertEqual(ie.uses_per_pull(600, 70, False), 0.0)
+        self.assertEqual(ie.uses_per_pull(300, 70, False), 0.0)
+        self.assertAlmostEqual(ie.uses_per_pull(120, 70, False), 70 / 120)
+        self.assertAlmostEqual(ie.uses_per_pull(120, 70, True), 70 / 120)
+        self.assertEqual(ie.uses_per_pull(0, 70, True), 0.0)
+
+    def test_insignia_on_a_boss_and_on_trash(self):
+        stats, fear = ie.parse(INSIGNIA)
+        boss = rates(boss=True)
+        self.assertAlmostEqual(ie.uptime(stats, boss), 30 / 40)
+        self.assertAlmostEqual(ie.equivalents(fear, boss)["Threat (%)"], 100 * 0.78 * 2.0 * 30 / 40 / 40)
+        trash = rates(boss=False)
+        self.assertEqual(ie.uptime(stats, trash), 0.0)
+        self.assertEqual(ie.equivalents(fear, trash), {})
+
+    def test_satchel_counts_per_boss_pull(self):
+        import model_modes as mm
+        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
+        boss = mm.use_effect_stats(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=1.0))
+        self.assertEqual((boss["Use healing per pull"], boss["Use mana per pull"]), (80, 188))
+        self.assertEqual(mm.use_effect_stats(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=0.0)),
+                         {"Use healing per pull": 0.0, "Use mana per pull": 0.0})
+        self.assertIn("saved for bosses", mm.use_effect_text(satchel, dict(PULL_INTERVAL=70.0)))
+        self.assertIn("ready for the boss", mm.use_effect_text(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=1.0)))

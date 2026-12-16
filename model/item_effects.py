@@ -24,7 +24,8 @@ equivalents(effect, rates) turns one record into the model's swap stats ("Item H
 per s", "Stamina" and the rest) for one encounter, from the rates of rates(inputs): your landed weapon hits, your
 harmful spells, the swings that land on you, the pull's length and the time between pulls. Proc rates follow
 model/procs.py (a cooldown after each proc). A use effect is used once per cooldown of dungeon time, spread over
-the pulls (Chris's rule, 10 December 2026).
+the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is saved for bosses: ready on
+every boss profile and unused on trash (Chris, 16 December; uses_per_pull).
 
 DEFAULTS gives the rate a proc uses when its tooltip states none; each entry says its source or that it is a
 judgement. A use effect that summons or creates something is valued as the product in model/item_products.py.
@@ -716,7 +717,22 @@ DEFAULTS = dict(
     # 1.8 s on average). Threat follows your damage. Damage taken while feared moved in no consistent direction (lower
     # in 7 fears, higher in 4), so a fear counts no survival cost.
     fear_lost_share=0.78,
+    # Chris (16 Dec): a trinket use with a long cooldown is saved for bosses, not spent on trash. From this cooldown
+    # up, a use is ready on every boss profile and counts nothing on trash; shorter ones are used on cooldown, spread
+    # over the pulls. 5 min: the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart),
+    # so a 5 to 10 min cooldown is back by the next boss. Real cooldown timing waits for a whole-run simulation.
+    long_use_s=300.0,
 )
+
+
+def uses_per_pull(cooldown, interval, boss, defaults=None):
+    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) is saved for bosses, so 1 on a boss
+    profile and 0 on trash; a shorter one is used on cooldown, min(1, PULL_INTERVAL / cooldown)."""
+    if not cooldown:
+        return 0.0
+    if cooldown >= (defaults or DEFAULTS)["long_use_s"]:
+        return 1.0 if boss else 0.0
+    return min(1.0, interval / cooldown)
 
 
 # Seal of Fury hits that roll weapon procs, per landed white swing. LOG, 14 December (Maraudon): 1,630 Seal of Fury
@@ -760,7 +776,7 @@ def rates(inputs, defaults=None):
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
                 spell_casts=spells + 1 / 10.0, feared_s=f.get("FEARED_S") or 0.0,
-                fear_pulls=f.get("FEAR_PULLS") or 0.0, defaults=d)
+                fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")), defaults=d)
 
 
 def _type_factor(effect, r):
@@ -776,7 +792,7 @@ def proc_rate(effect, r):
     d = r["defaults"]
     if trig == "use":
         cd = effect.get("cooldown_s") or 0
-        return 0.0 if not cd else min(1.0, r["interval"] / cd) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), d) / r["t_pull"]
     if trig == "combat_start":
         return 1 / r["t_pull"]
     if trig in ("kill", "death", "low_health"):
@@ -804,8 +820,7 @@ def uptime(effect, r):
     secs = effect.get("seconds") or r["defaults"]["buff_seconds"]
     if effect["trigger"] == "use":
         cd = effect.get("cooldown_s") or 0
-        uses = min(1.0, r["interval"] / cd) if cd else 0.0
-        return uses * min(secs, r["t_pull"]) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) * min(secs, r["t_pull"]) / r["t_pull"]
     if effect["trigger"] == "combat_start":
         return min(1.0, secs / r["t_pull"])
     p = proc_rate(effect, r)
@@ -918,8 +933,9 @@ def equivalents(effect, r):
 def fear_immunity(effect, r):
     """Threat that immunity to fear keeps: the feared seconds it prevents per pull, as a share of the pull, times the
     share of your threat a feared second loses. FEARED_S is the encounter's (a boss's own pulls, or a band's), and
-    FEAR_PULLS the whole run's share of pulls with a fear. You use it on the pulls that have a fear, so a use reaches
-    min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them; inside a pull it covers the fears that fall in its
+    FEAR_PULLS the whole run's share of pulls with a fear. A long cooldown is ready on a boss and unused on trash
+    (uses_per_pull); a shorter one is used on the pulls that have a fear, so a use reaches
+    min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them. Inside a pull it covers the fears that fall in its
     duration, min(1, duration / pull length) of them. An equip effect prevents its share of the fears (all, when it
     names none). A use or equip effect only."""
     feared, share = r.get("feared_s") or 0.0, r.get("fear_pulls") or 0.0
@@ -929,11 +945,13 @@ def fear_immunity(effect, r):
     if effect["trigger"] == "equip":
         prevented = feared * effect.get("share", 1.0)
     elif effect["trigger"] == "use" and effect.get("cooldown_s"):
-        ready = min(1.0, r["interval"] / (effect["cooldown_s"] * share))
+        cd = effect["cooldown_s"]
+        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) if cd >= r["defaults"]["long_use_s"]
+                 else min(1.0, r["interval"] / (cd * share)))
         prevented = feared * ready * min(1.0, secs / r["t_pull"])
     else:
         return {}
-    return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]}
+    return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]} if prevented > 0 else {}
 
 
 def stats_for(effects, r):
