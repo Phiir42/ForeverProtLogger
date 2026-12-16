@@ -724,10 +724,10 @@ def move_share_for(lost, speed, move_seconds=2.0):
 
 class Priority:
     """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
-    a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
-    is on the target, Judgements only where they do something (under Seal of Wisdom: while the target lacks its
-    debuff), Holy Shield only with no charges left, Consecration only when none is on the ground, and no seal
-    while sim.seal_lock is set (a policy around this one keeps its seal).
+    a seal only when it is down or within refresh_window of ending, Seal of the Crusader once a pull and only until
+    its Judgement is on the target, Judgements only where they do something (under Seal of Wisdom: while the target
+    lacks its debuff), Holy Shield only with no charges left, Consecration only when none is on the ground, and no
+    seal while sim.seal_lock is set (a policy around this one keeps its seal).
 
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
     number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
@@ -772,7 +772,10 @@ class Priority:
             return False
         if name == FURY and seal == CRUSADER and not judged:
             return False
-        if name == CRUSADER and judged:
+        # Seal of the Crusader opens the pull once. Reopening on every new target cost the Maraudon boss pulls with
+        # adds 3.7 Crusader casts and 16% of their threat per second (docs/parser-validation.md); the addon opens
+        # only a lone elite with it (R.canCrusade).
+        if name == CRUSADER and (judged or sim.crusader_cast):
             return False
         # Judgement of Light as an opener: Seal of Light, Judgement, then Seal of Fury, as with the Crusader.
         lit = (seal == LIGHT or name == LIGHT) and sim.light_on_target()

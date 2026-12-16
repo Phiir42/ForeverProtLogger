@@ -2,6 +2,7 @@
 rates against the rate model, the replay of a hand-made recorded pull, and the Zul'Farrak validation when the local
 exports and logs exist."""
 import json
+import types
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -64,6 +65,17 @@ class Rules(unittest.TestCase):
         lines = replay_validation.weapon_lines([dict(weapon_check=result, rows=rows), {}])
         self.assertIn("1 of 2 pulls", " ".join(lines))
         self.assertIn("| White swings | 120.00 | 200.00 | 110.00 | 80.00 | 10.00 |", lines)
+
+    def test_crusader_opens_a_pull_once(self):
+        # A new target without the Judgement does not bring Seal of the Crusader back once it was cast this pull.
+        sim = types.SimpleNamespace(now=1.0, spells=SPELLS, mana=2000, engaged=2, health=None, seal=ps.FURY,
+                                    seal_end=30.0, seal_lock=False, crusader_cast=False, shield_charges=0,
+                                    shield_end=0.0, ground_ticks=0, crusader_on_target=lambda: False,
+                                    light_on_target=lambda: False, wisdom_on_target=lambda: False)
+        policy = ps.Priority((ps.CRUSADER, ps.JUDGE, ps.FURY))
+        self.assertTrue(policy.wants(sim, ps.CRUSADER))
+        sim.crusader_cast = True
+        self.assertFalse(policy.wants(sim, ps.CRUSADER))
 
     def test_crusader_uses_base_speed_for_power_and_hasted_speed_for_the_timer(self):
         s = setup(char=dict(CRIT=0, SPEED=2.1, W_SPEED=2.8, W_MIN=110, W_MAX=110), crusader_ap=140)

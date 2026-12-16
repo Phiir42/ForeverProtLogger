@@ -420,6 +420,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if spell.cast_time > 0:
             return self._start_cast(name, spell, target, forced)
         self.casts.append((now, name))
+        if name == CRUSADER:
+            self.crusader_cast = True
         if spell.lay_on_hands:
             self.paid += self.mana
             self.mana = 0.0
