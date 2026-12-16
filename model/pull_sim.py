@@ -410,7 +410,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.dispelled.add(running[0])
             self.counts["dispelled"] += 1
 
-    def cast(self, name, target=None, forced=False):  # noqa: C901
+    def cast(self, name, target=None, forced=False):
         """Cast `name` now. A forced cast (a replayed one) goes through whatever the state, and what it broke is
         added to the issues."""
         spell = self.spells.get(name)
@@ -428,43 +428,32 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if spell.cast_time > 0:
             return self._start_cast(name, spell, target, forced)
         self.casts.append((now, name))
+        self._pay_instant(spell, family, now)
+        self._apply(name, spell, family, target, now, forced)
+        return True
+
+    def _pay_instant(self, spell, family, now):
+        """Spend the cast's mana, dispel, and start the global cooldown and the spell's own cooldown."""
         if spell.lay_on_hands:
             self.paid += self.mana
             self.mana = 0.0
             self.mana_min = 0.0
-        elif spell.cost > 0:
-            self.paid += min(spell.cost, self.mana)
-            self.mana = max(0.0, self.mana - spell.cost)
-            self.last_spend = now
-            if self.mana < self.mana_min:
-                self.mana_min = self.mana
+        else:
+            self._pay(spell)
         if spell.dispel:
             self._dispel(now)
         if spell.gcd:
-            self.gcd_ready = now + spell.global_cooldown(name, self.gcd_scale)
+            self.gcd_ready = now + spell.global_cooldown(family, self.gcd_scale)
             self._push(self.gcd_ready, _WAKE, "gcd")
         cooldown = spell.cooldown
         if cooldown > 0:
             self.ready[family] = now + cooldown
             self._push(self.ready[family], _WAKE, family)
-        if name == EXORCISM:
-            i = self.focus if target is None else target
-            if self._exorcism_target(i, spell):
-                self._exorcism(i, spell)
-            else:
-                self.issues.append((now, name, "unverified target or damage"))
-        elif name == HOLY_SHOCK:
-            i = self.focus if target is None else target
-            if i is not None and self.state[i] == 1 and spell.holy_range is not None:
-                self._holy_shock(i, spell)
-        elif name == REPENTANCE and spell.flee_seconds:
-            i = target if target is not None and self.state[target] == 1 else self.turn_target(("Humanoid",))
-            if i is not None:
-                self._repent(i, spell)
-        elif name == JUSTICE and spell.stun_seconds:
-            i = self.focus if target is None else target
-            if i is not None and self.state[i] == 1 and not self.mobs[i].stuns:
-                self._justice(i, spell, now)
+
+    def _apply(self, name, spell, family, target, now, forced):
+        """The effect of an instant cast of name, already paid for."""
+        if name in (EXORCISM, HOLY_SHOCK, REPENTANCE, JUSTICE):
+            self._targeted(name, spell, target, now)
         elif name == BULWARK:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
@@ -480,28 +469,57 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         elif name in JUDGEMENTS:
             self._cast_judgement(name, target, now, forced)
         elif name == STRIKE:
-            # All eight dodged or parried Holy Strikes in Alcaz still applied or refreshed the buff.
-            if self.setup.shieldsworn:
-                self.spell_block_end = now + self.setup.spell_block_seconds
-            i = target if target is not None and self.state[target] == 1 else self._melee_target()
-            if i is not None:
-                self._strike(i)
+            self._cast_strike(target, now)
         elif name == SHIELD:
             self.shield_end, self.shield_charges = now + self.setup.shield_seconds, self.setup.shield_charges
             self._push(self.shield_end, _WAKE, "shield")
         elif family == GROUND:
-            if self.setup.wisdom_judged_mana:
-                # One Judgement of Wisdom roll per judged enemy standing in it, at the cast.
-                for i in range(self.n):
-                    if (self.state[i] == 1 and self.mobs[i].in_ground and self.wis_end[i] > now + EPS
-                            and self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE):
-                        self._gain(self.setup.wisdom_judged_mana, "wisdom_judged")
-            self.ground_ver += 1
-            self.ground_ticks = self.setup.ground_ticks
-            self.ground_spell = name
-            self._push(now + self.setup.ground_interval, _TICK, self.ground_ver)
-            self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
-        return True
+            self._lay_ground(name, now)
+
+    def _targeted(self, name, spell, target, now):
+        """Exorcism, Holy Shock, Repentance or Hammer of Justice on target, else on the spell's default enemy."""
+        if name == REPENTANCE:
+            if spell.flee_seconds:
+                i = target if target is not None and self.state[target] == 1 else self.turn_target(("Humanoid",))
+                if i is not None:
+                    self._repent(i, spell)
+            return
+        i = self.focus if target is None else target
+        if name == EXORCISM:
+            if self._exorcism_target(i, spell):
+                self._exorcism(i, spell)
+            else:
+                self.issues.append((now, name, "unverified target or damage"))
+        elif i is None or self.state[i] != 1:
+            return
+        elif name == HOLY_SHOCK:
+            if spell.holy_range is not None:
+                self._holy_shock(i, spell)
+        elif spell.stun_seconds and not self.mobs[i].stuns:
+            self._justice(i, spell, now)
+
+    def _cast_strike(self, target, now):
+        """Holy Strike on target, else the melee target."""
+        # All eight dodged or parried Holy Strikes in Alcaz still applied or refreshed the buff.
+        if self.setup.shieldsworn:
+            self.spell_block_end = now + self.setup.spell_block_seconds
+        i = target if target is not None and self.state[target] == 1 else self._melee_target()
+        if i is not None:
+            self._strike(i)
+
+    def _lay_ground(self, name, now):
+        """Consecration: its Wisdom rolls at the cast, then its ticks."""
+        if self.setup.wisdom_judged_mana:
+            # One Judgement of Wisdom roll per judged enemy standing in it, at the cast.
+            for i in range(self.n):
+                if (self.state[i] == 1 and self.mobs[i].in_ground and self.wis_end[i] > now + EPS
+                        and self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE):
+                    self._gain(self.setup.wisdom_judged_mana, "wisdom_judged")
+        self.ground_ver += 1
+        self.ground_ticks = self.setup.ground_ticks
+        self.ground_spell = name
+        self._push(now + self.setup.ground_interval, _TICK, self.ground_ver)
+        self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
 
     def _cast_judgement(self, name, target, now, forced):
         if self.seal is not None and self.seal_end > now + EPS:
@@ -593,106 +611,141 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         return True
 
     # ----- the run -----
-    def run(self):  # noqa: C901
+    def run(self):
         """Stop at player death, encounter completion or the time limit. Return the pull's
         Result: length, threat in total and per enemy, damage taken, lowest health, mana and the per-spell counts."""
         heap = self.heap
         end = self.enc.max_seconds
+        handlers = _EVENT_HANDLERS
         while heap and not self.over:
             when, _, kind, arg = heapq.heappop(heap)
             if when > end:
                 break
             self._advance(when)
-            if self.over:
+            if self.over or kind == _END:
                 break
-            if kind == _MOB_SWING:
-                i, ver = arg[0], arg[1]
-                if ver == -1 and self._held(i, when, kind, arg):
-                    continue
-                if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
-                    self._mob_swing(i)
-            elif kind == _SWING:
-                if arg == self.swing_ver:
-                    self._swing()
-            elif kind == _TICK:
-                if arg == self.ground_ver and self.ground_ticks:
-                    self._tick()
-            elif kind == _ARRIVE:
-                self._arrive(arg)
-            elif kind == _LEAVE:
-                self._gone(arg, died=True)
-            elif kind == _DIE:
-                i, ver = arg
-                if self.state[i] == 1 and ver == self.ver[i]:
-                    self._group(i, when)
-                    self._gone(i, died=True)
-            elif kind == _CAST:
-                self.cast(arg[0], arg[1], forced=True)
-            elif kind == _PRIEST_SHIELD:
-                self.priest_pool, self.priest_end = arg
-            elif kind == _RET_CHANGE:
-                self.ret_on = arg
-            elif kind == _FURY_CHANGE:
-                self._set_fury(arg)
-                if not arg:
-                    self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
-            elif kind == _MAX_HEALTH:
-                self._max_health(arg)
-            elif kind == _TARGET:
-                self._retarget(arg)
-            elif kind == _HEAL:
-                i, amount, source = arg[:3]
-                if source is not None and self._held(source, when, kind, arg):
-                    continue
-                if self.state[i] == 1 and (source is None or self.state[source] != 2):
-                    self._enemy_healed(i, amount, when)
-            elif kind == _HEALER:
-                if arg[0] == "free":
-                    if self.health is not None and self.died_at is None:
-                        self._healer_acts(when)
-                else:
-                    self._healed(*arg)
-            elif kind == _SELF_HEAL:
-                self._healed("self", arg)
-            elif kind == _SPECIAL_BLOCK:
-                self._special_block(arg, when)
-            elif kind == _SPECIAL_REDOUBT:
-                if self.state[arg] == 1:
-                    self._redoubt()
-            elif kind == _SPECIAL_CONTACT:
-                if self.died_at is None:
-                    self.ogre.contact(self.now)
-            elif kind == _FINISH:
-                if self.casting is not None and arg == self.casting[2]:
-                    self._finish()
-            elif kind in (_MAGIC, _OTHER):
-                source = arg[0]
-                if source is not None and self._held(source, when, kind, arg):
-                    continue
-                if kind == _MAGIC:
-                    self._magic_hit(*arg[:3])
-                elif source is not None or len(arg) == 2 or arg[2] not in self.dispelled:
-                    self._other_damage(arg, when)
-            elif kind == _MANA:
-                self._external_mana(arg)
-            elif kind == _EXTRA:
-                if self.focus is not None:
-                    self._deal(self.focus, arg, "party")
-                    self._landed(self.focus)
-            elif kind == _MOVE:
-                self.moving = arg > 0
-                if not self.moving and self.swing_waiting:
-                    self._swing()
-            elif kind == _WAKE:
-                if arg == "group":
-                    self._set_rates()
-                elif arg == "melee" and self.swing_waiting:
-                    self._swing()
-            elif kind == _END:
-                break
+            if handlers[kind](self, when, arg) is _HELD:
+                continue
             if not self.over and self.policy is not None and self.engaged:
                 self.policy(self)
         return self._result(end)
+
+    # Event handlers, one per event kind (_EVENT_HANDLERS at the end of the module). A handler returns _HELD when
+    # it put the event back on the queue for later; the policy doesn't act on a held event.
+
+    def _on_mob_swing(self, when, arg):
+        i, ver = arg[0], arg[1]
+        if ver == -1 and self._held(i, when, _MOB_SWING, arg):
+            return _HELD
+        if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
+            self._mob_swing(i)
+        return None
+
+    def _on_swing(self, when, arg):
+        if arg == self.swing_ver:
+            self._swing()
+
+    def _on_tick(self, when, arg):
+        if arg == self.ground_ver and self.ground_ticks:
+            self._tick()
+
+    def _on_arrive(self, when, arg):
+        self._arrive(arg)
+
+    def _on_leave(self, when, arg):
+        self._gone(arg, died=True)
+
+    def _on_die(self, when, arg):
+        i, ver = arg
+        if self.state[i] == 1 and ver == self.ver[i]:
+            self._group(i, when)
+            self._gone(i, died=True)
+
+    def _on_cast(self, when, arg):
+        self.cast(arg[0], arg[1], forced=True)
+
+    def _on_priest_shield(self, when, arg):
+        self.priest_pool, self.priest_end = arg
+
+    def _on_ret_change(self, when, arg):
+        self.ret_on = arg
+
+    def _on_fury_change(self, when, arg):
+        self._set_fury(arg)
+        if not arg:
+            self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
+
+    def _on_max_health(self, when, arg):
+        self._max_health(arg)
+
+    def _on_target(self, when, arg):
+        self._retarget(arg)
+
+    def _on_heal(self, when, arg):
+        i, amount, source = arg[:3]
+        if source is not None and self._held(source, when, _HEAL, arg):
+            return _HELD
+        if self.state[i] == 1 and (source is None or self.state[source] != 2):
+            self._enemy_healed(i, amount, when)
+        return None
+
+    def _on_healer(self, when, arg):
+        if arg[0] != "free":
+            self._healed(*arg)
+        elif self.health is not None and self.died_at is None:
+            self._healer_acts(when)
+
+    def _on_self_heal(self, when, arg):
+        self._healed("self", arg)
+
+    def _on_special_block(self, when, arg):
+        self._special_block(arg, when)
+
+    def _on_special_redoubt(self, when, arg):
+        if self.state[arg] == 1:
+            self._redoubt()
+
+    def _on_special_contact(self, when, arg):
+        if self.died_at is None:
+            self.ogre.contact(self.now)
+
+    def _on_finish(self, when, arg):
+        if self.casting is not None and arg == self.casting[2]:
+            self._finish()
+
+    def _on_magic(self, when, arg):
+        source = arg[0]
+        if source is not None and self._held(source, when, _MAGIC, arg):
+            return _HELD
+        self._magic_hit(*arg[:3])
+        return None
+
+    def _on_other(self, when, arg):
+        source = arg[0]
+        if source is not None and self._held(source, when, _OTHER, arg):
+            return _HELD
+        if source is not None or len(arg) == 2 or arg[2] not in self.dispelled:
+            self._other_damage(arg, when)
+        return None
+
+    def _on_mana(self, when, arg):
+        self._external_mana(arg)
+
+    def _on_extra(self, when, arg):
+        if self.focus is not None:
+            self._deal(self.focus, arg, "party")
+            self._landed(self.focus)
+
+    def _on_move(self, when, arg):
+        self.moving = arg > 0
+        if not self.moving and self.swing_waiting:
+            self._swing()
+
+    def _on_wake(self, when, arg):
+        if arg == "group":
+            self._set_rates()
+        elif arg == "melee" and self.swing_waiting:
+            self._swing()
 
     def _retarget(self, i):
         """A recorded change of your melee target to enemy i."""
@@ -780,3 +833,17 @@ def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
     casts. Run k uses seed + k for every way of playing, so two policies meet the same enemy swing rolls and
     their difference carries less chance."""
     return [Pull(setup, encounter, start, policy, casts, seed + k).run() for k in range(runs)]
+
+
+# What an event handler returns when it put the event back on the queue (Pull._held).
+_HELD = object()
+_EVENT_HANDLERS = {
+    _MOB_SWING: Pull._on_mob_swing, _SWING: Pull._on_swing, _TICK: Pull._on_tick, _ARRIVE: Pull._on_arrive,
+    _LEAVE: Pull._on_leave, _DIE: Pull._on_die, _CAST: Pull._on_cast, _PRIEST_SHIELD: Pull._on_priest_shield,
+    _RET_CHANGE: Pull._on_ret_change, _FURY_CHANGE: Pull._on_fury_change, _MAX_HEALTH: Pull._on_max_health,
+    _TARGET: Pull._on_target, _HEAL: Pull._on_heal, _HEALER: Pull._on_healer, _SELF_HEAL: Pull._on_self_heal,
+    _SPECIAL_BLOCK: Pull._on_special_block, _SPECIAL_REDOUBT: Pull._on_special_redoubt,
+    _SPECIAL_CONTACT: Pull._on_special_contact, _FINISH: Pull._on_finish, _MAGIC: Pull._on_magic,
+    _OTHER: Pull._on_other, _MANA: Pull._on_mana, _EXTRA: Pull._on_extra, _MOVE: Pull._on_move,
+    _WAKE: Pull._on_wake,
+}
