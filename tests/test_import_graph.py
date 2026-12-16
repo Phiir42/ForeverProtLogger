@@ -79,7 +79,7 @@ SHARED_SCRIPTS = {
     "dungeon_history", "enemy_health", "enemy_profiles", "forever_prot_weights_model", "fpl_refresh",
     "gear_comparison", "holdout_runs", "incoming_healing", "log_sheet_replays",
     "pull_sim_report", "reckoning_rate", "redoubt_rate", "rotation_theory", "self_checks",
-    "shieldsworn_respec", "sim_errors", "switch_thresholds", "talent_events", "talent_path", "threat_join",
+    "sim_errors", "switch_thresholds", "threat_join",
     "wisdom_calibration",
 }
 

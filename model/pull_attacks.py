@@ -502,6 +502,10 @@ class YourAttacks:
                 and self.rng_talent.random() >= self.tables[i]["hsh_miss"]):
             self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
         if self.refund > 0:
+            if self.setup.shared_strike_refund:
+                if self.now + EPS < self.refund_ready:
+                    return
+                self.refund_ready = self.now + self.refund_icd
             self._gain(self.refund, "talent")
 
     def _tick(self):

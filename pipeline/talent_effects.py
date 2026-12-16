@@ -1,0 +1,291 @@
+"""Apply talent changes to an event setup relative to the ranks already on its sheet."""
+from dataclasses import replace
+import re
+
+import _paths  # noqa: F401
+import pull_sim as ps
+import talent_tree as tt
+
+HOJ = "Improved Hammer of Justice"
+GCD = 1.5  # base global cooldown in seconds from the saved spellbook
+# Vindication: about 11% of damaging melee attacks applied it, about 1 in 10 resisted (a Wowhead /forever comment on
+# spell 9452, 34 fights; unmeasured in Chris's logs); 30 s.
+VINDICATION_CHANCE, VINDICATION_SECONDS = 0.10, 30.0
+# Seal of Command: 65 mana at rank 1 (Wowhead /forever spell 20375), scaled to the level-51 rank by its Judgement
+# (85 to 90 at 51 against 69 to 73 at rank 1); Judgement range from the snapshot's tooltip.
+COMMAND_COST, COMMAND_JUDGEMENT = 80.0, (85.0, 90.0)
+# Holy Shock and Repentance: Wowhead /forever spells 20473 (225 mana, 10 s) and 20066 (60 mana, 60 s, 6 s).
+HOLY_SHOCK_COST, HOLY_SHOCK_COOLDOWN = 225.0, 10.0
+# Additional talents offered to the cumulative search with full=True.
+FULL_TREE = ("Vengeance", "Eye for an Eye", "Spiritual Focus", "Reverence", "Consecrated Ground", "Healing Light",
+             "Champion of the Light", "Purifying Power", "Seal of Command", "Holy Shock", "Repentance",
+             "Divine Precision")
+REPENTANCE_COST, REPENTANCE_COOLDOWN, REPENTANCE_SECONDS = 60.0, 60.0, 6.0
+SEALS = ("SOF_BASE", "C_SOF", "JOF_BASE", "C_JOF")
+
+
+def number(text, pattern, default):
+    m = re.search(pattern, text or "")
+    return float(m[1]) if m else default
+
+
+def sheet_char(ctx, char, ranks):
+    """A copy of a character sheet (the model's CHAR keys) with these ranks' sheet effects, against the saved
+    ranks'."""
+    r0, per, a = ctx.saved, ctx.per, ctx.assumptions
+    c = dict(char)
+
+    def gain(name, i=0):
+        return per[name][i] * (ranks[name] - r0[name]) if name in per else 0.0
+
+    crit = gain("Conviction")
+    c["CRIT"] += crit
+    if c.get("HOLY_CRIT") is not None:
+        c["HOLY_CRIT"] += crit
+    if "Toughness" in per:
+        t = per["Toughness"][0] / 100
+        items = tt.item_armor(ctx.base)
+        if items:
+            c["ARMOR"] += t * (ranks["Toughness"] - r0["Toughness"]) * items
+        else:
+            c["ARMOR"] *= (1 + t * ranks["Toughness"]) / (1 + t * r0["Toughness"])
+    defense = gain("Anticipation")
+    c["DEF"] += defense
+    for k in ("DODGE", "PARRY", "BLOCK"):
+        c[k] += 0.04 * defense
+    c["PARRY"] += gain("Deflection")
+    if "Divine Strength" in per:
+        s = per["Divine Strength"][0] / 100
+        more = c["STR"] * ((1 + s * ranks["Divine Strength"]) / (1 + s * r0["Divine Strength"]) - 1)
+        ap = a["AP_PER_STR"] * more
+        c["STR"] += more
+        c["AP"] += ap
+        # 14 attack power is 1 damage per second of the weapon, at its own swing time (SPEED has haste in it)
+        swing = c.get("W_SPEED") or c["SPEED"]
+        c["W_MIN"] += ap / 14 * swing
+        c["W_MAX"] += ap / 14 * swing
+    if "Divine Intellect" in per:
+        s = per["Divine Intellect"][0] / 100
+        more = c["INT"] * ((1 + s * ranks["Divine Intellect"]) / (1 + s * r0["Divine Intellect"]) - 1)
+        c["INT"] += more
+        c["MANA"] += a["MANA_PER_INT"] * more
+        if c.get("HOLY_CRIT") is not None:
+            c["HOLY_CRIT"] += more / a["INT_PER_SPELL_CRIT"]
+    return c
+
+
+def insert_after(order, name, anchors):
+    """The order with name put in after the first of the anchors it has, or first."""
+    for anchor in anchors:
+        if anchor in order:
+            at = order.index(anchor) + 1
+            return order[:at] + (name,) + order[at:]
+    return (name,) + order
+
+
+def shifted(table, melee, spell):
+    """A hit table function with your misses lowered: melee off every miss (sheet hit), spell off the Holy
+    spells' (Judgement, Consecration, Holy Shield, Retribution Aura)."""
+    rows = {}
+
+    def out(level):
+        row = rows.get(level)
+        if row is None:
+            row = dict(table(level))
+            row["own_miss"] = max(0.0, row["own_miss"] - melee)
+            for key in ("judge_miss", "cons_miss", "hsh_miss", "ret_miss"):
+                row[key] = max(0.0, row[key] - melee - spell)
+            rows[level] = row
+        return row
+    return out
+
+
+class TalentEffects:
+    """Relative talent changes on recorded and described fights."""
+
+    def __init__(self, ctx, spread=False):
+        self.ctx, self.spread = ctx, spread
+        strike = ctx.nodes.get("Shieldsworn")
+        self.sworn_seconds = number(strike and strike["text"], r"cooldown of your Holy Strike ability by (\d+) sec",
+                                    4.0)
+
+    def changed(self, ranks):
+        r0 = self.ctx.saved
+        return {n: ranks[n] - r0[n] for n in ranks if ranks[n] != r0.get(n, 0)}
+
+    def build_case(self, sheet, enc, ranks, stamina=0.0):
+        """(sheet, encounter) for one pull with the ranks' effects, against the saved ranks'."""
+        ctx, per, r0 = self.ctx, self.ctx.per, self.ctx.saved
+        diff = self.changed(ranks)
+        char = sheet_char(ctx, sheet.char, ranks) if diff else dict(sheet.char)
+        if stamina:
+            char["HP"] += stamina
+        values, talents, spells = dict(sheet.values), dict(sheet.talents), dict(sheet.spells)
+        fields = {}
+
+        def scaled(name, i=0):      # (1 + per-rank percent x rank) over the saved rank's
+            s = per[name][i] / 100
+            return (1 + s * ranks[name]) / (1 + s * r0[name])
+
+        def cut(name, i=0):         # (1 - per-rank percent x rank) over the saved rank's
+            s = per[name][i] / 100
+            return (1 - s * ranks[name]) / (1 - s * r0[name])
+
+        if "Iron Creed" in diff:
+            talents["HSTRIKE_THREAT"] = talents["HSTRIKE_THREAT"] * scaled("Iron Creed")
+            fields["iron_creed"] = per["Iron Creed"][1] / 100 * ranks["Iron Creed"]
+        if "Sacred Arbiter" in diff:
+            fields["strike_damage"] = sheet.strike_damage * scaled("Sacred Arbiter")
+        if "Improved Seals" in diff:
+            for key in SEALS:
+                values[key] = values[key] * scaled("Improved Seals")
+        if "Shieldsworn" in diff and ps.STRIKE in spells:
+            fields["shieldsworn"] = bool(ranks["Shieldsworn"])
+            s = spells[ps.STRIKE]
+            change = self.sworn_seconds * diff["Shieldsworn"]
+            spells[ps.STRIKE] = replace(s, cooldown=max(s.gcd, s.cooldown - change))
+        if "Sanctified Judgement" in diff:
+            # Forever spell 1311074 gives 33%, 66%, 100% and 20%, 40%, 60% of the judged seal cost.
+            r = ranks["Sanctified Judgement"]
+            fields["judgement_return"] = ((0., .33, .66, 1.)[r], min(1.0, per["Sanctified Judgement"][0] * r / 100))
+        if HOJ in diff and ps.JUSTICE in spells:
+            s = spells[ps.JUSTICE]
+            spells[ps.JUSTICE] = replace(s, cooldown=max(0.0, s.cooldown - per[HOJ][0] * diff[HOJ]))
+        cost = cut("Benediction") if "Benediction" in diff else 1.0
+        ground = cut("Holy Conduit") if "Holy Conduit" in diff else 1.0
+        if cost != 1.0 or ground != 1.0:
+            for name, s in spells.items():
+                # Benediction covers instant spells. Holy Conduit's saved rank text names four spells.
+                factor = cost if not s.cast_time and s.heal is None else 1.
+                if (s.family or name) in (ps.GROUND, ps.HOLY_WRATH, ps.EXORCISM, ps.HAMMER):
+                    factor *= ground
+                spells[name] = replace(s, cost=s.cost * factor)
+        if "Improved Judgement" in diff and ps.JUDGE in spells:
+            s = spells[ps.JUDGE]
+            spells[ps.JUDGE] = replace(s, cooldown=s.cooldown - per["Improved Judgement"][0] * diff["Improved Judgement"])
+        talents, values, spells, fields, char, enc = self.full_tree(sheet, enc, ranks, talents, values, spells, fields,
+                                                                   char)
+        sheet = replace(sheet, char=char, values=values, talents=talents, spells=spells, **fields)
+        return sheet, enc
+
+    def rank_value(self, name, pattern, default):
+        """A talent's number per rank from its rank text (the saved rank's text, or rank 1's at rank 0)."""
+        node = self.ctx.nodes.get(name)
+        if node is None:
+            return default
+        return number(node["text"], pattern, default * max(1, node["rank"])) / max(1, node["rank"])
+
+    def full_tree(self, sheet, enc, ranks, talents, values, spells, fields, char):
+        """Additional changes relative to the saved ranks, including Protection talents a
+        build leaves out and the Holy and Retribution talents the saved build lacks."""
+        r0, nodes = self.ctx.saved, self.ctx.nodes
+
+        def rank(name):
+            return ranks.get(name, 0) if name in nodes else 0
+
+        def moved(name):
+            return name in nodes and rank(name) != r0.get(name, 0)
+
+        def share(name):            # rank over the saved rank, for a saved talent whose effect scales with rank
+            return rank(name) / r0[name] if r0.get(name) else float(rank(name) > 0)
+
+        if moved("Redoubt"):
+            # Its proc chance scales with rank (10% at 5/5); the block bonus scaled instead keeps the mean block.
+            talents["REDOUBT"] = talents["REDOUBT"] * share("Redoubt")
+        if moved("Reckoning"):
+            talents["RECK_BLOCK"] = talents["RECK_BLOCK"] * share("Reckoning")
+            talents["RECK_CRIT"] = talents["RECK_CRIT"] * share("Reckoning")
+        if moved("Improved Righteous Fury"):
+            talents["IMP_RF"] = self.rank_value("Improved Righteous Fury", r"reduced by (\d+)%", 4.0) / 100 \
+                * rank("Improved Righteous Fury")
+        if moved("Shield Specialization"):
+            per = self.rank_value("Shield Specialization", r"absorbed by your shield by (\d+)%", 15.0) / 100
+            talents["SHIELD_SPEC"] = 1 + per * rank("Shield Specialization")
+            values["SS_REFUND"] = values["SS_REFUND"] * share("Shield Specialization")
+        if moved("Sacred Duty"):
+            back = r0.get("Sacred Duty", 0) - rank("Sacred Duty")
+            cd = self.rank_value("Sacred Duty", r"spells by (\d+) sec", 30.0)
+            forb = self.rank_value("Sacred Duty", r"Forbearance by (\d+) sec", 5.0)
+            for name in (ps.BULWARK, "Divine Shield", "Divine Protection"):
+                if name in spells:
+                    spells[name] = replace(spells[name], cooldown=spells[name].cooldown + cd * back)
+            fields["forbearance_seconds"] = sheet.forbearance_seconds + forb * back
+        for name, spell in (("Templar's Bulwark", ps.BULWARK), ("Holy Shield", ps.SHIELD),
+                            ("Swift Judgement", ps.SWIFT)):
+            if name in nodes and not rank(name):
+                spells.pop(spell, None)
+        if "Holy Shield" in nodes and not rank("Holy Shield"):
+            talents["HOLY_SHIELD"] = False
+        melee = spell = 0.0
+        if moved("Precision"):
+            melee = self.rank_value("Precision", r"hit by (\d+)%", 1.0) * (rank("Precision") - r0["Precision"])
+            char["HIT"] = char["HIT"] + melee
+        if rank("Divine Precision"):
+            spell = self.rank_value("Divine Precision", r"Holy spells by (\d+)%", 2.0) * rank("Divine Precision")
+        if melee or spell:
+            fields["table"] = shifted(sheet.table, melee / 100, spell / 100)
+        if rank("Vindication"):
+            fields["vindication"] = (VINDICATION_CHANCE, self.rank_value("Vindication", r"Power by (\d+)", 58.0)
+                                     * rank("Vindication"), VINDICATION_SECONDS, self.spread)
+        if rank("Vengeance"):
+            fields["vengeance"] = (self.rank_value("Vengeance", r"dealt by (\d+)%", 1.0) / 100 * rank("Vengeance"),
+                                   5, 30.0)
+        if rank("Eye for an Eye"):
+            fields["crit_reflect"] = self.rank_value("Eye for an Eye", r"cause (\d+)%", 5.0) / 100 \
+                * rank("Eye for an Eye")
+        if rank("Spiritual Focus"):
+            fields["focus_chance"] = self.rank_value("Spiritual Focus", r"a (\d+)% chance", 14.0) / 100 \
+                * rank("Spiritual Focus")
+        if rank("Reverence"):
+            fields["casting_regen"] = self.rank_value("Reverence", r"Allows (\d+)%", 15.0) / 100 * rank("Reverence")
+        if rank("Consecrated Ground"):
+            fields["ground_bonus"] = self.rank_value("Consecrated Ground", r"(\d+)% increased", 5.0) / 100 \
+                * rank("Consecrated Ground")
+        if rank("Healing Light"):
+            more = 1 + self.rank_value("Healing Light", r"by (\d+)%", 4.0) / 100 * rank("Healing Light")
+            for name in (ps.HOLY_LIGHT, ps.FLASH):
+                if name in spells and spells[name].heal:
+                    lo, hi = spells[name].heal
+                    spells[name] = replace(spells[name], heal=(lo * more, hi * more))
+        if rank("Champion of the Light"):
+            r = rank("Champion of the Light")
+            char["SP"] = char["SP"] + self.rank_value("Champion of the Light", r"(\d+)% of your Intellect", 12.0) \
+                / 100 * r * char["INT"]
+            if ps.HAMMER in spells:
+                cut = self.rank_value("Champion of the Light", r"Hammer of Wrath by ([\d.]+) sec", 0.2) * r
+                spells[ps.HAMMER] = replace(spells[ps.HAMMER], cast_time=max(0.0, spells[ps.HAMMER].cast_time - cut))
+        if rank("Purifying Power") and ps.EXORCISM in spells:
+            cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%", 17.0) / 100 * rank("Purifying Power")
+            spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
+        if rank("Seal of Command"):
+            spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST, gcd=GCD)
+            fields["command"] = (ps.COMMAND_PPM, self.rank_value("Seal of Command", r"equal to (\d+)%", 70.0) / 100,
+                                 *COMMAND_JUDGEMENT)
+        if rank("Holy Shock"):
+            low, high = (number(nodes["Holy Shock"]["text"], p, d) for p, d in ((r"causing (\d+) to", 161.0),
+                                                                                (r"to (\d+) Holy damage", 172.0)))
+            spells[ps.HOLY_SHOCK] = ps.Spell(cost=HOLY_SHOCK_COST, cooldown=HOLY_SHOCK_COOLDOWN, gcd=GCD,
+                                             holy_range=(low, high))
+        if rank("Repentance"):
+            spells[ps.REPENTANCE] = ps.Spell(cost=REPENTANCE_COST, cooldown=REPENTANCE_COOLDOWN, gcd=GCD,
+                                             flee_seconds=REPENTANCE_SECONDS)
+            # Upper bound: the pulls carry no creature types, so every enemy counts as a Humanoid.
+            enc = replace(enc, mobs=tuple(m if m.creature_type else replace(m, creature_type="Humanoid")
+                                          for m in enc.mobs))
+        return talents, values, spells, fields, char, enc
+
+    def orders_for(self, b, spells):
+        """The band's orders a build can play: the base orders without spells it lacks, then with Seal of Command
+        in place of Seal of Fury, Holy Shock after Holy Shield and Repentance first where it has them."""
+        out = []
+        for order in b["orders"]:
+            order = tuple(n for n in order if n in spells)
+            if order not in out:
+                out.append(order)
+        if ps.COMMAND in spells:
+            out += [tuple(ps.COMMAND if n == ps.FURY else n for n in o) for o in out if ps.FURY in o]
+        if ps.HOLY_SHOCK in spells:
+            out += [insert_after(o, ps.HOLY_SHOCK, (ps.SHIELD, ps.SWIFT, ps.JUDGE)) for o in out]
+        if ps.REPENTANCE in spells:
+            out += [(ps.REPENTANCE,) + o for o in out]
+        return out

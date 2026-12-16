@@ -27,7 +27,7 @@ import fpl_common
 import gear_comparison
 import item_effects
 import pull_rules
-import talent_events as te
+import talent_history as te
 from generated import write_atomic
 
 

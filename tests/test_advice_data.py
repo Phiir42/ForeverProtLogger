@@ -21,7 +21,7 @@ STEPS = [dict(level=49, name="Iron Creed", rank=2, max=3, value=5.7),
 
 
 def plan(**changes):
-    return dict(dict(schema=ad.SCHEMA, character_guid=GUID, level=48, snapshot_id=7, points=sum(SAVED.values()),
+    return dict(dict(model="described", schema=ad.SCHEMA, character_guid=GUID, level=48, snapshot_id=7, points=sum(SAVED.values()),
                      saved=dict(SAVED), steps=[dict(s) for s in STEPS]), **changes)
 
 
@@ -53,7 +53,10 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(ad.usable({"schema": ad.SCHEMA}, GUID, 48, SAVED))           # a cut-off file
 
     def test_a_plan_from_the_other_search_is_searched_again(self):
-        self.assertTrue(ad.usable(plan(), GUID, 48, SAVED, "formula"))                # older plans have no model
+        old = plan()
+        del old["model"]
+        self.assertFalse(ad.usable(old, GUID, 48, SAVED))
+        self.assertFalse(ad.usable(plan(model="formula"), GUID, 48, SAVED))
         self.assertFalse(ad.usable(plan(), GUID, 48, SAVED, "events"))
         self.assertTrue(ad.usable(plan(model="events"), GUID, 48, SAVED, "events"))
 
@@ -173,6 +176,15 @@ class MainTest(unittest.TestCase):
             self.assertEqual(again.call_count, 1)                           # kept from the plan file
             _, forced = self.run_main(d, "--plan", str(plan_file), "--replan", orders=orders)
             self.assertEqual(forced.call_count, 2)
+
+    def test_a_failed_replan_keeps_the_current_builds_usable_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "talents.json")
+            self.run_main(d, "--plan", path)
+            failing = mock.Mock(side_effect=ValueError("incomplete history"))
+            table, _ = self.run_main(d, "--plan", path, "--replan", orders=failing)
+            failing.assert_called_once()
+            self.assertEqual(table.talents.steps[1].name, STEPS[0]["name"])
 
     def test_a_failed_search_still_writes_the_consumables_and_two_failures_write_nothing(self):
         with tempfile.TemporaryDirectory() as d:
