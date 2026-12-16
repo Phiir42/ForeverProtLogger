@@ -1,12 +1,18 @@
 """The lock that lets one process at a time change a checkout's generated files or its code.
 
 fpl_refresh.py holds it while it builds tables or scans logs, and fpl_service.py holds it while it updates the
-checkout, so a code update never lands in the middle of a build.
+checkout, so a code update never lands in the middle of a build. While an update that changes the table code
+waits for a running build to finish, fpl_service.py keeps the file update-waiting fresh in the same folder, and
+fpl_refresh.py starts no new build while it is (builds_held), so the update gets the lock when the build ends.
 """
 from contextlib import contextmanager
 import errno
 import os
 from pathlib import Path
+import time
+
+HOLD_FILE = "update-waiting"
+HOLD_S = 600        # an update-waiting file older than this is ignored: the service that wrote it has stopped
 
 
 class RefreshBusy(Exception):
@@ -32,3 +38,25 @@ def checkout_lock(folder):
                 raise
             raise RefreshBusy("Another refresh is running in this checkout.") from exc
         yield
+
+
+def hold_builds(folder):
+    """Ask the watcher to start no build for HOLD_S seconds; call again to extend."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / HOLD_FILE).write_text(f"{time.time():.0f}\n", encoding="ascii")
+
+
+def release_builds(folder):
+    try:
+        (Path(folder) / HOLD_FILE).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def builds_held(folder):
+    """True while a code update waits for the lock and its update-waiting file is younger than HOLD_S."""
+    try:
+        return time.time() - (Path(folder) / HOLD_FILE).stat().st_mtime < HOLD_S
+    except OSError:
+        return False
