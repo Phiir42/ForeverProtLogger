@@ -27,6 +27,7 @@ import re
 import sys
 
 import enchants
+from item_lines import EYE_LINE, eye_note, has_eye, movement_line, movement_stats
 import item_effects
 import event_weights
 
@@ -223,37 +224,6 @@ def weapon_swap(m, d, pulls, cur, new):
     return swap_values(m, d, pulls, {"w": {}}, {"w": weapon_char(d["CHAR"], cur, new)})["w"]
 
 
-# whole lines only, so that a condition ("Mounted movement speed", "while stealthed") leaves the line unscored
-MOVEMENT = (
-    (re.compile(r"Equip: (?:Movement|Run) speed (increased|reduced) by (\d+)%\.?", re.I), "Movement speed (%)"),
-    (re.compile(r"Equip: Swim speed (increased|reduced) by (\d+)%\.?", re.I), "Swim speed (%)"),
-    # the boot enchant Minor Speed, alone or after a stat: 4% on Forever (Wowhead Forever spell 13890, read
-    # 2026-12-16; Classic gave 8%)
-    (re.compile(r"Enchanted: (?:\+\d+ \w+ and )?(Minor) Speed(?: Increase)?", re.I), "Movement speed (%)"),
-)
-
-
-def movement_line(text):
-    """{stat: points of %} for a lasting movement or swim speed line (an "Equip:" line or an enchant), or None. A
-    use or proc that lasts some seconds isn't one."""
-    for rx, stat in MOVEMENT:
-        m = rx.fullmatch(text.strip())
-        if m:
-            if m.group(1).lower() == "minor":
-                return {stat: 4.0}
-            return {stat: float(m.group(2)) * (-1 if m.group(1).lower() == "reduced" else 1)}
-    return None
-
-
-def movement_stats(r):
-    """An item's movement and swim speed changes, from its unscored lines and a partly read enchant."""
-    tot = collections.Counter()
-    for t in ((r or {}).get("unscored") or []) + ((r or {}).get("enchant_partial") or []):
-        for k, v in (movement_line(t) or {}).items():
-            tot[k] += v
-    return tot
-
-
 def worn_speed(data):
     """(land, swim): your speed in % of normal run speed from worn items, on land and in water."""
     land = swim = 0.0
@@ -397,17 +367,6 @@ def effect_caveat(text, lost=False, part=False, effects=()):
     """Name the reason for excluding a line or part of an enchant."""
     label = omission_reason(text, effects)
     return f"{label}{', lost' if lost else ''}: {'part of ' if part else ''}{short_effect(text)}"
-
-
-EYE_LINE = "Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."
-
-
-def has_eye(item):
-    return bool(item and item.get("item_id") == 273840 and EYE_LINE in (item.get("unscored") or []))
-
-
-def eye_note(share):
-    return f"Assumes 2 Shadow per hit or tick, 8 vs Murlocs ({share:.0%} of hits)"
 
 
 def unscored_caveats(item, other=None, lost=False):
@@ -615,8 +574,35 @@ def use_effect_text(item, assumptions):
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 
 
-def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
+def _describe_option(o, vals, W, d, zero_misses):
     """Fill a scored option's notes, caveats and extras: the text that explains its score and what it leaves out."""
+    notes = _score_notes(o, vals, d)
+    effect_notes = _effect_notes(o)
+    caveats = _caveats(o, d, zero_misses, effect_notes)
+    o["caveats"] = caveats + o.get("caveats_water", [])
+    notes.extend(effect_notes)
+    o["notes"] = notes
+    extras = list(effect_notes)
+    if o["nohit"] is not None:
+        extras.append(f"{o['nohit']:+.1f} with no hit cost")
+    if o["set_break"]:
+        extras.append(f"worst case {o['worst']:+.1f}")
+    g = o["set_gain"]
+    if g:
+        score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
+        uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
+        extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
+    totals = [f"total {sc['label']} {o['delta'] + sc['value']:+.1f}" for sc in o["scenarios"]]
+    extras.extend(totals)
+    notes.extend(totals)
+    if o.get("water_note"):
+        extras.append(o["water_note"])
+        notes.append(o["water_note"])
+    o["extras"] = extras
+
+
+def _score_notes(o, vals, d):
+    """What the option's score holds: weapon damage, hit, set bonuses, use and proc effects, summoned weapons."""
     r, old, tot = o["item"], o["old"], o["total"]
     notes = []
     if o["weapon"] is not None:
@@ -639,14 +625,7 @@ def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
                                                     if g["unscored"] else ""))
         else:
             notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
-    if old and old.get("use_effect"):
-        notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
-    if r.get("use_effect"):
-        notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
-    if old and effect_text(old, d["ASSUMPTIONS"]):
-        notes.append("counted as lost: " + effect_text(old, d["ASSUMPTIONS"]))
-    if effect_text(r, d["ASSUMPTIONS"]):
-        notes.append("counted: " + effect_text(r, d["ASSUMPTIONS"]))
+    notes += _effect_score_notes(r, old, d["ASSUMPTIONS"])
     for item, sign in ((r, 1), (old, -1)):
         for e in summon_weapons(item):
             if "summon:" + e["product"] in vals:
@@ -659,6 +638,26 @@ def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
     left = [f"{x['enchant_part']['name']} on {x['name']}" for x in (old, r) if x and x.get("enchant_part")]
     if left:
         notes.append("not counted, scored on their own: enchants (" + "; ".join(left) + ")")
+    return notes
+
+
+def _effect_score_notes(r, old, assumptions):
+    """The counted use and proc effects of the new item r and the worn item old."""
+    notes = []
+    if old and old.get("use_effect"):
+        notes.append("counted as lost: " + use_effect_text(old, assumptions))
+    if r.get("use_effect"):
+        notes.append("counted: " + use_effect_text(r, assumptions))
+    if old and effect_text(old, assumptions):
+        notes.append("counted as lost: " + effect_text(old, assumptions))
+    if effect_text(r, assumptions):
+        notes.append("counted: " + effect_text(r, assumptions))
+    return notes
+
+
+def _effect_notes(o):
+    """Set bonuses and effect lines the option gains or loses outside the score."""
+    r, old = o["item"], o["old"]
     effect_notes = []
     if o["set_loss"]:
         loss = o["set_loss"]
@@ -673,6 +672,12 @@ def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
                     if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
         if effects:
             effect_notes.append(label + ": " + "; ".join(effects))
+    return effect_notes
+
+
+def _caveats(o, d, zero_misses, effect_notes):
+    """Short warnings for the tooltip. The Cursed Murloc Eye's note also goes on effect_notes."""
+    r, old, tot, g = o["item"], o["old"], o["total"], o["set_gain"]
     caveats = []
     if tot.get("Cursed Murloc Eye"):
         note = eye_note(d["ASSUMPTIONS"].get("MURLOC_SHARE", 0.))
@@ -695,25 +700,7 @@ def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
             caveats.append("Hit loss assumes no spare hit")
         elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
             caveats.append("Hit loss assumes no spare melee hit")
-    o["caveats"] = caveats + o.get("caveats_water", [])
-    notes.extend(effect_notes)
-    o["notes"] = notes
-    extras = list(effect_notes)
-    if o["nohit"] is not None:
-        extras.append(f"{o['nohit']:+.1f} with no hit cost")
-    if o["set_break"]:
-        extras.append(f"worst case {o['worst']:+.1f}")
-    if g:
-        score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
-        uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
-        extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
-    totals = [f"total {sc['label']} {o['delta'] + sc['value']:+.1f}" for sc in o["scenarios"]]
-    extras.extend(totals)
-    notes.extend(totals)
-    if o.get("water_note"):
-        extras.append(o["water_note"])
-        notes.append(o["water_note"])
-    o["extras"] = extras
+    return caveats
 
 
 def _off_hand_refusal(r, old, slot, general):

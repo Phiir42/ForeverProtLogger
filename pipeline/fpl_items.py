@@ -120,8 +120,8 @@ def equip_stats(texts):
     return got, unscored
 
 
-# Lines other code reads: the Cursed Murloc Eye (model_modes.has_eye), lasting movement and swim speed
-# (model_modes.movement_line) and Krol'dok Battlegear's stacking Stamina and block heal (model_modes.set_line_stats).
+# Lines other code reads: the Cursed Murloc Eye (item_lines.has_eye), lasting movement and swim speed
+# (item_lines.movement_line) and Krol'dok Battlegear's stacking Stamina and block heal (model_modes.set_line_stats).
 OTHER_READERS = (
     re.compile(r"^Equip: Spells and attacks deal 2 Shadow damage\. Deals 4 times as much damage to Murlocs\.$"),
     re.compile(r"^Equip: (?:Movement|Run|Swim) speed (?:increased|reduced) by \d+%\.?$", re.I),

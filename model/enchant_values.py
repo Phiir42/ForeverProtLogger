@@ -8,6 +8,7 @@ of an enchant it would replace: the addon takes the difference where it compares
 import enchants
 import item_effects
 import model_modes
+import item_lines
 
 
 def without_missing_spike(data, inputs):
@@ -44,7 +45,7 @@ def change(part, assumptions, spike_dmg):
     """(model stat change of adding the enchant, caveats for what the change leaves out)."""
     rates = assumptions.get("ITEM_RATES")
     effects = item_effects.stats_for(part["effects"], rates) if rates and part["effects"] else {}
-    moves = model_modes.movement_stats(dict(unscored=part["texts"]))
+    moves = item_lines.movement_stats(dict(unscored=part["texts"]))
     land = {k: v for k, v in moves.items() if k != "Swim speed (%)"}
     out = model_modes.plus(part["stats"], effects, land)
     caveats = []
@@ -58,7 +59,7 @@ def change(part, assumptions, spike_dmg):
     for t in part["texts"]:
         read = (t in effect_texts or enchants.MITHRIL_SPIKE.match(t) or enchants.SLAYING.match(t)
                 or enchants.WEAPON_DAMAGE.match(t)
-                or (model_modes.movement_line(t) and t not in part["partial"]))
+                or (item_lines.movement_line(t) and t not in part["partial"]))
         if not read:
             caveats.append(model_modes.effect_caveat(t, part=t in part["partial"]))
     if part["effects"]:

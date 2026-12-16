@@ -25,6 +25,7 @@ from generated import write_atomic
 from recordings import encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone, saved_character
 from rotation_cumulative import PACKS
 import model_modes
+import item_lines
 import rotation_observations
 
 ROOT = Path(fpl_common.REPO)
@@ -392,12 +393,12 @@ def selected_loadouts(profiles):
 
 def trinket_previews(records, consts, data):
     """Hypothetical bag entries for two trinkets whose effect is scored even without base stats: item 273840
-    (model_modes.EYE_LINE) and item 280766 when constants.yaml lists its use effect."""
+    (item_lines.EYE_LINE) and item 280766 when constants.yaml lists its use effect."""
     previews = []
     # Known effects need a full swap even when the linked item has no base stats.
     # Keep these separate from inventory recommendations and exact variant scores.
     if records["slots"].get("INVTYPE_TRINKET"):
-        for item_id, text in ((273840, model_modes.EYE_LINE),
+        for item_id, text in ((273840, item_lines.EYE_LINE),
                               (280766, "Use: Reach into the bag and hope for the best. (10 Min Cooldown)")):
             preview = dict(item_id=item_id, equip_loc="INVTYPE_TRINKET", usable=True, stats={}, enchant={},
                            name=str(item_id), _hypothetical=True, _preview=text,

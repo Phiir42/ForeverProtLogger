@@ -3,6 +3,7 @@ import unittest
 import test_fpl_export
 from test_model_modes import inputs_file, m
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import item_lines
 from encounter_scores import score_profile
 
 
@@ -488,14 +489,13 @@ class WornEffects(unittest.TestCase):
 
 class Movement(unittest.TestCase):
     def test_movement_lines_parse(self):
-        import model_modes
-        self.assertEqual(model_modes.movement_line("Equip: Movement speed reduced by 25%."),
+        self.assertEqual(item_lines.movement_line("Equip: Movement speed reduced by 25%."),
                          {"Movement speed (%)": -25.0})
-        self.assertEqual(model_modes.movement_line("Equip: Swim speed increased by 33%."), {"Swim speed (%)": 33.0})
-        self.assertEqual(model_modes.movement_line("Enchanted: +5 Stamina and Minor Speed Increase"),
+        self.assertEqual(item_lines.movement_line("Equip: Swim speed increased by 33%."), {"Swim speed (%)": 33.0})
+        self.assertEqual(item_lines.movement_line("Enchanted: +5 Stamina and Minor Speed Increase"),
                          {"Movement speed (%)": 4.0})
-        self.assertIsNone(model_modes.movement_line("Equip: Increases mount speed by 3%."))
-        self.assertIsNone(model_modes.movement_line("Equip: +5 Herbalism."))
+        self.assertIsNone(item_lines.movement_line("Equip: Increases mount speed by 3%."))
+        self.assertIsNone(item_lines.movement_line("Equip: +5 Herbalism."))
 
     def test_slower_movement_costs_swings(self):
         run = m.model(T_PULL=30, swaps={"slow": {"Movement speed (%)": -25}, "fast": {"Movement speed (%)": 25},
@@ -556,8 +556,8 @@ class Movement(unittest.TestCase):
 
     def test_a_timed_speed_effect_is_not_a_lasting_bonus(self):
         import model_modes
-        self.assertIsNone(model_modes.movement_line("Use: Movement speed increased by 50% for 10 sec."))
-        self.assertIsNone(model_modes.movement_line("Chance on hit: Run speed increased by 30% for 6 sec."))
+        self.assertIsNone(item_lines.movement_line("Use: Movement speed increased by 50% for 10 sec."))
+        self.assertIsNone(item_lines.movement_line("Chance on hit: Run speed increased by 30% for 6 sec."))
         (note,) = model_modes.unscored_caveats(dict(unscored=["Use: Movement speed increased by 50% for 10 sec."]))
         self.assertTrue(note.startswith("Land movement: Movement speed increased by 50%"))
 
@@ -593,12 +593,11 @@ class Movement(unittest.TestCase):
         self.assertAlmostEqual(fast["f"]["threat"], fast["z"]["threat"])
 
     def test_conditional_speed_lines_stay_unscored(self):
-        import model_modes
         for text in ("Equip: Mounted movement speed increased by 3%.",
                      "Equip: Movement speed increased by 15% while stealthed.",
                      "Equip: Run speed increased by 10% when below 20% health."):
-            self.assertIsNone(model_modes.movement_line(text), text)
-        self.assertEqual(model_modes.movement_line("Enchanted: Minor Speed Increase"), {"Movement speed (%)": 4.0})
+            self.assertIsNone(item_lines.movement_line(text), text)
+        self.assertEqual(item_lines.movement_line("Enchanted: Minor Speed Increase"), {"Movement speed (%)": 4.0})
 
     def test_measured_melee_above_one_is_kept_and_mount_speed_is_labeled(self):
         import model_modes
