@@ -875,12 +875,12 @@ def refine(ch, sessions, cumulative, installed=None):
                                                  cumulative["mana_value"],
                                                  (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
         if holy_wrath is not None and not checked["faults"]:
-            c = checked["choice"]
-            place = (checked.get("exorcism") or {}).get("place")
-            checked["holy_wrath"] = holy_wrath_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
-                                                     cumulative["mana_value"],
-                                                     (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath,
-                                                     (exorcism, place) if place else None)
+            c, place = checked["choice"], (checked.get("exorcism") or {}).get("place")
+            # Bosses get it without the stun, as in boss_checks.
+            checked["holy_wrath"] = holy_wrath_check(
+                qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
+                (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath_spell(ch, stun=band != BOSS_BAND),
+                (exorcism, place) if place else None)
         if justice is not None and not checked["faults"]:
             c = checked["choice"]
             checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
