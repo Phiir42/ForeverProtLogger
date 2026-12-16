@@ -264,11 +264,11 @@ def validate_casts(data, db, cfg, runs, sessions=None):
     """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error.
     Dual wielding enemies are named from the history's other sessions."""
     from history_store import health_record
-    import enemy_observations as enemy_profiles
+    import enemy_observations
     ch = replay.theory.Character(data, db, cfg, which="recorded")
-    skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
+    skip = {enemy_observations.session_key(p["log"]) for p in data.get("per_pull", ())}
     _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"],
-                                        dual_wield=enemy_profiles.dual_wielders(sessions, skip))
+                                        dual_wield=enemy_observations.dual_wielders(sessions, skip))
     errors, duration, taken = [], [], []
     exact = excluded = skipped = 0
     threat = []

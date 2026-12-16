@@ -67,18 +67,18 @@ class SpellBlocks(unittest.TestCase):
         self.assertEqual(active.mobs[0].magic_hits, tuple(magic["a"]))
 
     def test_cumulative_roster_preserves_direct_spell_damage_and_melee_only_omits_it(self):
-        import enemy_lifetimes as enemy_health
+        import enemy_lifetimes
         import rotation_cumulative
         unit = dict(unit=1, level=52, armor=None, name="Caster", first=0, focus=0, raw=100, hp=500,
                     swing_times=[], other=[[1, 20]], magic=[[1.5, 90]], health_events=[(2, False, 500, 0)])
         old = dict(unit)
         del old["magic"]
-        self.assertFalse(enemy_health.finite(mobs()[0], old, {}).magic_hits)
+        self.assertFalse(enemy_lifetimes.finite(mobs()[0], old, {}).magic_hits)
         scaled = rotation_cumulative.lifted(unit, 2)
-        mob = enemy_health.finite(mobs()[0], scaled, {})
+        mob = enemy_lifetimes.finite(mobs()[0], scaled, {})
         self.assertEqual(mob.magic_hits[0][0], 1.5)
         self.assertAlmostEqual(mob.magic_hits[0][1] / mob.other_hits[0][1], 4.5)
-        melee = enemy_health.finite(mobs()[0], scaled, {}, melee_only=True)
+        melee = enemy_lifetimes.finite(mobs()[0], scaled, {}, melee_only=True)
         self.assertFalse(melee.magic_hits or melee.other_hits)
 
     def test_redoubt_retains_its_charges_on_a_spell_block(self):

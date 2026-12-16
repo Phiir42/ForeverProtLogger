@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import pull_rules
 import pull_sim as ps
 import rotation_cumulative as rc
@@ -47,9 +47,9 @@ class History(unittest.TestCase):
         shape = dict(rc.pull_shape(dict(profile="Lord Pythas", seconds=30.0, mana=None, enemies=[]), 1.0),
                      roster=[dict(unit=u, level=20, armor=None, name=n, first=0.0, focus=u, raw=100.0)
                              for u, n in ((1, "Deviate Shambler"), (2, "Lord Pythas"))])
-        with mock.patch.object(enemy_health, "finite", lambda mob, *_: mob), \
-                mock.patch.object(enemy_health, "limit_for", lambda _: 60.0):
-            enc = enemy_health.encounter(ps.Encounter(mobs=mobs(1)), shape,
+        with mock.patch.object(enemy_lifetimes, "finite", lambda mob, *_: mob), \
+                mock.patch.object(enemy_lifetimes, "limit_for", lambda _: 60.0):
+            enc = enemy_lifetimes.encounter(ps.Encounter(mobs=mobs(1)), shape,
                                          dict(MOB_LVL=20, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
         self.assertEqual([m.boss for m in enc.mobs], [False, True])
 
@@ -63,9 +63,9 @@ class History(unittest.TestCase):
         self.assertIsNone(solo["behind_prior"])
         self.assertAlmostEqual(rc.pull_shape(solo, 1.0)["behind"], ps.pull_behind([False] * 10, ps.band_behind(1)))
         unit = dict(unit=1, level=20, armor=None, name="x", first=0.0, focus=0, raw=100.0)
-        with mock.patch.object(enemy_health, "finite", lambda mob, *_: mob), \
-                mock.patch.object(enemy_health, "limit_for", lambda _: 60.0):
-            enc = enemy_health.encounter(ps.Encounter(mobs=mobs(1), behind_share=0.4), dict(shape, roster=[unit]),
+        with mock.patch.object(enemy_lifetimes, "finite", lambda mob, *_: mob), \
+                mock.patch.object(enemy_lifetimes, "limit_for", lambda _: 60.0):
+            enc = enemy_lifetimes.encounter(ps.Encounter(mobs=mobs(1), behind_share=0.4), dict(shape, roster=[unit]),
                                          dict(MOB_LVL=20, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
         self.assertAlmostEqual(enc.behind_share, shape["behind"])
 

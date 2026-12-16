@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import forever_prot_weights_model as m
 import pull_sim as ps
 import rotation_cumulative as rc
@@ -55,9 +55,9 @@ class HistoryBase(unittest.TestCase):
         self.assertEqual(shape["grave_base"], 17)
         template = ps.Encounter(mobs=mobs(1))
         unit = dict(unit=1, level=21, armor=None, name="x", first=0.0, focus=0, raw=100.0)
-        with mock.patch.object(enemy_health, "finite", lambda mob, *_: mob), \
-                mock.patch.object(enemy_health, "limit_for", lambda _: 60.0):
-            enc = enemy_health.encounter(template, dict(shape, roster=[unit]),
+        with mock.patch.object(enemy_lifetimes, "finite", lambda mob, *_: mob), \
+                mock.patch.object(enemy_lifetimes, "limit_for", lambda _: 60.0):
+            enc = enemy_lifetimes.encounter(template, dict(shape, roster=[unit]),
                                          dict(MOB_LVL=21, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
         self.assertEqual(enc.grave_base_level, 17)
 

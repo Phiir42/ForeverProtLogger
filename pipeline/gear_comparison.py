@@ -3,7 +3,7 @@ import _paths  # noqa: F401
 import argparse
 from pathlib import Path
 import rotation_cumulative as history
-import healer_observations as incoming_healing
+import healer_observations
 import fpl_common
 import fpl_sv
 import model_modes
@@ -29,4 +29,4 @@ if __name__ == "__main__":
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")
     print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure,
-                           tuple(args.control), incoming_healing.GROUP_HEALER if args.healer else None)))
+                           tuple(args.control), healer_observations.GROUP_HEALER if args.healer else None)))

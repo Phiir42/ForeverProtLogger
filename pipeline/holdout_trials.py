@@ -12,7 +12,7 @@ import enemy_lifetimes as eh
 import enemy_observations as ep
 import ability_formulas as af
 import gear_trials as gc
-import healer_observations as incoming_healing
+import healer_observations
 import live_encounters
 import pull_replay as replay
 import replay_validation
@@ -250,7 +250,7 @@ def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog,
         # The healer as the evidence before the run knew it: a spell it learned during the run (Prayer of Mending
         # in Maraudon) is left out of the predictions, and is in the log's replays from the pull it appeared.
         grouped = sum(r["grouped"] for r in replayed) * 2 > len(replayed)
-        healer = incoming_healing.healer_on(min(r["start"] for r in replayed)) if grouped else None
+        healer = healer_observations.healer_on(min(r["start"] for r in replayed)) if grouped else None
         steps = stat_steps(setup)
         shapes = {name: shapes_by_band(weighted, level, every_pull=name == "every" or None) for name, weighted in
                   predictions(prior, kinds, zone, level, catalog).items() if sources is None or name in sources}

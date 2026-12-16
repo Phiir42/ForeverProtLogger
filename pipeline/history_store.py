@@ -13,7 +13,7 @@ from fpl_logs import boss_names, boss_sample_exclusion
 import forecast_accuracy
 import combatlog_lines
 import rotation_observations as ro
-import threat_observations as threat_join
+import threat_observations
 from generated import write_atomic
 
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
@@ -23,7 +23,7 @@ def threat_rate(addons, pull):
     """Use one continuous target segment, never sum across target changes or resets."""
     streams = defaultdict(list)
     for a in addons:
-        for offset, values, serial in (threat_join.parse_threat(a.get("threat")) or {}).get("samples", []):
+        for offset, values, serial in (threat_observations.parse_threat(a.get("threat")) or {}).get("samples", []):
             t = a["start"] + offset
             if pull["t0"] <= t <= pull["t1"] and values and values["value"] is not None and values["value"] >= 0:
                 streams[a["id"], serial].append((t, values["value"]))
@@ -229,8 +229,8 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
     for check in wisdom.get("checks", []):
         totals[check["effect"]+" Wisdom / "+check["trigger"]].update(n=check["n"], pred=check["expected"],
             hits=check["hits"])
-    import defense_observations as defense_calibration
-    for _, key, n, expected, hits in defense_calibration.summarize(defense.get("sessions", {}))[1]:
+    import defense_observations
+    for _, key, n, expected, hits in defense_observations.summarize(defense.get("sessions", {}))[1]:
         totals[key].update(n=n, pred=expected, hits=hits)
     for key, v in sorted(totals.items()):
         lines.append(f"| {key} | {v['n']} | {v['pred']/v['n']:.1%} | {v['hits']/v['n']:.1%} |")
@@ -313,8 +313,8 @@ def refresh(cfg, db, sv, root=ROOT):
     """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
     profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
     matched to each row. Returns the rows."""
-    import defense_observations as defense_calibration
-    import wisdom_observations as wisdom_calibration
+    import defense_observations
+    import wisdom_observations
     guid = cfg["character"]["guid"]
     cache = root/"dungeon-history.json"
     try:
@@ -364,6 +364,6 @@ def refresh(cfg, db, sv, root=ROOT):
     records, diagnostics = forecast_accuracy.live_data(sv, guid)
     validation = forecast_accuracy.validate(records, sessions)
     write_atomic(root/"forecast-validation.json", json.dumps(dict(guid=guid, **validation), allow_nan=False)+"\n")
-    write_atomic(root/"accuracy.md", dashboard(rows, records, wisdom_calibration.load(guid, root),
-                                               defense_calibration.load(guid, root), validation, diagnostics))
+    write_atomic(root/"accuracy.md", dashboard(rows, records, wisdom_observations.load(guid, root),
+                                               defense_observations.load(guid, root), validation, diagnostics))
     return rows

@@ -20,7 +20,7 @@ import pull_replay as report
 import fpl_common
 import priority_comparison
 import replay_validation
-import gear_trials as gear_comparison
+import gear_trials
 from test_ability_formulas import spellbook
 
 SPELLS = {
@@ -280,7 +280,7 @@ class Rules(unittest.TestCase):
 
     def test_comparison_converts_defense_and_block_value_once(self):
         base = setup()
-        changed = gear_comparison.changed(base, {"DEF": 1, "BV": 1.3}, 5)
+        changed = gear_trials.changed(base, {"DEF": 1, "BV": 1.3}, 5)
         enc = ps.Encounter(mobs=mobs())
         before, after = [ps.Pull(s, enc, ps.Start(mana=0)) for s in (base, changed)]
         self.assertAlmostEqual(after.block_value - before.block_value, 6.5)

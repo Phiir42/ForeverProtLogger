@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import score_tables as build_item_scores
+import score_tables
 import encounter_scores
 import event_weights
 import forever_prot_weights_model as model
-import gear_trials as gear_comparison
+import gear_trials
 import model_modes
 import pull_sim as ps
 from test_pull_sim import mobs, setup
@@ -26,17 +26,17 @@ class Prices(unittest.TestCase):
         from types import SimpleNamespace
         ch = SimpleNamespace(char=dict(LEVEL=52))
         selected = {"1 attacker": dict(faults=[], choice={})}
-        live = gear_comparison.live_encounters
+        live = gear_trials.live_encounters
         with patch.object(live, "rotation_orders", return_value=dict(mana_value=1)), \
                 patch.object(live, "orders", return_value=({}, selected)), \
                 patch.object(live, "finite_setup", return_value=({}, {}, {})), \
-                patch.object(gear_comparison, "pack_blocks", return_value={}), \
-                patch.object(gear_comparison, "stat_weights") as measure:
+                patch.object(gear_trials, "pack_blocks", return_value={}), \
+                patch.object(gear_trials, "stat_weights") as measure:
             measure.side_effect = ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
-            self.assertEqual(gear_comparison.pack_measurements(ch, {})["weights"], {})
+            self.assertEqual(gear_trials.pack_measurements(ch, {})["weights"], {})
             measure.side_effect = ValueError("broken data")
             with self.assertRaisesRegex(ValueError, "broken data"):
-                gear_comparison.pack_measurements(ch, {})
+                gear_trials.pack_measurements(ch, {})
 
     def test_no_spell_sample_does_not_inherit_another_boss_school(self):
         d = inputs()
@@ -48,9 +48,9 @@ class Prices(unittest.TestCase):
     def test_missing_pack_uses_the_history_without_a_boss_use(self):
         history = dict(fight=dict(MOB_LVL=49, N_MOBS=1), samples=[(.75, 15)])
         groups = [("Boss", [1]), ("5+ attackers", [2])]
-        complete = build_item_scores._complete_groups(groups, {"1 attacker": history, "5+ attackers": history})
+        complete = score_tables._complete_groups(groups, {"1 attacker": history, "5+ attackers": history})
         self.assertEqual(complete, [*groups, ("1 attacker", [])])
-        fight, _, samples = build_item_scores._profile_fight("1 attacker", [], {}, {}, {}, history, None, "Alcaz")
+        fight, _, samples = score_tables._profile_fight("1 attacker", [], {}, {}, {}, history, None, "Alcaz")
         self.assertEqual(samples, history["samples"])
         self.assertEqual((fight["ZONE"], fight["BOSS_PROFILE"], fight["MOB_LVL"]), ("Alcaz", 0, 49))
 
@@ -66,10 +66,10 @@ class Prices(unittest.TestCase):
     def test_steps_cover_both_sides_and_stop_at_the_actual_roster_cap(self):
         sheet = setup(char=dict(LEVEL=52, HIT=5, EXP=0))
         cases = [(1, (sheet, ps.Encounter(mobs=mobs(level=52)), ps.Start(mana=0)))]
-        steps = gear_comparison.cap_steps(cases, "HIT")
+        steps = gear_trials.cap_steps(cases, "HIT")
         self.assertIn(-1, steps)
         self.assertEqual((steps[0], steps[-1]), (-5, 0))
-        self.assertEqual(gear_comparison.cap_steps(cases, "EXP")[0], 0)
+        self.assertEqual(gear_trials.cap_steps(cases, "EXP")[0], 0)
 
     def test_stat_only_item_uses_the_event_price_without_rate_calculation(self):
         d = inputs()
@@ -109,7 +109,7 @@ class Prices(unittest.TestCase):
         mob = replace(mob, swing_bases=(300, None), other_hits=((1, 50),))
         cases = [(1, (setup(), ps.Encounter(mobs=(mob,)), ps.Start(mana=100)))]
         def reduced(swings):
-            return gear_comparison.reduced_hits(cases, swings)[0][1][1].mobs[0]
+            return gear_trials.reduced_hits(cases, swings)[0][1][1].mobs[0]
         self.assertEqual(reduced(True).swing_bases, (270, None))
         self.assertEqual(reduced(True).other_hits, ((1, 50),))
         self.assertEqual(reduced(False).swing_bases, (300, None))

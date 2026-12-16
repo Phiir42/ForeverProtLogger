@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 
 import talent_planning as tp
-import auction_data as auction_prices
+import auction_data
 import consumable_values as cs
 import fpl_build
 import fpl_common
@@ -194,7 +194,7 @@ def main():
             notes.append(f"no talent order ({exc!r})")
     try:
         try:
-            _, prices = auction_prices.realm_prices(args.prices or Path(sv).with_name("Auctionator.lua"), args.realm)
+            _, prices = auction_data.realm_prices(args.prices or Path(sv).with_name("Auctionator.lua"), args.realm)
         except (ValueError, OSError) as exc:
             prices = {}
             notes.append(f"no prices, so nothing to buy is named ({exc!r})")

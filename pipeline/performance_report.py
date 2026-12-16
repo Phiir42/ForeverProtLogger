@@ -10,7 +10,7 @@ import combatlog_lines
 import recorded_casts as rr
 import seal_planner
 import performance_trials
-import threat_observations as threat_join
+import threat_observations
 import mana_audit
 import pull_chain
 import forecast_accuracy
@@ -31,7 +31,7 @@ def tanking_samples(saved, addons, losses=None):
         pull = addons.get(ident)
         if not pull:
             continue
-        parsed = threat_join.parse_threat(pull.get("threat"))
+        parsed = threat_observations.parse_threat(pull.get("threat"))
         previous = None
         for t, values, serial in (parsed or {}).get("samples", []):
             elapsed = pull["start"] - start + t

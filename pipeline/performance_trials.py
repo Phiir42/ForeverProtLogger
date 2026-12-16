@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 import event_replays
-import pull_replay as pull_sim_report
+import pull_replay
 import recorded_casts
 import rotation_cumulative
 import rotation_character
@@ -32,7 +32,7 @@ def cases(data, db, consts, paths, reference):
     """Use the same sheet, recorded conditions and utility costs as the rotation comparison."""
     ch = rotation_character.Character(data, db, consts)
     original = rotation_character.Character(reference, db, consts) if reference else None
-    _, rows = pull_sim_report.prepared_pulls(ch, data, db, consts, paths, formulas=False,
+    _, rows = pull_replay.prepared_pulls(ch, data, db, consts, paths, formulas=False,
                                              regen_by_pull=True, reference=original)
     spells = recorded_casts.observations.replay_spells(ch.snap)
     return {(r["saved"]["log"], r["saved"]["index"]): event_replays.utility_timing(r, spells)

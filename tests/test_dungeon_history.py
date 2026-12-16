@@ -131,7 +131,7 @@ class DungeonHistory(unittest.TestCase):
     def test_reset_and_target_switch_do_not_create_threat_gains(self):
         sample = lambda t,v,s: (t,dict(value=v),s)
         data = dict(samples=[sample(0,20,0),sample(5,15,0),sample(6,90,1),sample(10,110,1)])
-        with patch.object(history.threat_join,"parse_threat",return_value=data):
+        with patch.object(history.threat_observations,"parse_threat",return_value=data):
             self.assertEqual(history.threat_rate([dict(id=1,start=10)],dict(t0=10,t1=20)),5)
 
     def test_death_requires_matching_boss_or_unit_event(self):

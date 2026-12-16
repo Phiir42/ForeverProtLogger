@@ -4,7 +4,7 @@ import math
 
 import pull_replay as replay
 import rotation_cumulative as history
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import live_encounters
 
 ps, rt = replay.ps, replay.theory
@@ -36,11 +36,11 @@ def changed(setup, delta, step):
 def block_measurement(ch, base, fight, summary, choice, runs):
     """Collect blocked swings using the cumulative order, duration, living count and starting mana."""
     samples = []
-    base = enemy_health.calibrated(base, summary)
+    base = enemy_lifetimes.calibrated(base, summary)
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     for i, shape in enumerate(summary["shapes"]):
         if "roster" in shape:
-            sheet, enc, start = enemy_health.dynamic_case(base, dict(fight, **summary["fight"]), shape)
+            sheet, enc, start = enemy_lifetimes.dynamic_case(base, dict(fight, **summary["fight"]), shape)
         else:
             sheet, enc, start = replay.described_pull(base, fight, shape["mobs"], shape["seconds"], shape["start"],
                                                       first_death=1)
@@ -49,7 +49,7 @@ def block_measurement(ch, base, fight, summary, choice, runs):
         for j in range(runs):
             result = ps.Pull(sheet, enc, start, policy, seed=i * runs + j, block_samples=samples).run()
             if "roster" in shape:
-                enemy_health.comparison_seconds(result, enc)
+                enemy_lifetimes.comparison_seconds(result, enc)
     if not samples or fight["MOB_RAW_HIT"] <= 0:
         return None
     k = ch.model.armor_constant(fight["MOB_LVL"])
@@ -83,7 +83,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                  BEHIND=0.08 if summary["mobs"] == 1 else ch.model.FIGHT["BEHIND"])
     for school in ch.model.RES_SCHOOLS:
         fight["MAG_" + school] = 0
-    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_lifetimes.calibrated(replay.event_setup(ch, fight), summary)
     base = replace(base, values=dict(base.values, KROLDOK_HEAL_PER_BLOCK=0, STACKING_STA=0))
     if "no-absorb" in controls:
         base = replace(base, lf_share=0.0)
@@ -109,7 +109,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
         for name, setup in setups.items():
             for j, key in enumerate(("net_dtps", "threat", "dps")):
                 rate[name][j] += rows[name][key] * length
-            setup, enc, initial = enemy_health.dynamic_case(setup, fight, shape, melee_only=True)
+            setup, enc, initial = enemy_lifetimes.dynamic_case(setup, fight, shape, melee_only=True)
             if "fixed-length" in controls:
                 enc = fixed_length(enc)
             if choice["crusader"]:
@@ -118,7 +118,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                 enc = replace(enc, healer=replace(healer, reference_hp=base.char["HP"]))
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
                 elapsed[name] += (result.seconds if "fixed-length" in controls
-                                  else enemy_health.comparison_seconds(result, enc))
+                                  else enemy_lifetimes.comparison_seconds(result, enc))
                 event[name][0] += (setup.char["HP"] - result.health_min) if healer else result.taken["melee"]
                 event[name][1] += result.threat
                 event[name][2] += sum(result.damage_by_source.values())
@@ -195,7 +195,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
     """
-    cases = [(1., live_encounters.healed(enemy_health.dynamic_case(base, fight, shape)))
+    cases = [(1., live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
              for shape in summary["shapes"]]
     order = tuple(choice["priority"]), choice["reserve"]
 
@@ -296,20 +296,20 @@ def exposure(ch, weighted, band, summary, choice, runs):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_lifetimes.calibrated(replay.event_setup(ch, fight), summary)
     delta, step = ch.model.stat_steps(base.char, fight, base.talents, base.values)["Attack power"]
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     totals = [[0., 0., 0., 0.] for _ in range(2)]
     for i, (weight, row) in enumerate(weighted):
-        if history.band_of(row) != band or not enemy_health.complete(row) or not enemy_health.reproducible(row):
+        if history.band_of(row) != band or not enemy_lifetimes.complete(row) or not enemy_lifetimes.reproducible(row):
             continue
         shape = history.pull_shape(dict(row, roster=row["enemies"]), summary["start"])
         for sheet, total in zip((base, changed(base, delta, step)), totals):
-            setup, enc, initial = enemy_health.dynamic_case(sheet, fight, shape)
+            setup, enc, initial = enemy_lifetimes.dynamic_case(sheet, fight, shape)
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
-                elapsed = enemy_health.comparison_seconds(result, enc)
+                elapsed = enemy_lifetimes.comparison_seconds(result, enc)
                 values = (elapsed, result.enemy_seconds, result.counts["swings_in"],
                           result.taken["melee"] + result.taken["other"])
                 for j, value in enumerate(values):
@@ -340,7 +340,7 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
         for name in controls:
             yield f"\nControl: in the event simulation {CONTROLS[name]}."
     for band, row in bands.items():
-        summary = enemy_health.summary_for(weighted, level, band)
+        summary = enemy_lifetimes.summary_for(weighted, level, band)
         if not summary:
             yield f"\n## {band} lacks complete kills across sessions. Refresh dungeon_history.py."
             continue

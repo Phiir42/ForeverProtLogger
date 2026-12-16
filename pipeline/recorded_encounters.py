@@ -10,19 +10,18 @@ from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
 import model_modes
-import enemy_observations as enemy_profiles
+import enemy_observations
 import fpl_items
 import fpl_logs
 import fpl_logvalues
 import fpl_sv
-import healer_observations as incoming_healing
+import healer_observations
 import pull_replay as replay
 import rotation_conditions
 import rotation_cumulative
 import rotation_observations as observations
 import rotation_character as theory
-import simulation_residuals as sim_errors
-
+import simulation_residuals
 import ability_formulas as af
 import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
@@ -563,7 +562,8 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
     """sim_errors rows for one level's pulls of one log. Each pull is replayed with values measured on the others.
     row_for replaces sim_errors.replay_row (same arguments)."""
     consts = template.consts
-    dual = enemy_profiles.dual_wielders(enemy_profiles.replay_sample(sessions, {"per_pull": [{"log": path.name}]}))
+    sample = enemy_observations.replay_sample(sessions, {"per_pull": [{"log": path.name}]})
+    dual = enemy_observations.dual_wielders(sample)
     cast_ids = {i for lp in group for c in lp["casts"].values() for i in c["ids"]}
     pairs = []
     for lp in group:
@@ -613,7 +613,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
                 if mob_level:
                     past[trace["zone"], mob_level].update(damage=hit, amount=amount)
         encounter = replace(encounter,
-                            healer=(incoming_healing.healer_on(trace["start"], trace["party_heals"])
+                            healer=(healer_observations.healer_on(trace["start"], trace["party_heals"])
                                     if trace.get("party_heals") else None),
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = lp.get("health") or {}
@@ -621,7 +621,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row = dict(native=lp, trace=trace, setup=setup, start=start)
         setup, start, low, _ = replay.replay_health(row)
-        rows.append((row_for or sim_errors.replay_row)(trace, setup, encounter, start, casts, runs, seed,
+        rows.append((row_for or simulation_residuals.replay_row)(trace, setup, encounter, start, casts, runs, seed,
                                                        zone=lp["zone"], low=low, log=lp["log"], index=lp["index"],
                                                        when=lp["start"], level=level, regen="log"))
     return rows
