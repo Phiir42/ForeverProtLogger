@@ -4,13 +4,13 @@ from collections import Counter, defaultdict
 from math import isfinite
 from pathlib import Path
 
-import build_item_scores as gear
+import score_tables as gear
 import recordings
 import combatlog_lines
 import recorded_casts as rr
 import seal_planner
 import performance_trials
-import threat_join
+import threat_observations as threat_join
 import mana_audit
 import pull_chain
 import forecast_accuracy

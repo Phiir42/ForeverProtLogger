@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import holdout_runs as hr
+import holdout_trials as hr
 import live_encounters as le
 import pull_sim as ps
 

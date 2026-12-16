@@ -20,8 +20,8 @@ import json
 from pathlib import Path
 
 import talent_planning as tp
-import auction_prices
-import consumables as cs
+import auction_data as auction_prices
+import consumable_values as cs
 import fpl_build
 import fpl_common
 import fpl_sv

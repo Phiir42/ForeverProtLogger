@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import _paths  # noqa: F401
-import build_item_scores as gear
+import score_tables as gear
 from event_replays import comparison, utility_timing
 import event_report
 import fpl_common
@@ -12,7 +12,7 @@ import fpl_sv
 from fpl_logs import boss_names, boss_sample_exclusion
 from generated import lua, write_atomic
 import model_modes
-import pull_sim_report as replay
+import pull_replay as replay
 import recorded_casts
 import recordings
 import rotation_cumulative

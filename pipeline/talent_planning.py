@@ -10,7 +10,7 @@ import talent_tree as tt
 from talent_effects import TalentEffects, sheet_char
 import event_replays
 import live_encounters as le
-import pull_sim_report as replay
+import pull_replay as replay
 import fpl_common
 import fpl_sv
 import model_modes

@@ -4,7 +4,7 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import rotation_observations as ro
-import pull_sim_report as report
+import pull_replay as report
 from test_pull_sim import setup, mobs, ps, one
 
 
@@ -66,7 +66,7 @@ class SpellBlocks(unittest.TestCase):
         self.assertEqual(active.mobs[0].magic_hits, tuple(magic["a"]))
 
     def test_cumulative_roster_preserves_direct_spell_damage_and_melee_only_omits_it(self):
-        import enemy_health
+        import enemy_lifetimes as enemy_health
         import rotation_cumulative
         unit = dict(unit=1, level=52, armor=None, name="Caster", first=0, focus=0, raw=100, hp=500,
                     swing_times=[], other=[[1, 20]], magic=[[1.5, 90]], health_events=[(2, False, 500, 0)])

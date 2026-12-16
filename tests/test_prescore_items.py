@@ -6,7 +6,7 @@ import yaml
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import prescore_items as pi
-import build_item_scores as bis
+import score_tables as bis
 
 ROOT = Path(__file__).resolve().parents[1]
 

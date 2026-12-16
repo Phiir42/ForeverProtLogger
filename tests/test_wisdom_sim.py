@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_sim as ps
-import pull_sim_report as report
+import pull_replay as report
 from test_pull_sim import SPELLS, mobs, one, setup
 
 WISDOM_SPELLS = dict(SPELLS, **{ps.WISDOM: ps.Spell(cost=153)})

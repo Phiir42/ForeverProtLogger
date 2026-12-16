@@ -31,7 +31,7 @@ class RedoubtRateScript(unittest.TestCase):
     """pipeline/redoubt_rate.py on a made-up log: clustered attacks are left out, procs or not."""
     def test_only_isolated_attacks_count(self):
         import tempfile
-        import redoubt_rate as rr
+        import redoubt_observations as rr
         me = 'Player-1-00000001,"Me-Realm",0x511,0x0'
         mob = 'Creature-0-1-0-1-100-0000000001,"Mob",0xa48,0x0'
         def at(sec, body):

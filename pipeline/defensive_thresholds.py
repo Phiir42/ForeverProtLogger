@@ -24,8 +24,8 @@ import statistics
 from dataclasses import replace
 
 import _paths  # noqa: F401
-import pull_sim_report as replay
-import switch_thresholds as st
+import pull_replay as replay
+import switch_trials as st
 
 ps = replay.ps
 

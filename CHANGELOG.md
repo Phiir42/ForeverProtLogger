@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Python commands import their shared calculations from library modules. Direct script names stay the same.
 - The refresh and saved-run replay share one module for grouping runs and naming exports.
   Holdout checks and gear weights share the same stat conversions.
 

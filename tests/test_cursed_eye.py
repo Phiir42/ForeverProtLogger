@@ -5,7 +5,7 @@ from test_model_modes import inputs_file, m
 import model_modes as mm
 import rotation_calibration
 from test_parse_combatlog import LogTest, MINI_LOG
-from build_item_scores import encounter_inputs
+from score_tables import encounter_inputs
 import fpl_common
 
 

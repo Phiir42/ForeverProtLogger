@@ -17,7 +17,7 @@ from pathlib import Path
 import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
-import build_item_scores as bis
+import score_tables as bis
 import recordings
 import fpl_common
 import fpl_sv

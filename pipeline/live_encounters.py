@@ -5,12 +5,12 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-import enemy_health
-import incoming_healing
+import enemy_lifetimes as enemy_health
+import healer_observations as incoming_healing
 from kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
     exorcism_rule, exorcism_spell, holy_wrath_rule, holy_wrath_spell, justice_rule, justice_spell, turn_spell,
 )
-import pull_sim_report as replay
+import pull_replay as replay
 import rotation_cumulative as history
 
 ps, rt = replay.ps, replay.theory

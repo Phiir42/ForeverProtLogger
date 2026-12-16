@@ -7,7 +7,7 @@ from statistics import fmean
 import event_objectives
 import live_encounters as le
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 
 
 class ReplayPriority(ps.Priority):

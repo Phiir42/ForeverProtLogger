@@ -3,10 +3,10 @@ from dataclasses import replace
 from statistics import fmean
 
 import ability_comparison
-import enemy_health
+import enemy_lifetimes as enemy_health
 import rotation_cumulative as history
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 import live_encounters
 from live_encounters import exorcism_rule as spell_for
 

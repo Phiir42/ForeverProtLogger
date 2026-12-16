@@ -8,7 +8,7 @@ from math import isfinite
 
 import _paths  # noqa: F401  (model/ on the import path)
 import pull_sim as ps
-import pull_sim_report as psr
+import pull_replay as psr
 import rotation_character as theory
 from pull_chain import recovery_gap
 
@@ -37,7 +37,7 @@ def ordered(prepared):
 
 def historical_pulls(data, db, consts, sessions):
     """Prepare the recorded build and starting health for Auto and Wisdom comparisons."""
-    import enemy_profiles
+    import enemy_observations as enemy_profiles
     ch = theory.Character(data, db, consts, which="recorded")
     sample = enemy_profiles.replay_sample(sessions, data)
     _, prepared = psr.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,

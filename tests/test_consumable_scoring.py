@@ -2,7 +2,8 @@
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import build_item_scores as scores
+import generated
+import score_tables as scores
 from harness import Game
 from test_model_modes import inputs_file
 from test_rotation_display import Base
@@ -38,7 +39,7 @@ class ConsumableScoring(Base):
         self.assertIn(5, kits)
         self.assertLess(kits[5]["value"], 0)
         self.assertNotIn(8, kits)
-        game.lua.execute("FPLGearScores = " + scores.lua(cache))
+        game.lua.execute("FPLGearScores = " + generated.lua(cache))
         game.setInstance(game.to_lua({"name": cache["zone"]}))
 
         def reminders():
@@ -69,7 +70,7 @@ class ConsumableScoring(Base):
         self.assertNotIn(8, kits)
         self.assertNotIn(10, kits)
         self.assertIn(10, cache["equipped"])
-        scores.lua(cache)
+        generated.lua(cache)
 
     def test_base_level_is_available_for_older_records_only_when_readable(self):
         worn = [dict(slot=slot, link=f"item:{slot}:0", item_level=level)

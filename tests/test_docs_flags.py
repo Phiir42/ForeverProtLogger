@@ -24,7 +24,9 @@ class PcToolsFlags(unittest.TestCase):
             flags = [f for f, rest in FLAG.findall(script.read_text(encoding="utf-8")) if "SUPPRESS" not in rest]
             if not flags:
                 continue
-            body = "".join(b for h, b in docs.items() if script.name in h)
+            # The gear commands share --history. Its definition lives with the score table inputs.
+            command = "build_item_scores.py" if script.name == "score_tables.py" else script.name
+            body = "".join(b for h, b in docs.items() if command in h)
             if not body:
                 missing.append(f"{script.name}: no section names it")
                 continue

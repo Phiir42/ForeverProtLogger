@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import log_sheet_replays as lsr
+import recorded_encounters as lsr
 
 GUID = "Player-1-0000000A"
 LINE = (f"11/7/2026 21:40:28.784-5  COMBATANT_INFO,{GUID},0,55,31,84,37,52,0,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,"

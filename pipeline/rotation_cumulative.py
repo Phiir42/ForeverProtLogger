@@ -166,7 +166,7 @@ def history_sessions(path, guid):
         return None
     if archive.get("guid") != guid or archive.get("version") != 3:
         return None
-    import enemy_profiles
+    import enemy_observations as enemy_profiles
     enemy_profiles.mark(archive["sessions"], kinds=enemy_profiles.load_kinds(path.with_name("enemy-kinds.json"), guid))
     return archive["sessions"]
 
@@ -177,7 +177,7 @@ def planning_sessions(path, guid):
     sessions = history_sessions(path, guid)
     if not sessions:
         return sessions
-    import enemy_profiles
+    import enemy_observations as enemy_profiles
     kinds = enemy_profiles.load_kinds(path.with_name("enemy-kinds.json"), guid) if path else None
     return dict(sessions, **upcoming_dungeons.projected_sessions(sessions, kinds))
 

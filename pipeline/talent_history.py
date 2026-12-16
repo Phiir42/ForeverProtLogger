@@ -8,7 +8,7 @@ import live_encounters as le
 import talent_planning as tp
 from talent_effects import FULL_TREE, HOJ, TalentEffects, number
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 import fpl_common
 import rotation_cumulative as history
 

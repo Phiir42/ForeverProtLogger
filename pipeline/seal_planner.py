@@ -3,12 +3,12 @@ from dataclasses import replace
 from collections import Counter
 from itertools import product
 
-import gear_comparison
+import gear_trials as gear_comparison
 import live_encounters as le
 import model_modes as mm
 import pull_sim as ps
 from pull_rules import FURY, GROUND, JUDGEMENTS, WISDOM
-import pull_sim_report as replay
+import pull_replay as replay
 import recordings
 import rotation_character as rt
 import seal_events as seals

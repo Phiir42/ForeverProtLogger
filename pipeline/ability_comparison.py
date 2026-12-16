@@ -2,9 +2,9 @@
 import argparse
 from pathlib import Path
 
-import gear_comparison as gc
-import build_item_scores as gear
-import pull_sim_report as replay
+import gear_trials as gc
+import score_tables as gear
+import pull_replay as replay
 import rotation_character as rt
 from generated import write_atomic
 import fpl_common

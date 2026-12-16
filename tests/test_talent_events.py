@@ -65,7 +65,7 @@ class SimulatorTalents(unittest.TestCase):
 
 class SavedTalents(unittest.TestCase):
     def test_saved_ranks_set_the_simulator_fields(self):
-        import pull_sim_report as report
+        import pull_replay as report
         snap = {"talents": {"nodes": [
             dict(name="Shieldsworn", rank=1, desc_rank="Reduces the cooldown of your Holy Strike ability by 4 sec."),
             dict(name="Sacred Arbiter", rank=1, desc_rank="Increases the damage of your Holy Strike ability by 20%"),

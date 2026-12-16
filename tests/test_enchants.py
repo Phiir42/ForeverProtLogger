@@ -112,7 +112,7 @@ class Values(unittest.TestCase):
 
 class TableFields(unittest.TestCase):
     def test_equipped_entries_and_profile_enchants(self):
-        import build_item_scores as bis
+        import score_tables as bis
         shield = dict(SPIKED, link="|Hitem:275051:463:::::::51:1486::|h[Twilight Barrier]|h")
         out = bis.equipped_entries([shield])
         self.assertEqual(out[17]["enchant"], "463")

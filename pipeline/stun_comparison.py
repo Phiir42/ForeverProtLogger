@@ -4,7 +4,7 @@ from statistics import mean
 
 import ability_comparison
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 from live_encounters import justice_rule as spell_for
 
 

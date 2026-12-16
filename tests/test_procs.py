@@ -6,7 +6,7 @@ from unittest import TestCase, mock
 
 import checkout_paths  # noqa: F401
 import procs
-import wisdom_calibration as wc
+import wisdom_observations as wc
 import fpl_refresh
 from cast_replay import Action, RotationRules, replay, WISDOM, FURY, GROUND
 

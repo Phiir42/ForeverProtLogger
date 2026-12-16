@@ -5,7 +5,7 @@ from itertools import product
 import ability_formulas as af
 import live_encounters as le
 import pull_sim as ps
-import pull_sim_report as replay
+import pull_replay as replay
 from pull_rules import CRUSADER, FURY, WISDOM, JUDGEMENTS, SEALS
 
 from seal_grid import LIVE_BANDS, LIVE_SECONDS, LIVE_MANA_MARGIN

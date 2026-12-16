@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import enemy_health
+import enemy_lifetimes as enemy_health
 import rotation_cumulative as rc
 import upcoming_dungeons as up
 

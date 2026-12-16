@@ -1,5 +1,5 @@
 """The import graph of pipeline/ and model/: no module in model/ imports a script, no import cycle appears, and no
-script other than those listed is imported by another module.
+script is imported by another module.
 
 Imports inside functions count, because a function-level import that closes a cycle still makes the two modules
 depend on each other.
@@ -72,18 +72,6 @@ def cycles(graph):
     return out
 
 
-# Scripts (modules with a `__main__` block) that other modules still import, against the rule in
-# docs/repo-standard.md that shared code lives in a module no command line lives in. The list may only shrink.
-SHARED_SCRIPTS = {
-    "advice_vs_play", "after_run", "auction_prices", "build_item_scores", "consumables", "defense_calibration",
-    "dungeon_history", "enemy_health", "enemy_profiles",
-    "gear_comparison", "holdout_runs", "incoming_healing", "log_sheet_replays",
-    "pull_sim_report", "reckoning_rate", "redoubt_rate", "self_checks",
-    "sim_errors", "switch_thresholds", "threat_join",
-    "wisdom_calibration",
-}
-
-
 def scripts(found):
     """The modules with an `if __name__ == "__main__"` block."""
     out = set()
@@ -124,13 +112,12 @@ class ImportGraph(unittest.TestCase):
                 found.append(f"{name}: command line")
         self.assertEqual(found, [])
 
-    def test_no_new_script_is_imported(self):
+    def test_no_script_is_imported(self):
         shared = {s for s in scripts(self.found) if any(s in self.graph[m] for m in self.graph if m != s)}
-        self.assertEqual(sorted(shared - SHARED_SCRIPTS), [], "move the shared code into a module with no command line")
-        self.assertEqual(sorted(SHARED_SCRIPTS - shared), [], "no longer imported: take these off SHARED_SCRIPTS")
+        self.assertEqual(sorted(shared), [], "move shared code into a module with no command line")
 
     def test_module_names_are_unique(self):
-        # Scripts import each other by bare name from both folders, so a name in both would shadow one of them.
+        # Commands import modules by bare name from both folders, so a name in both would shadow one of them.
         names = [p.stem for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py") if p.stem != "__init__"]
         self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
 

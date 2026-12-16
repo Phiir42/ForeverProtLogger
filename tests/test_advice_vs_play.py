@@ -2,7 +2,7 @@
 import unittest
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import advice_vs_play as avp
+import advice_trials as avp
 import pull_sim as ps
 from test_pull_sim import ALL, mobs, one, setup
 
