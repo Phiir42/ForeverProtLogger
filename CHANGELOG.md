@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-16: Export builder separate from its command line
+
+### Changed
+
+- `fpl_export.py` holds only its command line. The export's builder, `run()` and `options()` (the command line's
+  defaults for a caller in the same process, used by `replay_exports`) moved to `pipeline/fpl_build.py`. Modules
+  that read names through `fpl_export` import the `fpl_*` module that defines them. The Maraudon snapshot 216
+  export is identical before and after.
+
+### Added
+
+- `tests/test_import_graph.py` fails when a script (a module with a `__main__` block) not in `SHARED_SCRIPTS` is
+  imported by another module, and when a listed one no longer is.
+
 ## 2026-12-16: No local data read in model/
 
 ### Changed
