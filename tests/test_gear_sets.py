@@ -161,7 +161,7 @@ class GearSets(unittest.TestCase):
         new = dict(old, item_id=71, name="Axe", weapon=dict(min=65, max=85, speed=2.2))
         self.items["equipped"].append(old)
         self.items["bank"] = [new]
-        self.back.update(enchant={"Stamina": 8})
+        self.back.update(stats={"Stamina": 13}, enchant={"Agility": 8})   # the enchant stays out of the swap
         plan = self.score()
         d = mm.merged(m, self.data, "buff_independent")[0]
         char = mm.weapon_char(d["CHAR"], old["weapon"], new["weapon"])

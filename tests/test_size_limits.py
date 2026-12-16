@@ -17,13 +17,11 @@ LONG_FILES = {
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
 LONG_FUNCTIONS = {
     "build_item_scores.build": 194,
-    "encounter_scores.worn_values": 114,
     "forever_prot_weights_model.evaluate": 205,
     "forever_prot_weights_model.model": 369,
     "forever_prot_weights_model.simulate": 127,
     "fpl_refresh.build_tables": 149,
     "item_score_report.report": 153,
-    "model_modes._describe_option": 104,
     "model_modes.evaluate_gear": 142,
     "performance_report.describe": 115,
     "pull_incoming._mob_swing": 168,

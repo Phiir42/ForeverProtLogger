@@ -41,6 +41,29 @@ to them. `--rate-only` leaves the corrections out.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.
 
+### Enchants
+
+Items are compared without their enchants, so a score doesn't change with the enchant an item happens to carry and
+an enchant you can put on the new item doesn't count against the swap. Each enchant is scored on its own
+(`model/enchant_values.py`): one on worn gear by what you would lose by taking it off, any other by what it would
+add, in the same Stamina equivalents per profile. The table holds every enchant on your worn, bag and bank items
+and the catalogue in `config/enchants.yaml`; the tooltip shows the worn enchant's value, a candidate's own enchant
+and its total with the item, and with Shift the best catalogue enchants for the slot. Weapon damage enchants count
+on your main hand; a slaying enchant counts only against its creature type, as a separate line.
+
+## Enchant catalogue (`enchant_catalog.py`)
+
+Writes `config/enchants.yaml` from wowsims/forever's item database (MIT licence), which carries Forever's enchant IDs
+and stats, plus the effects in `enchant_catalog.EXTRA` read from Wowhead Forever's spell tooltips:
+
+```powershell
+.venv\Scripts\python pipeline\enchant_catalog.py --wowsims ..\forever\assets\database\db.json
+```
+
+`--wowsims` is the path to `assets/database/db.json`; `--out` sets the file written (default `config\enchants.yaml`).
+It keeps one-hand weapon, shield and armor enchants with a stat the model scores or an effect it has a rule for,
+and drops an enchant of plain stats that another beats on every slot.
+
 ## Items you don't have yet (`prescore_items.py`)
 
 Scores items from a list of their stats against your gear, so you can compare drops before you have them.

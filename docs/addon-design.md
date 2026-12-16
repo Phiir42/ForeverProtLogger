@@ -92,7 +92,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `SnapshotStore.lua`
   (the text archive, slimming of old snapshots and shared sections), `Pulls.lua` (pull windows and threat
   samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl` command). Then `ItemEstimate.lua` (item
-  keys and estimated scores for items outside the score table) and `ItemScores.lua` (item tooltips);
+  keys and estimated scores for items outside the score table), `ItemEnchants.lua` (enchant lines in item
+  tooltips) and `ItemScores.lua` (item tooltips);
   `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
   `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua` (the rotation logic; `Rotation.lua`
   describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat

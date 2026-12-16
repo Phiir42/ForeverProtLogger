@@ -637,6 +637,7 @@ local function onItem(tooltip, data)
             if #seen[note] < rows then notes[n] = note .. " (" .. table.concat(seen[note], ", ") .. ")" end
         end
         drawRows(entries, false)
+        ns.itemEnchants.worn(tooltip, cache, wornSlot, shift, rangeText)
         local best = bestUpgrades(cache, wornSlot)
         if next(best) and shift then
             tooltip:AddLine("Best upgrade", 1, 0.82, 0)
@@ -813,9 +814,11 @@ local function onItem(tooltip, data)
         end
     end
     local details = drawRows(entries, true)
+    local enchantNote = not twoHand and ns.itemEnchants.candidate(tooltip, cache, link, rows, rangeText)
     showSets(tooltip, uses, shift)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
+    if enchantNote then extra[#extra + 1] = { enchantNote, 0.75, 0.75, 0.75 } end
     if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
     local zone = zoneLine()
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end

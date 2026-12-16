@@ -26,6 +26,13 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
   value (for example a "Reduces the hit chance of Charm effects" line). Its note should read "No fight value: ..."
   with the reason, not "Not counted: ...".
 
+## 0.5.118
+
+- [ ] After the next refresh and `/reload`, hover Crest of Elucidation (or another shield) with Twilight Barrier worn.
+  The rows compare the two shields without Mithril Spike, and a line "Your enchant: Mithril Shield Spike" gives
+  the spike's value. Hover the worn Twilight Barrier: an "Enchant: Mithril Shield Spike" line under its value, and
+  with Shift up to three other shield enchants as the change from the spike.
+
 ## 0.5.117
 
 - [ ] After the next refresh and `/reload`, hover Jewel and Rune of the Guard Captain at the Revantusk vendor. The

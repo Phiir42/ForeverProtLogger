@@ -340,7 +340,7 @@ local function previewStats(link, data, cache)
     if not plain(data.lines, "table") or #data.lines == 0 then return nil, "unsaved" end
     local raw = read(C_Item.GetItemStats, link)
     if not plain(raw, "table") then return nil, "unsaved" end
-    local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
+    local id, _, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
     local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
     local function note(t)
@@ -348,9 +348,9 @@ local function previewStats(link, data, cache)
     end
     if plain(level, "number") and level > cache.level then note("Requires level " .. level) end
     if plain(setID, "number") and setID > 0 then note("Not counted: candidate set bonuses") end
-    if ench ~= "0" then note("Enchant not evaluated separately") end
     if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note("Gems not evaluated separately") end
-    if loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
+    -- A held item or a two-hander takes the shield off: its block and Holy Shield aren't in a stat estimate.
+    if loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
         note("Not counted: shield mechanics and special effects on worn hand gear")
     end
     local unique, matched, block, speed, dps
@@ -369,7 +369,8 @@ local function previewStats(link, data, cache)
         elseif t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$")) then
             note(t)
         elseif t:find("Set:") then note("Not counted: candidate set bonuses")
-        elseif t:find("[Ss]ocket") or t:find("^Enchanted:") then note("Not evaluated separately: " .. t)
+        elseif t:find("^Enchanted:") then -- left out of item scores; ItemEnchants.lua shows its value
+        elseif t:find("[Ss]ocket") then note("Not evaluated separately: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
             local found

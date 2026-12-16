@@ -14,7 +14,7 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 --per-pull       average weights over pulls with a start mana and length. Exclude log fragments rejected by the
                  exporter. Use fpl_export.py --min-mobs 1 to select pulls with at least one attacker.
 --gear           score every item you can use in your bags and bank against what you wear: the model is rerun with
-                 each swap's whole stat change (both items' scored enchants and newly completed set bonuses), by the
+                 each swap's whole stat change (the items without their enchants, and newly completed set bonuses), by the
                  general weighting (buff-independent CHAR, averaged over the pulls, mean of the multi-mob pull and
                  single target). Rings and trinkets are tried against each worn one. Possible set losses are shown
                  separately. With zero modeled miss rates, hit losses also show a score assuming spare hit.
@@ -25,6 +25,7 @@ import json
 import re
 import sys
 
+import enchants
 import item_effects
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
@@ -178,11 +179,6 @@ def general_weights(m, d, pulls):
     return {k: (w_pull[k] + w_one[k]) / 2 for k in w_pull}, w_pull, w_one
 
 
-def item_score(weights, stats):
-    """Weighted sum of an item's stats."""
-    return sum(weights.get(k, 0.0) * v for k, v in (stats or {}).items())
-
-
 def swap_values(m, d, pulls, swaps, chars=None, *, general=True, survival=None):
     """Rerun full swaps and report mean Stamina-equivalents. General scores also average in a single target.
 
@@ -232,7 +228,8 @@ def weapon_swap(m, d, pulls, cur, new):
 MOVEMENT = (
     (re.compile(r"Equip: (?:Movement|Run) speed (increased|reduced) by (\d+)%\.?", re.I), "Movement speed (%)"),
     (re.compile(r"Equip: Swim speed (increased|reduced) by (\d+)%\.?", re.I), "Swim speed (%)"),
-    # the boot enchant: 8% run speed (Classic Minor Speed Increase), alone or after a stat
+    # the boot enchant Minor Speed, alone or after a stat: 4% on Forever (Wowhead Forever spell 13890, read
+    # 2026-12-16; Classic gave 8%)
     (re.compile(r"Enchanted: (?:\+\d+ \w+ and )?(Minor) Speed(?: Increase)?", re.I), "Movement speed (%)"),
 )
 
@@ -244,7 +241,7 @@ def movement_line(text):
         m = rx.fullmatch(text.strip())
         if m:
             if m.group(1).lower() == "minor":
-                return {stat: 8.0}
+                return {stat: 4.0}
             return {stat: float(m.group(2)) * (-1 if m.group(1).lower() == "reduced" else 1)}
     return None
 
@@ -342,8 +339,7 @@ def set_pieces_of(line):
 
 
 STACKING_STAMINA = re.compile(r"increase your Stamina by (\d+) for \d+ sec, stacking up to 20 times", re.I)
-# a slaying enchant: weapon damage against one creature type ("Enchanted: Beastslaying +6")
-SLAYING = re.compile(r"^Enchanted: (Beast|Demon|Undead|Elemental|Dragon|Giant)slaying \+(\d+)$")
+SLAYING = enchants.SLAYING
 # bare hands: 1-2 damage every 2.0 s, the base unarmed attack of the Classic server code, plus the attack power
 # part. An assumption the logs roughly agree with: your swings while Disarmed landed 58-68 raw at level 46.
 UNARMED = dict(min=1, max=2, speed=2.0)
@@ -464,11 +460,7 @@ def set_loss(old, new, worn_sets, resolve, assumptions=None):
     return lost if lost["texts"] else None, unknown if unknown["active"] else None
 
 
-def ench_text(e):
-    return ", ".join(f"+{v:g} {k}" for k, v in e.items())
-
-
-MITHRIL_SPIKE = re.compile(r"^Enchanted: Mithril (?:Shield )?Spike\b", re.I)
+MITHRIL_SPIKE = enchants.MITHRIL_SPIKE
 
 
 def mithril_spike(item):
@@ -606,7 +598,7 @@ def use_effect_text(item, assumptions):
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 
 
-def _describe_option(o, vals, W, d, spike_damage, zero_misses):
+def _describe_option(o, vals, W, d, zero_misses):
     """Fill a scored option's notes, caveats and extras: the text that explains its score and what it leaves out."""
     r, old, tot = o["item"], o["old"], o["total"]
     notes = []
@@ -646,20 +638,14 @@ def _describe_option(o, vals, W, d, spike_damage, zero_misses):
                              f"{min(1.0, e['lasts_s'] / e['cooldown_s']):.0%} of the time, 0 when worse")
             else:
                 notes.append(f"{e['product']} from {item['name']} not counted: no complete main hand to compare")
-    if old and old.get("enchant"):
-        notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
-                     f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
-    if r.get("enchant"):
-        notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
+    left = [f"{x['enchant_part']['name']} on {x['name']}" for x in (old, r) if x and x.get("enchant_part")]
+    if left:
+        notes.append("not counted, scored on their own: enchants (" + "; ".join(left) + ")")
     effect_notes = []
     if o["set_loss"]:
         loss = o["set_loss"]
         score = " (scored)" if loss["stats"] else " (outside the score)"
         effect_notes.append(f"loses a bonus of {loss['name']}: " + "; ".join(loss["texts"]) + score)
-    if "Shield spike damage" in tot:
-        effect_notes.append("gains Mithril Spike" if mithril_spike(r) else "loses Mithril Spike")
-        if not d["ASSUMPTIONS"]["SPIKE_PER_BLOCK"] or not spike_damage:
-            effect_notes.append("no calibrated spike damage in these inputs")
     for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
         effects = [line for line in (item or {}).get("unscored") or []
                    if not (line == EYE_LINE and has_eye(item))
@@ -718,17 +704,17 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     slots = items.get("slots") or {}
     if not slots:
         raise SystemExit("the inputs file has no item slot map; rerun fpl_export.py")
-    equipped = {r["slot"]: r for r in items.get("equipped") or []}
-    shield = equipped.get(17)
-    spike_damage = d["ASSUMPTIONS"]["SPIKE_DMG"]
+    shield = next((r for r in items.get("equipped") or [] if r.get("slot") == 17), None)
     if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and mithril_spike(shield) is False:
         d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    # Items are compared without their enchants; enchant_values scores each enchant on its own.
+    equipped = {r["slot"]: enchants.base_item(r) for r in items.get("equipped") or []}
     if "ITEM_RATES" not in d["ASSUMPTIONS"]:
         d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "ITEM_RATES": item_effects.rates(d)}}
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
-    cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
-    unusable, no_slot, no_shield, incomplete_weapons, unknown_shields, opts = [], [], [], [], [], []
+    cands = [(enchants.base_item(r), where) for where in ("bags", "bank") for r in items.get(where) or []]
+    unusable, no_slot, no_shield, incomplete_weapons, opts = [], [], [], [], []
     for i, (r, where) in enumerate(cands):
         replacement_slot = r.get("_replacement_slot")
         ss = [replacement_slot] if replacement_slot is not None else slots.get(r.get("equip_loc") or "")
@@ -755,7 +741,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
                 incomplete_weapons.append(r["name"])
                 continue
-            net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
+            net = plus(r.get("stats"), (old or {}).get("stats"), sign=[1, -1])
             if has_eye(r) != has_eye(old):
                 net["Cursed Murloc Eye"] = 1 if has_eye(r) else -1
             net = plus(net, use_effect_stats(r, d["ASSUMPTIONS"]), use_effect_stats(old, d["ASSUMPTIONS"]),
@@ -763,13 +749,6 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             (land_new, swim_new), (land_old, swim_old) = land_and_swim(r), land_and_swim(old)
             net = plus(net, land_new, land_old, sign=[1, 1, -1])
             swim = {k: v for k, v in plus(swim_new, swim_old, sign=[1, -1]).items() if v}
-            if old and slot == 17 and old.get("equip_loc") == r.get("equip_loc") == "INVTYPE_SHIELD":
-                old_spike, new_spike = mithril_spike(old), mithril_spike(r)
-                if old_spike is None or new_spike is None:
-                    unknown_shields.append(r["name"])
-                    continue
-                if old_spike != new_spike:
-                    net["Shield spike damage"] = spike_damage if new_spike else -d["ASSUMPTIONS"]["SPIKE_DMG"]
             # A second swap can remove a unique-equipped conflict.
             if inventory is not None and replacement_slot is None and not r.get("_hypothetical"):
                 inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
@@ -850,10 +829,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         o["nohit"], o["worst"], o["noset"] = vals2.get(k + ":nohit"), vals2.get(k + ":worst"), vals2.get(k + ":noset")
         if o["set_break"] and o["worst"] is None:
             o["worst"] = o["delta"]                     # nothing scored in the bonus; the note lists it
-        _describe_option(o, vals, W, d, spike_damage, zero_misses)
+        _describe_option(o, vals, W, d, zero_misses)
     return dict(weights=W, survival_weights=W_surv, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
-                unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
-                unknown_shields=unknown_shields)
+                unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons)
 
 
 def gear(m, data, d, pulls, out):
@@ -901,8 +879,6 @@ def gear(m, data, d, pulls, out):
     bank_date = items.get("bank_date")
     if result["incomplete_weapons"]:
         print("Weapon comparisons missing damage or speed: " + "; ".join(result["incomplete_weapons"]), file=out)
-    if result["unknown_shields"]:
-        print("Shield comparisons missing enchant information: " + "; ".join(result["unknown_shields"]), file=out)
     if not bank_date:
         print("Bank: not scanned yet (open your bank with the addon loaded, then export again).", file=out)
     elif not items.get("bank"):

@@ -19,6 +19,7 @@ Autolog.lua
 Probe.lua
 Commands.lua
 ItemEstimate.lua
+ItemEnchants.lua
 ItemScores.lua
 Rotation.lua
 RotationAdvice.lua
