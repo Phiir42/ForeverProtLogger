@@ -717,6 +717,124 @@ class Parser:
                 self.drink_t.append((self.drink_open.pop(e.spell_name), e.t))
         self.fears.aura(e, ev, self.cur, hostile)
 
+    def _incoming_swing(self, e, p):
+        """collect for an enemy swing at you: its outcome under your Holy Shield and Redoubt state, its sizes, and a wait for the shield spike it may bring."""
+        ev, names = e.ev, self.names
+        state = buff_state(self.my_auras, names)
+        oc = p["incoming_melee"][state]
+        swing = [e.t, e.src, state, None]
+        self.swings_in.append(swing)
+        p["incoming_swing_times"].append(round(e.t - p["t_start"], 3))
+        if ev == "SWING_MISSED":
+            m = miss_fields(e.sfx)
+            key = {"MISS": "miss", "DODGE": "dodge", "PARRY": "parry", "BLOCK": "block_full",
+                   "ABSORB": "absorb_full", "IMMUNE": "immune", "EVADE": "evade",
+                   "DEFLECT": "deflect", "RESIST": "resist"}.get(m["miss_type"], "other")
+            if m.get("crit"):
+                key = "crit_absorbed"
+            oc[key] += 1
+            if key == "crit_absorbed":
+                p["incoming_landed"].append([0, m["base"], 0, m["amount"], state, key])
+            elif key in ("block_full", "absorb_full"):
+                p["incoming_landed"].append([0, m["base"], m["amount"] if key == "block_full" else 0,
+                                             0, state, key])
+                self.await_spike(e, (oc, p["incoming_landed"][-1], swing) if key == "absorb_full" else None)
+        else:
+            d = damage_fields(e.sfx)
+            if d["crushing"]:
+                key = "crush"
+            elif d["crit"]:
+                key = "crit_blocked" if d["blocked"] else "crit"
+            elif d["blocked"]:
+                key = "block_partial"
+            else:
+                key = "hit"
+            oc[key] += 1
+            p["incoming_landed"].append([d["amount"], d["base"], d["blocked"], d["absorbed"], state, key])
+            if d["blocked"]:
+                self.await_spike(e)
+        swing[3] = key
+
+    def _incoming_spell(self, e, p):
+        """collect for an enemy special or spell at you: hits, crits, sizes and misses by spell."""
+        ev = e.ev
+        key = str(e.spell_id) if e.spell_id is not None else ev
+        s = p["incoming_spells"].setdefault(key, dict(name=e.spell_name or "Auto Shot", school=e.school,
+                                                      hits=0, crits=0, dmg=0, base=0, blocked=0,
+                                                      absorbed=0, resisted=0, partial_blocks=0,
+                                                      periodic=0, misses={}))
+        if ev.endswith("_MISSED"):
+            m = miss_fields(e.sfx)
+            s["misses"][m["miss_type"]] = s["misses"].get(m["miss_type"], 0) + 1
+            if m["miss_type"] == "BLOCK":
+                self.await_spike(e)
+        else:
+            d = damage_fields(e.sfx)
+            if d["blocked"]:
+                self.await_spike(e)
+            s["hits"] += 1
+            s["crits"] += int(d["crit"])
+            s["dmg"] += d["amount"]
+            s["base"] += d["base"]
+            s["blocked"] += d["blocked"]
+            s["absorbed"] += d["absorbed"]
+            s["resisted"] += d["resisted"]
+            s["partial_blocks"] += int(d["blocked"] > 0)
+            s["periodic"] += int(ev == "SPELL_PERIODIC_DAMAGE")
+
+    def _white_swing(self, e, p):
+        """collect for your white swing: its outcome and size, or a disarmed swing."""
+        ev, names = e.ev, self.names
+        w = p["outgoing_white"]
+        if any(n in self.my_auras for n in names["disarm_auras"]):
+            # unarmed swings while disarmed: fixed tiny base, not weapon swings
+            w["disarmed"] = w.get("disarmed", 0) + 1
+        elif ev == "SWING_MISSED":
+            w["outcomes"][miss_fields(e.sfx)["miss_type"].lower()] += 1
+        else:
+            d = damage_fields(e.sfx)
+            w["dmg"] += d["amount"]
+            w["bases"].append(d["base"])
+            if d["glancing"]:
+                w["outcomes"]["glancing"] += 1
+                w["glance_amounts"].append(d["amount"])
+            elif d["crit"]:
+                w["outcomes"]["crit"] += 1
+                w["crit_amounts"].append(d["amount"])
+            else:
+                w["outcomes"]["hit"] += 1
+                w["hit_amounts"].append(d["amount"])
+
+    def _ability(self, e, p):
+        """collect for your ability on an enemy: hits and crits by spell power and Judgement of the Crusader, misses, the shield spike credit and Consecration ticks."""
+        ev, names = e.ev, self.names
+        a = p["abilities"].setdefault(e.spell_name, dict(ids=[], hits=0, crits=0, dmg=0, crit_dmg=0,
+                                                          misses={}, by_sp={}, crit_by_sp={}))
+        if e.spell_id not in a["ids"]:
+            a["ids"].append(e.spell_id)
+        if self.spike_s and e.spell_name == self.spike:
+            self.credit_spike(e)
+        if ev.endswith("_MISSED"):
+            mt = miss_fields(e.sfx)["miss_type"]
+            a["misses"][mt] = a["misses"].get(mt, 0) + 1
+        else:
+            d = damage_fields(e.sfx)
+            sp = self.me_state["sp"] if self.me_state else None
+            jc = e.dst in self.crusader
+            key = f"{sp}|{'jc' if jc else '-'}"
+            if d["crit"]:
+                a["crits"] += 1
+                a["crit_dmg"] += d["amount"]
+                Acc.add(a["crit_by_sp"], key, d["amount"])
+            else:
+                a["hits"] += 1
+                a["dmg"] += d["amount"]
+                # unmitigated (base) value: resist/absorb/block-free size of the hit
+                Acc.add(a["by_sp"], key, d["base"] or d["amount"])
+            if e.spell_name == names["consecration"] and ev == "SPELL_PERIODIC_DAMAGE":
+                k = f"{round(e.t, 1):.1f}"
+                p["consecration_ticks"][k] = p["consecration_ticks"].get(k, 0) + 1
+
     def collect(self, e, p, src_me, dst_me, hostile_src, hostile_dst):
         """Add event e to pull p: the attackers and their swings, incoming melee and spells, your white swings, your
         abilities with their unmitigated sizes, casts with their mana costs and mana gains."""
@@ -735,67 +853,12 @@ class Parser:
 
         # incoming melee
         if dst_me and hostile_src and ev in ("SWING_DAMAGE", "SWING_MISSED"):
-            state = buff_state(self.my_auras, names)
-            oc = p["incoming_melee"][state]
-            swing = [e.t, e.src, state, None]
-            self.swings_in.append(swing)
-            p["incoming_swing_times"].append(round(e.t - p["t_start"], 3))
-            if ev == "SWING_MISSED":
-                m = miss_fields(e.sfx)
-                key = {"MISS": "miss", "DODGE": "dodge", "PARRY": "parry", "BLOCK": "block_full",
-                       "ABSORB": "absorb_full", "IMMUNE": "immune", "EVADE": "evade",
-                       "DEFLECT": "deflect", "RESIST": "resist"}.get(m["miss_type"], "other")
-                if m.get("crit"):
-                    key = "crit_absorbed"
-                oc[key] += 1
-                if key == "crit_absorbed":
-                    p["incoming_landed"].append([0, m["base"], 0, m["amount"], state, key])
-                elif key in ("block_full", "absorb_full"):
-                    p["incoming_landed"].append([0, m["base"], m["amount"] if key == "block_full" else 0,
-                                                 0, state, key])
-                    self.await_spike(e, (oc, p["incoming_landed"][-1], swing) if key == "absorb_full" else None)
-            else:
-                d = damage_fields(e.sfx)
-                if d["crushing"]:
-                    key = "crush"
-                elif d["crit"]:
-                    key = "crit_blocked" if d["blocked"] else "crit"
-                elif d["blocked"]:
-                    key = "block_partial"
-                else:
-                    key = "hit"
-                oc[key] += 1
-                p["incoming_landed"].append([d["amount"], d["base"], d["blocked"], d["absorbed"], state, key])
-                if d["blocked"]:
-                    self.await_spike(e)
-            swing[3] = key
+            self._incoming_swing(e, p)
 
         # incoming specials and spells
         if dst_me and hostile_src and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE",
                                              "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "RANGE_MISSED"):
-            key = str(e.spell_id) if e.spell_id is not None else ev
-            s = p["incoming_spells"].setdefault(key, dict(name=e.spell_name or "Auto Shot", school=e.school,
-                                                          hits=0, crits=0, dmg=0, base=0, blocked=0,
-                                                          absorbed=0, resisted=0, partial_blocks=0,
-                                                          periodic=0, misses={}))
-            if ev.endswith("_MISSED"):
-                m = miss_fields(e.sfx)
-                s["misses"][m["miss_type"]] = s["misses"].get(m["miss_type"], 0) + 1
-                if m["miss_type"] == "BLOCK":
-                    self.await_spike(e)
-            else:
-                d = damage_fields(e.sfx)
-                if d["blocked"]:
-                    self.await_spike(e)
-                s["hits"] += 1
-                s["crits"] += int(d["crit"])
-                s["dmg"] += d["amount"]
-                s["base"] += d["base"]
-                s["blocked"] += d["blocked"]
-                s["absorbed"] += d["absorbed"]
-                s["resisted"] += d["resisted"]
-                s["partial_blocks"] += int(d["blocked"] > 0)
-                s["periodic"] += int(ev == "SPELL_PERIODIC_DAMAGE")
+            self._incoming_spell(e, p)
 
         # Count landed hits by target for creature-specific item damage. Exclude
         # secondary damage from seals, retaliation, and the item itself.
@@ -810,56 +873,13 @@ class Parser:
 
         # my white swings
         if src_me and hostile_dst and ev in ("SWING_DAMAGE", "SWING_MISSED"):
-            w = p["outgoing_white"]
-            if any(n in self.my_auras for n in names["disarm_auras"]):
-                # unarmed swings while disarmed: fixed tiny base, not weapon swings
-                w["disarmed"] = w.get("disarmed", 0) + 1
-            elif ev == "SWING_MISSED":
-                w["outcomes"][miss_fields(e.sfx)["miss_type"].lower()] += 1
-            else:
-                d = damage_fields(e.sfx)
-                w["dmg"] += d["amount"]
-                w["bases"].append(d["base"])
-                if d["glancing"]:
-                    w["outcomes"]["glancing"] += 1
-                    w["glance_amounts"].append(d["amount"])
-                elif d["crit"]:
-                    w["outcomes"]["crit"] += 1
-                    w["crit_amounts"].append(d["amount"])
-                else:
-                    w["outcomes"]["hit"] += 1
-                    w["hit_amounts"].append(d["amount"])
+            self._white_swing(e, p)
 
         # my abilities
         if src_me and hostile_dst and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD",
                                              "RANGE_DAMAGE", "SPELL_MISSED", "SPELL_PERIODIC_MISSED",
                                              "DAMAGE_SHIELD_MISSED"):
-            a = p["abilities"].setdefault(e.spell_name, dict(ids=[], hits=0, crits=0, dmg=0, crit_dmg=0,
-                                                              misses={}, by_sp={}, crit_by_sp={}))
-            if e.spell_id not in a["ids"]:
-                a["ids"].append(e.spell_id)
-            if self.spike_s and e.spell_name == self.spike:
-                self.credit_spike(e)
-            if ev.endswith("_MISSED"):
-                mt = miss_fields(e.sfx)["miss_type"]
-                a["misses"][mt] = a["misses"].get(mt, 0) + 1
-            else:
-                d = damage_fields(e.sfx)
-                sp = self.me_state["sp"] if self.me_state else None
-                jc = e.dst in self.crusader
-                key = f"{sp}|{'jc' if jc else '-'}"
-                if d["crit"]:
-                    a["crits"] += 1
-                    a["crit_dmg"] += d["amount"]
-                    Acc.add(a["crit_by_sp"], key, d["amount"])
-                else:
-                    a["hits"] += 1
-                    a["dmg"] += d["amount"]
-                    # unmitigated (base) value: resist/absorb/block-free size of the hit
-                    Acc.add(a["by_sp"], key, d["base"] or d["amount"])
-                if e.spell_name == names["consecration"] and ev == "SPELL_PERIODIC_DAMAGE":
-                    k = f"{round(e.t, 1):.1f}"
-                    p["consecration_ticks"][k] = p["consecration_ticks"].get(k, 0) + 1
+            self._ability(e, p)
 
         # casts and mana costs
         if src_me and ev == "SPELL_CAST_SUCCESS":
