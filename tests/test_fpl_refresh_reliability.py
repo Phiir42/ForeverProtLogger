@@ -185,10 +185,12 @@ class RefreshFiles(unittest.TestCase):
         fr.runs.return_value.append(dict(self.run_info, instance="WC"))
 
         def reject(argv, **kw):
+            rejected = fr.run_rejected.EXIT_STATUS
             if "ZF" in argv:
-                return mock.Mock(returncode=2, stdout="", stderr="fpl_export: no pulls match: ZF.")
+                return mock.Mock(returncode=rejected, stdout="", stderr="fpl_export: no pulls match: ZF.")
             if Path(argv[1]).name == "build_item_scores.py":
-                return mock.Mock(returncode=2, stdout="", stderr="Cannot build item scores: attack table overflow")
+                return mock.Mock(returncode=rejected, stdout="",
+                                 stderr="Cannot build item scores: attack table overflow")
             return self.build(argv)
 
         self.process.side_effect = reject

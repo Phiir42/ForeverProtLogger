@@ -27,6 +27,7 @@ from rotation_cumulative import PACKS
 import model_modes
 import item_lines
 import rotation_observations
+from run_rejected import RunRejected
 
 ROOT = Path(fpl_common.REPO)
 
@@ -603,7 +604,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     zone, groups, mixed_labels, traces = _groups(data, consts, paths, recordings)
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
-        raise ValueError("Krol'dok healing calibration belongs to a different zone")
+        raise RunRejected("Krol'dok healing calibration belongs to a different zone")
     model = fpl_build.load_model()
     equipped = equipped_entries(records["equipped"])
     profiles, items, omitted, sets, enchant_info = [], {}, {}, [], {}
@@ -672,7 +673,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         add_enchants(profiles[-1], result.get("enchants") or {}, enchant_info)
         _record_scores(result, len(profiles), equipped, items, preview_scores)
     if not profiles and not sets:
-        raise ValueError("No encounter has an inventory comparison")
+        raise RunRejected("No encounter has an inventory comparison")
     extra = _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview_scores, enchant_info)
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
                 snapshot_id=snap["id"],

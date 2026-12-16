@@ -9,7 +9,7 @@ import re
 
 from slpp import slpp as lua
 
-from fpl_common import NoPulls, Stop
+from fpl_common import NoPulls, RejectedRun, Stop
 
 
 # ---------------------------------------------------------------------------
@@ -440,14 +440,14 @@ def pick_snapshot(snaps, snap_id=None, restored=False):
         for s in snaps:
             if s.get("id") == snap_id:
                 if not s.get("stats"):
-                    raise Stop(f"snapshot #{snap_id} has no stats")
+                    raise RejectedRun(f"snapshot #{snap_id} has no stats")
                 if restored and s.get("slim") and s.get("restored") and all(
                         isinstance(i, dict) and i.get("tooltip") for i in as_list(s.get("equipped"))):
                     return s
                 if s.get("slim"):
-                    raise Stop(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
+                    raise RejectedRun(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
                 return s
-        raise Stop(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
+        raise RejectedRun(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
     done = [s for s in snaps if s.get("complete") and s.get("stats")]
     if not done:
         raise Stop("no complete snapshot in the saved data: log in or type /fpl snapshot in game")

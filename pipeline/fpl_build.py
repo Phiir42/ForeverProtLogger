@@ -16,7 +16,9 @@ from fpl_char import (
     RES_SCHOOLS, block_value_check, buff_independent, char_recorded, inspiration_reference,
     resistances_in_pulls, unread_aura_evidence,
 )
-from fpl_common import EXPORT_SCHEMA, MODEL_PATH, NoPulls, REPO, SECTIONS, STAT_NAMES, Stop, V, load_constants, rnd
+from fpl_common import (
+    EXPORT_SCHEMA, MODEL_PATH, REPO, SECTIONS, STAT_NAMES, NoPulls, RejectedRun, Stop, V, load_constants, rnd,
+)
 from fpl_fits import measure_conversions, tooltip_series
 from fpl_items import items_section, main_hand, ratings_table, spell_text, spellbook, talents
 from fpl_logs import (
@@ -40,6 +42,7 @@ from fpl_sv import (
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
 import combatlog_lines
 import combatlog_pulls
+import run_rejected
 # ---------------------------------------------------------------------------
 # Model and diff
 # ---------------------------------------------------------------------------
@@ -405,7 +408,7 @@ def _check_auras_read(snap, snaps, consts, buff_info, weapon):
     """Stop when the snapshot lists no auras while its stats show buffs: they can't be taken off."""
     unread = unread_aura_evidence(snap, snaps, consts, buff_info, weapon)
     if unread:
-        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras "
+        raise RejectedRun(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras "
                    f"were probably not read "
                    "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
                    "another snapshot with --snapshot (see --list-snapshots).")
@@ -524,7 +527,7 @@ def build(args, consts, out=None):
     try:
         sel, rule = select_pulls(db, snaps, snap, args, consts)
     except NoPulls as e:
-        raise Stop(f"{e}{earlier_snapshot_hint(db, snaps, snap, args, consts)}") from e
+        raise NoPulls(f"{e}{earlier_snapshot_hint(db, snaps, snap, args, consts)}") from e
     model = load_model(args.model or MODEL_PATH)
     auras = classify_auras(snap, consts, buff_info)          # stops on unknown buffs
     rp, rp_src = ratings_table(snap, consts)
@@ -547,8 +550,8 @@ def build(args, consts, out=None):
     spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)
     _print_selection(snap, snaps, rule, pairs, matched, no_log, bi_info, sheet_note, spanned, log_meta, out)
     if not matched:
-        raise Stop("none of the selected pulls is in a combat log (logging was off?), so FIGHT and ASSUMPTIONS can't "
-                   f"be measured.{earlier_snapshot_hint(db, snaps, snap, args, consts)}")
+        raise RejectedRun("none of the selected pulls is in a combat log (logging was off?), so FIGHT and ASSUMPTIONS "
+                          f"can't be measured.{earlier_snapshot_hint(db, snaps, snap, args, consts)}")
     pull_levels = _pull_levels(pairs, snap, out)
     prepare_pulls(pairs, snaps, consts, rp)
     absorbs_read, snap_offs, addon_by_log = _scan(logs, matched, pairs, consts, snaps, out)
@@ -630,7 +633,8 @@ def options(**given):
 
 def run(args):
     """List the snapshots, or build the export, write it and print its differences from the model, as args asks.
-    Returns the exit status: 0, or 2 when the export stops."""
+    Returns the exit status: 0, run_rejected.EXIT_STATUS when the selected run can't be exported, or 2 when the
+    export stops for another reason."""
     consts = load_constants(args.constants)
     try:
         if args.list_snapshots:
@@ -639,7 +643,7 @@ def run(args):
         export, model = build(args, consts)
     except Stop as e:
         print(f"fpl_export: {e}", file=sys.stderr)
-        return 2
+        return run_rejected.EXIT_STATUS if isinstance(e, RejectedRun) else 2
     if not args.no_write:
         path = args.out or os.path.join(REPO, consts["paths"]["inputs_dir"],
                                         consts["export"]["output"].format(date=dt.date.today().isoformat()))

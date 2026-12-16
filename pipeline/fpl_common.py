@@ -9,6 +9,8 @@ import _paths  # noqa: F401  (model/ on the path for paladin_mods when a script 
 import combatlog_lines
 import conditions
 import paladin_mods
+from run_rejected import RunRejected
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -24,7 +26,11 @@ class Stop(Exception):
     """Ends the export with a message (exit status 2)."""
 
 
-class NoPulls(Stop):
+class RejectedRun(Stop, RunRejected):
+    """The selected run can't be exported (exit status run_rejected.EXIT_STATUS)."""
+
+
+class NoPulls(RejectedRun):
     """No recorded pull matches the requested selection."""
 
 
