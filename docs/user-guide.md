@@ -23,6 +23,8 @@ Cursed Murloc Eye estimates 2 Shadow damage per landed melee swing, Holy Strike,
 
 Use `/fpl gear` out of combat to see the balanced gear changes for each recorded encounter. To focus on one fight, try `/fpl gear damage ghamoo-ra` or `/fpl gear mana 2-4`. The goal can be `balanced`, `survival`, `damage`, `threat` or `mana`. The encounter is optional. Use its name or `1`, `2-4` or `5+`. The addon lists swaps from the equipped set and their saved bag or bank locations. Check the tradeoffs before changing equipment. The addon never equips items.
 
+`/fpl gear list` sorts the gear in your saved bags and bank. Wear means the item beats the worn one in every pull size. Keep names what it is for: the pull sizes or bosses it wins, swimming or another travel use, a profession tool, a best balanced or survival set, or the level it needs. Sell means it loses everywhere the PC scored it, and gives the vendor price. Hovering a bag item shows the same verdict in one tooltip line. The list is as new as the last gear score build.
+
 The PC compares complete sets on land. It checks distinct item copies, equip limits and set thresholds across all changed slots. Very large inventories use a limited search, marked in the output. Mana selects the most ending mana among sets with at least 95% of your equipped threat on average. Damage, threat and mana can still be compared when healing and absorbs cover incoming damage. Survival and balanced scoring require finite modeled time to death.
 
 The command and the **Best gear sets** section of the report compare whole
@@ -212,6 +214,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl armor [on\|off]` | Turn the cloth, leather and mail warning in item tooltips on or off. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl gear` | Compare full sets by goal and optional encounter |
+| `/fpl gear list` | Bag and bank gear sorted into wear, keep (with the situation) or sell |
 | `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
 | `/fpl rotation objective auto\|speed\|sustain\|threat\|survival` | Choose a [rotation objective](#rotation-objectives) |
 | `/fpl rotation help` | List the rotation commands with their current values |

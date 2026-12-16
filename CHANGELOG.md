@@ -4,6 +4,11 @@
 
 ### Added
 
+- pipeline/run_orders.py compares each band's installed order and its one-step variants on whole recorded runs
+  with mana and cooldowns carried between pulls, and keeps a candidate only when it wins on all runs pooled and on both
+  halves by date. The PC refresh runs it (--auto) before the item scores, and the rotation build holds a band's
+  pick when it was measured against the installed order. On 16 December it picks dropping Consecration on 2-4
+  attackers and dropping the Seal of the Crusader opener on a single boss.
 - pipeline/whole_runs.py plays whole dungeon runs with mana, cooldowns and Forbearance carried between pulls, your
   logged spends and Cannibalize between pulls, and compares the advice against the one-pull assumption (fresh
   mana and cooldowns every pull).
@@ -14,6 +19,10 @@
 
 ### Changed
 
+- The carried-run simulator adds a fitted step per gap besides the fitted rate between pulls
+  (carried_runs.fit_outside); the shared run code moved from whole_runs.py to pipeline/carried_runs.py.
+- replay_experiment.load_orders reads the threat profile's reserve_shield: the installed 2-4, 5+ and boss orders
+  keep Holy Shield's mana in game, and the replays spent it.
 - Boss spell profiles read spells with no cast event from their uses on the group, count hits absorbed whole, fold a
   channel's damage into its cast, and drop database spells the logs never show. Bosses with C++ AI take their timers
   from the mangos-classic ScriptDevAI scripts (13 bosses). The Alcaz Prison bosses, Katerina the Cleaner's Grievous
@@ -39,6 +48,9 @@
   log, the run's own included. Each run now uses the catalog rebuilt from the logs before it
   (boss_spell_model.before, `--boss-scan`). The log's threat in the held-out report counts every source, as the
   simulated threat does.
+- Replays of recorded pulls set the talents to the log's COMBATANT_INFO ranks instead of the template's. Older logs
+  had played with Shieldsworn's mana returns they did not have, so the simulated pulls ended 100 to 250 mana above
+  the logs.
 - The event simulator hit with Hammer of Wrath rank 1's damage (286 to 314) while it paid the highest learned
   rank's cost. At level 52 that is rank 2 at 360 mana, 369 to 408 damage at zero spell power. The damage now comes
   from the learned rank's tooltip (pull_replay.hammer_range).
@@ -121,6 +133,25 @@
   search with Hammer of Justice when its position affects the order.
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
+
+## 0.5.132 (2026-12-16)
+
+### Added
+
+- The PC sorts every gear item in the saved bags and bank into Wear (beats the worn item in every pull size), Keep
+  with the fights or situation it wins (a pull size, a boss, swimming, a profession tool, a best balanced or
+  survival set, a higher level) or Sell with its vendor price (`pipeline/inventory_verdicts.py`). Off-type armor
+  must win by 3 (cloth), 2 (leather) or 1 (mail) times its error margin. The list heads
+  `encounter-gear-scores.md`; in game a bag item's tooltip gets one line such as "FPL: Keep (swimming)", and
+  `/fpl gear list` prints the whole list with the total vendor value of the Sell items. Item records in the
+  export carry the item's vendor price.
+
+## 0.5.131 (2026-12-16)
+
+### Fixed
+
+- A bag or chat copy of the item the score table was built with, taken off since, showed its old "equipped" value.
+  It now shows as a candidate against the item worn now in that slot.
 
 ## 0.5.130 (2026-12-16)
 

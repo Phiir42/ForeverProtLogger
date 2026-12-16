@@ -193,7 +193,8 @@ class RefreshFiles(unittest.TestCase):
 
         self.process.side_effect = reject
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
-        self.assertEqual(self.process.call_count, 5)   # the fifth exports the other run at this level for pooling
+        # The fifth exports the other run at this level for pooling; the sixth is the whole-run order comparison.
+        self.assertEqual(self.process.call_count, 6)
         self.assert_previous(self.work, self.inputs, self.addon)
 
     def test_missing_reference_builds_both_tables_with_the_current_sheet(self):

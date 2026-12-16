@@ -27,8 +27,9 @@ def load_orders(path):
         if label not in BANDS:
             continue
         plans = data["plans"][label]
-        # Rotation.lua sets reserve_shield on the Survival variant only.
-        out[label] = dict(threat=(tuple(profile["priority"]), False),
+        # The band's own order keeps Holy Shield's mana before Consecration when its profile says reserve_shield
+        # (RotationAdvice.groundReserve's "always"). Rotation.lua sets reserve_shield on the Survival variant only.
+        out[label] = dict(threat=(tuple(profile["priority"]), bool(profile.get("reserve_shield"))),
                           **{k: (tuple(plans[k]["priority"]), k == "survival")
                              for k in ("speed", "sustain", "survival") if k in plans})
     return out

@@ -475,6 +475,34 @@ against the log, the ways compared, and the share of boss pulls a use saved for 
 .\.venv\Scripts\python.exe pipeline\whole_runs.py --rows inputs\replay\runs-*.json --out inputs\replay\runs-report.md
 ```
 
+## Advice orders over whole runs (run_orders.py)
+
+`pipeline/run_orders.py` chooses each band's advice order by playing whole recorded dungeon runs with your mana,
+cooldowns and Forbearance carried from pull to pull (`pipeline/carried_runs.py`, as `whole_runs.py` plays them),
+instead of one pull at a time. Each band's candidates are the installed order of `--rotation-data` and its
+neighbours (Holy Shield moved, Consecration or Holy Strike removed or added, Holy Shield's mana kept or not); boss
+pulls play the "Single boss" order. Every candidate plays every run `--runs` times (20) on the same dice under the
+addon's Auto switch and emergency ladder. Runs are weighted to `--level` (default: the highest level among them) by
+exp(-levels below / 8). A candidate replaces the installed order when its survival cost in the healer's mana is
+lower by more than two paired standard errors, or is not higher by more than two and its threat is higher by more
+than two, on all runs and on the earlier and the later half of the runs by date separately. Inputs are `--template`,
+`--sv`, `--logs` and `--history` as for `whole_runs.py` (`--inputs` is not taken), optionally `--zones`; `--workers`
+logs are played at once (one fewer than the processors), and `--fresh` also plays every candidate one pull at a time
+as a control. Without `--logs`, `--rows` takes the row files and the report goes to `--out` or the screen.
+
+`--auto` is the PC refresh's step: it reads `inputs\auto`'s dungeon history, the newest export with a whole snapshot,
+the installed `RotationData.lua`, the save copy (or `--sv`) and the logs of the history's sessions within 12 levels
+of the character, and writes `inputs\auto\run-orders.json` (the picks) and `run-orders.md` (the report). The next
+build holds each band whose installed order is a pick's base to that pick (`live_encounters.refine`). The file keeps
+a key of the code, history, logs, installed orders and the character's level and spells, and an unchanged key skips
+the comparison. Results: [validation](../validation/2026-12-16.md#advice-orders-over-whole-runs).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\run_orders.py --template inputs\auto\Alcaz_Prison_20261216_0043_snap255.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --rotation-data inputs\auto\RotationData.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-121526_194404.txt" --fresh --rows inputs\replay\orders.json
+.\.venv\Scripts\python.exe pipeline\run_orders.py --rows inputs\replay\orders.json --level 52 --out inputs\replay\orders.md
+.\.venv\Scripts\python.exe pipeline\run_orders.py --auto
+```
+
 ## The advice against your casts (advice_vs_play.py)
 
 `pipeline/advice_vs_play.py` replays recorded pulls twice with the same dice: once with your recorded casts and

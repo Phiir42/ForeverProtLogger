@@ -266,9 +266,9 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
                 pulls=summary["pulls"], shapes=len(cases), runs=runs, scale=scale)
 
 
-def pack_measurements(ch, sessions, corrections=True, installed=None):
-    """Numerical results shared by the tooltip and gear plan during one refresh."""
-    cumulative = live_encounters.rotation_orders(ch, sessions, installed)
+def pack_measurements(ch, sessions, corrections=True, installed=None, held=None):
+    """Numerical results shared by the tooltip and gear plan during one refresh. held: live_encounters.refine."""
+    cumulative = live_encounters.rotation_orders(ch, sessions, installed, held)
     summaries, bands = live_encounters.orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
     weights = {}

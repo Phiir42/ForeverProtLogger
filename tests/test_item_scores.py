@@ -15,10 +15,15 @@ WITHIN = ("Grey values with \u00b1 are within the error measured on dungeon runs
           " no real difference")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
+-- The client runs every registered post-call in registration order; FPLTestItemPostCall runs them all.
+FPLTestItemPostCalls = {}
+FPLTestItemPostCall = function(...)
+    for _, fn in ipairs(FPLTestItemPostCalls) do fn(...) end
+end
 TooltipDataProcessor = {
     AddTooltipPostCall = function(kind, fn)
         assert(kind == Enum.TooltipDataType.Item)
-        FPLTestItemPostCall = fn
+        FPLTestItemPostCalls[#FPLTestItemPostCalls + 1] = fn
     end,
 }
 """
@@ -295,6 +300,33 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["items"][variant(g.GetInventoryItemLink("player", 6))] = self.game.to_lua(
             dict(name="Quest Belt", scores=[dict(delta=6.0, slot=6)]))
         self.assertIn((HEADER, "vs " + built), self.worn(6))
+
+    def test_the_built_item_taken_off_compares_with_the_item_worn_now(self):
+        g = self.game.G
+        old = g.GetInventoryItemLink("player", 6)
+        built = self.cache["equipped"][6]["name"]
+        self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=4.0, survival=3.0), dict(value=4.0)])
+        # Still worn: the bag or chat copy shows its own value.
+        self.assertIn(("FPL item value", "equipped"), self.render(old))
+        self.game.lua.execute("""Mock.equip(6, { id = 30002, name = "Quest Belt", q = 2, ilvl = 50, req = 45,
+            loc = "INVTYPE_WAIST", classID = 4, subID = 4, sell = 100, s = { STA = 10 } })""")
+        now = variant(g.GetInventoryItemLink("player", 6))
+        self.cache["items"][now] = self.game.to_lua(dict(name="Quest Belt", scores=[
+            dict(delta=6.0, slot=6, survival=5.0), dict(delta=2.0, slot=6)]))
+        self.shift(True)
+        lines = self.render(old)
+        self.assertNotIn(("FPL item value", "equipped"), lines)
+        self.assertIn((HEADER, "vs Quest Belt"), lines)
+        self.assertIn(("  Boss", "-6.0"), lines)
+        self.assertIn(("    Survival", "-5.0"), lines)
+        self.assertIn(("  Pack", "-2.0"), lines)
+        self.assertFalse(any((left or "").startswith("Compared with") for left, _ in lines))
+        # The slot empty now: the old belt's own value.
+        self.game.equip(6, None)
+        lines = self.render(old)
+        self.assertIn((HEADER, "vs empty slot"), lines)
+        self.assertIn(("  Boss", "+4.0"), lines)
+        self.assertNotEqual(built, "Quest Belt")
 
     def test_a_listed_item_uses_the_pc_score_by_item_id(self):
         g = self.game.G
