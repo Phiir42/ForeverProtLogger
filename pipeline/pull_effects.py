@@ -1,4 +1,4 @@
-"""Native aura observations for the player and enemies involved in a pull."""
+"""Native aura observations for the player and enemies involved in a pull, and the fears on you (FearClock)."""
 from collections import Counter, defaultdict
 
 
@@ -139,3 +139,36 @@ class PullEffects:
         self.initial.clear()
         self.events.clear()
         return rows
+
+
+class FearClock:
+    """Times the fears on you. aura() takes each aura event on you; close() writes the pull's `fears` (fears an enemy
+    put on you in the pull) and `feared_s` (seconds you were feared inside the pull). A fear still on you when the
+    pull closes counts up to the pull's end, and its rest counts in the next pull if one opens before it ends."""
+
+    def __init__(self, consts):
+        self.ids = frozenset((consts.get("fears") or {}).get("spell_ids") or ())
+        self.open = {}          # spell id -> when it started, or when the last pull it ran into closed
+        self.count = 0
+        self.seconds = 0.0
+
+    def aura(self, e, ev, pull, hostile):
+        """An aura event on you, in the pull open at the time (None between pulls); hostile: a hostile creature
+        cast it."""
+        if e.spell_id not in self.ids:
+            return
+        if ev == "SPELL_AURA_APPLIED" and hostile:
+            self.open[e.spell_id] = e.t
+            self.count += pull is not None
+        elif ev == "SPELL_AURA_REMOVED" and e.spell_id in self.open:
+            start = self.open.pop(e.spell_id)
+            if pull is not None:
+                self.seconds += max(0.0, e.t - max(start, pull["t_start"]))
+
+    def close(self, p):
+        """Write the closing pull's fear counts and start the next pull's."""
+        for sid, start in self.open.items():
+            self.seconds += max(0.0, p["t_end"] - max(start, p["t_start"]))
+            self.open[sid] = p["t_end"]
+        p["fears"], p["feared_s"] = self.count, round(self.seconds, 3)
+        self.count, self.seconds = 0, 0.0
