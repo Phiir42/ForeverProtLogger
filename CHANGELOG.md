@@ -28,6 +28,7 @@
 
 ### Changed
 
+- Gear comparisons measure hit and expertise gains and losses against the enemy levels in each profile.
 - Ruff checks the 120-character line limit. Tooltip exclusion rules have a separate module.
 - The analytical gear model separates incoming damage, attacks, mana and item changes.
 - Python commands import their shared calculations from library modules. Direct script names stay the same.
@@ -63,6 +64,12 @@
   search with Hammer of Justice when its position affects the order.
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
+
+## 0.5.128 (2026-12-16)
+
+### Changed
+
+- Estimates for new items use the net change in hit and expertise, including losses at the cap.
 
 ## 0.5.127 (2026-12-16)
 

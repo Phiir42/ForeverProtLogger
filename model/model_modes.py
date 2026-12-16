@@ -40,7 +40,6 @@ SLOT_NAMES = {1: "head", 2: "neck", 3: "shoulder", 5: "chest", 6: "waist", 7: "l
               17: "off hand", 18: "relic"}
 
 
-# Inputs
 def load_inputs(path):
     """Read an fpl_export.py file; exit if any of the model's sections is missing."""
     with open(path, encoding="utf-8") as f:
@@ -135,7 +134,6 @@ def skipped_pulls(data):
     return out
 
 
-# Runs
 def run(m, d, pulls=None, **kw):
     """One model run, or one per pull (start mana and length) with the results' weights averaged.
     Returns (weights, w_surv, w_thr, runs)."""
@@ -167,7 +165,6 @@ def print_weights(m, d, pulls, out):
         print('   ', {k: round(float(v), 1) for k, v in m.score(w).items()}, file=out)
 
 
-# Gear
 def general_weights(m, d, pulls):
     """The doc's general-purpose weights: mean of the multi-mob pull and single target, each averaged over the pulls."""
     w_pull, *_ = run(m, d, pulls)
@@ -694,7 +691,7 @@ def _describe_option(o, vals, W, d, zero_misses):
            [*(r.get("effects") or []), *((old or {}).get("effects") or [])]):
         caveats.append("Procs counted at their rates")
     caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
-    if tot.get("Hit (1%)", 0.0) < 0:
+    if tot.get("Hit (1%)", 0.0) < 0 and not d.get("event_weights", {}).get("curves"):
         if zero_misses:
             caveats.append("Hit loss assumes no spare hit")
         elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
@@ -876,6 +873,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     vals_w = water_values(m, d, data, pulls, water, chars, general=general)
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"] if "hit-1" in vals else None
     zero_misses, hit_note = _hit_note(d["ASSUMPTIONS"])
+    if not general and d.get("event_weights", {}).get("curves"):
+        zero_misses, hit_note = False, "paired hit changes against the recorded enemies"
     best = {}
     for o in opts:
         _first_pass_values(o, vals, survival, water, vals_w)

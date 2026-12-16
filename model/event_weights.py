@@ -30,6 +30,17 @@ def prices(model, inputs):
     return {k: value + lam * threat[k] for k, value in survival.items()}, survival
 
 
+def change_at(points, amount):
+    """Interpolate the paired survival and threat changes, clamping at zero stat and full cap."""
+    left = points[0]
+    for right in points[1:]:
+        if amount <= right[0]:
+            fraction = max(0., (amount - left[0]) / (right[0] - left[0]))
+            return tuple(left[i] + fraction * (right[i] - left[i]) for i in (1, 2))
+        left = right
+    return left[1], left[2]
+
+
 def swaps(model, inputs, pulls, changes, chars, survival, remaining):
     """Price measured stats once. Pass only weapon changes and unmeasured effect channels to the item evaluator."""
     total, defensive = prices(model, inputs)
@@ -43,6 +54,10 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
             if school:
                 s, t = (resistance_value(model, inputs["CHAR"], inputs["FIGHT"], school, measured[k], amount)
                         for k in ("survival", "threat"))
+                value += s + inputs["ASSUMPTIONS"]["LAM"] * t
+                cost += s
+            elif points := measured.get("curves", {}).get(name):
+                s, t = change_at(points, amount)
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
                 cost += s
             elif name in total:

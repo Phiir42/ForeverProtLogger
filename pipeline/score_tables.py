@@ -655,8 +655,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              pulls=[p["index"] for p, _ in group]))
             continue
         lengths = [length for _, length in samples]
-        # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
-        # weight for every stat it meets, the worn item's included
+        # Unobserved schools need an explicit zero for the tooltip's worn and candidate stats.
         weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
         profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights,
                              replacements=result["replacements"],
@@ -669,6 +668,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         if history:
             profiles[-1]["enemy_history"] = _enemy_history(history, fix, count, dynamic)
         if measured:
+            if result.get("curves"):
+                profiles[-1]["stat_curves"] = result["curves"]
             profiles[-1]["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
@@ -700,7 +701,7 @@ def measurement_key(data, guid, sessions, corrections=True, installed=None):
     orders the rotation comparison starts from."""
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
-    for part in ("event-orders-2", data, corrections, guid, *sessions.items(), orders):
+    for part in ("event-orders-3", data, corrections, guid, *sessions.items(), orders):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 

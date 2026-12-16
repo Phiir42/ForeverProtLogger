@@ -733,6 +733,26 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "+5.0"), lines)
         self.assertNotIn(("  Pack", "+5.0"), lines)
 
+    def test_hit_curve_prices_the_net_change_even_with_a_worn_proxy(self):
+        self.plain_belt("HIT")
+        self.cache.item_stats.HIT = "Hit (1%)"
+        self.game.lua.execute("C_Item.GetItemStats = function() return { HIT=1 } end")
+        worn = self.cache.equipped[6]
+        worn.stats = self.game.to_lua({"Hit (1%)": 2})
+        profile = self.cache.profiles[1]
+        profile.weights["Hit (1%)"] = 0
+        profile.survival_weights = self.game.to_lua({"Hit (1%)": 0})
+        profile.stat_curves = self.game.to_lua({"Hit (1%)": [[-2, -8, -4], [-1, -3, -1], [0, 0, 0]]})
+        self.shift(True)
+        link = "|Hitem:20111|h[Belt]|h"
+        for proxy in (None, {6: dict(delta=-8, survival=-4)}):
+            profile.replacements = self.game.to_lua(proxy)
+            lines = self.render(link)
+            self.assertIn(("  Boss", "-3.0"), lines)
+            self.assertIn(("    Survival", "-1.0"), lines)
+        self.game.lua.execute("C_Item.GetItemStats = function() return { HIT=3 } end")
+        self.assertIn(("  Boss", "0.0"), self.render(link))
+
     def test_missing_profile_weight_still_prices_the_worn_item(self):
         self.plain_belt("ITEM_MOD_INTELLECT_SHORT")
         self.cache.item_stats.ITEM_MOD_INTELLECT_SHORT = "Intellect"

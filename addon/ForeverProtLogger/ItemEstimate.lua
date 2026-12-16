@@ -490,6 +490,38 @@ local function profileValue(item, profile, cache)
     return weights, sw, errors, value, surv, weaponPart, rateError
 end
 
+-- Each point holds a percentage change from the equipped sheet, total value and survival value.
+-- The PC simulates both sides of the cap. Clamp at the last reachable change in each direction.
+local function curveValue(points, amount)
+    local left = points[1]
+    for i = 2, #points do
+        local right = points[i]
+        if amount <= right[1] then
+            local share = math.max(0, (amount - left[1]) / (right[1] - left[1]))
+            return left[2] + share * (right[2] - left[2]), left[3] + share * (right[3] - left[3])
+        end
+        left = right
+    end
+    return left[2], left[3]
+end
+
+local function adjustCaps(profile, net, priced, delta, survival)
+    for stat, points in pairs(profile.stat_curves) do
+        local linear = net[stat] or 0
+        local included = priced and priced[stat] or 0
+        if linear ~= 0 and type(points) == "table" and #points > 0 then
+            -- A replacement proxy may already include the price of losing the worn item's hit.
+            local old, oldSurv = curveValue(points, included)
+            local full, fullSurv = curveValue(points, linear + included)
+            delta = delta + full - old - linear * (profile.weights[stat] or 0)
+            if survival then
+                survival = survival + fullSurv - oldSurv - linear * (profile.survival_weights[stat] or 0)
+            end
+        end
+    end
+    return delta, survival
+end
+
 -- onlySlot limits the comparison to that slot: ItemScores.lua prices the item worn there now against the item the
 -- table was built with in the same slot.
 local function approximate(link, data, cache, onlySlot)
@@ -514,13 +546,21 @@ local function approximate(link, data, cache, onlySlot)
                 end
             end
             local delta, notes, scenarios, survival = value, {}, nil, surv
-            local net, extra = {}, errors and 0 or nil
+            local net, extra, priced = {}, errors and 0 or nil, nil
             for stat, v in pairs(item.stats) do net[stat] = v end
             for s = slot, item.twoHand and 17 or slot do
                 local worn = cache.equipped[s]
                 local replacement = profile.replacements and profile.replacements[s]
                 local removal = worn and worn.scores and worn.scores[i]
                 local hand = s == 16 or s == 17
+                if profile.stat_curves and worn and worn.stats and not hand then
+                    if replacement then
+                        priced = { ["Hit (1%)"] = -(worn.stats["Hit (1%)"] or 0) }
+                    elseif not worn.simple and removal then
+                        priced = {}
+                        for stat in pairs(profile.stat_curves) do priced[stat] = -(worn.stats[stat] or 0) end
+                    end
+                end
                 if worn and not hand and not replacement and not worn.simple and removal then
                     delta = delta - removal.value
                     notes = removal.caveats or {}
@@ -544,6 +584,9 @@ local function approximate(link, data, cache, onlySlot)
                         end
                     end
                 elseif worn then allowed = false end
+            end
+            if profile.stat_curves then
+                delta, survival = adjustCaps(profile, net, priced, delta, survival)
             end
             local margin
             if extra then
