@@ -345,14 +345,17 @@ local function wornSlotOf(key, cache)
     end
 end
 
--- False when the slot readably holds another item (or nothing) now; true when it holds this variant or can't be read.
-local function stillWorn(slot, key)
+-- False when no slot holds this item variant now (a ring or trinket may have moved to its pair slot); true when one
+-- does or a slot can't be read.
+local function stillWorn(key)
     if type(GetInventoryItemLink) ~= "function" then return true end
-    local ok, link = pcall(GetInventoryItemLink, "player", slot)
-    if not ok or (issecretvalue and issecretvalue(link)) then return true end
-    if link == nil then return false end
-    local now = itemKey(link)
-    return not now or now == key
+    for slot = 1, 19 do
+        local ok, link = pcall(GetInventoryItemLink, "player", slot)
+        if not ok or (issecretvalue and issecretvalue(link)) then return true end
+        local now = link ~= nil and itemKey(link)
+        if link ~= nil and (not now or now == key) then return true end
+    end
+    return false
 end
 
 -- The item the table was built with, taken off since: a candidate whose rows are zero against itself, so
@@ -930,7 +933,7 @@ local function onItem(tooltip, data)
     if not cache.profiles[1] and (wornSlot or type(cache.loadouts) ~= "table" or not cache.loadouts[key]) then return end
     if wornSlot == nil and not item then
         wornSlot = wornSlotOf(key, cache)
-        if wornSlot and not stillWorn(wornSlot, key) then wornSlot, item = nil, takenOff(cache, wornSlot) end
+        if wornSlot and not stillWorn(key) then wornSlot, item = nil, takenOff(cache, wornSlot) end
     end
     local listed = not wornSlot and not item and catalogItem(cache, key)
     if listed then item = listed end
