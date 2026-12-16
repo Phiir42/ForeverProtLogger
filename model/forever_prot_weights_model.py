@@ -208,6 +208,14 @@ _STREAMS, _SIMS = {}, {}
 STREAMS_KEPT, SIMS_KEPT = 64, 200_000
 
 
+def _remember(table, kept, key, value):
+    """Store value under key in the memo table, clearing the table first when it holds kept entries."""
+    if len(table) >= kept:
+        table.clear()
+    table[key] = value
+    return value
+
+
 def _stream(n_mobs, speed, T=100000.0, seed=20261206):
     key = (n_mobs, speed, T, seed)
     if key not in _STREAMS:
@@ -220,9 +228,8 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
             ts.append(tt[tt < T])
         t = np.sort(np.concatenate(ts))
         u = rng.random((4, len(t)))     # rows fill in order, so the first three are the same with or without the fourth
-        if len(_STREAMS) >= STREAMS_KEPT:
-            _STREAMS.clear()
-        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), u[3].tolist(), T)
+        _remember(_STREAMS, STREAMS_KEPT, key, (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(),
+                                                u[3].tolist(), T))
     return _STREAMS[key]
 
 
@@ -324,9 +331,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):
     n = len(t)
     out = dict(hit=S_hit / n, crit=S_crit / n, blk=S_blk / n, bcrit=S_bcrit / n, hs=S_hs / n, red_up=S_red / n,
                hs_up=S_hsup / n, rate=n / T, reck=reck / T)
-    if len(_SIMS) >= SIMS_KEPT:
-        _SIMS.clear()
-    _SIMS[key] = out
+    _remember(_SIMS, SIMS_KEPT, key, out)
     return out
 
 
