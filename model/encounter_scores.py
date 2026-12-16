@@ -298,7 +298,7 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve, a)
         if loss:
             lose = model_modes.plus(lose, loss["stats"])
-            notes += ["Not counted: set bonus " + model_modes.short_effect(t) for t in loss["unscored"]]
+            notes += [model_modes.effect_caveat(t, lost=True) for t in loss["unscored"]]
         if unknown:
             notes.append("Set bonus threshold unknown")
         loc = worn.get("equip_loc")

@@ -382,10 +382,26 @@ SITUATIONS = (
 )
 
 
-def effect_caveat(text, lost=False, part=False):
-    """The tooltip caveat for an effect outside the score: its situation when one applies, else "Not counted".
-    part: an enchant whose stats count and whose other effect doesn't."""
-    label = next((name for rx, name in SITUATIONS if rx.search(text)), "Not counted")
+def omission_reason(text, effects=()):
+    """Prefer the parser's reason, including for candidate lines that lack the Equip prefix."""
+    for effect in effects:
+        if (effect.get("kind") == "none" and effect.get("reason")
+                and effect["text"] in (text, "Equip: " + text)):
+            return effect["reason"]
+    if re.match(r"^\(\d+\) Set: ", text):
+        bonus = item_effects.parse(text.split(") ", 1)[1]) or []
+        return next((e["reason"] for e in bonus if e.get("reason")),
+                    "No applicable set effect" if bonus else "Unrecognized set bonus")
+    if text.startswith("Set bonuses of "):
+        return "Set thresholds unavailable"
+    if text.startswith("ITEM_MOD_"):
+        return "No stat conversion"
+    return next((name for rx, name in SITUATIONS if rx.search(text)), "Unrecognized effect")
+
+
+def effect_caveat(text, lost=False, part=False, effects=()):
+    """Name the reason for excluding a line or part of an enchant."""
+    label = omission_reason(text, effects)
     return f"{label}{', lost' if lost else ''}: {'part of ' if part else ''}{short_effect(text)}"
 
 
@@ -404,7 +420,7 @@ def unscored_caveats(item, other=None, lost=False):
     """Caveats for item's effects outside the score that other doesn't share: unscored lines (Mithril Spike is
     scored), the unvalued part of a partly read enchant, and chance-on-hit effects scored at an assumed rate."""
     other = other or {}
-    out = [effect_caveat(t, lost) for t in item.get("unscored") or []
+    out = [effect_caveat(t, lost, effects=item_effects_of(item)) for t in item.get("unscored") or []
            if not (t == EYE_LINE and has_eye(item))
            if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t) and not movement_line(t)]
     out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []

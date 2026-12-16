@@ -143,7 +143,9 @@ def plan_rows(cache, spec, cands, harder=None, set_slots=()):
             harder=mean_score(hard["scores"], harder["profiles"]) if hard else None,
             margin=mean_margin(entry["scores"], cache["profiles"]),
             off_type=OFF_TYPE.get(it.get("armor_type")) if c["equip_loc"] != "INVTYPE_CLOAK" else None,
-            stats=stats_text(c, it.get("stats_per_block_damage")), unscored=list(c["unscored"]),
+            stats=stats_text(c, it.get("stats_per_block_damage")), set_name=c.get("set_name"),
+            bonuses=c.get("set_lines") or [], unscored=[
+                f"{u} ({model_modes.omission_reason(u, c.get('effects', []))})" for u in c["unscored"]],
             set_slot=any(s["slot"] in set_slots for s in entry["scores"].values())))
     return rows
 
@@ -261,6 +263,29 @@ def encounter_upgrades(rows, profiles):
             "|---|---|---:|---:|---|---|---|---|", *lines]
 
 
+def set_table(rows):
+    """Thresholds in the Forever item catalog for the sets in this comparison."""
+    bonuses = {(r["set_name"], line["pieces"], line["text"]): line
+               for r in rows for line in r.get("bonuses", ())}
+    if not bonuses:
+        return []
+    out = ["", "## Set bonuses", "",
+           "The comparison activates a bonus only when the swap reaches its threshold. "
+           "Each row describes one bonus before applying the encounter conditions.", "",
+           "| Set | Pieces | Effect | How it counts |", "|---|---:|---|---|"]
+    for (name, count, text), line in sorted(bonuses.items()):
+        effects = line.get("effects") or []
+        if line.get("stats"):
+            status = "Passive stats"
+        elif any(e["kind"] != "none" for e in effects):
+            status = ("Assumed proc rate" if any(e.get("rate_source") == "default" for e in effects)
+                      else "Encounter model")
+        else:
+            status = next((e["reason"] for e in effects if e.get("reason")), "Unrecognized effect")
+        out.append(f"| {name} | {count} | {text.partition('Set: ')[2]} | {status} |")
+    return out
+
+
 def render(cache, rows, places, source, harder_note=""):
     """The plan as Markdown."""
     profiles = cache["profiles"]
@@ -281,6 +306,9 @@ def render(cache, rows, places, source, harder_note=""):
         for p in profiles:
             h = p.get("enemy_history", {})
             out.append(f"| {p['label']} | {h.get('pulls', p['samples'])} | {h.get('weight', p['samples']):.1f} |")
+    if any(r.get("set_name") for r in rows):
+        out += ["", "A single swap includes the set bonuses it activates or removes against your worn gear. "
+                "Bonuses that need more pieces than that swap provides have no value in this comparison."]
     if harder_note:
         out += ["", harder_note]
     off = sorted({r["off_type"] for r in rows if r.get("off_type") and listed(r)})
@@ -347,7 +375,7 @@ def render(cache, rows, places, source, harder_note=""):
         if has_harder:
             cells.append(fmt(r["harder"]))
         out.append("| " + " | ".join(cells + [f"{r['place']}: {source_text(r)}"]) + " |")
-    return "\n".join(out) + "\n"
+    return "\n".join(out + set_table(rows)) + "\n"
 
 
 def summary(rows, report):

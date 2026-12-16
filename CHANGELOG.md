@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Candidate swaps include Forever set thresholds. Timed spell power bonuses use proc uptime.
+  Gear plans and tooltip caveats give the reason for omitted effects.
 - Gear plans honor equipped copy limits and score damage per block like the worn tooltip.
 - Enemy profiles store level, health and sample count in JSON rows so the PC refresh can write them.
 - After-run reports, advice comparisons and defensive studies select the correct attacker band again.

@@ -172,7 +172,7 @@ class Report(unittest.TestCase):
                       "Keep Belt (+11) |", text)
         self.assertIn("| Keep Helm | Head † | 50 | +20 | +20 / +20 | +15 | 20 Sta | Warden (50%) |  |", text)
         self.assertIn("| Spire Sword | Weapon | 40 | -7.0 | -4.0 / -8.0 | +2.0 | 60-110 dmg, speed 2.40 | "
-                      "Overlord (10%) | Chance on hit: something |", text)
+                      "Overlord (10%) | Chance on hit: something. (no number in the tooltip", text)
         self.assertIn("| Crafted Belt | Waist | 50 | +18 | — / +18 | +16 |", text)
         self.assertIn("| Waist | 50 | Crafted Belt | +18 | +16 | Other sources: Blacksmithing 270 |", text)
         self.assertIn("## Spire (levels 55-60)", text)

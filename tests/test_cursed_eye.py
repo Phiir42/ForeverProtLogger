@@ -51,7 +51,7 @@ class Eye(unittest.TestCase):
         self.eye["unscored"] = [mm.EYE_LINE.replace("2 Shadow", "3 Shadow")]
         row, = score_profile(m, self.data, {}, [])["rows"]
         self.assertEqual(row["delta"], 0)
-        self.assertIn("Not counted", row["caveats"][0])
+        self.assertIn("Unrecognized effect", row["caveats"][0])
 
     def test_landed_attacks_and_each_ground_target(self):
         def run(**kw):
