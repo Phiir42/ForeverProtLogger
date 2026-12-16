@@ -7,7 +7,10 @@
 - pipeline/boss_auras.py reports, for each boss near your level, the aura and the Hammer of Justice place the event
   simulator picks with that boss in place of the recorded boss pulls' boss. boss_spells.timeline takes a factor per
   spell school for a resistance aura. At level 52 no boss moved off the band's advice, so the addon is unchanged.
-
+- pipeline/talent_runs.py compares talent builds on whole recorded runs with mana, cooldowns and Forbearance
+  carried between pulls, as a check on the one-pull talent search. On 16 December it keeps the installed path
+  (Sanctified Judgement 53-55, Sacred Arbiter 56, Deflection 57-60): Deflection leads Toughness there by 1.0% of the
+  survival cost, where the one-pull search had them tied.
 - pipeline/run_orders.py compares each band's installed order and its one-step variants on whole recorded runs
   with mana and cooldowns carried between pulls, and keeps a candidate only when it wins on all runs pooled and on both
   halves by date. The PC refresh runs it (--auto) before the item scores, and the rotation build holds a band's
@@ -25,6 +28,8 @@
 
 - The survival cost (live_encounters.survival_costs) adds DEATH_COST, 2.0 healer pools, to a run in which you die.
   A death ended the run's costs early, so it could score less than surviving a long pull.
+- The shared run code of run_orders.py (installed orders, the run policy, a pull's survival cost, playing a run, level
+  weights and paired totals) moved to pipeline/run_trials.py so talent_runs.py can use it.
 - The in-game self-check report (pipeline/client_checks.py) says "waiting" instead of "fail" for an addon or table
   file installed after the game last loaded the addon: the client reads the AddOns folder only at login and
   /reload. The refresh log counts these apart from failures.

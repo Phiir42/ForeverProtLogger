@@ -13,6 +13,7 @@ import live_encounters as le
 import recorded_encounters as lsr
 import replay_experiment
 import run_orders as ro
+import run_trials as rt
 from test_pull_sim import setup
 from test_whole_runs import run_pull
 
@@ -69,7 +70,7 @@ class Orders(unittest.TestCase):
                                 sustain=((ps.STRIKE,), False), survival=((ps.STRIKE,), True)),
                   "1 attacker": dict(threat=((ps.JUDGE,), False), speed=((ps.JUDGE,), False),
                                      sustain=((ps.JUDGE,), False), survival=((ps.JUDGE,), True))}
-        self.assertIsInstance(ro.policy(pull, pull.setup, orders), ro.wr.Ladder)
+        self.assertIsInstance(rt.policy(pull, pull.setup, orders), ro.wr.Ladder)
         out = ro.play([pull], orders, 2, 0, 0.0)
         self.assertEqual(len(out), 2)
         self.assertIn("survival", out[0])

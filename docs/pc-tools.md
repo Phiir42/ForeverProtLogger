@@ -76,6 +76,7 @@ The talent order, the Shieldsworn respec price, consumables by value per gold an
 - [Pricing the Shieldsworn respec (`shieldsworn_respec.py`)](tools/talents.md#pricing-the-shieldsworn-respec-shieldsworn_respecpy)
 - [Talent order to 60 (`talent_path.py`)](tools/talents.md#talent-order-to-60-talent_pathpy)
 - [Talent order on the event simulator (`talent_events.py`)](tools/talents.md#talent-order-on-the-event-simulator-talent_eventspy)
+- [Talent builds over whole runs (`talent_runs.py`)](tools/talents.md#talent-builds-over-whole-runs-talent_runspy)
 - [Consumables by value per gold (`consumables.py`, `auction_prices.py`)](tools/talents.md#consumables-by-value-per-gold-consumablespy-auction_pricespy)
 - [Talent order and consumables in game (`advice_data.py`)](tools/talents.md#talent-order-and-consumables-in-game-advice_datapy)
 
