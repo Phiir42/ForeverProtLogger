@@ -24,13 +24,16 @@ def rotation_db(path):
 
 
 def installed_state(addon):
-    """The installed addon's version and each generated table's snapshot ID (None when the file is missing)."""
+    """The installed addon's version and each generated table's snapshot ID (None when the file is missing), and in
+    "installed_at" each file's modification time in seconds since 1970 (UTC), the clock the addon's time() uses."""
     addon = Path(addon)
-    state = {}
+    state, stamps = {}, {}
     try:
-        toc = (addon / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
+        toc_path = addon / "ForeverProtLogger.toc"
+        toc = toc_path.read_text(encoding="utf-8-sig")
         match = re.search(r"^## Version:\s*(\S+)", toc, re.M)
         state["version"] = match[1] if match else None
+        stamps["version"] = toc_path.stat().st_mtime
     except OSError:
         state["version"] = None
     for key, name in TABLES:
@@ -38,9 +41,27 @@ def installed_state(addon):
             table = (addon / name).read_text(encoding="utf-8")
             match = re.search(r'(?:\bsnapshot_id|\["snapshot_id"\])\s*=\s*(\d+)', table)
             state[key] = int(match[1]) if match else True
+            stamps[key] = (addon / name).stat().st_mtime
         except OSError:
             state[key] = None
+    state["installed_at"] = stamps
     return state
+
+
+def loaded_check(name, last, key, installed, loaded_text, installed_text):
+    """(name, result, detail) for one file the session should have loaded. A file installed after the session began
+    could not have been loaded by it: the client reads the AddOns folder at login and /reload, so that result is
+    "waiting" until the next session row."""
+    loaded, expected = last.get(key), installed.get(key)
+    if loaded == expected:
+        return name, "pass", f"loaded {loaded_text}"
+    began = last.get("time")
+    at = (installed.get("installed_at") or {}).get(key)
+    if isinstance(began, (int, float)) and at is not None and at > began:
+        return (name, "waiting",
+                f"loaded {loaded_text}; {installed_text} was installed after this session began, so the next "
+                "/reload or login loads it")
+    return name, "fail", f"loaded {loaded_text}, installed {installed_text}"
 
 
 def checks(db, recorder, installed):
@@ -51,14 +72,12 @@ def checks(db, recorder, installed):
         return [("Self-check records", "no data", "no login since the self-check was installed (0.5.112)")]
     last = sessions[-1]
     version = installed.get("version")
-    out.append(("Installed version loaded", "pass" if last.get("version") == version else "fail",
-                f"loaded {last.get('version')}, installed {version}"))
+    out.append(loaded_check("Installed version loaded", last, "version", installed, last.get("version"), version))
     for key, name in TABLES:
         loaded, expected = last.get(key), installed.get(key)
         if expected is None and loaded is None:
             continue
-        out.append((f"{name} loaded", "pass" if loaded == expected else "fail",
-                    f"loaded snapshot {loaded}, installed snapshot {expected}"))
+        out.append(loaded_check(f"{name} loaded", last, key, installed, f"snapshot {loaded}", f"snapshot {expected}"))
     out.append(("Styled panel attached", "pass" if last.get("view") and not last.get("view_error") else "fail",
                 last.get("view_error") or ("attached" if last.get("view") else "not attached")))
     ended = [s for s in sessions if s.get("ended")]
@@ -98,7 +117,8 @@ def checks(db, recorder, installed):
 
 def report(results):
     lines = ["# In-game self-checks", "", "Written by pipeline/self_checks.py from the addon's own records "
-             "(SelfCheck.lua). A fail names what the client did differently from the mock.", "",
+             "(SelfCheck.lua). A fail names what the client did differently from the mock. Waiting means the file "
+             "was installed after the game last loaded the addon.", "",
              "| Check | Result | Detail |", "|---|---|---|"]
     lines += [f"| {name} | {result} | {detail} |" for name, result, detail in results]
     return "\n".join(lines) + "\n"
