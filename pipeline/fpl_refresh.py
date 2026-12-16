@@ -507,8 +507,8 @@ def build_and_install(export, reference, single, stage, sv, game_sv, deploy, ref
     measurements = build / "gear-measurements.json"
 
     def score_items(source):
-        return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores,
-                        "--report", report, "--write-measurements", measurements)
+        return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
+                        "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
 
     scored = score_items(export)
     if not scored and export != single[0]:

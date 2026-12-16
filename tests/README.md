@@ -33,7 +33,7 @@ expects.
 | `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, the pairing of an export written under an older pull rule, item variant keys, and scoring with adjusted fight inputs. |
 | `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
 | `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
-| `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
+| `test_prescore_items.py` | `pipeline/prescore_items.py` and `pipeline/candidate_items.py`: candidate lists become item records the gear scorer accepts, and their rows move to the table's catalog. |
 | `test_gear_plan.py` | `pipeline/gear_plan.py`: scores averaged over the recorded pulls, totals per place (best item per slot, one for a worn set), the upgrade order per slot, the report's tables and summary line, and the places and drop chances in `config/candidates/levels_48_60.yaml`. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
 | `test_pull_sim.py` | `model/pull_sim.py` and `pipeline/pull_sim_report.py`: the simulator's rules one at a time, its long-run block and Reckoning rates against the rate model, the replay of a hand-made recorded pull, and the priority order ranking. With the local Zul'Farrak export, SavedVariables and log it also checks the replay against the log; without them that test skips. |

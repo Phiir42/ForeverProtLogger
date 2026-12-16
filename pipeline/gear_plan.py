@@ -23,7 +23,7 @@ import fpl_build
 import fpl_common
 import fpl_sv
 import model_modes
-import prescore_items
+import candidate_items
 
 OTHER = "Other sources"     # the place of an item whose entry names none
 LISTED = 0.5                # Stamina equivalents: an item is listed when a score is above this
@@ -380,7 +380,7 @@ def main(argv=None):
         consts = fpl_common.load_constants()
         db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         spike = model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
-        cands = prescore_items.records(spec, spike)
+        cands = candidate_items.records(spec, spike)
         inputs = bis.gear_inputs(data, db, consts, args.history, read=args.read_measurements)
         cache = bis.build(data, db, consts, args.logs, extra_bags=cands, **inputs)
         harder, note = None, ""

@@ -140,10 +140,18 @@ class ScorePipeline(unittest.TestCase):
                            length=p["duration_s"], n_attackers=p["n_attackers"], start_mana=0.4) for p in pulls],
         )
         self.out.write_text(json.dumps(export), encoding="utf-8")
+        listed = root / "candidates.yaml"
+        listed.write_text("items:\n  - {name: Listed Drape, id: 300006, equip_loc: INVTYPE_CLOAK, stats: {Stamina: 20}}\n",
+                          encoding="utf-8")
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--logs", log,
-                    "--out", self.score_file)
+                    "--out", self.score_file, "--candidates", listed)
         self.install()
         game = self.game(snap)
+        self.assertEqual(game.lua.eval("FPLGearScores.catalog[300006].name"), "Listed Drape")
+        self.assertEqual(game.lua.eval("FPLGearScores.items['item:990001:0:0:0:0:0:0']"), None)
+        text = game.G.scoreFixtureHover("|Hitem:300006|h[Listed Drape]|h", 300006)
+        self.assertIn("FPL upgrade score  vs Old Drape", text)
+        self.assertNotIn("Estimate", text)
         gear = "\n".join(game.slash("/fpl gear"))
         self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
         self.assertIn("Old Drape -> New Drape (bags)", gear)
