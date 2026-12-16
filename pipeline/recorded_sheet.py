@@ -134,6 +134,22 @@ def recorded_resolve(snapshot, zone, config):
     return None
 
 
+def historical_strike(setup, bases, trace):
+    """Use a single observed Holy Strike rank for the pull. Keep the export if the rank is ambiguous."""
+    ids = {c.get("spell_id") for c in trace["casts"] if c["name"] == ps.STRIKE}
+    if len(ids) != 1 or None in ids or ps.STRIKE not in setup.spells:
+        return setup
+    row = next((r for r in bases.get(ps.STRIKE, {}).values() if r.get("spell_id") in ids), None)
+    if not row:
+        return setup
+    # The tooltip cost includes the player's discount. The combat event reports cost before talents.
+    spells = dict(setup.spells)
+    if row.get("mana") is not None:
+        spells[ps.STRIKE] = replace(spells[ps.STRIKE], cost=row["mana"])
+    values = dict(setup.values, HSTRIKE_BASE=row["holy"], HSTRIKE_WPN=row["weapon"])
+    return replace(setup, spells=spells, values=values)
+
+
 def historical_weapon(setup, sheet, consts):
     """Use the matched main hand's base speed and damage range before applying pull buffs."""
     if not sheet:
