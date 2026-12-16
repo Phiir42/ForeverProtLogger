@@ -306,6 +306,9 @@ def _passive(rest):
     m = re.match(r"^\+" + NUM + r" (All Resistances|(?:Fire|Nature|Frost|Shadow|Arcane) Resistance)$", r)
     if m:
         return [dict(kind="stats", stats={s: _n(m.group(1)) for s in _stat_targets(m.group(2))})]
+    m = re.match(r"^Reduces the hit chance of Bleed effects against you by " + NUM + r"%$", r)
+    if m:
+        return [dict(kind="bleed_resist", share=_n(m.group(1)) / 100)]
     # "Reduces the hit chance of Stun and Fear effects against you by 1%" (Mark of Resolution): that share of the
     # fears on you are prevented; the stun part is not modeled.
     m = re.match(r"^Reduces the hit chance of (?:Stun and )?Fear effects against you by " + NUM + r"%$", r)
@@ -660,6 +663,9 @@ def _equivalents(effect, r):
     kind = effect["kind"]
     if kind in ("none", "summon_weapon") or effect["trigger"] in ("kill", "death", "low_health"):
         return {}
+    if kind == "bleed_resist":
+        # Bloodclot Band tooltip. Assume preventing an application saves its share of recorded tick damage.
+        return {"Use healing per s": effect["share"] * conditions.bleed_dps(r)}
     if kind == "fear_immunity":
         return fear_immunity(effect, r)
     if kind == "stats":

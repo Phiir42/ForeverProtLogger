@@ -5,8 +5,8 @@ Bleed", "while Stunned"), per pull band, from the combat logs.
 Every debuff a creature put on you (debuff_lines.scan) is joined by time to the pulls of the dungeon history
 (dungeon-history.json rows: t0, t1, profile). A pull's share for a condition is the seconds any effect of that
 condition was on you inside the pull over the pull's seconds; a band's share is the pull-seconds weighted mean over
-its pulls (pull_bands.band_of). The combat log carries no aura mechanic, so a condition is a list of effect names
-(CONDITIONS); the report lists every debuff seen on you during pulls, with seconds, so the lists can be checked.
+eligible pulls with rotation_cumulative level weights. Bleed IDs come from Forever spell records.
+The report lists observed debuff names with unweighted seconds.
 
 Writes JSON {"pulls", "bands": {condition: {band: share}}, "seconds": {band: pull seconds}, "effects": [...]}, which
 pipeline/fpl_common.py loads into model/conditions.py (inputs/auto/conditions-on-you.json by default).
@@ -31,6 +31,7 @@ def report(data):
              "| Condition | " + " | ".join(data["seconds"]) + " |", "|---|" + "---:|" * len(data["seconds"])]
     for c, shares in data["bands"].items():
         lines.append(f"| {c} | " + " | ".join(f"{shares.get(b, 0):.2%}" for b in data["seconds"]) + " |")
+    lines.append("| Bleed damage/s | " + " | ".join(f"{data['bleed_dps'][b]:.3f}" for b in data["seconds"]) + " |")
     lines += ["", "Debuffs on you during pulls (seconds; the condition each counts for):", ""]
     for name, s in data["effects"][:80]:
         kind = next((c for c, n in CONDITIONS.items() if name in n), "")

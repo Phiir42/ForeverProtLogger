@@ -43,6 +43,22 @@ class Value(unittest.TestCase):
         stun = ie.parse("Set: The Ironweave hardens under duress, reducing damage taken while Stunned by 15%.")
         self.assertAlmostEqual(ie.stats_for(stun, dict(r, boss=True))["Incoming damage (%)"], -15 * 0.05)
 
+    def test_bloodclot_counts_only_verified_ticks_on_you_in_level_weighted_pulls(self):
+        rows = [dict(t0=0, t1=10, weight=.25, band="Single boss"),
+                dict(t0=20, t1=30, weight=1, band="Single boss")]
+        effects = [dict(effect("Rend", 2, 8), spell_id=12054, ticks=[(3, 100), (10, 400)]),
+                   dict(effect("Grievous Garrote", 20, 23), spell_id=1271761, ticks=[(3, 50)]),
+                   dict(effect("Rend", 22, 30, False), spell_id=12054, ticks=[(2, 100)]),
+                   dict(effect("Rend", 22, 30), spell_id=999999, ticks=[(2, 100)]),
+                   dict(effect("Tendon Rip", 23, 30), spell_id=3604, ticks=[])]
+        measured = cs.summary(rows, effects)
+        self.assertEqual(measured["bands"]["bleed"]["Single boss"], 4.5 / 12.5)
+        self.assertEqual(measured["bleed_dps"]["Single boss"], 75 / 12.5)
+        conditions.load(measured)
+        line = ie.parse("Equip: Reduces the hit chance of Bleed effects against you by 10%.")
+        self.assertAlmostEqual(ie.stats_for(line, {"boss": True})["Use healing per s"], .6)
+        self.assertFalse(ie.stats_for(line, {"boss": False}).get("Use healing per s"))
+
     def test_nothing_measured_counts_nothing(self):
         conditions.load({})
         line = ie.parse("Equip: +38 Strength while you have a Bleed on you")
