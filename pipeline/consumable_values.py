@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
-import auction_data as auction_prices
+import auction_data
 import model_modes
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "consumables.yaml"
@@ -160,7 +160,7 @@ def effect_text(e):
 
 
 def line(r, level):
-    money = auction_prices.money
+    money = auction_data.money
     cells = [r["name"] + (f" (level {r['level']})" if r["level"] > level else ""),
              effect_text(r), lasts(r), f"{r['value']:+.1f}" if r["value"] is not None else "",
              money(r["price"]) if r["price"] is not None else "no price",
@@ -194,7 +194,7 @@ def report(table, level, realm, scan):
         total += s["value"]
         hourly += s["per_hour"]
         name = r["name"] + (f" in place of {s['replaces']['name']}" if s["replaces"] else "")
-        lines.append(f"| {name} | {effect_text(r)} | {lasts(r)} | {auction_prices.money(r['price'])} | "
+        lines.append(f"| {name} | {effect_text(r)} | {lasts(r)} | {auction_data.money(r['price'])} | "
                      f"{s['value']:+.1f} | {s['per_hour']:.2f} | {s['per_gold']:.1f} | {total:+.1f} | "
                      f"{hourly:.2f} |")
     lines.append("")
@@ -224,7 +224,7 @@ def report(table, level, realm, scan):
         for r in best_first(kits):
             name = r["name"] + (f" (level {r['level']})" if r["level"] > level else "")
             lines.append(f"| {name} | {effect_text(r)} | {r['value']:+.1f} | "
-                         f"{auction_prices.money(r['price']) if r['price'] is not None else 'no price'} | "
+                         f"{auction_data.money(r['price']) if r['price'] is not None else 'no price'} | "
                          f"{'%.1f' % r['per_gold'] if r['per_gold'] is not None else ''} |")
         lines.append("")
     return "\n".join(lines)

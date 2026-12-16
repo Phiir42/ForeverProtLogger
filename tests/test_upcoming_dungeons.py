@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import rotation_cumulative as rc
 import upcoming_dungeons as up
 
@@ -58,7 +58,7 @@ class Catalog(unittest.TestCase):
         self.assertEqual(projected["spells"], {})
         self.assertEqual(template["spells"], {"Unrelated ability": 1})
         self.assertAlmostEqual(projected["hp"], 33170)
-        self.assertTrue(enemy_health.reproducible(dict(enemies=[projected], roster=[projected])))
+        self.assertTrue(enemy_lifetimes.reproducible(dict(enemies=[projected], roster=[projected])))
 
     def test_alcaz_reveal_form_does_not_add_another_boss_to_the_rotation(self):
         catalog = up.load_catalog()
@@ -100,7 +100,7 @@ class Projection(unittest.TestCase):
         self.assertEqual(mine, [2000])
         effective = sum(a for _, _, a, _ in out["health_events"]) - out["health_events"][-1][3]
         self.assertAlmostEqual(effective, out["hp"])
-        self.assertEqual(enemy_health.replay_death(out), 20.0)
+        self.assertEqual(enemy_lifetimes.replay_death(out), 20.0)
 
     def test_an_enemy_only_you_hit_keeps_its_health(self):
         e = enemy(mine=6000, party=0)

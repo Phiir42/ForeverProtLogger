@@ -69,7 +69,7 @@ class TheoryHaste(unittest.TestCase):
         self.data["snapshot"] = dict(id=1)
         self.data["items"] = dict(equipped=[dict(slot=16, weapon=dict(speed=1.9))])
         with patch.object(rt.recordings, "saved_character", return_value=({}, {}, None)), \
-                patch.object(rt.wisdom_calibration, "load", return_value={}):
+                patch.object(rt.wisdom_observations, "load", return_value={}):
             ch = rt.Character(self.data, {}, dict(character=dict(guid="me")), "recorded",
                               overrides={"AP": recorded["AP"] + 14})
         ch.spells = {name: self.ch.spells[name] for name in (rt.FURY, rt.STRIKE, rt.JUDGE)}

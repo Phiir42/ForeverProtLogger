@@ -24,7 +24,7 @@ import sys
 
 import _paths  # noqa: F401  (model/ on the import path)
 import fpl_common
-import gear_trials as gear_comparison
+import gear_trials
 import item_effects
 import pull_rules
 import talent_history as te
@@ -77,7 +77,7 @@ class ItemEvents(te.Events):
         if self.swap:
             stats, added, removed = self.swap
             steps = self.ctx.base.model.stat_steps(sheet.char, {}, sheet.talents, sheet.values)
-            sheet = gear_comparison.changed(sheet, sheet_delta(steps, stats), 1)
+            sheet = gear_trials.changed(sheet, sheet_delta(steps, stats), 1)
             remaining = Counter(removed)
             kept = []
             for proc in sheet.item_procs:

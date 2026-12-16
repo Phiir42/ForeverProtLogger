@@ -33,7 +33,7 @@ import fpl_common
 import fpl_logs
 
 import fpl_sv
-import defense_observations as defense_calibration
+import defense_observations
 from checkout_lock import RefreshBusy, builds_held, checkout_lock
 from generated import write_atomic
 import snapshot_archive
@@ -403,36 +403,36 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
     """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs,
     and the in-game self-check report (self_checks.py) against the addon installed beside game_sv. A failure is
     logged and keeps the previous files."""
-    import client_checks as self_checks
+    import client_checks
     try:
-        results = self_checks.refresh(sv, table_install.addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
+        results = client_checks.refresh(sv, table_install.addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
         failed, waiting = ([n for n, r, _ in results if r == k] for k in ("fail", "waiting"))
         note = (f"{len(failed)} failed ({', '.join(failed)})." if failed else "no failure.") + " See in-game-checks.md."
         log.append(f"In-game self-checks: {note}" + f" {len(waiting)} wait for the next /reload." * bool(waiting))
     except (OSError, ValueError, IndexError, fpl_common.Stop) as exc:
         log.append(f"Could not check the in-game self-checks. {exc}")
     if consts.get("character", {}).get("guid"):
-        import wisdom_observations as wisdom_calibration
+        import wisdom_observations
         try:
-            state = wisdom_calibration.refresh(consts, snaps, WORK)
+            state = wisdom_observations.refresh(consts, snaps, WORK)
             log.append(f"Wisdom calibration checked {len(state['sessions'])} sessions. See wisdom-validation.md.")
             if consts.get("paths"):
-                state = defense_calibration.refresh(consts, WORK)
+                state = defense_observations.refresh(consts, WORK)
                 log.append(f"Defensive and item effects checked {len(state['sessions'])} sessions. "
                            f"See defense-validation.md.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Proc calibration incomplete. Keeping previous estimates or theory. {exc}")
     if consts.get("paths") and consts.get("character", {}).get("guid"):
-        import history_store as dungeon_history
+        import history_store
         verify()
         try:
-            rows = dungeon_history.refresh(consts, db, sv, WORK)
+            rows = history_store.refresh(consts, db, sv, WORK)
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
-        import enemy_observations as enemy_profiles
+        import enemy_observations
         try:
-            kinds = enemy_profiles.refresh(consts, WORK)
+            kinds = enemy_observations.refresh(consts, WORK)
             if kinds:
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
@@ -844,19 +844,19 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
 
 def check_wisdom(cfg, pending, handled):
     """A quiet interval can close a log even when the game hasn't saved the character."""
-    import wisdom_observations as wisdom_calibration
+    import wisdom_observations
     signature = []
     for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         stat = Path(filename).stat()
         signature.append((filename, stat.st_size, stat.st_mtime_ns))
     if signature == pending and signature != handled:
-        wisdom_calibration.refresh(cfg, [], WORK)
+        wisdom_observations.refresh(cfg, [], WORK)
         if cfg.get("paths"):
-            defense_calibration.refresh(cfg, WORK)
+            defense_observations.refresh(cfg, WORK)
             if cfg["paths"].get("saved_variables"):
-                import history_store as dungeon_history
+                import history_store
                 saved = cfg["paths"]["saved_variables"]
-                dungeon_history.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
+                history_store.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
         handled = signature
     return signature, handled
 
@@ -905,8 +905,8 @@ class AfterRunJob:
         if self.running() or now - self.looked < self.LOOK_S:
             return False
         self.looked = now
-        import run_predictions as after_run
-        if not after_run.pending(self.work):
+        import run_predictions
+        if not run_predictions.pending(self.work):
             return False
         log = self.work / "after-run.log"
         out = log.open("ab")

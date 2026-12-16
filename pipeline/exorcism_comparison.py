@@ -3,7 +3,7 @@ from dataclasses import replace
 from statistics import fmean
 
 import ability_comparison
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import rotation_cumulative as history
 import pull_sim as ps
 import pull_replay as replay
@@ -39,7 +39,7 @@ def compare(cases, order, reserve, spell, runs, seed, *, weights=None):
                 policy.reserve[ps.EXORCISM] = setup.spells[ps.SHIELD].cost
             samples = []
             for r in ps.simulate(setup, encounter, start, policy, runs=runs, seed=seed + i * runs):
-                elapsed = enemy_health.comparison_seconds(r, encounter) if finite else r.seconds
+                elapsed = enemy_lifetimes.comparison_seconds(r, encounter) if finite else r.seconds
                 samples.append((sum(n == ps.EXORCISM for _, n in r.casts), r.taken["melee"] + r.taken["other"],
                                 elapsed, r.threat, sum(r.damage_by_source.values()), r.mana_end,
                                 sum(n == ps.SHIELD for _, n in r.casts), r.lowest_share if finite else 0))

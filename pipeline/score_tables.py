@@ -330,14 +330,14 @@ def learned_auras(snap):
 
 def boss_swings(sessions, level):
     """Match the named encounter, zone and add classification across runs."""
-    import enemy_observations as enemy_profiles
+    import enemy_observations
     import rotation_cumulative
     groups = collections.defaultdict(list)
     for weight, row in rotation_cumulative.weigh(sessions or {}, level):
         if rotation_cumulative.band_of(row) == "Single boss" and not row.get("projected"):
             label = boss_label(row["profile"], row.get("boss_exclusion"))
             groups[row.get("zone"), label].append((weight, row))
-    return {key: enemy_profiles.swing_mix(rows) for key, rows in groups.items()}
+    return {key: enemy_observations.swing_mix(rows) for key, rows in groups.items()}
 
 
 def history_enemies(sessions, level):
@@ -409,9 +409,9 @@ def trinket_previews(records, consts, data):
             else:
                 continue
             previews.append(preview)
-        import defense_observations as defense_calibration
-        defense_calibration.satchel({"bags": previews}, data.get("defense_calibration", {}))
-        defense_calibration.item_procs({"bags": previews}, data.get("defense_calibration", {}))
+        import defense_observations
+        defense_observations.satchel({"bags": previews}, data.get("defense_calibration", {}))
+        defense_observations.item_procs({"bags": previews}, data.get("defense_calibration", {}))
     return previews
 
 
@@ -728,7 +728,7 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     sessions = rotation_cumulative.planning_sessions(path, consts["character"]["guid"])
     if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
         return dict(sessions=sessions)
-    import gear_trials as gear_comparison
+    import gear_trials
     import live_encounters
     # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
     # finds a better one on both trial batches (live_encounters.incumbent).
@@ -740,8 +740,8 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
                           installed, held) if read or write else None
     evidence = read_measurements(read, key)
     if evidence is None:
-        ch = gear_comparison.rt.Character(data, db, consts)
-        evidence = gear_comparison.pack_measurements(ch, sessions, corrections, installed, held)
+        ch = gear_trials.rt.Character(data, db, consts)
+        evidence = gear_trials.pack_measurements(ch, sessions, corrections, installed, held)
     if write:
         write_atomic(write, json.dumps(dict(key=key, installed={b: [list(o), r] for b, (o, r) in installed.items()},
                                             held={b: [list(o), r] for b, (o, r) in held.items()},

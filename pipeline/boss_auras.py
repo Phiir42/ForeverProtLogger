@@ -31,7 +31,7 @@ from statistics import median
 
 import _paths  # noqa: F401
 import boss_spells
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import live_encounters as le
 import rotation_cumulative as history
 import upcoming_dungeons as up
@@ -151,7 +151,7 @@ def boss_rows(templates, dungeon, creature, kinds, fit, hits, resist=None):
 
 
 def cases(rows, summary, fight, base):
-    return [(w, le.healed(enemy_health.dynamic_case(base, fight, history.pull_shape(dict(r, roster=r["enemies"]),
+    return [(w, le.healed(enemy_lifetimes.dynamic_case(base, fight, history.pull_shape(dict(r, roster=r["enemies"]),
                                                                                     summary["start"]))))
             for w, r in rows]
 
@@ -252,7 +252,7 @@ def justice(ch, sessions, key, mana_value, kinds=None, catalog=None, seed=7_000_
 def _templates(weighted):
     return history.near_levels([
         (w, p) for w, p in weighted if history.band_of(p) == le.BOSS_BAND and not p.get("projected")
-        and enemy_health.complete(p) and enemy_health.reproducible(p)])
+        and enemy_lifetimes.complete(p) and enemy_lifetimes.reproducible(p)])
 
 
 def report(auras, stuns, band_pick):

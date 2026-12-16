@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import history_store as dungeon_history
+import history_store
 import enemy_lifetimes as health
 import live_encounters as live
 from ability_formulas import physical_share
@@ -132,11 +132,11 @@ class Health(unittest.TestCase):
     def test_display_rounding_needs_adjacent_samples_and_one_side(self):
         enemy = dict(health=[dict(t=0, hp=100), dict(t=1, hp=88), dict(t=2, hp=81)])
         hits = [(1, True, 6, -1), (1, True, 4, -1), (2, True, 6, -1)]
-        self.assertEqual(dungeon_history.health_deltas(enemy, hits, []), [(1, 2), (2, 1)])
+        self.assertEqual(history_store.health_deltas(enemy, hits, []), [(1, 2), (2, 1)])
         hits[1] = (1, False, 4, -1)
-        self.assertEqual(dungeon_history.health_deltas(enemy, hits, [(2, 1, None)]), [])
+        self.assertEqual(history_store.health_deltas(enemy, hits, [(2, 1, None)]), [])
         hits.insert(2, (1.5, False, 1, -1))
-        self.assertEqual(dungeon_history.health_deltas(enemy, hits, []), [])
+        self.assertEqual(history_store.health_deltas(enemy, hits, []), [])
 
     def test_geometry_overrides_only_known_attempts(self):
         pack = mobs(swing_times=(1, 2, 3), behind=(False, True, None), leave=4)

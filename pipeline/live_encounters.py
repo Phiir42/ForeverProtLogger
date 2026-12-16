@@ -5,8 +5,8 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-import enemy_lifetimes as enemy_health
-import healer_observations as incoming_healing
+import enemy_lifetimes
+import healer_observations
 from kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
     exorcism_rule, exorcism_spell, holy_wrath_rule, holy_wrath_spell, justice_rule, justice_spell, turn_spell,
 )
@@ -265,7 +265,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
             group += weight * sum(r.at_risk * per_s for r in results) / len(results)
         for r in results:
-            elapsed = enemy_health.comparison_seconds(r, enc)
+            elapsed = enemy_lifetimes.comparison_seconds(r, enc)
             deaths += weight * (r.died_at is not None)
             damage += weight * (r.taken["melee"] + r.taken["other"])
             seconds += weight * elapsed
@@ -745,19 +745,19 @@ def seal_check(full, key, mana_value, seed, spells, fields):
 def healed(case):
     """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
     sheet, enc, start = case
-    return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER, top_threat_share=TOP_THREAT_SHARE), start
+    return sheet, replace(enc, healer=healer_observations.GROUP_HEALER, top_threat_share=TOP_THREAT_SHARE), start
 
 
 def finite_setup(ch, weighted, band):
     """Calibrate the sheet against complete rosters with reproducible deaths."""
     level = ch.char["LEVEL"]
-    summary = enemy_health.summary_for(weighted, level, band)
+    summary = enemy_lifetimes.summary_for(weighted, level, band)
     if not summary or any("sides" not in e for s in summary["shapes"] for e in s["roster"]):
         return None
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_lifetimes.calibrated(replay.event_setup(ch, fight), summary)
     return summary, fight, base
 
 
@@ -767,8 +767,8 @@ def qualifying_cases(weighted, band, summary, fight, base):
     the band, as in rotation_cumulative.summarize."""
     # Use the same pool as enemy_health.summary_for. A partial high-level pull cannot set the cutoff.
     pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band
-                                 and enemy_health.complete(p) and enemy_health.reproducible(p)])
-    return [(weight, healed(enemy_health.dynamic_case(base, fight, history.pull_shape(
+                                 and enemy_lifetimes.complete(p) and enemy_lifetimes.reproducible(p)])
+    return [(weight, healed(enemy_lifetimes.dynamic_case(base, fight, history.pull_shape(
             dict(pull, roster=pull["enemies"]), summary["start"]))))
             for weight, pull in pulls]
 
@@ -877,7 +877,7 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
         if finite is None:
             continue
         summary, fight, base = finite
-        cases = [(1., healed(enemy_health.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
+        cases = [(1., healed(enemy_lifetimes.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
 
@@ -949,7 +949,7 @@ def rotation_orders(ch, sessions, installed=None, held=None):
         finite = finite_setup(ch, weighted, name)
         if finite:
             summary, fight, base = finite
-            cases = [(1., healed(enemy_health.dynamic_case(base, fight, s))) for s in summary["shapes"]]
+            cases = [(1., healed(enemy_lifetimes.dynamic_case(base, fight, s))) for s in summary["shapes"]]
         else:
             cases = historical_cases(ch, name, summary)
 
@@ -971,7 +971,7 @@ def orders(ch, sessions, cumulative=None):
     bands = dict((cumulative or rotation_orders(ch, sessions))["bands"])
     for name, row in bands.items():
         if row.get("event") and not row["event"]["faults"]:
-            summaries[name] = enemy_health.summary_for(weighted, level, name)
+            summaries[name] = enemy_lifetimes.summary_for(weighted, level, name)
             bands[name] = dict(row, choice=choice(row))
     return summaries, bands
 

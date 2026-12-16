@@ -3,7 +3,7 @@ import math
 from collections import Counter, defaultdict
 
 import _paths  # noqa: F401
-import enemy_observations as enemy_profiles
+import enemy_observations
 import pull_sim as ps
 import pull_replay as replay
 
@@ -69,9 +69,9 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None, row
     other than the export's own. row_for replaces replay_row (same arguments) to compute other rows from the same
     replayed pulls."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
-    sample = enemy_profiles.replay_sample(sessions, data)
+    sample = enemy_observations.replay_sample(sessions, data)
     _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True, historical_build=True,
-                                        dual_wield=enemy_profiles.dual_wielders(sample))
+                                        dual_wield=enemy_observations.dual_wielders(sample))
     rows = []
     for row in prepared:
         if "skipped" in row:

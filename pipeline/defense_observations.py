@@ -13,8 +13,8 @@ import fpl_logs
 import item_effects
 import combatant_info
 import combatlog_lines
-import reckoning_observations as reckoning_rate
-import redoubt_observations as redoubt_rate
+import reckoning_observations
+import redoubt_observations
 import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
@@ -131,13 +131,13 @@ def _attack_outcome(e, v):
             return None
         hurt = damage["amount"] > 0
         kind = None
-        if v in reckoning_rate.HIT_EVENTS:
+        if v in reckoning_observations.HIT_EVENTS:
             if damage["crit"]:
                 kind = "blocked_crit" if damage["blocked"] else "crit"
             elif damage["blocked"]:
                 kind = "block"
     elif e.sfx:
-        kind = reckoning_rate.taken(e)
+        kind = reckoning_observations.taken(e)
     else:
         return None
     return kind, hurt
@@ -225,7 +225,7 @@ def _scan_segment(events, me, counts, cooldowns=None):
                 counts["refund_samples"] += 1
                 counts["refund_fraction"] += amount / pool
                 counts["refund_match"] += int(abs(amount - pool * .04) <= 1)
-        if e.spell_name == "Redoubt" and v in redoubt_rate.PROC_EVENTS:
+        if e.spell_name == "Redoubt" and v in redoubt_observations.PROC_EVENTS:
             effects["red"].append(t)
         if sid == 1326084 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
             effects["reck"].append(t)

@@ -492,9 +492,9 @@ def _pull_levels(pairs, snap, out):
 def _talent_values(tal, book, lv, se, n, items, consts):
     """TALENTS from texts and pulls, with the defense calibration's counts applied (defense_calibration.apply)."""
     tal_v = talent_values(tal, book, lv, se, n)
-    import defense_observations as defense_calibration
-    defense = defense_calibration.load(consts["character"]["guid"]).get("counts", {})
-    defense_calibration.apply(tal, tal_v, items, defense)
+    import defense_observations
+    defense = defense_observations.load(consts["character"]["guid"]).get("counts", {})
+    defense_observations.apply(tal, tal_v, items, defense)
     return tal_v, defense
 
 

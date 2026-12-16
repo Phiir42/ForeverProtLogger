@@ -3,7 +3,7 @@ from dataclasses import replace
 from collections import Counter
 from itertools import product
 
-import gear_trials as gear_comparison
+import gear_trials
 import live_encounters as le
 import model_modes as mm
 import pull_sim as ps
@@ -133,7 +133,7 @@ def gear_table(ch, fight, sheet):
             for key, factor in steps[stat][0].items():
                 delta[key] += factor * value
         name = f"{item['name']} ({option['where']}, slot {option['slot']})"
-        rows.append(score(name, gear_comparison.changed(variant, delta, 1), missing))
+        rows.append(score(name, gear_trials.changed(variant, delta, 1), missing))
     return [score("Equipped", sheet), *sorted(rows, key=lambda r: -r["tps"])]
 
 

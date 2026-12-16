@@ -333,7 +333,7 @@ class BossOrder(unittest.TestCase):
 
         ch = mock.Mock(char=dict(LEVEL=50))
         with mock.patch.object(le, "finite_setup", return_value=(summary, {}, sheet)), \
-                mock.patch.object(le.enemy_health, "dynamic_case", return_value=None), \
+                mock.patch.object(le.enemy_lifetimes, "dynamic_case", return_value=None), \
                 mock.patch.object(le, "healed", lambda case: case), \
                 mock.patch.object(le, "compare", compare), \
                 mock.patch.object(le.history, "weigh", return_value=[]), \

@@ -37,11 +37,11 @@ def ordered(prepared):
 
 def historical_pulls(data, db, consts, sessions):
     """Prepare the recorded build and starting health for Auto and Wisdom comparisons."""
-    import enemy_observations as enemy_profiles
+    import enemy_observations
     ch = theory.Character(data, db, consts, which="recorded")
-    sample = enemy_profiles.replay_sample(sessions, data)
+    sample = enemy_observations.replay_sample(sessions, data)
     _, prepared = psr.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,
-                                     dual_wield=enemy_profiles.dual_wielders(sample))
+                                     dual_wield=enemy_observations.dual_wielders(sample))
     return [(row, carried, *psr.replay_health(row)[:2]) for row, carried in ordered(prepared)]
 
 

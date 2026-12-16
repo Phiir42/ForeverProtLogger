@@ -26,7 +26,7 @@ import _paths  # noqa: F401
 import argparse
 from pathlib import Path
 from generated import write_atomic
-import auction_data as auction_prices
+import auction_data
 import fpl_build
 import fpl_common
 import model_modes
@@ -50,7 +50,7 @@ def main():
         consts = fpl_common.load_constants()
         saved = data.get("saved_variables") or consts["paths"]["saved_variables"]
         source = args.prices or Path(saved).with_name("Auctionator.lua")
-        realm, prices = auction_prices.realm_prices(source, args.realm)
+        realm, prices = auction_data.realm_prices(source, args.realm)
         table = rows(fpl_build.load_model(), data, load_config(args.config), prices)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot rank the consumables: {exc!r}\n")

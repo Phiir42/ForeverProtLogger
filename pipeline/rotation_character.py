@@ -18,7 +18,7 @@ from cast_replay import Action, DEFAULT_GCD, RotationRules
 
 import ability_formulas as af
 from rotation_ranks import missing_ranks as missing_ranks
-import wisdom_observations as wisdom_calibration
+import wisdom_observations
 from cast_replay import WISDOM
 
 FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")
@@ -78,7 +78,7 @@ class Character:
         self.spells = observations.spell_rules(self.snap)
         # config const_dps marks the racial's damage as the character's own.
         self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
-        self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
+        self.proc_rows = wisdom_observations.load(consts["character"]["guid"]).get("history", [])
         self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
         self.model = fpl_build.load_model()
         self.coefficients = coefficients(data)

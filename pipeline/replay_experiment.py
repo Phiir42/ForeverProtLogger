@@ -75,8 +75,8 @@ def replay_rows(args, parser, row_for_orders):
     sessions = history(args.history, consts)
     row_for = row_for_orders(load_orders(args.rotation_data))
     if args.inputs:
-        import simulation_residuals as sim_errors
-        return sim_errors.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
+        import simulation_residuals
+        return simulation_residuals.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
     import recorded_encounters as lsr
     zones = {r["zone"] for s in sessions.values() for r in s["rows"]}
     template = lsr.Template(data, db, consts)

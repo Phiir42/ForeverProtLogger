@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
-import enemy_lifetimes as enemy_health
+import enemy_lifetimes
 import gear_trials as gc
 import score_tables as gear
 import rotation_cumulative as history
@@ -23,7 +23,7 @@ def scenario(sessions, level, band, enemy):
         raise ValueError("This selection has fewer than two sessions. Use the full band or collect more pulls.")
     if any("heals" not in e for _, r in rows for e in r["enemies"]):
         raise ValueError("Run dungeon_history.py to collect enemy health and party damage")
-    summary = enemy_health.summary_for(rows, level, band)
+    summary = enemy_lifetimes.summary_for(rows, level, band)
     if not summary or None in summary["fight"].values():
         raise ValueError("Insufficient complete kills across sessions or missing swing data")
     if any("other_hits" not in r for _, r in rows):
@@ -73,7 +73,7 @@ def choose(rows):
 
 def cases(setup, summary, fight, rival):
     for shape in summary["shapes"]:
-        yield enemy_health.dynamic_case(setup, fight, shape, rival)
+        yield enemy_lifetimes.dynamic_case(setup, fight, shape, rival)
 
 
 def play(cases_, label, order, reserve, runs, seed=0, delay=0):
@@ -87,7 +87,7 @@ def play(cases_, label, order, reserve, runs, seed=0, delay=0):
     seconds = 0.
     for i, (setup, enc, start) in enumerate(cases_):
         for result in ps.simulate(setup, enc, start, policy, runs=runs, seed=seed + i*runs):
-            seconds += enemy_health.comparison_seconds(result, enc)
+            seconds += enemy_lifetimes.comparison_seconds(result, enc)
             results.append(result)
     example = results[len(results)//2]
     enemy_seconds = sum(r.enemy_seconds for r in results)
@@ -111,7 +111,7 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(N_MOBS=summary["mobs"], MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]),
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_lifetimes.calibrated(replay.event_setup(ch, fight), summary)
     if ready and ps.BULWARK not in base.spells:
         raise ValueError("Bulwark cost unavailable on this sheet")
     sheets, skipped = loadouts(ch, base, fight)

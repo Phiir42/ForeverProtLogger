@@ -15,8 +15,7 @@ import checkout_paths  # noqa: F401
 import fpl_build
 import fpl_common
 import fpl_sv
-import pull_replay as pull_sim_report
-
+import pull_replay
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 LOG = "WoWCombatLog-121426_214428.txt"
 # The anonymised character of tests/make_replay_fixture.py.
@@ -46,7 +45,7 @@ def main(out):
         with contextlib.redirect_stdout(sys.stderr):
             export, _ = fpl_build.build(args, consts)
         data = json.loads(json.dumps(fpl_build.json_safe(export), default=str))
-        result = pull_sim_report.validate(data, fpl_sv.load_sv(sv), consts, [log], runs=RUNS, seed=0)
+        result = pull_replay.validate(data, fpl_sv.load_sv(sv), consts, [log], runs=RUNS, seed=0)
     pulls = [dict(start=p["start"], length=p["length"], n_attackers=p["n_attackers"], start_mana=p["start_mana"])
              for p in data["per_pull"] if not p.get("skip")]
     with open(out, "w", encoding="utf-8") as fh:

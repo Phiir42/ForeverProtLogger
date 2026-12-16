@@ -22,7 +22,7 @@ from statistics import median
 
 import _paths  # noqa: F401
 import boss_spells
-import enemy_observations as enemy_profiles
+import enemy_observations
 from pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
@@ -182,7 +182,7 @@ def _scaled(pairs, factor):
 def measured_kind(kinds, npc):
     """Whether the enemy profiles hold enough landed swings of this creature to give its own hit."""
     profile = (kinds or {}).get("kinds", {}).get(str(npc))
-    return bool(profile and profile["landed"] >= enemy_profiles.MIN_LANDED)
+    return bool(profile and profile["landed"] >= enemy_observations.MIN_LANDED)
 
 
 def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None):
@@ -206,11 +206,11 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
     if hit is not None:
         pass  # given by the caller (a boss's classic melee ratio)
     elif profile:
-        hit = enemy_profiles.hit_at(kinds, creature["id"], level)
+        hit = enemy_observations.hit_at(kinds, creature["id"], level)
     elif template_hit:
         hit = template_hit * grow * change[0]
     else:
-        hit = enemy_profiles.hit_at(kinds, creature["id"], level)
+        hit = enemy_observations.hit_at(kinds, creature["id"], level)
     swing = hit / enemy["raw"] if hit and enemy.get("raw") else grow
     if enemy.get("hp") and hp:
         factor = hp / enemy["hp"]

@@ -308,7 +308,7 @@ class LiveOrders(unittest.TestCase):
         enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20)
         case = le.healed((s, enc, ps.Start(mana=0, seal=None)))
         self.assertIs(case[1].healer, ih.GROUP_HEALER)
-        with unittest.mock.patch.object(le.enemy_health, "require_kill", lambda *a: None):
+        with unittest.mock.patch.object(le.enemy_lifetimes, "require_kill", lambda *a: None):
             row = le.measure([(1.0, case)], ((ps.JUDGE,), False), 0.0, 3, 0)
             plain = le.measure([(1.0, (s, enc, case[2]))], ((ps.JUDGE,), False), 0.0, 3, 0)
         self.assertTrue(0 < row["lowest"] <= 1 and row["lowest_se"] >= 0)

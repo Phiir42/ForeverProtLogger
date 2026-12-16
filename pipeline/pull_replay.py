@@ -11,8 +11,8 @@ import fpl_items
 import fpl_sv
 import model_modes
 import recordings
-import enemy_observations as enemy_profiles
-import healer_observations as incoming_healing
+import enemy_observations
+import healer_observations
 from replay_defense import (
     recorded_retribution, NO_ROLL, hidden_blocks as hidden_blocks, swing_check, validation_encounter,
     unblocked_absorbs as unblocked_absorbs, with_priest_shields as with_priest_shields,
@@ -709,7 +709,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
         # healer (incoming_healing.healer_on); the advice ranks survival by the lowest health (pick).
         encounter = replace(encounter,
-                            healer=(incoming_healing.healer_on(trace["start"], trace["party_heals"])
+                            healer=(healer_observations.healer_on(trace["start"], trace["party_heals"])
                                     if trace.get("party_heals") else None),
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = native.get("health") or {}
@@ -769,8 +769,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
              *, sessions=None, check_swings=False, check_weapon=False):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
-    sample = enemy_profiles.replay_sample(sessions, data)
-    dual = enemy_profiles.dual_wielders(sample)
+    sample = enemy_observations.replay_sample(sessions, data)
+    dual = enemy_observations.dual_wielders(sample)
     _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True, dual_wield=dual,
                                  historical_build=True)
     pulls = []
