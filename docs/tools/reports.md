@@ -503,6 +503,20 @@ the comparison. Results: [validation](../validation/2026-12-16.md#advice-orders-
 .\.venv\Scripts\python.exe pipeline\run_orders.py --auto
 ```
 
+## Boss-specific auras and stuns (boss_auras.py)
+
+`pipeline/boss_auras.py` plays each boss with a spell profile (`config/boss_spells.json`) in the dungeons within four
+levels of the character in place of the boss of every recorded single-boss pull near that level, and compares
+Retribution Aura, Devotion Aura and each learned resistance aura, and Hammer of Justice's places
+(`live_encounters.justice_check`), on the event simulator with the group healer. `--inputs` is the export, `--sv` the
+save, `--history` the dungeon history (its folder also holds `enemy-kinds.json`) and `--rotation` the installed
+`RotationData.lua`, whose single-boss order and aura are the baseline. The report goes to `--out` or the screen. The
+PC refresh does not run it. Results: [validation](../validation/2026-12-16.md#boss-specific-auras-and-stuns).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\boss_auras.py --inputs inputs\auto\Alcaz_Prison_20261216_0043_snap268.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --history inputs\auto\dungeon-history.json --rotation inputs\auto\RotationData.lua --out inputs\boss-auras.md
+```
+
 ## The advice against your casts (advice_vs_play.py)
 
 `pipeline/advice_vs_play.py` replays recorded pulls twice with the same dice: once with your recorded casts and
