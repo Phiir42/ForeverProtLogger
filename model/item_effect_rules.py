@@ -13,6 +13,8 @@ damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plu
 - mana_cost: a percent off your spells' mana cost, valued as MP5 at the encounter's casts and costs
 - school_taken: more damage taken from one school, valued through that school's share of the damage you take
 - melee_immune: no melee damage taken for a while, valued as the melee share of your damage taken it removes
+- stats with "condition": stats that hold only while a bleed or stun is on you, counted by item_effects at the share
+  of pull time under it (model/conditions.py)
 - stat_pct: a percent of your Strength, Agility, Stamina, Intellect, Spirit or Armor, turned into that many points by
   in_points()
 - spell_taken: more spell damage taken by the target for a while, valued as threat: your spell damage's share of your
@@ -534,6 +536,30 @@ def outcomes(rest, base):
     return damage(r)
 
 
+CONDITION_TAILS = ((re.compile(r"^(.+?) while (?:affected by a Bleed|you have a Bleed on you)$"), "bleed"),)
+PRIMARY = r"(Strength|Agility|Stamina|Intellect|Spirit|Armor|Defense|Attack Power)"
+
+
+def _conditional(r):
+    """Stats that hold only while a condition is on you ("+38 Strength while you have a Bleed on you", "reducing
+    damage taken while Stunned by 15%"): stats records with "condition", which item_effects counts at the share of
+    pull time under it (model/conditions.py). A list of effects or _NEXT."""
+    m = re.match(r"^.*reducing damage taken while Stunned by " + NUM + r"%$", r)
+    if m:
+        return [dict(kind="stats", stats={"Incoming damage (%)": -_n(m.group(1))}, condition="stun")]
+    for rx, condition in CONDITION_TAILS:
+        m = rx.match(r)
+        if not m:
+            continue
+        stat = (re.match(r"^Increases " + PRIMARY + r" by " + NUM + r"$", m.group(1))
+                or re.match(r"^\+" + NUM + r" " + PRIMARY + r"$", m.group(1)))
+        if stat:
+            name, n = (stat.group(1), stat.group(2)) if not stat.group(1)[0].isdigit() else (stat.group(2), stat.group(1))
+            name = STAT_NAMES[name.lower()]
+            return [dict(kind="stats", stats={name: _n(n)}, condition=condition)]
+    return _NEXT
+
+
 def _passive_1(r):
     """One group of passive() rules: a list of effects, None to stop, or _NEXT."""
     m = re.match(r"^(Increases all Resistances by|Restores) " + NUM + r"(?: Mana per 5 sec)?\. (?:Gain|Restores) an "
@@ -736,6 +762,9 @@ def passive(rest, base):
     r = rest.strip().rstrip(".")
     if CLASS_RX.search(r):
         return None
+    got = _conditional(r)
+    if got is not _NEXT:
+        return got
     got = _passive_1(r)
     if got is not _NEXT:
         return got
