@@ -22,14 +22,7 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
 ## 0.5.121
 
-- [ ] No Dispel.lua error in BugSack. Out of combat with a poison, disease or magic effect on you or a party member,
-  its icon shows left of the rotation panel with the Cleanse icon, and for an effect on you the Cleanse button turns
-  blue. Nothing shows in combat.
-
-## 0.5.120
-
-- [ ] In a dungeon with a dispellable debuff on you or a party member, BugSack shows no Dispel.lua error, before or
-  after combat. The cue's icon may stay visible while the client keeps its slot closed.
+- [ ] After `/reload`, BugSack shows no Dispel.lua error and nothing appears left of the rotation panel.
 
 ## 0.5.119
 

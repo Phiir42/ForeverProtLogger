@@ -1,15 +1,15 @@
 # Changelog
 
-## 0.5.121: Cleanse cue without the client's aura container
+## 0.5.121: Cleanse cue removed
 
-### Fixed
+### Removed
 
-- The Cleanse cue no longer makes an AuraContainer. Its slot is a Blizzard button that the client closes to addon
-  code while its aura is secret; 0.5.120's `IsForbidden` check returned false and Hide on a tint parented to it
-  still raised "Attempt to access forbidden object" (Dispel.lua line 131, Alcaz Prison, 16 December 2026). The slot
-  also showed nothing there with Shadow Word: Pain, Drain Life and Serpent Sting on the group. The cue now draws
-  only on the addon's own frames, from plain aura reads, so it shows out of combat and not in combat.
-  `FPLRotationDB.workarounds.dispel.container` is "off".
+- The Cleanse cue (`Dispel.lua`, the `dispel` setting and `/fpl rotation dispel`). In Alcaz Prison on 16 December
+  2026 its AuraContainer slot raised "Attempt to access forbidden object" from a tint parented to the Blizzard aura
+  button, also after an `IsForbidden` check returned false, and it never showed an effect with Shadow Word: Pain,
+  Drain Life and Serpent Sting on the group. The addon can't read auras in combat, so it could only
+  show the cue between pulls. Chris uses EllesmereUI's unit frames, which colour dispellable debuffs. Cleanse stays
+  valued in the pull simulator.
 
 ## 2026-12-16: Shorter simulator, replay and scoring functions
 
