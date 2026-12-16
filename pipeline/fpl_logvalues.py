@@ -180,8 +180,18 @@ def log_values(pulls, consts, ctx):
     """Every scalar the export takes from the logs, for one set of pulls."""
     s = pc.summarize(pulls, consts)
     out = {"summary": s, "pulls": len(pulls)}
-    T = s.get("combat_s") or 0
-    # FIGHT
+    _fight_values(out, s, pulls, ctx)
+    _white_values(out, s, pulls, consts)
+    ab = s.get("abilities") or {}
+    for name, keys in (consts.get("abilities") or {}).items():
+        if ab.get(name):
+            _ability_values(out, name, keys, ab[name], pulls, consts, ctx)
+    _cast_values(out, s, ab, pulls, consts, ctx)
+    return out
+
+
+def _fight_values(out, s, pulls, ctx):
+    """FIGHT values: enemy level, count, swing speed and size, schools, armor, attacks from behind; block bonuses."""
     att = [a for p in pulls for a in p["attackers"].values()]
     out["MOB_LVL"] = s.get("attacker_level_median")
     out["MOB_LVL|n"] = sum(1 for a in att if a.get("level") and a["level"] > 0)
@@ -219,7 +229,10 @@ def log_values(pulls, consts, ctx):
     out["crits_taken"] = inc["crit"] + inc["crit_blocked"] + inc["crit_absorbed"]
     out["crits_blocked"] = inc["crit_blocked"]
     out["blocks"] = sum(inc[k] for k in pc.BLOCK_KINDS)
-    # white swings
+
+
+def _white_values(out, s, pulls, consts):
+    """Your white swing outcomes, glancing damage and the share of expected swings that happened."""
     wo = collections.Counter()
     active_swings = 0
     expected = 0.0
@@ -237,94 +250,101 @@ def log_values(pulls, consts, ctx):
     out["GLANCE_DMG"] = s.get("glance_dmg_ratio") if wo["glancing"] >= consts["export"]["min_glances"] else None
     if expected:
         out["MELEE_ACTIVE"] = active_swings / expected
-    # abilities
-    ab = s.get("abilities") or {}
+
+
+def _ability_values(out, name, keys, a, pulls, consts, ctx):
+    """Miss, crit and damage fit for one ability from its hits at the snapshot's rank."""
     ranks_now = ctx.get("ranks_now") or {}
-    for name, keys in (consts.get("abilities") or {}).items():
-        a = ab.get(name)
-        if not a:
+    # hits at another rank than the snapshot's are left out of the damage values
+    spell = (keys.get("tooltip") or {}).get("spell")
+    want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
+    for p in pulls:
+        r = (p.get("_ranks") or {}).get(spell)
+        if want and r and r[0] != want:
+            k = len((p.get("_hits") or {}).get(name) or [])
+            other += k
+            if k:                          # why each hit is left out, so the reasons add up to the total
+                unverified[r[1] if r[0] == "unverified" else f"cast at {r[0]}"] += k
+        else:
+            use.append(p)
+    out[f"{name}|other_rank_hits"] = other
+    out[f"{name}|unverified_rank_why"] = dict(unverified)
+    misses = sum(a["misses"].values())
+    out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
+    if "miss" in keys:
+        out[keys["miss"]] = finite(a.get("miss_pct"))
+        out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
+    if "crit" in keys:
+        out[keys["crit"]] = finite(a.get("crit_pct"))         # the parser's rate is NaN when nothing landed
+        out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
+    if "crit_mult" in keys and a.get("crit_mult"):
+        out[keys["crit_mult"]] = a["crit_mult"]
+        out[keys["crit_mult"] + "|n"] = a["crits"]
+    pts = [h for p in use for h in ((p.get("_hits") or {}).get(name) or [])]
+    out[f"{name}|hits"] = 0
+    if not pts:
+        return
+    sb, sa = sum(h[1] for h in pts), sum(h[2] for h in pts)
+    # damage dealt runs a flat ~1 per hit above the log's base figure, whatever the hit's size; the base and
+    # coefficient below are in damage dealt, so the extra lands in the base
+    out[f"{name}|extra"], out[f"{name}|extra_n"] = (sa - sb) / len(pts), len(pts)
+    out[f"{name}|raw_mean"] = sa / len(pts)
+    vals = [(h[0], h[2], h[1]) for h in pts]          # (spell power, amount, base)
+    if name == consts["names"]["consecration"] and ctx.get("cons_split") is not None:
+        # ticks on the first four targets carry the extra damage; ticks below the split are the base part alone
+        lo = [v for v in vals if v[2] < ctx["cons_split"]]
+        vals = [v for v in vals if v[2] >= ctx["cons_split"]]
+        out[f"{name}|other_frac"] = len(lo) / len(pts)
+        out[f"{name}|other_n"] = len(lo)
+        out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
+    elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
+        vals = _holy_strike_values(out, name, use, consts, ctx)
+    if not vals:
+        return
+    n = len(vals)
+    bk = buckets([(v[0], v[1]) for v in vals])
+    msp = sum(v[0] for v in vals) / n
+    mean = sum(v[1] for v in vals) / n
+    out[f"{name}|hits"] = n
+    out[f"{name}|mean_sp"], out[f"{name}|mean"] = msp, mean
+    out[f"{name}|base_mean"] = sum(v[2] for v in vals) / n
+    out[f"{name}|sp_range"] = max(v[0] for v in vals) - min(v[0] for v in vals)
+    fit = pc.linfit(bk)
+    if fit:
+        out[f"{name}|fit_base"], out[f"{name}|fit_coef"], out[f"{name}|fit_se"] = fit
+
+
+def _holy_strike_values(out, name, use, consts, ctx):
+    """Holy Strike points with the weapon part taken off: (spell power, amount, base) per hit."""
+    # take off the weapon part: the weapon's own damage plus the hit's attack power (the log's, less its
+    # offset) over the strike's fixed swing time, as the model adds it back
+    per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
+    norm = consts["conversions"]["HSTRIKE_NORM_SPEED"]
+    for p in use:
+        w, off = p.get("_weapon"), p.get("_ap_offset")
+        hits = (p.get("_hits") or {}).get(name) or []
+        why = (p.get("_no_weapon_why") or (None if w and w.get("speed") else "no main-hand weapon in the snapshot")
+               or (None if off is not None else "no attack power calibration for their log"))
+        if why:
+            if hits:
+                no_weapon[why] += len(hits)
             continue
-        # hits at another rank than the snapshot's are left out of the damage values
-        spell = (keys.get("tooltip") or {}).get("spell")
-        want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
-        for p in pulls:
-            r = (p.get("_ranks") or {}).get(spell)
-            if want and r and r[0] != want:
-                k = len((p.get("_hits") or {}).get(name) or [])
-                other += k
-                if k:                          # why each hit is left out, so the reasons add up to the total
-                    unverified[r[1] if r[0] == "unverified" else f"cast at {r[0]}"] += k
-            else:
-                use.append(p)
-        out[f"{name}|other_rank_hits"] = other
-        out[f"{name}|unverified_rank_why"] = dict(unverified)
-        misses = sum(a["misses"].values())
-        out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
-        if "miss" in keys:
-            out[keys["miss"]] = finite(a.get("miss_pct"))
-            out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
-        if "crit" in keys:
-            out[keys["crit"]] = finite(a.get("crit_pct"))         # the parser's rate is NaN when nothing landed
-            out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
-        if "crit_mult" in keys and a.get("crit_mult"):
-            out[keys["crit_mult"]] = a["crit_mult"]
-            out[keys["crit_mult"] + "|n"] = a["crits"]
-        pts = [h for p in use for h in ((p.get("_hits") or {}).get(name) or [])]
-        out[f"{name}|hits"] = 0
-        if not pts:
-            continue
-        sb, sa = sum(h[1] for h in pts), sum(h[2] for h in pts)
-        # damage dealt runs a flat ~1 per hit above the log's base figure, whatever the hit's size; the base and
-        # coefficient below are in damage dealt, so the extra lands in the base
-        out[f"{name}|extra"], out[f"{name}|extra_n"] = (sa - sb) / len(pts), len(pts)
-        out[f"{name}|raw_mean"] = sa / len(pts)
-        vals = [(h[0], h[2], h[1]) for h in pts]          # (spell power, amount, base)
-        if name == consts["names"]["consecration"] and ctx.get("cons_split") is not None:
-            # ticks on the first four targets carry the extra damage; ticks below the split are the base part alone
-            lo = [v for v in vals if v[2] < ctx["cons_split"]]
-            vals = [v for v in vals if v[2] >= ctx["cons_split"]]
-            out[f"{name}|other_frac"] = len(lo) / len(pts)
-            out[f"{name}|other_n"] = len(lo)
-            out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
-        elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
-            # take off the weapon part: the weapon's own damage plus the hit's attack power (the log's, less its
-            # offset) over the strike's fixed swing time, as the model adds it back
-            per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
-            norm = consts["conversions"]["HSTRIKE_NORM_SPEED"]
-            for p in use:
-                w, off = p.get("_weapon"), p.get("_ap_offset")
-                hits = (p.get("_hits") or {}).get(name) or []
-                why = (p.get("_no_weapon_why") or (None if w and w.get("speed") else "no main-hand weapon in the snapshot")
-                       or (None if off is not None else "no attack power calibration for their log"))
-                if why:
-                    if hits:
-                        no_weapon[why] += len(hits)
-                    continue
-                for sp, b, amount, ap in hits:
-                    if ap is None:
-                        no_weapon["no attack power reading"] += 1
-                        continue
-                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * norm
-                    v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
-                    ws.append(wd)
-            out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None
-            out[f"{name}|no_weapon_hits"] = sum(no_weapon.values())
-            out[f"{name}|no_weapon_why"] = dict(no_weapon)
-            vals = v2
-        if not vals:
-            continue
-        n = len(vals)
-        bk = buckets([(v[0], v[1]) for v in vals])
-        msp = sum(v[0] for v in vals) / n
-        mean = sum(v[1] for v in vals) / n
-        out[f"{name}|hits"] = n
-        out[f"{name}|mean_sp"], out[f"{name}|mean"] = msp, mean
-        out[f"{name}|base_mean"] = sum(v[2] for v in vals) / n
-        out[f"{name}|sp_range"] = max(v[0] for v in vals) - min(v[0] for v in vals)
-        fit = pc.linfit(bk)
-        if fit:
-            out[f"{name}|fit_base"], out[f"{name}|fit_coef"], out[f"{name}|fit_se"] = fit
-    # casts (the model's fixed-rate mode). JUDGE_CD counts Judgements of Fury, so Swift Judgement's count too.
+        for sp, b, amount, ap in hits:
+            if ap is None:
+                no_weapon["no attack power reading"] += 1
+                continue
+            wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * norm
+            v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
+            ws.append(wd)
+    out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None
+    out[f"{name}|no_weapon_hits"] = sum(no_weapon.values())
+    out[f"{name}|no_weapon_why"] = dict(no_weapon)
+    return v2
+
+
+def _cast_values(out, s, ab, pulls, consts, ctx):
+    """Cast rates, costs, mana income, constant damage from others, absorbs and pull timing."""
+    T = s.get("combat_s") or 0
     cs = s.get("casts") or {}
     jof = ab.get(consts["names"]["judgement_damage"])
     j_att = (jof["hits"] + jof["crits"] + sum(jof["misses"].values())) if jof else 0
@@ -374,7 +394,6 @@ def log_values(pulls, consts, ctx):
           if x is not None]
     out["START_MANA"] = statistics.mean(sm) if sm else None
     out["START_MANA|n"] = len(sm)
-    return out
 
 
 def bootstrap(pulls, consts, ctx, keys, B, seed):

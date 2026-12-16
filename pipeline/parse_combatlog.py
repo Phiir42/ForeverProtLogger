@@ -606,96 +606,28 @@ class Parser:
         """Parse the combat log at path and return its pulls. Exits when the log header is not the supported version
         with advanced logging on."""
         self.between_regen = dict(in5_s=0.0, in5_gain=0, out5_s=0.0, out5_gain=0, n_in5=0, n_out5=0)
-        me, names = self.me, self.names
+        me = self.me
         for e in iter_events(path, self.stats):
             ev = e.ev
-            if ev == "COMBAT_LOG_VERSION":
-                self.effects.update(e)
-                r = e.row
-                hdr = dict(zip(r[2::2], r[3::2]))
-                hdr["COMBAT_LOG_VERSION"] = r[1] if len(r) > 1 else None
-                self.stats["header"] = hdr
-                if str(hdr.get("COMBAT_LOG_VERSION")) != str(self.c["combat_log"]["version"]) \
-                        or hdr.get("ADVANCED_LOG_ENABLED") != "1":
-                    sys.exit(f"Unsupported log header {hdr}: need version "
-                             f"{self.c['combat_log']['version']} with advanced logging on.")
+            if self._marker(e) or ev in NO_BASE:
                 continue
-            if ev == "ZONE_CHANGE":
-                zone = e.row[2] if len(e.row) > 2 else None
-                if zone != self.zone:
-                    self.effects.update(e)
-                    self.open_enc = None
-                self.zone = zone
-                continue
-            if ev == "ENCOUNTER_START":
-                self.encounter = e.row[2] if len(e.row) > 2 else None
-                if self.collect_combatants:
-                    self.start_encounter(e)
-                continue
-            if ev == "ENCOUNTER_END":
-                self.encounter = None
-                if self.collect_combatants:
-                    self.end_encounter(e)
-                continue
-            if ev == "COMBATANT_INFO":
-                if self.collect_combatants and len(e.row) > 1 and e.row[1] == me:
-                    self.note_combatant(e)
-                continue
-            if ev in NO_BASE:
-                continue
-
             # close the pull once the gap has passed
             if self.cur and e.t - self.cur["t_end"] > self.gap:
                 self.close_pull()
-
-            # advanced state. Environmental damage is left out: its block doesn't update your state or a
-            # unit's, and the event neither opens nor extends a pull nor counts as incoming damage (README).
+            # Environmental damage is left out: its block doesn't update your state or a unit's, and the event
+            # neither opens nor extends a pull nor counts as incoming damage (README).
             if ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv:
-                self.note_position(e)
-                if e.adv[A_GUID] == me:
-                    if ev == "SPELL_ENERGIZE" or ev == "SPELL_PERIODIC_ENERGIZE":
-                        self.regen_dirty = True   # this line's mana already includes the gain
-                    self.update_me(e)
-                else:
-                    self.note_unit(e)
-
+                self._advanced_state(e)
             src_me, dst_me = e.src == me, e.dst == me
             hostile_src = dst_me and is_hostile_npc(e.src, e.src_flags)
             hostile_dst = src_me and is_hostile_npc(e.dst, e.dst_flags)
-
-            # pull activity: a hostile exchange involving me
-            active = False
-            if ev in DAMAGE_EVENTS or ev in MISS_EVENTS:
-                active = (dst_me and hostile_src) or (src_me and hostile_dst)
-            elif ev == "SPELL_CAST_SUCCESS" and src_me and hostile_dst:
-                active = True
-            if active:
-                if not self.cur:
-                    self.open_pull(e)
-                self.cur["t_end"] = e.t
-                self.effects.exchange(e, e.dst if src_me else e.src, ev in DAMAGE_EVENTS)
-            elif ev.startswith("SPELL_AURA_") or ev in ("UNIT_DIED", "PARTY_KILL"):
-                self.effects.update(e)
-
+            self._activity(e, src_me, dst_me, hostile_src, hostile_dst)
             if dst_me:
                 self.my_aura(e, ev, hostile_src)
-            # my Judgement of the Crusader on targets
-            if e.spell_name == names["crusader_debuff"] and src_me:
-                if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
-                    self.crusader.add(e.dst)
-                elif ev == "SPELL_AURA_REMOVED":
-                    self.crusader.discard(e.dst)
-
-            # mana spends (five-second rule)
-            if ev == "SPELL_CAST_SUCCESS" and src_me and e.adv and e.adv[A_GUID] == me:
-                cost = log_num(e.adv[A_COST])
-                if cost > 0 and log_num(e.adv[A_PTYPE]) == 0:
-                    self.last_spend_t = e.t
-                    self.spend_times.append(e.t)
-                    self.regen_dirty = True
-
+            if src_me:
+                self._my_cast(e)
             p = self.cur
             if not p or not (src_me or dst_me):
                 continue
@@ -704,6 +636,81 @@ class Parser:
         if self.collect_combatants:
             self.link_encounters()
         return self.pulls
+
+    def _marker(self, e):
+        """Handle a header, zone or encounter marker line; True when the line was one."""
+        ev = e.ev
+        if ev == "COMBAT_LOG_VERSION":
+            self.effects.update(e)
+            r = e.row
+            hdr = dict(zip(r[2::2], r[3::2]))
+            hdr["COMBAT_LOG_VERSION"] = r[1] if len(r) > 1 else None
+            self.stats["header"] = hdr
+            if str(hdr.get("COMBAT_LOG_VERSION")) != str(self.c["combat_log"]["version"]) \
+                    or hdr.get("ADVANCED_LOG_ENABLED") != "1":
+                sys.exit(f"Unsupported log header {hdr}: need version "
+                         f"{self.c['combat_log']['version']} with advanced logging on.")
+        elif ev == "ZONE_CHANGE":
+            zone = e.row[2] if len(e.row) > 2 else None
+            if zone != self.zone:
+                self.effects.update(e)
+                self.open_enc = None
+            self.zone = zone
+        elif ev == "ENCOUNTER_START":
+            self.encounter = e.row[2] if len(e.row) > 2 else None
+            if self.collect_combatants:
+                self.start_encounter(e)
+        elif ev == "ENCOUNTER_END":
+            self.encounter = None
+            if self.collect_combatants:
+                self.end_encounter(e)
+        elif ev == "COMBATANT_INFO":
+            if self.collect_combatants and len(e.row) > 1 and e.row[1] == self.me:
+                self.note_combatant(e)
+        else:
+            return False
+        return True
+
+    def _advanced_state(self, e):
+        """Record the advanced-logging block: positions, your state, or the unit's."""
+        self.note_position(e)
+        if e.adv[A_GUID] == self.me:
+            if e.ev == "SPELL_ENERGIZE" or e.ev == "SPELL_PERIODIC_ENERGIZE":
+                self.regen_dirty = True   # this line's mana already includes the gain
+            self.update_me(e)
+        else:
+            self.note_unit(e)
+
+    def _activity(self, e, src_me, dst_me, hostile_src, hostile_dst):
+        """Open or extend the pull on a hostile exchange involving you, and pass the line to the effect tracker."""
+        ev = e.ev
+        active = False
+        if ev in DAMAGE_EVENTS or ev in MISS_EVENTS:
+            active = (dst_me and hostile_src) or (src_me and hostile_dst)
+        elif ev == "SPELL_CAST_SUCCESS" and src_me and hostile_dst:
+            active = True
+        if active:
+            if not self.cur:
+                self.open_pull(e)
+            self.cur["t_end"] = e.t
+            self.effects.exchange(e, e.dst if src_me else e.src, ev in DAMAGE_EVENTS)
+        elif ev.startswith("SPELL_AURA_") or ev in ("UNIT_DIED", "PARTY_KILL"):
+            self.effects.update(e)
+
+    def _my_cast(self, e):
+        """A line from you: Judgement of the Crusader on targets, and mana spends for the five-second rule."""
+        ev = e.ev
+        if e.spell_name == self.names["crusader_debuff"]:
+            if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
+                self.crusader.add(e.dst)
+            elif ev == "SPELL_AURA_REMOVED":
+                self.crusader.discard(e.dst)
+        if ev == "SPELL_CAST_SUCCESS" and e.adv and e.adv[A_GUID] == self.me:
+            cost = log_num(e.adv[A_COST])
+            if cost > 0 and log_num(e.adv[A_PTYPE]) == 0:
+                self.last_spend_t = e.t
+                self.spend_times.append(e.t)
+                self.regen_dirty = True
 
     def my_aura(self, e, ev, hostile):
         """An event on you (auras tracked always): your auras by name, drinking times and the fears on you."""
