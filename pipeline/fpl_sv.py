@@ -59,7 +59,13 @@ def with_archive(db, sv_path):
         return db
     first = min((s.get("id", 0) for s in own), default=float("inf"))
     whole = {s.get("id"): s for s in archived if not s.get("slim")}
-    own = [whole.get(s.get("id"), s) if s.get("slim") else s for s in own]
+
+    def fill(snap):
+        # A retry replaces a snapshot under the same id with new content and a new hash: the archived copy then
+        # holds the older content and stays unused.
+        kept = whole.get(snap.get("id")) if snap.get("slim") else None
+        return kept if kept is not None and kept.get("hash") == snap.get("hash") else snap
+    own = [fill(s) for s in own]
     db["snapshots"] = [s for s in archived if s.get("id", 0) < first] + own
     return db
 

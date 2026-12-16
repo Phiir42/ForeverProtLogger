@@ -49,6 +49,15 @@ class SnapshotArchive(unittest.TestCase):
         self.write([(1, "slimmed"), (2, "whole"), (3, "slimmed")])     # 3 was slimmed before the PC read it
         self.assertEqual(self.ids_and_notes(), [(1, "whole"), (2, "whole"), (3, "slimmed")])
 
+    def test_a_retry_under_the_same_id_keeps_the_save_copy(self):
+        self.write([(1, "whole")])
+        snapshot_archive.update(self.sv)
+        with open(self.sv, encoding="utf-8") as fh:
+            text = fh.read().replace('["note"]="whole"', '["note"]="slimmed", ["slim"]=true, ["hash"]="retry"')
+        with open(self.sv, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.assertEqual(self.ids_and_notes(), [(1, "slimmed")])
+
     def test_load_archives_what_it_reads(self):
         self.write([(1, "whole"), (2, "whole")])
         snapshot_archive.load(self.sv)
