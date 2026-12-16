@@ -110,6 +110,42 @@ local GERUNDS = { restoring = "restore", healing = "heal", dealing = "deal", cau
     increasing = "increase", granting = "grant" }
 local TIME_UNITS = { sec = 1, min = 60, hr = 3600, hrs = 3600 }
 
+-- A biome sentence ("This effect is tripled in Forest and Grassland areas.", "... in Haunted areas."): the line
+-- without it and the factor for the table's zone (cache.biomes, from config/biomes.yaml): the multiple inside the
+-- biome and 1 outside, or 1 inside and 0 outside for an effect that only works there (item_effects.equivalents).
+local BIOME_MULT = { doubled = 2, tripled = 3, quadrupled = 4 }
+-- Tooltip names for a biome other than the guide's (model/biomes.py ALIASES), and the guide's own names: a name
+-- outside both ("Wasteland and Haunted") counts in either biome it joins.
+local BIOME_ALIAS = { ["strongholds and cities"] = "stronghold or city", underground = "cavernous or underground",
+    cavernous = "cavernous or underground" }
+local BIOME_NAMES = { ["forest and grassland"] = true, ["marsh and swamp"] = true, wasteland = true, desert = true,
+    snowy = true, mountainous = true, haunted = true, ["cavernous or underground"] = true,
+    ["stronghold or city"] = true, volcanic = true }
+local function inBiome(name, cache)
+    name = name:lower():gsub("^the ", "")
+    name = BIOME_ALIAS[name] or name
+    local here = {}
+    for _, b in ipairs(type(cache.biomes) == "table" and cache.biomes or {}) do here[tostring(b):lower()] = true end
+    if here[name] or BIOME_NAMES[name] then return here[name] or false end
+    for part in (name:gsub(" or ", " and ") .. " and "):gmatch("(.-) and ") do
+        if here[BIOME_ALIAS[part] or part] then return true end
+    end
+    return false
+end
+local function biomeFactor(t, cache)
+    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (.-) areas%.?$")
+    if base and BIOME_MULT[how] then
+        local inside = inBiome(biome, cache)
+        return base, inside and BIOME_MULT[how] or 1, biome, how, inside
+    end
+    base, biome = t:match("^(Equip: .-) in (%u[%a' ]-) areas%.?$")
+    if base and not base:lower():find("speed") then
+        local inside = inBiome(biome, cache)
+        return base, inside and 1 or 0, biome, "only", inside
+    end
+    return t, 1
+end
+
 local function cooldownOf(t)
     local n, unit = t:match("%(([%d.]+) (%a+) [Cc]ooldown%)")
     if n then return tonumber(n) * (TIME_UNITS[unit:lower()] or 1), t:gsub("%s*%b()%s*$", "") end
@@ -250,6 +286,10 @@ end
 -- Stats the effect adds in this profile, and its value through the item channels (Stamina equivalents).
 local CHANNEL = { Physical = "Item physical damage per s", Holy = "Item Holy damage per s" }
 local function effectValue(e, profile, cache, stats)
+    if e.kind == "known" then
+        local v = type(profile.line_values) == "table" and tonumber(profile.line_values[e.key])
+        return v or 0, v ~= nil, v or 0
+    end
     local r = type(profile.effect_rates) == "table" and profile.effect_rates
     if not r then return 0, false end
     local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
@@ -332,18 +372,34 @@ local function previewStats(link, data, cache)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
             local found
-            if t:find("^Equip:") then
+            local line, mult, biome, how, inside = biomeFactor(t, cache)
+            if biome and not inside then
+                note(how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
+                    or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
+            end
+            if line:find("^Equip:") then
                 for _, pair in ipairs(equipPatterns) do
-                    local v = tonumber((t:match(pair[1] .. "%.?$")))
+                    local v = tonumber((line:match(pair[1] .. "%.?$")))
                     if v then
-                        printed[pair[2]] = (printed[pair[2]] or 0) + v
+                        printed[pair[2]] = (printed[pair[2]] or 0) + v * mult
                         found = true
                         break
                     end
                 end
             end
             if not found then
-                local e = readEffect(t, tonumber(id), cache)
+                -- a line the PC's model reads (model/line_values.py): its value per profile
+                local key = t:gsub("%s+", " ")
+                for _, profile in ipairs(cache.profiles or {}) do
+                    if type(profile.line_values) == "table" and profile.line_values[key] ~= nil then
+                        effects[#effects + 1], found = { kind = "known", key = key, sd = 0, cooldown = 0 }, true
+                        break
+                    end
+                end
+            end
+            if not found then
+                local e = readEffect(line, tonumber(id), cache)
+                if e and e.amount then e.amount = e.amount * mult end
                 if e then
                     effects[#effects + 1] = e
                     if not e.chance and not e.known and e.trigger ~= "use" then

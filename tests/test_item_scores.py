@@ -449,6 +449,56 @@ class ItemScoresTest(unittest.TestCase):
             self.assertNotIn(("Not counted: " + effect, None), lines)
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def test_biome_bonus_counts_in_the_tables_zone(self):
+        """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes guide)."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_POWER_SHORT=8 } end")
+        self.cache.item_stats.ITEM_MOD_SPELL_POWER_SHORT = "Spell power"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        effect = ("Equip: Increases damage and healing done by magical spells and effects by up to 8. "
+                  "This effect is tripled in Forest and Grassland areas.")
+        self.cache.zone = "Maraudon"
+        self.cache.biomes = self.game.to_lua(["marsh and swamp", "haunted", "cavernous or underground"])
+        lines = self.render(link, texts=["Vendor belt", effect])
+        self.assertNotIn(("Not counted: " + effect, None), lines)
+        self.assertIn(("Base value only: tripled in Forest and Grassland areas, not Maraudon", None), lines)
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 8 * 0.5 - 3)
+        self.cache.zone = "Dire Maul"
+        self.cache.biomes = self.game.to_lua(["forest and grassland", "haunted", "stronghold or city"])
+        lines = self.render(link, texts=["Vendor belt", effect])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 24 * 0.5 - 3)
+        # "Only in" a biome: nothing outside it, even when the stat token reports the amount.
+        self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_MANA_REGENERATION_SHORT=4 } end")
+        self.cache.item_stats.ITEM_MOD_MANA_REGENERATION_SHORT = "MP5"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["MP5"] = 2
+        only = "Equip: Restores 4 Mana per 5 sec in Forest and Grassland areas."
+        self.assertAlmostEqual(float(dict(self.render(link, texts=["Vendor belt", only]))["  Boss"]), 8 - 3)
+        self.cache.zone = "Maraudon"
+        self.cache.biomes = self.game.to_lua(["marsh and swamp"])
+        lines = self.render(link, texts=["Vendor belt", only])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), -3)
+        self.assertIn(("Only in Forest and Grassland areas, not Maraudon", None), lines)
+
+    def test_lines_the_pc_reads_are_never_shown_as_not_counted(self):
+        """Every candidate-list line model/line_values.py values counts through the profile's line_values, at that
+        value, whether or not this file can read the line itself."""
+        import checkout_paths  # noqa: F401
+        import line_values
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        keys = [key for key, _ in line_values.known_lines()]
+        for i in (1, 2):
+            self.cache.profiles[i].line_values = self.game.to_lua({k: 2.5 for k in keys})
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        for key in keys:
+            lines = self.render(link, texts=["Vendor belt", key])
+            self.assertNotIn(("Not counted: " + key, None), lines)
+        lines = self.render(link, texts=["Vendor belt", "Equip: +18 Attack Power against Beasts."])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 2.5 - 3)
+
     def effect_profile(self, i, **rates):
         base = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40,
                     interval=80, n_mobs=1)

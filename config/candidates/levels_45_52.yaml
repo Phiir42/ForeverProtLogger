@@ -18,7 +18,7 @@ items:
     req_level: 42
     weapon: {min: 37, max: 69, speed: 1.50}
     stats: {}
-    unscored: ["Chance on hit: an extra attack (rate unknown on Forever)"]
+    unscored: ["Chance on hit: Grants 1 extra attack on your next swing."]
     # Scored with no proc: -8 to -15 against Sacrificial Sword at level 48 (Zul'Farrak profiles). With the proc as the
     # model stat "Extra attack chance" (added swings with their Seal of Fury damage and absorb, same weapon speed), it
     # matches Arbiter's Blade at about 7% per swing on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and
@@ -106,7 +106,7 @@ items:
     equip_loc: INVTYPE_TRINKET
     req_level: 1
     stats: {Stamina: 9}
-    unscored: ["Use: detect stealth"]
+    unscored: ["Use: Reduces the range enemies detect you by 10 yds for 15 sec. (15 Min Cooldown)"]
   - name: Dragonscale Breastplate
     from: Leatherworking (BoE), mail
     equip_loc: INVTYPE_CHEST

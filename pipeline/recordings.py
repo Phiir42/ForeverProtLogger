@@ -149,7 +149,8 @@ def encounter_groups(observations, zone=None):
 def encounter_inputs(group, consts, label=None):
     """FIGHT inputs measured from a group's native pulls, the keys left unmeasured, and (start mana, length)
     samples. N_MOBS is the rounded mean attacker count, at least 1. With the group's label, BOSS_PROFILE is 1 for
-    a boss and 0 for a pack band, so long-cooldown uses count as ready only on bosses."""
+    a boss and 0 for a pack band, so long-cooldown uses count as ready only on bosses, and ZONE is the pulls' zone
+    (biome item effects)."""
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR", "BEHIND",
@@ -161,6 +162,7 @@ def encounter_inputs(group, consts, label=None):
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
     if label is not None:
         values["BOSS_PROFILE"] = 0.0 if label in BANDS else 1.0
+        values["ZONE"] = group[0][1].get("zone") or ""
     fallback = [k for k, v in values.items() if v is None]
     samples = [(p["start_mana"], p["length"]) for p, _ in group]
     return {k: v for k, v in values.items() if v is not None}, fallback, samples

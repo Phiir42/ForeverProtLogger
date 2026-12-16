@@ -16,6 +16,7 @@ import fpl_export as fe
 from fpl_logs import boss_names, boss_sample_exclusion
 import gear_payload
 import inventory_review
+import biomes
 import item_effects
 import mana_order
 from generated import lua, write_atomic
@@ -524,8 +525,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                     profiles[-1]["enemy_history"]["finite_pulls"] = dynamic[0]
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
-        # ItemScores.lua scores effects on items outside the table with these rates and channel values
-        for key in ("effect_rates", "effect_weights"):
+        # ItemScores.lua scores effects on items outside the table with these rates, channel and line values
+        for key in ("effect_rates", "effect_weights", "line_values"):
             if result.get(key):
                 profiles[-1][key] = result[key]
         if result.get("weapon_preview"):
@@ -577,9 +578,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
     extra["proc_rates"] = item_effects.addon_rates()
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
-                zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
-                profiles=profiles, items=items, omitted=omitted, extra_sets=sets, slots=records["slots"], item_stats={
-                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
+                equipped=equipped, talents=talents, profiles=profiles, items=items, omitted=omitted, extra_sets=sets,
+                slots=records["slots"], item_stats={k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
                 # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
                 item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
                                   if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])

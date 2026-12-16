@@ -1,0 +1,105 @@
+"""Every effect line the gear scores meet is counted or has a stated reason not to be (model/item_effects.py,
+model/line_values.py), and biome lines count by the encounter's zone (config/biomes.yaml, model/biomes.py)."""
+from pathlib import Path
+import unittest
+
+import yaml
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import biomes
+import encounter_scores
+import fpl_export as fe
+import fpl_items
+import item_effects as ie
+import line_values
+
+CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
+JEWEL = ("Equip: Increases damage and healing done by magical spells and effects by up to 8. This effect is tripled in "
+         "Forest and Grassland areas.")
+RUNE = "Equip: +14 Attack Power. This effect is tripled in Forest and Grassland areas."
+# Candidate-list lines no rule reads, each with the reason.
+UNREAD = {
+    "Use: absorbs 600 magic damage (5 min cooldown)":
+        "shorthand from the 45-52 list; the Forever tooltip of Dragonscale Breastplate is not on hand",
+}
+# The stats the rate model weighs on every profile (a built table's "weights" keys).
+MODEL_STATS = {"Agility", "Arcane resistance", "Armor", "Attack power", "Block (1%)", "Block value", "Crit (1%)",
+               "Defense", "Dodge (1%)", "Expertise (1%)", "Fire resistance", "Frost resistance", "Hit (1%)",
+               "Intellect", "MP5", "Nature resistance", "Parry (1%)", "Shadow resistance", "Spell crit (1%)",
+               "Spell power", "Spirit", "Stamina", "Strength"}
+
+
+def rates(zone="", **kw):
+    r = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40.0,
+             interval=80.0, n_mobs=1, types={"Humanoid": 0.5, "Undead": 0.3, "Beast": 0.2}, defaults=ie.DEFAULTS,
+             phys_dps=30.0, magic_dps=5.0, magic_hits=0.1, mag_shares={"Fire": 0.5}, landed_hit=60.0,
+             mana_cost=100.0, spell_casts=0.3, feared_s=0.0, fear_pulls=0.0, boss=True, biomes=biomes.biomes_of(zone))
+    r.update(kw)
+    return r
+
+
+def candidate_lines():
+    for path in sorted(CANDIDATES.glob("*.yaml")):
+        for it in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("items") or []:
+            for text in it.get("unscored") or []:
+                if not text.startswith("Set bonuses of "):
+                    yield it["name"], text
+
+
+class Biomes(unittest.TestCase):
+    def test_zones_from_the_wowhead_forever_guide(self):
+        self.assertEqual(biomes.biomes_of("Maraudon"), ("marsh and swamp", "haunted", "cavernous or underground"))
+        self.assertIn("forest and grassland", biomes.biomes_of("Dire Maul"))
+        self.assertIn("forest and grassland", biomes.biomes_of("The Hinterlands"))
+        self.assertEqual(biomes.biomes_of("Sunken Temple"), biomes.biomes_of("The Temple of Atal'Hakkar"))
+        self.assertEqual(biomes.biomes_of("Nowhere"), ())
+        self.assertTrue(biomes.in_biome("Underground", biomes.biomes_of("Maraudon")))
+
+    def test_guard_captain_trinkets_triple_in_forest_and_grassland(self):
+        for line, stat, n in ((JEWEL, "Spell power", 8.0), (RUNE, "Attack power", 14.0)):
+            (e,) = ie.parse(line)
+            self.assertEqual((e["zone_bonus"], e["zone_mult"]), ("Forest and Grassland", 3.0))
+            self.assertEqual(ie.equivalents(e, rates("Maraudon")), {stat: n})
+            self.assertEqual(ie.equivalents(e, rates("Dire Maul")), {stat: 3 * n})
+            self.assertEqual(ie.equivalents(e, rates()), {stat: n})     # unknown zone: the base value
+
+    def test_an_effect_only_in_a_biome_counts_only_there(self):
+        (e,) = ie.parse("Equip: Restores 4 Mana per 5 sec in Forest and Grassland areas.")
+        self.assertEqual(ie.equivalents(e, rates("Maraudon")), {})
+        self.assertEqual(ie.equivalents(e, rates("Krol'dok Stronghold")), {"MP5": 4.0})
+
+    def test_a_biome_line_on_worn_gear_is_not_also_counted_from_its_stat_token(self):
+        item = dict(name="Jewel of the Guard Captain", item_id=270225, stats={"ITEM_MOD_SPELL_POWER_SHORT": 8},
+                    tooltip=[dict(l="Jewel of the Guard Captain"), dict(l=JEWEL)])
+        consts = fe.load_constants()
+        rec = fpl_items.item_record(item, consts, {}, 51)
+        self.assertNotIn("Spell power", rec["stats"])
+        self.assertEqual([e["stats"] for e in rec["effects"]], [{"Spell power": 8.0}])
+        self.assertEqual(rec["unscored"], [])
+
+
+class EveryLineCounted(unittest.TestCase):
+    def test_every_candidate_line_is_read_or_has_a_reason(self):
+        unread = []
+        for name, text in candidate_lines():
+            line = text if text.startswith(("Equip:", "Use:", "Chance on hit:", "Set:", "(")) else "Equip: " + text
+            if not ie.parse(line) and not any(rx.search(line) for rx in fpl_items.OTHER_READERS) \
+                    and text not in UNREAD:
+                unread.append(f"{name}: {text}")
+        self.assertEqual(unread, [], "give item_effects a rule, or a NO_VALUE reason")
+
+    def test_every_line_the_model_reads_has_a_value_for_the_addon(self):
+        """line_values.values_for drops a line whose stats have no weight; with every model stat and item channel
+        weighed, none may drop, so the in-game estimate never shows a read line as not counted."""
+        weights = {s: 1.0 for s in MODEL_STATS}
+        channels = {k: 1.0 for k in encounter_scores.EFFECT_UNITS}
+        inputs = dict(ASSUMPTIONS=dict(ITEM_RATES=rates("Maraudon")))
+        values = line_values.values_for(inputs, weights, channels)
+        missing = [key for key, _ in line_values.known_lines() if key not in values]
+        self.assertEqual(missing, [])
+        self.assertIn("Equip: +18 Attack Power against Beasts.", values)
+        self.assertNotIn("(Proc chance", " ".join(values))     # keys are the game's text, without Wowhead's tail
+
+
+if __name__ == "__main__":
+    unittest.main()
