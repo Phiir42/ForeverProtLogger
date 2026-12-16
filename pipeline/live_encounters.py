@@ -207,13 +207,18 @@ def healer_runs(cases, policy, seed, runs=2, scale=1.0):
     return mana / n, low / n, taken / n
 
 
-def measure(cases, key, mana_value, runs, seed, below=None):
+def measure(cases, key, mana_value, runs, seed, below=None, keep=0.0):
     """The weighted means of one (order, reserve) over the cases, runs trials each from seed: damage taken, seconds,
     threat and its value net of mana, damage per second, lowest health and, when every case has a modeled healer, the
-    survival cost in the healer's mana with its standard error."""
+    survival cost in the healer's mana with its standard error. keep is mana every Consecration cast must leave."""
     order, reserve = key
-    policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
+    spells = cases[0][1][0].spells
+    policy = replay.policy_for(order, reserve, spells)
     policy.below = below or {}
+    if keep:
+        # Mana Consecration must leave, on top of any Holy Shield reserve: Sustain's reserve for the next pull.
+        policy.reserve = dict(policy.reserve, **{n: policy.reserve.get(n, 0.0) + keep for n, sp in spells.items()
+                                                 if (sp.family or n) == ps.GROUND})
     damage = seconds = threat = spend = dealt = n = 0.
     low = low_var = 0.
     tracked = True
@@ -321,6 +326,98 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     return dict(choice=best, without=without, faults=faults, original=paired(initial), agree=keys[0] == keys[1],
                 verification=verification, tiebreak=tiebreak,
                 rejected=rejected, runs=2*runs, candidates=len(candidates))
+
+
+# Speed, Sustain and Survival on the event simulator, the owner's definitions of 16 December 2026: Speed kills the
+# band's enemies soonest (on Maraudon snapshot 216 every candidate killed within 4% of the others, so Speed is
+# mostly the band's order and matters for the addon's mana projection), Sustain spends the least mana, Survival has the lowest survival cost (survival_costs).
+# Speed and Sustain choose among the orders tied for the best survival (safe_rows), as the band's own order does,
+# and play without the Holy Shield reserve; Survival plays with it, as the addon plays each plan
+# (Rotation.lua sets reserve_shield for Survival only). Sustain must kill within 1 / SUSTAIN_PACE of Speed's time:
+# the rate model's floor of 90% of Speed's damage carried over to kill time, a judgement.
+SUSTAIN_PACE = 0.9
+# Opening mana, in percent of maximum, for the plans the addon uses when a pull starts below full mana.
+OPENING_MANA = (25, 50, 75)
+
+
+def plan_entry(row):
+    """A measured row as an addon plan: the order with Consecration's rank limit split off as in
+    rotation_data.addon_data, and the per-pull kill time and mana the addon projects spend from."""
+    order, ground_rank = [], None
+    for name in row["priority"]:
+        match = re.fullmatch(r"(.+) \(Rank (\d+)\)", name)
+        base = match[1] if match else name
+        if base == ps.GROUND and match and ps.GROUND not in order and ground_rank is None:
+            ground_rank = int(match[2])
+        if base not in order:
+            order.append(base)
+    plan = dict(priority=order, seconds=row["seconds"], spend=row["spend"], taken=row["taken"],
+                threat=row["threat"], survival=row.get("survival"))
+    if ground_rank is not None:
+        plan["ground_rank"] = ground_rank
+    return plan
+
+
+def objective_choice(rows):
+    """{speed, sustain, survival} rows from measured (order, reserve) rows, the band's own order first; see
+    SUSTAIN_PACE. Rows within TOLERANCE of the best kill time or mana, or within safe_rows of the least survival
+    cost, are tied, and a tie goes to the earliest row, so the band's order keeps a tied objective."""
+    plain = [r for r in rows if not r["reserve"]] or rows
+    guarded = [r for r in rows if r["reserve"]] or rows
+    safe = safe_rows(plain)
+    fastest = min(r["seconds"] for r in safe)
+    speed = next(r for r in safe if r["seconds"] <= fastest * (1 + TOLERANCE))
+    paced = [r for r in safe if r["seconds"] * SUSTAIN_PACE <= speed["seconds"] + 1e-9]
+    least = min(r["spend"] for r in paced)
+    sustain = next(r for r in paced if r["spend"] <= least + abs(least) * TOLERANCE)
+    return dict(speed=speed, sustain=sustain, survival=safe_rows(guarded)[0])
+
+
+def event_plans(ch, sessions, band, orders, mana_value, reserve=0.0):
+    """The band's Speed, Sustain and Survival plans measured on the event simulator, at full mana and at each
+    OPENING_MANA, from the candidate `orders` (the band's event order and its variants, and the rate model's plans).
+    With reserve > 0, reserved_sustain is Sustain while every Consecration leaves that much mana. None when the band
+    has no calibrated enemies (finite_setup)."""
+    finite = finite_setup(ch, history.weigh(sessions, ch.char["LEVEL"]), band)
+    if finite is None:
+        return None
+    summary, fight, base = finite
+    cases = [(1., healed(enemy_health.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
+    keys = []
+    for order in orders:
+        order = tuple(n for n in order if n in base.spells)
+        if not order:
+            continue
+        for flag in (False, True) if ps.SHIELD in order and ps.GROUND in base.spells else (False,):
+            if (order, flag) not in keys:
+                keys.append((order, flag))
+    if not keys:
+        return None
+    # One seed for every order: paired comparisons, in a range apart from refine's batches and checks.
+    seed = (2 * len(cases) * TRIALS + CONFIRM_RUNS) * 6000
+
+    def rows(pct=100, keep=0.0, only=None):
+        played = cases if pct == 100 else [
+            (w, (sheet, enc, replace(start, mana=sheet.char["MANA"] * pct / 100))) for w, (sheet, enc, start) in cases]
+        return [measure(played, key, mana_value, TRIALS, seed, keep=keep) for key in keys if only is None or key[1] == only]
+
+    def plans(measured):
+        return {k: plan_entry(r) for k, r in objective_choice(measured).items()}
+
+    full_rows = rows()
+    full = plans(full_rows)
+    if reserve > 0:
+        fastest = objective_choice(full_rows)["speed"]["seconds"]
+        held = safe_rows(rows(keep=reserve, only=False))
+        eligible = [r for r in held if r["seconds"] * SUSTAIN_PACE <= fastest + 1e-9]
+        if eligible:
+            least = min(r["spend"] for r in eligible)
+            pick = next(r for r in eligible if r["spend"] <= least + abs(least) * TOLERANCE)
+        else:
+            pick = min(held, key=lambda r: (round(r["seconds"], 6), round(r["spend"], 6)))
+        full["reserved_sustain"] = dict(plan_entry(pick), ground_reserve=reserve, meets_floor=bool(eligible))
+    openings = {pct: plans(rows(pct)) for pct in OPENING_MANA}
+    return dict(plans=full, openings=openings, pulls=summary["pulls"], shapes=len(cases), orders=len(keys))
 
 
 def hammer_check(full, key, mana_value, seed):

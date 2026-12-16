@@ -819,6 +819,7 @@ def main():
             complete = rd.complete_profiles(result, character, enemies, sessions, cumulative=cumulative)
             report += seal_planner.history_report(complete["seal_grids"])
             report += rd.ground_plan_report(complete)
+            report += rd.event_plan_report(complete)
             if complete["cumulative"]:
                 report += rotation_cumulative.report(complete["cumulative"])
             table = rd.addon_data(complete, c, observations.spell_rules(snap))
