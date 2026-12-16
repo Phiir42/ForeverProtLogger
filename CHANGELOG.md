@@ -9,6 +9,7 @@
   (`tests/make_replay_fixture.py`). `tests/test_replay_fixture.py` exports its 7 pulls and replays them on the
   simulator, so CI compares the parser and the simulator with a real log: threat bias -0.8% and 8.3% per pull,
   mana at the end -6.8%.
+
 ## 0.5.120: Cleanse cue leaves the client's aura slot alone
 
 ### Fixed
