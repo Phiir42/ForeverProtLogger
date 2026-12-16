@@ -21,7 +21,7 @@ def without_missing_spike(data, inputs):
 
 def parts(data):
     """{key: enchant part} for each distinct enchant: worn gear first (worn=True), then bags and bank, then the
-    catalogue (data["enchant_catalog"], item-like records from pipeline/enchant_catalog.py, with their slots)."""
+    catalogue (data["enchant_catalog"], enchants.catalog_records, with the slots each goes on)."""
     items = data.get("items") or {}
     out = {}
     for where in ("equipped", "bags", "bank"):
