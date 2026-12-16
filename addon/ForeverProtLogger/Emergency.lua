@@ -3,7 +3,8 @@
 -- addon never reads it: the client evaluates UnitHealthPercent on a two-step color curve and the cue takes the color,
 -- opaque under the share and clear from it. Which cues can show (learned, off cooldown, no Forbearance, solo) is
 -- worked out from plain reads and your own casts, and only those buttons carry a cue. Display only: nothing is cast.
-local R = type(FPLRotation) == "table" and FPLRotation or nil
+local _, ns = ...
+local R = ns.rotation and ns.rotation.R
 if not R then return end
 local E = {}
 R.emergency = E

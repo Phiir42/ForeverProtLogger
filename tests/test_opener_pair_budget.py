@@ -15,7 +15,7 @@ class PairBudget(StyledBase):
             C_Spell.IsSpellUsable = function() return true, false end
             UnitPower = function() return balance end
             balance = Mock.secret("number", "mana")
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.setTarget({})
         g.enter_combat()
@@ -25,7 +25,7 @@ class PairBudget(StyledBase):
     def test_hidden_balance_does_not_prove_a_second_paid_cast(self):
         g = self.combat()
         self.assertEqual(self.state().name, "Judgement")
-        self.assertIsNone(g.G.FPLRotation.pair)
+        self.assertIsNone(g.ns.rotation.R.pair)
         self.cast("Judgement")
         self.assertEqual(self.state().name, "Swift Judgement + Consecration")
         self.assertEqual(g.errors, [])
@@ -33,7 +33,7 @@ class PairBudget(StyledBase):
     def test_paid_global_can_still_pair_with_free_swift(self):
         g = self.combat()
         g.lua.execute("""
-            for _, p in ipairs(FPLRotation.d.profiles) do
+            for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do
                 p.priority = {"Holy Strike", "Judgement", "Swift Judgement"}
             end
         """)

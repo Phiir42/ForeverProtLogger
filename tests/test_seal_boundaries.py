@@ -17,7 +17,7 @@ class SealBoundaries(Base):
         g.setTarget(dict(name="Guard", classification="elite"))
         g.enter_combat()
         g.lua.execute("""
-            local r, d = FPLRotation, FPLRotation.d
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
             d.lifetimes = {Guard={seconds=20}}
             d.spells["Seal of Wisdom"] = {spell_id=20356, cost=153, duration=30}
             d.spells["Seal of the Crusader"].cost = 112
@@ -55,18 +55,18 @@ class SealBoundaries(Base):
         self.assertEqual(ordered, picks("".join(r["plan"][0] for r in rows)))
 
     def test_only_use_the_grid_for_this_enemy(self):
-        self.g.G.FPLRotation.d.seal_grids = self.g.to_lua({"1 attacker": "W" * 280, "Single boss": "C" * 280})
+        self.g.ns.rotation.R.d.seal_grids = self.g.to_lua({"1 attacker": "W" * 280, "Single boss": "C" * 280})
         pick = self.g.G.selectSeal
         self.assertEqual(WISDOM, pick(None, 50, 20, False, "pack"))
         self.assertEqual(CRUSADER, pick(None, 50, 20, False, "boss"))
-        self.g.G.FPLRotation.d.seal_grids["Single boss"] = None
+        self.g.ns.rotation.R.d.seal_grids["Single boss"] = None
         self.assertEqual(FURY, pick(None, 50, 20, False, "boss"))
 
     def setup_casts(self, plan):
         g = self.g
         g.G.plan = plan
         g.lua.execute("""
-            local r, d = FPLRotation, FPLRotation.d
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
             clock, enemy, mana, left = 5, "enemy-A", 500, 20
             GetTime = function() return clock end
             UnitGUID = function() return enemy end
@@ -105,7 +105,7 @@ class SealBoundaries(Base):
         self.assertEqual(s.nextSeal(), WISDOM)
         s.castSeal(WISDOM)
         s.castSeal("Judgement")
-        self.g.lua.execute('FPLRotation.pressure = function() return "Recover threat" end')
+        self.g.lua.execute('Mock.addon.rotation.R.pressure = function() return "Recover threat" end')
         self.assertEqual(s.nextSeal(), FURY)
 
     def test_target_change_invalidates_an_unaccepted_hold(self):
@@ -113,23 +113,23 @@ class SealBoundaries(Base):
         self.assertEqual(s.nextSeal(), WISDOM)
         self.g.fire("PLAYER_TARGET_CHANGED")
         s.castSeal(WISDOM)
-        self.assertIsNone(s.FPLRotation.pull.holding)
+        self.assertIsNone(s.Mock.addon.rotation.R.pull.holding)
 
     def test_hidden_panel_and_an_unplanned_seal_clear_wisdom_intent(self):
         s = self.setup_casts("Hold")
         self.assertEqual(s.nextSeal(), WISDOM)
-        s.FPLRotation.show(False)
-        self.assertIsNone(s.FPLRotation.pull.holdHint)
-        s.FPLRotation.show(True)
+        s.Mock.addon.rotation.R.show(False)
+        self.assertIsNone(s.Mock.addon.rotation.R.pull.holdHint)
+        s.Mock.addon.rotation.R.show(True)
         self.assertEqual(s.nextSeal(), WISDOM)
         s.castSeal(WISDOM)
-        self.assertIsNotNone(s.FPLRotation.pull.holding)
+        self.assertIsNotNone(s.Mock.addon.rotation.R.pull.holding)
         self.g.lua.execute("""
             C_Spell.GetSpellInfo = function() return {name="Seal of Light"} end
-            FPLRotation.onCast("player", nil, 990002)
+            Mock.addon.rotation.R.onCast("player", nil, 990002)
         """)
-        self.assertIsNone(s.FPLRotation.pull.holding)
-        self.assertEqual(s.FPLRotation.casts.seal_name, "Seal of Light")
+        self.assertIsNone(s.Mock.addon.rotation.R.pull.holding)
+        self.assertEqual(s.Mock.addon.rotation.R.casts.seal_name, "Seal of Light")
 
     def test_party_tanking_the_new_target_overrides_wisdom(self):
         s = self.setup_casts("Hold")
@@ -145,9 +145,9 @@ class SealBoundaries(Base):
             end
         """)
         self.assertEqual(s.nextSeal(), FURY)
-        self.assertEqual(s.FPLRotation.mode, "Recover threat")
+        self.assertEqual(s.Mock.addon.rotation.R.mode, "Recover threat")
         s.castSeal(FURY)
-        self.assertIsNone(s.FPLRotation.pull.holding)
+        self.assertIsNone(s.Mock.addon.rotation.R.pull.holding)
 
     def test_delayed_manual_wisdom_does_not_inherit_old_hold(self):
         s = self.setup_casts("Hold")
@@ -216,7 +216,7 @@ class HiddenMana(Base):
         g.setTarget({})
         g.enter_combat()
         g.lua.execute("""
-            local r, d = FPLRotation, FPLRotation.d
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
             d.spells["Seal of Wisdom"] = {spell_id=20356, cost=153, duration=30}
             UnitPower = function() return Mock.secret("number", 100) end
             UnitGUID = function() return "enemy-A" end

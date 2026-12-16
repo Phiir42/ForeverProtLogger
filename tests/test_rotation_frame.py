@@ -22,9 +22,9 @@ class StyledBase(Base):
         return self.g
 
     def state(self):
-        self.g.G.FPLRotation.dirty = True                             # out of combat the display refreshes once a second
+        self.g.ns.rotation.R.dirty = True                             # out of combat the display refreshes once a second
         self.g.advance(0.2)
-        return self.g.G.FPLRotationView.state
+        return self.g.ns.rotationView.state
 
     def shown(self, region):
         return region.IsShown(region)
@@ -47,12 +47,12 @@ class StyledDisplay(StyledBase):
             d.plans = {["1 attacker"]=variants(400)}
             d.encounter_plans = {["1 attacker"]=variants(375)}
             d.opening_plans = {["1 attacker"]={[50]=variants(225)}}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.slash("/fpl rotation objective sustain")
         g.setTarget({})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         self.assertEqual(self.state().name, "Holy Shield")
         self.assertEqual(r.objective, "sustain")
         self.assertEqual(r.pull.accuracy.duration.planSpend, 225)
@@ -81,12 +81,12 @@ class StyledDisplay(StyledBase):
                     d.plans = {["1 attacker"]=plan(750)}
                     d.encounter_plans = {["1 attacker"]=plan(900)}
                     d.opening_plans = {["1 attacker"]={[25]=plan(200), [50]=plan(400)}}
-                    FPLRotation.rebuild()
+                    Mock.addon.rotation.R.rebuild()
                 """)
                 g.slash("/fpl rotation objective speed")
                 g.setTarget({})
                 self.state()
-                r = g.G.FPLRotation
+                r = g.ns.rotation.R
                 self.assertEqual(r.beforeMana.band, 50)
                 if source == "expired":
                     r.beforeMana.at -= 2
@@ -114,7 +114,7 @@ class StyledDisplay(StyledBase):
         g.lua.execute("""
             local v = {speed={priority={"Judgement","Holy Strike","Seal of Fury"},seconds=12,spend=150}}
             FPLRotationData.plans = {["1 attacker"]=v, ["2-4 attackers"]=v}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.slash("/fpl rotation objective speed")
         g.setTarget({})
@@ -124,21 +124,21 @@ class StyledDisplay(StyledBase):
             function remaining(duration)
                 local calls = 0
                 C_Spell.GetSpellCooldown = function(id)
-                    if id == FPLRotation.d.spells.Judgement.spell_id then
+                    if id == Mock.addon.rotation.R.d.spells.Judgement.spell_id then
                         calls = calls + 1
                         return {startTime=GetTime(), duration=duration}
                     end
                 end
-                FPLRotation.refresh()
+                Mock.addon.rotation.R.refresh()
                 return calls
             end
         """)
         for duration in (3, 20):
             self.assertEqual(g.G.remaining(duration), 1)
-            self.assertEqual(g.G.FPLRotationView.state.rows[1].cond, str(duration) + "s")
-            self.assertNotIn("Judgement", g.G.FPLRotationView.state.name)
+            self.assertEqual(g.ns.rotationView.state.rows[1].cond, str(duration) + "s")
+            self.assertNotIn("Judgement", g.ns.rotationView.state.name)
         self.assertEqual(g.G.remaining(1.5), 1)
-        self.assertIn("Judgement", g.G.FPLRotationView.state.name)
+        self.assertIn("Judgement", g.ns.rotationView.state.name)
         self.assertEqual(g.errors, [])
 
     def test_active_cast_suspends_rotation_until_finished(self):
@@ -166,7 +166,7 @@ class StyledDisplay(StyledBase):
         for name in ("Seal of Fury", "Judgement", "Swift Judgement"):
             self.cast(name)
         st = self.state()
-        rot = g.G.FPLRotation
+        rot = g.ns.rotation.R
         self.assertIsNotNone(rot.view)
         self.assertFalse(self.shown(rot.ui.title))
         self.assertFalse(self.shown(rot.ui.lines[1]))
@@ -178,7 +178,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual([r.on for r in rows].count(True), 1)
         self.assertTrue(rows[2].on)
         # The next row isn't marked by the green bar alone: its name is white, the others grey.
-        names = g.lua.eval("(function() local t = {} for i, r in ipairs(FPLRotationView.ui.rows) do "
+        names = g.lua.eval("(function() local t = {} for i, r in ipairs(Mock.addon.rotationView.ui.rows) do "
                            "t[i] = (r.name:GetTextColor()) end return t end)()")
         self.assertEqual(names[3], 1)
         self.assertTrue(all(names[i] < 0.8 for i in names if i != 3))
@@ -192,7 +192,7 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(self.text("next"))
 
     def test_badges(self):
-        view = self.start().G.FPLRotationView
+        view = self.start().ns.rotationView
         lua = self.g.lua
         cases = {"{ kind = 'boss', label = 'X' }": "Single boss", "{ kind = 'pack', min = 1, max = 1 }": "Single trash",
                  "{ kind = 'pack', min = 2, max = 4 }": "2-4 mobs", "{ kind = 'pack', min = 5, max = 99 }": "5+ mobs"}
@@ -264,21 +264,21 @@ class StyledDisplay(StyledBase):
         # With a chosen size the count isn't shown, so a new count doesn't redraw.
         g.enter_combat()
         g.advance(0.2)
-        drawn = g.G.FPLRotationView.drawn
-        g.lua.execute("FPLRotation.pull.attackers = 2")
+        drawn = g.ns.rotationView.drawn
+        g.lua.execute("Mock.addon.rotation.R.pull.attackers = 2")
         g.advance(0.5)
-        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+        self.assertEqual(g.ns.rotationView.drawn, drawn)
 
     def test_attacker_note_matches_the_badge_on_the_first_refresh(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})
         g.enter_combat()
-        rotation = g.G.FPLRotation
+        rotation = g.ns.rotation.R
         for count in (3, 4, 1):
             rotation.engaged_time = g.G.GetTime()
             rotation.pull.attackers = count
             rotation.refresh()
-            state = g.G.FPLRotationView.state
+            state = g.ns.rotationView.state
             self.assertEqual(state.badge, "Single trash" if count == 1 else f"2-4 mobs ({count})")
             expected = "1 attacker" if count == 1 else f"{count} attackers"
             self.assertIn(expected, [n[2] for n in state.notes.values()])
@@ -291,7 +291,7 @@ class StyledDisplay(StyledBase):
         self.show_plates(3)
         g.advance(0.2)
         self.assertIn("3 attackers", self.notes())                         # a list without objective plans
-        g.lua.execute("for _, p in ipairs(FPLRotation.d.profiles) do p.variants = { threat = p, speed = setmetatable({}, { __index = p }) } end")
+        g.lua.execute("for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do p.variants = { threat = p, speed = setmetatable({}, { __index = p }) } end")
         self.assertIn("3 attackers   Threat: default", self.notes())
         g.slash("/fpl rotation objective speed")
         self.assertIn("3 attackers   Speed: chosen", self.notes())
@@ -344,11 +344,11 @@ class StyledDisplay(StyledBase):
                 if who == "player" and unit == "nameplate2" then PlateReads = PlateReads + 1 end
                 return read(who, unit)
             end
-            FPLRotation.engaged_time = GetTime() - 1
-            FPLRotation.sample()
+            Mock.addon.rotation.R.engaged_time = GetTime() - 1
+            Mock.addon.rotation.R.sample()
         """)
         self.assertEqual(g.G.PlateReads, 1)
-        self.assertEqual(g.G.FPLRotation.pull.loose, 1)
+        self.assertEqual(g.ns.rotation.R.pull.loose, 1)
 
     def test_an_enemy_on_a_party_member_gets_a_taunt_note(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE)
@@ -356,10 +356,10 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.show_plates(3)
         self.assertFalse(any(n.startswith("Not on you") for n in self.notes()))
-        g.lua.execute('TestLoose.nameplate2 = true; FPLRotation.casts.seal_name, FPLRotation.casts.seal = "Seal of Fury", GetTime() + 20')
+        g.lua.execute('TestLoose.nameplate2 = true; Mock.addon.rotation.R.casts.seal_name, Mock.addon.rotation.R.casts.seal = "Seal of Fury", GetTime() + 20')
         g.advance(0.6)
         self.assertIn("Not on you: Sandfury Witch Doctor   Target it, Judgement", self.notes())
-        g.lua.execute("FPLRotation.casts.seal = nil")
+        g.lua.execute("Mock.addon.rotation.R.casts.seal = nil")
         g.advance(0.6)
         self.assertIn("Not on you: Sandfury Witch Doctor   Target it, Seal of Fury, Judgement", self.notes())
         g.lua.execute("TestLoose.hidden = true")                        # names are hidden in a dungeon
@@ -388,23 +388,23 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         g.advance(0.2)
         self.assertNotIn("(3)", self.state().badge)
-        g.lua.execute("FPLRotation.pull.boss = true")
+        g.lua.execute("Mock.addon.rotation.R.pull.boss = true")
         self.assertEqual(self.state().badge, "Single boss")
         self.show_plates(3)
         g.advance(0.2)
         self.assertEqual(self.state().badge, "2-4 mobs (3)")
 
-    # The data side fills FPLRotation.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
+    # The data side fills Mock.addon.rotation.R.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
     # set the field themselves, so the buff check keeps what they set.
-    KEEP_PREP = """local check = FPLRotation.checkBuffs
-        FPLRotation.checkBuffs = function(...)
-            local keep = FPLRotation.prep
+    KEEP_PREP = """local check = Mock.addon.rotation.R.checkBuffs
+        Mock.addon.rotation.R.checkBuffs = function(...)
+            local keep = Mock.addon.rotation.R.prep
             local need = check(...)
-            FPLRotation.prep = keep
+            Mock.addon.rotation.R.prep = keep
             return need
         end"""
 
-    PREP = """FPLRotation.prep = {
+    PREP = """Mock.addon.rotation.R.prep = {
         { kind = "elixir", name = "Elixir of Holy Power", count = 2, value = 3.5 },
         { kind = "food", name = "Baked Salmon", count = 0 },
         { kind = "kit", name = "Mystic Thick Armor Kit", slot = 7, slot_name = "Legs", count = 0, value = 4.5 },
@@ -427,9 +427,9 @@ class StyledDisplay(StyledBase):
         g.slash("/fpl rotation compact")
         g.advance(6.0)                                                  # the level-up's snapshot and spellbook read
         self.assertIn("Talent point: Toughness 4/5", self.notes())
-        drawn = g.G.FPLRotationView.drawn
+        drawn = g.ns.rotationView.drawn
         g.advance(3.0)                                                  # the same hint doesn't redraw
-        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+        self.assertEqual(g.ns.rotationView.drawn, drawn)
         g.setTarget({})
         g.enter_combat()
         g.advance(0.5)
@@ -452,18 +452,18 @@ class StyledDisplay(StyledBase):
         i = notes.index("Prep")
         self.assertEqual(notes[i + 1:i + 3], ["Elixir of Holy Power (2 in bags)", "Greater Arcane Elixir (1 in bags)"])
         self.assertFalse(any("none in bags" in n or "Armor kit" in n or "more" in n for n in notes))
-        V = g.G.FPLRotationView
-        self.assertFalse(g.lua.eval("FPLRotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
+        V = g.ns.rotationView
+        self.assertFalse(g.lua.eval("Mock.addon.rotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
         # A new list with the same contents doesn't redraw; a changed count does.
         g.advance(3.0)
         drawn = V.drawn
         g.lua.execute(self.PREP)
         g.advance(1.5)
         self.assertEqual(V.drawn, drawn)
-        g.lua.execute("FPLRotation.prep[1].count = 5")
+        g.lua.execute("Mock.addon.rotation.R.prep[1].count = 5")
         g.advance(1.5)
         self.assertIn("Elixir of Holy Power (5 in bags)", self.notes())
-        g.lua.execute("FPLRotation.prep[5].value = 9")                  # a new value reorders
+        g.lua.execute("Mock.addon.rotation.R.prep[5].value = 9")                  # a new value reorders
         g.advance(1.5)
         notes = self.notes()
         self.assertEqual(notes[notes.index("Prep") + 1], "Greater Arcane Elixir (1 in bags)")
@@ -482,7 +482,7 @@ class StyledDisplay(StyledBase):
         self.assertIn("off", g.slash("/fpl rotation prep")[-1])
         self.assertNotIn("Prep", self.notes())
         g.slash("/fpl rotation prep")
-        g.lua.execute("FPLRotation.prep = {}")
+        g.lua.execute("Mock.addon.rotation.R.prep = {}")
         g.advance(1.5)
         self.assertNotIn("Prep", self.notes())
 
@@ -490,7 +490,7 @@ class StyledDisplay(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
-        g.lua.execute("""FPLRotation.prep = {
+        g.lua.execute("""Mock.addon.rotation.R.prep = {
             { kind = "food", name = "Lobster Stew", count = 1 },
             { kind = "kit", slot = 8, slot_name = "Feet", known = false, count = 1 },
             { kind = "elixir", name = "Elixir of Holy Power", count = 1, value = 2 },
@@ -503,19 +503,19 @@ class StyledDisplay(StyledBase):
                                               "Armor kit: feet (check)"])
         # Prep no longer depends on instance type or visibility.
         g.setInstance(g.to_lua({"name": "Warsong Gulch", "type": "pvp", "maxPlayers": 10}))
-        g.lua.execute("FPLRotation.prep[1].count = 3")
+        g.lua.execute("Mock.addon.rotation.R.prep[1].count = 3")
         g.advance(1.5)
         self.assertIn("Prep", self.notes())
         g.setInstance()
         g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
-        g.lua.execute("FPLRotation.prep[1].count = 2")
+        g.lua.execute("Mock.addon.rotation.R.prep[1].count = 2")
         g.advance(1.5)
         self.assertIn("Prep", self.notes())
         self.assertEqual(g.errors, [])
 
     def drag_vertical(self, distance):
         self.g.lua.execute("""
-            local grip = FPLRotationView.ui.grip
+            local grip = Mock.addon.rotationView.ui.grip
             local y = 500
             GetCursorPosition = function() return 500, y end
             grip:GetScript("OnMouseDown")(grip, "LeftButton")
@@ -528,11 +528,11 @@ class StyledDisplay(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
-        g.lua.execute(self.PREP + "; for _, e in ipairs(FPLRotation.prep) do e.count = 0 end")
+        g.lua.execute(self.PREP + "; for _, e in ipairs(Mock.addon.rotation.R.prep) do e.count = 0 end")
         self.assertNotIn("Prep", self.notes())
-        g.lua.execute("for _, e in ipairs(FPLRotation.prep) do e.count = 1 end")
+        g.lua.execute("for _, e in ipairs(Mock.addon.rotation.R.prep) do e.count = 1 end")
         self.assertIn("Greater Arcane Elixir (1 in bags)", self.notes())
-        frame = g.G.FPLRotationView.frame
+        frame = g.ns.rotationView.frame
         full = frame.GetHeight(frame)
         self.drag_vertical(-30)
         self.assertIn("Prep (+2 more)", self.notes())
@@ -561,11 +561,11 @@ class StyledDisplay(StyledBase):
             boss.label, boss.npcs = "Ghamoo-ra", {4887}
             FPLRotationData.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             boss.opening = {seal="Seal of the Crusader"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.setTarget(dict(name="Ghamoo-ra", classification="elite", guid="Creature-0-6827-48-11712-4887-00001"))
         self.assertEqual(self.state().name, "Seal of the Crusader")
-        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GHAMOO-RA")
+        self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "GHAMOO-RA")
         g.lua.execute('UnitCastingInfo = function() return "Hearthstone" end')
         self.assertEqual(self.state().name, "Hearthstone")
         g.lua.execute('UnitCastingInfo = function() end')
@@ -575,10 +575,10 @@ class StyledDisplay(StyledBase):
         self.cast("Seal of the Crusader")
         self.assertEqual(self.state().name, "Judgement")
         self.assertIn("On pull", self.state().sub)
-        self.assertIsNone(g.G.FPLRotation.pull)
+        self.assertIsNone(g.ns.rotation.R.pull)
         g.enter_combat()
         self.assertEqual(self.state().name, "Judgement")
-        self.assertIsNone(g.G.FPLRotation.pair)
+        self.assertIsNone(g.ns.rotation.R.pair)
         self.assertEqual(g.errors, [])
 
     def test_missing_righteous_fury_comes_before_the_seal_opener(self):
@@ -588,7 +588,7 @@ class StyledDisplay(StyledBase):
             boss.label, boss.npcs = "Ghamoo-ra", {4887}
             FPLRotationData.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             boss.opening = {seal="Seal of the Crusader"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.removeAura(25780)
         g.setTarget(dict(name="Ghamoo-ra", classification="elite", guid="Creature-0-6827-48-11712-4887-00001"))
@@ -627,7 +627,7 @@ class StyledDisplay(StyledBase):
                             with_fury={[50]="Seal of Fury"}}
             UnitPower = function() return 500 end
             UnitPowerMax = function() return 1000 end
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         self.cast("Seal of Fury")
         g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
@@ -636,7 +636,7 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.assertTrue(self.state().name.startswith("Judgement"))
         self.cast("Judgement")
-        self.assertIsNone(g.G.FPLRotation.kept)
+        self.assertIsNone(g.ns.rotation.R.kept)
         self.assertEqual(g.errors, [])
 
     def test_opener_reserves_mana_for_ready_judgement(self):
@@ -650,7 +650,7 @@ class StyledDisplay(StyledBase):
             d.spells.Judgement.cost = 65
             d.spells["Swift Judgement"].cost = 0
             UnitPower = function() return 130 end
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         self.assertEqual(self.state().name, "Seal of the Crusader")
@@ -676,21 +676,21 @@ class StyledDisplay(StyledBase):
             d.ground_ranks = {{rank=1, cost=122, spell_id=26573}}
             local sustain = {priority={"Judgement","Consecration"}, ground_rank=1, seconds=12, spend=240}
             d.plans = {["1 attacker"]={sustain=sustain},["2-4 attackers"]={sustain=sustain}}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.slash("/fpl rotation objective sustain")
         g.lua.execute("""
-            FPLRotation.d.spells.Judgement.cost = 0
-            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            Mock.addon.rotation.R.d.spells.Judgement.cost = 0
+            Mock.addon.rotation.R.d.spells["Swift Judgement"].cost = 0
             C_Spell.IsSpellUsable = function() return true, false end
         """)
         g.setTarget({})
         g.enter_combat()
         self.cast("Seal of Fury")
         self.assertEqual(self.state().name, "Judgement + Consecration (Rank 1)")
-        self.assertEqual(g.G.FPLRotation.groundID, 26573)
+        self.assertEqual(g.ns.rotation.R.groundID, 26573)
         self.assertIn("Hold SHIFT for Consecration", self.state().sub)
-        self.assertEqual(g.G.FPLRotation.pull.reads.ground_button, "matched")
+        self.assertEqual(g.ns.rotation.R.pull.reads.ground_button, "matched")
         g.lua.execute("""
             GetBindingAction = function(combo, active)
                 if not active then return "" end
@@ -703,7 +703,7 @@ class StyledDisplay(StyledBase):
         """)
         g.fire("UPDATE_BINDINGS")
         self.assertIn("SHIFT-click Consecration  SHIFT+1 is bound elsewhere", self.state().sub)
-        self.assertEqual(g.G.FPLRotation.pull.groundHint.key, "SHIFT")
+        self.assertEqual(g.ns.rotation.R.pull.groundHint.key, "SHIFT")
         for redirect in ('""', '"CLICK ActionButton1:LeftButton"', 'Mock.secret("string", "hidden")'):
             g.lua.execute("redirect = " + redirect)
             g.fire("UPDATE_BINDINGS")
@@ -715,7 +715,7 @@ class StyledDisplay(StyledBase):
         g.fire("UPDATE_BINDINGS")
         self.assertIn("Hold CTRL for Consecration", self.state().sub)
         g.lua.execute("""
-            local top = FPLRotation.d.spells.Consecration.spell_id
+            local top = Mock.addon.rotation.R.d.spells.Consecration.spell_id
             GetActionInfo = function(slot) if slot == 1 then return "spell", top end end
         """)
         g.fire("ACTIONBAR_SLOT_CHANGED", 1)
@@ -723,11 +723,11 @@ class StyledDisplay(StyledBase):
         g.lua.execute('GetActionInfo = function(slot) if slot == 2 then return "spell", 26573 end end')
         g.fire("ACTIONBAR_SLOT_CHANGED", 2)
         self.assertNotIn("No button matched", self.state().sub)
-        self.assertEqual(g.G.FPLRotation.groundMatch, "matched")
+        self.assertEqual(g.ns.rotation.R.groundMatch, "matched")
         g.lua.execute("GetActionInfo = function() return nil end")
         g.fire("ACTIONBAR_SLOT_CHANGED", 1)
         self.assertNotIn("Hold CTRL", self.state().sub)
-        self.assertIn("unmapped", g.G.FPLRotation.pull.reads.ground_button)
+        self.assertIn("unmapped", g.ns.rotation.R.pull.reads.ground_button)
         self.assertEqual(g.errors, [])
 
     def test_encounter_plan_requires_matching_zone_level_and_count(self):
@@ -738,12 +738,12 @@ class StyledDisplay(StyledBase):
             GetInstanceInfo = function() return zone end
             d.plans = {["1 attacker"]={speed={priority={"Holy Strike"}, seconds=12, spend=125}}}
             d.encounter_plans = {["1 attacker"]={speed={priority={"Holy Shield"}, seconds=24, spend=200}}}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.slash("/fpl rotation objective speed")
         g.setTarget({})
         g.enter_combat()
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         self.assertEqual(self.state().name, "Holy Shield")
         self.assertEqual(r.active.plan.seconds, 24)
         g.G.zone = "Elsewhere"
@@ -769,7 +769,7 @@ class StyledDisplay(StyledBase):
                 sustain = { priority = {"Seal of Fury", "Judgement"}, spend = 200, seconds = 30 },
                 survival = { priority = {"Holy Shield", "Seal of Fury"}, spend = 350, seconds = 30 } }
             FPLRotationData.plans = { ["1 attacker"] = variants, ["Single boss"] = variants }
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.setTarget(dict(name="Ghamoo-ra", level=25, guid="Creature-0-6827-48-11712-4887-00001",
                          classification="worldboss"))
@@ -782,10 +782,10 @@ class StyledDisplay(StyledBase):
         self.assertEqual(self.state().name, "Holy Strike")
         self.assertIn("Then Seal of Fury, Judgement", self.notes())
         self.assertTrue(any("Reserve 200" in n for n in self.notes()))
-        speed = int(g.G.FPLRotation.budget.split()[3])
+        speed = int(g.ns.rotation.R.budget.split()[3])
         g.slash("/fpl rotation objective sustain")
         self.assertIn("Sustain", self.state().sub)
-        sustain = int(g.G.FPLRotation.budget.split()[3])
+        sustain = int(g.ns.rotation.R.budget.split()[3])
         self.assertGreater(sustain - speed, 100)
         g.slash("/fpl rotation objective auto")
         g.lua.execute("UnitPower = function() return 150 end")
@@ -794,7 +794,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual(self.state().name, "Holy Shield")
         g.slash("/fpl rotation objective threat")
         self.assertIn("Threat", self.state().sub)
-        self.assertIsNone(g.G.FPLRotation.pull.error)
+        self.assertIsNone(g.ns.rotation.R.pull.error)
         g.leave_combat()
         self.assertEqual(g.G.FPLRotationDB.accuracy[1].planMana.observed, 150)
         self.assertEqual(g.errors, [])
@@ -804,16 +804,16 @@ class StyledDisplay(StyledBase):
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
         g.advance(1.5)
-        before = g.G.FPLRotationView.width
-        g.lua.execute('FPLRotation.prep = { { kind = "food", name = "%s", count = 3 } }' % ("Very long food name " * 3))
+        before = g.ns.rotationView.width
+        g.lua.execute('Mock.addon.rotation.R.prep = { { kind = "food", name = "%s", count = 3 } }' % ("Very long food name " * 3))
         g.advance(1.5)
-        self.assertGreater(g.G.FPLRotationView.width, before)
+        self.assertGreater(g.ns.rotationView.width, before)
 
     def test_the_state_table_is_reused(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""FPLTestStates = {}
-            local render = FPLRotationView.render
-            FPLRotationView.render = function(st, ...) FPLTestStates[st] = true; return render(st, ...) end""")
+            local render = Mock.addon.rotationView.render
+            Mock.addon.rotationView.render = function(st, ...) FPLTestStates[st] = true; return render(st, ...) end""")
         g.enter_combat()
         for _ in range(5):
             self.cast("Consecration")
@@ -824,7 +824,7 @@ class StyledDisplay(StyledBase):
     def test_hidden_in_combat_has_no_glow(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.enter_combat()
-        g.G.FPLRotation.lost = True
+        g.ns.rotation.R.lost = True
         st = self.state()
         self.assertEqual(st.name, "Casts hidden in combat")
         self.assertFalse(st.glow)
@@ -832,12 +832,12 @@ class StyledDisplay(StyledBase):
 
     def test_no_data(self):
         g = self.start(data=False)
-        g.lua.execute("FPLRotation.rebuild = function() return nil end; FPLRotation.d = nil")
+        g.lua.execute("Mock.addon.rotation.R.rebuild = function() return nil end; Mock.addon.rotation.R.d = nil")
         self.assertEqual(self.state().name, "No rotation data installed")
 
     def test_lock_and_scale(self):
         g = self.start()
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         self.assertIn("locked", g.slash("/fpl rotation lock")[-1])
         self.assertTrue(g.G.FPLRotationDB.settings.locked)
         drag = frame.GetScript(frame, "OnDragStart")
@@ -858,7 +858,7 @@ class StyledDisplay(StyledBase):
 
     def test_fades_out_of_combat_without_an_enemy_target(self):
         g = self.start()
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         alpha = lambda: frame.GetAlpha(frame)
         g.clearTarget()
         self.state()
@@ -884,25 +884,25 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         lua = g.lua
         self.state()
-        self.assertEqual(self.g.G.FPLRotationView.state.badge, "Count unknown")
-        self.assertLess(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.6)   # a guess is dimmer
-        self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "proc")                         # gold, like the flipbook
+        self.assertEqual(self.g.ns.rotationView.state.badge, "Count unknown")
+        self.assertLess(lua.eval("(Mock.addon.rotationView.ui.badgeText:GetTextColor())"), 0.6)   # a guess is dimmer
+        self.assertEqual(g.ns.rotationView.ui.glowStyle, "proc")                         # gold, like the flipbook
         g.slash("/fpl rotation 2-4")
         self.state()
-        self.assertGreater(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.9)
+        self.assertGreater(lua.eval("(Mock.addon.rotationView.ui.badgeText:GetTextColor())"), 0.9)
         # The action bars fell back to the green outline: the panel's glow turns green too.
-        lua.execute("FPLRotation.glow_style = 'outline'")              # no state change needed
+        lua.execute("Mock.addon.rotation.R.glow_style = 'outline'")              # no state change needed
         self.state()
-        self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "outline")
+        self.assertEqual(g.ns.rotationView.ui.glowStyle, "outline")
         # Conditions take their text's width (the mock's 6 px a letter); the name fills the rest of the row.
-        widths = lua.eval("(function() local t = {} for i, r in ipairs(FPLRotationView.ui.rows) do "
+        widths = lua.eval("(function() local t = {} for i, r in ipairs(Mock.addon.rotationView.ui.rows) do "
                           "if r.cond:IsShown() then t[i] = r.cond:GetWidth() - #r.cond:GetText() * 6 end end "
                           "return t end)()")
         self.assertTrue(all(w in (0, 1) for w in widths.values()), dict(widths))   # 0: no condition
 
     def test_position_is_the_top_left_corner_and_survives_scale_changes(self):
         g = self.start()
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         # Mock geometry: the corner at (100, 600) in the frame's own scale (1).
         g.lua.execute("local f = FPLRotationFrame; f.GetLeft = function() return 100 end; "
                       "f.GetTop = function() return 600 end")
@@ -923,9 +923,9 @@ class StyledDisplay(StyledBase):
 
     def test_an_error_in_the_view_brings_back_the_plain_text(self):
         g = self.start()
-        g.lua.execute("FPLRotationView.render = function() error('boom') end")
+        g.lua.execute("Mock.addon.rotationView.render = function() error('boom') end")
         g.advance(1.1)
-        rot = g.G.FPLRotation
+        rot = g.ns.rotation.R
         self.assertIsNone(rot.view)
         self.assertIn("boom", rot.view_error)
         self.assertTrue(self.shown(rot.ui.title))
@@ -934,7 +934,7 @@ class StyledDisplay(StyledBase):
     def test_an_unchanged_state_is_not_drawn_again(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
-        view = g.G.FPLRotationView
+        view = g.ns.rotationView
         g.enter_combat()                                              # 10 refreshes a second in a pull
         self.state()
         drawn = view.drawn
@@ -974,32 +974,32 @@ class StyledDisplay(StyledBase):
         """)
         g.setTarget({})
         g.enter_combat()
-        g.lua.execute("FPLRotationView.last, FPLRotationView.retries = nil, 0")
-        g.G.FPLRotation.dirty = True
+        g.lua.execute("Mock.addon.rotationView.last, Mock.addon.rotationView.retries = nil, 0")
+        g.ns.rotation.R.dirty = True
         g.advance(0.05)
-        self.assertTrue(g.G.FPLRotationView.missing)
+        self.assertTrue(g.ns.rotationView.missing)
         g.lua.execute("FPLTestNoIcons = false")
         self.state()
-        self.assertFalse(g.G.FPLRotationView.missing)                  # drawn again with the icons
-        drawn = g.G.FPLRotationView.drawn
+        self.assertFalse(g.ns.rotationView.missing)                  # drawn again with the icons
+        drawn = g.ns.rotationView.drawn
         self.state()
-        self.assertEqual(g.G.FPLRotationView.drawn, drawn)             # and then left alone
+        self.assertEqual(g.ns.rotationView.drawn, drawn)             # and then left alone
         # An icon that never comes stops the redraws after 10 tries.
-        g.lua.execute("FPLTestNoIcons = true; FPLRotationView.icons = {}; FPLRotationView.last = nil")
+        g.lua.execute("FPLTestNoIcons = true; Mock.addon.rotationView.icons = {}; Mock.addon.rotationView.last = nil")
         for _ in range(15):
             self.state()
-        drawn = g.G.FPLRotationView.drawn
+        drawn = g.ns.rotationView.drawn
         self.state()
-        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+        self.assertEqual(g.ns.rotationView.drawn, drawn)
 
     def test_boss_profile_names_its_boss_in_the_header(self):
         g = self.start()
         g.slash("/fpl rotation gahz'rilla")
         self.state()
-        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GAHZ'RILLA")
+        self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "GAHZ'RILLA")
         g.slash("/fpl rotation 2-4")
         self.state()
-        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "ROTATION")
+        self.assertEqual(g.lua.eval("Mock.addon.rotationView.ui.header:GetText()"), "ROTATION")
 
     def test_an_error_in_attach_hides_what_it_made(self):
         g = self.start("""
@@ -1010,8 +1010,8 @@ class StyledDisplay(StyledBase):
         g.lua.execute("""
             local f = CreateFrame("Frame", nil, UIParent)
             f.CreateFontString = function() error("no fonts") end
-            FPLTestOK = pcall(FPLRotationView.attach, f, {})
-            pcall(FPLRotationView.detach)
+            FPLTestOK = pcall(Mock.addon.rotationView.attach, f, {})
+            pcall(Mock.addon.rotationView.detach)
             FPLTestBgShown = f:GetRegions() and select(1, f:GetRegions()):IsShown()
         """)
         self.assertFalse(g.G.FPLTestOK)
@@ -1060,9 +1060,9 @@ class StyledDisplay(StyledBase):
                 end
                 return f
             end
-            FPLRotationView.attach(panel(1), {})
+            Mock.addon.rotationView.attach(panel(1), {})
             FPLTestWithShadow = #FPLTestShadows
-            FPLRotationView.attach(panel(0), {})
+            Mock.addon.rotationView.attach(panel(0), {})
         """)
         self.assertEqual(g.G.FPLTestWithShadow, 0)
         self.assertGreater(len(g.G.FPLTestShadows), 0)
@@ -1070,7 +1070,7 @@ class StyledDisplay(StyledBase):
     def room(self, g):
         """Each shown row's name width and the width the row leaves it."""
         return g.lua.eval("""(function()
-            local V, t = FPLRotationView, {}
+            local V, t = Mock.addon.rotationView, {}
             for i, r in ipairs(V.ui.rows) do
                 if r.name:IsShown() then
                     local cond = r.cond:GetWidth()
@@ -1083,8 +1083,8 @@ class StyledDisplay(StyledBase):
         g = self.start()
         g.setTarget({})
         self.state()
-        V = g.G.FPLRotationView
-        frame = g.G.FPLRotation.ui.frame
+        V = g.ns.rotationView
+        frame = g.ns.rotation.R.ui.frame
         self.assertEqual(frame.GetWidth(frame), V.width)
         for name_w, room in self.room(g).values():
             self.assertGreaterEqual(room, name_w)                       # no name is cut
@@ -1097,7 +1097,7 @@ class StyledDisplay(StyledBase):
 
     def wide_state(self, g, cond):
         g.lua.execute("""
-            local V = FPLRotationView
+            local V = Mock.addon.rotationView
             local st = {}
             for k, v in pairs(V.last) do st[k] = v end
             local when = {}
@@ -1106,24 +1106,24 @@ class StyledDisplay(StyledBase):
             st.when = when
             V.render(st)
         """ % cond)
-        return g.G.FPLRotationView.width
+        return g.ns.rotationView.width
 
     def test_no_data_panel_uses_the_saved_width(self):
         g = self.start(data=False)
-        g.lua.execute("FPLRotation.rebuild = function() return nil end; FPLRotation.d = nil")
+        g.lua.execute("Mock.addon.rotation.R.rebuild = function() return nil end; Mock.addon.rotation.R.d = nil")
         g.slash("/fpl rotation width 400")
         self.state()
-        self.assertEqual(g.G.FPLRotationView.width, 400)
+        self.assertEqual(g.ns.rotationView.width, 400)
 
     def test_width_keeps_the_top_left_corner(self):
         g = self.start()
-        frame = g.G.FPLRotation.ui.frame
+        frame = g.ns.rotation.R.ui.frame
         self.state()
         g.slash("/fpl rotation width 400")
         self.state()
         self.assertEqual(frame.GetWidth(frame), 400)
         self.assertEqual(frame.GetPoint(frame, 1)[0] if isinstance(frame.GetPoint(frame, 1), tuple) else
-                         g.lua.eval("(select(1, FPLRotation.ui.frame:GetPoint(1)))"), "TOPLEFT")
+                         g.lua.eval("(select(1, Mock.addon.rotation.R.ui.frame:GetPoint(1)))"), "TOPLEFT")
         g.slash("/fpl rotation width 50")                                 # refused
         self.assertEqual(g.G.FPLRotationDB.settings.width, 400)
         g.slash("/fpl rotation reset")
@@ -1134,12 +1134,12 @@ class StyledDisplay(StyledBase):
     def test_resize_grip(self):
         g = self.start("FPLTestCursor = 500; GetCursorPosition = function() return FPLTestCursor, 0 end")
         self.state()
-        V = g.G.FPLRotationView
+        V = g.ns.rotationView
         grip = V.ui.grip
         self.assertEqual(grip.GetAlpha(grip), 0)
         start = V.width
         g.lua.execute("""
-            local g = FPLRotationView.ui.grip
+            local g = Mock.addon.rotationView.ui.grip
             g:GetScript("OnMouseDown")(g, "LeftButton")
             FPLTestCursor = 560
             g:GetScript("OnUpdate")(g, 0.01)
@@ -1148,7 +1148,7 @@ class StyledDisplay(StyledBase):
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 60)
         # Dragged down to the saved width again: the panel still lays out to fit its text.
         g.lua.execute("""
-            local g = FPLRotationView.ui.grip
+            local g = Mock.addon.rotationView.ui.grip
             FPLTestCursor = 500
             g:GetScript("OnMouseDown")(g, "LeftButton")
             FPLTestCursor = 200
@@ -1161,14 +1161,14 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # no OnUpdate once let go
         g.slash("/fpl rotation lock")
         g.lua.execute("""
-            local g = FPLRotationView.ui.grip
+            local g = Mock.addon.rotationView.ui.grip
             g:GetScript("OnMouseDown")(g, "LeftButton")
         """)
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # locked: no resizing
         g.slash("/fpl rotation lock")
         # Hiding the panel mid-drag ends the drag and saves the width it reached.
         g.lua.execute("""
-            local g = FPLRotationView.ui.grip
+            local g = Mock.addon.rotationView.ui.grip
             FPLTestCursor = 500
             g:GetScript("OnMouseDown")(g, "LeftButton")
             FPLTestCursor = 520
@@ -1186,18 +1186,18 @@ class StyledDisplay(StyledBase):
             st = self.state()
             return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
         self.assertFalse(any(n.startswith("Aura") for n in notes()))         # no field: no line
-        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
+        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
         self.assertEqual(notes()[0], "Aura: Devotion (now Retribution)")
-        drawn = g.G.FPLRotationView.drawn
+        drawn = g.ns.rotationView.drawn
         self.state()
-        self.assertEqual(g.G.FPLRotationView.drawn, drawn)                 # unchanged: not drawn again
-        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3 }')
+        self.assertEqual(g.ns.rotationView.drawn, drawn)                 # unchanged: not drawn again
+        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 25.3 }')
         self.assertEqual(notes()[0], "Aura: Devotion (none up)")
         g.slash("/fpl rotation compact")
         self.assertEqual(notes(), ["Aura: Devotion (none up)"])            # compact keeps it
-        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
+        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
         self.assertEqual(notes(), [])                                      # already up: nothing
-        g.lua.execute("FPLRotation.aura = nil")
+        g.lua.execute("Mock.addon.rotation.R.aura = nil")
         self.assertEqual(notes(), [])
 
     def test_ellesmereui_style(self):
@@ -1208,8 +1208,8 @@ class StyledDisplay(StyledBase):
         """)
         g.setTarget({})
         self.state()
-        header = "FPLRotationView.ui.header"
-        fonts = lambda: dict(g.lua.eval("""(function() local t = {} for i, e in ipairs(FPLRotationView.fonts) do
+        header = "Mock.addon.rotationView.ui.header"
+        fonts = lambda: dict(g.lua.eval("""(function() local t = {} for i, e in ipairs(Mock.addon.rotationView.fonts) do
             local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""").items())
         before = fonts()
         self.assertGreater(len(set(f.split("@")[1] for f in before.values())), 1, before)   # several sizes in use
@@ -1225,12 +1225,12 @@ class StyledDisplay(StyledBase):
                          {i: f.split("@")[1] for i, f in before.items()})
         g.slash("/fpl rotation rows 3")
         self.state()
-        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 5 }')
+        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 5 }')
         g.slash("/fpl rotation rows 8")
         self.state()
-        self.assertTrue(g.lua.eval('(FPLRotationView.ui.notes[1].text:GetFont()):find("EUI Highway") ~= nil'))
+        self.assertTrue(g.lua.eval('(Mock.addon.rotationView.ui.notes[1].text:GetFont()):find("EUI Highway") ~= nil'))
         # The next row's number takes the accent.
-        self.assertAlmostEqual(g.lua.eval("""(function() for _, r in ipairs(FPLRotationView.ui.rows) do
+        self.assertAlmostEqual(g.lua.eval("""(function() for _, r in ipairs(Mock.addon.rotationView.ui.rows) do
             if r.bar:IsShown() then return (r.num:GetTextColor()) end end end)()""") or 0.1, 0.1, places=2)
         # A font changed in EllesmereUI shows at the next change.
         g.lua.execute('EllesmereUI.GetFontPath = function() return "Fonts\\ARIALN.TTF" end')
@@ -1238,7 +1238,7 @@ class StyledDisplay(StyledBase):
         self.state()
         self.assertIn("ARIALN", g.lua.eval("(" + header + ":GetFont())"))
         g.slash("/fpl rotation compact")
-        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; FPLRotationView.last = nil")    # the accent changed
+        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; Mock.addon.rotationView.last = nil")    # the accent changed
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.9, places=2)
         g.slash("/fpl rotation eui")
@@ -1253,7 +1253,7 @@ class StyledDisplay(StyledBase):
         g = self.start()
         g.slash("/fpl rotation eui")
         self.state()
-        self.assertAlmostEqual(g.lua.eval("(FPLRotationView.ui.header:GetTextColor())"), 0.79, places=2)
+        self.assertAlmostEqual(g.lua.eval("(Mock.addon.rotationView.ui.header:GetTextColor())"), 0.79, places=2)
 
     def test_no_missing_widget_methods(self):
         g = self.start()

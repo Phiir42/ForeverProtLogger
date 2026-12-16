@@ -226,7 +226,7 @@ function R.command(arg, say, value)
         R.checkButtons(say, value)
     elseif arg == "lock" then
         s.locked = not s.locked
-        if FPLRotationView and FPLRotationView.updateGrip then pcall(FPLRotationView.updateGrip) end
+        if ns.rotationView and ns.rotationView.updateGrip then pcall(ns.rotationView.updateGrip) end
         say("rotation panel " .. (s.locked and "locked" or "unlocked"))
     elseif arg == "scale" then
         local n = tonumber(value)
@@ -245,7 +245,7 @@ function R.command(arg, say, value)
         R.dirty = true
         say("rotation panel moved back to where it started, width auto")
     elseif arg == "width" then
-        local view = FPLRotationView
+        local view = ns.rotationView
         local lo, hi = view and view.MIN_W or 220, view and view.MAX_W or 420
         local n = tonumber(value)
         if value == "auto" then n = nil

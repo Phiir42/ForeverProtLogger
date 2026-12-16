@@ -33,11 +33,11 @@ class BarFreshness(display.Base):
         g.setTarget({})
         g.enter_combat()
         self.addCleanup(lambda: self.assertEqual(g.errors, []))
-        self.addCleanup(lambda: self.assertIsNone(g.G.FPLRotation.glow_error))
+        self.addCleanup(lambda: self.assertIsNone(g.ns.rotation.R.glow_error))
         return g
 
     def lit(self, name):
-        glow = self.g.G.FPLRotation.glows[self.g.G[name]]
+        glow = self.g.ns.rotation.R.glows[self.g.G[name]]
         return glow is not None and glow.IsShown(glow)
 
     def buttons(self):
@@ -46,7 +46,7 @@ class BarFreshness(display.Base):
 
     def test_idle_bar_keeps_initial_scan_and_refreshes_on_demand(self):
         g = self.start(self.BAR)
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         r.glow(None)
         reads = g.G.actionReads
         self.assertGreater(reads, 0)
@@ -68,7 +68,7 @@ class BarFreshness(display.Base):
             body = "#showtooltip\\n/cast [mod:shift] Consecration(Rank 1); [mod:ctrl] Consecration(Rank 2); Consecration"
             GetMacroBody = function() return body end
             function highlight(id)
-                local r = FPLRotation
+                local r = Mock.addon.rotation.R
                 r.d.ground_ranks = {{rank=1, spell_id=26573}, {rank=2, spell_id=20116},
                                     {rank=3, spell_id=r.d.spells.Consecration.spell_id}}
                 r.groundID = id
@@ -89,7 +89,7 @@ class BarFreshness(display.Base):
             end
         """)
         g.fire("UPDATE_MACROS")
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         for spell, key in ((None, "normal"), (26573, "SHIFT"), (20116, "CTRL")):
             self.assertEqual(g.G.highlight(spell), key)
             glow = r.glows[g.G.ActionButton1]
@@ -107,13 +107,13 @@ class BarFreshness(display.Base):
             GetActionInfo = function(slot) if slot == 1 then return "macro", 71 end end
         """)
         g.lua.execute("""
-            local r = FPLRotation
+            local r = Mock.addon.rotation.R
             r.d.ground_ranks = {{rank=1, spell_id=26573}, {rank=2, spell_id=20116},
                                 {rank=3, spell_id=20922}, {rank=4, spell_id=20923}}
             r.d.spells.Consecration.spell_id = 20923
             r.slots_changed = true
         """)
-        r = g.G.FPLRotation
+        r = g.ns.rotation.R
         for spell, key in ((26573, "SHIFT"), (20116, "CTRL"), (20922, None), (20923, None)):
             r.groundID = spell
             self.assertEqual(r.glow("Consecration"), key)
@@ -161,7 +161,7 @@ class BarFreshness(display.Base):
         self.assertEqual(g.G.highlight(None), "normal")
         self.assertTrue(self.lit("ActionButton1"))
         self.assertEqual(g.G.highlight(26573), "off")
-        self.assertIn("rank missing", g.G.FPLRotation.pull.reads.ground_button)
+        self.assertIn("rank missing", g.ns.rotation.R.pull.reads.ground_button)
 
     def test_conflicting_macros_keep_individual_hints_only(self):
         g = self.pull(self.RANKS + """
@@ -173,8 +173,8 @@ class BarFreshness(display.Base):
         """)
         g.fire("UPDATE_MACROS")
         self.assertEqual(g.G.highlight(26573), "CTRL")
-        self.assertIsNone(g.G.FPLRotation.glow("Consecration"))
-        second = g.G.FPLRotation.glows[g.G.ActionButton2].modifier
+        self.assertIsNone(g.ns.rotation.R.glow("Consecration"))
+        second = g.ns.rotation.R.glows[g.G.ActionButton2].modifier
         self.assertEqual(second.GetText(second), "SHIFT")
 
     def test_consecration_macro_tracks_rank_and_clears_modifier_on_edit(self):
@@ -238,11 +238,11 @@ class BarFreshness(display.Base):
                 return TestSlots[1]
             end
         """)
-        g.G.FPLRotation.glow("Consecration")
+        g.ns.rotation.R.glow("Consecration")
         self.assertEqual(g.G.macroReads, 1)
         self.assertFalse(self.lit("ActionButton1"))
         self.assertFalse(self.lit("ActionButton2"))
-        g.G.FPLRotation.glow("Consecration")
+        g.ns.rotation.R.glow("Consecration")
         self.assertEqual(g.G.macroReads, 2)
         self.assertTrue(self.lit("ActionButton1"))
         self.assertTrue(self.lit("ActionButton2"))
@@ -290,11 +290,11 @@ class BarFreshness(display.Base):
             GetNumShapeshiftForms = function() return 1 end
             GetShapeshiftFormInfo = function() return nil, false, true, 1032 end
         """)
-        g.G.FPLRotation.glow("Devotion Aura")
+        g.ns.rotation.R.glow("Devotion Aura")
         self.assertTrue(self.lit("StanceButton1"))
         g.lua.execute("StanceButton1:Hide(); ShapeshiftButton1:Show()")
         g.fire("UPDATE_SHAPESHIFT_FORMS")
-        g.G.FPLRotation.glow("Devotion Aura")
+        g.ns.rotation.R.glow("Devotion Aura")
         self.assertFalse(self.lit("StanceButton1"))
         self.assertTrue(self.lit("ShapeshiftButton1"))
         self.assertEqual(g.errors, [])

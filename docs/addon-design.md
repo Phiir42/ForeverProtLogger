@@ -101,17 +101,17 @@ after the pull (`meter`, see [Pull](#pull)).
   removable effects on the group);
   `RotationFrame.lua` (the rotation panel); `Options.lua` (the settings page) and `Launcher.lua` (the minimap
   button, key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
-  may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
-  `FPLRotation.savedSettings` from `Rotation.lua` when it loads.
+  may use what an earlier one defines: `RotationFrame.lua` takes `ns.rotation.R.secret` and
+  `ns.rotation.R.savedSettings` from `Rotation.lua` when it loads.
 - Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
   the recorder is grouped in module tables (`U`, `API`, `Tip`, `UI`, `Ev`,
   `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`). Lua locals don't cross files, so
   `ForeverProtLogger.lua` puts those tables, `VERSION`, `SCHEMA_VERSION` and its helpers in the
   addon's private table (`ns.core`, from `local ADDON_NAME, ns = ...`), and each later recorder
   file starts by copying what it uses into locals. `DB` is set at login: each file keeps its own
-  `DB` local, registered with `ns.core.onDB`, and the login handler calls `ns.core.setDB`. `Rotation.lua`, `RotationFrame.lua`,
-  `Options.lua` and `Launcher.lua` each keep their state in one global table
-  (`FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`); `ItemScores.lua`
+  `DB` local, registered with `ns.core.onDB`, and the login handler calls `ns.core.setDB`.
+  Rotation and panel state use `ns.rotation.R` and `ns.rotationView`. The gear command is `ns.showGear`.
+  Options and the launcher use `FPLOptions` and `FPLLauncher`. `ItemScores.lua`
   uses file locals and the helpers `ItemEstimate.lua` puts in `ns.itemEstimate`.
 - No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
 - Secret values: test every value read from the game with `issecretvalue` before any
@@ -375,7 +375,7 @@ The rotation display is seven files that the `.toc` loads in this order. "`Rotat
 | `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
 | `RotationEvents.lua` | API tests, pull start and end, `R.command`, the event frame. |
 
-Functions other addon files call are fields of the global `FPLRotation` (`R`). Names only these seven files share
+Functions other addon files call are fields of `ns.rotation.R` (`R`). Names only these seven files share
 go through `ns.rotation`: a file adds what later files use at its end, and each later file copies what it needs
 into locals when it loads, so a call costs the same as a call to a local in one file. The panel's frame is created
 after load, so the other files read it as `L.frame`. A function that a later file needs is added to the export
@@ -425,7 +425,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
   it): show, lock, fade, scale, EllesmereUI style, compact, prep reminders, talent hint, rows, width, pull size,
   objective and action bar glow for the panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
-  (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
+  (`ns.rotation.R.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
   is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
   `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
   another addon has loaded that library, drawn by LibDBIcon-1.0 when that is loaded (`LibDBIcon10_ForeverProtLogger`),
@@ -573,7 +573,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   separately. An incomplete bag scan prevents a missing-item recommendation.
 
 - **Talent line.** `FPLAdvice.talents` is `talent_path.py`'s order from the build the PC saw: `points` (the points
-  that build had spent) and one `{level, name, rank, max}` per later point. Out of combat, `FPLRotation.talentHint`
+  that build had spent) and one `{level, name, rank, max}` per later point. Out of combat, `ns.rotation.R.talentHint`
   compares it with the newest snapshot's talent ranks; a snapshot is taken a few seconds after a level-up and after
   each talent change, so no talent API is called here. While the snapshot has fewer points spent than the order
   expects by the player's level, and every point spent since the PC's build followed the order, the panel's notes

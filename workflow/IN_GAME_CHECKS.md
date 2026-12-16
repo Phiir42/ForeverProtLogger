@@ -223,7 +223,7 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and the
   notes, except the aura line. `/fpl rotation rows 4` shows only the top four
   abilities.
-- [ ] **Aura line.** The aura recommendation fills `FPLRotation.aura` out of
+- [ ] **Aura line.** The panel recommends an aura out of
   combat from the score table's aura values. With a
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
@@ -232,7 +232,7 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
   Drag the unlocked panel’s bottom-right corner up to limit the rows and check the hidden count.
   Start combat or disable "Prep reminders" and check that the list disappears.
 
-- [ ] **Prep list contents.** `/dump FPLRotation.prep` out of combat lists an
+- [ ] **Prep list contents.** The prep panel out of combat lists an
   armor kit line for a chest, legs, hands or feet item of item level 25 or more
   without a Mystic Thick Armor Kit, unless the score table values the enchant on
   it at least as highly as the kit; an enchant the table hasn't valued gives a

@@ -18,7 +18,7 @@ class RestrictedOpener(StyledBase):
             d.spells.Judgement.cost = 65
             d.spells["Swift Judgement"].cost = 0
             UnitPower = function() return power end
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         g.setTarget({"name": "Ghamoo-ra", "classification": "elite"})
         return g
@@ -27,7 +27,7 @@ class RestrictedOpener(StyledBase):
         g = self.boss(500)
         for kind in ("normal", "rare", "elite", "rareelite", "worldboss"):
             for lifetime in (14.99, 15):
-                g.G.FPLRotation.d.lifetimes["Ghamoo-ra"].seconds = lifetime
+                g.ns.rotation.R.d.lifetimes["Ghamoo-ra"].seconds = lifetime
                 g.setTarget(dict(name="Ghamoo-ra", classification=kind))
                 allow = lifetime >= 15 and kind in ("elite", "rareelite", "worldboss")
                 self.assertEqual(self.state().name, CRUSADER if allow else "Seal of Fury")
@@ -38,8 +38,8 @@ class RestrictedOpener(StyledBase):
     def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
         g = self.boss(500)
         g.lua.execute("""
-            FPLRotation.d.reserve = 200
-            FPLRotation.d.lifetimes.Guard = {seconds=21, kills=3}
+            Mock.addon.rotation.R.d.reserve = 200
+            Mock.addon.rotation.R.d.lifetimes.Guard = {seconds=21, kills=3}
         """)
         g.setTarget(dict(name="Guard", classification="elite"))
         self.assertEqual(self.state().name, CRUSADER)
@@ -55,7 +55,7 @@ class RestrictedOpener(StyledBase):
             UnitPowerMax = function() return 2000 end
             FPLRotationData.profiles[1].opening.by_mana = {
                 [20]="Seal of Fury", [25]="Seal of the Crusader", [30]="Seal of the Crusader"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         self.assertEqual(self.state().name, "Seal of Fury")
         g.G.power = 460
@@ -73,7 +73,7 @@ class RestrictedOpener(StyledBase):
             UnitPowerMax = function() return 1000 end
             FPLRotationData.spells["Seal of Fury"].cost = 126
             FPLRotationData.profiles[1].opening.by_mana = {[50]="Seal of Fury"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         self.assertEqual(self.state().name, "Seal of Fury")
         self.cast("Seal of Fury")
@@ -82,7 +82,7 @@ class RestrictedOpener(StyledBase):
         g.enter_combat()
         self.assertIn("Judgement", self.state().name)
         self.cast("Judgement")
-        self.assertIsNone(g.G.FPLRotation.prepared)
+        self.assertIsNone(g.ns.rotation.R.prepared)
         self.assertEqual(g.errors, [])
 
     def test_only_affordable_combo_between_mana_points(self):
@@ -91,7 +91,7 @@ class RestrictedOpener(StyledBase):
             UnitPowerMax = function() return 1000 end
             FPLRotationData.spells["Seal of Fury"].cost = 126
             FPLRotationData.profiles[1].opening.by_mana = {[20]="Seal of the Crusader"}
-            FPLRotation.rebuild()
+            Mock.addon.rotation.R.rebuild()
         """)
         self.cast("Swift Judgement")
         self.assertEqual(self.state().name, CRUSADER)
@@ -109,14 +109,14 @@ class RestrictedOpener(StyledBase):
 
     def test_unknown_seal_cost_cannot_hide_known_judgement_shortfall(self):
         g = self.boss(30)
-        g.G.FPLRotation.d.spells[CRUSADER].cost = None
+        g.ns.rotation.R.d.spells[CRUSADER].cost = None
         self.cast("Swift Judgement")
         self.assertEqual(self.state().name, "Wait")
         self.assertEqual(g.errors, [])
 
     def test_unknown_judgement_cost_cannot_hide_known_seal_shortfall(self):
         g = self.boss(100)
-        g.G.FPLRotation.d.spells.Judgement.cost = None
+        g.ns.rotation.R.d.spells.Judgement.cost = None
         self.cast("Swift Judgement")
         self.assertEqual(self.state().name, "Wait")
         self.assertEqual(g.errors, [])
@@ -139,8 +139,8 @@ class RestrictedOpener(StyledBase):
             d.spells.Consecration.cost = nil
             d.spells["Holy Shield"].cost = 135
             d.spells["Holy Strike"].cost = 150
-            FPLRotation.rebuild()
-            FPLRotation.pressure = function() return "Recover threat" end
+            Mock.addon.rotation.R.rebuild()
+            Mock.addon.rotation.R.pressure = function() return "Recover threat" end
             UnitPower = function() return power end
             power = 200
         """)
@@ -157,7 +157,7 @@ class RestrictedAuras(StyledBase):
     def scored(self):
         g = self.start()
         g.lua.execute("""
-            local label = FPLRotation.profile(FPLRotation.d).label
+            local label = Mock.addon.rotation.R.profile(Mock.addon.rotation.R.d).label
             FPLGearScores = {
                 character_guid=UnitGUID("player"), level=UnitLevel("player"),
                 profiles={{label=label, weights={Stamina=1},
@@ -176,15 +176,15 @@ class RestrictedAuras(StyledBase):
         g.learnSpell({"id": 990125, "name": "Retribution Aura", "rank": "Rank 5", "desc": "25 Holy damage"})
         g.advance(1.5)
         self.state()
-        self.assertEqual(g.G.FPLRotation.book["Retribution Aura"].spell_id, 990125)
+        self.assertEqual(g.ns.rotation.R.book["Retribution Aura"].spell_id, 990125)
 
     def test_speed_does_not_switch_to_armor_after_retribution_upgrade(self):
         g = self.scored()
         g.slash("/fpl rotation objective speed")
         self.state()
-        self.assertEqual(g.G.FPLRotation.aura.name, "Retribution Aura")
+        self.assertEqual(g.ns.rotation.R.aura.name, "Retribution Aura")
         self.upgrade_retribution()
-        aura = g.G.FPLRotation.aura
+        aura = g.ns.rotation.R.aura
         self.assertNotEqual(aura and aura.name, "Devotion Aura")
         self.assertEqual(g.errors, [])
 
@@ -192,9 +192,9 @@ class RestrictedAuras(StyledBase):
         g = self.scored()
         g.G.FPLGearScores.profiles[1].auras["Retribution Aura"] = 80
         self.state()
-        self.assertEqual(g.G.FPLRotation.aura.value, 80)
+        self.assertEqual(g.ns.rotation.R.aura.value, 80)
         self.upgrade_retribution()
-        aura = g.G.FPLRotation.aura
+        aura = g.ns.rotation.R.aura
         self.assertNotEqual(aura and aura.value, 80)
         self.assertEqual(g.errors, [])
 
@@ -211,7 +211,7 @@ class RestrictedAuras(StyledBase):
         """)
         g.fire("UNIT_AURA", "player")
         self.state()
-        aura = g.G.FPLRotation.aura
+        aura = g.ns.rotation.R.aura
         self.assertIsNotNone(aura)
         self.assertEqual((aura.name, aura.running), ("Devotion Aura", "Retribution Aura"))
         self.assertEqual(g.errors, [])

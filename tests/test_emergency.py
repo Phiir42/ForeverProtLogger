@@ -12,8 +12,8 @@ SETUP = """
     -- The file registered its events at load, before the test allowed them.
     Mock.allowSyntheticEvents()
     -- Login built no curves, as the mock had none then.
-    for k in pairs(FPLRotation.emergency.curves) do FPLRotation.emergency.curves[k] = nil end
-    local ev = FPLRotation.emergency.events
+    for k in pairs(Mock.addon.rotation.R.emergency.curves) do Mock.addon.rotation.R.emergency.curves[k] = nil end
+    local ev = Mock.addon.rotation.R.emergency.events
     ev:RegisterUnitEvent("UNIT_HEALTH", "player")
     for _, e in ipairs({ "SPELL_UPDATE_COOLDOWN", "GROUP_ROSTER_UPDATE" }) do ev:RegisterEvent(e) end
     C_CurveUtil = { CreateColorCurve = function()
@@ -45,9 +45,9 @@ SETUP = """
     end
     local map = { ["Templar's Bulwark"] = button("Templar's Bulwark"), ["Lay on Hands"] = button("Lay on Hands"),
                   ["Holy Light"] = button("Holy Light") }
-    FPLRotation.buttonMap = function() return map end
+    Mock.addon.rotation.R.buttonMap = function() return map end
     function alphaOf(name)
-        local t = FPLRotation.emergency.overlays[testButtons[name]]
+        local t = Mock.addon.rotation.R.emergency.overlays[testButtons[name]]
         if not t then return 0 end
         return Mock.F.state[t].vertex[4]
     end
@@ -58,7 +58,7 @@ class EmergencyCues(unittest.TestCase):
     def setUp(self):
         self.g = Game().login()
         self.g.lua.execute(SETUP)
-        self.e = self.g.G.FPLRotation.emergency
+        self.e = self.g.ns.rotation.R.emergency
         self.e.refresh()
 
     def tearDown(self):
@@ -72,7 +72,7 @@ class EmergencyCues(unittest.TestCase):
         return self.g.lua.eval('alphaOf("%s")' % name)
 
     def cool(self, name, on=True):
-        sid = self.g.G.FPLRotation.book[name].spell_id
+        sid = self.g.ns.rotation.R.book[name].spell_id
         self.g.lua.execute("cooling[%d] = %s" % (sid, "true" if on else "nil"))
         self.g.fire("SPELL_UPDATE_COOLDOWN")
 
@@ -102,7 +102,7 @@ class EmergencyCues(unittest.TestCase):
     def test_forbearance_from_own_cast_clears_bulwark(self):
         self.health(0.3)
         self.assertEqual(self.alpha("Templar's Bulwark"), 1)
-        sid = self.g.G.FPLRotation.book["Templar's Bulwark"].spell_id
+        sid = self.g.ns.rotation.R.book["Templar's Bulwark"].spell_id
         self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-a", sid)
         self.assertEqual(self.alpha("Templar's Bulwark"), 0)
         self.assertGreater(self.e.forbearanceUntil, 0)

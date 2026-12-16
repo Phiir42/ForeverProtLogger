@@ -4,7 +4,8 @@
 -- A read runs once 3 s into each pull and on /fpl rotation workarounds. During a pull the file also counts three
 -- events and samples one usable flag once a second for at most a minute; out of combat it listens to one event
 -- (the target changing) and nothing else.
-local R = type(FPLRotation) == "table" and FPLRotation or nil
+local _, ns = ...
+local R = ns.rotation and ns.rotation.R
 if not R then return end
 local W = {}
 R.workarounds = W

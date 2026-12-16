@@ -9,7 +9,7 @@
 -- action bar highlight checks (R.glow), where a highlighted button whose slot no longer holds the highlighted spell
 -- counts as wrong.
 local _, ns = ...
-local R = type(FPLRotation) == "table" and FPLRotation or nil
+local R = ns.rotation and ns.rotation.R
 if not R then return end
 local core = ns.core or {}
 local SC = {}
