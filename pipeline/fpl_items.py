@@ -256,7 +256,8 @@ def item_record(item, consts, rp, level):
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
     for e in effects:                      # a biome line's stats are its effect's, not the stat tokens'
-        if e["trigger"] == "equip" and e["kind"] == "stats" and (e.get("zone_bonus") or e.get("zone_only")):
+        if e["trigger"] == "equip" and e["kind"] == "stats" and (e.get("zone_bonus") or e.get("zone_only")) \
+                and not e.get("beyond_tokens"):
             for stat, v in e["stats"].items():
                 stats[stat] = max(0.0, stats[stat] - v)
     weapon = None

@@ -499,6 +499,32 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Vendor belt", "Equip: +18 Attack Power against Beasts."])
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 2.5 - 3)
 
+    def test_a_line_with_no_fight_value_shows_its_reason(self):
+        """A line the PC gives no fight value (line_values.line_reasons) is named with the reason, not as not
+        counted."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        charm = "Equip: Reduces the hit chance of Charm effects against you by 10%."
+        self.cache.line_reasons = self.game.to_lua({charm: "charm resistance (charms on you are not modeled)"})
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        lines = self.render(link, texts=["Vendor belt", charm])
+        self.assertIn(("No fight value: Reduces the hit chance of Charm effects against you by 10%. (charm resistance "
+                       "(charms on you are not modeled))", None), lines)
+        self.assertNotIn(("Not counted: " + charm, None), lines)
+
+    def test_folded_stat_lines_replace_the_stat_token(self):
+        """Lines whose amount the game also gives as a stat token are read by the estimate itself, so the token and
+        the line don't both count."""
+        self.plain_belt("ITEM_MOD_SPELL_POWER_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_POWER_SHORT=21 } end")
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 1
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        line = "Equip: Increases damage and healing done by up to 21 for all magical spells and effects."
+        once = self.render(link, texts=["Vendor belt", line])
+        self.assertNotIn(("Not counted: " + line, None), once)
+        self.assertAlmostEqual(float(dict(once)["  Boss"]), 21 - 3)        # 21 Spell power once, less the worn belt
+
     def effect_profile(self, i, **rates):
         base = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40,
                     interval=80, n_mobs=1)
@@ -848,6 +874,50 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
         self.assertTrue(lines[3][0].startswith("Scored "))
+
+    def enchant_table(self):
+        """Enchant values as the PC writes them: the worn shield's Mithril Spike (463), the worn sword's
+        Beastslayer (853), the candidate's enchant 4 and a catalogue shield enchant 7663."""
+        self.cache["enchants"] = self.game.to_lua({"463": dict(name="Mithril Shield Spike", slot=17, slots=[17]),
+                                                   "853": dict(name="Lesser Beastslayer", slot=16),
+                                                   "4": dict(name="Crusader", slots=[16]),
+                                                   "7663": dict(name="+12 Stamina", slots=[17])})
+        for i, (spike, slayer, crusader, stamina) in enumerate(((3.0, 0.5, 4.0, 12.0), (2.0, 0.4, 2.0, 11.0))):
+            self.cache["profiles"][i + 1]["enchants"] = self.game.to_lua(
+                {"463": dict(value=spike), "853": dict(value=slayer), "4": dict(value=crusader),
+                 "7663": dict(value=stamina)})
+
+    def test_enchants_show_beside_the_item_score(self):
+        self.enchant_table()
+        self.shift(False)
+        lines = self.render()
+        at = lines.index((HEADER, "vs best slot"))
+        # the rows compare the main hand (Boss) and the shield (Pack): each with the enchant worn there
+        self.assertEqual(lines[at + 3:at + 7], [("  Your enchant: Lesser Beastslayer", "0.5"),
+                                                ("  Your enchant: Mithril Shield Spike", "2.0"),
+                                                ("  Its enchant: Crusader", "+2.0 to +4.0"),
+                                                ("  As enchanted", "-0.8 to +4.8")])
+        self.shift(True)
+        self.assertIn(("Scores compare the items without enchants. An enchant line is its value on its own; enchant"
+                       " the new item to keep it.", None), self.render())
+        # an unenchanted candidate shows only the worn enchant left out
+        plain = self.link.replace("20001:4:", "20001:0:")
+        self.cache["items"][variant(plain)] = self.cache["items"][variant(self.link)]
+        left = [l for l, _ in self.render(plain)]
+        self.assertIn("  Your enchant: Lesser Beastslayer", left)
+        self.assertFalse(any(l.startswith("  Its enchant") or l == "  As enchanted" for l in left))
+
+    def test_a_worn_item_shows_its_enchant_and_with_shift_the_others(self):
+        self.enchant_table()
+        self.cache["equipped"][17]["scores"] = self.game.to_lua([dict(value=40.0), dict(value=30.0)])
+        lines = self.worn(17)
+        self.assertIn(("  Enchant: Mithril Shield Spike", "2.0 to 3.0"), lines)
+        self.assertNotIn(("  +12 Stamina", "+9.0 to +9.0"), lines)
+        lines = self.worn(17, shift=True)
+        at = lines.index(("Other enchants, change from yours", None))
+        self.assertEqual(lines[at + 1], ("  +12 Stamina", "+9.0"))
+        self.cache["enchants"] = None       # a table from before enchants were scored apart
+        self.assertFalse(any(l.startswith("  Enchant") for l, _ in self.worn(17, shift=True)))
 
     def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
         g = self.game.G

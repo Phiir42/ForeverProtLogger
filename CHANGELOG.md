@@ -21,6 +21,49 @@
 
 - `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
   when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+## 0.5.119: Every item in the Forever database
+
+`config/items/forever_items.json.gz` lists every wearable item in WoW Forever's client data (11,592 items, 2,088
+more that the item tables leave out, and 198 sets), built by `pipeline/forever_catalog.py` from wowsims/forever's
+extract of Forever's game files (MIT licence, pinned commit). Every one of its 1,225 distinct effect lines and set
+bonuses is now read by `model/item_effects.py` or the new `model/item_effect_rules.py`, or named with the reason it
+has no fight value; `tests/test_effect_lines.py` fails on any unread line. New effect kinds: enemy attack power
+lowered, enemy stuns, faster attacks, lower mana costs, more damage taken from one school and melee immunity, each
+valued through the existing item channels. `pipeline/effect_coverage.py --catalog` reports the coverage with a count
+of the no-value lines by reason.
+
+The refresh now gives the in-game estimate a per-profile value for every effect line of catalog items within 10
+levels of you (`model/line_values.py`, `model/item_catalog.py`), and the table carries `line_reasons`, so a line
+with no fight value shows "No fight value: <line> (<reason>)" in place of "Not counted". Two folded stat lines ("damage
+and healing done by up to N for all magical spells and effects", "chance to Block attacks with a shield") are read
+by ItemEstimate.lua itself so their stat token is not counted twice.
+
+## 0.5.118: Enchants scored apart from items
+
+Item scores compare items without their enchants, and each enchant gets its own value (Chris, 2026-12-16). A worn
+item's value and every swap leave out the enchant on either item (`model/enchants.py` `base_item`); Mithril Spike no
+longer counts for or against a shield. `model/enchant_values.py` scores each enchant per profile: one on worn gear
+by what taking it off would lose, one on a bag or bank item or in the catalogue by what it would add. Weapon damage
+enchants count on the worn main hand; a slaying enchant keeps its "vs <type>s" line, now on the enchant.
+
+The catalogue `config/enchants.yaml` (64 enchants) is written by `pipeline/enchant_catalog.py` from wowsims/forever's
+item database, which carries Forever's enchant IDs, with proc, spike, weapon damage, block, crit, dodge, threat and
+speed effects from Wowhead Forever's spell tooltips. Minor Speed counts 4% movement speed (Forever's spell 13890),
+not Classic's 8%.
+
+In game, `ItemEnchants.lua` adds the lines: under a worn item's value "Enchant: <name>" with its value, and with
+Shift up to three other enchants for the slot as the change from yours; under a candidate's rows "Your enchant:
+<name>" for the enchant on the item it replaces, and for an enchanted candidate "Its enchant" and "As enchanted"
+(the rows plus its enchant less yours). Estimates for items outside the table no longer note enchant lines.
+
+## 2026-12-16: Guard Captain trinkets in the candidate list
+
+### Added
+
+- Jewel of the Guard Captain (270225) and Rune of the Guard Captain (19120), sold at Revantusk Village, are in
+  `config/candidates/levels_48_60.yaml`, so the gear plan scores them and the table carries their tripled-in-Forest
+  lines in `line_values`.
+
 ## 0.5.117: Biome item effects and every read line counted in game
 
 Items whose effect changes by area type now count it by the table's zone. `config/biomes.yaml` lists the biomes of

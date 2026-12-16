@@ -1,5 +1,7 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
 
+import enchant_values
+import enchants
 import item_effects
 import line_values
 import model_modes
@@ -144,12 +146,12 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 
     items = data.get("items") or {}
     proxies = []
-    for worn in items.get("equipped") or []:
+    for worn in map(enchants.base_item, items.get("equipped") or []):
         if worn.get("slot") not in PLAIN_ARMOR_SLOTS:
             continue
-        stats = model_modes.with_enchant(worn)
+        stats = dict(worn.get("stats") or {})
         hit = stats.pop("Hit (1%)", 0)
-        if worn.get("set_id") or worn.get("unscored") or worn.get("enchant_partial") or worn.get("procs") or hit > 0:
+        if worn.get("set_id") or worn.get("unscored") or worn.get("procs") or hit > 0:
             proxies.append(dict(name=worn["name"], equip_loc=worn.get("equip_loc"), _replacement_slot=worn["slot"],
                                 stats=stats, usable=True))
     candidates = {**items, "bags": [*(items.get("bags") or []), *proxies]}
@@ -178,6 +180,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
+                enchants=enchant_values.values(model_module, data, inputs, pulls, errors, _item_values),
                 worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]), auras=aura_values(model_module, data, inputs, pulls),
                 effect_rates=effect_rates(inputs), effect_weights=channels,
                 line_values=line_values.values_for(inputs, evaluated["weights"], channels))
@@ -254,13 +257,7 @@ def without_no_aura(data, inputs):
     return {**inputs, "CHAR": char, "FIGHT": fight}
 
 
-def without_missing_spike(data, inputs):
-    """The inputs with no Mithril Spike damage when the worn shield has no spike."""
-    equipped = {r.get("slot"): r for r in (data.get("items") or {}).get("equipped") or []}
-    shield = equipped.get(17)
-    if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and model_modes.mithril_spike(shield) is False:
-        return {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "SPIKE_DMG": 0}}
-    return inputs
+without_missing_spike = enchant_values.without_missing_spike
 
 
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
@@ -268,25 +265,24 @@ SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
-    equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
-    use effect, Mithril Spike and the scored set bonuses it holds up. A weapon's damage and speed count against bare
-    hands (model_modes.UNARMED, without Holy Strike, which needs a weapon); a slaying enchant gets a second value, against that creature type only. A shield's
+    equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), use
+    effect and the scored set bonuses it holds up, without its enchant (enchant_values scores that). A weapon's damage
+    and speed count against bare hands (model_modes.UNARMED, without Holy Strike, which needs a weapon). A shield's
     block chance and Holy Shield are left out, as the caveat says. Like the upgrade comparisons, a use effect counts
-    as a change from a baseline without it, and the same Mithril Spike setting applies (none when the worn shield
-    has no spike)."""
+    as a change from a baseline without it."""
     items = data.get("items") or {}
     inputs = without_missing_spike(data, inputs)
     a = inputs["ASSUMPTIONS"]
     zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = a.get("KROLDOK_HEAL_PER_BLOCK")
-    swaps, caveats, chars, slaying, swim_keys = {}, {}, {}, {}, {}
-    for worn in items.get("equipped") or []:
+    swaps, caveats, chars, swim_keys = {}, {}, {}, {}
+    for worn in map(enchants.base_item, items.get("equipped") or []):
         slot = worn.get("slot")
         if slot is None or slot in SKIPPED_SLOTS:
             continue
         land, swim = model_modes.land_and_swim(worn)
-        lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a), land)
+        lose = model_modes.plus(worn.get("stats"), model_modes.use_effect_stats(worn, a), land)
         if swim or land:
             swim_keys[slot] = swim
         notes = []
@@ -306,25 +302,14 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
                 w = worn["weapon"]
                 chars[slot] = model_modes.weapon_char(inputs["CHAR"], w, model_modes.UNARMED)
                 notes.append("Damage and speed counted against bare hands")
-                for t in worn.get("unscored") or []:
-                    m = model_modes.SLAYING.match(t)
-                    if m:       # the same weapon with the enchant's damage added, against that creature type
-                        n, key = int(m.group(2)), f"{slot}:slaying"
-                        swaps[key] = {}
-                        chars[key] = model_modes.weapon_char(inputs["CHAR"], w, dict(w, min=w["min"] + n,
-                                                                                      max=w["max"] + n))
-                        slaying[slot] = (key, m.group(1), t)
             else:
                 notes.append("Weapon damage and speed not counted")
         elif loc == "INVTYPE_SHIELD":
             notes.append("Shield block chance and Holy Shield not counted")
-            if model_modes.mithril_spike(worn):
-                lose = model_modes.plus(lose, {"Shield spike damage": a["SPIKE_DMG"]})
         hit = lose.get("Hit (1%)", 0)
         if hit > 0 and zero_misses:
             notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
-        notes += model_modes.unscored_caveats(dict(worn, unscored=[
-            t for t in worn.get("unscored") or [] if not (slot in slaying and model_modes.SLAYING.match(t))]))
+        notes += model_modes.unscored_caveats(worn)
         swaps[slot] = {k: -v for k, v in lose.items()}
         caveats[slot] = notes
     if not swaps:
@@ -361,14 +346,6 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         for slot, value in values.items():
             if slot in out:
                 out[slot].setdefault("scenarios", []).append(dict(label=label, value=-value - out[slot]["value"]))
-    for slot, (key, kind, text) in slaying.items():
-        if slot not in out:
-            continue
-        if key not in vals:
-            out[slot]["caveats"].append(model_modes.effect_caveat(text))
-        else:
-            out[slot].setdefault("scenarios", []).append(dict(
-                label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
     # in water: the same removal with the swim speed, against your speed in water
     water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
     water = {s: v for s, v in water.items() if s in out and model_modes.differs_in_water(v, data)}

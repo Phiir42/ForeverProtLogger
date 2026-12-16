@@ -63,7 +63,7 @@ local equipPatterns = {
     { "Improves your chance to hit by ([%d.]+)%%", "Hit (1%)" },
     { "chance to [Pp]arry an attack by ([%d.]+)%%", "Parry (1%)" },
     { "chance to [Dd]odge an attack by ([%d.]+)%%", "Dodge (1%)" },
-    { "chance to block attacks with a shield by ([%d.]+)%%", "Block (1%)" },
+    { "chance to [Bb]lock attacks with a shield by ([%d.]+)%%", "Block (1%)" },
     { "chance to get a critical strike by ([%d.]+)%%", "Crit (1%)" },
     { "chance to get a critical strike with all spells and attacks by ([%d.]+)%%", "Crit (1%)" },
     { "to be dodged or parried by ([%d.]+)%%", "Expertise (1%)" },
@@ -71,6 +71,7 @@ local equipPatterns = {
     { "[Bb]lock [Vv]alue of your shield by (%d+)", "Block value" },
     { "damage and healing done by magical spells and effects by up to (%d+)", "Spell power" },
     { "damage done by up to (%d+) for all magical spells", "Spell power" },
+    { "damage and healing done by up to (%d+) for all magical spells and effects", "Spell power" },
     { "damage done by Holy spells and effects by up to (%d+)", "Spell power" },
     { "^Equip: Restores (%d+) [Mm]ana per 5 sec", "MP5" },
     { "Equip: %+(%d+) Attack Power", "Attack power" },
@@ -339,7 +340,7 @@ local function previewStats(link, data, cache)
     if not plain(data.lines, "table") or #data.lines == 0 then return nil, "unsaved" end
     local raw = read(C_Item.GetItemStats, link)
     if not plain(raw, "table") then return nil, "unsaved" end
-    local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
+    local id, _, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
     local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
     local function note(t)
@@ -347,9 +348,9 @@ local function previewStats(link, data, cache)
     end
     if plain(level, "number") and level > cache.level then note("Requires level " .. level) end
     if plain(setID, "number") and setID > 0 then note("Not counted: candidate set bonuses") end
-    if ench ~= "0" then note("Enchant not evaluated separately") end
     if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note("Gems not evaluated separately") end
-    if loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
+    -- A held item or a two-hander takes the shield off: its block and Holy Shield aren't in a stat estimate.
+    if loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
         note("Not counted: shield mechanics and special effects on worn hand gear")
     end
     local unique, matched, block, speed, dps
@@ -368,7 +369,8 @@ local function previewStats(link, data, cache)
         elseif t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$")) then
             note(t)
         elseif t:find("Set:") then note("Not counted: candidate set bonuses")
-        elseif t:find("[Ss]ocket") or t:find("^Enchanted:") then note("Not evaluated separately: " .. t)
+        elseif t:find("^Enchanted:") then -- left out of item scores; ItemEnchants.lua shows its value
+        elseif t:find("[Ss]ocket") then note("Not evaluated separately: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
             local found
@@ -408,7 +410,12 @@ local function previewStats(link, data, cache)
                     found = true
                 end
             end
-            if not found then note("Not counted: " .. t) end
+            if not found then
+                -- a line the PC's model gives no fight value (model/line_values.py line_reasons): say why
+                local why = type(cache.line_reasons) == "table" and cache.line_reasons[t:gsub("%s+", " ")]
+                note(why and ("No fight value: " .. t:gsub("^%a+[%a ]*: ", "") .. " (" .. why .. ")")
+                    or ("Not counted: " .. t))
+            end
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")

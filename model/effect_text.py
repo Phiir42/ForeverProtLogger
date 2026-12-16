@@ -1,10 +1,12 @@
 """Effect outcomes read from the part of a tooltip line after its trigger, and the number and stat words they use.
 
 outcomes(rest) gives the effect records' kind fields for one line ("stats", "damage", "heal", "mana", "absorb",
-"extra_attacks", "enemy_slow", "enemy_armor"), or None when no pattern here reads it. model/item_effects.py adds the
-trigger, chance and cooldown.
+"extra_attacks", "enemy_slow", "enemy_armor"), or None when no pattern here reads it; model/item_effect_rules.py reads the phrasings these patterns leave.
+model/item_effects.py adds the trigger, chance and cooldown.
 """
 import re
+
+import item_effect_rules as rules
 
 # Model stat names for the words a buff or a passive line uses.
 STAT_WORDS = {
@@ -72,7 +74,7 @@ def outcomes(rest):
         out = read(r)
         if out:
             return out
-    return None
+    return rules.outcomes(r, outcomes)
 
 
 def _stat_buff(r):

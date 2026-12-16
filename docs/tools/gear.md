@@ -41,6 +41,29 @@ to them. `--rate-only` leaves the corrections out.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.
 
+### Enchants
+
+Items are compared without their enchants, so a score doesn't change with the enchant an item happens to carry and
+an enchant you can put on the new item doesn't count against the swap. Each enchant is scored on its own
+(`model/enchant_values.py`): one on worn gear by what you would lose by taking it off, any other by what it would
+add, in the same Stamina equivalents per profile. The table holds every enchant on your worn, bag and bank items
+and the catalogue in `config/enchants.yaml`; the tooltip shows the worn enchant's value, a candidate's own enchant
+and its total with the item, and with Shift the best catalogue enchants for the slot. Weapon damage enchants count
+on your main hand; a slaying enchant counts only against its creature type, as a separate line.
+
+## Enchant catalogue (`enchant_catalog.py`)
+
+Writes `config/enchants.yaml` from wowsims/forever's item database (MIT licence), which carries Forever's enchant IDs
+and stats, plus the effects in `enchant_catalog.EXTRA` read from Wowhead Forever's spell tooltips:
+
+```powershell
+.venv\Scripts\python pipeline\enchant_catalog.py --wowsims ..\forever\assets\database\db.json
+```
+
+`--wowsims` is the path to `assets/database/db.json`; `--out` sets the file written (default `config\enchants.yaml`).
+It keeps one-hand weapon, shield and armor enchants with a stat the model scores or an effect it has a rule for,
+and drops an enchant of plain stats that another beats on every slot.
+
 ## Items you don't have yet (`prescore_items.py`)
 
 Scores items from a list of their stats against your gear, so you can compare drops before you have them.
@@ -67,6 +90,28 @@ it is your logs' rate once they hold enough procs of a worn item (`defense_calib
 `defense-validation.md` as `proc_<item id>` rows), else Wowhead Forever's "Proc chance" or "procs per minute",
 else wowsims/forever's table in `config/proc_rates.yaml`, and last a default (`item_effects.DEFAULTS`) with a
 wide error that widens the gear score's margin.
+
+`--catalog` adds every effect line and set bonus of every wearable item in Forever's game files
+(`config/items/forever_items.json.gz`), one row per distinct line, and a count of the no-value lines by reason.
+`tests/test_effect_lines.py` fails when any catalog line is unread, so a new rule or reason goes in
+`model/item_effect_rules.py`.
+
+## Forever item catalog (`forever_catalog.py`)
+
+Builds `config/items/forever_items.json.gz`, the list of every wearable item in WoW Forever's client data: slot,
+armor or weapon type, required and item level, stats in the model's names, weapon damage and speed, stats against a
+creature type or in an area type, set, and effect lines as the game prints them, plus each set's bonuses. The source
+is wowsims/forever (MIT licence), whose `assets/database` holds Forever's game files read into JSON; the script reads
+them at a pinned commit. Combat ratings are turned into percentages at Forever's fixed rates, and numbers that grow
+with the player are given at level 60. The refresh reads the catalog for the effect lines of items within 10 levels
+of yours (`model/line_values.py`), so the in-game estimate has a value or a reason for each.
+
+```powershell
+.venv\Scripts\python pipeline\forever_catalog.py
+```
+
+`--commit` reads another wowsims/forever commit, `--source` a local copy of its `assets/database` folder instead
+of downloading, and `--out` writes elsewhere. Rebuild it when Forever adds items and wowsims/forever has read them.
 
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
