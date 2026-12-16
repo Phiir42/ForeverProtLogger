@@ -38,7 +38,7 @@ from combat_summary import (
     ARCS as ARCS, BLOCK_KINDS as BLOCK_KINDS, PHYSICAL as PHYSICAL, SCHOOL_NAMES as SCHOOL_NAMES,
     pct as pct, se_pct as se_pct, block_by_state as block_by_state, linfit as linfit, summarize as summarize,
 )
-from pull_effects import PullEffects
+from pull_effects import FearClock, PullEffects
 
 SCHEMA_VERSION = 1
 # The rule for which units a pull contains. An export records the number it was written under, and a script that
@@ -324,6 +324,7 @@ class Parser:
         self.drink_t = []             # (start, end) of drinking auras
         self.drink_open = {}
         self.regen_dirty = True
+        self.fears = FearClock(consts)
 
     # ----- pulls -----
     def open_pull(self, e):
@@ -393,6 +394,7 @@ class Parser:
         if not p:
             return
         p["duration_s"] = round(p["t_end"] - p["t_start"], 3)
+        self.fears.close(p)
         # five-second rule: time in the pull at least r5 s after the last mana spend
         spends = [t for t in self.spend_times if t <= p["t_end"]]
         before = [t for t in spends if t < p["t_start"]]
@@ -677,15 +679,8 @@ class Parser:
             elif ev.startswith("SPELL_AURA_") or ev in ("UNIT_DIED", "PARTY_KILL"):
                 self.effects.update(e)
 
-            # auras on me (tracked always)
-            if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH") and dst_me:
-                self.my_auras[e.spell_name] = e.spell_id
-                if e.spell_name in names["drinking_auras"] and e.spell_name not in self.drink_open:
-                    self.drink_open[e.spell_name] = e.t
-            elif ev == "SPELL_AURA_REMOVED" and dst_me:
-                self.my_auras.pop(e.spell_name, None)
-                if e.spell_name in self.drink_open:
-                    self.drink_t.append((self.drink_open.pop(e.spell_name), e.t))
+            if dst_me:
+                self.my_aura(e, ev, hostile_src)
             # my Judgement of the Crusader on targets
             if e.spell_name == names["crusader_debuff"] and src_me:
                 if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
@@ -709,6 +704,18 @@ class Parser:
         if self.collect_combatants:
             self.link_encounters()
         return self.pulls
+
+    def my_aura(self, e, ev, hostile):
+        """An event on you (auras tracked always): your auras by name, drinking times and the fears on you."""
+        if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
+            self.my_auras[e.spell_name] = e.spell_id
+            if e.spell_name in self.names["drinking_auras"] and e.spell_name not in self.drink_open:
+                self.drink_open[e.spell_name] = e.t
+        elif ev == "SPELL_AURA_REMOVED":
+            self.my_auras.pop(e.spell_name, None)
+            if e.spell_name in self.drink_open:
+                self.drink_t.append((self.drink_open.pop(e.spell_name), e.t))
+        self.fears.aura(e, ev, self.cur, hostile)
 
     def collect(self, e, p, src_me, dst_me, hostile_src, hostile_dst):
         """Add event e to pull p: the attackers and their swings, incoming melee and spells, your white swings, your

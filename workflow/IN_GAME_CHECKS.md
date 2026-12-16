@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.113
+
+- [ ] Hover Glimmering Mithril Insignia (vendor, Stranglethorn Vale) after the next refresh and `/reload`. Its use
+  line should no longer show as "Not counted"; the Princess Theradras line should be about 6 higher than before
+  (fear immunity), the others close to unchanged.
+
 ## 0.5.111
 
 - [ ] After `/reload` on 0.5.111, hover a worn item, a bag item in the score table and one outside it. Each should

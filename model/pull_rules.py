@@ -3,9 +3,13 @@
 The event loop in pull_sim owns each run. This module does not schedule events or read exports.
 """
 from bisect import bisect_left, bisect_right
-from collections import deque
 from dataclasses import dataclass, field
 import math
+
+from pull_events import EPS
+from pull_healer import (  # noqa: F401  (pull_sim re-exports the healer names)
+    HEALER_GCD, HOT_EVERY, HOT_TICKS, MEND_DELAY, Healer, HealerState, draw_quantile,
+)
 
 FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
@@ -201,19 +205,10 @@ HEAL_THREAT = 0.5
 # Crit chance added per point of skill above the enemy's defense (your level minus the enemy's, times 5) on white
 # swings, Holy Strike and Seal of Fury. Classic's rule; the logs fit 0.051 +/- 0.007 (formula_table).
 LEVEL_CRIT_PER_POINT = 0.04
-EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock")
 
-# The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
-# between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
-# most of 703 casts. Renew is an instant and takes the healer's global cooldown (tooltip).
-HOT_TICKS, HOT_EVERY = 5, 3.0
-HEALER_GCD = 1.5
-# Seconds from the hit that takes a Prayer of Mending charge to its heal: 0.03 (median of 164 heals on you in
-# Maraudon, 14 December 2026; 10th to 90th percentile 0.017 to 0.043 s).
-MEND_DELAY = 0.03
 
 
 def gcd_scale(char):
@@ -525,133 +520,6 @@ class Mob:
     @property
     def physical_swing(self):
         return bool(self.swing_school & 1)
-
-
-@dataclass(frozen=True)
-class Healer:
-    """The group's healer as it treats you. It starts a direct heal when the share of your maximum health that it
-    expects to be missing when the heal lands reaches a threshold drawn from `start_deficit`, and the heal lands
-    `cast` seconds later for a share of your maximum health drawn from `size`. The expected share is the missing
-    share now plus the damage you took in the last `lookback` seconds, at that rate over the cast time (0: the
-    missing share now). It puts a heal over time on you (HOT_TICKS ticks HOT_EVERY seconds apart, `hot` of your
-    maximum health in all) when the missing share reaches a draw from `hot_deficit` and none is running, with
-    chance `hot_chance`; when it passes one over it waits for its next direct heal. A direct heal that is due goes
-    first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
-    probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
-    The thresholds are measured with the healer also healing others, so they include that delay.
-    A Prayer of Mending charge (`mend` of your maximum health, 0 for a healer without it) heals you MEND_DELAY
-    seconds after the first hit you take once it is on you. The first charge is on you a draw from `mend_first`
-    seconds after your first hit, each later one a draw from `mend_gap` seconds after the last one healed. Its mana
-    is not counted: one cast heals up to five party members, so the part spent on you cannot be told apart.
-    With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
-    amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
-    a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
-    (2,295 heals, 39 groups of one healer and spell; docs/parser-validation.md).
-    pipeline/incoming_healing.py fits these from recorded pulls."""
-    start_deficit: tuple
-    size: tuple
-    cast: float = 2.5
-    lookback: float = 0.0
-    hot_deficit: tuple = ()
-    hot: float = 0.0
-    hot_chance: float = 1.0
-    heal_mana: float = 0.0
-    hot_mana: float = 0.0
-    reference_hp: float | None = None
-    mend: float = 0.0
-    mend_first: tuple = (0.0,)
-    mend_gap: tuple = (0.0,)
-
-
-def draw_quantile(quantiles, rng):
-    """A value from a distribution given as quantiles at equal steps of probability, interpolated linearly."""
-    n = len(quantiles)
-    if n == 1:
-        return quantiles[0]
-    x = rng.random() * (n - 1)
-    k = min(int(x), n - 2)
-    return quantiles[k] + (quantiles[k + 1] - quantiles[k]) * (x - k)
-
-
-class HealerState:
-    """What the healer is doing during one run. took() records damage you take; act() is called whenever your health
-    drops or a heal lands and returns the events the healer's decision schedules: (second, "heal", "tick" or
-    "free", amount)."""
-
-    def __init__(self, healer, max_hp, rng):
-        self.h, self.max_hp, self.rng = healer, max_hp, rng
-        self.heal_hp = healer.reference_hp or max_hp
-        self.busy = 0.0
-        self.hot_end = -math.inf
-        self._next_heal()
-        self.hot_at = draw_quantile(healer.hot_deficit, rng) if healer.hot_deficit and healer.hot > 0 else math.inf
-        self.mana = 0.0
-        self.casts = dict(heal=0, hot=0)
-        self.recent = deque()
-        self.recent_sum = 0.0
-        self.mend_ready = None      # second the next Prayer of Mending charge is on you; None before your first hit
-        self.mend_due = False
-        self.mends = 0              # Prayer of Mending heals; not in casts, which count the healer's own casts
-
-    def _next_heal(self):
-        self.size = draw_quantile(self.h.size, self.rng)
-        self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
-
-    def took(self, now, amount):
-        if self.h.mend > 0:
-            if self.mend_ready is None:
-                self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng)
-            if now + EPS >= self.mend_ready:
-                self.mend_due = True
-        if self.h.lookback > 0:
-            self.recent.append((now, amount))
-            self.recent_sum += amount
-
-    def expected(self, now, missing):
-        """The share of maximum health the healer expects to be missing when a heal started now lands."""
-        h = self.h
-        if h.lookback <= 0:
-            return missing
-        while self.recent and self.recent[0][0] < now - h.lookback:
-            self.recent_sum -= self.recent.popleft()[1]
-        return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
-
-    def act(self, now, health):
-        mended = []
-        if self.mend_due:
-            self.mend_due = False
-            self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng)
-            self.mends += 1
-            mended = [(now + MEND_DELAY, "heal", self.h.mend * self.heal_hp)]
-        return mended + self._decide(now, health)
-
-    def _decide(self, now, health):
-        if now + EPS < self.busy:
-            return []
-        h, missing = self.h, 1 - health / self.max_hp
-        if self.expected(now, missing) >= self.heal_at:
-            self.busy = now + h.cast
-            size = self.size
-            self._next_heal()
-            if self.hot_at == math.inf and h.hot_deficit and h.hot > 0:
-                self.hot_at = draw_quantile(h.hot_deficit, self.rng)
-            self.mana += h.heal_mana
-            self.casts["heal"] += 1
-            return [(self.busy, "heal", size * self.heal_hp)]
-        if missing >= self.hot_at and now + EPS >= self.hot_end:
-            if self.rng.random() >= h.hot_chance:
-                # Passed over until the healer's next direct heal.
-                self.hot_at = math.inf
-                return []
-            self.busy = now + HEALER_GCD
-            self.hot_end = now + HOT_TICKS * HOT_EVERY
-            self.hot_at = draw_quantile(h.hot_deficit, self.rng)
-            self.mana += h.hot_mana
-            self.casts["hot"] += 1
-            tick = h.hot * self.heal_hp / HOT_TICKS
-            # A wake when the global cooldown ends, so a heal that is due then is not left until the next hit.
-            return [(now + HOT_EVERY * (k + 1), "tick", tick) for k in range(HOT_TICKS)] + [(self.busy, "free", 0.0)]
-        return []
 
 
 @dataclass(frozen=True)

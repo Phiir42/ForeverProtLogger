@@ -151,6 +151,7 @@ def encounter_inputs(group, consts):
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR", "BEHIND",
                                             "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
                                             "MAG_SHADOW", "MAG_ARCANE")}
+    values["FEARED_S"] = fe.fear_values(native).get("FEARED_S")
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["MURLOC_SHARE"] = measured.get("MURLOC_SHARE", 0.)
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))

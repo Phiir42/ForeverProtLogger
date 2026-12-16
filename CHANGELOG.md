@@ -12,6 +12,35 @@
 
 - `tests/test_import_graph.py` checks that `model/` reads nothing under `inputs/` and that only the stat-weight
   model has a command line.
+## 2026-12-16: Fear immunity and resistance use effects (addon 0.5.113)
+
+Glimmering Mithril Insignia's "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min
+Cooldown)" showed as "Not counted": neither `item_effects.parse` nor the addon's estimate read a buff joined to a
+second effect by "and grants", and the gear scores had no value for fear immunity.
+
+- `parse_combatlog` counts the fears an enemy puts on you per pull (`fears`, `feared_s`), from the spell IDs in
+  constants.yaml `fears` (`pull_effects.FearClock`). The export's FIGHT gains `FEARED_S` (seconds feared per pull)
+  and `FEAR_PULLS` (share of the run's pulls with a fear); each encounter profile takes its own `FEARED_S`.
+- `item_effects` reads the Insignia's line as resistances for 30 s plus a new kind, `fear_immunity`, worth the
+  threat the prevented feared seconds would cost (`fear_lost_share` 0.78, measured on the 12 fears on Phiir in the
+  logs). A use is saved for the pulls with a fear. Mark of Resolution's 1% fear chance counts the same way.
+- ItemScoreData profiles carry `feared_s`, `fear_pulls` and a `Threat (%)` effect weight; `ItemEstimate.lua` prices
+  the same line on items outside the table.
+- On Maraudon (log of 14 December) the only fear on you was Princess Theradras's Repulsive Gaze, 1.5 s in one of
+  95 pulls: the Insignia's fear immunity is worth about 2% threat on her profile (about 6 Stamina equivalents at the
+  default model's weights) and nothing elsewhere.
+## 2026-12-16: Four long modules split
+
+### Changed
+
+- `Pull`'s setup methods (`_init_*`, `_queue_events`) and `_stream` moved from `model/pull_sim.py` to the
+  `PullInit` class in `model/pull_init.py`.
+- The group healer (`Healer`, `HealerState`, `draw_quantile` and the Renew and Prayer of Mending timings) moved
+  from `model/pull_rules.py` to `model/pull_healer.py`, and `EPS` to `model/pull_events.py`.
+- The recorded pull's sheet helpers (`regen_sheet`, `recorded_crit`, `recorded_creed`, `worn_item_procs`, the
+  set-bonus readers and `historical_weapon`) moved from `pull_sim_report.py` to `pipeline/recorded_sheet.py`.
+- Table installation (`addon_dir`, `toc_entries`, `publish`, `installed`, `install_tables`) moved from
+  `fpl_refresh.py` to `pipeline/table_install.py`.
 
 ## 2026-12-16: Review fixes
 
