@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: Silence and disarm procs, Mana Spring Totem
+
+Silence procs ("Chance on hit: Silences an enemy ... for 6 sec") now count as the target's share of the spell damage
+you take, removed for the proc's uptime. Disarm procs and uses count as half of an armed enemy's melee damage
+(Wowpedia's vanilla archive gives 50-70% less damage for mobs that wield weapons), on the pull's Humanoid share.
+Neither counts on boss profiles. The Enamored Water Spirit's Mana Spring Totem counts as 396 mana per use. Deceit's
+decoy and the Benediction/Anathema swap get their own no-value reasons. `model/item_effect_values.py` now holds the
+valuation of the effect kinds `model/item_effect_rules.py` reads.
+
 ## 2026-12-16: Item lines that change your abilities valued on the event simulator
 
 Item lines that change a paladin ability (cooldowns, mana costs, cast times, stun and fear seconds, Judgement damage

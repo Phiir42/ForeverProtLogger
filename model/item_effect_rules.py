@@ -2,7 +2,7 @@
 
 item_effects.parse() falls back on these when its own rules read nothing: outcomes() for the part of a proc or use
 line after its trigger, passive() for an "Equip:" or "Set:" line, use() for a "Use:" line, and NO_VALUE for lines
-with no value in a fight the model plays. They return the same plain dict records as item_effects (kinds stats,
+with no value in a fight the model plays. model/item_effect_values.py values the kinds below. They return the same plain dict records as item_effects (kinds stats,
 damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plus:
 
 - enemy_ap: attack power taken off the enemies an effect lands on, valued by equivalents() as the share of their
@@ -13,6 +13,10 @@ damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plu
 - mana_cost: a percent off your spells' mana cost, valued as MP5 at the encounter's casts and costs
 - school_taken: more damage taken from one school, valued through that school's share of the damage you take
 - melee_immune: no melee damage taken for a while, valued as the melee share of your damage taken it removes
+- enemy_silence: an enemy that can't cast for a while, valued as the share of the enemies' spell damage it stops;
+  nothing on a boss profile
+- enemy_disarm: an enemy without its weapon for a while, valued as DISARM_CUT of its melee damage on the share of
+  enemies that wield weapons (Humanoids; half when the pull's creature types are hidden); nothing on a boss profile
 
 A record with beyond_tokens adds to stats the item's stat tokens already hold (the game folds an equip line's base
 amount into the item's stats), so fpl_items keeps those tokens. A record may carry "trigger" and "chance" of its own,
@@ -25,13 +29,12 @@ still unread.
 """
 import re
 
-import paladin_mods
+from item_effect_values import AP_PER_DPS
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane|Holyfire|Holystorm)"
 SPAN = r"(?: to " + NUM + r")?"
 RESISTANCES = ("Fire resistance", "Nature resistance", "Frost resistance", "Shadow resistance", "Arcane resistance")
-AP_PER_DPS = 14.0       # the game: 14 attack power add 1 damage per second to a melee swing
 # Model stat names for the words of stat lists ("13 Defense, 300 Armor, 30 Attack Power").
 STAT_NAMES = {"strength": "Strength", "agility": "Agility", "stamina": "Stamina", "intellect": "Intellect",
               "spirit": "Spirit", "armor": "Armor", "attack power": "Attack power", "defense": "Defense",
@@ -116,6 +119,9 @@ NO_VALUE = (
                 r"effects |by the next \d+ spells )?by up to \d+(?: for \d+ sec)?$)", re.I),
      "healing others or healing power only (the model counts spell power)"),
     (re.compile(r"\b(?:Whelpling|spirit of Eskhandar)\b", re.I), "summoned helper (damage unmeasured)"),
+    (re.compile(r"\blook-alike, causing nearby creatures to attack it", re.I),
+     "pulls enemies off you (a tank doesn't use it)"),
+    (re.compile(r"\bCalls forth (?:Anathema|Benediction)\b", re.I), "turns the staff into its other form"),
     (re.compile(r"against Frozen targets|one of your spells is resisted|mana regeneration to continue|Mana "
                 r"Regeneration|your damage spells have a chance|Each spell you cast can trigger|absorbing 0 damage|"
                 r"Cheat Death|Return to Sender|Ranged damage taken|Off Hand attacks", re.I),
@@ -484,6 +490,12 @@ def _control(r, base):
                  NUM + r"%.*Lasts " + NUM + r" sec$", r)
     if m:
         return [dict(kind="enemy_slow", percent=_n(m.group(1)), seconds=_n(m.group(2)), targets=1)]
+    m = re.match(r"^Silences an enemy, preventing it from casting spells for " + NUM + r" sec$", r)
+    if m:
+        return [dict(kind="enemy_silence", seconds=_n(m.group(1)), targets=1)]
+    m = re.match(r"^(?:Disarm target's weapon|.+, Disarming them) for " + NUM + r" sec$", r)
+    if m:
+        return [dict(kind="enemy_disarm", seconds=_n(m.group(1)), targets=1)]
     m = re.match(r"^make you invulnerable to melee damage for " + NUM + r" sec$", r)
     if m:
         return [dict(kind="melee_immune", seconds=_n(m.group(1)))]
@@ -727,6 +739,10 @@ def _use_1(r):
     m = re.match(r"^Creates a mobile bomb that charges the nearest enemy and explodes for " + NUM + SPAN + r" fire damage$", r)
     if m:
         return [dict(kind="damage", amount=_range(m.group(1), m.group(2)), school="Fire", targets=1)]
+    m = re.match(r"^Summons a Mana Spring Totem for " + NUM + r" sec, restoring " + NUM + r" Mana every " + NUM +
+                 r" sec to party members", r)
+    if m:     # the totem's mana to you over its life
+        return [dict(kind="mana", amount=_n(m.group(2)) * _n(m.group(1)) / _n(m.group(3)))]
     m = re.match(r"^Your next (\d+) damage or healing spells cast within " + NUM + r" seconds will grant a bonus of up to " +
                  NUM + r" damage", r)
     if m:     # stacks build one a spell: the casts it covers average half of the five stacks plus one (judgement)
@@ -931,44 +947,3 @@ def in_points(effect, r):
         out["stats"] = {("Health" if k == "Health (%)" else k): (v / 100 * hp if k == "Health (%)" else v)
                         for k, v in stats.items()}
     return out
-
-
-def equivalents(effect, r, proc_rate, uptime):
-    """Model swap stats for the kinds this module adds, in item_effects' rate terms; {} for any other kind.
-    proc_rate and uptime are item_effects.proc_rate (procs or uses a second) and item_effects.uptime."""
-    kind = effect["kind"]
-    if kind == "mana_cost":
-        return {"MP5": effect["percent"] / 100 * r["mana_cost"] * r["spell_casts"] * 5}
-    if kind == "school_taken":
-        return {"Incoming damage (%)": effect["percent"] * r["mag_shares"].get(effect["school"], 0.0)}
-    if kind == "attack_speed":
-        if effect["trigger"] not in ("hit", "attack", "use", "struck", "spell", "equip"):
-            return {}
-        up = 1.0 if effect["trigger"] == "equip" else uptime(effect, r)
-        return {"Extra attack chance": effect["percent"] / 100 * up} if up > 0 else {}
-    if kind == "ability_mod":
-        return paladin_mods.equivalents(effect, r)
-    if kind == "melee_immune":
-        rate = proc_rate(effect, r)
-        phys = r.get("phys_dps") or 0.0
-        share = phys / (phys + (r.get("magic_dps") or 0.0)) if phys else 0.0
-        return {"Incoming damage (%)": -100 * share * (1 - pow(2.718281828, -rate * effect["seconds"]))} if rate > 0 else {}
-    if kind == "enemy_stun":
-        rate = proc_rate(effect, r)
-        if rate <= 0 or r.get("boss") or not r.get("n_mobs"):
-            return {}
-        covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
-        if effect.get("only_vs"):
-            covered *= r["types"].get(effect["only_vs"], 0.0)
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        return {"Incoming damage (%)": -100 * covered * up}
-    if kind == "enemy_ap":
-        rate = proc_rate(effect, r)
-        if rate <= 0 or not r.get("phys_dps") or not r.get("n_mobs"):
-            return {}
-        per_mob = r["phys_dps"] / r["n_mobs"]
-        share = min(1.0, (effect["amount"] / AP_PER_DPS) / max(1e-9, per_mob))
-        covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        return {"Incoming damage (%)": -100 * share * covered * up}
-    return {}
