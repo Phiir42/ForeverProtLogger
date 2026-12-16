@@ -26,6 +26,10 @@
 
 ### Changed
 
+- Speed, Sustain and Survival use event trials even when enemy health is incomplete. The trials set
+  each opening mana fraction explicitly and compare affordable Consecration ranks while protecting
+  Holy Shield. The report shows the chosen rank and ability order.
+
 - The cumulative search plays each order on the event simulator. The 2 to 4 attacker comparison
   measures the threat gained per additional mana spent on Consecration.
 
