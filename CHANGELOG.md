@@ -9,6 +9,31 @@
   oldest when the archive sits beside the save. This lets the addon keep fewer snapshots (Chris, 16 December
   2026) without losing history on the PC.
 
+## 2026-12-16: Version read from the TOC, one tooltip number helper
+
+### Changed
+
+- The tests read the addon's version from the TOC, and `tests/test_version.py` checks that the Lua file, its
+  header, the README status line and a changelog heading match it.
+- `model/tooltip_numbers.py` holds the tooltip number and duration readers that `effect_text` and `paladin_mods`
+  each had.
+- `PARRY_HASTE` and `PARRY_FLOOR` name their source (the classic client's rule) and are marked unmeasured.
+
+### Removed
+
+- `item_effects.parse_lines`, which nothing called.
+
+## 0.5.121: Cleanse cue removed
+
+### Removed
+
+- The Cleanse cue (`Dispel.lua`, the `dispel` setting and `/fpl rotation dispel`). In Alcaz Prison on 16 December
+  2026 its AuraContainer slot raised "Attempt to access forbidden object" from a tint parented to the Blizzard aura
+  button, also after an `IsForbidden` check returned false, and it never showed an effect with Shadow Word: Pain,
+  Drain Life and Serpent Sting on the group. The addon can't read auras in combat, so it could only
+  show the cue between pulls. Chris uses EllesmereUI's unit frames, which colour dispellable debuffs. Cleanse stays
+  valued in the pull simulator.
+
 ## 2026-12-16: Lines that hold only while a bleed or stun is on you
 
 "Increases Strength by 38 while affected by a Bleed" (Fingerbreaker Stamp) and Ironweave's "reducing damage taken

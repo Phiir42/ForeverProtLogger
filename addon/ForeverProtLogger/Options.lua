@@ -108,10 +108,6 @@ O.CONTROLS = {
         "Tints Templar's Bulwark, Lay on Hands, Divine Shield or Holy Light on your bars while your health is under the share where it pays.",
         true, function() return rotationSettings().emergency ~= false end,
         function(v) if (rotationSettings().emergency ~= false) ~= v then rotation("emergency") end end },
-    { "check", "dispel", "Cleanse cue",
-        "Shows a poison, disease or magic effect your Cleanse removes, on you or a party member, beside the panel, and lights your Cleanse buttons for one on you.",
-        true, function() return rotationSettings().dispel ~= false end,
-        function(v) if (rotationSettings().dispel ~= false) ~= v then rotation("dispel") end end },
     { header = "Logging", text = "What gets recorded for the scores on your PC." },
     { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
         function()
