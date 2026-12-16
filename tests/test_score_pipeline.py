@@ -153,6 +153,8 @@ class ScorePipeline(unittest.TestCase):
         text = game.G.scoreFixtureHover("|Hitem:300006|h[Listed Drape]|h", 300006)
         self.assertIn("FPL upgrade score  vs Old Drape", text)
         self.assertNotIn("Estimate", text)
+        listed = "\n".join(game.slash("/fpl gear list"))
+        self.assertRegex(listed, r"(Wear|Keep|Sell): New Drape")
         gear = "\n".join(game.slash("/fpl gear"))
         self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
         self.assertIn("Old Drape -> New Drape (bags)", gear)

@@ -34,5 +34,5 @@ CleanseOverlay.lua
 RotationFrame.lua
 Options.lua
 SelfCheck.lua
-Launcher.lua
 ItemVerdicts.lua
+Launcher.lua
