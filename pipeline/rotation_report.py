@@ -22,7 +22,7 @@ import rotation_character as rt
 import seal_planner
 
 
-def analyze(data, db, consts, paths, width=128, step=.5, reference=None, refine=False, formulas=False):
+def analyze(data, db, consts, paths, reference=None, refine=False, formulas=False):
     """Each order sees the same enemies, opening resources, movement and utility casts."""
     snap = data["snapshot"]
     if reference is not None:
@@ -169,8 +169,6 @@ def main():
     parser.add_argument("--logs", nargs="+")
     parser.add_argument("--report", type=Path, default=gear.ROOT / "inputs" / "rotation-comparison.md")
     parser.add_argument("--json", type=Path, help="Write every proposed and recorded cast with its timestamp")
-    parser.add_argument("--beam-width", type=int, default=128, help=argparse.SUPPRESS)
-    parser.add_argument("--step", type=float, default=0.5, help=argparse.SUPPRESS)
     parser.add_argument("--refine", action="store_true", help="Double the number of paired event trials")
     parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")
     parser.add_argument("--read-measurements", type=Path, help=argparse.SUPPRESS)
@@ -178,13 +176,11 @@ def main():
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
-        if not (args.beam_width > 0 and 0 < args.step <= 1):
-            raise ValueError("Use a positive beam width and a decision interval of at most one second")
         data = model_modes.load_inputs(args.inputs)
         c = fpl_common.load_constants()
         db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
         ref = model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
-        result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
+        result = analyze(data, db, c, args.logs, ref, args.refine, args.formulas)
         snap, _, _ = recordings.saved_character(data, db, c)
         result["trainer_check"] = trainer_check(snap, result["level"])
         report = describe(result)

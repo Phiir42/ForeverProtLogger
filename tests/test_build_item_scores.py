@@ -33,8 +33,7 @@ class ScoreProvenance(unittest.TestCase):
         cfg = dict(character=dict(guid="me"))
         history = {"run": dict(rows=[dict(level=47)])}
         evidence = dict(blocks={"pack": dict(measured=dict(samples=[[200, 10]], reference_hit=100,
-                                                            reference_value=40), pulls=7)},
-                        fixes={"pack": [{"Stamina": 0.05}, {}]})
+                                                            reference_value=40), pulls=7)})
         with tempfile.TemporaryDirectory() as folder, patch("rotation_cumulative.history_sessions",
             return_value=history), \
                 patch.object(scores, "history_enemies", return_value={"pack": {}}), \
@@ -44,7 +43,7 @@ class ScoreProvenance(unittest.TestCase):
             initial = scores.gear_inputs(data, {}, cfg, None, write=path)
             reused = scores.gear_inputs(data, {}, cfg, None, read=path)
             compute.assert_called_once()
-            self.assertEqual(reused["event_fixes"], initial["event_fixes"])
+            self.assertEqual(reused["event_weights"], initial["event_weights"])
             block, count, pulls = reused["block_samples"]["pack"]
             self.assertEqual((block(100, 40), count, pulls), ((160, 1), 1, 7))
             scores.gear_inputs(dict(data, snapshot=dict(level=49, id=175)), {}, cfg, None, read=path)

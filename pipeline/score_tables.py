@@ -464,7 +464,7 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
     return fight, fallback, samples
 
 
-def _scored_data(data, model, snap, fight, formulas, response, fix):
+def _scored_data(data, model, snap, fight, formulas, response):
     """The export as one profile scores it: ability values from game formulas at the encounter's enemy level when
     formulas is set (not the logs' averages), the event simulation's block response and fix when given."""
     scored = data
@@ -474,9 +474,6 @@ def _scored_data(data, model, snap, fight, formulas, response, fix):
         scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
     if response:
         scored = dict(scored, _block_response=response)
-    if fix:
-        # Measured against the rate model with sampled blocks, so they add to them.
-        scored = dict(scored, _event_survival=fix[0], _event_threat=fix[1])
     return scored
 
 
@@ -499,11 +496,9 @@ def _score_with_floor(model, scored, fight, samples, errors_table):
         return encounter_scores.score_profile(model, scored, fight, samples, errors_table=errors_table), fight, True
 
 
-def _enemy_history(history, fix, count, dynamic):
-    """The profile's enemy_history entry: dungeon pulls and weight, event runs and simulated blocks when used."""
+def _enemy_history(history, count, dynamic):
+    """The profile's enemy_history entry: dungeon pulls and weight, and simulated blocks when used."""
     entry = dict(pulls=history["pulls"], weight=history["weight"])
-    if fix:
-        entry["event_runs"] = __import__("gear_comparison").EVENT_RUNS
     if count:
         entry["simulated_blocks"] = count
         if dynamic and dynamic[0]:
@@ -590,15 +585,14 @@ def _groups(data, consts, paths, recordings):
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_fixes=None, event_weights=None, inventory=None):
+          recordings=None, sessions=None, block_samples=None, event_weights=None, inventory=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
     (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
     timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
     profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
-    event_weights gives each band's measured Stamina equivalents. Legacy event_fixes are the difference per point
-    against the rate model. Never combine those differences with the direct measurements.
+    event_weights gives each band's measured Stamina equivalents.
     """
     check_resistances(data)
     errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
@@ -632,8 +626,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
         band = label if label in PACKS else "Single boss"
         measured = (event_weights or {}).get(band) if not adjust_fight else None
-        fix = (event_fixes or {}).get(label) if history and not measured else None
-        scored = _scored_data(data, model, snap, fight, formulas, response if history else None, fix)
+        scored = _scored_data(data, model, snap, fight, formulas, response if history else None)
         if measured:
             scored = dict(scored, _event_weights=measured)
         if label == "5+ attackers":
@@ -666,7 +659,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
-            profiles[-1]["enemy_history"] = _enemy_history(history, fix, count, dynamic)
+            profiles[-1]["enemy_history"] = _enemy_history(history, count, dynamic)
         if measured:
             if result.get("curves"):
                 profiles[-1]["stat_curves"] = result["curves"]
@@ -758,5 +751,5 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     for band, row in evidence["blocks"].items():
         measured = row["measured"]
         blocks[band] = model.block_response(**measured), len(measured["samples"]), row["pulls"]
-    return dict(sessions=sessions, block_samples=blocks, event_fixes=evidence["fixes"],
+    return dict(sessions=sessions, block_samples=blocks,
                 event_weights=evidence.get("weights", {}))

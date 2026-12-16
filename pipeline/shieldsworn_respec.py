@@ -96,7 +96,7 @@ def builds():
             yield name, ranks, True
 
 
-def report(base, mobs_list, length, start, step, width, shared_cooldown=False, keep_pursuit=False):
+def report(base, mobs_list, length, start, step, shared_cooldown=False, keep_pursuit=False):
     """Markdown table of threat and damage taken per second for each build and pull size, against the current
     talents."""
     fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
@@ -150,7 +150,6 @@ def main():
     parser.add_argument("--length", type=float)
     parser.add_argument("--start-mana", type=float)
     parser.add_argument("--step", type=float, default=0.5, help=argparse.SUPPRESS)
-    parser.add_argument("--beam-width", type=int, default=8, help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--keep-pursuit", action="store_true",
                         help="Keep Pursuit of Justice: price the level 49-52 talent points instead of a respec")
@@ -168,7 +167,7 @@ def main():
     summary = data["log_summary"]
     text = report(base, args.mobs, args.length or summary["pull_s_median"],
                   args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                  args.step, args.beam_width, args.shared_cooldown, args.keep_pursuit)
+                  args.step, args.shared_cooldown, args.keep_pursuit)
     if args.report:
         write_atomic(args.report, text)
         print(f"-> {args.report}")

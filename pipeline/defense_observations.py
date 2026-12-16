@@ -43,6 +43,9 @@ STRUCK_KINDS = {"SWING_DAMAGE": "melee", "RANGE_DAMAGE": "ranged", "SPELL_PERIOD
 # Ogre Dominance gains and refreshes after physical contact, including fully blocked
 # and absorbed swings (docs/parser-validation.md, Ogre Dominance triggers).
 OGRE_ICD_MS = 3000
+# Satchel of Potions (item 280766) outcomes by the spell ID each use logs (config/constants.yaml use_effects, read
+# from the owner's logs): a Healing Potion, Restore Mana, Speed, or Nature damage on yourself.
+SATCHEL_HEAL, SATCHEL_MANA, SATCHEL_SPEED, SATCHEL_HIT = 1309725, 1309726, 1309728, 1309685
 
 
 def _amount(fields, index, optional=False):
@@ -63,19 +66,21 @@ def _gross_mana(fields):
     gained, over = _amount(fields, 0), _amount(fields, 1, optional=True)
     if gained is not None and over is not None:
         return gained + over
+    return None
 
 
 def _potion_amount(sid, fields):
-    if sid == 1309726:
+    if sid == SATCHEL_MANA:
         return _gross_mana(fields)
-    if sid == 1309728:
+    if sid == SATCHEL_SPEED:
         return 0
     raw = _amount(fields, 0)
-    if sid == 1309685:
+    if sid == SATCHEL_HIT:
         return -raw if raw is not None else None
     over, absorbed = (_amount(fields, i, optional=True) for i in (2, 3))
     if None not in (raw, over, absorbed):
         return max(0, raw - over - absorbed)
+    return None
 
 
 def scan(path, me, cooldowns=None):
@@ -148,7 +153,7 @@ def _count_potions(uses, potions, counts):
             if value is None or sum(0 <= when - u <= 100 for u in uses) != 1:
                 continue
             counts["outcomes"] += 1
-            counts["mana" if sid == 1309726 else "health"] += value
+            counts["mana" if sid == SATCHEL_MANA else "health"] += value
 
 
 def _scan_segment(events, me, counts, cooldowns=None):
@@ -183,10 +188,10 @@ def _scan_segment(events, me, counts, cooldowns=None):
                 and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and combatlog_lines.int_or_none(e.row[10]) == weapon):
             coated = v == "ENCHANT_APPLIED"
         if e.src == me:
-            if v == "SPELL_CAST_SUCCESS" and sid == 1309685:
+            if v == "SPELL_CAST_SUCCESS" and sid == SATCHEL_HIT:
                 uses.append(round(t * 1000))
-            if e.dst == me and (sid, v) in ((1309725, "SPELL_HEAL"), (1309726, "SPELL_ENERGIZE"),
-                                           (1309728, "SPELL_AURA_APPLIED"), (1309685, "SPELL_DAMAGE")):
+            if e.dst == me and (sid, v) in ((SATCHEL_HEAL, "SPELL_HEAL"), (SATCHEL_MANA, "SPELL_ENERGIZE"),
+                                           (SATCHEL_SPEED, "SPELL_AURA_APPLIED"), (SATCHEL_HIT, "SPELL_DAMAGE")):
                 potions.append((round(t * 1000), sid, _potion_amount(sid, e.sfx)))
             if coated and t <= known:
                 if v == "SWING_DAMAGE" or (v == "SPELL_DAMAGE" and e.spell_name == "Holy Strike"):
@@ -324,6 +329,7 @@ def _take_trigger(times, when):
     i = bisect_right(times, when) - 1
     if i >= 0 and when - times[i] <= 60:
         return times.pop(i)
+    return None
 
 
 def _trigger_times(procs, eligible, crits=(), *, include_unmatched=False):

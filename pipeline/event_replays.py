@@ -81,6 +81,7 @@ class ReplayPriority(ps.Priority):
             return
         if need <= sim.max_mana:
             sim.wait_for_mana(need)
+        return None
 
 
 def utility_timing(row, rules):

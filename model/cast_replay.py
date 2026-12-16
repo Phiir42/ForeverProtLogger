@@ -600,6 +600,7 @@ def replay(rules, duration, start_mana, casts, *, tolerance=0.025, ledger=None, 
             action = rules.actions.get(name)
             if action and action.cost and not (observed_durations or {}).get((time, name), action.cast_time):
                 return time, name
+            return None
 
         if casts:
             encounter.next_instant = instant(*casts[0])
