@@ -68,6 +68,11 @@ def _profile_lines(cache, profiles, overlaps):
                          f"Physical attacks account for {mix['physical']:.1%} of weighted attempts. "
                          f"Elemental shares of raw swing damage were {shares}. "
                          "Resistance uses the Classic estimate."])
+        if p.get("stat_sample"):
+            sample = p["stat_sample"]
+            rows.extend(["", f"{p['label']}: stat weights from {sample['pulls']} qualifying pulls, "
+                         f"{sample['shapes']} fight shapes and {sample['runs']} paired runs per shape "
+                         "with the group healer. Boss profiles use the cumulative boss band."])
         if p.get("enemy_history"):
             f, h = p["fight"], p["enemy_history"]
             rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history (weight {h['weight']:g}), "

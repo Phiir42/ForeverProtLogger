@@ -27,6 +27,7 @@ import sys
 
 import enchants
 import item_effects
+import event_weights
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
 SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)    # the model's single-target scenario
@@ -186,7 +187,12 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True, survival=None):
     Without recorded pulls, use the model inputs' starting mana and duration. A survival dict receives each swap's
     survival part alone (the value with no threat term), in the same units.
     """
-    chars = chars or {}
+    if not general and d.get("event_weights"):
+        return event_weights.swaps(m, d, pulls, swaps, chars or {}, survival, _unmeasured_swaps)
+    return _unmeasured_swaps(m, d, pulls, swaps, chars or {}, general=general, survival=survival)
+
+
+def _unmeasured_swaps(m, d, pulls, swaps, chars, *, general, survival):
     plain = {k: v for k, v in swaps.items() if k not in chars}
     tot, n = collections.defaultdict(float), 0
     surv = collections.defaultdict(float)
@@ -834,6 +840,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         return opts
     if general:
         W, W_surv = general_weights(m, d, pulls)[0], None
+    elif d.get("event_weights"):
+        W, W_surv = event_weights.prices(m, d)
     else:
         W, W_surv, *_ = run(m, d, pulls)
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.

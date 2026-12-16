@@ -79,6 +79,12 @@ def encounter_inputs(model_module, data, fight_overrides):
     the section that has each key, the creature type shares and the item effect rates. Raises ValueError for an
     unknown override."""
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
+    if data.get("_event_weights"):
+        inputs["event_weights"] = data["_event_weights"]
+        # A group with no incoming spell hits has no measured school shares. The whole export's
+        # school mix would give, for example, a physical Wrex pull credit for resisting Blazeroar's fire.
+        for school in model_module.RES_SCHOOLS:
+            inputs["FIGHT"]["MAG_" + school] = 0.0
     if data.get("_block_response"):
         inputs["FIGHT"]["block_response"] = data["_block_response"]
     for key in ("event_survival", "event_threat"):

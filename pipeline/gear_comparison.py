@@ -154,7 +154,7 @@ EVENT_RUNS = 40
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
-EVENT_BANDS = ("2-4 attackers", "5+ attackers")   # one attacker lets too little damage through to measure
+
 
 
 def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_healing.GROUP_HEALER):
@@ -172,17 +172,92 @@ def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_heal
     return survival, threat
 
 
+# A 10% reduction is a finite difference for the stat value of resistance. A judgement: a one-point
+# change is smaller than the discrete rounding of many recorded hits. Test the channels separately.
+REDUCTION_STEP = 0.10
+
+
+def reduced_hits(cases, swings):
+    """Change one incoming channel before absorbs. Retain the recorded times and attacker roster."""
+    factor = 1 - REDUCTION_STEP
+    def reduce(mob):
+        if swings:
+            return replace(mob, swing=mob.swing * factor,
+                           swing_bases=tuple(x * factor if x else x for x in mob.swing_bases))
+        return replace(mob, other_hits=tuple((t, amount * factor) for t, amount in mob.other_hits),
+                       other_dps=mob.other_dps * factor)
+    return [(w, (sheet, replace(enc, mobs=tuple(map(reduce, enc.mobs))), start))
+            for w, (sheet, enc, start) in cases]
+
+
+def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0):
+    """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
+
+    As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
+    cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
+    """
+    cases = [(1., live_encounters.healed(enemy_health.dynamic_case(base, fight, shape)))
+             for shape in summary["shapes"]]
+    order = tuple(choice["priority"]), choice["reserve"]
+
+    def play(trials):
+        return live_encounters.measure(trials, order, mana_value, runs, seed)
+
+    reference = play(cases)
+    raw = sum(sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
+              for _, (_, enc, _) in cases) / len(cases)
+    scale = min(1., raw * reference["seconds"] / base.char["HP"])
+    if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
+        return None
+
+    def effects(row, step):
+        return (100 * math.log(reference["survival"] / row["survival"]) / step,
+                100 * (row["value"] / reference["value"] - 1) / step)
+
+    measured = {}
+    for name, (delta, step) in ch.model.stat_steps(base.char, {}, base.talents, base.values).items():
+        step = PERCENT_STEP if step == 1 else step
+        trials = [(w, (changed(case, delta, step), enc, start))
+                  for w, (case, enc, start) in cases]
+        result = play(trials)
+        if result["survival"] <= 0:
+            return None
+        measured[name] = effects(result, step)
+    stamina = measured["Stamina"][0]
+    if stamina <= 0:
+        return None
+    for key in ("swings", "spells"):
+        reduced = play(reduced_hits(cases, key == "swings"))
+        if reduced["survival"] <= 0:
+            return None
+        measured[key] = effects(reduced, REDUCTION_STEP)
+    return dict(survival={n: x / stamina for n, (x, _) in measured.items()},
+                threat={n: y / (scale * stamina) for n, (_, y) in measured.items()},
+                pulls=summary["pulls"], shapes=len(cases), runs=runs, scale=scale)
+
+
 def pack_measurements(ch, sessions, corrections=True, installed=None):
     """Numerical results shared by the tooltip and gear plan during one refresh."""
     cumulative = live_encounters.rotation_orders(ch, sessions, installed)
     summaries, bands = live_encounters.orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
-    fixes = {}
-    for band, row in bands.items():
-        if not corrections or band not in EVENT_BANDS or row["faults"] or "roster" not in summaries[band]["shapes"][0]:
-            continue
-        fixes[band] = event_corrections(ch, summaries[band], row["choice"])
-    return dict(blocks=blocks, fixes=fixes, cumulative=cumulative)
+    weights = {}
+    if corrections:
+        weighted = history.weigh(sessions, ch.char["LEVEL"])
+        for band, row in bands.items():
+            finite = live_encounters.finite_setup(ch, weighted, band)
+            if not finite or row["faults"]:
+                continue
+            try:
+                result = stat_weights(ch, *finite, row["choice"], cumulative["mana_value"])
+            except ValueError as exc:
+                # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
+                if not str(exc).startswith("Unfinished encounter at "):
+                    raise
+                continue
+            if result:
+                weights[band] = result
+    return dict(blocks=blocks, fixes={}, weights=weights, cumulative=cumulative)
 
 
 def pack_blocks(ch, sessions, searched=None):
