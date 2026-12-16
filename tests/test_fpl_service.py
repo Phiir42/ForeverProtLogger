@@ -93,6 +93,56 @@ class Update(unittest.TestCase):
         self.update(state)
         self.assertEqual(self.head(), fixed)
 
+    def fake_pip(self, install_ok):
+        """Answer pip in place of the real one: freeze lists one package before the install and two after."""
+        calls, real, state = [], fs.run, {"installed": False}
+
+        def run(cmd, timeout):
+            if cmd[1:3] != ["-m", "pip"]:
+                return real(cmd, timeout)
+            calls.append(cmd[3:])
+            if cmd[3] == "freeze":
+                lines = ["numpy==2.0.0"] + (["newpkg==1.0"] if state["installed"] else [])
+                return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
+            if cmd[3] == "install" and "-r" in cmd and cmd[-1].endswith("requirements-test.txt"):
+                state["installed"] = install_ok
+                return subprocess.CompletedProcess(cmd, 0 if install_ok else 1, "", "" if install_ok else "no match")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return calls, mock.patch.object(fs, "run", run)
+
+    def commit_requirements(self, fast_test):
+        (self.dev / "pipeline").mkdir(exist_ok=True)
+        (self.dev / "tests").mkdir(exist_ok=True)
+        (self.dev / "tests" / "requirements-test.txt").write_text("newpkg\n", encoding="utf-8")
+        run(self.dev, "git", "add", "tests/requirements-test.txt")
+        self.commit("pipeline/requirements.txt", "numpy\n")
+        return self.commit("t_fast.py", fast_test)
+
+    def test_a_failed_pip_install_moves_back_without_running_the_tests(self):
+        before = self.head()
+        self.commit_requirements(PASS + "# new requirements\n")
+        calls, pip = self.fake_pip(install_ok=False)
+        with pip:
+            self.update({})
+        self.assertEqual(self.head(), before)
+        report = (fs.WORK / "last-update.md").read_text(encoding="utf-8")
+        self.assertIn("pip install failed", report)
+        self.assertNotIn("Fast tests", report)
+        self.assertIn("Restored the packages", report)
+        self.assertNotIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
+
+    def test_failing_tests_after_an_install_restore_the_packages(self):
+        before = self.head()
+        self.commit_requirements(FAIL)
+        calls, pip = self.fake_pip(install_ok=True)
+        with pip:
+            self.update({})
+        self.assertEqual(self.head(), before)
+        self.assertIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
+        self.assertEqual(calls[-1][:3], ["install", "--quiet", "-r"])
+        self.assertEqual((fs.WORK / "packages-before-update.txt").read_text(encoding="utf-8"), "numpy==2.0.0\n")
+        self.assertIn("Restored the packages", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+
     def test_local_changes_stop_the_update(self):
         self.commit("other.txt", "x\n")
         (self.pc / "t_fast.py").write_text(PASS + "# edited\n", encoding="utf-8")

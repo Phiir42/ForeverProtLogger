@@ -149,34 +149,71 @@ def run(cmd, timeout):
         return subprocess.CompletedProcess(cmd, 1, "", f"stopped after {timeout} s")
 
 
+def installed_packages():
+    """The environment's packages as `pip freeze` lines, or None when pip can't list them."""
+    frozen = run([PY, "-m", "pip", "freeze", "--exclude-editable"], TEST_TIMEOUT_S)
+    return frozen.stdout.splitlines() if frozen.returncode == 0 else None
+
+
+def restore_packages(before, report):
+    """Put the environment back to the `pip freeze` lines before: reinstall them and remove what was added."""
+    if before is None:
+        report.append("Could not restore the packages: pip freeze failed before the install.")
+        return
+    name = re.compile(r"^([A-Za-z0-9_.-]+)")
+    kept = {name.match(line)[1].lower() for line in before if name.match(line)}
+    after = installed_packages() or []
+    added = sorted({m[1] for m in map(name.match, after) if m and m[1].lower() not in kept})
+    if added:
+        run([PY, "-m", "pip", "uninstall", "--yes", "--quiet", *added], TEST_TIMEOUT_S)
+    frozen = WORK / "packages-before-update.txt"
+    frozen.write_text("\n".join(before) + "\n", encoding="utf-8")
+    restored = run([PY, "-m", "pip", "install", "--quiet", "-r", str(frozen)], TEST_TIMEOUT_S)
+    report.append("Restored the packages from before the update" if restored.returncode == 0 else
+                  f"Could not restore the packages: {last_line(restored)}")
+
+
+def install_requirements(report):
+    """pip install the changed requirements. Returns (ok, the `pip freeze` lines from before)."""
+    before = installed_packages()
+    args = [PY, "-m", "pip", "install", "--quiet"]
+    for name in REQUIREMENTS:
+        args += ["-r", name]
+    installed = run(args, TEST_TIMEOUT_S)
+    report.append(f"Requirements changed; pip install {'ok' if installed.returncode == 0 else 'failed'}: "
+                  f"{last_line(installed)}")
+    return installed.returncode == 0, before
+
+
 def apply_update(head, target, report, changed):
-    """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failure moves HEAD back to
-    head. Returns True when kept."""
+    """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failed pip install or failed
+    tests move HEAD back to head and restore the packages from before. Returns True when kept."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
         return False
+    packages = ok = None
     if any(name in changed for name in REQUIREMENTS):
-        args = [PY, "-m", "pip", "install", "--quiet"]
-        for name in REQUIREMENTS:
-            args += ["-r", name]
-        installed = run(args, TEST_TIMEOUT_S)
-        report.append(f"Requirements changed; pip install {'ok' if installed.returncode == 0 else 'failed'}: "
-                      f"{last_line(installed)}")
-    started = time.monotonic()
-    tests = run([PY, "-m", "unittest", *FAST_TESTS], TEST_TIMEOUT_S)
-    tail = (tests.stdout + tests.stderr).strip().splitlines()
-    report.append(f"Fast tests {'passed' if tests.returncode == 0 else 'failed'} "
-                  f"({time.monotonic() - started:.0f} s): {' / '.join(tail[-3:])}")
-    if tests.returncode == 0:
-        if {"pipeline/fpl_service.py", "pipeline/checkout_lock.py"} & set(changed):
-            report.append("This service's own code changed. It runs the new version after the next Windows logon "
-                          "or tools/install-refresh-task.ps1.")
-        return True
-    report += ["", "```", *tail[-40:], "```"]
+        ok, packages = install_requirements(report)
+    if ok is False:
+        tail = []
+    else:
+        started = time.monotonic()
+        tests = run([PY, "-m", "unittest", *FAST_TESTS], TEST_TIMEOUT_S)
+        tail = (tests.stdout + tests.stderr).strip().splitlines()
+        report.append(f"Fast tests {'passed' if tests.returncode == 0 else 'failed'} "
+                      f"({time.monotonic() - started:.0f} s): {' / '.join(tail[-3:])}")
+        if tests.returncode == 0:
+            if {"pipeline/fpl_service.py", "pipeline/checkout_lock.py"} & set(changed):
+                report.append("This service's own code changed. It runs the new version after the next Windows "
+                              "logon or tools/install-refresh-task.ps1.")
+            return True
+        report += ["", "```", *tail[-40:], "```"]
     back = git("reset", "--keep", head)
     report.append(f"Moved back to {head[:7]}" if back.returncode == 0 else
                   f"Could not move back to {head[:7]}: {last_line(back)}")
+    if ok is not None:
+        restore_packages(packages, report)
     return False
 
 
