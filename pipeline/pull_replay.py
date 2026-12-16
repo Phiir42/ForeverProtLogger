@@ -31,8 +31,8 @@ import replay_mana
 from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
 from recorded_sheet import (
-    IRON_CREED, historical_weapon, recorded_creed, recorded_crit, recorded_ogre, recorded_resolve, regen_sheet,
-    worn_item_procs,
+    IRON_CREED, historical_strike, historical_weapon, recorded_creed, recorded_crit, recorded_ogre, recorded_resolve,
+    regen_sheet, worn_item_procs,
 )
 import rotation_observations as observations
 from rotation_cumulative import FURY_TUNING
@@ -639,6 +639,8 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         if levels:
             fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
         base = event_setup(ch, fight, formulas)
+        if historical_build and formulas:
+            base = historical_strike(base, ch.bases, trace)
         if historical_build and saved.get("swing_interval"):
             # A faster weapon is not haste. Keep the original base speed paired
             # with the interval when computing the GCD and normalized damage.

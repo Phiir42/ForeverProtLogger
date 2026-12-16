@@ -1051,6 +1051,20 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(summary["Consecration"]["pulls"], 1)
         self.assertAlmostEqual(summary["Consecration"]["log"], 220)
 
+    def test_historical_strike_uses_the_cast_rank_without_changing_current_advice(self):
+        current = setup()
+        ranks = {ps.STRIKE: {6: dict(spell_id=5569, weapon=.43, holy=24, mana=13)}}
+        cast = dict(name=ps.STRIKE, spell_id=5569)
+        def replay(*casts):
+            return recorded_sheet.historical_strike(current, ranks, dict(casts=casts))
+        prior = replay(cast, cast)
+        self.assertEqual((prior.values["HSTRIKE_BASE"], prior.values["HSTRIKE_WPN"]), (24, .43))
+        self.assertEqual(prior.spells[ps.STRIKE], replace(current.spells[ps.STRIKE], cost=13))
+        self.assertEqual(current.spells[ps.STRIKE].cost, 15)
+        other = dict(cast, spell_id=10332)
+        for casts in ([], [other], [cast, other], [dict(name=ps.STRIKE)]):
+            self.assertIs(replay(*casts), current)
+
     def test_retribution_aura_is_off_when_landed_swings_brought_none(self):
         t = trace()
         t["damage"] = [e for e in t["damage"] if e["name"] != "Retribution Aura"]
