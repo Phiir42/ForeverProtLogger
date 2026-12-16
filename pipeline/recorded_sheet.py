@@ -4,7 +4,9 @@ bonuses, and the weapon of the day."""
 from dataclasses import replace
 
 import _paths  # noqa: F401  (model/ on the import path)
-import fpl_export as fe
+import fpl_items
+import fpl_logvalues
+import fpl_sv
 import pull_sim as ps
 from replay_validation import SAME_SESSION
 import rotation_conditions
@@ -21,7 +23,7 @@ def regen_sheet(snaps, start):
     usable = [s for s in snaps if s.get("time") and rotation_conditions.spirit_income(s) is not None]
     if not usable:
         return None, None
-    t = fe.epoch_of(str(start))
+    t = fpl_sv.epoch_of(str(start))
     earlier = [s for s in usable if t - SAME_SESSION <= s["time"] <= t]
     if earlier:
         return max(earlier, key=lambda s: s["time"]), "before"
@@ -34,16 +36,16 @@ def recorded_crit(setup, snapshot, when, pulls, sheet_buffs=()):
     snapshot has it too. Otherwise a buff of sheet_buffs (the export's removed buffs, with effects) that every
     pull started without takes its crit_pct off CRIT and HOLY_CRIT: a world buff that ended within a run left
     the 15 December Maraudon pulls after midnight 6% high on damage dealt (docs/parser-validation.md)."""
-    ids = [fe.pull_buff_ids(p) for p in pulls]
+    ids = [fpl_logvalues.pull_buff_ids(p) for p in pulls]
     if not pulls or any(x is None for x in ids):
         return setup
     # Spell 22888 adds ten crit points (Forever tooltip, constants.yaml).
-    buffs = fe.as_list((snapshot or {}).get("auras"))
+    buffs = fpl_sv.as_list((snapshot or {}).get("auras"))
     if (snapshot and 0 <= when - snapshot["time"] <= SAME_SESSION and all(22888 in x for x in ids)
             and any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict))):
         stats = snapshot.get("stats") or {}
-        crit = fe.saved_num(stats.get("GetCritChance"))
-        holy = fe.saved_num(fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
+        crit = fpl_sv.saved_num(stats.get("GetCritChance"))
+        holy = fpl_sv.saved_num(fpl_sv.lua_array_value(stats.get("GetSpellCritChance"), 2))
         if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
             return setup
         return _with_crit(setup, crit, holy)
@@ -70,7 +72,7 @@ def recorded_creed(snapshot, when):
     if tree.get("staged") or tree.get("unnamed") or not tree.get("points"):
         return None
     ranks = {}
-    for node in fe.as_list(tree.get("nodes")):
+    for node in fpl_sv.as_list(tree.get("nodes")):
         if not isinstance(node, dict):
             return None
         name, rank = node.get("name"), node.get("rank")
@@ -88,10 +90,10 @@ def worn_item_procs(snapshot, weapon_speed):
     proc records anyway."""
     import item_effects
     effects = []
-    for it in fe.as_list((snapshot or {}).get("equipped")):
+    for it in fpl_sv.as_list((snapshot or {}).get("equipped")):
         if not isinstance(it, dict):
             continue
-        for ln in fe.as_list(it.get("tooltip")):
+        for ln in fpl_sv.as_list(it.get("tooltip")):
             text = ln.get("l") if isinstance(ln, dict) else None
             if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
                 effects += item_effects.parse(text)
@@ -101,7 +103,7 @@ def worn_item_procs(snapshot, weapon_speed):
 def set_pieces(snapshot, config):
     if not snapshot or not config:
         return 0
-    return sum(it.get("set_id") == config["set_id"] for it in fe.as_list(snapshot.get("equipped"))
+    return sum(it.get("set_id") == config["set_id"] for it in fpl_sv.as_list(snapshot.get("equipped"))
                if isinstance(it, dict))
 
 
@@ -136,14 +138,14 @@ def historical_weapon(setup, sheet, consts):
     """Use the matched main hand's base speed and damage range before applying pull buffs."""
     if not sheet:
         return setup
-    ratings, _ = fe.ratings_table(sheet, consts)
-    weapon = fe.main_hand(sheet, consts, ratings)
+    ratings, _ = fpl_items.ratings_table(sheet, consts)
+    weapon = fpl_items.main_hand(sheet, consts, ratings)
     if not weapon or not weapon.get("speed") or any(weapon.get(k) is None for k in ("min", "max")):
         return setup
     # UnitAttackPower's first field excludes buffs. The opening log reading
     # replaces it in recorded_pull unless Crusader would be counted twice.
-    ap = fe.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
-    power = fe.saved_num(ap[0]) if ap else None
+    ap = fpl_sv.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
+    power = fpl_sv.saved_num(ap[0]) if ap else None
     if power is None:
         power = setup.char["AP"]
     bonus = power * weapon["speed"] / consts["conversions"]["AP_PER_DPS"]

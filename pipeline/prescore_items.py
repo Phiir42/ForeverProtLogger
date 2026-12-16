@@ -18,7 +18,10 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_items
+import fpl_sv
 import item_score_report
 import model_modes
 
@@ -50,13 +53,13 @@ def records(spec, spike_per_block):
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]
-        effects, unread = fe.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
+        effects, unread = fpl_items.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
                                           name=it["name"])
         rec["unscored"] = [u for u in unscored if u.startswith("Set bonuses of ")] + [
             u for u in unscored if effect_line(u) in unread]
         if effects:
             rec["effects"] = effects
-            procs = [e["text"] for e in effects if fe.assumed_rate(e)]
+            procs = [e["text"] for e in effects if fpl_items.assumed_rate(e)]
             if procs:
                 rec["procs"] = procs
         out.append(rec)
@@ -152,9 +155,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     spec = yaml.safe_load(args.items.read_text(encoding="utf-8"))
     data = model_modes.load_inputs(args.inputs)
-    consts = fe.load_constants()
-    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-    spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
+    consts = fpl_common.load_constants()
+    db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    spike = model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
     cands = records(spec, spike) if spec.get("items") else []
     cache = bis.build(data, db, consts, extra_bags=cands, **bis.gear_inputs(data, db, consts, args.history))
     text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))

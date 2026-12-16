@@ -10,8 +10,7 @@ import unittest
 
 from harness import Game
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_export as fe
-
+import fpl_sv
 SHARED = ("spellbook", "talents", "equipped", "bags")
 NO_LOG = 'ForeverProtLoggerDB = { settings = { autolog = false } }'
 
@@ -26,7 +25,7 @@ def reloaded(g):
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "ForeverProtLogger.lua")
         g.save_sv(path)
-        return fe.snapshots(fe.load_sv(path))
+        return fpl_sv.snapshots(fpl_sv.load_sv(path))
 
 
 class SharedSections(unittest.TestCase):

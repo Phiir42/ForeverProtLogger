@@ -8,7 +8,7 @@ import yaml
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import biomes
 import encounter_scores
-import fpl_export as fe
+import fpl_common
 import fpl_items
 import item_effects as ie
 import line_values
@@ -71,7 +71,7 @@ class Biomes(unittest.TestCase):
     def test_a_biome_line_on_worn_gear_is_not_also_counted_from_its_stat_token(self):
         item = dict(name="Jewel of the Guard Captain", item_id=270225, stats={"ITEM_MOD_SPELL_POWER_SHORT": 8},
                     tooltip=[dict(l="Jewel of the Guard Captain"), dict(l=JEWEL)])
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         rec = fpl_items.item_record(item, consts, {}, 51)
         self.assertNotIn("Spell power", rec["stats"])
         self.assertEqual([e["stats"] for e in rec["effects"]], [{"Spell power": 8.0}])

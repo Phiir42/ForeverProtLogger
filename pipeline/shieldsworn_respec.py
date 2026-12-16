@@ -27,7 +27,8 @@ from pathlib import Path
 import rotation_theory as rt
 from rotation_theory import JUDGE, STRIKE
 from generated import write_atomic
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import model_modes
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
@@ -218,8 +219,8 @@ def main():
                         help="Low case: the strike's Shield Specialization proc shares the blocks' 3 s cooldown")
     args = parser.parse_args()
     data = model_modes.load_inputs(args.inputs)
-    consts = fe.load_constants()
-    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    consts = fpl_common.load_constants()
+    db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     base = rt.Character(data, db, consts)
     try:
         check_build(base.snap)

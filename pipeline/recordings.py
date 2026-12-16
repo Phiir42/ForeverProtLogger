@@ -4,7 +4,11 @@ import collections
 from pathlib import Path
 import re
 
-import fpl_export as fe
+import fpl_items
+import fpl_logs
+import fpl_logvalues
+import fpl_sv
+import parse_combatlog as pc
 
 
 def item_key(link):
@@ -35,24 +39,24 @@ def saved_character(data, db, consts):
     """The export's snapshot, its item records and its ranked talents {config_id, nodes}.
     Raises ValueError when the snapshot, level, character, equipped variants or talent ranks don't match."""
     desc = data["snapshot"]
-    snaps = fe.snapshots(db)
-    fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
+    snaps = fpl_sv.snapshots(db)
+    fpl_sv.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
     if desc.get("filled_for_replay") is not None:       # fpl_export --restored: a replay of the pulls of its day
-        fe.fill_for_replay(db, snaps, next((s for s in snaps if s.get("id") == desc["id"]), {}))
-    snap = fe.pick_snapshot(snaps, desc["id"], restored=True)
+        fpl_sv.fill_for_replay(db, snaps, next((s for s in snaps if s.get("id") == desc["id"]), {}))
+    snap = fpl_sv.pick_snapshot(snaps, desc["id"], restored=True)
     if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
-            or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]
+            or snap.get("date") != desc["date"] or fpl_sv.level_of(snap) != desc["level"]
             or snap["header"].get("guid") != consts["character"]["guid"]):
         raise ValueError("Saved character, level or snapshot does not match the model export")
-    records = fe.items_section(db, snap, consts, fe.ratings_table(snap, consts)[0])
+    records = fpl_items.items_section(db, snap, consts, fpl_items.ratings_table(snap, consts)[0])
     import defense_calibration
     defense_calibration.satchel(records, data.get("defense_calibration", {}))
     defense_calibration.item_procs(records, data.get("defense_calibration", {}))
     if snapshot_equipment(records["equipped"]) != snapshot_equipment(data["items"]["equipped"]):
         raise ValueError("Equipped item variants differ between the snapshot and model export")
     talents = snap.get("talents") or {}
-    nodes = fe.as_list(talents.get("nodes"))
-    if not talents.get("config_id") or not nodes or any(fe.saved_num(n.get("rank")) is None for n in nodes):
+    nodes = fpl_sv.as_list(talents.get("nodes"))
+    if not talents.get("config_id") or not nodes or any(fpl_sv.saved_num(n.get("rank")) is None for n in nodes):
         raise ValueError("Saved talent ranks unavailable for checking the equipped build")
     ranked = {n["node_id"]: dict(rank=n["rank"], entry_id=n["entry_id"]) for n in nodes if n["rank"] > 0}
     return snap, records, dict(config_id=talents["config_id"], nodes=ranked)
@@ -60,7 +64,7 @@ def saved_character(data, db, consts):
 
 def log_id(name):
     """(month, day, two-digit year, hour, minute, second) strings from a native combat log filename."""
-    match = fe.LOG_NAME.fullmatch(Path(name).name)
+    match = fpl_logs.LOG_NAME.fullmatch(Path(name).name)
     if not match:
         raise ValueError(f"Unrecognized native combat log filename: {name}")
     return match.groups()
@@ -79,10 +83,10 @@ def match_recordings(data, consts, paths=None):
                 and p.get("length", 0) > 0]
     if not selected:
         raise ValueError("No matched pulls with both starting mana and duration")
-    times = [fe.epoch_of(p["start"]) for p in selected]
+    times = [fpl_sv.epoch_of(p["start"]) for p in selected]
     wanted = {log_id(p["log"]) for p in selected}
     found = {}
-    for path in fe.find_logs(consts, paths, min(times), max(times)):
+    for path in fpl_logs.find_logs(consts, paths, min(times), max(times)):
         session = log_id(path)
         if session in wanted:
             if session in found:
@@ -90,9 +94,9 @@ def match_recordings(data, consts, paths=None):
             found[session] = path
     if wanted - found.keys():
         raise ValueError("Missing native log for this export. Supply its file with --logs.")
-    raw, _ = fe.parse_logs(found.values(), consts)
+    raw, _ = fpl_logs.parse_logs(found.values(), consts)
     by_id = {(log_id(p["log"]), p["index"]): p for p in raw}
-    older = (data.get("selection") or {}).get("pull_rules", 1) < fe.pc.PULL_RULES
+    older = (data.get("selection") or {}).get("pull_rules", 1) < pc.PULL_RULES
     by_start = {(log_id(p["log"]), p["start"]): p for p in raw} if older else {}
     observations = []
     for saved in selected:
@@ -152,11 +156,11 @@ def encounter_inputs(group, consts, label=None):
     a boss and 0 for a pack band, so long-cooldown uses count as ready only on bosses, and ZONE is the pulls' zone
     (biome item effects)."""
     native = [p for _, p in group]
-    measured = fe.log_values(native, consts, {})
+    measured = fpl_logvalues.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR", "BEHIND",
                                             "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
                                             "MAG_SHADOW", "MAG_ARCANE")}
-    values["FEARED_S"] = fe.fear_values(native).get("FEARED_S")
+    values["FEARED_S"] = fpl_logvalues.fear_values(native).get("FEARED_S")
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["MURLOC_SHARE"] = measured.get("MURLOC_SHARE", 0.)
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))

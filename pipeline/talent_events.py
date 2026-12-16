@@ -52,7 +52,7 @@ import talent_path as tp
 import pull_sim as ps
 import pull_sim_report as replay
 from generated import write_atomic
-import fpl_export as fe
+import fpl_common
 import rotation_cumulative as history
 
 RUNS = 6                 # runs per pull and build, a build time judgement (see the report's standard errors)
@@ -101,7 +101,7 @@ class Events:
             ctx.per[HOJ] = (number(ctx.nodes[HOJ]["text"], r"by (\d+) sec", 5.0)
                             / max(1, ctx.nodes[HOJ]["rank"]),)
             ctx.modeled = tuple(sorted(ctx.per))
-        guid = fe.load_constants()["character"]["guid"]
+        guid = fpl_common.load_constants()["character"]["guid"]
         sessions = rotation_cumulative.planning_sessions(history_path, guid)
         if not sessions:
             raise ValueError(f"no dungeon history for this character in {history_path}")
@@ -619,7 +619,7 @@ def main():
                                                                                       dict(ctx.saved))
             finally:
                 runner.close()
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
         write_atomic(args.report, text)

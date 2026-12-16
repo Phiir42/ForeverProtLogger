@@ -27,7 +27,11 @@ import tempfile
 import time
 from uuid import uuid4
 
-import fpl_export as fe
+import fpl_common
+
+import fpl_logs
+
+import fpl_sv
 import defense_calibration
 from checkout_lock import RefreshBusy, checkout_lock
 from generated import write_atomic
@@ -62,7 +66,7 @@ def runs(db):
     pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
     set), with no gap longer than RUN_GAP_S and no level-up."""
     out, latest = [], {}
-    for p in sorted(fe.recorded_pulls(db), key=lambda p: p["start"]):
+    for p in sorted(fpl_sv.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
         name = inst.get("name") if isinstance(inst, dict) else None
         outdoor = not name
@@ -92,7 +96,7 @@ def reference_snapshot(snaps, run):
     """The latest whole snapshot at the run's level taken before the run ended, for the rotation's reference."""
     found = None
     for s in snaps:
-        if s.get("complete") and not s.get("slim") and fe.level_of(s) == run["level"] and s.get("time", 0) <= run["until"]:
+        if s.get("complete") and not s.get("slim") and fpl_sv.level_of(s) == run["level"] and s.get("time", 0) <= run["until"]:
             found = s
     return found
 
@@ -182,7 +186,7 @@ def kept_runs(db, snaps, level, log):
     candidates = saved_near_exports(level)[:KEPT_TRIES]
     if not candidates:
         return []
-    fe.restore_slimmed(db, snaps)
+    fpl_sv.restore_slimmed(db, snaps)
     attempts = []
     for path, data in candidates:
         sheet, selection = data["snapshot"], data["selection"]
@@ -191,8 +195,8 @@ def kept_runs(db, snaps, level, log):
             log.append(f"Skipping {path.name} without a snapshot id.")
             continue
         try:
-            fe.pick_snapshot(snaps, sid, restored=True)
-        except fe.Stop:
+            fpl_sv.pick_snapshot(snaps, sid, restored=True)
+        except fpl_common.Stop:
             log.append(f"Skipping {path.name}. Snapshot #{sid} lacks the saved data required for gear scores.")
             continue
         attempts.append(dict(saved=path, sheet=sheet["level"], instance=selection.get("instance"),
@@ -380,7 +384,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
         failed = [name for name, result, _ in results if result == "fail"]
         log.append("In-game self-checks: " + (f"{len(failed)} failed ({', '.join(failed)}). See in-game-checks.md."
                                                if failed else "no failure. See in-game-checks.md."))
-    except (OSError, ValueError, IndexError, fe.Stop) as exc:
+    except (OSError, ValueError, IndexError, fpl_common.Stop) as exc:
         log.append(f"Could not check the in-game self-checks. {exc}")
     if consts.get("character", {}).get("guid"):
         import wisdom_calibration
@@ -390,7 +394,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
             if consts.get("paths"):
                 state = defense_calibration.refresh(consts, WORK)
                 log.append(f"Defensive and item effects checked {len(state['sessions'])} sessions. See defense-validation.md.")
-        except (OSError, ValueError, fe.Stop) as exc:
+        except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Proc calibration incomplete. Keeping previous estimates or theory. {exc}")
     if consts.get("paths") and consts.get("character", {}).get("guid"):
         import dungeon_history
@@ -398,14 +402,14 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
         try:
             rows = dungeon_history.refresh(consts, db, sv, WORK)
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
-        except (OSError, ValueError, fe.Stop) as exc:
+        except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
         import enemy_profiles
         try:
             kinds = enemy_profiles.refresh(consts, WORK)
             if kinds:
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
-        except (OSError, ValueError, fe.Stop) as exc:
+        except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
 
 
@@ -506,12 +510,12 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
     """sv is the save the scripts read; game_sv is the save in the game folder, beside which the addon is installed
     (sv when not given)."""
     game_sv = game_sv or sv
-    consts = fe.load_constants()
-    db = fe.load_sv(sv)
+    consts = fpl_common.load_constants()
+    db = fpl_sv.load_sv(sv)
     verify()
-    snaps = fe.snapshots(db)
-    current = fe.pick_snapshot(snaps)
-    log = [f"Snapshot #{current['id']}, level {fe.level_of(current)}."]
+    snaps = fpl_sv.snapshots(db)
+    current = fpl_sv.pick_snapshot(snaps)
+    log = [f"Snapshot #{current['id']}, level {fpl_sv.level_of(current)}."]
 
     def generate(script, *args, publish_as=None):
         # Keep the successful exports and performance report even if the gear model rejects this run.
@@ -544,7 +548,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
         if stage == "saved":
             # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
             # combat log; its worn gear is the gear of its own snapshot.
-            attempts = kept_runs(db, snaps, fe.level_of(current), log)
+            attempts = kept_runs(db, snaps, fpl_sv.level_of(current), log)
         elif stage in ("near", "outdoor"):
             attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
         else:
@@ -579,7 +583,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                 reference = WORK / f"{name}_reference.json"
             if stage == "saved":
                 pass
-            elif run["level"] == fe.level_of(current):
+            elif run["level"] == fpl_sv.level_of(current):
                 reference = export
             elif not reference.is_file() or not saved_reference(run, export, [reference]):
                 ref = reference_snapshot(snaps, run)
@@ -632,7 +636,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                         mark_outdoor(kept)
             if not allow_far:
                 pooled, note = pool([export] if reference == export else [export, reference], run["level"],
-                                    fe.level_of(current), outdoor=bool(run.get("outdoor")))
+                                    fpl_sv.level_of(current), outdoor=bool(run.get("outdoor")))
                 export, reference = pooled[0], pooled[-1]
                 if note:
                     log.append(note)
@@ -736,7 +740,7 @@ def check_wisdom(cfg, pending, handled):
     """A quiet interval can close a log even when the game hasn't saved the character."""
     import wisdom_calibration
     signature = []
-    for filename in fe.find_logs(cfg, None, 0, 4102444800):
+    for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         stat = Path(filename).stat()
         signature.append((filename, stat.st_size, stat.st_mtime_ns))
     if signature == pending and signature != handled:
@@ -746,7 +750,7 @@ def check_wisdom(cfg, pending, handled):
             if cfg["paths"].get("saved_variables"):
                 import dungeon_history
                 saved = cfg["paths"]["saved_variables"]
-                dungeon_history.refresh(cfg, fe.load_sv(saved), saved, WORK)
+                dungeon_history.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
         handled = signature
     return signature, handled
 
@@ -815,7 +819,7 @@ def watch(sv, interval, refine, deploy=True):
     settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
     seen, failures = None, NO_FAILURES
     identity = None
-    cfg = fe.load_constants()
+    cfg = fpl_common.load_constants()
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
     after = AfterRunJob()
@@ -855,7 +859,7 @@ def main():
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     args = ap.parse_args()
-    sv = str(Path(args.sv or fe.load_constants()["paths"]["saved_variables"]).resolve())
+    sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())
     if args.watch:
         watch(sv, args.interval, not args.fast, not args.no_deploy)
     try:
@@ -864,7 +868,7 @@ def main():
         ok, log = False, exc.log
     except RefreshBusy as exc:
         ap.exit(1, f"{exc}\n")
-    except (OSError, SaveChanged, fe.Stop) as exc:
+    except (OSError, SaveChanged, fpl_common.Stop) as exc:
         ok, log = False, [f"Refresh failed: {exc}"]
     write_status(log)
     print("\n".join(log))

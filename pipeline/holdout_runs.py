@@ -43,7 +43,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import model_modes
 import enemy_health as eh
 import enemy_profiles as ep
@@ -536,8 +537,8 @@ def main():
     parser.add_argument("--template", type=Path, help="An export whose snapshot is whole (log_sheet_replays)")
     parser.add_argument("--sv", type=Path, help="SavedVariables holding the template's snapshot")
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
-    parser.add_argument("--scan", type=Path, default=Path(fe.REPO) / "inputs/auto/enemy-scan.json")
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--scan", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/enemy-scan.json")
     parser.add_argument("--runs", type=int, default=20, help="Trials per pull and way of playing")
     parser.add_argument("--jobs", type=int, default=1, help="Worker processes (POSIX only)")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
@@ -548,7 +549,7 @@ def main():
         if not (args.template and args.rotation_data) or len(args.rows) != 1:
             parser.error("--log needs --template, --rotation-data and one --rows file")
         import log_sheet_replays as lsr
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         guid = consts["character"]["guid"]
         archive = json.loads(args.history.read_text(encoding="utf-8"))
         if archive.get("guid") != guid:
@@ -556,7 +557,7 @@ def main():
         sessions = archive["sessions"]
         scan = json.loads(args.scan.read_text(encoding="utf-8"))
         data = model_modes.load_inputs(args.template)
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         key = ep.session_key(args.log.name)
         zones = set(args.zones.split(",")) if args.zones else {r["zone"] for r in sessions.get(key, {}).get("rows", [])
                                                                 if r.get("zone")}

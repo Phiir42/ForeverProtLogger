@@ -31,8 +31,9 @@ import traceback
 import _paths  # noqa: F401
 import model_modes
 from generated import write_atomic
+import fpl_common
+import fpl_sv
 import weight_error_file
-import fpl_export as fe
 import holdout_runs as hr
 import rotation_cumulative as rc
 from replay_experiment import load_orders
@@ -123,7 +124,7 @@ def template(consts, db, work=WORK):
             return lsr.Template(model_modes.load_inputs(path), db, consts), path
         except Exception as exc:  # an export whose snapshot was slimmed or that an older exporter wrote
             errors.append(f"{path.name}: {exc}")
-    raise fe.Stop("no export with a whole snapshot: " + "; ".join(errors[:3]))
+    raise fpl_common.Stop("no export with a whole snapshot: " + "; ".join(errors[:3]))
 
 
 def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log=None):
@@ -131,8 +132,8 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
     import upcoming_dungeons as up
     log = log or log_for(consts, run["session"])
     if log is None:
-        raise fe.Stop(f"no combat log for the session {run['session']}")
-    db = fe.load_sv(sv or consts["paths"]["saved_variables"])
+        raise fpl_common.Stop(f"no combat log for the session {run['session']}")
+    db = fpl_sv.load_sv(sv or consts["paths"]["saved_variables"])
     tmpl, _ = template(consts, db, work)
     scan = json.loads((work / "enemy-scan.json").read_text(encoding="utf-8"))
     orders = load_orders(work / "RotationData.lua")
@@ -333,7 +334,7 @@ def report_run(run, consts, sessions, work=WORK, **kwargs):
     row = analyse(run, consts, sessions, work, **kwargs)
     name = run_id(run["session"], run["zone"])
     if row is None:
-        raise fe.Stop(f"no replayable pull of {run['zone']} in the log")
+        raise fpl_common.Stop(f"no replayable pull of {run['zone']} in the log")
     write_atomic(folder(work) / "rows" / f"{name}.json", json.dumps(dict(runs=kwargs.get("runs", RUNS), rows=[row])))
     errors, previous = write_weight_errors(work)
     write_atomic(folder(work) / f"{name}.md", summary(row, errors, previous))
@@ -343,7 +344,7 @@ def report_run(run, consts, sessions, work=WORK, **kwargs):
 
 def auto(work=WORK):
     """Report every pending run, newest first. Returns the number of runs reported."""
-    consts = fe.load_constants()
+    consts = fpl_common.load_constants()
     state = load_state(work)
     save_state(state, work)
     sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
