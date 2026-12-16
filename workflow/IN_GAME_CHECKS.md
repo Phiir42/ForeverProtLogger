@@ -20,6 +20,15 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.125 through 0.5.127
+
+- [ ] After reloading, compare the installed and loaded versions and snapshot IDs in
+  `inputs/auto/in-game-checks.md`. Test the launcher, settings, action buttons and panel with EllesmereUI.
+- [ ] Change between a boss and trash, change the row limit and enter combat. Check for leftover rows,
+  incorrect cooldowns or stale notes. Confirm the Survival cover changes at the normal health threshold.
+- [ ] Compare the same item before and after changing the worn piece. Check Shift for missing effect
+  reasons on both items, and check the normal tooltip for a score in every available profile.
+
 ## 0.5.124
 
 - [ ] With an item worn that the loaded score table never scored (for example Fatebound Buckler after a table built
