@@ -213,6 +213,8 @@ class PullInit:
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
+        self.crusader_cast = False  # Seal of the Crusader opens a pull once (Priority.wants)
+        self.has_boss = any(m.boss for m in self.enc.mobs)
         self.issues = []
         self.mana_min = self.mana
         self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0,

@@ -131,6 +131,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         f = self.focus
         return f is not None and self.crus_end[f] > self.now + EPS
 
+    def crusader_target(self):
+        """Whether your target takes Seal of the Crusader's opener: the boss in a pull with one, else any target."""
+        f = self.focus
+        return f is not None and (not self.has_boss or self.enc.mobs[f].boss)
+
     def wisdom_on_target(self):
         f = self.focus
         return f is not None and self.wis_end[f] > self.now + EPS
@@ -479,12 +484,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.mana = min(self.max_mana, spell.mana_to_target)
             self.mana_gained["events"] += self.mana
         elif name in SEALS:
-            self.seal, self.seal_end = name, now + self.setup.seal_seconds
-            if isinstance(self.policy, Priority):
-                refresh = self.seal_end - self.policy.refresh_window
-                if now < refresh < self.seal_end:
-                    self._push(refresh, _WAKE, "seal")
-            self._push(self.seal_end, _WAKE, "seal")
+            self._set_seal(name, now)
         elif name in JUDGEMENTS:
             if self.seal is not None and self.seal_end > now + EPS:
                 i = target if target is not None and self.state[target] == 1 else self._judge_target()
@@ -516,6 +516,16 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
         return True
 
+
+    def _set_seal(self, name, now):
+        """Put up a seal, wake at its refresh window and its end, and note that Seal of the Crusader was cast."""
+        self.seal, self.seal_end = name, now + self.setup.seal_seconds
+        self.crusader_cast = self.crusader_cast or name == CRUSADER
+        if isinstance(self.policy, Priority):
+            refresh = self.seal_end - self.policy.refresh_window
+            if now < refresh < self.seal_end:
+                self._push(refresh, _WAKE, "seal")
+        self._push(self.seal_end, _WAKE, "seal")
     def _start_cast(self, name, spell, target, forced):
         """Begin a cast with a cast time: Hammer of Wrath on an enemy, or a heal on yourself. Haste shortens it as
         it shortens the global cooldown (logs: Hammer 1.00 s without haste, 0.875 s at 15%). A replayed Hammer

@@ -10,24 +10,50 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
-## Pre-pull aura, 16 December 2026
+## Boss order on the event simulator, 16 December 2026
 
-The 16 December refresh (`inputs/auto/rotation-comparison.md`, level 50, 505 armor from Devotion Aura, 4 paired
-trials per pull with the group healer) picked a different aura for different pull sizes:
+By the owner's decision of 16 December, `live_encounters.refine` compares the Single boss order on the event
+simulator as it does the pack sizes' orders, with one added candidate: the timed search's order without Seal of the
+Crusader, played with Seal of Fury precast. Maraudon snapshot 216 (level 51): 98 boss pulls across 17 sessions,
+21.1 weighted, 8 trials per shape in each of two batches.
 
-| Band | Pulls | Retribution: survival cost, net TPS | Devotion: survival cost, net TPS | Pick |
-|---|---:|---|---|---|
-| 1 attacker | 28 | 0.163, 330.5 | 0.156, 309.3 | Retribution |
-| 2-4 attackers | 168 | 0.659, 462.3 | 0.639, 413.7 | Devotion |
-| 5+ attackers | 160 | 1.163, 537.2 | 1.149, 461.2 | Retribution |
+The first run dropped Seal of the Crusader, which the owner questioned: an earlier check found the opener pays on
+an enemy that lives 15 s or more. The cause was the simulator's rule, which reopened Crusader on every target
+without its Judgement. 56% of the boss pulls by weight have adds (3.4 enemies on average), and there it cast
+Crusader 3.7 times a pull, with a Seal of Fury after each. Split by pull, against the order without Crusader:
 
-Devotion cost the healer 1% to 4% less mana in every band and Retribution gave 7% to 14% more net threat. Only on
-2-4 attackers was the survival gap (3.1%) outside the tie rule of `safe_rows`. The 15 December build picked Devotion
-in all three bands on the same kind of gaps. Out of combat the addon's profile follows the target (the 1 attacker
-band) or the last pull's size (any band), so the aura advice swapped between the two whenever either changed.
-Before a pull the addon now keeps the aura you run while any pack band picks it, and otherwise suggests the pick
-with the most recorded pulls behind it (`prePullAura` in RotationBuffs.lua). Inside a pull each band's pick still
-applies.
+| Boss pulls | Crusader rule | Threat per second | Without Crusader | Extra mana |
+|---|---|---:|---:|---:|
+| Boss alone (weight 4.3, 27.7 s) | once | 366.4 | 318.1 | 210 |
+| With adds (weight 5.5, 52 s) | on every target | 327.5 | 391.9 | 512 |
+| With adds | once a pull | 382.6 | 391.9 | 195 |
+
+The simulator now follows the owner's rule: Seal of the Crusader once a pull and only on the boss, judged there,
+then Seal of Fury; on an add the seal changes to Fury without a Judgement of the Crusader
+(`pull_rules.Priority.wants`, `Pull.crusader_target`). With it the comparison keeps the Crusader order in both
+batches. Its removal table:
+
+| Omitted | Damage taken | Seconds | Threat per second | Net threat per second | Mana spent |
+|---|---:|---:|---:|---:|---:|
+| None | 5448 | 40.27 | 380.8 | 336.5 | 746 |
+| Seal of the Crusader | 5458 | 40.40 | 368.2 | 335.6 | 551 |
+| Both Judgements | 5768 | 41.64 | 278.8 | 265.6 | 230 |
+| Seal of Fury | 5863 | 41.62 | 287.4 | 276.2 | 196 |
+| Holy Shield | 5916 | 41.72 | 272.9 | 253.2 | 343 |
+| Holy Strike | 5632 | 40.69 | 329.5 | 290.5 | 664 |
+
+Crusader adds 3.4% threat per second for 195 mana, so net of mana the two are tied, and the tie keeps the
+incumbent. The checks that the pack sizes already ran now run on the boss order too: Hammer of Wrath leaves it
+(paired net threat change -8.9 +/- 0.6 per second), Exorcism stays out (+6% net threat, within the 8% tolerance),
+Hammer of Justice and Turn Undead stay out, and the aura is Retribution Aura (survival cost 1.015 against Devotion
+Aura's 1.004, within the tolerance, with 14% more net threat). The Speed and Survival plans open with Crusader
+(737 mana, 40.2 s, survival cost 0.984); Sustain drops it (535 mana, 40.3 s, 1.016). The pack sizes' orders and
+plans are unchanged.
+
+A check in `live_encounters.select` was also corrected. It kept the incumbent order whenever the incumbent missed
+the safe rows by less than the survival tolerance, even when the incumbent was also more than the tolerance behind
+on net threat. It now keeps the incumbent only when its net threat is within the tolerance of the best
+(`survival_only_reversal`). On this snapshot no pack band changed.
 
 ## Holy Wrath, 16 December 2026
 
