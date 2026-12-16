@@ -10,16 +10,12 @@ import fpl_common
 from generated import write_atomic
 from pull_bands import band_of
 
-# Effect names of each condition. Bleeds: the physical damage-over-time effects of creatures (Wowhead's "Mechanic:
-# Bleeding"); stuns: creature stuns and knockdowns, not roots (Frost Nova) or incapacitates (Gouge, Sap). Rend Flesh,
-# Muscle Tear, Tendon Rip, Grievous Garrote and Rending Whirl are counted as bleeds by name from Chris's 12-16 logs;
-# their tooltips are not checked yet.
+# The Forever spell records mark the spell or its periodic effect as Bleeding.
+# See docs/validation/2026-12-16.md for the observed IDs and excluded debuffs.
+BLEEDS = {11977: "Rend", 12054: "Rend", 13443: "Rend", 13445: "Rend", 1283423: "Rend",
+          1309069: "Rend Flesh", 15976: "Puncture", 1271761: "Grievous Garrote", 1280011: "Rending Whirl"}
 CONDITIONS = {
-    "bleed": {"Rend", "Deep Wound", "Deep Wounds", "Rupture", "Garrote", "Lacerate", "Gash", "Gore", "Rip", "Rake",
-              "Puncture", "Puncture Armor", "Bleed", "Bleeding", "Bloodletting", "Hemorrhage", "Serrated Bite",
-              "Savage Rend", "Rending Claws", "Wound", "Infected Wound", "Flay", "Impale", "Thrash", "Tear Flesh",
-              "Shred", "Barbed Sting", "Bloody Bite", "Rending Strike", "Rend Flesh", "Muscle Tear", "Tendon Rip",
-              "Grievous Garrote", "Rending Whirl"},
+    "bleed": set(BLEEDS.values()),
     "stun": {"Stun", "Bash", "Kidney Shot", "Cheap Shot", "War Stomp", "Knockdown", "Trample", "Charge Stun",
              "Concussion Blow", "Hammer of Justice", "Stomp", "Ground Stomp", "Head Crack", "Smite Stomp",
              "Pounce", "Ravage", "Crushing Blow", "Earthquake", "Fist of Ragnaros", "Boulder"},
@@ -30,9 +26,19 @@ OUT = Path(fpl_common.CONDITIONS)
 def history_rows(path, min_level=0):
     """The dungeon history's pull rows at or above min_level, with their band."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    rows = [r for s in data["sessions"].values() for r in s["rows"]
-            if r.get("t0") is not None and r.get("t1") and (r.get("level") or 0) >= min_level]
-    return sorted(({**r, "band": band_of(r)} for r in rows), key=lambda r: r["t0"])
+    import rotation_cumulative as rc
+    sessions = data["sessions"]
+    # Any ceiling above the highest inferred character level scales every recorded weight equally.
+    level = max((r.get("level") or 0 for s in sessions.values() for r in s["rows"]), default=0) + rc.ABOVE
+    rows = [dict(r, band=band_of(r), weight=w) for w, r in rc.weigh(sessions, level)
+            if r.get("t0") is not None and r.get("t1") and r["t1"] > r["t0"] and r["level"] >= min_level]
+    return sorted(rows, key=lambda r: r["t0"])
+
+
+def _bleed(effect):
+    if effect.get("spell_id") is None:
+        return effect["name"] in CONDITIONS["bleed"]
+    return effect["spell_id"] in BLEEDS
 
 
 def _covered(intervals, t0, t1):
@@ -50,15 +56,17 @@ def _covered(intervals, t0, t1):
 def measure(rows, effects):
     """(bands {condition: {band: share}}, seconds {band: pull seconds}, names [(name, seconds in pulls)])."""
     by_condition = {c: [(e["t"], e["end"] if e["end"] is not None else e["t"]) for e in effects
-                        if e["on_me"] and e["name"] in names] for c, names in CONDITIONS.items()}
+                        if e["on_me"] and (_bleed(e) if c == "bleed" else e["name"] in names)]
+                    for c, names in CONDITIONS.items()}
     every = [(e["t"], e["end"] if e["end"] is not None else e["t"], e["name"]) for e in effects if e["on_me"]]
     seconds, under = defaultdict(float), defaultdict(lambda: defaultdict(float))
     name_seconds = defaultdict(float)
     for r in rows:
         t0, t1 = r["t0"], r["t1"]
-        seconds[r["band"]] += t1 - t0
+        weight = r.get("weight", 1.0)
+        seconds[r["band"]] += weight * (t1 - t0)
         for c, spans in by_condition.items():
-            under[c][r["band"]] += _covered(spans, t0, t1)
+            under[c][r["band"]] += weight * _covered(spans, t0, t1)
         for a, b, name in every:
             if b > t0 and a < t1:
                 name_seconds[name] += min(b, t1) - max(a, t0)
@@ -85,8 +93,14 @@ def refresh(consts, root):
     import time
     import fpl_logs
     out, history = root / OUT.name, root / "dungeon-history.json"
-    if not history.is_file() or (out.is_file() and time.time() - out.stat().st_mtime < MAX_AGE_S):
+    if not history.is_file():
         return None
+    if out.is_file() and time.time() - out.stat().st_mtime < MAX_AGE_S:
+        try:
+            if "bleed_dps" in json.loads(out.read_text(encoding="utf8")):
+                return None
+        except ValueError:
+            pass
     rows = history_rows(history)
     effects = []
     for path in fpl_logs.find_logs(consts, None, 0, 4102444800):
@@ -100,5 +114,13 @@ def refresh(consts, root):
 def summary(rows, effects):
     """The JSON condition_uptime.py writes, from the history rows and the debuffs."""
     bands, seconds, names = measure(rows, effects)
-    return dict(pulls=len(rows), bands=bands, seconds={b: round(s, 1) for b, s in seconds.items()},
+    # Use only logged health loss from verified periodic effects. A Garrote opening hit is separate.
+    ticks = [(e["t"] + delay, damage) for e in effects if e["on_me"] and e.get("spell_id") in BLEEDS
+             for delay, damage in e.get("ticks", ()) if damage > 0]
+    totals = defaultdict(float)
+    for r in rows:
+        cost = sum(damage for t, damage in ticks if r["t0"] <= t <= r["t1"])
+        totals[r["band"]] += r.get("weight", 1.) * cost
+    dps = {b: round(totals[b] / s, 6) for b, s in seconds.items() if s > 0}
+    return dict(pulls=len(rows), bands=bands, bleed_dps=dps, seconds={b: round(s, 1) for b, s in seconds.items()},
                 effects=[(n, round(s, 1)) for n, s in names])

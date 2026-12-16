@@ -14,6 +14,11 @@ def load(data):
     _data = data or {}
 
 
+def bleed_dps(r):
+    """Health lost to verified bleed ticks per second in the pull band. No extrapolation to unobserved bands."""
+    return (_data.get("bleed_dps") or {}).get(paladin_mods.band(r), 0.0)
+
+
 def share(condition, r):
     """The share of pull time under the condition in the encounter's band; a band without pulls takes the mean."""
     shares = (_data.get("bands") or {}).get(condition) or {}
