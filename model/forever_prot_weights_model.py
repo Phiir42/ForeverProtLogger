@@ -165,6 +165,7 @@ ASSUMPTIONS = dict(
     MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
     PULL_INTERVAL=92.0,                  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
+    BOSS_PROFILE=0.0,                    # 1 on a boss encounter's profile: long-cooldown uses are ready (item_effects.uses_per_pull)
     START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----

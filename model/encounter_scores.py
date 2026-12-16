@@ -186,7 +186,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
                 "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0}
 RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval", "n_mobs", "feared_s",
-             "fear_pulls")
+             "fear_pulls", "boss")
 
 
 def effect_rates(inputs):

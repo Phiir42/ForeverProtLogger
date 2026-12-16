@@ -14,6 +14,21 @@
 - `tests/test_import_graph.py` fails when a script (a module with a `__main__` block) not in `SHARED_SCRIPTS` is
   imported by another module, and when a listed one no longer is.
 
+## 0.5.116: Long trinket uses saved for bosses
+
+A use effect with a cooldown of 5 minutes or more (`item_effects.DEFAULTS["long_use_s"]`, 300 s) now counts as
+ready once per pull on boss profiles and as nothing on the pack bands (1 attacker, 2-4, 5+), since such uses are
+saved for bosses. Shorter cooldowns keep the spread rule, min(1, pull interval / cooldown). This applies to stat
+uses, damage and healing uses, and fear immunity, in `build_item_scores` (profile flag `BOSS_PROFILE`, rate key
+`boss`) and in ItemEstimate.lua for items outside the table. When to use it within a run is left to a future
+whole-dungeon simulation.
+
+## 0.5.115: One aura before a pull
+
+Out of combat the aura advice no longer follows the targeted enemy or the last pull's size. The aura you run stays
+while any pack band's event simulator pick is that aura; with none running, or one no band picks, the addon suggests
+the pick with the most recorded pulls, Retribution on equal counts (`prePullAura` in RotationBuffs.lua). Inside a
+pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-pull aura".
 ## 2026-12-16: No local data read in model/
 
 ### Changed

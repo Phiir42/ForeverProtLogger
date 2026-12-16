@@ -121,6 +121,9 @@ def pooled_zone(data):
     return (data.get("selection") or {}).get("pooled_zone")
 
 
+BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")     # the trash profiles; every other group is a boss
+
+
 def encounter_groups(observations, zone=None):
     """(zone, [(label, pairs)]): one group per named boss, then packs of 1, 2-4 and 5+ attackers.
     Pulls with two boss names or no attackers are left out. All pairs must share one zone, unless zone names the
@@ -141,15 +144,16 @@ def encounter_groups(observations, zone=None):
             elif count >= 2:
                 packs["2-4 attackers" if count <= 4 else "5+ attackers"].append(pair)
     groups = sorted(bosses.items())
-    groups.extend((k, packs[k]) for k in ("1 attacker", "2-4 attackers", "5+ attackers") if packs[k])
+    groups.extend((k, packs[k]) for k in BANDS if packs[k])
     if not groups:
         raise ValueError("No named boss or incoming attackers in this export")
     return zones.pop(), groups
 
 
-def encounter_inputs(group, consts):
+def encounter_inputs(group, consts, label=None):
     """FIGHT inputs measured from a group's native pulls, the keys left unmeasured, and (start mana, length)
-    samples. N_MOBS is the rounded mean attacker count, at least 1."""
+    samples. N_MOBS is the rounded mean attacker count, at least 1. With the group's label, BOSS_PROFILE is 1 for
+    a boss and 0 for a pack band, so long-cooldown uses count as ready only on bosses."""
     native = [p for _, p in group]
     measured = fpl_logvalues.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR", "BEHIND",
@@ -159,6 +163,8 @@ def encounter_inputs(group, consts):
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["MURLOC_SHARE"] = measured.get("MURLOC_SHARE", 0.)
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
+    if label is not None:
+        values["BOSS_PROFILE"] = 0.0 if label in BANDS else 1.0
     fallback = [k for k, v in values.items() if v is None]
     samples = [(p["start_mana"], p["length"]) for p, _ in group]
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
