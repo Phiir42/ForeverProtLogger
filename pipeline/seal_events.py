@@ -62,13 +62,13 @@ def judged(casts, seal, duration):
     return False
 
 
-def score(case, policy, mana_value, runs, seed):
+def score(case, policy, mana_value, runs, seed, *, prepaid=0):
     sheet, enc, start = case
     results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed)
     if policy.opening and not all(judged(r.casts, policy.opening, sheet.seal_seconds) for r in results):
         return None
     cost = ps._stats(le.survival_costs(results, enc, sheet.char["HP"]))
-    spent = sum(start.mana - r.mana_end for r in results)
+    spent = sum(prepaid + start.mana - r.mana_end for r in results)
     seconds = sum(r.seconds for r in results)
     return dict(best=policy.plan, survival=cost["mean"], survival_se=cost["se"], spend=spent / runs,
                 value=(sum(r.threat for r in results) - mana_value * spent) / seconds,
@@ -124,18 +124,61 @@ def grid(sheet, fight, choice, boss, mana_value, runs=2 * le.TRIALS):
     return rows
 
 
+def single_target(ch, band, seconds):
+    """Event character and one target from the cumulative band at the given duration."""
+    fight = dict(ch.fight, **band["fight"])
+    fight.update(MOB_ARMOR=af.mob_armor(fight["MOB_LVL"]), N_MOBS=1, T_PULL=seconds)
+    return replay.event_setup(ch, fight), fight
+
+
 def history_grids(ch, cumulative, profiles):
     plans = {}
     for label in ("1 attacker", "Single boss"):
         band = (cumulative or {}).get("bands", {}).get(label)
         if not band:
             continue
-        fight = dict(ch.fight, **band["fight"])
-        fight.update(MOB_ARMOR=af.mob_armor(fight["MOB_LVL"]), N_MOBS=1, T_PULL=band["seconds"])
-        sheet = replay.event_setup(ch, fight)
+        sheet, fight = single_target(ch, band, band["seconds"])
         if FURY not in sheet.spells or not any(n in sheet.spells for n in JUDGEMENTS):
             continue
         choice = profiles.get(label) or le.choice(band)
         rows = grid(sheet, fight, choice, label == "Single boss", cumulative["mana_value"])
         plans[label] = dict(live_rows=rows, pulls=band["pulls"], mana=sheet.char["MANA"])
     return plans
+
+
+def precast(sheet, mana, seal):
+    """Pay for one seal one global cooldown before contact. Keeping active Fury has no new cost."""
+    if seal is None:
+        return ps.Start(mana=mana, seal=FURY)
+    spell = sheet.spells[seal]
+    lead = spell.gcd * ps.gcd_scale(sheet.char)
+    return ps.Start(mana=mana - spell.cost, seal=seal, seal_left=sheet.seal_seconds - lead, since_spend=lead)
+
+
+def boss_opener(sheet, fight, choice, seconds, mana_value, runs=le.CONFIRM_RUNS, seed=0):
+    """Compare paying for Crusader with paying for Fury and keeping Fury at each readable mana step."""
+    spells = sheet.spells
+    if CRUSADER not in choice["priority"] or not {FURY, CRUSADER, ps.JUDGE} <= spells.keys():
+        return dict(seal=FURY)
+    _, enc, _ = le.healed(replay.described_pull(sheet, fight, 1, seconds))
+    enc = replace(enc, mobs=(replace(enc.mobs[0], boss=True),))
+    # The seal was already cast before contact. Removing Crusader from the order prevents a second setup.
+    policy = SealPolicy(choice["priority"], choice["reserve"], spells, "Fury")
+    cost = max(spells[n].cost for n in (FURY, CRUSADER)) + spells[ps.JUDGE].cost
+    points, held = {}, {}
+    # RotationPanel.opener reads the two adjacent five-percent points, with and without active Fury.
+    for pct in range(5, 101, 5):
+        mana = sheet.char["MANA"] * pct / 100
+        if mana < cost:
+            continue
+        # Use the same two independent batches as the event order search. A tie keeps Fury.
+        winners = []
+        for offset in (0, runs):
+            rows = []
+            for seal in (FURY, None, CRUSADER):
+                start = precast(sheet, mana, seal)
+                row = score((sheet, enc, start), policy, mana_value, runs, seed + offset, prepaid=mana - start.mana)
+                rows.append(dict(row, seal=seal or FURY))
+            winners.append([le.select([base, rows[2]])["seal"] for base in rows[:2]])
+        points[pct], held[pct] = [a if a == b else FURY for a, b in zip(*winners)]
+    return dict(seal=points.get(100, FURY), seconds=seconds, by_mana=points, with_fury=held)

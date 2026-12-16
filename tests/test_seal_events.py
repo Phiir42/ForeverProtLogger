@@ -70,3 +70,31 @@ class EventSeals(unittest.TestCase):
         alt = dict(best="Wisdom", spend=300 - .005 * sheet.char["MANA"])
         with patch.object(se, "score", side_effect=[base, alt]), patch.object(se.le, "select", return_value=alt):
             self.assertEqual(se.pick(case, [1, 2], 0, 2, 0), "Fury")
+
+
+class BossSeals(unittest.TestCase):
+    def test_precast_charges_mana_and_starts_regeneration_delay_only_when_paid(self):
+        sheet = character()
+        start = se.precast(sheet, 1000, ps.CRUSADER)
+        self.assertEqual(start.mana, 1000 - sheet.spells[ps.CRUSADER].cost)
+        self.assertAlmostEqual(start.since_spend + start.seal_left, sheet.seal_seconds)
+        self.assertEqual(se.precast(sheet, 1000, None), ps.Start(mana=1000, seal=ps.FURY))
+
+    def test_order_without_crusader_stays_fury(self):
+        self.assertEqual(se.boss_opener(character(), {}, dict(priority=ALL), 35, 2), dict(seal=ps.FURY))
+
+    def test_boss_opener_compares_both_fury_states_without_recasting_crusader(self):
+        sheet = character()
+        fight = dict(MOB_LVL=50, MOB_ARMOR=3000, MOB_RAW_HIT=300, MOB_SPEED=2)
+        choice = dict(priority=(ps.CRUSADER, *ALL), reserve=False)
+        plan = se.boss_opener(sheet, fight, choice, 20, 2, runs=2)
+        self.assertIn(100, plan["by_mana"])
+        self.assertEqual(plan["seal"], plan["by_mana"][100])
+        self.assertEqual(plan["by_mana"].keys(), plan["with_fury"].keys())
+        for pct in plan["by_mana"]:
+            self.assertGreaterEqual(sheet.char["MANA"] * pct / 100, 126 + 65)
+        policy = se.SealPolicy(choice["priority"], False, sheet.spells, "Fury")
+        enc = ps.Encounter(mobs=mobs(leave=60, boss=True), max_seconds=60)
+        result, = ps.simulate(sheet, enc, se.precast(sheet, sheet.char["MANA"], ps.CRUSADER), policy, runs=1)
+        self.assertEqual(result.casts[0][1], ps.JUDGE)
+        self.assertNotIn(ps.CRUSADER, [name for _, name in result.casts])

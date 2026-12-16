@@ -41,7 +41,7 @@ Chris answered two cards at 06:16Z:
 1. PR 219 merged after the PC archive held snapshots 50 through 249. The service installed 0.5.123.
 2. Move the live seal table, boss opener and gear stat weights to the event simulator, one PR with a
    comparison per step, then delete the rate rotation code. The seal grid comparison is linked below.
-   The boss opener is next.
+   The live boss opener also uses the event simulator. Gear stat weights are next.
 
 PRs 223, 224 and 226 restored after-run predictions, fixed utility timing and measured the Alcaz enemies.
 See [16 December validation](../docs/validation/2026-12-16.md). The isolated snapshot 249 build passed
@@ -141,7 +141,7 @@ creation callback.
 ### Live seal grids (Codex, 16 December)
 
 The live grids use pipeline/seal_events.py. See the [comparison and uncertainty](../docs/validation/2026-12-16.md#single-target-seals-on-the-event-simulator).
-The boss pre-cast and the single-run diagnostic in seal_planner still use the rate model.
+The pre-pull boss seal uses seal_events.boss_opener. The single-run diagnostic still uses seal_planner.
 
 ### Swings from behind (Claude Code, PR 78, 11 Dec)
 

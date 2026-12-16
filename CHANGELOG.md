@@ -23,6 +23,9 @@
 - The event simulator builds the in-combat seal tables for single enemies and bosses. It checks the
   group healer's cost, net threat and damage on the cumulative enemy for each band.
 
+- The event simulator compares pre-casting Fury or Crusader and keeping an active Fury before a boss.
+  Without enough isolated kills it uses the cumulative boss duration.
+
 ## 0.5.124: Upgrade scores against the item worn now
 
 ### Changed
