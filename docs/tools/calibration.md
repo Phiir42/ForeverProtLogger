@@ -42,6 +42,24 @@ Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/a
 ## Projected dungeons (`upcoming_dungeons.py`)
 
 The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". Each recorded enemy keeps its class: elites become the dungeon's elite trash and ordinary adds its ordinary creatures, and some enemies switch class so that the dungeon's share of ordinary enemies follows the share of ordinary creatures it lists. To add a dungeon, add its zone id to `ZONES` and its creatures to the list, with ordinary ones of 1,000 health or more. Evidence: [parser validation](../validation/2026-12-14.md#projected-dungeons-14-december-2026).
+
+## Boss spells (`boss_spell_scan.py`, `boss_spell_build.py`)
+
+Projected boss pulls cast the boss's own spells from `config/boss_spells.json` (`boss_spells.timeline`); a boss the
+file does not list keeps the template boss's spell damage moved by level. Each boss lists its spells with when it
+first casts each one, how often it repeats it, the chance the cast reaches the tank and the damage of each part.
+Evidence: [boss spells](../validation/2026-12-16.md#boss-spells).
+
+Rebuild the file in two steps. `boss_spell_scan.py LOG [LOG ...] --player GUID` reads combat logs and adds the
+creature spells cast and the spell damage on the player (`--player`, the character's GUID in the logs) to the scan
+at `--out` (default `inputs/auto/boss-spell-scan.json`); logs already in it are skipped. `boss_spell_build.py` then
+writes `--out` (default `config/boss_spells.json`) from the scan (`--scan-file`), the creature levels in the enemy
+scan (`--levels`, default `inputs/auto/enemy-scan.json`), the recorded bosses in the dungeon history (`--history`,
+default `inputs/auto/dungeon-history.json`), the cmangos classic world database (`--classic-db`, the uncompressed
+Full_DB SQL from github.com/cmangos/classic-db) and the 1.12 spell table (`--spell-sql`,
+`sql/base/dbc/original_data/Spell.sql` from github.com/cmangos/mangos-classic). The build takes about five minutes,
+most of it parsing the two SQL files.
+
 ## Attack outcomes by level gap (`level_gap_outcomes.py`)
 
 Counts dodge, parry, miss, glancing and crit for your attacks by enemy level minus your level. `ability_formulas.py` takes its measured avoidance and glancing from this table.

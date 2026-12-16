@@ -7,6 +7,10 @@
 - pipeline/whole_runs.py plays whole dungeon runs with mana, cooldowns and Forbearance carried between pulls, your
   logged spends and Cannibalize between pulls, and compares the advice against the one-pull assumption (fresh
   mana and cooldowns every pull).
+- Projected boss pulls cast each boss's own spells from `config/boss_spells.json` (227 bosses), built by
+  `boss_spell_build.py` from the cmangos classic database, the 1.12 spell table and the creature spells in the logs
+  (`boss_spell_scan.py`). Forever's level scaling of creature spells, the mitigation of each kind of spell and the
+  share of timer casts bosses get off are measured from the logs.
 
 ### Changed
 

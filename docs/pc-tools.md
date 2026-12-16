@@ -36,6 +36,7 @@ Fits from the logs, the dungeon history, enemy kinds and health, projected dunge
 - [Dungeon history (`dungeon_history.py`)](tools/calibration.md#dungeon-history-dungeon_historypy)
 - [Enemy kinds (`enemy_profiles.py`)](tools/calibration.md#enemy-kinds-enemy_profilespy)
 - [Projected dungeons (`upcoming_dungeons.py`)](tools/calibration.md#projected-dungeons-upcoming_dungeonspy)
+- [Boss spells (`boss_spell_scan.py`, `boss_spell_build.py`)](tools/calibration.md#boss-spells-boss_spell_scanpy-boss_spell_buildpy)
 - [Attack outcomes by level gap (`level_gap_outcomes.py`)](tools/calibration.md#attack-outcomes-by-level-gap-level_gap_outcomespy)
 - [Crit by level gap against the sheet (`level_crit.py`)](tools/calibration.md#crit-by-level-gap-against-the-sheet-level_critpy)
 - [Reckoning and Redoubt proc rates (`reckoning_rate.py`, `redoubt_rate.py`)](tools/calibration.md#reckoning-and-redoubt-proc-rates-reckoning_ratepy-redoubt_ratepy)

@@ -21,6 +21,7 @@ from pathlib import Path
 from statistics import median
 
 import _paths  # noqa: F401
+import boss_spells
 import enemy_observations as enemy_profiles
 from pull_bands import ABOVE, LEVEL_SCALE, band_of
 
@@ -178,11 +179,12 @@ def _scaled(pairs, factor):
     return [(t, amount * factor) for t, amount in pairs]
 
 
-def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
     the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
     `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
-    other class (ordinary for elite or the reverse)."""
+    other class (ordinary for elite or the reverse). A boss with a profile in config/boss_spells.json casts its own
+    spells over the recorded enemy's life (boss_spells.timeline) in place of the template's."""
     level = creature["level"]
     hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
@@ -229,11 +231,27 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
     if creature["id"] != enemy.get("id"):
         # A projected hit retains the template timing and scaled amount, not the original creature's ability.
         out["spells"] = {}
+        if boss:
+            own = boss_timeline(enemy, creature["id"], level, hit)
+            if own:
+                out["magic"], out["other"] = own
     if kinds:
         out["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
                            swing_school=profile.get("swing_school", 1) if profile else 1,
                            uptime=profile["uptime"] if profile else kinds["uptime"])
     return out
+
+
+def boss_timeline(enemy, npc, level, hit):
+    """(magic, other) for a boss's own spells over the recorded enemy's life, at times from the pull's start, or None
+    when the boss has no profile or the enemy no recorded life."""
+    life, first = enemy.get("life"), enemy.get("first") or 0.0
+    if not life or not hit:
+        return None
+    own = boss_spells.timeline(npc, level, life, hit, _rng("boss spells", npc, first, life))
+    if own is None:
+        return None
+    return tuple([(round(first + t, 3), amount) for t, amount in part] for part in own)
 
 
 def party_factor(events, enemy, factor, heals):
@@ -255,21 +273,27 @@ def _rng(*parts):
     return random.Random(int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:16], 16))
 
 
+def bosses(creatures):
+    """A dungeon's bosses: the flagged ones, and any named elite with over twice the median trash health, which is an
+    event or wing boss in all but name. A judgement against Wowhead's flags, which miss Sunken Temple's troll
+    minibosses and Baron Rivendare."""
+    trash = [c for c in creatures if c["elite"] and not c["boss"]]
+    typical_hp = median([c["hp"] for c in trash if c["hp"]] or [0])
+    big = [c for c in trash if typical_hp and c["hp"] and c["hp"] > 2 * typical_hp]
+    out = [c for c in creatures if c["boss"]] + big
+    # Both Alcaz kills recorded Reveal Form on Blazeroar (255702), with no separate Zarla Ober (255707).
+    if any(c["id"] == 255702 and c.get("samples") for c in out):
+        out = [c for c in out if c["id"] != 255707]
+    return out
+
+
 def project(dungeon, creatures, rows, kinds, fit):
     """One projected session for a dungeon from the template rows. Elite trash becomes the dungeon's elite trash and
     ordinary enemies (adds, totems, critters) its ordinary creatures, each drawn at random with a seed fixed by
     dungeon, session and pull; each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary
     creature for the dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level."""
-    trash = [c for c in creatures if c["elite"] and not c["boss"]]
-    # A named creature with over twice the median trash health is an event or wing boss in all but name; it joins
-    # the bosses. A judgement against Wowhead's flags, which miss Sunken Temple's troll minibosses and Baron Rivendare.
-    typical_hp = median([c["hp"] for c in trash if c["hp"]] or [0])
-    big = [c for c in trash if typical_hp and c["hp"] and c["hp"] > 2 * typical_hp]
-    trash = [c for c in trash if c not in big]
-    bosses = [c for c in creatures if c["boss"]] + big
-    # Both Alcaz kills recorded Reveal Form on Blazeroar (255702), with no separate Zarla Ober (255707).
-    if any(c["id"] == 255702 and c.get("samples") for c in bosses):
-        bosses = [c for c in bosses if c["id"] != 255707]
+    boss_list = bosses(creatures)
+    trash = [c for c in creatures if c["elite"] and not c["boss"] and c not in boss_list]
     if not trash:
         return None
     typical = median(c["level"] for c in trash)
@@ -282,8 +306,8 @@ def project(dungeon, creatures, rows, kinds, fit):
         named = set(row["profile"].split(" + ")) if band_of(row) == "Single boss" else set()
         chance = convert.get(band_of(row), stay)
         boss = None
-        if named and bosses:
-            boss = bosses[boss_turn % len(bosses)]
+        if named and boss_list:
+            boss = boss_list[boss_turn % len(boss_list)]
             boss_turn += 1
         def pick(e):
             if boss and e["name"] in named:
@@ -306,7 +330,7 @@ def project(dungeon, creatures, rows, kinds, fit):
                 # Draw the level and health together. A level 48 Jailer never had the level 49 health.
                 npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
                 creature = dict(creature, id=npc, level=level, measured_hp=hp)
-            enemies.append(project_enemy(e, creature, kinds, fit, change))
+            enemies.append(project_enemy(e, creature, kinds, fit, change, boss=bool(boss) and e["name"] in named))
         levels = [e["level"] for e in enemies] or [row["level"]]
         raws = [e["raw"] for e in enemies if e.get("raw")]
         grow = (median(raws) / row["raw"]) if raws and row.get("raw") else 1.0
