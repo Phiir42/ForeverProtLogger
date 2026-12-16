@@ -1,0 +1,140 @@
+"""Wear, Keep or Sell for saved bag and bank gear: pipeline/inventory_verdicts.py and ItemVerdicts.lua."""
+import os
+import unittest
+
+import checkout_paths  # noqa: F401
+import inventory_verdicts as iv
+from harness import ADDON_DIR, Game
+
+PROFILES = [{"label": "1 attacker"}, {"label": "2-4 attackers"}, {"label": "5+ attackers"}, {"label": "Boss X"}]
+
+
+def scores(*deltas, margin=1.0, scenarios=None):
+    return {i + 1: {"delta": d, "margin": margin, "slot": 15, "scenarios": scenarios or []}
+            for i, d in enumerate(deltas)}
+
+
+def cache(items, loadouts=None, level=52):
+    return {"level": level, "profiles": PROFILES, "items": items, "loadouts": loadouts or {},
+            "equipped": {15: {"name": "Worn Cloak"}}}
+
+
+def item(key, **kw):
+    base = {"link": key, "name": key, "usable": True, "cls": "Armor", "subclass": "Plate",
+            "equip_loc": "INVTYPE_CHEST", "sell_price": 6976}
+    base.update(kw)
+    return base
+
+
+def key_for(link):
+    if not link:
+        raise ValueError("no link")
+    return link
+
+
+class VerdictTest(unittest.TestCase):
+    def run_one(self, record, table):
+        return iv.verdict(record, table, record["link"])
+
+    def test_wins_every_pull_size_is_wear(self):
+        table = cache({"a": {"scores": scores(2, 3, 4, -1)}})
+        self.assertEqual(self.run_one(item("a"), table), ("Wear", "replaces Worn Cloak"))
+
+    def test_wins_some_fights_is_keep_for_those(self):
+        table = cache({"a": {"scores": scores(-2, -1, 4, 5)}})
+        self.assertEqual(self.run_one(item("a"), table), ("Keep", "5+ mobs, Boss X"))
+
+    def test_loses_everywhere_is_sell_with_price(self):
+        table = cache({"a": {"scores": scores(-2, -1, -4, -5)}})
+        self.assertEqual(self.run_one(item("a"), table), ("Sell", "69s 76c"))
+
+    def test_off_type_must_clear_its_margin(self):
+        table = cache({"a": {"scores": scores(1.5, 1.5, 1.5, 1.5, margin=1.0)}})
+        self.assertEqual(self.run_one(item("a", subclass="Leather"), table)[0], "Sell")
+        self.assertEqual(self.run_one(item("a", subclass="Mail"), table)[0], "Wear")
+        self.assertEqual(self.run_one(item("a", subclass="Mail"), dict(table, level=30))[0], "Wear")
+        self.assertEqual(self.run_one(item("a", subclass="Cloth", equip_loc="INVTYPE_CLOAK"), table)[0], "Wear")
+
+    def test_scenario_win_names_the_situation(self):
+        under = [{"label": "underwater (swim speed +33%)", "value": 6}]
+        table = cache({"a": {"scores": scores(-2, -2, -2, -2, scenarios=under)}})
+        self.assertEqual(self.run_one(item("a"), table), ("Keep", "underwater"))
+
+    def test_travel_profession_and_level_items_are_kept(self):
+        table = cache({"c": {"scores": scores(-9, -9, -9, -9)}})
+        swim = item("c", unscored=["Equip: Swim speed increased by 33%."])
+        self.assertEqual(self.run_one(swim, table), ("Keep", "swimming"))
+        pole = item("p", usable=False, subclass="Fishing Pole", why_not="can't use Weapon / Fishing Pole")
+        self.assertEqual(self.run_one(pole, table), ("Keep", "fishing"))
+        pick = item("m", usable=False, item_id=2901, why_not="can't use Weapon / Miscellaneous")
+        self.assertEqual(self.run_one(pick, table), ("Keep", "mining"))
+        pants = item("s", effects=[{"text": "Equip: Reduces the crafting time of Smelt Copper by 25%.",
+                                    "reason": "profession or quest"}])
+        self.assertEqual(self.run_one(pants, cache({"s": {"scores": scores(-9, -9, -9, -9)}})),
+                         ("Keep", "smelting"))
+        later = item("l", usable=False, req_level=55, why_not="requires level 55")
+        self.assertEqual(self.run_one(later, table), ("Keep", "level 55"))
+
+    def test_only_balanced_or_survival_sets_keep_an_item(self):
+        loss = {"a": {"scores": scores(-2, -2, -2, -2)}}
+        threat = {"a": {"details": ["2-4 attackers, threat set, time to death -12.4%, threat +0.0%"]}}
+        self.assertEqual(self.run_one(item("a"), cache(loss, threat))[0], "Sell")
+        survival = {"a": {"details": ["Boss X, survival set (2 swaps), time to death +1.0%, threat +0.0%"]}}
+        self.assertEqual(self.run_one(item("a"), cache(loss, survival))[1], "part of a best set (/fpl gear)")
+
+    def test_unscored_usable_item_is_not_sold(self):
+        self.assertEqual(self.run_one(item("z"), cache({})), ("Keep", "not scored yet"))
+
+    def test_verdicts_and_report(self):
+        table = cache({"a": {"scores": scores(-2, -1, -4, -5)}})
+        found = iv.verdicts(table, {"bags": [item("a"), item("a"), {"link": None}],
+                                    "bank": [item("b", sell_price=0, usable=False, why_not="can't use x")]}, key_for)
+        self.assertEqual(set(found), {"a", "b"})
+        self.assertEqual(found["b"]["why"], "no vendor price")
+        text = "\n".join(iv.lines(found))
+        self.assertIn("| a | bags | Sell | 69s 76c |", text)
+        self.assertIn("Selling every Sell item brings 69s 76c.", text)
+        self.assertEqual(iv.money(1234567), "123g 45s 67c")
+
+
+PRELUDE = """
+Enum.TooltipDataType = { Item = 0 }
+TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) FPLTestVerdictCall = fn end }
+"""
+
+
+class VerdictAddonTest(unittest.TestCase):
+    def setUp(self):
+        files = [os.path.join(ADDON_DIR, f) for f in ("ItemEstimate.lua", "ItemVerdicts.lua")]
+        self.game = Game(addon_files=files, prelude=PRELUDE).login()
+        self.link = "|Hitem:19509:8204:::::::52:1486::1::1:28:5247:::::|h[Dusty Mail Boots]|h"
+        key = "item:19509:8204:0:0:0:0:0:0:1:0:1:28:5247"
+        self.game.G.FPLGearScores = self.game.to_lua({"snapshot_id": 266, "verdicts": {
+            key: {"name": "Dusty Mail Boots", "verdict": "Sell", "why": "69s 76c", "sell": 6976, "where": "bags"},
+            "item:273084:0:0:0:0:0:0:0:1:0:1:28:5254": {"name": "Cloak of Hermitic Bliss", "verdict": "Keep",
+                                                        "why": "swimming", "where": "bags"}}})
+
+    def lines(self, tip):
+        name = tip.GetName(tip)
+        g = self.game.G
+        return [g[f"{name}TextLeft{i}"].GetText(g[f"{name}TextLeft{i}"]) for i in range(1, tip.NumLines(tip) + 1)]
+
+    def test_tooltip_line_once(self):
+        g = self.game.G
+        tip = g.GameTooltip
+        tip.SetText(tip, "Dusty Mail Boots")
+        data = self.game.to_lua({"hyperlink": self.link})
+        g.FPLTestVerdictCall(tip, data)
+        g.FPLTestVerdictCall(tip, data)
+        self.assertEqual(self.lines(tip).count("FPL: Sell (69s 76c)"), 1)
+
+    def test_list_command(self):
+        said = []
+        self.game.ns.showVerdicts(said.append)
+        self.assertEqual(said[0], "Bags and bank from snapshot #266:")
+        self.assertEqual(said[1:], ["  Keep: Cloak of Hermitic Bliss (swimming)", "  Sell: Dusty Mail Boots (69s 76c)",
+                                    "  Selling all Sell items: 69s 76c"])
+
+
+if __name__ == "__main__":
+    unittest.main()

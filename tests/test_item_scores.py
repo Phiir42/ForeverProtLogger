@@ -15,10 +15,15 @@ WITHIN = ("Grey values with \u00b1 are within the error measured on dungeon runs
           " no real difference")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
+-- The client runs every registered post-call in registration order; FPLTestItemPostCall runs them all.
+FPLTestItemPostCalls = {}
+FPLTestItemPostCall = function(...)
+    for _, fn in ipairs(FPLTestItemPostCalls) do fn(...) end
+end
 TooltipDataProcessor = {
     AddTooltipPostCall = function(kind, fn)
         assert(kind == Enum.TooltipDataType.Item)
-        FPLTestItemPostCall = fn
+        FPLTestItemPostCalls[#FPLTestItemPostCalls + 1] = fn
     end,
 }
 """

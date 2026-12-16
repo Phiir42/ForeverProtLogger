@@ -125,6 +125,18 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.132 (2026-12-16)
+
+### Added
+
+- The PC sorts every gear item in the saved bags and bank into Wear (beats the worn item in every pull size), Keep
+  with the fights or situation it wins (a pull size, a boss, swimming, a profession tool, a best balanced or
+  survival set, a higher level) or Sell with its vendor price (`pipeline/inventory_verdicts.py`). Off-type armor
+  must win by 3 (cloth), 2 (leather) or 1 (mail) times its error margin. The list heads
+  `encounter-gear-scores.md`; in game a bag item's tooltip gets one line such as "FPL: Keep (swimming)", and
+  `/fpl gear list` prints the whole list with the total vendor value of the Sell items. Item records in the
+  export carry the item's vendor price.
+
 ## 0.5.131 (2026-12-16)
 
 ### Fixed

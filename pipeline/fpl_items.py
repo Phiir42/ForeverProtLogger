@@ -292,6 +292,7 @@ def item_record(item, consts, rp, level):
                   slot=item.get("slot"),
                   bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
                   cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
+                  sell_price=saved_num(item.get("sell_price")),
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
                   enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
                   unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),

@@ -8,6 +8,7 @@ import fpl_common
 import fpl_sv
 import gear_payload
 import inventory_review
+import inventory_verdicts
 import candidate_items
 from generated import lua, write_atomic
 from recordings import item_key, match_recordings
@@ -53,6 +54,7 @@ def main():
         if cands:
             cache["catalog"] = candidate_items.catalog(cache, cands, spec)
         notes = inventory_review.contribution_text(cache, inventory, item_key)
+        cache["verdicts"] = inventory_verdicts.verdicts(cache, inventory, item_key)
         payload = lua(gear_payload.for_addon(cache, notes))
         write_atomic(args.out,
                      "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
