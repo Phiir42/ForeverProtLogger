@@ -7,8 +7,13 @@
 - `live_encounters.refine` compares the Single boss order on the event simulator, with the timed search's order
   without Seal of the Crusader as an added candidate, and runs the Hammer of Wrath, Exorcism, Holy Wrath, Hammer
   of Justice, Turn Undead and aura checks on the chosen order. `boss_checks` is removed. On Maraudon snapshot 216
-  the boss order drops Seal of the Crusader (18% more net threat, 379 less mana per pull), Hammer of Wrath leaves
-  it and the boss aura is Retribution Aura (docs/parser-validation.md).
+  the boss order keeps Seal of the Crusader (3% more threat per second, net threat tied, 195 more mana per pull),
+  Hammer of Wrath and Exorcism leave it and the boss aura is Retribution Aura (docs/parser-validation.md).
+- The event simulator opens with Seal of the Crusader once a pull and, on a pull with a boss, only on the boss:
+  it judges the boss and changes to Seal of Fury, and on an add it changes to Fury without a Judgement of the
+  Crusader (Chris, 16 December 2026). It used to reopen Crusader on every target without its Judgement, 3.7 times
+  a pull on Maraudon boss pulls with adds. Boss pulls name their boss through the profile label
+  (`rotation_cumulative.pull_shape`'s `bosses`, `pull_sim.Mob.boss`).
 - The boss opener is Seal of Fury at any mana when the event simulator's boss order has no Seal of the Crusader
   (`rotation_data.event_opening`).
 

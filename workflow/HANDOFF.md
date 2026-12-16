@@ -91,10 +91,10 @@ Each entry names the agent and date it was recorded; verify its open checks agai
 
 ### Boss seal table (Claude Code, 16 Dec)
 
-The Single boss order, its checks and its opener come from the event simulator
-([evidence](../docs/parser-validation.md#boss-order-on-the-event-simulator-16-december-2026)). The in-game seal
-table, and the boss opener when the event order keeps Seal of the Crusader, still come from the rate model
-(`seal_planner`). Next: design a seal table on the event simulator (the rate model's grid has 280 cells; one
+The Single boss order and its checks come from the event simulator, which opens with Seal of the Crusader once and
+only on the boss ([evidence](../docs/parser-validation.md#boss-order-on-the-event-simulator-16-december-2026)).
+The in-game seal table, and the boss opener while the event order keeps Seal of the Crusader, still come from the
+rate model (`seal_planner`). Next: design a seal table on the event simulator (the rate model's grid has 280 cells; one
 event-simulator band takes about a minute).
 
 ### Swings from behind (Claude Code, PR 78, 11 Dec)

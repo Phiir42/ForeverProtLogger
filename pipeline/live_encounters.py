@@ -44,8 +44,8 @@ def variants(order, reserve, spells):
     opens with Seal of the Crusader, the order without it."""
     yield order, reserve
     if ps.CRUSADER in order:
-        # The boss order's opener. On Maraudon snapshot 216 (98 boss pulls) the event simulator gave the boss order
-        # 17% more net threat and 371 less mana without it (docs/parser-validation.md).
+        # The boss order's opener. On Maraudon snapshot 216 (98 boss pulls) it adds 3% threat per second for 195
+        # mana a pull, tied net of mana (docs/parser-validation.md).
         yield tuple(s for s in order if s != ps.CRUSADER), reserve
     if ps.SHIELD in order and ps.GROUND in order:
         yield order, not reserve
