@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-16: No local data read in model/
+
+### Changed
+
+- `encounter_scores` no longer reads `inputs/auto/weight-errors.json` when imported. `pipeline/weight_error_file.py`
+  reads it, `encounter_scores.error_table` lays the measured errors over `WEIGHT_ERROR`, and
+  `build_item_scores.build` passes that table to `score_profile`, so tests no longer depend on the local file.
+
+### Added
+
+- `tests/test_import_graph.py` checks that `model/` reads nothing under `inputs/` and that only the stat-weight
+  model has a command line.
+
 ## 2026-12-16: Review fixes
 
 ### Changed

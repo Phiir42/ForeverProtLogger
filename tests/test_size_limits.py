@@ -20,7 +20,7 @@ LONG_FILES = {
 
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
 LONG_FUNCTIONS = {
-    "build_item_scores.build": 211,
+    "build_item_scores.build": 194,
     "combat_summary.summarize": 196,
     "defense_calibration._scan_segment": 120,
     "encounter_scores.worn_values": 114,

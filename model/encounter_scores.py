@@ -1,6 +1,4 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
-import json
-from pathlib import Path
 
 import item_effects
 import model_modes
@@ -17,41 +15,32 @@ PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
 # figures come from survival by damage taken on the same runs. Stamina is the unit, so it carries no error of its own.
 WEIGHT_ERROR = {"Armor": 0.71, "Block value": 0.45, "Defense": 0.53, "Dodge (1%)": 0.41, "Intellect": 0.86,
                 "Attack power": 0.61, "Strength": 0.48, "Hit (1%)": 0.88}
-# pipeline/after_run.py measures the same errors again after each dungeon run, on every run it has rows for, and
-# writes them here. A stat measured on MEASURED_MIN_SAMPLES band samples or more replaces the figure above.
-MEASURED_ERRORS = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "weight-errors.json"
-MEASURED_MIN_SAMPLES = 20
-
-
-def measured_errors(path=MEASURED_ERRORS):
-    """{stat: error} from after_run's weight-errors.json, or {} when it is missing or unreadable."""
-    try:
-        stats = json.loads(Path(path).read_text(encoding="utf-8")).get("stats", {})
-    except (OSError, ValueError, AttributeError):
-        return {}
-    return {name: float(v["error"]) for name, v in stats.items()
-            if isinstance(v, dict) and isinstance(v.get("error"), (int, float))
-            and v.get("samples", 0) >= MEASURED_MIN_SAMPLES}
-
-
-WEIGHT_ERROR.update(measured_errors())
+# pipeline/after_run.py measures the same errors again after each dungeon run and writes them to
+# inputs/auto/weight-errors.json; pipeline/weight_error_file.py reads them, and error_table lays them over these.
 # Unmeasured stats (Agility, Parry, Block chance, Spirit, spell power, resistances and the rest): a judgement, the
 # middle of the measured range. Weapon damage and speed take the Attack power figure, the nearest measured stat.
 DEFAULT_WEIGHT_ERROR = 0.7
 WEAPON_ERROR = WEIGHT_ERROR["Attack power"]
 
 
-def weight_errors(weights):
-    """Each stat's expected error per point in Stamina equivalents for these weights."""
-    return {stat: round(abs(w) * WEIGHT_ERROR.get(stat, DEFAULT_WEIGHT_ERROR), 4)
+def error_table(measured=None):
+    """WEIGHT_ERROR with the stats measured after recent runs (weight_error_file.measured_errors) in their place."""
+    return {**WEIGHT_ERROR, **(measured or {})}
+
+
+def weight_errors(weights, table=None):
+    """Each stat's expected error per point in Stamina equivalents for these weights; table is error_table's
+    (WEIGHT_ERROR when None)."""
+    table = table or WEIGHT_ERROR
+    return {stat: round(abs(w) * table.get(stat, DEFAULT_WEIGHT_ERROR), 4)
             for stat, w in weights.items() if stat != "Stamina" and w}
 
 
-def score_margin(errors, stats, weapon=0.0):
+def score_margin(errors, stats, weapon=0.0, weapon_error=WEAPON_ERROR):
     """The expected error of a swap's value from its stat changes, with the stats' errors taken as independent.
     A value no larger than this is no measurable difference."""
     total = sum((errors.get(stat, 0.0) * v) ** 2 for stat, v in stats.items() if isinstance(v, (int, float)))
-    return round((total + (WEAPON_ERROR * (weapon or 0.0)) ** 2) ** 0.5, 2)
+    return round((total + (weapon_error * (weapon or 0.0)) ** 2) ** 0.5, 2)
 
 
 def rate_error(items, assumptions, weights, channel_weights):
@@ -138,7 +127,7 @@ def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False, surv
     return values
 
 
-def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False):
+def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False, errors_table=None):
     """Score one profile using the buff-independent character and its recorded inventory.
 
     fight_overrides contains model fight, talent or assumption names. pulls contains
@@ -170,14 +159,15 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
     if sets_only:
         return plan
-    errors = weight_errors(evaluated["weights"])
+    table = errors_table or WEIGHT_ERROR
+    errors = weight_errors(evaluated["weights"], table)
     channels = effect_weights(model_module, inputs, pulls)
     rows, replacements = [], {}
     for row in evaluated["rows"]:
         slot = row["slot"]
         swapped = [x for x in (row["item"], row["old"]) if x]
         value = dict(delta=row["delta"], caveats=row["caveats"],
-                     margin=with_rate_error(score_margin(errors, row.get("total") or {}, row.get("weapon")),
+                     margin=with_rate_error(score_margin(errors, row.get("total") or {}, row.get("weapon"), table["Attack power"]),
                                             rate_error(swapped, inputs["ASSUMPTIONS"], evaluated["weights"], channels)),
                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
@@ -187,7 +177,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
-                worn=worn_values(model_module, data, inputs, pulls, errors), auras=aura_values(model_module, data, inputs, pulls),
+                worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]), auras=aura_values(model_module, data, inputs, pulls),
                 effect_rates=effect_rates(inputs), effect_weights=channels)
 
 
@@ -272,7 +262,7 @@ def without_missing_spike(data, inputs):
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 
-def worn_values(model_module, data, inputs, pulls, errors=None):
+def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
     use effect, Mithril Spike and the scored set bonuses it holds up. A weapon's damage and speed count against bare
@@ -355,7 +345,7 @@ def worn_values(model_module, data, inputs, pulls, errors=None):
     # A weapon's value against bare hands includes its damage and speed, so its whole value takes the weapon error.
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot],
                       **({"survival": -survival[slot]} if slot in survival else {}),
-                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0)}
+                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0, weapon_error)}
                          if errors is not None else {}))
            for slot in removals if slot in vals}
     for w in worn_items:

@@ -31,7 +31,7 @@ import traceback
 import _paths  # noqa: F401
 import model_modes
 from generated import write_atomic
-import encounter_scores
+import weight_error_file
 import fpl_export as fe
 import holdout_runs as hr
 import rotation_cumulative as rc
@@ -239,7 +239,7 @@ def margin_lines(errors, previous):
     parts = []
     for stat, e in sorted(errors["stats"].items()):
         before = old.get(stat, {}).get("error")
-        used = "" if e["samples"] >= encounter_scores.MEASURED_MIN_SAMPLES else ", not used yet"
+        used = "" if e["samples"] >= weight_error_file.MEASURED_MIN_SAMPLES else ", not used yet"
         change = f" (was {before:.2f})" if before is not None and abs(before - e["error"]) >= 0.005 else ""
         parts.append(f"{stat} {e['error']:.2f}{change}{used}")
     return [f"Gear score margins: each stat's error in Stamina equivalents, measured on {errors['runs']} runs "
