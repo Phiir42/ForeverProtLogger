@@ -7,6 +7,8 @@
 - Candidate swaps include Forever set thresholds. Timed spell power bonuses use proc uptime.
   Gear plans and tooltip caveats give the reason for omitted effects.
 - Gear plans honor equipped copy limits and score damage per block like the worn tooltip.
+- Event reports count pulls, sessions and weight after limiting the sample to nearby levels.
+  They apply the level cutoff only after excluding incomplete kills.
 - Enemy profiles store level, health and sample count in JSON rows so the PC refresh can write them.
 - After-run reports, advice comparisons and defensive studies select the correct attacker band again.
   Holdout forecasts and joint gear and rotation searches use the enemy health module for encounter setup.

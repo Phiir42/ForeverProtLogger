@@ -47,7 +47,11 @@ def summary_for(weighted, level, band):
     summary = history.summarize(selected, level).get(band)
     if not summary or None in summary["fight"].values():
         return None
-    return dict(summary, available=len(rows), observed=observed, sessions=len(sessions))
+    # summarize draws shapes from the nearest levels. Only the exposure audit replays all accepted rows.
+    pool = history.near_levels(selected)
+    return dict(summary, available=len(rows), observed=observed, complete_pulls=len(selected),
+                complete_weight=summary["weight"], complete_sessions=len(sessions),
+                pulls=len(pool), sessions=len({r["session"] for _, r in pool}), weight=sum(w for w, _ in pool))
 
 
 def party_curve(enemy):

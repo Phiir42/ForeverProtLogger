@@ -17,6 +17,23 @@ from test_rotation_observations import ALLY, LOG, ME, MOB, adv, row
 
 
 class Health(unittest.TestCase):
+    def test_count_only_pulls_used_to_draw_event_shapes(self):
+        from test_rotation_cumulative import row as pull
+        rows = [dict(pull("Solo", 47, mobs=1), session=session, level_offset=-2, level_weight=weight)
+                for session, weight in [("older", .1)] * 8 + [("a", 1.), ("b", .9)] * 4]
+        rows += [dict(rows[0], session="partial", level_weight=5., enemies=[])]
+        weighted = [(r["level_weight"], r) for r in rows]
+        with patch.object(health, "complete", side_effect=lambda r: bool(r["enemies"])), \
+                patch.object(health, "reproducible", return_value=True), \
+                patch.object(health, "dynamic_case", return_value=(None, ps.Encounter(mobs=mobs()), None)):
+            sample = health.summary_for(weighted, 49, "1 attacker")
+            cases = live.qualifying_cases(weighted, "1 attacker", sample, {}, None)
+        self.assertEqual((sample["pulls"], sample["sessions"]), (8, 2))
+        self.assertEqual(len(cases), sample["pulls"])
+        self.assertAlmostEqual(sample["weight"], sum(w for w, _ in cases))
+        self.assertEqual(sample["complete_pulls"], 16)
+        self.assertAlmostEqual(sample["complete_weight"], 8.4)
+
     def test_finite_roster_keeps_the_creature_swing_school(self):
         unit = dict(unit=1, level=20, armor=None, name="Elemental", first=0, focus=0, raw=100, hp=500,
                     swing_times=[1], other=[], health_events=[(2, False, 500, 0)], kind=dict(swing_school=16))
