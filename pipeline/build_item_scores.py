@@ -697,7 +697,7 @@ def measurement_key(data, guid, sessions, corrections=True, installed=None):
     orders the rotation comparison starts from."""
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
-    for part in ("event-weights-1", data, corrections, guid, *sessions.items(), orders):
+    for part in ("event-orders-2", data, corrections, guid, *sessions.items(), orders):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 

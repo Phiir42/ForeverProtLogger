@@ -282,7 +282,10 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         return measure(cases, (order, reserve), mana_value, runs, batch*len(cases)*runs)
 
     initial = tuple(choice["priority"]), choice["reserve"]
-    candidates = list(dict.fromkeys(variants(*initial, spells)))
+    options = variants(*initial, spells)
+    if choice.get("justice_place"):
+        options = ((with_justice(o, choice["justice_place"]), keep) for o, keep in options)
+    candidates = list(dict.fromkeys(options))
     batches = [[score(*key, batch) for key in candidates] for batch in range(2)]
     winners = [select(rows) for rows in batches]
     keys = [(r["priority"], r["reserve"]) for r in winners]
@@ -546,14 +549,18 @@ def with_justice(order, place):
     return order + (ps.JUSTICE,)
 
 
+def stunning_cases(full, spell):
+    return [(w, (replace(sheet, spells={**sheet.spells, ps.JUSTICE: spell}), enc, start))
+            for w, (sheet, enc, start) in full]
+
+
 def justice_check(full, key, mana_value, seed, spell):
     """Hammer of Justice's place in the order, on every qualifying pull. A stun delays the target's swings, spell
     hits and heals by its length (pull_sim). The rule is exorcism_check's: it goes in only when the order without
     it takes more damage than TOLERANCE past the least, or when it adds more than TOLERANCE of net threat."""
     order, reserve = key
     order = tuple(n for n in order if n != ps.JUSTICE)
-    stunning = [(w, (replace(sheet, spells={**sheet.spells, ps.JUSTICE: spell}), enc, start))
-                for w, (sheet, enc, start) in full]
+    stunning = stunning_cases(full, spell)
     rows = [measure(stunning, (order, reserve), mana_value, HAMMER_RUNS, seed)]
     for place in JUSTICE_PLACES:
         below = {ps.JUSTICE: LOW_HEALTH} if place == "low" else None
@@ -773,7 +780,7 @@ BOSS_BAND = "Single boss"
 
 
 def installed_orders(path):
-    """{band: (order, reserve)} of the pack bands in a RotationData.lua the PC built before, or {} without one."""
+    """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without one."""
     from slpp import slpp as lua
     try:
         text = path.read_text(encoding="utf-8")
@@ -783,15 +790,18 @@ def installed_orders(path):
     profiles = data.get("profiles") if isinstance(data, dict) else None
     out = {}
     for profile in profiles if isinstance(profiles, list) else ():
-        if isinstance(profile, dict) and profile.get("label") in history.PACKS and isinstance(profile.get("priority"), list):
-            out[profile["label"]] = (tuple(profile["priority"]), bool(profile.get("reserve")))
+        if not isinstance(profile, dict) or profile.get("label") not in history.BANDS:
+            continue
+        if isinstance(profile.get("priority"), list):
+            reserve = profile.get("reserve_shield", profile.get("reserve"))
+            out[profile["label"]] = (tuple(profile["priority"]), bool(reserve))
     return out
 
 
 def incumbent(choice, installed, spells):
     """The order the comparison starts from and keeps unless a challenger wins both trial batches and the
     confirmation: the installed order where it is still a valid candidate (stability of the advice; the PC
-    rebuilds the tables at every save), otherwise the timed search's choice. The installed order loses the
+    rebuilds the tables at every save), otherwise the full event search's choice. The installed order loses the
     abilities that rotation_report adds after the choice (Hammer of Wrath, Hammer of Justice)."""
     if not installed or choice.get("crusader"):
         return choice
@@ -800,6 +810,38 @@ def incumbent(choice, installed, spells):
         return choice
     return dict(choice, priority=list(order), reserve=installed[1] and ps.GROUND in order and ps.SHIELD in order,
                 installed=True)
+
+
+def checked_order(cases, start, mana_value, qualifying, justice):
+    """Test the priority with the stun that will actually precede its spells."""
+    def run(sample, initial, recorded):
+        def confirm(first, selected):
+            return [measure(recorded(), key, mana_value, CONFIRM_RUNS, 2*len(sample)*TRIALS)
+                    for key in (first, selected)]
+
+        return compare(sample, initial, mana_value, confirm, recorded=recorded)
+
+    checked = run(cases, start, qualifying)
+    if not justice or checked["faults"]:
+        return checked
+    picked = checked["choice"]
+    seed = (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000
+    test = justice_check(qualifying(), (tuple(picked["priority"]), picked["reserve"]), mana_value, seed, justice)
+    place = test["place"]
+    if place in ("first", "early", "last"):
+        initial = dict(start, priority=with_justice(tuple(start["priority"]), place), justice_place=place)
+        full = stunning_cases(qualifying(), justice)
+        revised = run(stunning_cases(cases, justice), initial, lambda: full)
+        # Recheck the stun position if it changed which spells or reserve won.
+        chosen = revised["choice"]
+        order = tuple(n for n in chosen["priority"] if n != ps.JUSTICE)
+        retest = test
+        if (order, chosen["reserve"]) != (tuple(picked["priority"]), picked["reserve"]):
+            retest = justice_check(qualifying(), (order, chosen["reserve"]), mana_value, seed, justice)
+        if not revised["faults"] and retest["place"] == place:
+            checked, test = revised, retest
+    checked["justice"] = test
+    return checked
 
 
 def refine(ch, sessions, cumulative, installed=None):
@@ -817,7 +859,7 @@ def refine(ch, sessions, cumulative, installed=None):
     armor = devotion_armor(ch)
     for band, row in cumulative["bands"].items():
         boss = band == BOSS_BAND
-        # A pack choice that opens with Crusader stays the timed search's; the boss order carries its opener in the
+        # A pack choice that opens with Crusader stays the full search's; the boss order carries its opener in the
         # priority, which variants() tests.
         if row["faults"] or not (boss or (band in history.PACKS and not row["choice"]["crusader"])):
             continue
@@ -838,13 +880,12 @@ def refine(ch, sessions, cumulative, installed=None):
                 memo.append(qualifying_cases(weighted, band, summary, fight, base))
             return memo[0]
 
-        def confirm(initial, selected, qualifying=qualifying, cases=cases):
-            return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
-                    for key in (initial, selected)]
-
         start = incumbent(dict(row["choice"], crusader=False) if boss else row["choice"],
                           (installed or {}).get(band), base.spells)
-        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
+        checked = checked_order(cases, start, cumulative["mana_value"], qualifying, justice)
+        if not checked["faults"] and ps.JUSTICE in checked["choice"]["priority"]:
+            # The other utility checks play this same order, including the stun.
+            memo[0] = stunning_cases(qualifying(), justice)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
         if ps.HAMMER in base.spells and not checked["faults"]:
@@ -863,11 +904,6 @@ def refine(ch, sessions, cumulative, installed=None):
                 qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath_spell(ch, stun=band != BOSS_BAND),
                 (exorcism, place) if place else None)
-        if justice is not None and not checked["faults"]:
-            c = checked["choice"]
-            checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
-                                               cumulative["mana_value"],
-                                               (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000, justice)
         worn = worn_devotion(ch, base) if armor and not checked["faults"] else None
         if worn is not None:
             c = checked["choice"]
@@ -880,18 +916,38 @@ def refine(ch, sessions, cumulative, installed=None):
         row["event"] = checked
 
 
+def historical_cases(ch, name, summary):
+    """Without reproducible kills, use recorded durations, pack sizes, mana and swing geometry."""
+    fight = dict(ch.fight, **summary["fight"])
+    fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"])
+    base = replay.event_setup(ch, fight)
+    cases = []
+    for shape in summary["shapes"]:
+        sheet, enc, start = replay.described_pull(base, dict(fight, BEHIND=shape["behind"]),
+                                                 shape["mobs"], shape["seconds"], shape["start"])
+        if name == BOSS_BAND:
+            enc = replace(enc, mobs=(replace(enc.mobs[0], boss=True), *enc.mobs[1:]))
+        cases.append((1., healed((sheet, enc, start))))
+    return cases
+
+
 def rotation_orders(ch, sessions, installed=None):
-    """Preserve both the cumulative comparison and the independent event check for the report. `installed` holds
-    the orders of the table built before (live_encounters.installed_orders)."""
-    level = ch.char["LEVEL"]
+    """Search all orders, then check the incumbent and close variants on independent trials and recorded pulls."""
+    def setup(weighted, name, summary):
+        finite = finite_setup(ch, weighted, name)
+        if finite:
+            summary, fight, base = finite
+            cases = [(1., healed(enemy_health.dynamic_case(base, fight, s))) for s in summary["shapes"]]
+        else:
+            cases = historical_cases(ch, name, summary)
 
-    def rules(mobs, enemy):
-        fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
-        fight.update(enemy, N_MOBS=mobs, T_PULL=30, MOB_ARMOR=rt.af.mob_armor(enemy["MOB_LVL"]))
-        r = rt.rules_for(ch, ch.formula_data(fight), fight, haste=rt.typical_haste(ch.data))[0]
-        return replace(r, wisdom=None, actions={k: v for k, v in r.actions.items() if k != "Seal of Wisdom"})
+        def score(order, reserve):
+            # Separate paired streams from the two refinement batches and their confirmations.
+            return measure(cases, (order, reserve), 0., TRIALS, 10_000_000)
 
-    cumulative = history.build(sessions, level, rules)
+        return cases[0][1][0].spells, score, summary
+
+    cumulative = history.build(sessions, ch.char["LEVEL"], setup, select)
     refine(ch, sessions, cumulative, installed)
     return cumulative
 
@@ -911,5 +967,9 @@ def orders(ch, sessions, cumulative=None):
 def choice(row):
     event = row.get("event")
     if event and not event["faults"]:
-        return dict(event["choice"], crusader=False)
+        # The gear and seal calculations build their own spell sets. band_order inserts the checked stun.
+        result = dict(event["choice"], crusader=False)
+        if ps.JUSTICE in result.get("priority", ()):
+            result["priority"] = tuple(n for n in result["priority"] if n != ps.JUSTICE)
+        return result
     return row["choice"]

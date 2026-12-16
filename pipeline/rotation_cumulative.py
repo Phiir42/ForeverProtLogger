@@ -1,7 +1,7 @@
 """Choose each pull size's ability order from every recorded dungeon pull, weighted toward the current level.
 
-The objective follows the tank's priorities in order: damage taken first, then threat with unspent mana valued
-at what the next pull would buy with it. Each choice carries the numbers behind it for the rotation report."""
+The event simulator measures each order on the same pulls. Every choice carries a comparison with
+each ability removed for the rotation report."""
 from itertools import permutations
 import json
 import math
@@ -10,7 +10,6 @@ from statistics import median
 from pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
 from pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 import upcoming_dungeons
-from rotation_search import run_priority
 
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
@@ -24,9 +23,8 @@ SHAPES = 24         # fight shapes simulated per band
 # measurement: the rotation controls 7 to 18% of the damage taken, and a 2% difference is below the pull-to-pull
 # spread of the healing received.
 TAKEN_TOLERANCE = 0.02
-# Orders within this share of the best value count as tied. The tie goes to the order that keeps more
-# abilities, so one is dropped only when that gains more than the model can resolve, then to less damage taken
-# and an earlier Holy Shield. Reordering the same abilities moves threat by under 1% in every band, well inside the
+# The separate joint gear search ties threat within this share. Reordering the same abilities
+# moves threat by under 1% in every band, well inside the
 # formulas' 5 to 19% error against the logs (docs/parser-validation.md).
 VALUE_TOLERANCE = 0.01
 MAX_MOBS = 8
@@ -303,24 +301,10 @@ def summarize(weighted, level, every_pull=None):
     return out
 
 
-def simulate(rules, names, shape, *, reserve=False, crusader=False):
-    """One order on one fight shape with the seal already cast before the pull, as the addon advises."""
-    keep = {GROUND: rules.actions[SHIELD].cost} if reserve and SHIELD in rules.actions else {}
-    extra = {}
-    if rules.melee_swing_seconds:
-        count = int(shape["seconds"] / rules.melee_swing_seconds)
-        extra["crusader_refresh_times"] = [k * rules.melee_swing_seconds for k in range(1, count + 1)]
-    start = shape["start"] * rules.max_mana
-    result = run_priority(rules, shape["seconds"], start, [n for n in names if n in rules.actions], mana_reserve=keep,
-                          shield_window=5, target_counts=[(0, shape["mobs"])],
-                          initial_seal=CRUSADER if crusader else FURY, initial_seal_remaining=28, **extra)
-    taken = result.damage_taken if rules.base_damage_per_second else 0.0
-    return result.threat, taken, start - result.mana_remaining
-
-
 def candidates(actions, opener):
     """Orders in cast order. With the Crusader opener, Fury follows the first Judgement: both Judgements are
     held while Crusader's debuff is on the target and Fury is not up."""
+    judgements = [n for n in (JUDGE, SWIFT) if n in actions]
     core = [n for n in (SHIELD, STRIKE, FURY, GROUND) if n in actions]
     # Holy Shield and Seal of Fury stay in every order: the shield is the rotation's defense, and the seal table
     # decides which seal is up, so the list only places Fury's refresh.
@@ -332,76 +316,10 @@ def candidates(actions, opener):
         use_ground = GROUND in pool
         for order in permutations(pool):
             for reserve in ((False, True) if use_ground and SHIELD in pool else (False,)):
-                yield [JUDGE, SWIFT, *order], reserve, False
-                if opener and CRUSADER in actions and FURY in pool:
+                yield [*judgements, *order], reserve, False
+                if opener and CRUSADER in actions and FURY in pool and JUDGE in actions:
                     rest = [n for n in order if n != FURY]
-                    yield [CRUSADER, JUDGE, FURY, SWIFT, *rest], reserve, True
-
-
-class Band:
-    """One band's fight shapes and the simulator rules for each enemy count."""
-
-    def __init__(self, name, summary, rules_for):
-        self.name, self.summary, self.shapes = name, summary, summary["shapes"]
-        self.rules_for, self.rules = rules_for, {}
-        self.seconds = sum(s["seconds"] for s in self.shapes)
-
-    def at(self, mobs):
-        if mobs not in self.rules:
-            self.rules[mobs] = self.rules_for(mobs, self.summary["fight"])
-        return self.rules[mobs]
-
-    def total(self, names, reserve=False, crusader=False):
-        """Threat and damage taken per second of combat, and mana spent per pull, over every shape."""
-        sums = [0.0, 0.0, 0.0]
-        for shape in self.shapes:
-            for i, value in enumerate(simulate(self.at(shape["mobs"]), names, shape, reserve=reserve, crusader=crusader)):
-                sums[i] += value
-        return dict(priority=names, reserve=reserve, crusader=crusader, threat=sums[0] / self.seconds,
-                    taken=sums[1] / self.seconds, spend=sums[2] / len(self.shapes))
-
-    def choose(self, mana_value):
-        """The order for this band and every candidate's totals."""
-        # The boss order tests Crusader. The client checks classification and the named lifetime before use
-        # (docs/parser-validation.md, 13 December, single-target threat by duration).
-        rows = [self.total(*c) for c in candidates(self.at(1).actions, self.name == "Single boss")]
-        least = min(r["taken"] for r in rows)
-        safe = [r for r in rows if r["taken"] <= least * (1 + TAKEN_TOLERANCE) + 1e-9]
-        per_second = len(self.shapes) / self.seconds          # mana per pull to mana per second of combat
-        for r in rows:
-            r["value"] = r["threat"] - mana_value * r["spend"] * per_second
-        # Adding Holy Strike can change the cost of keeping Consecration, and vice versa.
-        # Both single removals already occur in the search. Check them before accepting
-        # an extension outside the original survival tolerance.
-        lookup = {(tuple(r["priority"]), r["reserve"], r["crusader"]): r for r in rows}
-
-        def consistent(row):
-            without = {name: lookup[removal(row, name)] for name in (GROUND, STRIKE) if name in row["priority"]}
-            return not faults(row, without, self.at(1).actions, mana_value * per_second)
-
-        top = max(r["value"] for r in safe)
-        tied = [r for r in safe if r["value"] >= top - abs(top) * VALUE_TOLERANCE]
-        best = min(tied, key=lambda r: (-len(r["priority"]), round(r["taken"], 6), r["priority"].index(SHIELD) if SHIELD in r["priority"]
-                                        else 99, -r["value"]))
-        # The limit above is measured from the single least-damage order, so an order can miss it by a fraction
-        # of a point. Dropping an ability is justified only when the same abilities without it take more than
-        # the tolerance less damage: the simulator's damage taken is 12% off per pull against the logs
-        # (docs/parser-validation.md), so a smaller difference between two orders is a tie, and ties keep the
-        # ability.
-        while True:
-            longer = [r for r in rows if r["crusader"] == best["crusader"]
-                      and len(r["priority"]) == len(best["priority"]) + 1 and set(best["priority"]) < set(r["priority"])
-                      and r["taken"] <= best["taken"] * (1 + TAKEN_TOLERANCE)
-                      and r["value"] >= best["value"] - abs(best["value"]) * VALUE_TOLERANCE
-                      and consistent(r)]
-            if not longer:
-                return best, rows, least
-            best = max(longer, key=lambda r: (r["value"], -r["taken"]))
-
-    def without(self, best, name):
-        """The chosen order with one ability removed: what that ability is worth in this band."""
-        names, reserve, crusader = removal(best, name)
-        return self.total(list(names), reserve, crusader)
+                    yield [CRUSADER, JUDGE, FURY, *judgements[1:], *rest], reserve, True
 
 
 def removal(row, name):
@@ -412,19 +330,57 @@ def removal(row, name):
     return names, row["reserve"] and GROUND in names and SHIELD in names, crusader
 
 
-def ground_price(rows, seconds):
-    """Threat per mana of Consecration: the best order with it against the best without it."""
+def ground_price(rows):
+    """Threat per extra mana on 2-4 attackers. Compare total threat per pull because kill times can change."""
     def top(used):
         group = [r for r in rows if (GROUND in r["priority"]) == used and not r["crusader"]]
         return max(group, key=lambda r: r["threat"]) if group else None
-    with_ground, without = top(True), top(False)
-    if not with_ground or not without or with_ground["spend"] - without["spend"] < 1:
+
+    a, b = top(True), top(False)
+    if not a or not b or a["spend"] - b["spend"] < 1:
         return None
-    return (with_ground["threat"] - without["threat"]) * seconds / (with_ground["spend"] - without["spend"])
+    return (a["threat"] * a["seconds"] - b["threat"] * b["seconds"]) / (a["spend"] - b["spend"])
 
 
-def build(sessions, level, rules_for):
-    """Orders for every band with enough weighted pulls, plus the evidence for the report."""
+def faults(best, without, actions, select):
+    """Use the same survival, threat and damage comparison for a removal as for the order."""
+    found = []
+    if SHIELD in actions and SHIELD not in best["priority"]:
+        found.append("Holy Shield is known but not in the order")
+    for name in (GROUND, STRIKE):
+        if name in without and select([best, without[name]]) is not best:
+            found.append(f"dropping {name} wins the event comparison")
+    return found
+
+
+def choose(rows, actions, measure, select, mana_value):
+    """Only consistent orders can win. Every optional removal is itself in the search."""
+    def priced(row):
+        return dict(row, value=row["threat"] - mana_value * row["spend"] / row["seconds"])
+
+    lookup = {(tuple(r["priority"]), r["reserve"], r["crusader"]): priced(r) for r in rows}
+
+    def omit(row, name):
+        key = removal(row, name)
+        if key not in lookup:
+            order, reserve, crusader = key
+            lookup[key] = priced(dict(measure(order, reserve), crusader=crusader))
+        return lookup[key]
+
+    consistent = []
+    for r in list(lookup.values()):
+        without = {n: omit(r, n) for n in (GROUND, STRIKE) if n in r["priority"]}
+        if not faults(r, without, actions, select):
+            consistent.append(r)
+    # The documented tie order keeps more abilities, then less damage and earlier Holy Shield.
+    consistent.sort(key=lambda r: (-len(r["priority"]), r["taken"],
+                                   r["priority"].index(SHIELD) if SHIELD in r["priority"] else 99, -r["value"]))
+    best = select(consistent)
+    return best, {n: omit(best, n) for n in best["priority"] if n != SWIFT}
+
+
+def build(sessions, level, setup, select):
+    """Measure every order with the same event trials. The 2-4 band prices mana for every band."""
     weighted = weigh(sessions, level)
     kept = carry(sessions) or 0.0
     out = dict(carry=kept, mana_value=0.0, bands={}, rows_used=len(weighted),
@@ -432,39 +388,20 @@ def build(sessions, level, rules_for):
     for name, summary in summarize(weighted, level).items():
         if not summary["shapes"] or None in summary["fight"].values():
             continue
-        band = Band(name, summary, rules_for)
-        best, rows, least = band.choose(out["mana_value"])
+        actions, measure, sample = setup(weighted, name, summary)
+        # Moving Fury behind Judgement makes multiple boss permutations identical.
+        unique = dict.fromkeys((tuple(order), reserve, opener)
+                               for order, reserve, opener in candidates(actions, name == "Single boss"))
+        rows = [dict(measure(order, reserve), crusader=opener) for order, reserve, opener in unique]
         if name == "2-4 attackers":
-            # Mana left after a pull is worth what the next pull's least efficient purchase returns, times the
-            # share that carries over. On packs that purchase is Consecration.
-            price = ground_price(rows, band.seconds / len(band.shapes))
-            if price:
+            price = ground_price(rows)
+            if price is not None:
                 out.update(mana_value=kept * max(0.0, price), ground_price=price)
-                best, rows, least = band.choose(out["mana_value"])
-        without = {n: band.without(best, n) for n in best["priority"] if n != SWIFT}
-        per_second = len(band.shapes) / band.seconds
-        out["bands"][name] = dict({k: v for k, v in summary.items() if k != "shapes"}, shapes=len(summary["shapes"]),
-                                  choice=best, least_taken=least, candidates=len(rows), without=without,
-                                  faults=faults(best, without, band.at(1).actions, out["mana_value"] * per_second))
+        best, without = choose(rows, actions, measure, select, out["mana_value"])
+        out["bands"][name] = dict({k: v for k, v in summary.items() if k != "shapes"}, shapes=len(sample["shapes"]),
+                                  measured_pulls=sample["pulls"], choice=best, candidates=len(rows), without=without,
+                                  faults=faults(best, without, actions, select))
     return out
-
-
-def faults(best, without, actions, mana_per_second):
-    """Ways the chosen order contradicts what each ability is worth. An empty list is the expected result:
-    anything here means the choice and the per-ability numbers disagree and the order should not be trusted."""
-    found = []
-    if SHIELD in actions and SHIELD not in best["priority"]:
-        found.append("Holy Shield is known but not in the order")
-    value = best["threat"] - mana_per_second * best["spend"]
-    for name, row in without.items():
-        if name not in (GROUND, STRIKE):
-            continue            # the others are in every order (candidates), so the table reports them only
-        if row["taken"] < best["taken"] * (1 - TAKEN_TOLERANCE):
-            found.append(f"dropping {name} lowers damage taken by more than {TAKEN_TOLERANCE:.0%}")
-        elif (row["taken"] <= best["taken"] * (1 + TAKEN_TOLERANCE)
-              and row["threat"] - mana_per_second * row["spend"] > value + abs(value) * VALUE_TOLERANCE):
-            found.append(f"dropping {name} raises threat net of mana")
-    return found
 
 
 def report(result, band_lines=None):
@@ -478,10 +415,8 @@ def report(result, band_lines=None):
              "", f"Mana carried into the next pull: {result['carry']:.2f} of what is left (least-squares slope over "
              "consecutive pulls). Unspent mana is valued at "
              f"{result['mana_value']:.2f} threat per mana: that share times Consecration's return on 2-4 attackers.",
-             "", "The order is the one with the most threat net of mana among the orders whose damage taken is within "
-             f"{TAKEN_TOLERANCE:.0%} of the least. An ability that order leaves out is put back when the order "
-             f"with it takes at most {TAKEN_TOLERANCE:.0%} more damage than the one without it and its threat net "
-             f"of mana is not more than {VALUE_TOLERANCE:.0%} lower.", ""]
+             "", "The event simulator compares survival cost in healer mana, then threat net of mana, then damage. "
+             "Each optional ability must also pass the same comparison against removing it.", ""]
     lines += upcoming_dungeons.lines(result.get("projected"))
     for band, b in result["bands"].items():
         c, f = b["choice"], b["fight"]
@@ -491,13 +426,14 @@ def report(result, band_lines=None):
                   f"swing before armor, one swing per {f['MOB_SPEED']:.2f} s from each living enemy.", "",
                   "Order: " + " > ".join(c["priority"]) + (". Holy Shield's mana is kept before Consecration."
                                                           if c["reserve"] else "."),
-                  f"{c['threat']:.0f} threat per second, {c['taken']:.1f} damage taken per second, {c['spend']:.0f} "
-                  f"mana per pull, over {b['shapes']} fight shapes and {b['candidates']} orders.", "",
+                  f"{c['threat']:.0f} threat per second, {c['taken']:.1f} damage taken per pull, {c['spend']:.0f} "
+                  f"mana per pull, over {b['shapes']} shapes from {b['measured_pulls']} pulls "
+                  f"and {b['candidates']} orders.", "",
                   "| Without | Threat | Damage taken | Mana per pull |", "|---|---:|---:|---:|"]
         for name, row in b["without"].items():
             if row:
                 name = "Both Judgements" if name == JUDGE else name
-                lines.append(f"| {name} | {row['threat'] / c['threat'] - 1:+.1%} | "
+                lines.append(f"| {name} | {(row['threat'] / c['threat'] - 1) if c['threat'] else 0:+.1%} | "
                              f"{(row['taken'] / c['taken'] - 1) if c['taken'] else 0:+.1%} | "
                              f"{row['spend'] - c['spend']:+.0f} |")
         lines += ["", "Consistency check: " + ("passed." if not b["faults"] else "FAILED: " + "; ".join(b["faults"]) + "."),

@@ -273,6 +273,32 @@ class BossOrder(unittest.TestCase):
         found = [o for o, _ in le.variants(order, False, {})]
         self.assertIn((ps.JUDGE, ps.FURY, ps.SHIELD), found)
 
+    def test_opening_stun_can_reverse_an_order_change(self):
+        import live_encounters as le
+        sheet = setup()
+        cases = [(1., (sheet, None, None))]
+        start = dict(priority=[ps.JUDGE, ps.SHIELD], reserve=False)
+        selected = dict(start, priority=[*start["priority"], ps.GROUND])
+        stun = ps.Spell(cost=50, cooldown=60)
+        calls = []
+
+        def compare(sample, initial, value, confirm, recorded):
+            calls.append(initial["priority"])
+            if len(calls) == 1:
+                return dict(choice=selected, faults=[])
+            for group in (sample, recorded()):
+                self.assertIs(group[0][1][0].spells[ps.JUSTICE], stun)
+            return dict(choice=initial, faults=[])
+
+        with mock.patch.object(le, "compare", compare), mock.patch.object(
+                le, "justice_check", return_value=dict(place="first")) as placement:
+            result = le.checked_order(cases, start, 2., lambda: cases, stun)
+        self.assertEqual(calls, [start["priority"], (ps.JUSTICE, ps.JUDGE, ps.SHIELD)])
+        self.assertEqual(placement.call_count, 2)
+        self.assertEqual(result["choice"]["priority"], calls[-1])
+        self.assertEqual(le.choice(dict(event=result))["priority"], (ps.JUDGE, ps.SHIELD))
+        self.assertNotIn(ps.JUSTICE, sheet.spells)
+
     def test_the_boss_band_is_compared_from_its_order_with_the_opener(self):
         import live_encounters as le
         sheet = setup()
