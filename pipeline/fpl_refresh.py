@@ -28,6 +28,7 @@ import threading
 import time
 from uuid import uuid4
 
+from after_run_job import AfterRunJob
 import fpl_common
 
 import fpl_logs
@@ -661,7 +662,7 @@ def export_neighbors(run, candidates, current, generate, sv):
             mark_outdoor(kept)
 
 
-def build_tables(sv, deploy, refine, build, verify, game_sv=None):  # noqa: C901
+def build_tables(sv, deploy, refine, build, verify, game_sv=None):
     """Build from the save copy sv and install beside game_sv, which defaults to sv."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()
@@ -686,79 +687,105 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):  # noqa: C901
 
     refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)
 
-    report = None                     # the performance report's Background step, started with the first export
+    search = _RunSearch(current, snaps, runs(db), sv, game_sv, (deploy, refine, build, verify), generate, log)
     try:
-        candidates = runs(db)
-        # The tables and the advice are for enemies near the character's level, and dungeon enemies come first: outdoor
-        # enemies of the same level hit for less than half as much (105 against 250 at level 46, 12 December), which
-        # leaves block value worth nothing and the survival model without a time to death. The stages, in order: the
-        # newest dungeon run whose median attacker is within LEVEL_GAP levels (up to FAR_RUNS runs further below are
-        # passed over); a near dungeon run's export kept on disk; the newest near outdoor run; a near run that had
-        # fewer than MIN_TABLE_PULLS pulls; the newest run passed over.
-        far, thin = [], []
-        for stage in ("near", "saved", "outdoor", "thin", "far"):
-            allow_far = stage == "far"
-            if stage == "saved":
-                # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
-                # combat log; its worn gear is the gear of its own snapshot.
-                attempts = kept_runs(db, snaps, fpl_sv.level_of(current), log)
-            elif stage in ("near", "outdoor"):
-                attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
-            else:
-                attempts = far if allow_far else thin
-            for run in attempts:
-                pair = run_export(run, stage, current, snaps, generate, sv, log)
-                if pair is SKIP:
-                    continue
-                if pair is False:
-                    return False, log
-                export, reference = pair
-                gap = enemy_gap(export) if stage in ("near", "outdoor") else None
-                if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
-                    far.append(run)
-                    passed_over = (f"Passed over {run['instance']} from {local(run['since'])}: its "
-                                   f"enemies are {gap:g} levels below you.")
-                else:
-                    passed_over = None
-                if report is None and stage != "saved":
-                    report = performance_report(generate, slug(run), export, reference, sv)
-                if passed_over:
-                    log.append(passed_over)
-                    continue
-                if allow_far:
-                    log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
-                if reference is None:
-                    continue
-                single = export, reference
-                if stage in ("near", "outdoor", "thin"):
-                    export_neighbors(run, candidates, current, generate, sv)
-                if not allow_far:
-                    pooled, note = pool([export] if reference == export else [export, reference], run["level"],
-                                        fpl_sv.level_of(current), outdoor=bool(run.get("outdoor")))
-                    export, reference = pooled[0], pooled[-1]
-                    if note:
-                        log.append(note)
-                if stage in ("near", "outdoor"):
-                    count = measured_pulls(export)
-                    if count is not None and count < MIN_TABLE_PULLS:
-                        thin.append(run)
-                        log.append(f"Passed over {run['instance']} from {local(run['since'])} for "
-                                   f"now: {count} pulls with "
-                                   f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
-                        continue
-                result = build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify,
-                                           generate, log)
-                if result is SKIP:
-                    continue
-                return result
+        for stage in STAGES:
+            for run in search.stage_runs(stage, db):
+                result = search.attempt(run, stage)
+                if result is not None:
+                    return result
         verify()
         log.append("No usable dungeon run: nothing changed.")
         return None, log
     finally:
-        if report is not None:
-            report.join(log)
+        if search.report is not None:
+            search.report.join(log)
         if cache is not None:
             cache.close()
+
+
+# The tables and the advice are for enemies near the character's level, and dungeon enemies come first: outdoor
+# enemies of the same level hit for less than half as much (105 against 250 at level 46, 12 December), which leaves
+# block value worth nothing and the survival model without a time to death. The stages, in order: the newest dungeon
+# run whose median attacker is within LEVEL_GAP levels (up to FAR_RUNS runs further below are passed over); a near
+# dungeon run's export kept on disk; the newest near outdoor run; a near run that had fewer than MIN_TABLE_PULLS
+# pulls; the newest run passed over.
+STAGES = ("near", "saved", "outdoor", "thin", "far")
+
+
+class _RunSearch:
+    """build_tables' search for the run to build from: the runs passed over so far (far, thin) and the performance
+    report's Background step, started with the first export."""
+
+    def __init__(self, current, snaps, candidates, sv, game_sv, build_args, generate, log):
+        self.current, self.snaps, self.candidates = current, snaps, candidates
+        self.sv, self.game_sv, self.build_args = sv, game_sv, build_args
+        self.generate, self.log = generate, log
+        self.far, self.thin, self.report = [], [], None
+
+    def stage_runs(self, stage, db):
+        """The runs a stage tries, in order. The far and thin stages retry the runs passed over before them."""
+        if stage == "saved":
+            # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
+            # combat log; its worn gear is the gear of its own snapshot.
+            return kept_runs(db, self.snaps, fpl_sv.level_of(self.current), self.log)
+        if stage in ("near", "outdoor"):
+            return [r for r in self.candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
+        return self.far if stage == "far" else self.thin
+
+    def attempt(self, run, stage):
+        """Export run and build from it. None: try the next run; otherwise build_tables' (ok, log)."""
+        log = self.log
+        pair = run_export(run, stage, self.current, self.snaps, self.generate, self.sv, log)
+        if pair is SKIP:
+            return None
+        if pair is False:
+            return False, log
+        export, reference = pair
+        if self._passed_over_far(run, stage, export, reference) or reference is None:
+            return None
+        single = export, reference
+        if stage in ("near", "outdoor", "thin"):
+            export_neighbors(run, self.candidates, self.current, self.generate, self.sv)
+        if stage != "far":
+            pooled, note = pool([export] if reference == export else [export, reference], run["level"],
+                                fpl_sv.level_of(self.current), outdoor=bool(run.get("outdoor")))
+            export, reference = pooled[0], pooled[-1]
+            if note:
+                log.append(note)
+        if stage in ("near", "outdoor") and self._too_few_pulls(run, export):
+            return None
+        deploy, refine, build, verify = self.build_args
+        result = build_and_install(export, reference, single, stage, self.sv, self.game_sv, deploy, refine, build,
+                                   verify, self.generate, log)
+        return None if result is SKIP else result
+
+    def _passed_over_far(self, run, stage, export, reference):
+        """Start the performance report with the first export, and pass over a near run whose enemies are more
+        than LEVEL_GAP levels below you (keeping it for the far stage). True when passed over."""
+        gap = enemy_gap(export) if stage in ("near", "outdoor") else None
+        far = gap is not None and gap > LEVEL_GAP and len(self.far) < FAR_RUNS
+        if far:
+            self.far.append(run)
+        if self.report is None and stage != "saved":
+            self.report = performance_report(self.generate, slug(run), export, reference, self.sv)
+        if far:
+            self.log.append(f"Passed over {run['instance']} from {local(run['since'])}: its "
+                            f"enemies are {gap:g} levels below you.")
+        elif stage == "far":
+            self.log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
+        return far
+
+    def _too_few_pulls(self, run, export):
+        """Keep a run with fewer than MIN_TABLE_PULLS pooled pulls for the thin stage. True when passed over."""
+        count = measured_pulls(export)
+        if count is None or count >= MIN_TABLE_PULLS:
+            return False
+        self.thin.append(run)
+        self.log.append(f"Passed over {run['instance']} from {local(run['since'])} for "
+                        f"now: {count} pulls with "
+                        f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
+        return True
 
 
 def write_status(log):
@@ -872,51 +899,6 @@ def code_revision():
     return " ".join(result.stdout.split()) if result.returncode == 0 else None
 
 
-class AfterRunJob:
-    """after_run.py --auto as a child process, started while no save waits to be built and stopped when one
-    arrives, so the comparison never delays the tables. A stopped comparison starts over at the next quiet moment."""
-
-    LOOK_S = 300              # seconds between looks for a finished run without a report
-
-    def __init__(self, work=None):
-        self.work, self.proc, self.looked = work or WORK, None, -self.LOOK_S
-
-    def running(self):
-        return self.proc is not None and self.proc.poll() is None
-
-    def stop(self):
-        if not self.running():
-            return
-        if os.name == "nt":       # the comparison's worker processes are the child's children
-            try:
-                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
-                               creationflags=NO_WINDOW, timeout=60)
-            except (OSError, subprocess.SubprocessError):
-                pass
-        self.proc.terminate()
-        try:
-            self.proc.wait(30)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-        self.proc = None
-
-    def start_if_due(self, now=None):
-        now = time.monotonic() if now is None else now
-        if self.running() or now - self.looked < self.LOOK_S:
-            return False
-        self.looked = now
-        import run_predictions
-        if not run_predictions.pending(self.work):
-            return False
-        log = self.work / "after-run.log"
-        out = log.open("ab")
-        self.proc = subprocess.Popen([PY, str(ROOT / "pipeline" / "after_run.py"), "--auto"], cwd=ROOT, stdout=out,
-                                     stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
-                                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        out.close()
-        return True
-
-
 def drop_old_builds():
     """Remove the build folders of builds whose process was ended before it could clean up."""
     try:
@@ -940,7 +922,7 @@ def watch(sv, interval, refine, deploy=True):
     cfg = fpl_common.load_constants()
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
-    after = AfterRunJob()
+    after = AfterRunJob(WORK)
     while True:
         version = file_version(sv)
         if version and version[0] != seen:
