@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.120: Cleanse cue leaves the client's aura slot alone
+
+### Fixed
+
+- The Cleanse cue no longer raises "Attempt to access forbidden object from code tainted by an AddOn" (Dispel.lua
+  line 108, Alcaz Prison, 16 December 2026). Once the client puts an aura in an AuraContainer slot, the slot and the
+  cue's tints and icons parented to it are closed to addon code, in and out of combat. Each call on them now checks
+  `IsForbidden` first and skips a closed object; the tints keep their last places until the slot opens again, and
+  `FPLRotationDB.workarounds.dispel.closed` records the time a call was skipped.
+
 ## 2026-12-16: Percent of Spirit and armor, spell damage taken debuff
 
 "Increases Spirit by 5%" and "Increases your Armor contribution from items by 4%" now count as that share of your
