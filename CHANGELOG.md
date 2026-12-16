@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.112
+
+The addon records its own checks during play (`SelfCheck.lua`): a row per login in `FPLRotationDB.self_checks` with
+the version and generated tables the client loaded and whether the styled panel attached, and at logout the client's
+blocked-action reports and the addon's errors since login; each pull row gains `check` with the panel's refresh count
+and time (debugprofilestop) and the highlight check, which reads each highlighted button's slot again every 2 s and
+counts a slot that holds another spell. Nothing is shown. `pipeline/self_checks.py` compares the rows with the
+installed addon and writes `inputs/auto/in-game-checks.md`; the refresh runs it on every build.
+workflow/IN_GAME_CHECKS.md lists what is now automatic and the four items that still need a person.
+
 ## 2026-12-15: Shorter export, refresh and gear evaluation functions
 
 `fpl_export.build`, `fpl_refresh.build_tables` and `model_modes.evaluate_gear` were 316, 254 and 242 lines. Their

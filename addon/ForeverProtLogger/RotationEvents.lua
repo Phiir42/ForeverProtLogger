@@ -112,6 +112,7 @@ function R.startPull()
         instance = kind ~= "none" and kind or nil, accuracy = {} }
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
+    if R.selfCheck then R.selfCheck.startPull() end
     if R.sampling then R.sampling(true) end
     if data() then
         seedPlates()
@@ -166,6 +167,7 @@ function R.endPull()
     local unknown = why == "default" or why == "inferred"
     local label = unknown and "Count unknown" or (final and final.label)
     R.pull, R.last = nil, p
+    local check = R.selfCheck and R.selfCheck.endPull()
     if R.sampling then R.sampling(false) end
     R.auras_changed = true          -- the buff check and prep list, cleared in the pull, are read again at once
     if not d then return end
@@ -195,7 +197,7 @@ function R.endPull()
         attackers = p.peak or p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
         instance = p.instance, objectives = p.objectives, uncertain = unknown or p.uncertain, groundCasts = p.groundCasts,
         profile = label, profileSource = why, data_snapshot = d.snapshot_id, lastCount = p.lastCount,
-        pairCasts = p.pairCasts, bossProfile = p.bossProfile }
+        pairCasts = p.pairCasts, bossProfile = p.bossProfile, check = check }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
     R.dirty = true
 end

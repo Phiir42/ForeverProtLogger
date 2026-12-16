@@ -498,9 +498,18 @@ def refresh(sv, deploy=True, refine=True, expected_version=None):
 SKIP = object()
 
 
-def refresh_calibrations(consts, db, snaps, sv, verify, log):
-    """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs.
-    A failure is logged and keeps the previous files."""
+def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
+    """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs,
+    and the in-game self-check report (self_checks.py) against the addon installed beside game_sv. A failure is
+    logged and keeps the previous files."""
+    import self_checks
+    try:
+        results = self_checks.refresh(sv, addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
+        failed = [name for name, result, _ in results if result == "fail"]
+        log.append("In-game self-checks: " + (f"{len(failed)} failed ({', '.join(failed)}). See in-game-checks.md."
+                                               if failed else "no failure. See in-game-checks.md."))
+    except (OSError, ValueError, IndexError, fe.Stop) as exc:
+        log.append(f"Could not check the in-game self-checks. {exc}")
     if consts.get("character", {}).get("guid"):
         import wisdom_calibration
         try:
@@ -643,7 +652,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
             os.replace(build / publish_as.name, publish_as)
         return ok
 
-    refresh_calibrations(consts, db, snaps, sv, verify, log)
+    refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)
 
     def window_of(run):
         return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
