@@ -24,8 +24,9 @@ equivalents(effect, rates) turns one record into the model's swap stats ("Item H
 per s", "Stamina" and the rest) for one encounter, from the rates of rates(inputs): your landed weapon hits, your
 harmful spells, the swings that land on you, the pull's length and the time between pulls. Proc rates follow
 model/procs.py (a cooldown after each proc). A use effect is used once per cooldown of dungeon time, spread over
-the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is saved for bosses: ready on
-every boss profile and unused on trash (Chris, 16 December; uses_per_pull).
+the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is saved for bosses: unused on
+trash, and on a boss profile ready for the share of boss pulls BOSS_READY gives for its cooldown (Chris, 16
+December; uses_per_pull).
 
 DEFAULTS gives the rate a proc uses when its tooltip states none; each entry says its source or that it is a
 judgement. A use effect that summons or creates something is valued as the product in model/item_products.py.
@@ -525,19 +526,36 @@ DEFAULTS = dict(
     fear_lost_share=0.78,
     # Chris (16 Dec): a trinket use with a long cooldown is saved for bosses, not spent on trash. From this cooldown
     # up, a use is ready on every boss profile and counts nothing on trash; shorter ones are used on cooldown, spread
-    # over the pulls. 5 min: the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart),
-    # so a 5 to 10 min cooldown is back by the next boss. Real cooldown timing waits for a whole-run simulation.
+    # over the pulls. 5 min: the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart).
     long_use_s=300.0,
 )
+# (cooldown seconds, share of boss pulls a use is ready on) when the use is spent on every boss pull it is ready
+# for. Measured by pipeline/whole_runs.py (boss_ready) on the 47 boss pulls of the nine runs of 1 to 16 December
+# 2026 (The Drowned City, Atal'Byzal, Uldaman twice, Krol'dok Stronghold twice, Zul'Farrak, Maraudon, Alcaz
+# Prison; a boss pulled again after a wipe counts again). docs/validation/2026-12-16.md, "Whole dungeon runs".
+BOSS_READY = ((120, 0.96), (180, 0.91), (300, 0.77), (480, 0.64), (600, 0.60), (900, 0.53), (1200, 0.40),
+              (1800, 0.36))
+
+
+def boss_ready(cooldown):
+    """BOSS_READY's share for a cooldown: linear between its points, its first and last share outside them."""
+    points = BOSS_READY
+    if cooldown <= points[0][0]:
+        return points[0][1]
+    for (a, x), (b, y) in zip(points, points[1:]):
+        if cooldown <= b:
+            return x + (y - x) * (cooldown - a) / (b - a)
+    return points[-1][1]
 
 
 def uses_per_pull(cooldown, interval, boss, defaults=None):
-    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) is saved for bosses, so 1 on a boss
-    profile and 0 on trash; a shorter one is used on cooldown, min(1, PULL_INTERVAL / cooldown)."""
+    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) is saved for bosses, so 0 on trash
+    and boss_ready(cooldown) on a boss profile; a shorter one is used on cooldown, min(1, PULL_INTERVAL /
+    cooldown)."""
     if not cooldown:
         return 0.0
     if cooldown >= (defaults or DEFAULTS)["long_use_s"]:
-        return 1.0 if boss else 0.0
+        return boss_ready(cooldown) if boss else 0.0
     return min(1.0, interval / cooldown)
 
 

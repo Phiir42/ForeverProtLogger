@@ -585,7 +585,8 @@ def summon_value(item, vals):
 
 def use_effect_stats(item, assumptions):
     """A trinket's use effect (fpl_export's use_effect) as model stats: item_effects.uses_per_pull uses a pull (a
-    long cooldown is ready on a boss and unused on trash, a shorter one is spread over the pulls). The model divides
+    long cooldown is unused on trash and ready on the measured share of boss pulls, a shorter one is spread over the
+    pulls). The model divides
     the amount by each pull's own length. The item's other effects (procs, auras, use effects the tooltip describes)
     are added at their
     rates (effect_stats)."""
@@ -610,7 +611,7 @@ def use_effect_text(item, assumptions):
     parts = [f"{use[k]:g} {label}" for k, label in (("heal", "health"), ("mana", "mana")) if use.get(k)]
     if use["cooldown_s"] >= item_effects.DEFAULTS["long_use_s"]:
         return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, "
-                + ("ready for the boss" if per_pull else "saved for bosses, so none on trash")
+                + (f"ready for {per_pull:.0%} of boss pulls" if per_pull else "saved for bosses, so none on trash")
                 + f" (a {use['cooldown_s'] / 60:g} min cooldown)")
     return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, ready in {per_pull:.0%} of pulls "
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")

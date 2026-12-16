@@ -26,12 +26,10 @@ from dataclasses import replace
 import _paths  # noqa: F401
 import pull_replay as replay
 import switch_trials as st
+from defensive_spells import DEFENSIVE, strip
 
 ps = replay.ps
 
-DEFENSIVE = (ps.BULWARK, ps.LAY_ON_HANDS, ps.DIVINE_SHIELD, ps.DIVINE_PROTECTION, ps.PROTECTION, ps.HOLY_LIGHT,
-             ps.FLASH)
-SELF_HEALS = (ps.LAY_ON_HANDS, ps.HOLY_LIGHT, ps.FLASH)
 # Health shares at which each spell is tried. The emergency buttons are tried low, the heals higher, because a
 # cast with a cast time has to start before the damage it answers.
 SHARES = {ps.BULWARK: (0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ps.LAY_ON_HANDS: (0.1, 0.2, 0.3, 0.4),
@@ -73,18 +71,6 @@ def measures(results, max_hp, encounter=None):
         out["uses " + name] = sum(sum(1 for _, cast in r.casts if cast == name) for r in results) / n
     out["immune"] = sum(r.counts.get("immune", 0) for r in results) / n
     return out
-
-
-def strip(trace, encounter, start, casts):
-    """The pull without the recorded casts of DEFENSIVE, their heals and Lay on Hands' mana, with all of them
-    ready and no Forbearance."""
-    drains = {c["t"] for c in trace["casts"] if c["name"] == ps.LAY_ON_HANDS}
-    heals = tuple((h["t"], h["amount"]) for h in replay.recorded_heals(trace) if h.get("name") not in SELF_HEALS)
-    mana = tuple(e for e in encounter.mana_events if e[0] not in drains)
-    encounter = replace(encounter, self_heals=heals, mana_events=mana)
-    start = replace(start, cooldowns={k: v for k, v in start.cooldowns.items() if k not in DEFENSIVE},
-                    forbearance_left=0.0, bulwark_left=0.0, bulwark_pool=0.0)
-    return encounter, start, [c for c in casts if c[1] not in DEFENSIVE]
 
 
 def experiment_row(orders, runs):
