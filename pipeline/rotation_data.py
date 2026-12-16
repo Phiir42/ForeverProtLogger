@@ -352,7 +352,9 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
 
 def ground_plan_report(result):
     """The report section listing, per encounter and opening mana, the Consecration ranks each plan cast."""
-    measured = result.get("encounter_plans") or {}
+    # Plans from the event simulator carry no Consecration casts; event_report lists them.
+    measured = {name: plans for name, plans in (result.get("encounter_plans") or {}).items()
+                if all("ground_casts" in plan for plan in plans.values())}
     if not measured:
         return ""
     lines = ["", "## Consecration by opening mana", "",

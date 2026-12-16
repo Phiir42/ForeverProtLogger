@@ -38,6 +38,10 @@ class RankLimits(unittest.TestCase):
         self.assertNotIn("ground_casts", rd._live_plans({"Boss": plans})["Boss"]["speed"])
         self.assertEqual(plans["speed"]["ground_casts"], ["Full", 1])
 
+    def test_event_simulator_plans_are_left_out_of_the_consecration_table(self):
+        event = dict(speed=dict(priority=[GROUND], seconds=30, spend=100, taken=1, threat=900, survival=None))
+        self.assertEqual(rd.ground_plan_report(dict(encounter_plans={"1 attacker": event})), "")
+
     def test_sustain_reserve_compares_against_unrestricted_speed(self):
         baseline = rd.objective_plans(spells(), EVIDENCE, 12, 1)
         self.assertNotIn("reserved_sustain", baseline)

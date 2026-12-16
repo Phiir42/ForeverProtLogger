@@ -137,6 +137,18 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(rules["Swift Judgement"]["cooldown"], 60)
         self.assertEqual(rules["Seal of Fury"]["duration"], 30)
 
+    def test_a_learned_shieldsworn_shortens_holy_strike(self):
+        spells = {"Holy Strike": dict(cooldown=10.0, gcd=1.5), "Judgement": dict(cooldown=8, gcd=0)}
+        text = "Reduces the cooldown of your Holy Strike ability by 4 sec."
+        snap = dict(talents=dict(nodes=[dict(name="Shieldsworn", rank=1, desc_rank=text)]))
+        self.assertEqual(observations.with_shieldsworn_cooldown(spells, snap)["Holy Strike"]["cooldown"], 6.0)
+        self.assertEqual(spells["Holy Strike"]["cooldown"], 10.0)
+        self.assertIs(observations.with_shieldsworn_cooldown(spells, dict(talents=dict(nodes=[]))), spells)
+
+    def test_cleanse_shares_the_hasted_gcd(self):
+        self.assertAlmostEqual(observations.effective_gcd("Cleanse", 1.5, 1.15), 1.5 / 1.15)
+        self.assertEqual(observations.effective_gcd("Cleanse", 1.5, None), 1.5)
+
     def test_gcd_remaining_uses_the_pull_haste_and_elapsed_time(self):
         from datetime import datetime, timedelta
         start = datetime(2026, 12, 11)

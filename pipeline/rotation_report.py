@@ -494,7 +494,7 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             return {(p["log"], p["index"], p["start"]) for p in d["per_pull"] if not p.get("skip")}
         if ledger(ref) != ledger(data):
             raise ValueError("The reference export and projected export must use the same pulls")
-    spells = observations.spell_rules(snap)
+    spells = observations.with_shieldsworn_cooldown(observations.spell_rules(snap), snap)
     snaps = fpl_sv.snapshots(db)
     if traces is None:
         traces = {}

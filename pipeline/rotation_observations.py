@@ -49,6 +49,18 @@ def _duration(text):
     return None
 
 
+def with_shieldsworn_cooldown(spells, snapshot):
+    """spell_rules with a learned Shieldsworn's shorter Holy Strike cooldown (the spellbook keeps the base one).
+    talent_path and the event simulator apply the talent themselves, so spell_rules leaves it out."""
+    rank, text = fpl_items.talents(snapshot).get("Shieldsworn", (0, ""))
+    strike = spells.get("Holy Strike")
+    if not rank or not strike or strike.get("cooldown") is None:
+        return spells
+    seconds = _seconds(text or "", r"cooldown of your Holy Strike ability by (\d+) sec") or 4.0
+    return dict(spells, **{"Holy Strike": dict(strike, cooldown=max(strike.get("gcd") or 0,
+                                                                     strike["cooldown"] - seconds))})
+
+
 def spell_rules(snapshot):
     """Highest learned rank by name, including effective mana and base GCD from SavedVariables."""
     talents = fpl_items.talents(snapshot)
@@ -250,8 +262,9 @@ def _aura(e, rules):
     return record
 
 
+# Cleanse and Devotion Aura: 1.25-1.3 s gaps under Warchief's Blessing in the 16 Dec Alcaz Prison log.
 HASTED_GCD = frozenset({"Consecration", "Holy Shield", "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom",
-                        "Righteous Fury", "Blessing of Kings"})
+                        "Righteous Fury", "Blessing of Kings", "Cleanse", "Devotion Aura"})
 
 
 def hammer_duration(tooltip, haste):
