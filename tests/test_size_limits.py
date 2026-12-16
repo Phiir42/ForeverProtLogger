@@ -15,19 +15,10 @@ LONG_FILES = {
 
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
 LONG_FUNCTIONS = {
-    "build_item_scores.build": 194,
     "forever_prot_weights_model.evaluate": 205,
     "forever_prot_weights_model.model": 369,
     "forever_prot_weights_model.simulate": 127,
     "fpl_refresh.build_tables": 149,
-    "model_modes.evaluate_gear": 142,
-    "pull_incoming._mob_swing": 168,
-    "pull_sim.cast": 120,
-    "pull_sim.run": 150,
-    "pull_sim_report.prepared_pulls": 108,
-    "pull_sim_report.recorded_pull": 196,
-    "rotation_observations._native_timelines": 104,
-    "rotation_search.run_priority": 105,
 }
 
 

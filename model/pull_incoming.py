@@ -13,6 +13,23 @@ from pull_rules import (
 )
 
 
+
+def _table_outcome(u, avoid, block, crit, crush):
+    """Outcome of a swing that was not avoided, from its uniform draw u: block, crit, crush or hit."""
+    # Avoidance fills the roll from the bottom, block from the top, and crit and crush sit below
+    # TABLE_ANCHOR with ordinary hits on both sides. The chances are the same as on a table laid end to
+    # end. Laid this way a point of dodge or block turns only ordinary hits into dodges or blocks and
+    # leaves every other swing's outcome as it was, so two sheets compared on the same seed differ by that
+    # point alone. Block pushes the crit window down only once it reaches it, as on the game's table.
+    top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+    if u >= 1.0 - block:
+        return "block"
+    if top - crit <= u < top:
+        return "crit"
+    if top - crit - crush <= u < top - crit:
+        return "crush"
+    return "hit"
+
 class EnemyActions:
     def _incoming_table(self, m):
         """Chances of an enemy's swing against you: (miss, dodge, parry, block with nothing up, crit, crush) and
@@ -261,69 +278,25 @@ class EnemyActions:
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
         outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
         if outcome in ("contact", "unblocked", "contact_noncrit", "unblocked_noncrit"):
-            # Restrict the same uniform draw to contact. An isolated absorb with no
-            # spike response also excludes the block interval at the top of the table.
-            excluded = crit if outcome.endswith("_noncrit") else 0.0
-            upper = (1.0 - block if outcome.startswith("unblocked") else 1.0) - excluded
-            if avoid < upper:
-                u = avoid + (upper - avoid) * u
-                # Skip the crit interval without changing the relative weights of hit, crush and block.
-                if excluded:
-                    top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
-                    if u >= top - crit:
-                        u += crit
-                outcome = None
-            else:
-                # A contradictory table has no conditional distribution.
-                reason = "contact despite full avoidance" if avoid >= 1 else "unblocked hit outside attack table"
-                self.issues.append((now, "Incoming swing", reason))
-                outcome = "hit"
+            outcome, u = self._forced_contact(outcome, u, avoid, block, crit, crush, now)
         if outcome is None and u < avoid:
             outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
         if outcome in ("miss", "dodge", "parry"):
-            if outcome == "miss":
-                counts["miss"] += 1
-                mine["miss"] += 1
-            elif outcome == "dodge":
-                counts["dodge"] += 1
-                mine["dodge"] += 1
-            else:
-                counts["parry"] += 1
-                mine["parry"] += 1
+            counts[outcome] += 1
+            mine[outcome] += 1
+            if outcome == "parry":
                 self._hasten_me()
             if any_swing and t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
                 self._redoubt()
             return
-        # Avoidance fills the roll from the bottom, block from the top, and crit and crush sit below
-        # TABLE_ANCHOR with ordinary hits on both sides. The chances are the same as on a table laid end to
-        # end. Laid this way a point of dodge or block turns only ordinary hits into dodges or blocks and
-        # leaves every other swing's outcome as it was, so two sheets compared on the same seed differ by that
-        # point alone. Block pushes the crit window down only once it reaches it, as on the game's table.
         if outcome is None:
-            top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
-            if u >= 1.0 - block:
-                outcome = "block"
-            elif top - crit <= u < top:
-                outcome = "crit"
-            elif top - crit - crush <= u < top - crit:
-                outcome = "crush"
-        observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
-        raw = observed or m.swing * size
-        if physical and self.vind_end[i] > now + EPS:
-            # Vindication: the attack power taken off, at 14 attack power per point of damage per second
-            raw = max(0.0, raw - self.setup.vindication[1] / 14 * m.speed)
-        armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
-        if physical and armor is not None:
-            kept = physical_share(armor, m.level) * self.taken_mult
-        amount = raw * kept
-        if now < self.creed_end:
-            amount *= 1 - self.creed
-        self.taken["raw"] += raw
-        mine["raw"] += raw
+            outcome = _table_outcome(u, avoid, block, crit, crush)
+        amount = self._swing_size(i, m, attempt, size, kept, now)
         blocked = outcome == "block"
+        counts[outcome] += 1
+        if outcome != "hit":
+            mine[outcome] += 1
         if blocked:
-            counts["block"] += 1
-            mine["block"] += 1
             if self.block_samples is not None:
                 # Record damage before block and the absorb available immediately after block.
                 self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
@@ -332,20 +305,21 @@ class EnemyActions:
             self.taken["blocked"] += stopped
             self._block_resources(redoubt_up, reck)
         elif outcome == "crit":
-            counts["crit"] += 1
-            mine["crit"] += 1
             amount *= 2
             if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
                 self.reck += 1
                 counts["reckoning"] += 1
         elif outcome == "crush":
-            counts["crush"] += 1
-            mine["crush"] += 1
             amount *= 1.5
-        else:
-            counts["hit"] += 1
         if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
             self._redoubt()
+        self._swing_landed(i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now)
+
+    def _swing_landed(self, i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now):
+        """Absorbs and damage to you from enemy i's landed swing of amount after block and crit, and what it
+        triggers: item procs, Holy Shield's damage on a block and Retribution Aura."""
+        counts, mine = self.counts, self.by_mob[i]
+        blocked = outcome == "block"
         before_absorb = amount
         amount = self._absorb(amount, now)
         if blocked and (amount > 0 or not before_absorb):
@@ -368,6 +342,44 @@ class EnemyActions:
         # block or an absorb took whole)
         if amount > 0 and self.ret_on:
             self._retaliate(i, ret_roll)
+
+    def _forced_contact(self, outcome, u, avoid, block, crit, crush, now):
+        """(outcome, u) for a swing a diagnostic fixed to contact: the same uniform draw restricted to the hit
+        part of the table, or a plain hit with an issue when the table leaves no room for contact."""
+        # An isolated absorb with no spike response also excludes the block interval at the top of the table.
+        excluded = crit if outcome.endswith("_noncrit") else 0.0
+        upper = (1.0 - block if outcome.startswith("unblocked") else 1.0) - excluded
+        if avoid < upper:
+            u = avoid + (upper - avoid) * u
+            # Skip the crit interval without changing the relative weights of hit, crush and block.
+            if excluded:
+                top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+                if u >= top - crit:
+                    u += crit
+            return None, u
+        # A contradictory table has no conditional distribution.
+        reason = "contact despite full avoidance" if avoid >= 1 else "unblocked hit outside attack table"
+        self.issues.append((now, "Incoming swing", reason))
+        return "hit", u
+
+    def _swing_size(self, i, m, attempt, size, kept, now):
+        """Damage of enemy i's landed swing before block, crit and absorbs: the recorded or modeled size after
+        Vindication, armor and Iron Creed. Adds the size before armor to taken["raw"]."""
+        observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
+        raw = observed or m.swing * size
+        physical = m.physical_swing
+        if physical and self.vind_end[i] > now + EPS:
+            # Vindication: the attack power taken off, at 14 attack power per point of damage per second
+            raw = max(0.0, raw - self.setup.vindication[1] / 14 * m.speed)
+        armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
+        if physical and armor is not None:
+            kept = physical_share(armor, m.level) * self.taken_mult
+        amount = raw * kept
+        if now < self.creed_end:
+            amount *= 1 - self.creed
+        self.taken["raw"] += raw
+        self.by_mob[i]["raw"] += raw
+        return amount
 
     def _block_value(self, now):
         """Damage a block stops: the block value, raised by an item's percent while Holy Shield is up."""

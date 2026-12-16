@@ -803,6 +803,21 @@ def _priority_wakeup(state, timers, events, refresh_window, poll):
     return wake
 
 
+def _seal_blocks(encounter, state, name, seal, time, refresh_window):
+    """True when the seal state rules out casting name at time: the seal is still up beyond the refresh window, a
+    Crusader or Wisdom debuff is missing before Seal of Fury, or it is still up for a reseal or a Judgement."""
+    if name in (FURY, CRUSADER, WISDOM) and seal == name and state.seal_end > time + refresh_window + EPSILON:
+        return True
+    if name == FURY and (seal == CRUSADER and not encounter.has_crusader(state, time)
+                         or seal == WISDOM and state.wisdom_end <= time):
+        return True
+    if name == CRUSADER and encounter.has_crusader(state, time) or name == WISDOM and state.wisdom_end > time:
+        return True
+    return name in JUDGEMENTS and (seal == CRUSADER and encounter.has_crusader(state, time)
+                                   or seal == WISDOM and state.wisdom_end > time
+                                   or seal != FURY and seal not in (CRUSADER, WISDOM))
+
+
 def run_priority(rules, duration, start_mana, priority, *, fixed_casts=(), step=0.5, mana_reserve=None,
                  minimum_remaining=None, refresh_window=0, reserve_fixed_mana=True, seal_policy=None,
                  shield_window=None, cast_spacing=0, **fight):
@@ -868,18 +883,7 @@ def run_priority(rules, duration, start_mana, priority, *, fixed_casts=(), step=
                         and state.mana - action.cost < remaining_fixed + reserve - EPSILON
                         or duration - time + EPSILON < last_use):
                     continue
-                if (name in (FURY, CRUSADER, WISDOM) and seal == name
-                        and state.seal_end > time + refresh_window + EPSILON):
-                    continue
-                if name == FURY and (seal == CRUSADER and not encounter.has_crusader(state, time)
-                                     or seal == WISDOM and state.wisdom_end <= time):
-                    continue
-                if (name == CRUSADER and encounter.has_crusader(state, time)
-                        or name == WISDOM and state.wisdom_end > time):
-                    continue
-                if name in JUDGEMENTS and (seal == CRUSADER and encounter.has_crusader(state, time)
-                                            or seal == WISDOM and state.wisdom_end > time
-                                            or seal != FURY and seal not in (CRUSADER, WISDOM)):
+                if _seal_blocks(encounter, state, name, seal, time, refresh_window):
                     continue
                 if name == "Holy Shield" and state.charges > EPSILON and state.shield_end > time + EPSILON:
                     continue
