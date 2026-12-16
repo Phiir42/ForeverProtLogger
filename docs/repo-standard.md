@@ -132,12 +132,12 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
   grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
   Entries from 16 December on use the groups.
-- 23 modules with a command line are also imported by other modules. `tests/test_import_graph.py` lists them in
+- 21 modules with a command line are also imported by other modules. `tests/test_import_graph.py` lists them in
   `SHARED_SCRIPTS`, which may only shrink. Shared functions belong in modules without a command line.
 - The analytical model still supplies weapon and item effect comparisons, set searches, and fallback weights
   for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
-- No file is over 1,000 lines. Four Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
-  rate model's `model`, `evaluate` and `simulate`, and `fpl_refresh.build_tables`.
+- No file is over 1,000 lines. Three Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
+  rate model's `model`, `evaluate` and `simulate`.
   The same test checks Lua functions including anonymous callbacks. All meet the limit.
 - Most tests that compare the parser and the simulator with recorded logs need the owner's logs and
   SavedVariables, so CI skips them (29 tests). CI runs one such comparison: `tests/test_replay_fixture.py` exports

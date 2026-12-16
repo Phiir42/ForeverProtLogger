@@ -19,7 +19,6 @@ LONG_FUNCTIONS = {
     "forever_prot_weights_model.evaluate": 205,
     "forever_prot_weights_model.model": 369,
     "forever_prot_weights_model.simulate": 127,
-    "fpl_refresh.build_tables": 149,
 }
 
 

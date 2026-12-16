@@ -76,7 +76,7 @@ def cycles(graph):
 # docs/repo-standard.md that shared code lives in a module no command line lives in. The list may only shrink.
 SHARED_SCRIPTS = {
     "advice_vs_play", "after_run", "auction_prices", "build_item_scores", "consumables", "defense_calibration",
-    "dungeon_history", "enemy_health", "enemy_profiles", "forever_prot_weights_model", "fpl_refresh",
+    "dungeon_history", "enemy_health", "enemy_profiles",
     "gear_comparison", "holdout_runs", "incoming_healing", "log_sheet_replays",
     "pull_sim_report", "reckoning_rate", "redoubt_rate", "self_checks",
     "sim_errors", "switch_thresholds", "threat_join",

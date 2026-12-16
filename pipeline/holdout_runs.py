@@ -27,7 +27,7 @@ played with other seeds, which gives the noise floor of every comparison. Per at
 gives pull length, threat, damage dealt and damage taken per second, lowest health and mana spent per pull.
 
 On the same shapes it also ranks candidate orders (live_encounters.variants of each band's Threat order plus its
-Sustain and Survival orders) and stat steps (STAT_SCALE times forever_prot_weights_model.stat_steps), so the report shows whether
+Sustain and Survival orders) and stat steps (STAT_SCALE times stat_changes.stat_steps), so the report shows whether
 the predicted run would have picked the same order and ordered the stats the same way as the run's own pulls.
 
 Run once per combat log (--log) to write a row file, then once over the row files (--rows) for the report.
@@ -294,9 +294,9 @@ def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, 
 
 
 def stat_steps(setup):
-    import forever_prot_weights_model as model
+    import stat_changes
     return {name: (delta, step * STAT_SCALE)
-            for name, (delta, step) in model.stat_steps(setup.char, {}, setup.talents, setup.values).items()
+            for name, (delta, step) in stat_changes.stat_steps(setup.char, {}, setup.talents, setup.values).items()
             if name in STATS}
 
 
@@ -487,7 +487,7 @@ def rankings(run):
             for name, value in stats.items():
                 if name in own_stats:
                     stat_rows.append((band, name, source, own_stats[name], value))
-    lines += ["", f"Stat steps ({STAT_SCALE} x forever_prot_weights_model.stat_steps): survival is 100 x ln of the "
+    lines += ["", f"Stat steps ({STAT_SCALE} x stat_changes.stat_steps): survival is 100 x ln of the "
               "health missing at the lowest point, scaled by maximum health; by damage the same with all damage "
               "taken; threat the change per second in %.", "",
               "| Band | Stat | Own pulls | " + " | ".join(s for s in run["sources"] if s != "own pulls") + " |",
