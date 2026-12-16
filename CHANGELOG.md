@@ -20,6 +20,9 @@
 
 ### Fixed
 
+- The event simulator hit with Hammer of Wrath rank 1's damage (286 to 314) while it paid the highest learned
+  rank's cost. At level 52 that is rank 2 at 360 mana, 369 to 408 damage at zero spell power. The damage now comes
+  from the learned rank's tooltip (pull_replay.hammer_range).
 - The group healer is fitted on Victoria's pulls only. The Alcaz Prison run of 16 December was healed by another
   priest while Victoria played Shadow; its 36 pulls had been part of her fit and made her look like she cast more,
   smaller heals. That healer has a fit of its own (OTHER_HEALERS) and replays of the pulls it healed use it.

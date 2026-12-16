@@ -91,6 +91,26 @@ class HammerOfWrath(unittest.TestCase):
         self.assertTrue(286 + 30 <= per_hit <= 314 + 30)          # the tooltip's range plus 3/7 of 70
         self.assertAlmostEqual(r.threat_by_source["hammer"], r.damage_by_source["hammer"] * 1.8 * 1.9)
 
+    def test_a_higher_rank_hits_for_its_own_range(self):
+        rank2 = replace(HAMMER, cost=360, holy_range=(369.0, 408.0))
+        s = replace(self.sheet(), spells={ps.HAMMER: rank2})
+        low = ps.Pull(s, ps.Encounter(mobs=(target(1e6),), max_seconds=20), ps.Start(mana=4000, seal=None),
+                      ps.Priority((ps.HAMMER,)))
+        low.hp[0] = 0.2 * 1e6
+        r = low.run()
+        per_hit = r.damage_by_source["hammer"] / r.counts["hammers"]
+        self.assertTrue(369 + 30 <= per_hit <= 408 + 30)
+
+    def test_the_learned_rank_range_comes_from_its_tooltip(self):
+        import pull_replay
+        rank2 = dict(tooltip="Hurls a hammer that strikes an enemy for 414 to 453 Holy damage.  Only usable on "
+                             "enemies that have 20% or less health.")
+        self.assertEqual(pull_replay.hammer_range(rank2, 105), (369.0, 408.0))
+        rank1 = dict(tooltip="Hurls a hammer that strikes an enemy for 331 to 360 Holy damage.")
+        self.assertEqual(pull_replay.hammer_range(rank1, 105), (286.0, 315.0))
+        self.assertIsNone(pull_replay.hammer_range(rank2, None))
+        self.assertIsNone(pull_replay.hammer_range(dict(tooltip=""), 105))
+
     def test_cost_and_cooldown_start_at_the_end_of_the_cast(self):
         s = self.sheet()
         pull = ps.Pull(s, ps.Encounter(mobs=(target(1e6),), max_seconds=7.5), ps.Start(mana=2000, seal=None),
