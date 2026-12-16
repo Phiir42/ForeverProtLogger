@@ -4,6 +4,12 @@ import paladin_mods
 AP_PER_DPS = 14.0       # the game: 14 attack power add 1 damage per second to a melee swing
 # A disarmed NPC that wields a weapon deals 50-70% less melee damage (Wowpedia's vanilla archive, "Disarm"); the low end.
 DISARM_CUT = 0.5
+# Your spell damage's share of your threat: Holy (Consecration, Retribution Aura, Holy Shield, Judgement and Seal of
+# Fury, Holy Strike) at Righteous Fury's Holy multiplier 1.9 over other damage, plus Touch of the Grave and Fiery
+# Weapon; 0.70 in the 14 December Maraudon log summary (Holy alone 0.65).
+SPELL_THREAT_SHARE = 0.70
+STAT_KEYS = {"Strength": "STR", "Agility": "AGI", "Stamina": "STA", "Intellect": "INT", "Spirit": "SPI",
+             "Armor": "ARMOR"}
 
 
 def equivalents(effect, r, proc_rate, uptime):
@@ -19,6 +25,13 @@ def equivalents(effect, r, proc_rate, uptime):
             return {}
         up = 1.0 if effect["trigger"] == "equip" else uptime(effect, r)
         return {"Extra attack chance": effect["percent"] / 100 * up} if up > 0 else {}
+    if kind == "spell_taken":
+        rate = proc_rate(effect, r)
+        if rate <= 0:
+            return {}
+        covered = min(1.0, (effect.get("targets") or 1) / max(1.0, r.get("n_mobs") or 1))
+        up = 1 - pow(2.718281828, -rate * effect["seconds"])
+        return {"Threat (%)": effect["percent"] * SPELL_THREAT_SHARE * covered * up}
     if kind == "ability_mod":
         return paladin_mods.equivalents(effect, r)
     if kind == "melee_immune":

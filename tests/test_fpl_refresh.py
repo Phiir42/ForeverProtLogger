@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import checkout_lock
 import fpl_refresh as fr
 
 
@@ -181,6 +182,14 @@ class Watch(unittest.TestCase):
         self.assertEqual(r.call_count, 0)
         self.assertIn("done", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
 
+    def test_no_build_starts_while_a_code_update_waits(self):
+        checkout_lock.hold_builds(fr.WORK)
+        (seen, failures), r = self.check(None)
+        self.assertEqual((seen, failures, r.call_count), (None, fr.NO_FAILURES, 0))
+        checkout_lock.release_builds(fr.WORK)
+        (seen, _), r = self.check(None)
+        self.assertEqual(r.call_count, 1)
+
     def test_a_failed_refresh_is_retried_then_given_up_until_the_next_save(self):
         boom = mock.Mock(side_effect=ValueError("half-written file"))
         seen, failures = None, fr.NO_FAILURES
@@ -195,7 +204,10 @@ class Watch(unittest.TestCase):
 
     def test_restart_retries_only_failed_saves(self):
         def watch_steps(steps, outcome):
+            # code_revision runs git with a timeout; on POSIX the wait for it calls time.sleep, which would use up
+            # the mocked loop steps whenever git is slow.
             with mock.patch.object(fr.fpl_common, "load_constants", return_value={"paths": {}}), \
+                    mock.patch.object(fr, "code_revision", return_value="code"), \
                     mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
                     mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
                     mock.patch.object(fr.AfterRunJob, "start_if_due", return_value=False), \
@@ -334,7 +346,7 @@ class Refresh(unittest.TestCase):
             snap = {"id": 21}
             run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
 
-            def step(log, script, *args):
+            def step(log, script, *args, cache=None):
                 args = [str(a) for a in args]
                 for flag in ("--out", "--report", "--addon-data"):
                     if flag in args:
@@ -382,7 +394,7 @@ class Refresh(unittest.TestCase):
             run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
             failing, hung = set(), set()
 
-            def step(log, script, *args):
+            def step(log, script, *args, cache=None):
                 if Path(str(script)).name in hung:
                     raise fr.StepTimeout(Path(str(script)).name, log)
                 if Path(str(script)).name in failing:
@@ -441,7 +453,7 @@ class Refresh(unittest.TestCase):
             run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
             failing, hung, ran = set(), set(), {}
 
-            def step(log, script, *args):
+            def step(log, script, *args, cache=None):
                 name = Path(str(script)).name
                 args = ran[name] = [str(a) for a in args]
                 if name in hung:
@@ -509,7 +521,7 @@ class Refresh(unittest.TestCase):
             levels = {"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 45}
             ran = {}
 
-            def step(log, script, *args):
+            def step(log, script, *args, cache=None):
                 name = Path(str(script)).name
                 args = [str(a) for a in args]
                 ran.setdefault(name, []).append(args)
@@ -554,7 +566,7 @@ class Refresh(unittest.TestCase):
                 self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
             self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
             # a near run measured over too few pulls waits for a near run with more, and is used when there is none
-            def few(log, script, *args):
+            def few(log, script, *args, cache=None):
                 done = step(log, script, *args)
                 args = [str(x) for x in args]
                 if Path(str(script)).name == "fpl_export.py":
@@ -636,7 +648,7 @@ class Refresh(unittest.TestCase):
             real_step = step
 
             for outcome in (None, False):       # rejected, or failed outright (an export from an older exporter)
-                def failing(log, script, *args, outcome=outcome):
+                def failing(log, script, *args, outcome=outcome, cache=None):
                     if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
                         return outcome
                     return real_step(log, script, *args)

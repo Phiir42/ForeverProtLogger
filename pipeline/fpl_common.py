@@ -5,6 +5,7 @@ import os
 
 import yaml
 
+import _paths  # noqa: F401  (model/ on the path for paladin_mods when a script is run directly)
 import combatlog_lines
 import paladin_mods
 HERE = os.path.dirname(os.path.abspath(__file__))

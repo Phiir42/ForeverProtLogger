@@ -8,6 +8,14 @@
   `check_lines`), so `live_encounters.py` is under the 1,000-line limit and `rotation_report` no longer imports it.
 - `replay_validation.validation_lines`, `item_score_report.report`, `rotation_report.describe` and `prepare`, and
   `performance_report.describe` are split into section helpers under the 100-line limit. Outputs are unchanged.
+## 2026-12-16: Percent of Spirit and armor, spell damage taken debuff
+
+"Increases Spirit by 5%" and "Increases your Armor contribution from items by 4%" now count as that share of your
+Spirit or armor, in points. "Spell damage taken by target increased by 15% for 5 sec" counts as threat: your spell
+damage's share of your threat (0.70 in the 14 December Maraudon log summary: Consecration, Retribution Aura, Holy
+Shield, Judgement and Seal of Fury, Holy Strike, Touch of the Grave and Fiery Weapon) on the target's share of the
+pull, at the debuff's uptime. Lowering your targets' magical resistances gives the reason that enemies have no Holy
+resistance to lower.
 
 ## 2026-12-16: Boss order on the event simulator
 

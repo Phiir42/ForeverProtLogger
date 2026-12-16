@@ -150,5 +150,18 @@ class ControlAndSummons(unittest.TestCase):
         self.assertEqual(decoy[0]["reason"], "pulls enemies off you (a tank doesn't use it)")
 
 
+    def test_percent_of_spirit_and_armor_count_as_points_of_your_totals(self):
+        r = rates(char={"SPI": 90, "ARMOR": 4000}, max_health=4000)
+        self.assertEqual(ie.stats_for(ie.parse("Equip: Increases Spirit by 5%."), r), {"Spirit": 4.5})
+        self.assertEqual(ie.stats_for(ie.parse("Equip: Increases your Armor contribution from items by 4%."), r),
+                         {"Armor": 160.0})
+
+    def test_a_spell_damage_taken_debuff_counts_as_threat_on_its_target(self):
+        line = "Chance on hit: Spell damage taken by target increased by 15% for 5 sec."
+        one, three = (ie.stats_for(ie.parse(line), rates(n_mobs=n))["Threat (%)"] for n in (1, 3))
+        self.assertGreater(one, 0)
+        self.assertAlmostEqual(three, one / 3)
+
+
 if __name__ == "__main__":
     unittest.main()
