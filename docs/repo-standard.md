@@ -138,8 +138,7 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
 - No file is over 1,000 lines. Four Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the
   rate model's `model`, `evaluate` and `simulate`, and `fpl_refresh.build_tables`.
-  Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
-  `RotationPanel.lua`'s `R.refresh` about 250.
+  The same test checks Lua functions including anonymous callbacks. All meet the limit.
 - Most tests that compare the parser and the simulator with recorded logs need the owner's logs and
   SavedVariables, so CI skips them (29 tests). CI runs one such comparison: `tests/test_replay_fixture.py` exports
   and replays 7 Maraudon pulls from the anonymised 10-minute fixture.

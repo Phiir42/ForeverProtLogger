@@ -1,7 +1,8 @@
 """Size limits from docs/repo-standard.md: a Python module or addon Lua file stays under FILE_LIMIT lines and a
-Python function under FUNCTION_LIMIT lines. The files and functions listed below were over the limit when the
+Python or Lua function under FUNCTION_LIMIT lines. The files and functions listed below were over the limit when the
 limits became tests; each may shrink but not grow, and leaves its list once it is under the limit."""
 import ast
+import re
 import unittest
 from pathlib import Path
 
@@ -42,7 +43,56 @@ def function_lengths():
     return out
 
 
+# Long strings and comments can contain any Lua keyword. Match their exact bracket depth.
+LUA_TOKENS = re.compile(
+    r"(?:--)?\[(?P<depth>=*)\[.*?\](?P=depth)\]|--[^\n]*|"
+    r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|"""
+    r"\b(function|if|do|repeat|until|end)\b", re.S)
+
+
+def lua_lengths(source):
+    """Yield (first line, inclusive length) of each Lua function, including anonymous callbacks."""
+    blocks = []
+    line, pos = 1, 0
+    for token in LUA_TOKENS.finditer(source):
+        word = token[2]
+        if not word:
+            continue
+        line += source.count("\n", pos, token.start())
+        pos = token.start()
+        if word not in ("end", "until"):
+            blocks.append((word, line))
+            continue
+        kind, first = blocks.pop()
+        if (word == "until") != (kind == "repeat"):
+            raise ValueError(f"Unmatched {word} on line {line}")
+        if kind == "function":
+            yield first, line - first + 1
+    if blocks:
+        raise ValueError(f"Unclosed Lua blocks {blocks}")
+
+
 class SizeLimits(unittest.TestCase):
+    def test_lua_functions(self):
+        over = {}
+        for path in sources():
+            if path.suffix == ".lua":
+                for first, length in lua_lengths(path.read_text(encoding="utf-8")):
+                    if length > FUNCTION_LIMIT:
+                        over[f"{path.name}:{first}"] = length
+        self.assertEqual(over, {}, f"split these below {FUNCTION_LIMIT} lines")
+
+    def test_lua_nested_callbacks_and_literal_keywords(self):
+        source = """function a()
+    --[=[ end ]] function ]=]
+    if ok then
+        call(function()
+            repeat print('end', "until", [[function]]) until done
+        end)
+    end -- function
+end"""
+        self.assertEqual(list(lua_lengths(source)), [(4, 3), (1, 8)])
+
     def test_files(self):
         over = {}
         for path in sources():

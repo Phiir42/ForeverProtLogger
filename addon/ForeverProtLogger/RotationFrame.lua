@@ -462,6 +462,16 @@ local function healthColor(c)
     return UnitHealthPercent("player", true, c):GetRGBA()
 end
 
+local function paintIcon(ui, white)
+    ui.coverIcon:SetVertexColor(healthColor(white))
+end
+
+local function paintText(ui, white, sub, panel)
+    ui.coverText:SetTextColor(healthColor(white))
+    ui.coverSub:SetTextColor(healthColor(sub))
+    ui.coverBg:SetVertexColor(healthColor(panel))
+end
+
 -- Colours the Survival cover from the client's health percentage; runs on each draw and on every change of your
 -- health (Emergency.lua's UNIT_HEALTH). The icon alone shows when the client refuses a hidden colour on text.
 function V.paintSurvival()
@@ -469,16 +479,12 @@ function V.paintSurvival()
     if not ui or not ui.cover then return end
     if not share then ui.cover:Hide(); return end
     local white = coverCurve(share, "white", 1, 1, 1)
-    if not white or not pcall(function() ui.coverIcon:SetVertexColor(healthColor(white)) end) then
+    if not white or not pcall(paintIcon, ui, white) then
         ui.cover:Hide()
         return
     end
     local panel, sub = coverCurve(share, "panel", 0.05, 0.05, 0.06), coverCurve(share, "sub", rgb(C.sub))
-    local okText = panel and sub and pcall(function()
-        ui.coverText:SetTextColor(healthColor(white))
-        ui.coverSub:SetTextColor(healthColor(sub))
-        ui.coverBg:SetVertexColor(healthColor(panel))
-    end)
+    local okText = panel and sub and pcall(paintText, ui, white, sub, panel)
     if not okText then
         ui.coverText:SetTextColor(1, 1, 1, 0)
         ui.coverSub:SetTextColor(1, 1, 1, 0)
@@ -580,184 +586,169 @@ local function remember(st)
     V.last = last
 end
 
--- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from Rotation.lua.
-function V.render(st)
-    local ui, f = V.ui, V.frame
-    if not ui then return end
-    if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
-    V.missing = nil                                         -- iconOf sets it again if an icon is still missing
-    -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
-    local path, flags = euiFont(st.eui)
-    if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
-    local gold = accent(st.eui)
-    ui.header:SetTextColor(rgb(gold))
-    remember(st)
-    V.drawn = (V.drawn or 0) + 1
-    V.survivalShare = nil
-    local y
-    placeSeparator(ui.seps[1], f, -24)
-    ui.icon:ClearAllPoints()
-    ui.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -31)
-    ui.name:ClearAllPoints()
-    ui.name:SetPoint("TOPLEFT", ui.icon, "TOPRIGHT", 8, -3)
-    ui.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -34)
-    ui.sub:ClearAllPoints()
-    ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -3)
-    ui.sub:SetPoint("TOPRIGHT", ui.name, "BOTTOMRIGHT", 0, -3)
-    local rows, notes = {}, {}
-    V.prepCount, V.prepShown, V.priorityCount = 0, 0, 0
+-- A render finishes before the next begins. Reuse the priority cells when the count changes.
+local ROWS, NOTES, CELLS, TIMERS, ORDER, EMPTY = {}, {}, {}, {}, {}, {}
+local sortPrep
 
-    if st.empty then
-        ui.badgeText:SetText("")
-        ui.badge:Hide()
+local function prepFirst(i, j)
+    local a, b = tonumber(sortPrep[i].value), tonumber(sortPrep[j].value)
+    if a and b and a ~= b then return a > b end
+    if (a ~= nil) ~= (b ~= nil) then return a ~= nil end
+    return i < j
+end
+
+local function idOf(spells, name)
+    local rule = spells[name]
+    return rule and rule.spell_id or name
+end
+
+local function showAction(st, ui)
+    local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
+    local badge = V.badge(profile, st.why, st.count)
+    if st.uncertain then badge = st.count == 1 and "1 seen (count uncertain)" or badge .. "?" end
+    ui.badgeText:SetText(badge)
+    -- A boss profile names its boss in the header, so several boss lists can be told apart.
+    ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or V.HEADER)
+    -- A guessed pull size is dimmer.
+    ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
+    ui.badge:Show()
+    ui.icon:SetDesaturated(false)
+    if st.casting then
+        ui.icon:SetTexture(iconOf(idOf(spells, st.casting)))
+        setGlow(ui, false)
+        ui.name:SetText(st.casting)
+        ui.sub:SetText("Casting")
+    elseif st.fury then
+        ui.icon:SetTexture(iconOf("Righteous Fury"))
+        setGlow(ui, true)
+        ui.name:SetText("Righteous Fury")
+        ui.sub:SetText((st.fury == "pull" and "Missing since the pull began" or "Before the pull")
+            .. (st.pick and (", then " .. st.pick) or ""))
+    elseif st.opening then
+        ui.icon:SetTexture(iconOf(st.pick and idOf(spells, st.pick) or ATTACK_ID))
+        setGlow(ui, st.pick ~= nil)
+        ui.name:SetText(st.pick or "Wait")
+        ui.sub:SetText(st.opening)
+    elseif st.buffs and #st.buffs > 0 then
+        ui.icon:SetTexture(iconOf(st.buffs[1]))
+        setGlow(ui, false)
+        -- One buff on the name line (two would not fit beside the icon); the rest on the line below.
+        ui.name:SetText(st.buffs[1])
+        ui.sub:SetText("Before the pull" .. (#st.buffs > 1
+            and (", then " .. table.concat(st.buffs, ", ", 2)) or ""))
+    elseif st.lost then
         ui.icon:SetTexture(QUESTION)
         ui.icon:SetDesaturated(true)
         setGlow(ui, false)
-        ui.name:SetText("No rotation data installed")
-        ui.sub:SetText("Rebuild the rotation on your PC, then /reload.")
+        ui.name:SetText("Casts hidden in combat")
+        ui.sub:SetText("Follow the list below")
+    elseif st.pick then
+        ui.icon:SetTexture(iconOf(idOf(spells, st.pick)))
+        setGlow(ui, true)
+        ui.name:SetText(st.pick .. (st.pick == "Consecration" and st.groundRank and " (Rank " .. st.groundRank .. ")" or ""))
+        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or when[st.pick] or ""))
     else
-        local profile, when, spells = st.profile, st.when or {}, st.spells or {}
-        local badge = V.badge(profile, st.why, st.count)
-        if st.uncertain then badge = st.count == 1 and "1 seen (count uncertain)" or badge .. "?" end
-        ui.badgeText:SetText(badge)
-        -- A boss profile names its boss in the header, so several boss lists can be told apart.
-        ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or V.HEADER)
-        -- A guessed pull size is dimmer.
-        ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
-        ui.badge:Show()
-        ui.icon:SetDesaturated(false)
-        local function idOf(name)
-            local rule = spells[name]
-            return rule and rule.spell_id or name
+        ui.icon:SetTexture(iconOf(ATTACK_ID))
+        setGlow(ui, false)
+        ui.name:SetText("Melee")
+        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
+    end
+    local R = rotation
+    local share = R and R.LOW_HEALTH
+    if st.survival and share and not (st.casting or st.fury or st.opening or st.lost
+        or (st.buffs and #st.buffs > 0)) then
+        V.survivalShare = share
+        ui.coverIcon:SetTexture(iconOf(idOf(spells, st.survival)))
+        ui.coverText:SetText(st.survival)
+        ui.coverSub:SetText(string.format("Survival   health under %d%%", math.floor(share * 100 + 0.5)))
+    else
+        V.survivalShare = nil
+    end
+    if st.pair then
+        local rank = st.pair == "Consecration" and st.groundRank
+        ui.name:SetText(ui.name:GetText() .. " + " .. st.pair .. (rank and " (Rank " .. rank .. ")" or ""))
+    end
+end
+
+local function fillRows(st, ui, rows, notes)
+    local profile, when, spells = st.profile, st.when or EMPTY, st.spells or EMPTY
+    -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
+    if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
+    if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
+    if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
+    if st.advisor then
+        ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
+        if st.preview then notes[#notes + 1] = { "aura", st.preview } end
+        if st.lead then notes[#notes + 1] = { "mana", st.lead } end
+        if st.budget and not st.compact then notes[#notes + 1] = { "mana", st.budget } end
+    end
+    if st.groundHelp then
+        ui.sub:SetText(st.groundHelp)
+    elseif st.blockedKey then
+        ui.sub:SetText(st.groundKey .. "-click Consecration  " .. st.blockedKey .. " is bound elsewhere")
+    elseif st.groundKey then
+        ui.sub:SetText("Hold " .. st.groundKey .. " for Consecration  " .. (ui.sub:GetText() or ""))
+    end
+    local timers = TIMERS
+    for name in pairs(timers) do timers[name] = nil end
+    for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
+    V.priorityCount = math.min(8, #(profile.priority or EMPTY))
+    local most = st.rows or 8
+    for n, name in ipairs(profile.priority or EMPTY) do
+        if n > most then break end
+        local cell = CELLS[n]
+        if not cell then cell = {}; CELLS[n] = cell end
+        cell.n, cell.name, cell.icon = n, name, iconOf(idOf(spells, name))
+        cell.cond = timers[name] or (not st.compact and when[name] or "")
+        cell.on = (name == st.pick or name == st.pair) and not st.lost
+        rows[n] = cell
+    end
+    -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
+    if st.aura and st.aura ~= st.aura_running then
+        notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
+            .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
+    end
+    -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
+    if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
+    -- Show only carried items. Keep the original order for equal or unknown values.
+    local prep = st.prep
+    if prep and #prep > 0 then
+        local order = ORDER
+        for i = #order, 1, -1 do order[i] = nil end
+        for i, e in ipairs(prep) do
+            if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
         end
-        if st.casting then
-            ui.icon:SetTexture(iconOf(idOf(st.casting)))
-            setGlow(ui, false)
-            ui.name:SetText(st.casting)
-            ui.sub:SetText("Casting")
-        elseif st.fury then
-            ui.icon:SetTexture(iconOf("Righteous Fury"))
-            setGlow(ui, true)
-            ui.name:SetText("Righteous Fury")
-            ui.sub:SetText((st.fury == "pull" and "Missing since the pull began" or "Before the pull")
-                .. (st.pick and (", then " .. st.pick) or ""))
-        elseif st.opening then
-            ui.icon:SetTexture(iconOf(st.pick and idOf(st.pick) or ATTACK_ID))
-            setGlow(ui, st.pick ~= nil)
-            ui.name:SetText(st.pick or "Wait")
-            ui.sub:SetText(st.opening)
-        elseif st.buffs and #st.buffs > 0 then
-            ui.icon:SetTexture(iconOf(st.buffs[1]))
-            setGlow(ui, false)
-            -- One buff on the name line (two would not fit beside the icon); the rest on the line below.
-            ui.name:SetText(st.buffs[1])
-            ui.sub:SetText("Before the pull" .. (#st.buffs > 1
-                and (", then " .. table.concat(st.buffs, ", ", 2)) or ""))
-        elseif st.lost then
-            ui.icon:SetTexture(QUESTION)
-            ui.icon:SetDesaturated(true)
-            setGlow(ui, false)
-            ui.name:SetText("Casts hidden in combat")
-            ui.sub:SetText("Follow the list below")
-        elseif st.pick then
-            ui.icon:SetTexture(iconOf(idOf(st.pick)))
-            setGlow(ui, true)
-            ui.name:SetText(st.pick .. (st.pick == "Consecration" and st.groundRank and " (Rank " .. st.groundRank .. ")" or ""))
-            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or when[st.pick] or ""))
-        else
-            ui.icon:SetTexture(iconOf(ATTACK_ID))
-            setGlow(ui, false)
-            ui.name:SetText("Melee")
-            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
-        end
-        local R = rotation
-        local share = R and R.LOW_HEALTH
-        if st.survival and share and not (st.casting or st.fury or st.opening or st.lost
-            or (st.buffs and #st.buffs > 0)) then
-            V.survivalShare = share
-            ui.coverIcon:SetTexture(iconOf(idOf(st.survival)))
-            ui.coverText:SetText(st.survival)
-            ui.coverSub:SetText(string.format("Survival   health under %d%%", math.floor(share * 100 + 0.5)))
-        else
-            V.survivalShare = nil
-        end
-        if st.pair then
-            local rank = st.pair == "Consecration" and st.groundRank
-            ui.name:SetText(ui.name:GetText() .. " + " .. st.pair .. (rank and " (Rank " .. rank .. ")" or ""))
-        end
-        -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
-        if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
-        if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
-        if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
-        if st.advisor then
-            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
-            if st.preview then notes[#notes + 1] = { "aura", st.preview } end
-            if st.lead then notes[#notes + 1] = { "mana", st.lead } end
-            if st.budget and not st.compact then notes[#notes + 1] = { "mana", st.budget } end
-        end
-        if st.groundHelp then
-            ui.sub:SetText(st.groundHelp)
-        elseif st.blockedKey then
-            ui.sub:SetText(st.groundKey .. "-click Consecration  " .. st.blockedKey .. " is bound elsewhere")
-        elseif st.groundKey then
-            ui.sub:SetText("Hold " .. st.groundKey .. " for Consecration  " .. (ui.sub:GetText() or ""))
-        end
-        local timers = {}
-        for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
-        V.priorityCount = math.min(8, #(profile.priority or {}))
-        local most = st.rows or 8
-        for n, name in ipairs(profile.priority or {}) do
-            if n > most then break end
-            rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)),
-                cond = timers[name] or (not st.compact and when[name] or ""), on = (name == st.pick or name == st.pair) and not st.lost }
-        end
-        -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
-        if st.aura and st.aura ~= st.aura_running then
-            notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
-                .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
-        end
-        -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
-        if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
-        -- Show only carried items. Keep the original order for equal or unknown values.
-        local prep = st.prep
-        if prep and #prep > 0 then
-            local order = {}
-            for i, e in ipairs(prep) do
-                if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
-            end
-            table.sort(order, function(i, j)
-                local a, b = tonumber(prep[i].value), tonumber(prep[j].value)
-                if a and b and a ~= b then return a > b end
-                if (a ~= nil) ~= (b ~= nil) then return a ~= nil end
-                return i < j
-            end)
-            if #order > 0 then
-                local limit = tonumber(rotationSettings().prepRows) or #order
-                V.prepCount, V.prepShown = #order, math.min(#order, math.max(1, math.floor(limit)))
-                local hidden = #order - V.prepShown
-                local heading = hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep"
-                notes[#notes + 1] = { "label", heading }
-                for k = 1, V.prepShown do
-                    notes[#notes + 1] = { "prep", V.prepLine(prep[order[k]]) }
-                end
-            end
-        end
-        -- Compact mode leaves out the conditions (above) and the other notes.
-        if not st.compact then
-            if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
-            if profile.lower_ranks and #profile.lower_ranks > 0 then
-                notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
-            end
-            local new = st.new or {}
-            if #new > 0 then
-                notes[#notes + 1] = { "new", "New, not ranked yet: "
-                    .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
+        sortPrep = prep
+        table.sort(order, prepFirst)
+        sortPrep = nil
+        if #order > 0 then
+            local limit = tonumber(rotationSettings().prepRows) or #order
+            V.prepCount, V.prepShown = #order, math.min(#order, math.max(1, math.floor(limit)))
+            local hidden = #order - V.prepShown
+            local heading = hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep"
+            notes[#notes + 1] = { "label", heading }
+            for k = 1, V.prepShown do
+                notes[#notes + 1] = { "prep", V.prepLine(prep[order[k]]) }
             end
         end
     end
+    -- Compact mode leaves out the conditions (above) and the other notes.
+    if not st.compact then
+        if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
+        if profile.lower_ranks and #profile.lower_ranks > 0 then
+            notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
+        end
+        local new = st.new or EMPTY
+        if #new > 0 then
+            notes[#notes + 1] = { "new", "New, not ranked yet: "
+                .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
+        end
+    end
+end
 
+local function placeRows(ui, f, rows, gold)
     placeSeparator(ui.seps[2], f, -31 - ICON - 7)
-    y = -31 - ICON - 13
+    local y = -31 - ICON - 13
     for i, data in ipairs(rows) do
         local r = ui.rows[i] or newRow(f)
         ui.rows[i] = r
@@ -779,7 +770,10 @@ function V.render(st)
         y = y - ROW
     end
     for i = #rows + 1, #ui.rows do showRow(ui.rows[i], false) end
+    return y
+end
 
+local function fitWidth(ui, f, rows, notes, st)
     -- Width: the widest line of each part, at least the player's own width (settings.width) and MIN_W.
     local nameW, condW = 0, 0
     for i = 1, #rows do
@@ -812,7 +806,9 @@ function V.render(st)
         local w = measure(r.cond)
         r.cond:SetWidth(w > 0 and math.min(w + 1, condRoom) or 0)
     end
+end
 
+local function placeNotes(ui, f, notes, gold, y)
     if #notes > 0 then
         y = y - 3
         placeSeparator(ui.seps[3], f, y)
@@ -844,6 +840,51 @@ function V.render(st)
     end
     for i = #notes + 1, #ui.notes do ui.notes[i].dot:Hide(); ui.notes[i].text:Hide() end
     f:SetHeight(-y + PAD - 2)
+end
+
+-- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from Rotation.lua.
+function V.render(st)
+    local ui, f = V.ui, V.frame
+    if not ui then return end
+    if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
+    V.missing = nil                                         -- iconOf sets it again if an icon is still missing
+    -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
+    local path, flags = euiFont(st.eui)
+    if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
+    local gold = accent(st.eui)
+    ui.header:SetTextColor(rgb(gold))
+    remember(st)
+    V.drawn = (V.drawn or 0) + 1
+    V.survivalShare = nil
+    placeSeparator(ui.seps[1], f, -24)
+    ui.icon:ClearAllPoints()
+    ui.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -31)
+    ui.name:ClearAllPoints()
+    ui.name:SetPoint("TOPLEFT", ui.icon, "TOPRIGHT", 8, -3)
+    ui.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -34)
+    ui.sub:ClearAllPoints()
+    ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -3)
+    ui.sub:SetPoint("TOPRIGHT", ui.name, "BOTTOMRIGHT", 0, -3)
+    local rows, notes = ROWS, NOTES
+    for i = #rows, 1, -1 do rows[i] = nil end
+    for i = #notes, 1, -1 do notes[i] = nil end
+    V.prepCount, V.prepShown, V.priorityCount = 0, 0, 0
+
+    if st.empty then
+        ui.badgeText:SetText("")
+        ui.badge:Hide()
+        ui.icon:SetTexture(QUESTION)
+        ui.icon:SetDesaturated(true)
+        setGlow(ui, false)
+        ui.name:SetText("No rotation data installed")
+        ui.sub:SetText("Rebuild the rotation on your PC, then /reload.")
+    else
+        showAction(st, ui)
+        fillRows(st, ui, rows, notes)
+    end
+    local y = placeRows(ui, f, rows, gold)
+    fitWidth(ui, f, rows, notes, st)
+    placeNotes(ui, f, notes, gold, y)
     if V.missing then
         V.retries = (V.retries or 0) + 1
         if V.retries >= RETRIES then V.missing = nil end      -- stop until the spellbook changes

@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.5.126
+    ForeverProtLogger v0.5.127
     ========================
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -43,7 +43,7 @@
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
 local ns = select(2, ...)                 -- the addon's private table, shared by its files
-local VERSION        = "0.5.126"
+local VERSION        = "0.5.127"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -422,7 +422,7 @@ function Snap.spellBank()
     return BOOKTYPE_SPELL or "spell"
 end
 
-local function buildAPI()
+local function spellAPI()
     -- Spell info { name, rank, icon, castTime, spellID }  (confirmed on Forever 2026-12-08)
     choose("GetSpellInfo", {
         { label = "C_Spell.GetSpellInfo (table)", build = function()
@@ -471,6 +471,9 @@ local function buildAPI()
         end },
     })
 
+end
+
+local function spellbookAPI()
     -- Spellbook tabs { name, offset, numSlots }  (confirmed on Forever 2026-12-08: 4 skill lines, 103 slots)
     choose("GetNumSpellTabs", {
         { label = "GetNumSpellTabs", build = function() return need("GetNumSpellTabs") end },
@@ -524,6 +527,11 @@ local function buildAPI()
         end },
     })
 
+end
+
+local function buildAPI()
+    spellAPI()
+    spellbookAPI()
     -- Item info: the classic positional returns  (confirmed on Forever 2026-12-08: 18 values)
     choose("GetItemInfo", {
         { label = "C_Item.GetItemInfo", build = function() return need("C_Item.GetItemInfo") end },

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.127
+
+### Changed
+
+- Split the panel refresh, event handling and startup checks into smaller functions.
+  The panel reuses its row data between draws.
+
 ## 0.5.126
 
 ### Changed

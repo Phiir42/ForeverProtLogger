@@ -526,6 +526,39 @@ function R.glow(names)
 end
 R.glows, R.slots = {}, {}
 
+local function checkBinding(key, add)
+    if key and key ~= "" then
+        key = key:upper()
+        if not key:match("^[A-Z0-9]+$") or #key > 20 then
+            add("Use a single key, for example /fpl rotation check 1")
+        else
+            local function read(combo, overrides)
+                if type(GetBindingAction) ~= "function" then return end
+                local ok, command = pcall(GetBindingAction, combo, overrides)
+                if ok and plainString(command) then return command:gsub("|", "||") end
+            end
+            local function label(command)
+                if not command then return "unavailable" end
+                if command == "" then return "unbound" end
+                return command:gsub("^ACTIONPAGE(%d+)$", "Action Page %1")
+                              :gsub("^BONUSACTIONBUTTON(%d+)$", "Pet Action Button %1")
+            end
+            local base
+            for _, prefix in ipairs({ "", "SHIFT-", "CTRL-" }) do
+                local combo = prefix .. key
+                local active, saved = read(combo, true), read(combo, false)
+                if prefix == "" then base = active end
+                local line = combo .. " -> " .. label(active)
+                if saved and saved ~= active then line = line .. " (configured " .. label(saved) .. ")" end
+                if base and base ~= "" and active and active ~= "" and active ~= base then
+                    line = line .. " uses a different action"
+                end
+                add(line)
+            end
+        end
+    end
+end
+
 -- What the highlight can read on the bars, said in chat and saved in FPLRotationDB.button_check.
 function R.checkButtons(say, key)
     local out = {}
@@ -604,36 +637,7 @@ function R.checkButtons(say, key)
         R.glow_style or "none yet",
         (function() local c = 0; for _ in pairs(R.glows) do c = c + 1 end; return c end)(), shown,
         tostring(settings().buttons ~= false), tostring(L.frame and L.frame:IsShown() or false), R.glow_error or "none"))
-    if key and key ~= "" then
-        key = key:upper()
-        if not key:match("^[A-Z0-9]+$") or #key > 20 then
-            add("Use a single key, for example /fpl rotation check 1")
-        else
-            local function read(combo, overrides)
-                if type(GetBindingAction) ~= "function" then return end
-                local ok, command = pcall(GetBindingAction, combo, overrides)
-                if ok and plainString(command) then return command:gsub("|", "||") end
-            end
-            local function label(command)
-                if not command then return "unavailable" end
-                if command == "" then return "unbound" end
-                return command:gsub("^ACTIONPAGE(%d+)$", "Action Page %1")
-                              :gsub("^BONUSACTIONBUTTON(%d+)$", "Pet Action Button %1")
-            end
-            local base
-            for _, prefix in ipairs({ "", "SHIFT-", "CTRL-" }) do
-                local combo = prefix .. key
-                local active, saved = read(combo, true), read(combo, false)
-                if prefix == "" then base = active end
-                local line = combo .. " -> " .. label(active)
-                if saved and saved ~= active then line = line .. " (configured " .. label(saved) .. ")" end
-                if base and base ~= "" and active and active ~= "" and active ~= base then
-                    line = line .. " uses a different action"
-                end
-                add(line)
-            end
-        end
-    end
+    checkBinding(key, add)
     local db = FPLRotationDB
     if type(db) == "table" then db.button_check = { time = time(), lines = out } end
 end

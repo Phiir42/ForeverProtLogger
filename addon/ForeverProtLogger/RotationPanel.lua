@@ -382,44 +382,7 @@ local function finishReads()
     R.refreshTarget, R.refreshPreview = nil, nil
 end
 
-function R.refresh()
-    local d = data()
-    if not frame then return end
-    local s = settings()
-    if not d then
-        fade(s)
-        title:SetText("FPL rotation")
-        nextText:SetText("No rotation data installed")
-        for i = 1, LINES do lines[i]:SetText("") end
-        if R.view then
-            EMPTY.width = tonumber(s.width)
-            draw(EMPTY)
-        end
-        return
-    end
-    if not R.pull and d.openingPlans then
-        local band = openingBand(call("before_power", UnitPower, "player", 0),
-                                 call("before_cap", UnitPowerMax, "player", 0))
-        R.beforeMana = band and { at = GetTime(), band = band } or nil
-    end
-    -- Profile selection, priority, paired cast and countdown share readings only within this refresh.
-    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
-    for rule in pairs(USABLES) do USABLES[rule] = nil end
-    R.cooldowns, R.usables, R.refreshGUID = COOLDOWNS, USABLES, nil
-    fade(s)
-    R.sample()
-    local profile, why = R.profile(d, s)
-    -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
-    local plain = not R.view
-    if plain then
-        local label = profile.label
-        if profile.kind == "boss" and not profile.generic then label = "Boss (" .. profile.label .. ")" end
-        if why == "inferred" then label = "Single trash, count unknown" end
-        if why == "default" then
-            label = "Count unknown"
-        end
-        title:SetText("FPL rotation: " .. label)
-    end
+local function nextAction(profile, why, d, plain)
     local pick, opening, survival
     local casting
     if R.pull or why == "target" then
@@ -474,6 +437,10 @@ function R.refresh()
             lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
         end
     end
+    return profile, pick, opening, survival, casting, current, i
+end
+
+local function highlights(profile, why, pick, opening, casting, current, plain)
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
     local glowing, buffs, fury = GLOWING, nil, nil
     for j = #glowing, 1, -1 do glowing[j] = nil end
@@ -540,27 +507,10 @@ function R.refresh()
             p.groundHint = nil
         end
     end
-    -- The next planned talent while a point is unspent, out of combat, unless the setting is off.
-    local talent
-    if not R.pull and s.talents ~= false then
-        local okT, name = pcall(R.talentHint)
-        talent = okT and name or nil
-    end
-    if plain then
-        if #d.new > 0 and i < LINES then
-            i = i + 1
-            local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
-            lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
-        end
-        if talent and i < LINES then
-            i = i + 1
-            lines[i]:SetText("|cffffd060Talent point: " .. talent .. "|r")
-        end
-        for k = i + 1, LINES do lines[k]:SetText("") end
-    end
-    if not R.view then nextDue(); finishReads(); return end
-    -- One state table, filled in place: the panel compares it with its own copy of the last one.
-    local st = STATE
+    return buffs, fury, ok, hint
+end
+
+local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
     st.groundKey = ok and st.groundRank and hint or nil
     st.blockedKey = st.groundKey and R.blockedKey or nil
@@ -621,6 +571,71 @@ function R.refresh()
                     or "   Judgement on cooldown")
         end
     end
+end
+
+function R.refresh()
+    local d = data()
+    if not frame then return end
+    local s = settings()
+    if not d then
+        fade(s)
+        title:SetText("FPL rotation")
+        nextText:SetText("No rotation data installed")
+        for i = 1, LINES do lines[i]:SetText("") end
+        if R.view then
+            EMPTY.width = tonumber(s.width)
+            draw(EMPTY)
+        end
+        return
+    end
+    if not R.pull and d.openingPlans then
+        local band = openingBand(call("before_power", UnitPower, "player", 0),
+                                 call("before_cap", UnitPowerMax, "player", 0))
+        R.beforeMana = band and { at = GetTime(), band = band } or nil
+    end
+    -- Profile selection, priority, paired cast and countdown share readings only within this refresh.
+    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
+    for rule in pairs(USABLES) do USABLES[rule] = nil end
+    R.cooldowns, R.usables, R.refreshGUID = COOLDOWNS, USABLES, nil
+    fade(s)
+    R.sample()
+    local profile, why = R.profile(d, s)
+    -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
+    local plain = not R.view
+    if plain then
+        local label = profile.label
+        if profile.kind == "boss" and not profile.generic then label = "Boss (" .. profile.label .. ")" end
+        if why == "inferred" then label = "Single trash, count unknown" end
+        if why == "default" then
+            label = "Count unknown"
+        end
+        title:SetText("FPL rotation: " .. label)
+    end
+    local profileNow, pick, opening, survival, casting, current, i = nextAction(profile, why, d, plain)
+    profile = profileNow
+    local buffs, fury, ok, hint = highlights(profile, why, pick, opening, casting, current, plain)
+    -- The next planned talent while a point is unspent, out of combat, unless the setting is off.
+    local talent
+    if not R.pull and s.talents ~= false then
+        local okT, name = pcall(R.talentHint)
+        talent = okT and name or nil
+    end
+    if plain then
+        if #d.new > 0 and i < LINES then
+            i = i + 1
+            local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
+            lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+        end
+        if talent and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cffffd060Talent point: " .. talent .. "|r")
+        end
+        for k = i + 1, LINES do lines[k]:SetText("") end
+    end
+    if not R.view then nextDue(); finishReads(); return end
+    -- One state table, filled in place: the panel compares it with its own copy of the last one.
+    local st = STATE
+    panelState(st, d, profile, why, pick, casting, fury, ok, hint)
     nextDue()
     finishReads()
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
