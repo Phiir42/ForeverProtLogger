@@ -569,7 +569,9 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
         contacts = tuple(e["t"] for e in trace["incoming_damage"] if e.get("ogre_contact"))
         encounter = replace(encounter, special_contacts=contacts)
     if resolve:
-        setup = replace(setup, resolve=resolve)
+        wounds = rotation_conditions._aura_windows(trace, lambda a: a["spell_id"] == 16856,
+                                                   consts["character"]["guid"])
+        setup = replace(setup, resolve=replace(resolve, mortal_strike=tuple(wounds)))
         specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
                          and (e.get("blocked") or e.get("miss_type") == "BLOCK"))
         encounter = replace(encounter, special_blocks=specials)

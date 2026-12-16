@@ -168,6 +168,9 @@ class EnemyActions:
         amount = self.rng_resolve.randint(effect.low, effect.high)
         if self.rng_resolve.random() < self.spell_crit:
             amount *= 1.5
+        # Forever spell 16856 halves healing. All six affected Resolve heals in Alcaz were 22 HP.
+        if effect.mortal_strike and any(start <= self.now < end for start, end in effect.mortal_strike):
+            amount *= .5
         self.healing["resolve_procs"] += 1
         self._healed("resolve", amount)
     # ----- enemies arriving and leaving -----

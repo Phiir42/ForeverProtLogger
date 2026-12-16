@@ -22,7 +22,9 @@ Holy Strike cooldown. Verify later builds against the PC logs and next saved cli
 Master `e0cefd1` passed 301 service tests and installed addon 0.5.130 at 06:44.
 The next model change on `codex/fiery-replay` compares matching damage sources,
 reads worn Fiery Weapon and restores the cooldown on short Force of Will tooltips.
-Check the new build after the service finishes its current refresh.
+The historical simulation on `codex/alcaz-resolve` (base `1ca5ed4`) includes the
+four-piece set heal in Alcaz and the recorded Mortal Strike windows. Check the new
+build after the service finishes its current refresh.
 The PC archive held 200 snapshots before PR 219 merged. The addon keeps 30.
 
 See [16 December validation](../docs/validation/2026-12-16.md) for Alcaz, trinkets, Shieldsworn,
