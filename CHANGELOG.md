@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.117: Biome item effects and every read line counted in game
+
+Items whose effect changes by area type now count it by the table's zone. `config/biomes.yaml` lists the biomes of
+98 zones and dungeons from Wowhead Forever's Biomes Overview Guide (patch 1.60.1); `model/biomes.py` reads it. A line
+"This effect is doubled/tripled in <biome> areas" counts that multiple where the encounter's zone has the biome and
+its base value elsewhere (`zone_bonus`, `zone_mult`); "... in <biome> areas" counts only there (`zone_only`). Profiles
+carry their zone (`ZONE`, from `recordings.encounter_inputs`), and the table carries `biomes` for ItemEstimate.lua,
+which applies the same rule and notes when a bonus does not apply. `fpl_items.equip_stats` leaves biome lines to
+`item_effects`, so the stat token is not counted as well.
+
+Every candidate-list effect line the model reads now has a per-profile value in the table (`line_values`,
+`model/line_values.py`); ItemEstimate.lua uses it for a line it cannot read itself, so such lines no longer show as
+"Not counted". The item channel values now include Incoming damage (%), Enemy armor and Health.
+`tests/test_effect_lines.py` fails when a candidate-list line has no rule or reason, or reads into a stat with no
+weight; one shorthand line remains listed (Dragonscale Breastplate). Charm resistance is now named as no fight value.
+
 ## 2026-12-16: Export builder separate from its command line
 
 ### Changed
