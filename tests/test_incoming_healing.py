@@ -227,7 +227,7 @@ class FitAndReplay(unittest.TestCase):
 
     def test_older_pulls_replay_the_healers_earlier_renew_rate(self):
         self.assertEqual(ih.healer_on("2026-12-01T20:00:00").hot_chance, ih.EARLIER_HOT_CHANCE)
-        self.assertEqual(ih.healer_on("2026-12-08T20:00:00").hot_chance, ih.GROUP_HEALER.hot_chance)
+        self.assertEqual(ih.healer_on("2026-12-13T20:00:00").hot_chance, ih.GROUP_HEALER.hot_chance)
         self.assertGreater(ih.GROUP_HEALER.hot_chance, ih.EARLIER_HOT_CHANCE)
 
     def test_hot_chance_is_fitted_on_the_newest_pulls(self):

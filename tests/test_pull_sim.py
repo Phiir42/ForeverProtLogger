@@ -853,10 +853,14 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(row["setup"].char["HP"], 4000)
         s, start, low, reason = report.replay_health(row, override=5000)
         self.assertEqual((s.char["HP"], start.health, low, reason), (5000, 4500, None, "HP override"))
-        for change in (dict(player_max_hp=3100), dict(hp_changes=[(1, 2900)])):
+        for change in (dict(player_max_hp=3100), dict(hp_changes=[(1, 0)])):
             s, start, low, reason = report.replay_health(dict(row, trace={**row["trace"], **change}))
             self.assertEqual((s.char["HP"], start.health, low), (4000, 3600, None))
             self.assertIn("maximum", reason)
+        # A buff's larger step (Mark of the Chosen, 330 HP) is replayed like Ogre Dominance's 15 HP.
+        marked = dict(row, trace={**row["trace"], "hp_changes": [(1, 3330), (61, 3000)]})
+        s, start, low, reason = report.replay_health(marked)
+        self.assertEqual((s.char["HP"], s.hp_changes, reason), (3000, ((1, 3330), (61, 3000)), None))
         native["mana"]["start_age_s"] = 1.001
         self.assertEqual(report.replay_health(row)[2:], (None, "no recent opening reading"))
 

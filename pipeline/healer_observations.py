@@ -36,44 +36,51 @@ RUNS = 200
 # came closest (mean error 0.45 heals over time per pull, against 0.53 from all earlier pulls and 0.47 to 0.62
 # from the newest 80, 120, 240 or 320; docs/parser-validation.md, "The healer's Renew rate").
 HOT_RECENT = 160
+# Direct heals (thresholds, sizes, cast time and mana) come from the newest HEAL_RECENT pulls. The healer's heals got
+# smaller and more frequent over December (direct casts per pull 1.56 times the all-pulls fit's on the Alcaz Prison
+# log of 15 to 16 December). Predicting each of the seven logs of 5 to 16 December with 25 or more healed pulls from
+# the pulls before it, the newest 320 gave direct casts 1.07 times the log's and a mean absolute log ratio of healer
+# mana of 0.056, against 1.23 and 0.075 from all earlier pulls (0.130 heals, 0.108 mana from the newest 160; 0.187,
+# 0.077 from 640). Lowest health was unchanged (mean absolute error 6.46 points either way;
+# docs/validation/2026-12-16.md, "The healer's recent heals").
+HEAL_RECENT = 320
 # Heals that land on the next hit you take instead of after a cast the healer decides on (Healer.mend). They are
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
 
-# The healer fitted on every pull with a healer in the logs of 7 November to 13 December 2026 (1,531 pulls,
-# 848 with a healer; 2,427 direct heals, 2,236 matched to their cast start, 699 heals over time; nearly all from
-# priests). Fitted with LOOKBACK and THRESHOLD by `--report ... --validate`; validation in
-# docs/parser-validation.md, "Healing received from the group". Shares are of the character's maximum health
-# and of the healer's mana pool. hot_chance is fitted on the newest HOT_RECENT pulls of the logs of 7 November to
-# 15 December 2026 (docs/parser-validation.md, "The healer's Renew rate").
+# The healer fitted on the logs of 7 November to 16 December 2026 (1,854 pulls, 988 with a healer, nearly all
+# priests). Direct heals (thresholds, sizes, cast time, mana) come from the newest HEAL_RECENT pulls (5 to 16
+# December: 683 direct heals, 644 matched to their cast start, 363 heals over time), hot_chance from the newest
+# HOT_RECENT. Fitted with LOOKBACK and THRESHOLD by `--report ... --validate`; validation in
+# docs/parser-validation.md, "Healing received from the group", and docs/validation/2026-12-16.md, "The healer's
+# recent heals". Shares are of the character's maximum health and of the healer's mana pool.
 GROUP_HEALER = ps.Healer(
-    start_deficit=(0.0, 0.135, 0.2072, 0.2447, 0.2665, 0.2869, 0.3097, 0.3279, 0.3445, 0.3609, 0.3757, 0.3941,
-                   0.413, 0.4313, 0.4527, 0.4748, 0.502, 0.5334, 0.5852, 0.6664, 0.9947),
-    size=(0.033, 0.0447, 0.08, 0.1211, 0.1831, 0.2114, 0.239, 0.2587, 0.272, 0.2799, 0.286, 0.295, 0.3062, 0.3214,
-          0.3298, 0.3404, 0.354, 0.3702, 0.3909, 0.4281, 0.6916),
-    cast=2.505, lookback=3.0,
-    hot_deficit=(0.0, 0.038, 0.0741, 0.0952, 0.1107, 0.1228, 0.1372, 0.1504, 0.1572, 0.1683, 0.1825, 0.1909,
-                 0.1984, 0.2075, 0.2189, 0.2318, 0.2435, 0.2587, 0.2814, 0.3379, 0.7802),
-    hot=0.145, hot_chance=0.682, heal_mana=0.1032, hot_mana=0.0614,
-    # Prayer of Mending, fitted on the 47 pulls with the healer after its first use (164 heals on you, Maraudon,
-    # 14 to 15 December 2026; fit with mending_samples and fit_mend_wait). Held out on alternate pulls of those, the
-    # lowest health replayed with it came within 1.4 and 0.0 points of the log, against 6.3 and 5.1 points low
-    # without it (docs/parser-validation.md, "First visits at level and the healer's Prayer of Mending").
-    mend=0.0585,
-    mend_first=(0.0, 0.0, 0.0, 0.027, 0.027, 0.029, 0.037, 0.045, 0.054, 2.173, 2.457, 4.728, 6.365, 7.037, 9.576,
-                10.226, 12.855, 18.714, 24.025, 34.067, 40.747),
-    mend_gap=(0.097, 0.931, 1.294, 1.598, 2.133, 2.364, 2.964, 4.035, 4.386, 4.839, 5.66, 6.167, 6.745, 7.677,
-              8.573, 10.131, 10.993, 12.149, 13.316, 17.817, 30.242))
+    start_deficit=(0.0, 0.0784, 0.1398, 0.1884, 0.2284, 0.2514, 0.2736, 0.2948, 0.3123, 0.3336, 0.3516, 0.3678,
+                   0.3878, 0.4067, 0.425, 0.447, 0.4757, 0.5038, 0.5505, 0.6206, 0.84),
+    size=(0.0184, 0.041, 0.0641, 0.0723, 0.0932, 0.1374, 0.1807, 0.1957, 0.2035, 0.2112, 0.2287, 0.2392, 0.248,
+          0.2581, 0.2669, 0.2733, 0.2807, 0.2888, 0.3064, 0.3808, 0.6916),
+    cast=2.506, lookback=3.0,
+    hot_deficit=(0.0, 0.0286, 0.0574, 0.0671, 0.0866, 0.1032, 0.12, 0.1331, 0.1514, 0.1615, 0.172, 0.1804, 0.194,
+                 0.2048, 0.2163, 0.2329, 0.2438, 0.2616, 0.2865, 0.3445, 0.8053),
+    hot=0.1451, hot_chance=0.869, heal_mana=0.0862, hot_mana=0.0607,
+    # Prayer of Mending, fitted on the 123 pulls with the healer from its first use (Maraudon, Alcaz Prison and
+    # later, 14 to 16 December 2026; 369 heals on you; fit with mending_samples and fit_mend_wait). The first fit,
+    # on Maraudon's 47 pulls alone, gave 506 heals on these pulls against 370 in the logs; this one gives 371.
+    mend=0.069,
+    mend_first=(0.0, 0.0, 0.002, 0.03, 0.047, 2.3, 4.541, 6.541, 7.306, 8.106, 9.604, 10.793, 11.34, 12.918, 14.015,
+                17.712, 20.501, 23.52, 26.981, 35.271, 50.979),
+    mend_gap=(0.102, 1.205, 1.687, 2.256, 2.691, 3.441, 3.873, 4.482, 5.184, 6.068, 6.985, 8.102, 9.638, 10.664,
+              11.783, 12.765, 13.674, 15.729, 17.999, 23.93, 60.497))
 # Between the end of the last pull without the healer's Prayer of Mending (00:18:11) and the start of the first one
 # with it (00:18:33), Maraudon; 32 of the run's 79 pulls with the healer came before it. Replays of earlier pulls
 # use the healer without it (healer_on).
 MENDING_SINCE = "2026-12-15T00:18:20"
 
 
-# GROUP_HEALER.hot_chance is fitted on the newest HOT_RECENT pulls, which begin at HOT_SINCE. On the 752 pulls
+# GROUP_HEALER.hot_chance is fitted on the newest HOT_RECENT pulls, which begin at HOT_SINCE. On the 828 pulls
 # before them the same fit gives EARLIER_HOT_CHANCE; replays of those pulls use it.
-HOT_SINCE = "2026-12-06T23:59:54"
-EARLIER_HOT_CHANCE = 0.393
+HOT_SINCE = "2026-12-12T23:42:04"
+EARLIER_HOT_CHANCE = 0.404
 
 
 def healer_on(start):
@@ -356,9 +363,11 @@ def recent_rows(rows, n=HOT_RECENT):
 def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD):
     """A pull_sim.Healer from the healer's decisions in the rows, with the sample sizes. threshold "start" takes
     the healer's threshold from the share expected missing at its cast starts, "land" from the share missing
-    when its heals land. hot_chance is set so that the replayed pulls cast as many heals over time as the log."""
-    cast = median(healer_samples(rows)["cast"] or [2.5])
-    s = healer_samples(rows, lookback, cast)
+    when its heals land, both from the newest HEAL_RECENT pulls. hot_chance is set so that the newest HOT_RECENT
+    replayed pulls cast as many heals over time as the log."""
+    direct = recent_rows(rows, HEAL_RECENT)
+    cast = median(healer_samples(direct)["cast"] or [2.5])
+    s = healer_samples(direct, lookback, cast)
     key = "start_deficit" if threshold == "start" else "land_deficit"
     healer = ps.Healer(start_deficit=tuple(max(0.0, x) for x in _quantiles(s[key])),
                        size=_quantiles(s["size"]), cast=round(cast, 3), lookback=lookback,

@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- The group healer's direct heals are fitted on the newest 320 healed pulls and Prayer of Mending on every pull since
+  the healer learned it. The model had given her about two thirds of her recent heal casts and 506 Prayer of Mending
+  heals where the logs have 370.
+- Replays compare lowest health on pulls whose maximum health changes by more than Ogre Dominance's 15 HP steps
+  (Mark of the Chosen, party buffs). Alcaz Prison has 31 comparable pulls instead of 14.
+
 - Replay Krol'dok Resolve in Alcaz Prison and halve that heal during recorded Mortal Strike windows.
 - Use the 30 second Force of Will cooldown when the item tooltip omits it.
 - Simulate worn Fiery Weapon procs. Compare the same damage sources for logged and simulated threat.
