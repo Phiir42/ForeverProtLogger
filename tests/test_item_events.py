@@ -12,6 +12,14 @@ FORCE = "When struck in combat has a chance to reduce all damage taken by 51 for
 
 
 class Reductions(unittest.TestCase):
+    def test_worn_fiery_weapon_uses_unhasted_speed_and_ignores_unmodeled_compound_enchants(self):
+        lines = ["Enchanted: Fiery Weapon", "Enchanted: +5 Strength", "Enchanted: Crusader"]
+        snap = dict(equipped=[dict(tooltip=[dict(l=text) for text in lines])])
+        proc, = recorded_sheet.worn_item_procs(snap, 2.2)
+        self.assertAlmostEqual(proc.chance, .22)
+        self.assertEqual((proc.triggers, proc.damage), (("hit",), 40))
+        self.assertEqual((proc,), item_events.procs_of(lines[:1], 2.2))
+
     def test_same_force_of_will_proc_for_worn_and_candidate(self):
         candidate, = item_events.procs_of([FORCE], 2.2, 11810)
         snap = dict(equipped=[dict(item_id=11810, tooltip=[dict(l="Equip: " + FORCE)])])
@@ -19,6 +27,15 @@ class Reductions(unittest.TestCase):
         self.assertEqual(candidate, worn)
         self.assertEqual((candidate.chance, candidate.cooldown), (0.06, 30))
         self.assertEqual((candidate.reduction, candidate.reduction_seconds), (51, 10))
+
+    def test_force_of_will_short_tooltip_uses_spell_cooldown(self):
+        short = FORCE.split(" (")[0]
+        proc, = item_events.procs_of(["Equip: " + short], 2.2, 11810)
+        self.assertEqual((proc.chance, proc.cooldown), (.06, 30))
+        explicit, = item_events.procs_of([short + " (45s cooldown)"], 2.2, 11810)
+        self.assertEqual(explicit.cooldown, 45)
+        unknown, = item_events.procs_of([short], 2.2, 0)
+        self.assertEqual(unknown.cooldown, 0)
 
     def test_trigger_hit_expiry_cooldown_and_continuous_damage(self):
         proc, = item_events.procs_of([FORCE], 2.2, 11810)

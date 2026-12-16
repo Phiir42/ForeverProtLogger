@@ -119,23 +119,22 @@ def observed_threat(obs, setup, *, include_other=False):
     for active, amounts in groups.items():
         mult = ps.threat_multipliers(setup, active)
         total += sum(amount * mult[source] for source, amount in amounts.items()
-                     if include_other or source != "other")
+                     if include_other or source in COMPARABLE)
     return total
 
 
-OTHER_SOURCES = ("other", "item", "item_holy")
+# Item procs and healing affect the simulated pull. Only compare sources the parser identifies on both sides.
+COMPARABLE = tuple(s for s in ps.SOURCES if s in SOURCE_OF.values())
 
-# what a validation compares: label, value from observed(), value from a pull_sim.Result
+
+def comparable_total(amounts):
+    return sum(amounts.get(s, 0.) for s in COMPARABLE)
+
+
 MEASURES = (
-    ("Modeled threat", None, lambda r: r.threat),
-    # Item procs are "other" in the log's damage, so neither side counts them.
-    ("Damage dealt", lambda o: sum(v for k, v in o["damage"].items() if k not in OTHER_SOURCES),
-     lambda r: sum(v for k, v in r.damage_by_source.items() if k not in OTHER_SOURCES)),
-    *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s]))
-      # Exorcism and Holy Wrath are conditional on a supplied type and rank. Historical replays lack both. Healing
-      # deals no damage.
-      for s in ps.SOURCES if s not in ("other", "exorcism", "heal", "item", "item_holy", "command", "eye", "holy_shock",
-                                       "holy_wrath")),
+    ("Modeled threat", None, lambda r: comparable_total(r.threat_by_source)),
+    ("Damage dealt", lambda o: comparable_total(o["damage"]), lambda r: comparable_total(r.damage_by_source)),
+    *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s])) for s in COMPARABLE),
     ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
     ("Effective healing from recorded self-heals", lambda o: o["self_healing"],
      lambda r: r.healing.get("self", 0) - r.healing.get("self_over", 0)),
@@ -275,6 +274,8 @@ def validation_lines(result, name):
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
              "Consecration, mana from outside and blocks of special attacks. The simulation rolls ordinary swings, "
              "including hits, misses, critical hits and blocks. It models procs, absorbs and mana refunds.", "",
+             "Damage and modeled threat compare the same named damage sources on both sides. "
+             "Item procs and healing still affect the fight but are outside those totals.", "",
              "| Measure | Log, comparable pulls | Simulated | Bias | Typical error per pull | Simulated "
              "variation | Pulls inside the 5-95% range |",
              "|---|---:|---:|---:|---:|---:|---:|"]

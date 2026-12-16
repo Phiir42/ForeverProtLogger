@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Use the 30 second Force of Will cooldown when the item tooltip omits it.
+- Simulate worn Fiery Weapon procs. Compare the same damage sources for logged and simulated threat.
 - Score Bloodclot Band from level-weighted periodic bleed damage. Exclude non-bleeding debuffs.
 - Named bosses keep their cumulative order when no comparison can preserve every utility cast.
 - Historical pulls use the preceding sheet for block value when available.

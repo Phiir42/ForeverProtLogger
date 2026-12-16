@@ -465,6 +465,8 @@ def with_known_rate(effects, item_id, table=None, name=None):
     for e in effects:
         if e.get("trigger") not in PROC_TRIGGERS or e.get("kind") == "none" or e.get("every"):
             continue
+        if row and row.get("cooldown_s") and row.get("trigger") == e["trigger"] and not e.get("cooldown_s"):
+            e["cooldown_s"] = float(row["cooldown_s"])
         if e.get("rate_source"):
             continue
         if e.get("chance") is not None:
