@@ -70,7 +70,7 @@ function Ev.addSample(kind, text)
     if list and #list < Ev.SAMPLE_CAP then list[#list + 1] = text end
 end
 
-Ev.DEFAULT_SETTINGS = { autolog = true, keep_pulls = 300, keep_full_snapshots = 20, keep_snapshots = 200,
+Ev.DEFAULT_SETTINGS = { autolog = true, keep_pulls = 300, keep_full_snapshots = 20, keep_snapshots = 30,
                         keep_texts = 3000, threat = true, threat_max_samples = 600, keep_threat_pulls = 100 }
 
 -- Schema 1 (0.1.x) held only debug, probe, probe_cleu, schema_version and
@@ -81,6 +81,8 @@ function Ev.migrate(db)
     for k, v in pairs(Ev.DEFAULT_SETTINGS) do
         if db.settings[k] == nil then db.settings[k] = v end
     end
+    -- 200 was the default before 0.5.122; the PC now archives every snapshot it reads (snapshot_archive.py).
+    if db.settings.keep_snapshots == 200 then db.settings.keep_snapshots = Ev.DEFAULT_SETTINGS.keep_snapshots end
     if type(db.snapshots) ~= "table" then db.snapshots = {} end
     if type(db.pulls) ~= "table" then db.pulls = {} end
     if type(db.errors) ~= "table" then db.errors = {} end

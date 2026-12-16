@@ -61,29 +61,6 @@ function Pulls.learnBuffs(where)
     end
 end
 
--- Poison ticks can extend a native pull past combat and into drinking.
--- Keep the first readable balance and the first observed drink separately.
-local recovery
-local function recoverySample(drink)
-    if not recovery then return end
-    local elapsed = GetTime() - Pulls.lastStopUp
-    -- One minute covers the observed postcombat intervals. No extra polls.
-    if elapsed > 60 then recovery = nil; return end
-    local mana, cap = U.get(UnitPower, "player", 0), U.get(UnitPowerMax, "player", 0)
-    local valid = type(mana) == "number" and type(cap) == "number" and cap > 0 and mana >= 0 and mana <= cap
-    if not valid and not drink then return end
-    local row = { delay = U.round(elapsed, 3), spell_id = drink }
-    if valid then row.mana, row.cap = mana, cap end
-    local rate = U.get("GetManaRegen")
-    if type(rate) == "number" and rate >= 0 then row.regen = U.round(rate, 3) end
-    if drink then
-        recovery.drink = row
-        recovery = nil
-    else
-        recovery.exit = row
-    end
-end
-
 function Pulls.cacheBuffs()
     if Pulls.cur or Snap.inCombat() then return end
     local sp = U.get("GetSpellBonusDamage", 2)       -- Holy school, confirmed out of combat
@@ -93,121 +70,8 @@ function Pulls.cacheBuffs()
         Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = ids, mine, GetTime()
         local ok, err = pcall(Pulls.learnBuffs, where)
         if not ok then U.error("buff info", err) end
-        if recovery then
-            if GetTime() - Pulls.lastStopUp > 60 then recovery = nil; return end
-            for id, aura in pairs(where) do
-                if aura.name == "Drink" or aura.name == "Refreshment" then
-                    recoverySample(id)
-                    break
-                end
-            end
-        end
     end
 end
-
--- These observations never feed the rotation. Each column is an exact rank,
--- including Holy Light and Righteous Fury as possible higher mana thresholds.
-local manaIDs = {1042, 3472, 10328, 25780, 26573, 20116, 20922, 20927, 20166, 20356, 20271, 20421}
-local manaFrame = CreateFrame("Frame")
-local manaState
-
--- Up to five samples a second read 12 spells each, so these call issecretvalue directly: U.isSecret wraps it
--- in a pcall, and manaSample already runs under one (tryMana).
-local function flag(value)
-    if issecretvalue and issecretvalue(value) then return "s" end
-    if type(value) ~= "boolean" then return "?" end
-    return value and "1" or "0"
-end
-
-local function manaCost(id)
-    local secret = issecretvalue
-    local costs = C_Spell.GetSpellPowerCost(id)
-    if secret and secret(costs) then return "s" end
-    if type(costs) ~= "table" or #costs ~= 1 then return "?" end
-    local c = costs[1]
-    if secret and secret(c) then return "s" end
-    if type(c) ~= "table" then return "?" end
-    local kind, cost, least, rate, aura = c.type, c.cost, c.minCost, c.costPerSec, c.requiredAuraID
-    if secret and (secret(kind) or secret(cost) or secret(least) or secret(rate) or secret(aura)) then
-        return "s"
-    end
-    if kind ~= 0 or type(cost) ~= "number" or cost <= 0 or cost ~= least or rate ~= 0 or aura ~= 0 then return "?" end
-    return tostring(cost)
-end
-
--- A sample reads the two flags of every spell. It reads the prices, and saves a row, only when a flag or the
--- target changed, on a cast, or a second after the last row: a price read returns a new table per spell.
-local manaFlags, manaCells = {}, {}  -- one sample's flags and cells, refilled in place
-local function manaSample(now, reason)
-    local m = manaState
-    local trace = m.trace
-    if #trace.rows >= 240 then trace.capped = true; return end
-    local usableFn, secret = C_Spell.IsSpellUsable, issecretvalue
-    local count = #manaIDs
-    for i = 1, count do
-        local ok, can, short = pcall(usableFn, manaIDs[i])
-        if not ok then manaFlags[i] = "ee"
-        elseif (not secret or (not secret(can) and not secret(short)))
-            and type(can) == "boolean" and type(short) == "boolean" then
-            manaFlags[i] = can and (short and "11" or "10") or (short and "01" or "00")
-        else
-            manaFlags[i] = flag(can) .. flag(short)
-        end
-    end
-    local target = flag(UnitExists("target"))
-    if target == "0" then target = "n"
-    elseif target == "1" then target = flag(UnitCanAttack("player", "target")) end
-    local flags = target .. table.concat(manaFlags)
-    if reason or flags ~= m.flags or now - m.saved >= 1 then
-        for i = 1, count do
-            local priced, cost = pcall(manaCost, manaIDs[i])
-            manaCells[i] = manaFlags[i] .. (priced and cost or "e")
-        end
-        trace.rows[#trace.rows + 1] = {U.round(now - Pulls.curUp, 3), reason or "update",
-            target .. ":" .. table.concat(manaCells, ",")}
-        m.flags, m.saved = flags, now
-    end
-    m.nextRead, m.dirty = now + 0.2, false
-end
-
-local function tryMana(now, reason)
-    if not pcall(manaSample, now, reason) then
-        manaState.trace.failed = true
-        manaState = nil
-        manaFrame:SetScript("OnUpdate", nil)
-    end
-end
-
-local function manaUpdate()
-    local m, now = manaState, GetTime()
-    if not m or not Pulls.cur or m.trace.capped then return end
-    if m.cast then
-        m.cast = nil
-        tryMana(now, "cast")
-    elseif m.settle and now >= m.settle then
-        m.settle = nil
-        tryMana(now, "after")
-    elseif (m.dirty and now >= m.nextRead) or now - m.saved >= 1 then
-        tryMana(now)
-    end
-end
-
--- Power events can repeat in the same frame. Cast IDs give the offline
--- comparison an independent check on the pull clock, even for paired casts.
-pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_POWER_UPDATE", "player")
-pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_SPELLCAST_SUCCEEDED", "player")
-manaFrame:SetScript("OnEvent", function(_, event, unit, _, id)
-    local m = manaState
-    if not m or not Pulls.cur or U.isSecret(unit) or unit ~= "player" then return end
-    m.dirty = true
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        local now, casts = GetTime(), m.trace.casts
-        m.cast, m.settle = true, now + 0.25
-        if #casts < 160 then
-            casts[#casts + 1] = {U.round(now - Pulls.curUp, 3), not U.isSecret(id) and type(id) == "number" and id or 0}
-        else m.trace.casts_capped = true end
-    end
-end)
 
 -- A target can change while nameplates and threat are unavailable. Only a readable
 -- creature GUID can join the localized type to a particular enemy in the native log.
@@ -230,7 +94,6 @@ local function observeCreature(p)
 end
 
 function Pulls.start()
-    recovery = nil
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
                 clock_err = err and U.round(err, 3) or nil,
@@ -282,21 +145,12 @@ function Pulls.start()
     end, "pull diagnostics")
     local okT, errT = pcall(Threat.begin, p)
     if not okT then U.error("threat samples", errT) end
-    if C_Spell and type(C_Spell.IsSpellUsable) == "function" then
-        p.mana_probe = {v = 1, ids = {}, rows = {}, casts = {}}
-        for i, id in ipairs(manaIDs) do p.mana_probe.ids[i] = id end
-        manaState = {trace = p.mana_probe}
-        manaFrame:SetScript("OnUpdate", manaUpdate)
-        tryMana(GetTime(), "start")
-    end
 end
 
 function Pulls.stop()
     local p = Pulls.cur
     if not p then return end
     Pulls.cur = nil
-    manaState = nil
-    manaFrame:SetScript("OnUpdate", nil)
     local now = Clock.now()
     p.stop = U.round(now, 3)
     p.duration = U.round(GetTime() - (Pulls.curUp or GetTime()), 3)
@@ -308,13 +162,10 @@ function Pulls.stop()
     Pulls.trim()
     Pulls.session = Pulls.session + 1
     Pulls.lastStopUp = GetTime()
-    recovery = p.mana_probe
-    recoverySample()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     if DB.debug then U.dbg(Pulls.describe(p)) end     -- the description is built only for debug output
     local session = Pulls.session
     U.after(0.5, function()
-        if recovery and recovery == p.mana_probe and not recovery.exit then recoverySample() end
         if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
     end, "damage meter")
 end
@@ -366,7 +217,8 @@ function Pulls.trim()
     for i = 1, #DB.pulls - keepT do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].threat = nil end
     end
-    for i = 1, #DB.pulls - 100 do
+    -- Saves written before 0.5.122 hold a mana recorder trace (mana_probe) in each pull; nothing reads it.
+    for i = 1, #DB.pulls do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].mana_probe = nil end
     end
 end
@@ -491,7 +343,6 @@ Ev.on("PLAYER_EQUIPMENT_CHANGED", function()
     U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function()
-    recovery = nil
     Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = nil, nil, nil
     Pulls.cachedSP, Pulls.cachedSPTime = nil, nil
     U.after(1, Pulls.cacheBuffs, "buff cache")

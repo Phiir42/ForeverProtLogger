@@ -5,11 +5,6 @@ scripts that build the tables the addon displays.
 
 ## Overview
 
-During combat the addon records spell affordability automatically, even
-with the rotation panel hidden. It never casts a test spell. Finish combat
-and use `/reload` or log out to save the [mana checks](tools/capture.md#mana-affordability-mana_probepy).
-The latest 100 pulls retain these observations.
-
 The watcher updates [prediction accuracy](../inputs/auto/accuracy.md) and [enemy profiles](../inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare your casts with the simulator's priority orders across a recorded run. The [PC tools guide](tools/calibration.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
 
 The background refresh updates [Wisdom calibration](tools/calibration.md#wisdom-calibration-wisdom_calibrationpy) after a save. Open `inputs/auto/wisdom-validation.md` for predicted and observed returns. The dungeon, rotation and gear reports include **Gear and Wisdom**, which compares single-item swaps at the same starting mana percentage and duration.

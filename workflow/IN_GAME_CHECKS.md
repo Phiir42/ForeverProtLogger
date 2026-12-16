@@ -128,7 +128,7 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
   cooldown is highlighted when it comes ready, with no visible delay compared with 0.5.68. Countdown numbers may
   change up to a quarter second late.
 - [ ] The attacker count and the profile badge follow enemies joining and dying as before.
-- [ ] (automatic: Lua errors) No Lua errors over a dungeon run, and after `/reload` the newest pulls still carry `mana_probe` rows.
+- [ ] (automatic: Lua errors) No Lua errors over a dungeon run.
 
 ## 0.5.68
 
@@ -139,7 +139,6 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
 - [ ] Play normally through a low-mana fight and recovery. Leave the enemy targeted
   for some of the fight. No test heal is required. Check for Lua errors or pauses.
-  After combat, reload or log out and run the [mana comparison](../docs/tools/capture.md#mana-affordability-mana_probepy).
   Check for cast times, both mana flags and fixed prices on each Holy Light rank.
   Inspect disagreements before relying on any new threshold.
 

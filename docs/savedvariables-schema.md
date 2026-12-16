@@ -17,7 +17,7 @@ A file from a newer version is never changed. If `schema_version` is higher than
 | `settings.autolog` | boolean or `"instance"` | `true` requests all-zone logging, `"instance"` limits it to dungeons and raids, and `false` leaves native logging under manual control. |
 | `settings.keep_pulls` | count | Pulls kept (default 300) |
 | `settings.keep_full_snapshots` | count | Snapshots kept whole (default 20, at least 1) |
-| `settings.keep_snapshots` | count | Snapshots kept in all (default 200); the oldest go first |
+| `settings.keep_snapshots` | count | Snapshots kept in all (default 30; a saved 200, the old default, becomes 30); the oldest go first, and the PC keeps every snapshot it read (`pipeline/snapshot_archive.py`) |
 | `settings.keep_texts` | count | Texts kept per kind in `texts` (default 3000) |
 | `settings.threat` | bool | Threat samples in pulls (default true) |
 | `settings.threat_max_samples` | count | Samples kept per pull (default 600) |
@@ -198,39 +198,6 @@ Item records in `equipped`, `bags.gear` and the bank's `gear` have these fields:
 | `died` | bool | You died during the pull |
 | `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
 | `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if one `Enum` table of types is found: the one whose name contains `Restrict`, or of several the one ending in `Type`; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
-
-### Mana affordability
-
-The newest 100 pulls can carry `mana_probe` when spell usability is available.
-Version `v = 1` stores spell IDs in `ids`, up to 240 `rows` and up to 160
-player cast successes in `casts`. Both arrays use seconds since pull start.
-`capped`, `casts_capped` and `failed` indicate truncation or a sampling error.
-Each cast is a pair of time and spell ID (zero if unreadable).
-
-Optional `exit` and `drink` records have a `delay` in seconds since combat ended.
-`exit` is the first readable mana balance at exit or the existing damage-meter
-callback about half a second later. `drink` is the first time the out-of-combat
-buff cache sees Drink or Refreshment within 60 seconds, before the next pull
-or world change. Its `spell_id` identifies the aura. Neither timestamp establishes
-when the player started drinking. Both records can include `mana`, `cap` and
-`regen` (the first GetManaRegen return in mana per second). A missing field
-means there was no usable observation.
-
-Each row holds time, reason and a compact string. Reasons are `start`,
-`cast` (first frame after success), `after` (at least 250 ms after the
-latest success) and `update` (a changed flag or target, or one second since
-the last save). Prices are read when a row is saved, so a price that changes
-with no flag change shows in the next row, at most a second later.
-Power events trigger at most five ordinary checks per second. Casts can
-trigger additional checks. The prefix before the colon describes the target
-(`n` absent, `1` attackable, `0` otherwise, `s` hidden, `?` unknown).
-Comma-separated cells follow in ID order. The first two characters give
-usable and insufficient power independently. Each is `1`, `0`, `s`, `?`
-or `e` for an API error. The rest is a fixed mana price or `s`, `?` or
-`e`. For example, `01365` records unusable with insufficient power at 365.
-The price requires a single mana entry, positive cost equal to minimum,
-zero cost per second and no required aura. The price is an API report,
-not a measurement of actual payment.
 
 ### Text archive (`texts`)
 

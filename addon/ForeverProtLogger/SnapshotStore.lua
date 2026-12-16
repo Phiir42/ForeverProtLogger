@@ -119,7 +119,7 @@ function Snap.slimOld()
             if i > 1 then Snap.share(list[i - 1], s) end      -- slim neighbours share their slimmed sections
         end
     end
-    local cap = math.max(tonumber(DB.settings.keep_snapshots) or 200, keep, 1)
+    local cap = math.max(tonumber(DB.settings.keep_snapshots) or 30, keep, 1)
     while #list > cap do table.remove(list, 1) end
 end
 
