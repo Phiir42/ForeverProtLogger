@@ -8,10 +8,49 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current state, 16 December 2026
 
-`master` is the working branch at addon 0.5.114: branch from it and open pull requests against it.
+`master` is the working branch at addon 0.5.121: branch from it and open pull requests against it.
 `C:\CharacterExport` tracks `origin/master`, and `pipeline/fpl_service.py` there fast-forwards it every 5
 minutes, runs the fast tests and deploys. Don't pull or deploy there by hand. Known gaps against the repository
 standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.md).
+
+### Repository standard and Chris's 16 December decisions (Claude Code, 06:40Z)
+
+Done and merged: PRs 195, 198, 210, 213 (exporter, combat log parser and item effects split into library modules
+with CLI-only scripts; every Python function under 100 lines except the rate model's `model`, `evaluate`,
+`simulate` and `fpl_refresh.build_tables`; no file over 1,000 lines), 196 (Seal of the Crusader only on the boss,
+once a pull, Chris's rule), 211 (`tests/test_replay_fixture.py` exports and replays 7 real pulls from an
+anonymised 10-minute Maraudon log in `tests/fixtures/replay/`), 217 (version read from the TOC and checked by
+`tests/test_version.py`; `model/tooltip_numbers.py`). Refactors were checked byte-identical on all 13 generated
+tables (performance, item scores, rotation, advice, gear plan on Maraudon snapshot 216) and on
+`pull_sim_report --validate --swing-check`.
+
+Fourth independent review (master `81cb829`): 6.5/10, project file `bookkeeping/repo-review-4-2026-12-16.md`.
+Chris answered two cards at 06:16Z:
+
+1. "Keep 30, PC keeps the rest". PR 218 adds `pipeline/snapshot_archive.py`: the refresh reads its save copy
+   through `snapshot_archive.load`, which keeps every snapshot in `inputs/auto/save-copy/snapshot-archive.json.xz`,
+   and `fpl_sv.load_sv` adds archived snapshots older than the save's oldest. Draft PR 219 (addon 0.5.123) sets
+   `keep_snapshots` to 30 and removes the mana recorder. Merge 219 only after 218 is installed by the service
+   and `snapshot-archive.json.xz` exists on the PC holding about 200 snapshots; otherwise the older snapshots are
+   lost. PR 221 takes 0.5.122. If another PR takes 0.5.123 first, renumber 219.
+2. "Move them, then delete": move the remaining rate-model advice to the event simulator (`model/pull_sim.py`
+   through `live_encounters`), each step with before and after tables in its PR, then delete the rate model's
+   rotation code. Steps: the in-game seal table (`seal_planner`, `rotation_theory` seal grids), the boss opener
+   when the event order has no Crusader (`rotation_data.event_opening`), the gear scores' stat weights
+   (`forever_prot_weights_model` via `encounter_scores` and `model_modes`), then remove `rotation_search`,
+   `rotation_theory` order code, `seal_planner` and the rate model. Not started.
+
+Other open review items: 29 scripts are still imported as libraries (`SHARED_SCRIPTS` in
+`tests/test_import_graph.py`, may only shrink); Lua functions over 100 lines (`ItemScores.lua` onItem about 390,
+`RotationFrame.lua` V.render about 270, `RotationPanel.lua` R.refresh about 250) with no Lua length test;
+onItem defines five closures per tooltip render; ruff does not select E501 (382 lines over 120); rotation files
+publish globals (`FPLRotation`, `FPLRotationView`, `FPLShowGear`) where the logger files use `ns`; CHANGELOG.md
+is over 1,000 lines with measurements in entries; this file still has entries from 10 to 15 December.
+
+Gotchas: run `/tmp`-free checks on a refactor by comparing generated tables before and after (recipe in the
+project memory, `repo-organization`); `tests/test_size_limits.py` and `SHARED_SCRIPTS` allow-lists may only
+shrink; `fpl_refresh.py` is at 1,000 lines; the replay fixture test runs in a child process with
+`TZ=EST5EDT` because the log's clock times and the addon's epochs agree only in the recording's time zone.
 
 ### Review items from 15 December
 
