@@ -29,13 +29,9 @@ pull_incoming.EnemyActions. pull_events names the event kinds.
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
-import hashlib
 import heapq
 import math
-import random
-from collections import deque
 
-from ability_formulas import physical_share
 from pull_attacks import YourAttacks
 from pull_events import (
     _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
@@ -43,11 +39,11 @@ from pull_events import (
     _SPECIAL_REDOUBT,
 )
 from pull_incoming import EnemyActions
+from pull_init import PullInit, _stream  # noqa: F401  (tests read pull_sim._stream)
 from pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
-    BULWARK, BULWARK_SECONDS, REDOUBT_CHANCE, REDOUBT_BLOCKS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
-    EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, JUSTICE_SEAL, SOURCES, gcd_scale, OgreState,
-    threat_multipliers, regen, HealerState, Result, Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
+    BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
+    EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result, Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.
 from pull_rules import (
@@ -65,16 +61,12 @@ from pull_rules import (
     draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table,
     band_behind as band_behind, pull_behind as pull_behind, formula_table as formula_table, swings_lost as swings_lost,
     move_share_for as move_share_for, item_procs as item_procs, _stats as _stats, summarize as summarize,
-    COMMAND as COMMAND, COMMAND_PPM as COMMAND_PPM,
+    COMMAND as COMMAND, COMMAND_PPM as COMMAND_PPM, REDOUBT_BLOCKS as REDOUBT_BLOCKS, JUSTICE_SEAL as JUSTICE_SEAL,
+    SOURCES as SOURCES, gcd_scale as gcd_scale, OgreState as OgreState, HealerState as HealerState,
 )
 
-def _stream(seed, name, i=0):
-    """The random stream for one kind of roll (name, and enemy i for per-enemy rolls) on run seed. Its seed is a
-    hash of all three, so no two streams of one run, and no stream of two different runs, share a sequence."""
-    digest = hashlib.blake2b(f"{seed}|{name}|{i}".encode(), digest_size=8).digest()
-    return random.Random(int.from_bytes(digest, "big"))
 
-class Pull(YourAttacks, EnemyActions):
+class Pull(PullInit, YourAttacks, EnemyActions):
     """One run. Build it, call run(), read the Result. A policy is called with the Pull whenever something
     happened or became ready and casts through cast(); `casts` replays (second, name, enemy index or None) casts
     at their times instead, whatever the modeled state allows (each disagreement is listed in the result)."""
@@ -96,318 +88,6 @@ class Pull(YourAttacks, EnemyActions):
         self._init_tallies(start, seed)
         self._queue_events(casts, seed)
 
-    def _init_streams(self, seed):
-        """Random streams, one per kind of roll."""
-        setup, encounter = self.setup, self.enc
-        # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
-        # one per enemy for its swings and what they proc, one per enemy for whether it stands behind you at a
-        # swing, one for your attacks, one for timing (movement and the enemies' first swings).
-        self.rng_mob = [_stream(seed, "mob", i) for i in range(len(encounter.mobs))]
-        self.rng_behind = [_stream(seed, "behind", i) for i in range(len(encounter.mobs))]
-        self.rng_out = _stream(seed, "out")
-        self.rng_env = _stream(seed, "env")
-        # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
-        self.rng_grave = _stream(seed, "grave")
-        self.spells = setup.spells
-        if EXORCISM in self.spells:
-            self.rng_exorcism = _stream(seed, "exorcism")
-        if HOLY_SHOCK in self.spells:
-            self.rng_shock = _stream(seed, "shock")
-        # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
-        self.rng_heal = _stream(seed, "heal")
-        # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
-        self.rng_wisdom = _stream(seed, "wisdom")
-        # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
-        self.rng_seal = _stream(seed, "seal")
-        # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
-        self.rng_talent = _stream(seed, "talent")
-        # Its own stream: worn item procs leave every other roll as it was without them.
-        self.item_procs = setup.item_procs
-        if self.item_procs:
-            self.rng_items = _stream(seed, "items")
-            self.item_ready = [0.0] * len(self.item_procs)
-
-    def _init_character(self, seed):
-        """Your values from the sheet, talents and config that the rolls use."""
-        setup, encounter = self.setup, self.enc
-        c, t, a = setup.char, setup.talents, setup.values
-        self.level = c["LEVEL"]
-        self.sp = c["SP"]
-        self.w_min, self.w_max, self.speed = c["W_MIN"], c["W_MAX"], c["SPEED"]
-        self.swing_period = self.speed
-        # AP_PER_DPS is 14. Use the weapon's unhasted speed for the attack power contribution.
-        self.crusader_hit = setup.crusader_ap / 14 * (c.get("W_SPEED") or self.speed)
-        # Holy Strike's weapon damage takes attack power at HSTRIKE_NORM_SPEED where the sheet's weapon damage
-        # has it at the weapon's own swing time (W_SPEED; SPEED has haste in it).
-        self.strike_ap = c["AP"] / 14 * (a["HSTRIKE_NORM_SPEED"] - (c.get("W_SPEED") or c["SPEED"]))
-        self.gcd_scale = gcd_scale(c)
-        self.crit = max(0.0, c["CRIT"]) / 100
-        holy_crit = c.get("HOLY_CRIT")
-        if holy_crit is None:
-            holy_crit = c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
-        self.spell_crit = max(0.0, holy_crit) / 100
-        self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
-                            + a["BV_OFFSET"])
-        self.ret_on = bool(a["RET"])
-        self.melee_specials = dict(encounter.melee_specials) if self.ret_on and encounter.melee_specials else None
-        if self.melee_specials:
-            # Additional aura rolls must not change the swing rolls in paired trials.
-            self.rng_special_ret = _stream(seed, "special_ret")
-        self.max_mana = c["MANA"]
-        self.base_mps, self.spirit_mps = regen(setup)
-        self.refund = a["SS_REFUND"] * self.max_mana
-        self.refund_icd = a["SS_ICD"]
-        self.a, self.t, self.c = a, t, c
-
-    def _init_enemies(self):
-        """Per-enemy state, indexed like encounter.mobs."""
-        setup, encounter = self.setup, self.enc
-        a = setup.values
-        mobs = encounter.mobs
-        n = len(mobs)
-        self.mobs = mobs
-        self.n = n
-        self.state = [0] * n                 # 0 not here yet, 1 engaged, 2 gone
-        if any(m.party is not None and (m.hp is None or m.leave is not None or encounter.group_dps
-                                        or encounter.group_cleave_dps) for m in mobs):
-            raise ValueError("Timed party damage requires HP without fixed departure or additional group DPS")
-        self.hp = [m.hp for m in mobs]
-        self.attempt = [0] * n
-        self.party_paid = [0.0] * n
-        self.hp_t = [0.0] * n
-        self.rate = [0.0] * n                # group damage per second on it now
-        self.ver = [0] * n
-        self.swing_at = [math.inf] * n
-        # The end of a stun or a fear on each enemy: it acts again then.
-        self.stunned_until = ([0.0] * n if JUSTICE in setup.spells or TURN in setup.spells
-                              or REPENTANCE in setup.spells
-                              or (JUSTICE_SEAL in setup.spells and setup.justice_stun_seconds) else None)
-        self.turned = None                   # the enemy Turn Undead last sent fleeing
-        self.repented = None                 # the enemy Repentance holds; any damage to it ends that
-        self.vind_end = [0.0] * n            # end of Vindication's debuff on each enemy
-        self.veng_stacks, self.veng_end = 0, 0.0
-        # Seconds by which a stun has pushed back each enemy's recorded swings, recorded spell hits and the
-        # heals it casts: a stunned enemy acts again on release and its later actions follow at the logged gaps.
-        self.delay = [0.0] * n
-        self.kill_swung = [False] * n
-        self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
-        self.threat = [0.0] * n
-        self.group_threat = [0.0] * n
-        self.has_rival = any(m.rival is not None for m in mobs)
-        self.crus_end = [0.0] * n
-        self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
-        self.light_end = [0.0] * n                      # end of your Judgement of Light on each enemy
-        self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
-        self.tables = [setup.table(m.level) for m in mobs]
-        self._set_fury(setup.righteous_fury)
-        self.engaged = 0
-        self.focus = None
-        self.group_from = math.inf
-        self.other_rate = 0.0                # non-swing damage per second from the engaged enemies
-        # The buff-independent CONST_DPS is Touch of the Grave's average (config const_dps): a setup that rolls
-        # the drain leaves it out.
-        self.const_dps = 0.0 if setup.grave_chance else a["CONST_DPS"]
-
-    def _init_start(self, start):
-        """Your state when the pull opens: mana, cooldowns, seal, buffs and absorbs from start."""
-        setup = self.setup
-        self.mana = min(start.mana, self.max_mana)
-        self.paid = 0.0
-        self.last_spend = -start.since_spend if start.since_spend is not None else -math.inf
-        self.gcd_ready = start.gcd_left
-        self.ready = {}
-        for name, left in start.cooldowns.items():
-            key = (self.spells[name].family or name) if name in self.spells else name
-            self.ready[key] = max(self.ready.get(key, 0.0), left)
-        self.seal = start.seal
-        self.seal_lock = False               # set by a policy that keeps the current seal (Priority.wants)
-        self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
-        self.shield_end = start.shield_left
-        self.shield_charges = ((start.shield_charges if start.shield_charges is not None else setup.shield_charges)
-                               if start.shield_left > 0 else 0)
-        self.ground_ticks = 0
-        self.ground_spell = start.ground_spell
-        self.ground_ver = 0
-        if start.ground_left > 0:
-            ticks = min(setup.ground_ticks, int((start.ground_left + 1e-6) / setup.ground_interval) + 1)
-            self.ground_ticks = ticks
-            self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
-        self.refund_ready = start.refund_left
-        self.creed_end = start.creed_left
-        self.redoubt_end = start.redoubt_left
-        self.redoubt_charges = (REDOUBT_BLOCKS if start.redoubt_charges is None else start.redoubt_charges)
-        if not self.redoubt_end:
-            self.redoubt_charges = 0
-        self.reck, self.reck_ready = 0, 0.0
-        self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
-        self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
-        self.priest_pool = self.priest_end = 0.0
-        self.forbearance_end = start.forbearance_left
-        # Divine Protection, Divine Shield or Blessing of Protection on you: when it ends, whether it stops only
-        # physical attacks, until when you cannot attack, and the share of your damage kept while it lasts.
-        self.immune_end, self.immune_physical = 0.0, False
-        self.no_attack_end = 0.0
-        self.kept_end, self.kept_share = 0.0, 1.0
-        self.grave_chance = setup.grave_chance
-        self.grave_ready = start.grave_left
-        self.casting = None                  # (ability, enemy index, version) while a cast with a cast time runs
-        self.cast_end = 0.0
-        self.cast_ver = 0
-        self.cast_pushes = 0                 # hits that set the running cast back; None for a replayed cast
-        self.cast_length = 0.0               # seconds the running cast takes without pushback
-        self.moving = False
-        self.swing_ready = 0.0
-        self.swing_ver = 0
-        self.swing_waiting = True
-        self.melee_from = 0.0
-
-    def _init_tallies(self, start, seed):
-        """Totals the Result reports, health tracking and the group's healer."""
-        setup, encounter = self.setup, self.enc
-        c = setup.char
-        self.dmg = dict.fromkeys(SOURCES, 0.0)
-        self.thr = dict.fromkeys(SOURCES, 0.0)
-        self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
-        if encounter.priest_shields:
-            self.taken["priest"] = 0.0
-        self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0,
-                           crit=0, crush=0, hit=0, swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
-                           extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
-                           ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0,
-                           item_procs=0)
-        self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
-                       for _ in self.mobs]
-        self.casts = []
-        self.issues = []
-        self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0,
-                                talent=0.0)
-        self.recent = deque()
-        self.recent_sum = 0.0
-        self.burst = 0.0
-        self.at_risk = 0.0
-        self.deaths = []
-        self.early = 0.0
-        self.engaged_seconds = self.enemy_seconds = 0.0
-        self.low_mana = 0.0
-        # The rotation's abilities only: defensive spells and heals are not what running out of mana withholds.
-        gcd_costs = [s.cost for n, s in self.spells.items()
-                     if s.gcd and s.cost > 0 and s.heal is None and n not in IMMUNITY]
-        self.cheapest = min(gcd_costs) if gcd_costs else 0.0
-        self.max_hp = c["HP"]
-        tracked = (encounter.heal_per_second is not None or encounter.healer is not None
-                   or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
-        self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
-        self.health_min = self.health
-        self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
-        self.died_at = None
-        self.healing = dict(grave=0.0, grave_over=0.0)
-        if setup.item_procs:
-            self.healing.update(item=0.0, item_over=0.0)
-        self.ogre = OgreState(setup.ogre) if setup.ogre else None
-        if setup.resolve:
-            # Keep offensive, defensive and healer draws paired when the set is removed.
-            self.rng_resolve = _stream(seed, "resolve")
-            self.resolve_ready = 0.0
-            self.healing.update(resolve=0.0, resolve_over=0.0, resolve_procs=0)
-        if encounter.self_heals:
-            self.healing.update(self=0.0, self_over=0.0)
-        # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, c["HP"], _stream(seed, "healer"))
-                       if encounter.healer is not None else None)
-        if self.healer:
-            self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
-                                healer_casts=0.0)
-
-    def _queue_events(self, casts, seed):
-        """Push the recorded and scheduled events of the pull."""
-        setup, encounter = self.setup, self.enc
-        t = setup.talents
-        policy = self.policy
-        mobs = self.mobs
-        # Events at the same second run in the order they are pushed: a stretch without melee that starts with
-        # the pull has to be in force before the first enemy arrives.
-        # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
-        for when, pool, end in encounter.priest_shields:
-            self._push(when, _PRIEST_SHIELD, (pool, end))
-        for when, active in setup.fury_changes:
-            self._push(when, _FURY_CHANGE, active)
-        for when, maximum in setup.hp_changes:
-            self._push(when, _MAX_HEALTH, maximum)
-        self._plan_movement()
-        for i, m in enumerate(mobs):
-            self._push(m.arrive, _ARRIVE, i)
-            if m.leave is not None:
-                self._push(max(m.leave, m.arrive), _LEAVE, i)
-        for i, m in enumerate(mobs):
-            if m.focus_at is not None:
-                self._push(m.focus_at, _TARGET, i)
-            for when in m.retarget:
-                self._push(when, _TARGET, i)
-            for when, amount, source in m.heals:
-                self._push(when, _HEAL, (i, amount, source))
-        for when, amount in encounter.mana_events:
-            self._push(when, _MANA, amount)
-        if self.healer:
-            # A pull that opens with health missing gets a look from the healer before the first hit.
-            self._push(0.0, _HEALER, ("free", 0.0))
-        for when, name, target in casts:
-            self._push(when, _CAST, (name, target))
-        for when, amount in encounter.other_hits:
-            self._push(when, _OTHER, (None, amount))
-        self.dispelled = set()
-        for k, (_, ticks) in enumerate(encounter.dispellable):
-            for when, amount in ticks:
-                self._push(when, _OTHER, (None, amount, k))
-        for when, amount in encounter.self_heals:
-            self._push(when, _SELF_HEAL, amount)
-        if encounter.party_heals:
-            if self.healer or encounter.heal_per_second:
-                raise ValueError("Recorded party heals cannot be combined with modeled healing")
-            self.healing.update(party=0.0, party_over=0.0)
-            for when, amount in encounter.party_heals:
-                self._push(when, _HEALER, ("party", amount))
-        if setup.resolve:
-            for when in encounter.special_blocks:
-                self._push(when, _SPECIAL_BLOCK, None)
-        if encounter.block_responses:
-            # Keep the swing rolls paired when validation includes a recorded special.
-            self.rng_special_block = _stream(seed, "special_block")
-            self.rng_special_reckoning = _stream(seed, "special_reckoning")
-            for when, i, spike in encounter.block_responses:
-                self._push(when, _SPECIAL_BLOCK, (i, spike))
-        if encounter.redoubt_attempts and t["REDOUBT"] > 0:
-            # As on a regular swing, consume a charge before refreshing the aura.
-            special_roll = _stream(seed, "special_roll")
-            for when, i, landed in encounter.redoubt_attempts:
-                if special_roll.random() < REDOUBT_CHANCE and (landed or t.get("REDOUBT_ANY_SWING", True)):
-                    self._push(when, _SPECIAL_REDOUBT, i)
-        if self.ogre:
-            for when in encounter.special_contacts:
-                self._push(when, _SPECIAL_CONTACT, 0)
-        for when in encounter.extra_hits:
-            self._push(when, _EXTRA, 0)
-        if isinstance(policy, Priority):
-            # A cooldown or prepaid seal can end between two swings.
-            for when in (self.gcd_ready, self.shield_end, self.forbearance_end,
-                         self.seal_end - policy.refresh_window, *self.ready.values()):
-                if 0 < when < encounter.max_seconds:
-                    self._push(when, _WAKE, "initial")
-        for when in getattr(policy, "not_before", {}).values():
-            if 0 < when < encounter.max_seconds:
-                self._push(when, _WAKE, "policy")
-        # The last logged exchange defines the pull length. Queue recorded attacks before
-        # the end marker so that a hit at exactly that time still counts.
-        for i, m in enumerate(mobs):
-            for when, amount in m.other_hits:
-                self._push(when, _OTHER, (i, amount))
-            for when in m.swing_times or ():
-                self._push(when, _MOB_SWING, (i, -1))
-        self._push(encounter.max_seconds, _END, 0)
-
-
-    # ----- setup helpers -----
     def _set_fury(self, active):
         self.mult = threat_multipliers(self.setup, active)
         self.taken_mult = 1 - (self.t["IMP_RF"] if active else 0.0)

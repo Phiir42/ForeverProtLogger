@@ -11,7 +11,6 @@ FUNCTION_LIMIT = 100
 
 # Files over FILE_LIMIT: {path: lines when listed}.
 LONG_FILES = {
-    "model/pull_sim.py": 1031,
     "pipeline/live_encounters.py": 1045,
 }
 

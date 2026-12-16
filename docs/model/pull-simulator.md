@@ -2,7 +2,8 @@
 
 [The combat rules](../../model/pull_rules.py) define the character, enemies, encounter, hit tables, priority
 policy and result summaries, and [`pull_healer.py`](../../model/pull_healer.py) the group's healer. [The event loop](../../model/pull_sim.py) processes each enemy's swings, your white swings, your
-casts, Consecration's ticks, procs, absorbs and mana changes. Its `Pull` class takes your attacks from
+casts, Consecration's ticks, procs, absorbs and mana changes. Its `Pull` class takes its setup (random streams,
+starting state, first events) from [`pull_init.py`](../../model/pull_init.py), your attacks from
 [`pull_attacks.py`](../../model/pull_attacks.py) and the enemies' actions, damage taken and healing from
 [`pull_incoming.py`](../../model/pull_incoming.py); [`pull_events.py`](../../model/pull_events.py) names the event
 kinds. Every outcome is rolled from the same hit tables and
