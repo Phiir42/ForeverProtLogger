@@ -22,6 +22,7 @@ function Cmd.help()
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
     print("  /fpl gear [goal]            balanced, survival, damage, threat or mana")
+    print("  /fpl gear list              bag and bank gear: wear, keep (when) or sell")
     print("  /fpl armor [on|off]         warn on cloth, leather and mail in tooltips (now "
         .. (DB.settings.armor_warning == false and "off" or "on") .. ")")
     print("  /fpl rotation [help]        show or hide the rotation panel")
@@ -254,6 +255,9 @@ function Cmd.run(msg)
         elseif args[2] == "off" then DB.settings.armor_warning = false
         elseif args[2] ~= nil then U.say("/fpl armor on|off"); return end
         U.say("armor type warning in item tooltips " .. (DB.settings.armor_warning == false and "off" or "on"))
+    elseif cmd == "gear" and args[2] == "list" then
+        if type(ns.showVerdicts) == "function" then ns.showVerdicts(U.say)
+        else U.say("Install ItemVerdicts.lua to see the wear/keep/sell list.") end
     elseif cmd == "gear" then
         if type(ns.showGear) == "function" then ns.showGear(U.say, args[2], table.concat(args, " ", 3))
         else U.say("Install ItemScores.lua to see gear sets.") end

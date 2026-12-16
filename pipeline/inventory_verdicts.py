@@ -1,0 +1,186 @@
+"""Sort the gear in the saved bags and bank into Wear, Keep (with the situation) or Sell, from the score table's
+per-encounter swap deltas. The table and the addon's /fpl gear list and tooltip line read the same verdicts."""
+import re
+
+# Band profiles: the item must win all three present to be worn everywhere.
+BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
+SHORT = {"1 attacker": "single target", "2-4 attackers": "2-4 mobs", "5+ attackers": "5+ mobs"}
+# Off-type armor (the owner's rule, 12-15): gear scores discourage taking other classes' loot, cloth very heavily,
+# leather heavily, mail less; cloaks are exempt. The multiples of the swap's error margin an off-type piece must win
+# by are a judgement that encodes that order, not a measurement. Mail counts as off-type from level 40, when
+# paladins learn plate (game fact).
+OFF_TYPE_MARGINS = {"Cloth": 3.0, "Leather": 2.0, "Mail": 1.0}
+PLATE_LEVEL = 40
+# Profession tools the game requires in the bags: a Mining Pick to mine, a Blacksmith Hammer for blacksmithing
+# recipes, an Arclight Spanner for engineering recipes, a Skinning Knife to skin (item ids from the game data).
+TOOLS = {2901: "mining", 5956: "blacksmithing", 6219: "engineering", 7005: "skinning"}
+PROFESSIONS = (("fishing", "fishing"), ("smelt", "smelting"), ("mining", "mining"), ("herbalism", "herbalism"),
+               ("skinning", "skinning"), ("blacksmith", "blacksmithing"), ("engineering", "engineering"),
+               ("enchanting", "enchanting"), ("leatherworking", "leatherworking"), ("tailoring", "tailoring"),
+               ("alchemy", "alchemy"), ("cooking", "cooking"), ("first aid", "first aid"))
+# Travel uses that no fight scores: swim speed, run speed out of combat, mount speed, breathing underwater.
+UTILITY = ((re.compile(r"swim speed (?:increased|by \d)", re.I), "swimming"),
+           (re.compile(r"water breathing|breathe underwater", re.I), "underwater breathing"),
+           (re.compile(r"mount(?:ed)? (?:movement )?speed (?:increased|by \d)", re.I), "riding"),
+           (re.compile(r"(?:run|movement) speed (?:increased|slightly increased|by \d)", re.I), "running"))
+
+
+def money(copper):
+    """Vendor price as the game writes it, such as 69s 76c."""
+    if copper is None:
+        return "vendor price unknown"
+    if not copper:
+        return "no vendor price"
+    gold, rest = divmod(int(copper), 10000)
+    silver, cop = divmod(rest, 100)
+    return " ".join(f"{v}{u}" for v, u in ((gold, "g"), (silver, "s"), (cop, "c")) if v)
+
+
+def _lines(item):
+    texts = list(item.get("unscored") or ())
+    texts += [e.get("text") or "" for e in item.get("effects") or ()]
+    return texts
+
+
+def _profession(item):
+    if item.get("item_id") in TOOLS:
+        return TOOLS[item["item_id"]]
+    if item.get("subclass") == "Fishing Pole":
+        return "fishing"
+    for text in _lines(item):
+        low = text.lower()
+        if "crafting time" in low or "increased" in low and any(w in low for w, _ in PROFESSIONS):
+            for word, name in PROFESSIONS:
+                if word in low:
+                    return name
+    for effect in item.get("effects") or ():
+        if effect.get("reason") == "profession or quest":
+            return "profession"
+    return None
+
+
+def _utility(item):
+    for text in _lines(item):
+        for rx, use in UTILITY:
+            if rx.search(text):
+                return use
+    return None
+
+
+def _off_type(item, level):
+    """The margin multiple an off-type armor piece must win by, or 0 for plate, shields and cloaks."""
+    if item.get("cls") != "Armor" or item.get("equip_loc") == "INVTYPE_CLOAK":
+        return 0.0
+    sub = item.get("subclass")
+    if sub == "Mail" and (level or 0) < PLATE_LEVEL:
+        return 0.0
+    return OFF_TYPE_MARGINS.get(sub, 0.0)
+
+
+def _short(label):
+    return SHORT.get(label, label)
+
+
+def _wins(scores, profiles, need):
+    """Profile labels and scenario labels where the item beats the worn one by more than need x its margin."""
+    fights, scenarios, best = [], [], None
+    for i, profile in enumerate(profiles):
+        row = scores[i] if isinstance(scores, list) and i < len(scores) else (scores or {}).get(i + 1)
+        if not row or row.get("delta") is None:
+            continue
+        bar = need * (row.get("margin") or 0.0)
+        delta = row["delta"]
+        best = delta if best is None else max(best, delta)
+        if round(delta, 2) > bar:
+            fights.append(profile["label"])
+        for effect in row.get("scenarios") or ():
+            total = delta + effect["value"]
+            if round(total, 2) > bar and round(effect["value"], 2) > 0:
+                scenarios.append(re.sub(r"\s*\(.*\)$", "", effect["label"]))
+            best = max(best, total)
+    return fights, list(dict.fromkeys(scenarios)), best
+
+
+def _worn_name(cache, scores):
+    for row in scores if isinstance(scores, list) else (scores or {}).values():
+        if row and row.get("slot") is not None:
+            worn = (cache.get("equipped") or {}).get(row["slot"]) or (cache.get("equipped") or {}).get(str(row["slot"]))
+            if worn:
+                return worn.get("name")
+    return None
+
+
+def _in_balanced_set(cache, key):
+    """Whether a saved balanced or survival set uses the item. Threat, damage and mana sets alone don't count:
+    the advice ranks survival first, and those sets often trade it away."""
+    uses = (cache.get("loadouts") or {}).get(key) if key else None
+    return any(", balanced set" in d or ", survival set" in d for d in (uses or {}).get("details") or ())
+
+
+def verdict(item, cache, key):
+    """(verdict, why) for one saved bag or bank item: Wear, Keep or Sell, and the situation or vendor price."""
+    level = cache.get("level")
+    why_not = item.get("why_not") or ""
+    req = item.get("req_level") or 0
+    if why_not.startswith("requires level") and req <= 60:
+        return "Keep", f"level {req}"
+    profession = _profession(item)
+    utility = _utility(item)
+    scores = ((cache.get("items") or {}).get(key) or {}).get("scores") if key else None
+    if item.get("usable") and scores:
+        profiles = cache.get("profiles") or []
+        fights, scenarios, _best = _wins(scores, profiles, _off_type(item, level))
+        bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
+        if bands and all(label in fights for label in bands) or fights and not bands:
+            worn = _worn_name(cache, scores)
+            return "Wear", f"replaces {worn}" if worn else "beats worn gear"
+        if fights:
+            return "Keep", ", ".join(_short(label) for label in fights)
+        if scenarios:
+            return "Keep", ", ".join(scenarios)
+    if _in_balanced_set(cache, key):
+        return "Keep", "part of a best set (/fpl gear)"
+    if utility:
+        return "Keep", utility
+    if profession:
+        return "Keep", profession
+    if item.get("usable") and not scores:
+        return "Keep", "not scored yet"
+    return "Sell", money(item.get("sell_price"))
+
+
+def verdicts(cache, inventory, key_for):
+    """{item key: {name, verdict, why, sell}} for every saved bag and bank item with a readable link."""
+    out = {}
+    for source in ("bags", "bank"):
+        for item in inventory.get(source) or ():
+            try:
+                key = key_for(item.get("link"))
+            except ValueError:
+                continue
+            if key in out:
+                continue
+            kind, why = verdict(item, cache, key)
+            out[key] = {"name": item.get("name") or str(item.get("item_id")), "verdict": kind, "why": why,
+                        "where": source}
+            if item.get("sell_price") is not None:
+                out[key]["sell"] = int(item["sell_price"])
+    return out
+
+
+def lines(found):
+    """Markdown section listing the verdicts, Wear first, with the total vendor value of the Sell items."""
+    if not found:
+        return []
+    order = {"Wear": 0, "Keep": 1, "Sell": 2}
+    rows = sorted(found.values(), key=lambda v: (order[v["verdict"]], v["name"]))
+    total = sum(v.get("sell") or 0 for v in rows if v["verdict"] == "Sell")
+    out = ["", "## Bags and bank: wear, keep or sell", "",
+           "Wear: the item beats the worn one in every pull size. Keep: it wins only in the named fights or "
+           "situations, is a profession tool, a travel item, part of a best set, or needs a higher level. "
+           "Sell: it loses everywhere scored. Off-type armor (cloth, leather, mail) must win by 3, 2 or 1 times "
+           "its error margin.", "", "| Item | Where | Verdict | Why |", "|---|---|---|---|"]
+    out += [f"| {v['name']} | {v['where']} | {v['verdict']} | {v['why']} |" for v in rows]
+    if total:
+        out += ["", f"Selling every Sell item brings {money(total)}."]
+    return out

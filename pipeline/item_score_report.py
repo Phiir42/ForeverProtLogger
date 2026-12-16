@@ -2,6 +2,7 @@
 each worn item and the upgrade deltas, in Stamina equivalents."""
 import _paths  # noqa: F401  (model/ on the import path)
 import inventory_review
+import inventory_verdicts
 from recordings import item_key
 
 
@@ -18,6 +19,7 @@ def report(cache, overlaps=None, inventory=None):
             + ", ".join(map(str, cache["combat_levels"])) + ". Positive values favor the item, in Stamina equivalents.",
             "", "| Encounter | Export pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
     rows += _profile_lines(cache, profiles, overlaps)
+    rows += inventory_verdicts.lines(cache.get("verdicts"))
     if inventory:
         rows.extend(inventory_review.lines(cache, inventory, item_key))
     loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
