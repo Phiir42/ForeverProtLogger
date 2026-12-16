@@ -18,6 +18,11 @@
 - Alcaz projections use measured creature levels and health after the first recorded visit. Enemy profiles
   show each observed level and health pair and all incoming damage abilities.
 
+### Changed
+
+- The event simulator builds the in-combat seal tables for single enemies and bosses. It checks the
+  group healer's cost, net threat and damage on the cumulative enemy for each band.
+
 ## 0.5.124: Upgrade scores against the item worn now
 
 ### Changed
