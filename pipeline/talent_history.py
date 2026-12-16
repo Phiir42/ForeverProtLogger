@@ -4,6 +4,7 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
+from enemy_lifetimes import death_duration
 import live_encounters as le
 import talent_planning as tp
 from talent_effects import FULL_TREE, HOJ, TalentEffects, number
@@ -94,7 +95,7 @@ class Events(TalentEffects):
             raw = sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
             rows.append(dict(weight=w, cost=costs, threat=[r.threat for r in results],
                              spend=[start.mana - r.mana_end for r in results],
-                             seconds=[r.seconds for r in results],
+                             seconds=[death_duration(r, enc) for r in results],
                              dealt=[sum(r.damage_by_source.values()) for r in results],
                              taken=[r.taken["melee"] + r.taken["other"] for r in results],
                              raw=raw, hp=sheet.char["HP"], order=order))

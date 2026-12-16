@@ -132,6 +132,7 @@ def measures(results, max_hp, encounter=None):
     """Means over runs of the quantities the report compares. With the encounter, survival is the mean survival
     cost in the healer's mana (live_encounters.survival_costs; None without the healer)."""
     import live_encounters
+    from enemy_lifetimes import death_duration
     n = len(results)
     costs = live_encounters.survival_costs(results, encounter, max_hp) if encounter is not None else None
 
@@ -143,7 +144,8 @@ def measures(results, max_hp, encounter=None):
         died=mean(lambda r: r.died_at is not None),
         taken=mean(lambda r: r.taken["melee"] + r.taken["other"]),
         threat=mean(lambda r: r.threat), dealt=mean(lambda r: sum(r.damage_by_source.values())),
-        mana_end=mean(lambda r: r.mana_end), at_risk=mean(lambda r: r.at_risk), seconds=mean(lambda r: r.seconds),
+        mana_end=mean(lambda r: r.mana_end), at_risk=mean(lambda r: r.at_risk),
+        seconds=mean(lambda r: death_duration(r, encounter) if encounter else r.seconds),
         killed=mean(lambda r: len(r.deaths)), survival=sum(costs) / n if costs else None)
 
 

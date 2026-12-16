@@ -50,7 +50,7 @@ def block_measurement(ch, base, fight, summary, choice, runs):
         for j in range(runs):
             result = ps.Pull(sheet, enc, start, policy, seed=i * runs + j, block_samples=samples).run()
             if "roster" in shape:
-                enemy_health.require_kill(result, enc)
+                enemy_health.comparison_seconds(result, enc)
     if not samples or fight["MOB_RAW_HIT"] <= 0:
         return None
     k = ch.model.armor_constant(fight["MOB_LVL"])
@@ -118,9 +118,8 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
             if healer:
                 enc = replace(enc, healer=replace(healer, reference_hp=base.char["HP"]))
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
-                if "fixed-length" not in controls:
-                    enemy_health.require_kill(result, enc)
-                elapsed[name] += result.seconds
+                elapsed[name] += (result.seconds if "fixed-length" in controls
+                                  else enemy_health.comparison_seconds(result, enc))
                 event[name][0] += (setup.char["HP"] - result.health_min) if healer else result.taken["melee"]
                 event[name][1] += result.threat
                 event[name][2] += sum(result.damage_by_source.values())
@@ -292,8 +291,8 @@ def exposure(ch, weighted, band, summary, choice, runs):
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
-                enemy_health.require_kill(result, enc)
-                values = (result.seconds, result.enemy_seconds, result.counts["swings_in"],
+                elapsed = enemy_health.comparison_seconds(result, enc)
+                values = (elapsed, result.enemy_seconds, result.counts["swings_in"],
                           result.taken["melee"] + result.taken["other"])
                 for j, value in enumerate(values):
                     total[j] += weight * value

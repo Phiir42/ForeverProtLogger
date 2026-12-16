@@ -3,6 +3,7 @@ from dataclasses import replace
 from itertools import product
 
 import ability_formulas as af
+from enemy_lifetimes import death_duration
 import live_encounters as le
 import pull_sim as ps
 import pull_replay as replay
@@ -72,7 +73,7 @@ def score(case, policy, mana_value, runs, seed, *, prepaid=0):
         return None
     cost = ps._stats(le.survival_costs(results, enc, sheet.char["HP"]))
     spent = sum(prepaid + start.mana - r.mana_end for r in results)
-    seconds = sum(r.seconds for r in results)
+    seconds = sum(death_duration(r, enc) for r in results)
     return dict(best=policy.plan, survival=cost["mean"], survival_se=cost["se"], spend=spent / runs,
                 value=(sum(r.threat for r in results) - mana_value * spent) / seconds,
                 dps=sum(sum(r.damage_by_source.values()) for r in results) / seconds)

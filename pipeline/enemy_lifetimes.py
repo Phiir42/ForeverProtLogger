@@ -100,7 +100,29 @@ def encounter(template, shape, fight, rival=0, *, melee_only=False):
                    grave_base_level=shape.get("grave_base"), behind_share=shape.get("behind", template.behind_share))
 
 
+def comparison_seconds(result, enc):
+    """Never credit a death as a fast kill. Count the recorded encounter duration at minimum.
+
+    For finite encounters party.end is the recorded kill time. A described encounter instead
+    uses the last scheduled departure or its time limit. This is a scoring convention only.
+    """
+    if result.died_at is None:
+        require_kill(result, enc)
+        return result.seconds
+    return death_duration(result, enc)
+
+
+def death_duration(result, enc):
+    """Use the original horizon when death cut a trial short."""
+    if result.died_at is None:
+        return result.seconds
+    duration = max(m.party.end if m.party else m.leave or enc.max_seconds for m in enc.mobs)
+    return max(result.seconds, duration)
+
+
 def require_kill(result, enc):
+    if result.died_at is not None:
+        raise ValueError(f"Player died at {result.died_at:g}s. No completed kill.")
     if len(result.deaths) != len(enc.mobs):
         raise ValueError(f"Unfinished encounter at {result.seconds:g}s. Cannot rank partial damage.")
 
@@ -219,6 +241,25 @@ def without_generated(setup):
     return replace(setup, grave_chance=0.0, spells=spells)
 
 
+def completed_trials(row, enc, trace, stages, runs):
+    """Use the same surviving seeds for each kill-time diagnostic. A death has no observed kill time."""
+    cases = []
+    for step in range(len(stages)):
+        changes = dict(retarget=(), swing_bases=(), defender_armor=(), behind=())
+        for key in ("behind", "defender_armor", "swing_bases", "retarget")[:step]:
+            changes.pop(key)
+        cases.append((row["setup"], replace(enc, mobs=tuple(replace(m, **changes) for m in enc.mobs))))
+    plain = without_generated(row["setup"])
+    fixed = replace(enc, mobs=tuple(with_recorded_hits(m, trace["damage"]) for m in enc.mobs))
+    cases.extend(((plain, enc), (plain, fixed)))
+    batches = [ps.simulate(sheet, case, row["start"], casts=row["casts"], runs=runs) for sheet, case in cases]
+    kept = [group for group in zip(*batches, strict=True) if all(r.died_at is None for r in group)]
+    for group in kept:
+        for result in group:
+            require_kill(result, enc)
+    return list(zip(*kept)), runs - len(kept)
+
+
 def validate_casts(data, db, cfg, runs, sessions=None):
     """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error.
     Dual wielding enemies are named from the history's other sessions."""
@@ -229,7 +270,7 @@ def validate_casts(data, db, cfg, runs, sessions=None):
     _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"],
                                         dual_wield=enemy_profiles.dual_wielders(sessions, skip))
     errors, duration, taken = [], [], []
-    exact = 0
+    exact = excluded = skipped = 0
     threat = []
     conditional, conditional_errors, conditional_last = [], [], []
     omitted, omitted_errors, omitted_last = [], [], []
@@ -242,21 +283,19 @@ def validate_casts(data, db, cfg, runs, sessions=None):
         units = [health_record(trace, m.guid, trace["targets"][m.guid]) for m in template.mobs]
         if not units or any(map(exclusion, units)):
             continue
-        exact += reproducible(dict(enemies=units))
         # Preserve recorded target indices, movement, hit sizes, auras and cast times. Use the
         # export's enemy swing interval only if an attacker survives beyond its recorded kill.
         index = {unit["unit"]: i for i, unit in enumerate(units)}
         mobs = tuple(finite(replace(m, speed=ch.fight["MOB_SPEED"]), u, index) for m, u in zip(template.mobs, units))
         enc = replace(template, mobs=mobs, other_hits=(), max_seconds=limit_for(mobs))
         actual = sum(h["amount"] for h in trace["incoming_damage"] if not h.get("miss_type"))
-        for step, measures in enumerate(stages.values()):
-            changes = dict(retarget=(), swing_bases=(), defender_armor=(), behind=())
-            for key in ("behind", "defender_armor", "swing_bases", "retarget")[:step]:
-                changes.pop(key)
-            case = replace(enc, mobs=tuple(replace(m, **changes) for m in mobs))
-            results = ps.simulate(row["setup"], case, row["start"], casts=row["casts"], runs=runs)
-            for result in results:
-                require_kill(result, case)
+        batches, failed = completed_trials(row, enc, trace, stages, runs)
+        excluded += failed
+        if not batches:
+            skipped += 1
+            continue
+        exact += reproducible(dict(enemies=units))
+        for results, measures in zip(batches[:-2], stages.values(), strict=True):
             measures.append(mean(r.taken["melee"] + r.taken["other"] for r in results) - actual)
         obs = replay.observed(trace, row["setup"])
         threat.append((replay.observed_threat(obs, row["setup"], include_other=True), mean(r.threat for r in results)))
@@ -274,18 +313,12 @@ def validate_casts(data, db, cfg, runs, sessions=None):
             totals[1] += mean(r.damage_by_source[key] for r in results)
             totals[2] += len(hits)
             totals[3] += mean(r.counts[count] for r in results)
-        plain = without_generated(row["setup"])
-        samples = ps.simulate(plain, enc, row["start"], casts=row["casts"], runs=runs)
-        for r in samples:
-            require_kill(r, enc)
+        samples = batches[-2]
         omitted.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
         omitted_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
         deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
         omitted_errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
-        fixed = replace(enc, mobs=tuple(with_recorded_hits(m, trace["damage"]) for m in mobs))
-        samples = ps.simulate(plain, fixed, row["start"], casts=row["casts"], runs=runs)
-        for r in samples:
-            require_kill(r, fixed)
+        samples = batches[-1]
         conditional.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
         conditional_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
         deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
@@ -293,6 +326,7 @@ def validate_casts(data, db, cfg, runs, sessions=None):
     if not errors:
         raise ValueError("No complete kill records in the matched export")
     return dict(matched=len(prepared), complete=len(duration), reproduced=exact, enemies=len(errors), runs=runs,
+                seed_groups_with_deaths=excluded, pulls_without_survivors=skipped,
                 generated={name: dict(damage_observed=v[0], damage_simulated=v[1], hits_observed=v[2],
                                       hits_simulated=v[3]) for name, v in generated.items()},
                 without_grave_and_hammer=dict(taken=sum(omitted), kill_bias_s=mean(omitted_errors),

@@ -97,7 +97,8 @@ class EnemyActions:
             if self.lowest_share is not None:
                 self.lowest_share = min(self.lowest_share, max(0.0, self.health) / self.max_hp)
             if self.health <= 0:
-                self.died_at = when
+                self.died_at = self.end = when
+                self.over = True
             elif self.healer:
                 self.healer.took(when, amount)
                 self._healer_acts(when)
@@ -333,6 +334,9 @@ class EnemyActions:
         if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
+        if self.died_at is not None:
+            mine["taken"] += amount
+            return
         if outcome == "crit" and self.setup.crit_reflect and amount > 0:
             self._deal(i, min(self.setup.crit_reflect * amount, 0.5 * self.max_hp), "eye")
         if self.ogre and self.died_at is None:
@@ -420,7 +424,7 @@ class EnemyActions:
                 self.counts["spell_blocks"] += 1
                 self._block_resources(False, rolls[1])
         self._take(self._absorb(amount, now), "other", now)
-        if blocked:
+        if blocked and self.died_at is None:
             if self.setup.resolve:
                 self._resolve()
             self._block_damage(i, shield, rolls[2], None)

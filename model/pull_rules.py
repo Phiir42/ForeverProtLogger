@@ -640,7 +640,7 @@ class Start:
     bulwark_pool: float = 0.0
     forbearance_left: float = 0.0
     grave_left: float = 0.0
-    health: float | None = None   # your health when the pull opens; None is full
+    health: float | None = None   # explicit health enables tracking even without healing
     redoubt_left: float = 0.0
     redoubt_charges: int | None = None
     spell_block_left: float = 0.0

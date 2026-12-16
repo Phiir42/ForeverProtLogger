@@ -39,10 +39,9 @@ def compare(cases, order, reserve, spell, runs, seed, *, weights=None):
                 policy.reserve[ps.EXORCISM] = setup.spells[ps.SHIELD].cost
             samples = []
             for r in ps.simulate(setup, encounter, start, policy, runs=runs, seed=seed + i * runs):
-                if finite:
-                    enemy_health.require_kill(r, encounter)
+                elapsed = enemy_health.comparison_seconds(r, encounter) if finite else r.seconds
                 samples.append((sum(n == ps.EXORCISM for _, n in r.casts), r.taken["melee"] + r.taken["other"],
-                                r.seconds, r.threat, sum(r.damage_by_source.values()), r.mana_end,
+                                elapsed, r.threat, sum(r.damage_by_source.values()), r.mana_end,
                                 sum(n == ps.SHIELD for _, n in r.casts), r.lowest_share if finite else 0))
             totals.append(tuple(map(fmean, zip(*samples))))
         casts, taken, seconds, threat, damage, mana, shields, lowest = (

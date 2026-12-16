@@ -284,6 +284,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             left = now
             for right in [*cuts, to]:
                 self._take(self._absorb(self.other_rate * (right - left), left, discrete=False), "other", right)
+                if self.over:
+                    return
                 left = right
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
             for i in range(self.n):
@@ -596,7 +598,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     # ----- the run -----
     def run(self):
-        """Play the queued events in time order until every enemy is dead or max_seconds passes, and return the pull's
+        """Stop at player death, encounter completion or the time limit. Return the pull's
         Result: length, threat in total and per enemy, damage taken, lowest health, mana and the per-spell counts."""
         heap = self.heap
         end = self.enc.max_seconds
@@ -605,6 +607,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             if when > end:
                 break
             self._advance(when)
+            if self.over:
+                break
             if kind == _MOB_SWING:
                 i, ver = arg[0], arg[1]
                 if ver == -1 and self._held(i, when, kind, arg):
@@ -689,9 +693,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                     self._swing()
             elif kind == _END:
                 break
-            if self.over:
-                break
-            if self.policy is not None and self.engaged:
+            if not self.over and self.policy is not None and self.engaged:
                 self.policy(self)
         return self._result(end)
 
@@ -742,7 +744,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         elif source is None or self.state[source] == 1:
             damage = self._absorb(amount, when)
             self._take(damage, "other", when)
-            if damage > 0 and self.melee_specials and source is None and len(arg) == 2:
+            if self.died_at is None and damage > 0 and self.melee_specials and source is None and len(arg) == 2:
                 attacker = self.melee_specials.get(when)
                 if attacker is not None:
                     self._retaliate(attacker, self.rng_special_ret.random())

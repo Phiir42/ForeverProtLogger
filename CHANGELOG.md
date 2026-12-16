@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A lethal hit stops the simulation. Later casts and swings no longer count toward a kill.
+  A failed pull cannot earn a faster clear by ending at the time of death.
+
 - Replay reports include Shield Specialization returns from landed Holy Strikes in the refund count.
   The mana balance already included those returns.
 

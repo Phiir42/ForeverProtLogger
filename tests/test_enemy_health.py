@@ -55,6 +55,25 @@ class Health(unittest.TestCase):
         self.assertAlmostEqual(sum(fast.damage_by_source.values()), 250)
         self.assertEqual(fast.threat, run(250).threat)
 
+    def test_death_stops_player_actions_and_is_never_a_fast_kill(self):
+        sheet = setup(char=dict(HP=1000, W_MIN=100, W_MAX=100))
+        enc = ps.Encounter(mobs=mobs(hp=1500, leave=None, armor=0, swing_times=()),
+                           other_hits=((0.1, 5000),), max_seconds=30)
+        start = ps.Start(health=500, mana=1000, seal=None)
+        dead = one(sheet, enc, start, casts=[(10, ps.STRIKE, 0)])
+        self.assertEqual(dead.seconds, dead.died_at)
+        self.assertEqual(dead.died_at, 0.1)
+        self.assertEqual(dead.casts, [])
+        self.assertEqual(dead.deaths, [])
+        self.assertLessEqual(dead.counts["swings_out"], 1)
+        self.assertEqual(dead.lowest_share, 0)
+        with self.assertRaisesRegex(ValueError, "Player died"):
+            health.require_kill(dead, enc)
+        result = live.measure([(1, (sheet, enc, start))], ((), False), 0, 2, 0)
+        self.assertEqual(result["died"], 1)
+        self.assertEqual(result["seconds"], 30)
+        self.assertEqual(result["lowest"], 0)
+
     def test_player_hit_reschedules_party_kill_without_rival_damage(self):
         curve = ps.PartyDamage((1, 3), (30, 60), 3, 10)
         self.assertEqual(curve.delivered(2), 30)
