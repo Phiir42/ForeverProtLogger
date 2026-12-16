@@ -259,6 +259,8 @@ def _swing(e, target):
     data = dict(target=target, event=e.ev)
     if e.ev == "SWING_MISSED":
         fields = combatlog_lines.miss_fields(e.sfx)
+        if combatlog_lines.offhand_miss(e.sfx):
+            data["offhand"] = True
         data.update(fields)
         data["blocked"] = fields["amount"] if fields["miss_type"] == "BLOCK" else 0
     else:

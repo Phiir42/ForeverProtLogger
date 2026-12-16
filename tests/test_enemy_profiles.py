@@ -40,6 +40,12 @@ class DualWield(unittest.TestCase):
         self.assertEqual(ep.dual_wielders(history, skip={"b"}), {6243})
         self.assertEqual(ep.dual_wielders(None), frozenset())
 
+    def test_offhand_observations_do_not_leak_from_an_excluded_session(self):
+        history = sessions(a=dict(Wolf=(1001, 3, 0)), b=dict(Wolf=(1001, 2, 0)))
+        history["a"]["rows"][0]["enemies"][0]["offhand"] = True
+        self.assertEqual(ep.dual_wielders(history), {1001})
+        self.assertEqual(ep.dual_wielders(history, skip={"a"}), set())
+
     def test_rows_scanned_before_the_counts_existed_are_ignored(self):
         history = dict(a=dict(rows=[dict(enemies=[dict(id=5, name="Old")])]))
         self.assertEqual(ep.tallies(history), {})
@@ -113,6 +119,25 @@ class KindProfiles(unittest.TestCase):
         mix = ep.swing_mix([(1, dict(enemies=[boss])), (.5, dict(enemies=[add]))])
         self.assertEqual(mix, dict(physical=.5, pulls=2, samples=30, damage={"NATURE": .75}))
         self.assertIsNone(ep.swing_mix([(1, dict(enemies=[add]))]))
+
+    def test_native_offhand_flag_survives_both_scans(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        import history_store
+        import rotation_observations
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "log.txt"
+            path.write_text(missed("01.000", WOLF, "Wolf").replace("DODGE,nil", "DODGE,1"), encoding="utf8")
+            rows = ep.unit_rows({"a": ep.scan_log(path, ME)})
+        self.assertEqual(ep.dual_wielders_from_rows(rows), {1001})
+        event = SimpleNamespace(ev="SWING_MISSED", sfx=["DODGE", "1"])
+        swing = rotation_observations._swing(event, WOLF)
+        trace = dict(incoming=[dict(swing, t=0)], targets={WOLF: {}})
+        self.assertTrue(history_store.health_record(trace, WOLF, dict(first=0))["offhand"])
+        event.sfx = ["ABSORB", "nil", "1", "100", "1"]
+        self.assertFalse(rotation_observations._swing(event, WOLF).get("offhand"))
 
     def test_scan_log_reads_swings_spells_and_deaths(self):
         import os
