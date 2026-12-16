@@ -157,6 +157,86 @@ class UnknownBuffs(Stop):
                          "and rerun:\n" + "\n".join(rows))
 
 
+def _camp_effects(a, text, rec, camp_tab, unknown):
+    """classify_auras for Camp Benefits: each part's effects from its text, checked against constants.yaml camp:."""
+    sid, name = a.get("spell_id"), a.get("name")
+    tot = collections.Counter()
+    parts = camp_parts(text)
+    for part, ptxt in parts:
+        if part.lower().startswith("gained the following"):
+            continue
+        want = camp_tab.get(part)
+        got = parse_effects(ptxt)
+        if want is None:
+            unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
+                                text=ptxt, parsed=got, why="camp part not in constants.yaml camp:"))
+            continue
+        missing = [k for k in want if k not in got]
+        extra = [k for k in got if k not in want]
+        left = unread_numbers(ptxt)
+        if missing or extra or left:
+            why = "; ".join(x for x in (f"couldn't read {missing} from the text" if missing else "",
+                                        f"the text also names {extra}, which camp: doesn't list" if extra else "",
+                                        f"numbers {left} in the text weren't read" if left else "") if x)
+            unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
+                                text=ptxt, parsed=got, why=why))
+            continue
+        for k in want:
+            if k == "stat_mult":
+                tot[k] = tot.get(k, 1.0) * got[k] if k in tot else got[k]
+            else:
+                tot[k] += got[k]
+        rec["parts"].append(dict(name=part, effects={k: got[k] for k in want}))
+    if not rec["parts"]:
+        unknown.append(dict(spell_id=sid, name=name, rank=None, source=a.get("source"), text=text,
+                            parsed={}, why="Camp Benefits without readable parts"))
+    rec["effects"], rec["value_source"] = dict(tot), "tooltip"
+
+
+def _table_effects(a, ent, text, rec):
+    """classify_auras for a buff with constants.yaml values: scaled by stacks, with the tooltip's number where it
+    states one."""
+    eff = dict(ent.get("effects") or {})
+    if ent.get("per_stack"):
+        # The aura tooltip shows the total bonus. Only table values are per stack.
+        stacks = a.get("stacks")
+        if type(stacks) not in (int, float) or not stacks > 0:
+            stacks = 1
+        eff = {k: v * stacks for k, v in eff.items()}
+        rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
+    got = parse_effects(text)
+    used = False
+    for k in list(eff):
+        if k in got:
+            if abs(got[k] - eff[k]) > 1e-9:
+                rec["notes"].append(f"tooltip {k} {got[k]} differs from the table's {eff[k]}: using the tooltip")
+            eff[k] = got[k]
+            used = True
+    if used:
+        rec["value_source"] = "tooltip"
+    rec["effects"] = eff
+
+
+def _weapon_buffs(snap, consts, known, unknown):
+    """classify_auras for weapon oils and stones."""
+    # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
+    wtab = consts.get("weapon_buffs") or {}
+    for it in as_list(snap.get("equipped")):
+        if not isinstance(it, dict):
+            continue
+        for ln in as_list(it.get("tooltip")):
+            if not (isinstance(ln, dict) and ln.get("v_left") and isinstance(ln.get("l"), str)):
+                continue
+            ent, where = wtab.get(ln["l"]), f"{it.get('name')} (slot {it.get('slot')})"
+            if ent is None:
+                unknown.append(dict(spell_id=None, name=ln["l"], rank=None, source=where, text=f"{ln['l']} {ln['v_left']}",
+                                    parsed={}, why="an oil or stone on the weapon that isn't in constants.yaml's weapon_buffs"))
+                continue
+            known.append(dict(spell_id=None, name=ln["l"], rank=None, kind=ent.get("kind", "consumable"), mine=True,
+                              source=where, effects=dict(ent.get("effects") or {}), value_source="constants.yaml",
+                              notes=[f"{ln['v_left']} left"] + ([ent["note"]] if ent.get("note") else []), parts=[]))
+
+
 def classify_auras(snap, consts, buff_info):
     """Every helpful aura on the snapshot with its kind and effects; raises UnknownBuffs listing unknown ones."""
     table = consts.get("buffs") or {}
@@ -207,37 +287,7 @@ def classify_auras(snap, consts, buff_info):
                    effects={}, value_source="constants.yaml", notes=[], parts=[])
         eff = ent.get("effects")
         if eff == "camp":
-            tot = collections.Counter()
-            parts = camp_parts(text)
-            for part, ptxt in parts:
-                if part.lower().startswith("gained the following"):
-                    continue
-                want = camp_tab.get(part)
-                got = parse_effects(ptxt)
-                if want is None:
-                    unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
-                                        text=ptxt, parsed=got, why="camp part not in constants.yaml camp:"))
-                    continue
-                missing = [k for k in want if k not in got]
-                extra = [k for k in got if k not in want]
-                left = unread_numbers(ptxt)
-                if missing or extra or left:
-                    why = "; ".join(x for x in (f"couldn't read {missing} from the text" if missing else "",
-                                                f"the text also names {extra}, which camp: doesn't list" if extra else "",
-                                                f"numbers {left} in the text weren't read" if left else "") if x)
-                    unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
-                                        text=ptxt, parsed=got, why=why))
-                    continue
-                for k in want:
-                    if k == "stat_mult":
-                        tot[k] = tot.get(k, 1.0) * got[k] if k in tot else got[k]
-                    else:
-                        tot[k] += got[k]
-                rec["parts"].append(dict(name=part, effects={k: got[k] for k in want}))
-            if not rec["parts"]:
-                unknown.append(dict(spell_id=sid, name=name, rank=None, source=a.get("source"), text=text,
-                                    parsed={}, why="Camp Benefits without readable parts"))
-            rec["effects"], rec["value_source"] = dict(tot), "tooltip"
+            _camp_effects(a, text, rec, camp_tab, unknown)
         elif eff == "tooltip":
             got, left = parse_effects(text), unread_numbers(text)
             if not got or left:
@@ -248,42 +298,9 @@ def classify_auras(snap, consts, buff_info):
                 continue
             rec["effects"], rec["value_source"] = got, "tooltip"
         else:
-            eff = dict(eff or {})
-            if ent.get("per_stack"):
-                # The aura tooltip shows the total bonus. Only table values are per stack.
-                stacks = a.get("stacks")
-                if type(stacks) not in (int, float) or not stacks > 0:
-                    stacks = 1
-                eff = {k: v * stacks for k, v in eff.items()}
-                rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
-            got = parse_effects(text)
-            used = False
-            for k in list(eff):
-                if k in got:
-                    if abs(got[k] - eff[k]) > 1e-9:
-                        rec["notes"].append(f"tooltip {k} {got[k]} differs from the table's {eff[k]}: using the tooltip")
-                    eff[k] = got[k]
-                    used = True
-            if used:
-                rec["value_source"] = "tooltip"
-            rec["effects"] = eff
+            _table_effects(a, ent, text, rec)
         known.append(rec)
-    # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
-    wtab = consts.get("weapon_buffs") or {}
-    for it in as_list(snap.get("equipped")):
-        if not isinstance(it, dict):
-            continue
-        for ln in as_list(it.get("tooltip")):
-            if not (isinstance(ln, dict) and ln.get("v_left") and isinstance(ln.get("l"), str)):
-                continue
-            ent, where = wtab.get(ln["l"]), f"{it.get('name')} (slot {it.get('slot')})"
-            if ent is None:
-                unknown.append(dict(spell_id=None, name=ln["l"], rank=None, source=where, text=f"{ln['l']} {ln['v_left']}",
-                                    parsed={}, why="an oil or stone on the weapon that isn't in constants.yaml's weapon_buffs"))
-                continue
-            known.append(dict(spell_id=None, name=ln["l"], rank=None, kind=ent.get("kind", "consumable"), mine=True,
-                              source=where, effects=dict(ent.get("effects") or {}), value_source="constants.yaml",
-                              notes=[f"{ln['v_left']} left"] + ([ent["note"]] if ent.get("note") else []), parts=[]))
+    _weapon_buffs(snap, consts, known, unknown)
     if unknown:
         raise UnknownBuffs(unknown, known)
     return known

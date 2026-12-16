@@ -497,6 +497,95 @@ def weapon_offsets(points, best, slot):
     return found
 
 
+def _reset_pulls(matched, resolve):
+    """scan_logs' empty per-pull collections, and the pulls by log file name."""
+    by_log = collections.defaultdict(list)
+    for lp in matched:
+        lp["_absorbed"], lp["_hits"], lp["_swings"], lp["_taken"] = 0, collections.defaultdict(list), [], []
+        lp["_target_effects"] = dict(listed=[], changed=[], no_base=0)
+        lp.pop("_mana_first", None)
+        if resolve:
+            lp["_resolve_blocks"] = collections.deque(maxlen=8)
+            lp["_resolve"] = collections.Counter()
+        by_log[lp["log"]].append(lp)
+    return by_log
+
+
+def _my_auras(e, me, enchant_events, weapon_buffs, rf_spell_id, creed_name, creed_s, rf_observation, creed_until):
+    """scan_logs for an event on you: weapon enchant events, and the Righteous Fury observation and Iron Creed's end
+    time, returned updated."""
+    if (enchant_events is not None and e.ev in {"ENCHANT_APPLIED", "ENCHANT_REMOVED"} and len(e.row) >= 12
+            and e.row[9] in weapon_buffs):
+        item_id = pc.int_or_none(e.row[10])
+        if item_id is not None:
+            enchant_events.append((e.ts.timestamp(), e.ev, item_id, e.row[9]))
+    if e.ev == "UNIT_DIED":
+        rf_observation, creed_until = (e.ts.timestamp(), False), 0.0
+    elif e.src == me and e.spell_id == rf_spell_id:
+        if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_REMOVED"):
+            rf_observation = (e.ts.timestamp(), e.ev != "SPELL_AURA_REMOVED")
+    elif creed_name and e.spell_name == creed_name:
+        if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
+            creed_until = e.ts.timestamp() + creed_s
+        elif e.ev == "SPELL_AURA_REMOVED":
+            creed_until = 0.0
+    return rf_observation, creed_until
+
+
+def _light_fury_absorb(row, absorb_name, me):
+    """The amount a SPELL_ABSORBED row credits to Light's Fury on you, else 0."""
+    # ..., absorber GUID, name, flags, raid flags, absorb spell id, name, school, amount
+    for j in range(9, len(row) - 2):
+        if row[j] == absorb_name and row[j - 5] == me:
+            try:
+                return int(float(row[j + 2]))
+            except ValueError:
+                return 0
+    return 0
+
+
+def _record_hit(w, e, tgt, te_cfg, sp_now, ap_now):
+    """scan_logs for your ability's damage on a hostile NPC: a non-crit hit goes into _hits unless an aura listed in
+    target_effects is on the target or the hit differs from its base figure (_target_effects)."""
+    d = pc.damage_fields(e.sfx)
+    if d["crit"] or not d["amount"] or sp_now is None:
+        return
+    listed = listed_target_auras(tgt, e.dst, te_cfg)
+    changed = changed_on_target(d, te_cfg)
+    if listed:
+        w["_target_effects"]["listed"].append((e.spell_name, tuple(sorted(listed)), bool(changed)))
+        return
+    if changed:
+        full = d["amount"] + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)
+        w["_target_effects"]["changed"].append((e.spell_name, full, d["base"],
+                                                tuple(sorted(tgt.names(e.dst)))))
+        return
+    if changed is None:
+        w["_target_effects"]["no_base"] += 1
+    w["_hits"][e.spell_name].append((sp_now, d["base"] if d["base"] is not None else d["amount"],
+                                     d["amount"], ap_now))
+
+
+def _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, damage_swings, landed_armor):
+    """scan_logs for an enemy swing on you inside the pull: a whole hit (SWING_DAMAGE) and your armor at it
+    (SWING_DAMAGE_LANDED's advanced fields) are kept under the same key, to be paired after the log."""
+    if not w["t_start"] <= e.t <= w["t_end"]:
+        return
+    key = (segment_start, e.t, e.src, e.dst, tuple(e.sfx))
+    if e.ev == "SWING_DAMAGE":
+        d = pc.damage_fields(e.sfx)
+        if d["base"] and d["amount"] > 0 and lvl.get(e.src) and not (
+                d["resisted"] or d["blocked"] or d["absorbed"] or d["crit"] or
+                d["crushing"] or d["glancing"]):
+            damage_swings[key].append((w, d["amount"], d["base"], lvl[e.src],
+                                       e.ts.timestamp(), rf_observation,
+                                       e.ts.timestamp() <= creed_until))
+    elif e.adv and e.adv[pc.A_GUID] == me:
+        armor = pc.int_or_none(e.adv[pc.A_ARMOR])
+        if armor is not None and armor >= 0:
+            landed_armor[key].append(armor)
+
+
 def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     """One more pass over the logs for what the parser doesn't keep, attached to each log pull:
       _absorbed  Light's Fury absorbs on me
@@ -529,15 +618,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     snap_ap = [ap for _, ap in readings]
     slot = consts["inventory_slots"]["main_hand"]
     weapons = {s["id"]: _main_hand_id(s, slot) for s in points if s.get("id") is not None}
-    by_log = collections.defaultdict(list)
-    for lp in matched:
-        lp["_absorbed"], lp["_hits"], lp["_swings"], lp["_taken"] = 0, collections.defaultdict(list), [], []
-        lp["_target_effects"] = dict(listed=[], changed=[], no_base=0)
-        lp.pop("_mana_first", None)
-        if resolve:
-            lp["_resolve_blocks"] = collections.deque(maxlen=8)
-            lp["_resolve"] = collections.Counter()
-        by_log[lp["log"]].append(lp)
+    by_log = _reset_pulls(matched, resolve)
     offsets = {}
     weapon_buffs = consts.get("weapon_buffs") or {}
     for path in paths:
@@ -556,21 +637,8 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                     enchant_events.append((segment_start, "log start", None, None))
                 lvl.clear()
             elif e.dst == me:
-                if (enchant_events is not None and e.ev in {"ENCHANT_APPLIED", "ENCHANT_REMOVED"} and len(e.row) >= 12
-                        and e.row[9] in weapon_buffs):
-                    item_id = pc.int_or_none(e.row[10])
-                    if item_id is not None:
-                        enchant_events.append((e.ts.timestamp(), e.ev, item_id, e.row[9]))
-                if e.ev == "UNIT_DIED":
-                    rf_observation, creed_until = (e.ts.timestamp(), False), 0.0
-                elif e.src == me and e.spell_id == rf_spell_id:
-                    if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_REMOVED"):
-                        rf_observation = (e.ts.timestamp(), e.ev != "SPELL_AURA_REMOVED")
-                elif creed_name and e.spell_name == creed_name:
-                    if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
-                        creed_until = e.ts.timestamp() + creed_s
-                    elif e.ev == "SPELL_AURA_REMOVED":
-                        creed_until = 0.0
+                rf_observation, creed_until = _my_auras(e, me, enchant_events, weapon_buffs, rf_spell_id, creed_name,
+                                                        creed_s, rf_observation, creed_until)
             if e.ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv and e.adv[pc.A_GUID] == me:
@@ -595,51 +663,14 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                     and pc.log_num(e.adv[pc.A_PTYPE]) == 0 and pc.log_num(e.adv[pc.A_POWMAX]):
                 w["_mana_first"] = (pc.log_num(e.adv[pc.A_POW]), pc.log_num(e.adv[pc.A_POWMAX]), round(e.t - w["t_start"], 3))
             if e.ev == "SPELL_ABSORBED" and e.dst == me:
-                row = e.row        # ..., absorber GUID, name, flags, raid flags, absorb spell id, name, school, amount
-                for j in range(9, len(row) - 2):
-                    if row[j] == absorb_name and row[j - 5] == me:
-                        try:
-                            w["_absorbed"] += int(float(row[j + 2]))
-                        except ValueError:
-                            pass
-                        break
+                w["_absorbed"] += _light_fury_absorb(e.row, absorb_name, me)
             elif e.ev in ("SWING_DAMAGE", "SWING_DAMAGE_LANDED") and e.dst == me and pc.is_hostile_npc(e.src, e.src_flags):
-                if not w["t_start"] <= e.t <= w["t_end"]:
-                    continue
-                key = (segment_start, e.t, e.src, e.dst, tuple(e.sfx))
-                if e.ev == "SWING_DAMAGE":
-                    d = pc.damage_fields(e.sfx)
-                    if d["base"] and d["amount"] > 0 and lvl.get(e.src) and not (
-                            d["resisted"] or d["blocked"] or d["absorbed"] or d["crit"] or
-                            d["crushing"] or d["glancing"]):
-                        damage_swings[key].append((w, d["amount"], d["base"], lvl[e.src],
-                                                   e.ts.timestamp(), rf_observation,
-                                                   e.ts.timestamp() <= creed_until))
-                elif e.adv and e.adv[pc.A_GUID] == me:
-                    armor = pc.int_or_none(e.adv[pc.A_ARMOR])
-                    if armor is not None and armor >= 0:
-                        landed_armor[key].append(armor)
+                _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, damage_swings, landed_armor)
             elif e.src != me:
                 continue
             elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
                     and pc.is_hostile_npc(e.dst, e.dst_flags):
-                d = pc.damage_fields(e.sfx)
-                if d["crit"] or not d["amount"] or sp_now is None:
-                    continue
-                listed = listed_target_auras(tgt, e.dst, te_cfg)
-                changed = changed_on_target(d, te_cfg)
-                if listed:
-                    w["_target_effects"]["listed"].append((e.spell_name, tuple(sorted(listed)), bool(changed)))
-                    continue
-                if changed:
-                    full = d["amount"] + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)
-                    w["_target_effects"]["changed"].append((e.spell_name, full, d["base"],
-                                                            tuple(sorted(tgt.names(e.dst)))))
-                    continue
-                if changed is None:
-                    w["_target_effects"]["no_base"] += 1
-                w["_hits"][e.spell_name].append((sp_now, d["base"] if d["base"] is not None else d["amount"],
-                                                 d["amount"], ap_now))
+                _record_hit(w, e, tgt, te_cfg, sp_now, ap_now)
             elif e.ev == "SWING_DAMAGE" and ap_now is not None:
                 d = pc.damage_fields(e.sfx)
                 if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):

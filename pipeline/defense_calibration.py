@@ -89,6 +89,68 @@ def scan(path, me, cooldowns=None):
     return counts
 
 
+def _combatant(e, cooldowns):
+    """_scan_segment's state from your COMBATANT_INFO record: the time it holds until (30 minutes), talent ranks,
+    worn set pieces, worn items with known proc rates and their proc spell IDs, the main hand and whether it has
+    Shadow Oil (enchant 25). None when the record can't be read."""
+    try:
+        info = pc.parse_combatant_info(e.raw)
+    except ValueError:
+        return None
+    known = e.t + 1800
+    ranks = {n["node_id"]: n["rank"] for n in info["talents"]}
+    pieces = len(SET.intersection(i["item_id"] for i in info["items"]))
+    table = item_effects.known_rates()
+    worn = {i["item_id"]: table[i["item_id"]] for i in info["items"] if i["item_id"] in table}
+    proc_ids = {sid: item for item, row in worn.items() for sid in (row.get("spell"), row.get("buff")) if sid}
+    for item in worn:
+        cd = (cooldowns or {}).get(item, (cooldowns or {}).get(str(item)))
+        if cd:
+            worn[item] = dict(worn[item], cooldown=float(cd))
+    main = next((i for i in info["items"] if i["slot"] == 16), None)
+    weapon = main["item_id"] if main else None
+    coated = bool(main and main["enchants"][1:2] == [25])
+    return known, ranks, pieces, worn, proc_ids, weapon, coated
+
+
+def _attack_outcome(e, v):
+    """An enemy attack on you: (its block or crit kind, whether it did damage), or None for a row without the fields
+    a trial needs."""
+    hurt = False
+    if v in pc.DAMAGE_EVENTS:
+        if len(e.sfx) < 8 or _amount(e.sfx, 0) is None or _amount(e.sfx, 5, optional=True) is None:
+            return None
+        try:
+            damage = pc.damage_fields(e.sfx)
+        except ValueError:
+            return None
+        hurt = damage["amount"] > 0
+        kind = None
+        if v in reckoning_rate.HIT_EVENTS:
+            if damage["crit"]:
+                kind = "blocked_crit" if damage["blocked"] else "crit"
+            elif damage["blocked"]:
+                kind = "block"
+    elif e.sfx:
+        kind = reckoning_rate.taken(e)
+    else:
+        return None
+    return kind, hurt
+
+
+def _count_potions(uses, potions, counts):
+    """Pair each potion use with the one heal, mana or buff record within 100 ms after it."""
+    for t in uses:
+        counts["uses"] += 1
+        matches = [p for p in potions if 0 <= p[0] - t <= 100]
+        if len(matches) == 1:
+            when, sid, value = matches[0]
+            if value is None or sum(0 <= when - u <= 100 for u in uses) != 1:
+                continue
+            counts["outcomes"] += 1
+            counts["mana" if sid == 1309726 else "health"] += value
+
+
 def _scan_segment(events, me, counts, cooldowns=None):
     """Add one log segment's trials to counts: talent ranks and worn items from your COMBATANT_INFO records, the
     defensive effects and item procs that followed incoming attacks (match_attacks), and health and mana from potions
@@ -103,24 +165,11 @@ def _scan_segment(events, me, counts, cooldowns=None):
         if e.ev == "COMBATANT_INFO":
             if len(e.row) <= pc.CI_GUID or e.row[pc.CI_GUID] != me:
                 continue
-            try:
-                info = pc.parse_combatant_info(e.raw)
-            except ValueError:
+            state = _combatant(e, cooldowns)
+            if state is None:
                 known = float("-inf")
                 continue
-            known = e.t + 1800
-            ranks = {n["node_id"]: n["rank"] for n in info["talents"]}
-            pieces = len(SET.intersection(i["item_id"] for i in info["items"]))
-            table = item_effects.known_rates()
-            worn = {i["item_id"]: table[i["item_id"]] for i in info["items"] if i["item_id"] in table}
-            proc_ids = {sid: item for item, row in worn.items() for sid in (row.get("spell"), row.get("buff")) if sid}
-            for item in worn:
-                cd = (cooldowns or {}).get(item, (cooldowns or {}).get(str(item)))
-                if cd:
-                    worn[item] = dict(worn[item], cooldown=float(cd))
-            main = next((i for i in info["items"] if i["slot"] == 16), None)
-            weapon = main["item_id"] if main else None
-            coated = bool(main and main["enchants"][1:2] == [25])
+            known, ranks, pieces, worn, proc_ids, weapon, coated = state
             continue
         if me not in (e.src, e.dst):
             continue
@@ -151,25 +200,10 @@ def _scan_segment(events, me, counts, cooldowns=None):
         if e.dst != me:
             continue
         if pc.is_hostile_npc(e.src, e.src_flags) and v in pc.DAMAGE_EVENTS | pc.MISS_EVENTS:
-            hurt = False
-            if v in pc.DAMAGE_EVENTS:
-                if len(e.sfx) < 8 or _amount(e.sfx, 0) is None or _amount(e.sfx, 5, optional=True) is None:
-                    continue
-                try:
-                    damage = pc.damage_fields(e.sfx)
-                except ValueError:
-                    continue
-                hurt = damage["amount"] > 0
-                kind = None
-                if v in reckoning_rate.HIT_EVENTS:
-                    if damage["crit"]:
-                        kind = "blocked_crit" if damage["blocked"] else "crit"
-                    elif damage["blocked"]:
-                        kind = "block"
-            elif e.sfx:
-                kind = reckoning_rate.taken(e)
-            else:
+            outcome = _attack_outcome(e, v)
+            if outcome is None:
                 continue
+            kind, hurt = outcome
             attacks.append((t, v.startswith("SWING_"), kind, hurt,
                             ranks if t <= known else {}, pieces if t <= known else 0))
             if ro.ogre_contact(e):
@@ -199,15 +233,7 @@ def _scan_segment(events, me, counts, cooldowns=None):
             # the refresh remains. Use the same 60 ms pairing limit as other trials.
             if not effects["ogre"] or round(t * 1000) - round(effects["ogre"][-1] * 1000) > 60:
                 effects["ogre"].append(t)
-    for t in uses:
-        counts["uses"] += 1
-        matches = [p for p in potions if 0 <= p[0] - t <= 100]
-        if len(matches) == 1:
-            when, sid, value = matches[0]
-            if value is None or sum(0 <= when - u <= 100 for u in uses) != 1:
-                continue
-            counts["outcomes"] += 1
-            counts["mana" if sid == 1309726 else "health"] += value
+    _count_potions(uses, potions, counts)
     match_attacks(attacks, effects, counts, contacts)
 
 
