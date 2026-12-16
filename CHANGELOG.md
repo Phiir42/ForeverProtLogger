@@ -14,6 +14,16 @@
 
 ### Changed
 
+- Boss spell profiles read spells with no cast event from their uses on the group, count hits absorbed whole, fold a
+  channel's damage into its cast, and drop database spells the logs never show. Bosses with C++ AI take their timers
+  from the mangos-classic ScriptDevAI scripts (13 bosses). The Alcaz Prison bosses, Katerina the Cleaner's Grievous
+  Garrote among them, now deal their logged spell damage in projections.
+- A projected boss not yet met hits as hard as its dungeon's projected elite trash times the classic ratio of its
+  melee to the trash's (times 1.177 from level 40), in place of the melee of the recorded boss it replaces.
+- The background refresh scans new logs for creature spells and applies them to the boss spell catalog
+  (inputs/auto/boss-spells.json), so a boss met since the catalog was built casts what the logs recorded. The scan
+  and build rules moved into boss_spell_logs.py and boss_spell_model.py; boss_spell_scan.py and boss_spell_build.py
+  are their command lines.
 - A use effect with a 5 minute or longer cooldown counts on a boss profile for the share of boss pulls it is ready
   on (item_effects.BOSS_READY, measured on nine runs: 77% at 5 min, 60% at 10 min, 40% at 20 min) instead of every
   boss pull.
