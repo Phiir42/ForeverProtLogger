@@ -33,8 +33,7 @@ import fpl_logs
 import fpl_sections
 
 import fpl_sv
-import parse_combatlog as pc
-
+import combatlog_lines
 FIELDS = ("tanking", "status", "scaled", "raw", "value")
 DAMAGE_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 MISS_EVENTS = ("SWING_MISSED", "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "DAMAGE_SHIELD_MISSED", "RANGE_MISSED")
@@ -85,7 +84,7 @@ def my_events(paths, me, t_from, t_to, watched_auras=()):
     out = []
     for path in paths:
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        for e in pc.iter_events(path, stats):
+        for e in combatlog_lines.iter_events(path, stats):
             t = e.ts.timestamp()
             if t < t_from or t > t_to:
                 continue
@@ -104,19 +103,19 @@ def my_events(paths, me, t_from, t_to, watched_auras=()):
             ability = e.spell_name or ("melee" if e.ev.startswith("SWING") else e.ev)
             school = e.school if e.school is not None else (1 if e.ev.startswith("SWING") else 0)
             if e.ev in DAMAGE_EVENTS:
-                d = pc.damage_fields(e.sfx)
+                d = combatlog_lines.damage_fields(e.sfx)
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=d["school"] or school,
                                 amount=d["amount"] or 0, kind="damage", crit=d["crit"]))
             elif e.ev in MISS_EVENTS:
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=0, kind="miss",
                                 miss=(e.sfx[0] if e.sfx else "?")))
             elif e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL"):
-                amt = pc.log_num(e.sfx[0]) if e.sfx else 0
-                over = pc.log_num(e.sfx[2]) if len(e.sfx) > 2 else 0
+                amt = combatlog_lines.log_num(e.sfx[0]) if e.sfx else 0
+                over = combatlog_lines.log_num(e.sfx[2]) if len(e.sfx) > 2 else 0
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt - over,
                                 kind="heal"))
             elif e.ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"):
-                amt = pc.log_num(e.sfx[0]) if e.sfx else 0
+                amt = combatlog_lines.log_num(e.sfx[0]) if e.sfx else 0
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt,
                                 kind="energize"))
             elif e.ev == "SPELL_CAST_SUCCESS":
@@ -147,7 +146,7 @@ def infer_guid(events, t0, t1, single_target):
 # ---------------------------------------------------------------------------
 def creature_kind(guid):
     """(unit type, NPC ID) of a creature GUID, or None: the fields Forever's UnitGUID shares with the log's GUID."""
-    npc = pc.npc_id(guid) if guid else None
+    npc = combatlog_lines.npc_id(guid) if guid else None
     return (guid.split("-", 1)[0], npc) if npc is not None else None
 
 

@@ -5,6 +5,7 @@ import unittest
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import forever_prot_weights_model as m
+import effect_text
 import item_effects as ie
 
 INSIGNIA = "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min Cooldown)"
@@ -18,7 +19,7 @@ class Parse(unittest.TestCase):
     def test_insignia_gives_resistances_and_fear_immunity(self):
         stats, fear = ie.parse(INSIGNIA)
         self.assertEqual((stats["trigger"], stats["cooldown_s"], stats["seconds"]), ("use", 600.0, 30.0))
-        self.assertEqual(stats["stats"], {s: 10.0 for s in ie.RESISTANCES})
+        self.assertEqual(stats["stats"], {s: 10.0 for s in effect_text.RESISTANCES})
         self.assertEqual((fear["kind"], fear["seconds"], fear["cooldown_s"]), ("fear_immunity", 30.0, 600.0))
 
     def test_fear_immunity_alone_and_a_reduced_fear_chance(self):

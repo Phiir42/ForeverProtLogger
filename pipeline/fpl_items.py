@@ -99,9 +99,13 @@ def enchant_fully_read(text):
 
 
 def equip_stats(texts):
-    """Model stats from Equip:/Set: lines, and the lines that aren't scored."""
+    """Model stats from Equip:/Set: lines, and the lines that aren't scored. A line with a biome bonus ("This effect
+    is tripled in Forest and Grassland areas") is left to item_effects, which counts the bonus by zone."""
     got, unscored = collections.Counter(), []
     for t in texts:
+        if item_effects.ZONE_BONUS.search(t):
+            unscored.append(t)      # a biome bonus: model/item_effects.py reads the whole line (zone_bonus)
+            continue
         hit = False
         for rx, stat in EQUIP_LINES:
             for m in rx.finditer(t):
@@ -251,6 +255,10 @@ def item_record(item, consts, rp, level):
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
+    for e in effects:                      # a biome line's stats are its effect's, not the stat tokens'
+        if e["trigger"] == "equip" and e["kind"] == "stats" and (e.get("zone_bonus") or e.get("zone_only")):
+            for stat, v in e["stats"].items():
+                stats[stat] = max(0.0, stats[stat] - v)
     weapon = None
     for ln in lines:
         m = re.match(r"^(\d+) Block$", ln["l"])

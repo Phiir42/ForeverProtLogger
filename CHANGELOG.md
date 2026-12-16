@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.117: Enchants scored apart from items
+## 0.5.118: Enchants scored apart from items
 
 Item scores compare items without their enchants, and each enchant gets its own value (Chris, 2026-12-16). A worn
 item's value and every swap leave out the enchant on either item (`model/enchants.py` `base_item`); Mithril Spike no
@@ -14,9 +14,37 @@ speed effects from Wowhead Forever's spell tooltips. Minor Speed counts 4% movem
 not Classic's 8%.
 
 In game, `ItemEnchants.lua` adds the lines: under a worn item's value "Enchant: <name>" with its value, and with
-Shift up to three other enchants for the slot as the change from yours; under a candidate's rows "Not counted: your
+Shift up to three other enchants for the slot as the change from yours; under a candidate's rows "Your enchant:
 <name>" for the enchant on the item it replaces, and for an enchanted candidate "Its enchant" and "As enchanted"
 (the rows plus its enchant less yours). Estimates for items outside the table no longer note enchant lines.
+
+## 0.5.117: Biome item effects and every read line counted in game
+
+Items whose effect changes by area type now count it by the table's zone. `config/biomes.yaml` lists the biomes of
+98 zones and dungeons from Wowhead Forever's Biomes Overview Guide (patch 1.60.1); `model/biomes.py` reads it. A line
+"This effect is doubled/tripled in <biome> areas" counts that multiple where the encounter's zone has the biome and
+its base value elsewhere (`zone_bonus`, `zone_mult`); "... in <biome> areas" counts only there (`zone_only`). Profiles
+carry their zone (`ZONE`, from `recordings.encounter_inputs`), and the table carries `biomes` for ItemEstimate.lua,
+which applies the same rule and notes when a bonus does not apply. `fpl_items.equip_stats` leaves biome lines to
+`item_effects`, so the stat token is not counted as well.
+
+Every candidate-list effect line the model reads now has a per-profile value in the table (`line_values`,
+`model/line_values.py`); ItemEstimate.lua uses it for a line it cannot read itself, so such lines no longer show as
+"Not counted". The item channel values now include Incoming damage (%), Enemy armor and Health.
+`tests/test_effect_lines.py` fails when a candidate-list line has no rule or reason, or reads into a stat with no
+weight; one shorthand line remains listed (Dragonscale Breastplate). Charm resistance is now named as no fight value.
+
+## 2026-12-16: Log parser separate from its command line
+
+### Changed
+
+- `parse_combatlog.py` holds only its command line. Reading log lines (event sets, advanced block positions,
+  `iter_events`, `log_num`, `damage_fields`, `miss_fields` and the rest) moved to `pipeline/combatlog_lines.py`,
+  and `Parser` to `pipeline/combatlog_pulls.py`. Modules import those, `combatant_info` and `combat_summary` directly.
+- `Parser.run`, `Parser.collect`, `fpl_logvalues.log_values` and `item_effects.parse` are split into helpers.
+  The tooltip outcome patterns moved to `model/effect_text.py` (`outcomes`). The Maraudon snapshot 216 export is
+  identical before and after, and `item_effects.parse` gives the same records for all 426 tooltip lines in the
+  local inputs.
 
 ## 2026-12-16: Export builder separate from its command line
 

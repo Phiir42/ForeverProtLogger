@@ -110,7 +110,7 @@ local function candidate(tooltip, cache, link, rows, rangeText)
     if own == nil and not order[1] then return nil end
     for _, key in ipairs(order) do
         local lo, hi = span(cache, function(i) return mine[i] == key and value(cache, i, key) or nil end)
-        if lo then addRange(tooltip, "  Not counted: your " .. nameOf(cache, key), lo, hi, false, rangeText) end
+        if lo then addRange(tooltip, "  Your enchant: " .. nameOf(cache, key), lo, hi, false, rangeText) end
     end
     if own ~= nil then
         local lo, hi = span(cache, function(i) return rows[i] and value(cache, i, own) end)

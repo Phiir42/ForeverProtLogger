@@ -4,9 +4,7 @@ import os
 
 import yaml
 
-import parse_combatlog as pc
-
-
+import combatlog_lines
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -76,7 +74,7 @@ def load_constants(path=None):
     snapshot taken with an elixir, scroll or potion up then exports with the buff taken off, where it would stop
     on an unknown buff. A row constants.yaml has for the same spell ID wins."""
     path = path or os.path.join(REPO, "config", "constants.yaml")
-    consts = pc.read_constants(path)
+    consts = combatlog_lines.read_constants(path)
     rows = consumable_buffs(os.path.join(os.path.dirname(os.path.abspath(path)), "consumables.yaml"))
     if rows:
         consts["buffs"] = {**rows, **(consts.get("buffs") or {})}
