@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.117
+
+- [ ] After the next refresh and `/reload`, hover Jewel and Rune of the Guard Captain at the Revantusk vendor. The
+  spell power and attack power lines should no longer show as "Not counted"; on a Maraudon table each should note
+  that the Forest and Grassland bonus does not apply.
+
 ## 0.5.116
 
 - [ ] After the next refresh and `/reload`, hover Glimmering Mithril Insignia and Satchel of Potions. The pack lines

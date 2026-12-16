@@ -1,6 +1,7 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
 
 import item_effects
+import line_values
 import model_modes
 import gear_sets
 
@@ -178,13 +179,15 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
                 worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]), auras=aura_values(model_module, data, inputs, pulls),
-                effect_rates=effect_rates(inputs), effect_weights=channels)
+                effect_rates=effect_rates(inputs), effect_weights=channels,
+                line_values=line_values.values_for(inputs, evaluated["weights"], channels))
 
 
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
 # the model's rounding and small against the fight (Stamina equivalents are per unit).
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
-                "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0}
+                "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0, "Incoming damage (%)": -1.0,
+                "Enemy armor": -100.0, "Health": 100.0}
 RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval", "n_mobs", "feared_s",
              "fear_pulls", "boss")
 

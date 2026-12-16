@@ -35,6 +35,7 @@ from pathlib import Path
 import re
 
 from ability_formulas import physical_share
+import biomes as biomes_mod
 from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
 from item_products import PRODUCTS
 from procs import Proc
@@ -48,8 +49,9 @@ COOLDOWN_TAIL = re.compile(r"\s*\((?:(\d+) Min, )?(\d+(?:\.\d+)?) (Sec|Min|Hrs?|
 INLINE_COOLDOWN = re.compile(r"\s*\((\d+)(s|m) cooldown\)\s*$")
 ONCE_EVERY = re.compile(r"(?:This effect )?(?:cannot|can only) (?:occur|trigger) (?:more than )?once every (\d+) "
                         r"(sec|min)\w*\.?", re.I)
-ZONE_BONUS = re.compile(r"[.,]?\s*(?:This (?:effect|chance) is |chance )?doubled in ([A-Z][\w']+(?: and [A-Z][\w']+)?)"
-                        r"(?: areas)?\.?")
+ZONE_BONUS = re.compile(r"[.,]?\s*(?:This [\w ]*? is |[Cc]hance )?(doubled|tripled|quadrupled) in ((?:the )?[A-Z][\w']+"
+                        r"(?: (?:and|or) [A-Z][\w']+)?)(?: areas)?\.?")
+BIOME_MULT = {"doubled": 2.0, "tripled": 3.0, "quadrupled": 4.0}
 VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores )?(?:(\d+) times as "
                      r"much(?: damage)?(?: to| if attacking an?)|doubled against) ([\w ,'-]+?)(?: enemies| enemy| units)?"
                      r"(?:\.|$)")
@@ -100,7 +102,8 @@ NO_VALUE = (
     (re.compile(r"\bmount speed\b", re.I), "mounted only"),
     (re.compile(r"\b(?:Fishing|Herbalism|Mining|Skinning|Smelt\w*|crafting time|Pick Pocket|Un'Goro Dirt Pile|"
                 r"Skin a Humanoid|Scourgestones)\b", re.I), "profession or quest"),
-    (re.compile(r"stealth detection|range enemies detect you|Unable to be tracked", re.I), "detection"),
+    (re.compile(r"stealth detection|detect stealth|range enemies detect you|Unable to be tracked", re.I), "detection"),
+    (re.compile(r"hit chance of Charm effects", re.I), "charm resistance (charms on you are not modeled)"),
     (re.compile(r"chance to hit with ranged weapons|Increased (?:Daggers|Bows|Guns|"
                 r"Crossbows|Staves|Fist Weapons|Polearms|Thrown) \+", re.I), "weapon type you don't use"),
     (re.compile(r"Increased (?:One-Handed |Two-Handed )?(?:Swords|Maces|Axes) \+", re.I), "weapon skill (unmodeled)"),
@@ -147,7 +150,7 @@ def parse(text):
         return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
     t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
     t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
-    t, zone, vs = _zone_and_types(t)
+    t, zone, zone_mult, vs = _zone_and_types(t)
     label = re.match(r"^(?:\((\d)\) )?(Equip|Use|Set): ", t)
     pieces = None
     if label:
@@ -180,7 +183,7 @@ def parse(text):
         chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
     if trig == "struck" and outs[0]["kind"] == "damage" and chance is None and not chance_wh:
         chance = 1.0                    # "When struck in combat inflicts N damage to the attacker": every hit
-    extra = dict(vs=vs, zone_bonus=zone, pieces=pieces, set=kind_label == "Set")
+    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, pieces=pieces, set=kind_label == "Set")
     return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
 
 
@@ -214,11 +217,11 @@ def _rate_tails(t):
 
 
 def _zone_and_types(t):
-    """Take a zone bonus and an enemy type multiplier off a line: (rest, zone, {type: multiplier})."""
-    zone = None
+    """Take a biome bonus and an enemy type multiplier off a line: (rest, biome, its multiple, {type: multiplier})."""
+    zone, zone_mult = None, None
     m = ZONE_BONUS.search(t)
     if m:
-        zone = next(g for g in m.groups() if g)
+        zone, zone_mult = m.group(2), BIOME_MULT[m.group(1)]
         t = (t[:m.start()] + t[m.end():]).strip().rstrip(".,")
     vs = {}
     # "Deals 3 times as much damage to Undead", "Attacks against Dwarves are 3 times as likely to activate this
@@ -233,7 +236,7 @@ def _zone_and_types(t):
             if name:
                 vs[name] = mult
         t = (t[:m.start()] + ". " + t[m.end():]).strip().rstrip(". ,")
-    return t, zone, vs
+    return t, zone, zone_mult, vs
 
 
 def _record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra):
@@ -577,7 +580,8 @@ def rates(inputs, defaults=None):
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
                 spell_casts=spells + 1 / 10.0, feared_s=f.get("FEARED_S") or 0.0,
-                fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")), defaults=d)
+                fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
+                biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d)
 
 
 def _type_factor(effect, r):
@@ -637,11 +641,21 @@ def uptime(effect, r):
 
 
 def equivalents(effect, r):
-    """Model swap stats for one effect record in the encounter with rates r (from rates())."""
+    """Model swap stats for one effect record in the encounter with rates r (from rates()). A biome effect counts
+    where the encounter's zone has that biome: "in <biome> areas" only there, "doubled/tripled in <biome> areas"
+    times its factor there and once elsewhere."""
+    biomes = r.get("biomes") or ()
+    if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
+        return {}
+    out = _equivalents(effect, r)
+    if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
+        out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
+    return out
+
+
+def _equivalents(effect, r):
     kind = effect["kind"]
     if kind in ("none", "summon_weapon") or effect["trigger"] in ("kill", "death", "low_health"):
-        return {}
-    if effect.get("zone_only"):
         return {}
     if kind == "fear_immunity":
         return fear_immunity(effect, r)
