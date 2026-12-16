@@ -677,6 +677,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 self._external_mana(arg)
             elif kind == _EXTRA:
                 if self.focus is not None:
+                    self._deal(self.focus, arg, "party")
                     self._landed(self.focus)
             elif kind == _MOVE:
                 self.moving = arg > 0

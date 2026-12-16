@@ -16,7 +16,7 @@ import healer_observations as incoming_healing
 from replay_defense import (
     recorded_retribution, NO_ROLL, hidden_blocks as hidden_blocks, swing_check, validation_encounter,
     unblocked_absorbs as unblocked_absorbs, with_priest_shields as with_priest_shields,
-    with_recorded_swings as with_recorded_swings,
+    with_recorded_swings as with_recorded_swings, melee_specials as melee_specials,
 )
 from replay_validation import (
     compare, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
@@ -46,6 +46,7 @@ from pull_sim import CRUSADER, FURY, GROUND, SHIELD
 RET_AURA = "Retribution Aura"
 # Melee attacks a group buff makes for you. The log shows each as spell damage; it brings its own seal hit.
 EXTRA_ATTACKS = ("Windfury Totem", "Windfury Attack")
+THORNS = "Thorns"         # a druid's damage shield on you; the log shows its hits as your damage
 LEAVE_MARGIN = 0.05     # s after an enemy's last logged event that it is still there (its last swing counts)
 GAP_SLACK = 0.2         # s: a gap between your swings longer than the swing time plus this is time without melee
 MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described pull
@@ -55,6 +56,13 @@ HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook
 HAMMER_TEXT = re.compile(r"strikes an enemy for (\d+) to (\d+) Holy damage")
 IRON_CREED_DR = .02  # per rank for six seconds, saved rank 3 tooltip and Alcaz physical hits
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
+
+
+def recorded_thorns(trace):
+    """Damage of a group member's Thorns on you per swing it answers, the median of the pull's Thorns hits (9 at
+    level 41, 15 at 46 in the 1 and 8 December logs), or 0 when it dealt none in the pull."""
+    hits = sorted(e["amount"] for e in trace["damage"] if e["name"] == THORNS and e.get("amount"))
+    return float(hits[len(hits) // 2]) if hits else 0.0
 
 
 def hammer_range(rule, power):
@@ -541,7 +549,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
                              ground_share=share, mana_events=recorded_mana_events(trace, setup),
                              self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
-                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
+                             extra_hits=tuple((e["t"], e.get("amount") or 0.0) for e in trace["damage"]
+                                              if e["name"] in EXTRA_ATTACKS),
+                             thorns=recorded_thorns(trace),
                              behind_share=behind_share, other_hits=observations.other_hits(trace))
     start = _replay_start(trace, cond, setup, ids, modeled, last_ground)
     return setup, encounter, start, casts, notes

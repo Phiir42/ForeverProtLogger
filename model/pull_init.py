@@ -61,6 +61,10 @@ class PullInit:
         if self.item_procs:
             self.rng_items = _stream(seed, "items")
             self.item_ready = [0.0] * len(self.item_procs)
+        # Its own stream: a group member's Thorns leaves every other roll as it was without it.
+        self.thorns = self.enc.thorns
+        if self.thorns:
+            self.rng_thorns = _stream(seed, "thorns")
 
     def _init_character(self, seed):
         """Your values from the sheet, talents and config that the rolls use."""
@@ -332,8 +336,9 @@ class PullInit:
         if self.ogre:
             for when in encounter.special_contacts:
                 self._push(when, _SPECIAL_CONTACT, 0)
-        for when in encounter.extra_hits:
-            self._push(when, _EXTRA, 0)
+        for hit in encounter.extra_hits:
+            when, amount = hit if isinstance(hit, tuple) else (hit, 0.0)
+            self._push(when, _EXTRA, amount)
         if isinstance(policy, Priority):
             # A cooldown or prepaid seal can end between two swings.
             for when in (self.gcd_ready, self.shield_end, self.forbearance_end,

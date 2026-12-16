@@ -582,6 +582,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(gap.counts["swings_out"], 2 + 3)           # 0, 1.9 | 10, 11.9, 13.8
         extra = one(s, ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=19.5, extra_hits=(5.0, 6.0)), ps.Start(mana=0))
         self.assertEqual(extra.counts["seal_hits"] - still.counts["seal_hits"], 2)
+        paid = one(s, ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=19.5, extra_hits=((5.0, 90.0), 6.0)),
+                   ps.Start(mana=0))
+        self.assertEqual(paid.counts["seal_hits"] - still.counts["seal_hits"], 2)
+        self.assertEqual(paid.damage_by_source.get("party"), 90.0)     # a recorded Windfury Totem hit
+
+    def test_thorns_answers_every_swing_that_reaches_you(self):
+        s = setup()
+        base = ps.Encounter(mobs=mobs(1, swing=1.0), max_seconds=30.0)
+        bare = one(s, base, ps.Start(mana=0, seal=None), seed=2)
+        worn = one(s, replace(base, thorns=10.0), ps.Start(mana=0, seal=None), seed=2)
+        self.assertEqual(bare.damage_by_source["party"], 0.0)
+        self.assertGreater(worn.damage_by_source["party"], 0)
+        self.assertEqual(worn.damage_by_source["party"] % 10.0, 0)
+        self.assertLessEqual(worn.damage_by_source["party"] / 10.0, worn.counts["swings_in"])
 
     def test_moving_costs_fewer_swings_than_its_share_of_the_pull(self):
         s = setup()
@@ -896,7 +910,9 @@ class RecordedPull(unittest.TestCase):
         obs = report.observed(trace(), s)
         self.assertEqual(obs["damage_by_fury"][False]["consecration"], 40)
         self.assertEqual(obs["damage_by_fury"][True]["consecration"], 180)
-        self.assertEqual(report.observed_threat(obs, s, include_other=True) - report.observed_threat(obs, s), 80)
+        # The Windfury Totem attack's 80 is a party source the comparison names, so other adds nothing.
+        self.assertEqual(obs["damage"]["party"], 80)
+        self.assertEqual(report.observed_threat(obs, s, include_other=True) - report.observed_threat(obs, s), 0)
 
     def setUp(self):
         self.setup, self.enc, self.start, self.casts, self.notes = report.recorded_pull(
@@ -979,7 +995,8 @@ class RecordedPull(unittest.TestCase):
         # 8 ticks from 4 to 11 s: 8 on the first enemy, 6 possible on the second from 6 s, 11 logged
         self.assertAlmostEqual(self.enc.ground_share, 11 / 14)
         self.assertEqual(self.enc.mana_events, ((4.0, 6),))
-        self.assertEqual(self.enc.extra_hits, (4.5,))
+        self.assertEqual(self.enc.extra_hits, ((4.5, 80),))
+        self.assertEqual(self.enc.thorns, 0.0)
 
     def test_sparse_enemy_uses_its_own_kind_and_level_before_the_pack(self):
         t = trace()
@@ -1032,7 +1049,7 @@ class RecordedPull(unittest.TestCase):
     def test_the_log_side_counts_hidden_blocks_and_extra_attacks(self):
         seen = report.observed(trace(), self.setup)
         self.assertEqual(seen["damage"]["white"], 5 * 70)
-        self.assertEqual(seen["damage"]["other"], 80)
+        self.assertEqual(seen["damage"]["party"], 80)
         self.assertEqual((seen["melee"], seen["other"]), (600, 50))
         self.assertEqual(seen["blocks"], 2)                   # one the log shows and one a spike gives away
         self.assertEqual((seen["dodge"], seen["crits"], seen["absorbed"]), (1, 1, 30))

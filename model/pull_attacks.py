@@ -30,7 +30,7 @@ class YourAttacks:
         if i == self.repented:
             self.stunned_until[i] = min(self.stunned_until[i], self.now)    # damage ends Repentance
             self.repented = None
-        if self.veng_stacks and self.now < self.veng_end and source not in ("grave", "item", "eye"):
+        if self.veng_stacks and self.now < self.veng_end and source not in ("grave", "item", "eye", "party"):
             amount *= 1 + self.setup.vengeance[0] * self.veng_stacks
         if (self.setup.ground_bonus and source in GROUND_SOURCES and i < 4 and self.ground_ticks
                 and self.mobs[i].in_ground):

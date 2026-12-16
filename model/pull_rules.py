@@ -222,7 +222,7 @@ LEVEL_CRIT_PER_POINT = 0.04
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock",
-           "holy_wrath")
+           "holy_wrath", "party")
 
 
 
@@ -471,7 +471,9 @@ def threat_multipliers(setup, active):
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
                 hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
-                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy, holy_wrath=holy)
+                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy, holy_wrath=holy,
+                # Group buffs that deal damage in your name (Windfury Totem's attacks, Thorns): Physical and Nature.
+                party=phys)
 
 
 def regen(setup):
@@ -572,8 +574,10 @@ class Encounter:
     after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
     heal_per_second is the group's healing on you at a steady rate, and healer the group's healer (Healer); with
     either a run tracks your health.
-    mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
-    attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
+    mana_events are (second, mana) gains from outside the model. extra_hits are the landed melee attacks from
+    outside the model (a Windfury Totem's) as seconds or (second, damage) pairs: each brings the seal's hit on the
+    kill target and deals its damage there as the party source. thorns is the damage a group member's Thorns deals
+    to an enemy for each of its swings that reaches you (hit, block or absorb), 0 without Thorns.
     behind_share is the chance that an enemy swings from outside your front 180 degrees when its Mob.behind has no
     recorded side for the swing; such a swing can miss, crit or crush and is never dodged, parried or blocked.
     grave_base_level is the dungeon's lowest enemy level,
@@ -594,6 +598,7 @@ class Encounter:
     mana_events: tuple = ()
     grave_base_level: float | None = None
     extra_hits: tuple = ()
+    thorns: float = 0.0
     behind_share: float = 0.0
     # (second, damage after mitigation but before the two modeled absorbs).
     other_hits: tuple = ()

@@ -14,10 +14,12 @@ import rotation_observations as observations
 # The combat log's name for the damage of each modeled source. Anything else you deal is "other".
 SOURCE_OF = {"Melee": "white", "Seal of Fury": "seal", "Judgement of Fury": "judgement", "Holy Strike": "holy_strike",
              "Consecration": "consecration", "Holy Shield": "holy_shield", "Retribution Aura": "ret_aura",
-             "Mithril Shield Spike": "shield_spike", ps.HAMMER: "hammer", ps.GRAVE: "grave"}
+             "Mithril Shield Spike": "shield_spike", ps.HAMMER: "hammer", ps.GRAVE: "grave",
+             "Windfury Totem": "party", "Windfury Attack": "party", "Thorns": "party"}
 SOURCE_NAMES = dict(white="White swings", seal="Seal of Fury", judgement="Judgement", holy_strike="Holy Strike",
                     consecration="Consecration", holy_shield="Holy Shield", ret_aura="Retribution Aura",
-                    shield_spike="Shield spike", hammer=ps.HAMMER, grave=ps.GRAVE, other="Other")
+                    shield_spike="Shield spike", hammer=ps.HAMMER, grave=ps.GRAVE, party="Windfury Totem and Thorns",
+                    other="Other")
 # Absorbs on you that are not Seal of Fury's: a pull with one of them is left out of the absorb comparison.
 OTHER_ABSORBS = ("Power Word: Shield", "Templar's Bulwark", "Sacred Shield", "Mana Shield", "Ice Barrier")
 
