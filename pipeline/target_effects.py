@@ -50,7 +50,8 @@ def collect(paths, me, t_from, t_to, by_name=False):
         for e in combatlog_lines.iter_events(path, stats):
             if tgt.update(e):
                 continue
-            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
+            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not combatlog_lines.is_hostile_npc(e.dst,
+                e.dst_flags):
                 continue
             t = e.ts.timestamp()
             if t < t_from or t > t_to:
@@ -157,7 +158,8 @@ def main(argv=None):
     ap.add_argument("--since", help="hits at or after this local time, e.g. 2026-12-06T20:00")
     ap.add_argument("--until", help="hits at or before this local time")
     ap.add_argument("--min-hits", type=int, default=20, help="hits under an unlisted aura needed to print it (20)")
-    ap.add_argument("--by-name", action="store_true", help="group auras by name instead of spell ID (all ranks together)")
+    ap.add_argument("--by-name", action="store_true",
+                    help="group auras by name instead of spell ID (all ranks together)")
     ap.add_argument("--limit", type=int, default=40, help="rows to print (0 = all; 40)")
     ap.add_argument("--constants", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)

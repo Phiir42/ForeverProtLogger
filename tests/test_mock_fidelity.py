@@ -73,7 +73,8 @@ def allowed(expected, actual):
 
 
 def run_probe(unverified=True):
-    game = Game(addon_files=[FIXTURE_ADDON], toc=os.path.join(REPO_DIR, "addon", "ForeverProtLogger", "ForeverProtLogger.toc"),
+    game = Game(addon_files=[FIXTURE_ADDON], toc=os.path.join(REPO_DIR, "addon", "ForeverProtLogger",
+        "ForeverProtLogger.toc"),
                 unverified=unverified)
     game.login()
     game.slash("/fpl probe")

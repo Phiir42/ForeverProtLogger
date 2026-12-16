@@ -73,7 +73,8 @@ def read(path, me, *, ground_casts=None):
                     ground = dict(time=t, targets=targets, damage=set(), miss=set())
                     ground_casts[t] = ground
             # Judgement's cast and the damage it causes are one opportunity.
-            if n == "Judgement of Fury" and hits and hits[-1][1] in ("Judgement", "Swift Judgement") and t-hits[-1][0] <= 80:
+            if n == "Judgement of Fury" and hits and hits[-1][1] in ("Judgement",
+                "Swift Judgement") and t-hits[-1][0] <= 80:
                 hits.pop()
             hits.append((t, n + (" miss" if "MISSED" in v else ""), eligible))
     return hits, gains, next(iter(weapons)) if len(weapons) == 1 else "unknown"
@@ -319,9 +320,11 @@ def report(state):
              "Counts are isolated opportunities, excluding other candidate attacks within 80 ms. "
              "Consecration counts casts with one judged enemy and at least one return as a success. "
              "Predicted successes count attacks with a return. Predicted mana includes repeat returns "
-             "from Judgement of Fury. Mana uses gross rank values before the cap. Unknown ranks have no mana estimate.", "",
+             "from Judgement of Fury. Mana uses gross rank values before the cap. Unknown ranks have "
+             "no mana estimate.", "",
              "## Prediction checks", "", "A warning requires at least 30 trials across three sessions and a cumulative "
-             "difference exceeding two estimated standard deviations. This is a diagnostic, not a significance test.", "",
+             "difference exceeding two estimated standard deviations. This is a diagnostic, not a "
+             "significance test.", "",
              "| Effect | Trigger | Trials | Predicted | Observed | Rate (95% Wilson) | Check |",
              "|---|---|---:|---:|---:|---|---|"]
     groups = defaultdict(list)
@@ -359,13 +362,15 @@ def report(state):
     lines += ["", "## Session predictions", "", "Weapon IDs come from boss snapshots. A session with mixed or missing "
               "equipment is unknown. Without base speed the Seal prior is 50%. Prior matches count earlier trials "
               "with the same effect, trigger, known rank and known weapon.", "",
-              "| Session | Effect | Aura ID | Weapon | Trigger | Prior matches | Trials | Predicted | Flat | Observed | Mana predicted / observed |",
+              "| Session | Effect | Aura ID | Weapon | Trigger | Prior matches | Trials | Predicted "
+              "| Flat | Observed | Mana predicted / observed |",
               "|---|---|---:|---|---|---:|---:|---:|---:|---:|---|"]
     for r in state["checks"]:
         amount = AMOUNT.get(r["rank"])
         mana = f"{r['projected_returns']*amount:.0f} / {r['returns']*amount}" if amount else "unknown"
         lines.append(f"| {r['date']} | {r['effect']} | {r['rank']} | {r['weapon']} | {r['trigger']} | "
-                     f"{r['prior_matched']} | {r['n']} | {r['expected']:.1f} | {r['flat']:.1f} | {r['hits']} | {mana} |")
+                     f"{r['prior_matched']} | {r['n']} | {r['expected']:.1f} | {r['flat']:.1f} | "
+                     f"{r['hits']} | {mana} |")
     return "\n".join(lines) + "\n"
 
 
@@ -383,8 +388,8 @@ def load(guid, root=ROOT):
 
 
 def refresh(cfg, snaps, root=ROOT):
-    """Rescan the combat logs that changed, then write wisdom.json and wisdom-validation.md under root and return the
-    state."""
+    """Rescan the combat logs that changed, then write wisdom.json and wisdom-validation.md under
+    root and return the state."""
     guid = cfg["character"]["guid"]
     state = load(guid, root)
     sessions = state.get("sessions", {})

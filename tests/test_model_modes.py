@@ -1,7 +1,8 @@
 """Tests for the model's command-line modes (model/model_modes.py) and its unchanged default run.
 
 The default run must print exactly fixtures/model_default_output.txt: a regression check, regenerated on purpose
-when a model change moves the default weights (last: the model review fixes, 2026-12-10). The modes are tested on made-up inputs files, and on the real one when the
+when a model change moves the default weights (last: the model review fixes, 2026-12-10). The modes are tested on
+made-up inputs files, and on the real one when the
 SavedVariables and combat log are on this machine.
 """
 import contextlib
@@ -131,7 +132,8 @@ class Merged(unittest.TestCase):
         data = inputs_file()
         data["TALENTS"].update(HS_BLOCK=V(0.197, "pulls:n=17"), REDOUBT=V(0.2, "pulls:n=17"))
         d, kept, _ = mm.merged(m, data, "recorded")             # no schema_version: an export of schema 1
-        self.assertEqual((d["TALENTS"]["HS_BLOCK"], d["TALENTS"]["REDOUBT"]), (m.TALENTS["HS_BLOCK"], m.TALENTS["REDOUBT"]))
+        self.assertEqual((d["TALENTS"]["HS_BLOCK"], d["TALENTS"]["REDOUBT"]),
+                         (m.TALENTS["HS_BLOCK"], m.TALENTS["REDOUBT"]))
         self.assertTrue({"TALENTS.HS_BLOCK", "TALENTS.REDOUBT"} <= set(kept))
         data["TALENTS"]["REDOUBT"] = V(0.0, "sheet")            # not talented: no fit, so the file's value stands
         self.assertEqual(mm.merged(m, data, "recorded")[0]["TALENTS"]["REDOUBT"], 0.0)
@@ -344,7 +346,8 @@ class Gear(unittest.TestCase):
         self.assertIsNone(row["worst"])
         self.assertIn("Chance on block to heal. (scored)", text)
         self.assertNotIn("+100 Armor", text)
-        worn.update(pieces=5, active=[l["text"] for l in (armor, resolve, stamina)], active_lines=[armor, resolve, stamina])
+        worn.update(pieces=5, active=[l["text"] for l in (armor, resolve, stamina)],
+                    active_lines=[armor, resolve, stamina])
         (row,), text = self.gear()
         self.assertAlmostEqual(row["delta"], 0)
         self.assertIn("Taking damage can grant Stamina. (outside the score)", text)

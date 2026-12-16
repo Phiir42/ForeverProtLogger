@@ -15,7 +15,8 @@ PRIEST_SHIELD = "Power Word: Shield"
 
 CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
-AURA_NAMES = {"Shieldsworn", PRIEST_SHIELD, "Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
+AURA_NAMES = {"Shieldsworn", PRIEST_SHIELD, "Holy Shield", "Redoubt", "Reckoning", "Light's Fury",
+              "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
               "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura", "Ogre Dominance"}
 # Six of seven Power Word: Shield removals with capacity left were at 30 s (parser validation).
@@ -78,8 +79,10 @@ def spell_rules(snapshot):
         text = fpl_items.spell_text(spell)
         cooldowns = fpl_sv.as_list(spell.get("base_cd"))
         cost = fpl_items.mana_cost(spell)
-        cooldown = fpl_sv.saved_num(cooldowns[0]) / 1000 if cooldowns and fpl_sv.saved_num(cooldowns[0]) is not None else None
-        gcd = fpl_sv.saved_num(cooldowns[1]) / 1000 if len(cooldowns) > 1 and fpl_sv.saved_num(cooldowns[1]) is not None else None
+        cooldown = (fpl_sv.saved_num(cooldowns[0]) / 1000
+            if cooldowns and fpl_sv.saved_num(cooldowns[0]) is not None else None)
+        gcd = (fpl_sv.saved_num(cooldowns[1]) / 1000
+            if len(cooldowns) > 1 and fpl_sv.saved_num(cooldowns[1]) is not None else None)
         if name == "Judgement" and cooldown is not None and improved_judgement:
             cooldown = max(0, cooldown - improved_judgement)
         duration = _duration(text)
@@ -277,7 +280,8 @@ def _damage(e, target, t):
         data = combatlog_lines.damage_fields(e.sfx)
     name = e.spell_name or ("Melee" if e.ev.startswith("SWING_") else e.ev)
     # The damage suffix's third field is overkill: 0 or more on the hit that killed, -1 otherwise.
-    overkill = combatlog_lines.int_or_none(e.sfx[2]) if e.ev in combatlog_lines.DAMAGE_EVENTS and len(e.sfx) > 2 else None
+    overkill = (combatlog_lines.int_or_none(e.sfx[2])
+        if e.ev in combatlog_lines.DAMAGE_EVENTS and len(e.sfx) > 2 else None)
     return dict(data, t=t, target=target, event=e.ev, spell_id=e.spell_id, name=name,
                 killing=overkill is not None and overkill >= 0)
 
@@ -344,7 +348,8 @@ def _carry_in(start, casts, auras, energizes, rules, haste=None):
         if duration is None or duration > age:
             fields = {k: v for k, v in row.items() if k != "applied"}
             active.append(dict(fields, t=-age, remaining=None if duration is None else duration - age))
-    return dict(cooldowns=cooldowns, last_casts=last_casts, gcd=gcd, gcd_resolved=resolved, auras=active, last_spend=last_spend,
+    return dict(cooldowns=cooldowns, last_casts=last_casts, gcd=gcd, gcd_resolved=resolved,
+                auras=active, last_spend=last_spend,
                 last_mana_gains={name: _rel(t, start) for name, t in energizes.items()})
 
 
@@ -362,7 +367,8 @@ class _Pull:
         self.heals = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
-        self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
+        self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[],
+                           melee=[], damage=[], aura_events=[],
                            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
@@ -476,7 +482,8 @@ class _Pull:
                 self.activity[guid].append((t, "health", (hp, maximum)))
 
     def record_armor(self, e, me, order):
-        armor = combatlog_lines.int_or_none(e.adv[combatlog_lines.A_ARMOR]) if e.adv and e.adv[combatlog_lines.A_GUID] == me else None
+        armor = (combatlog_lines.int_or_none(e.adv[combatlog_lines.A_ARMOR])
+            if e.adv and e.adv[combatlog_lines.A_GUID] == me else None)
         self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
 
     def finish(self):
@@ -612,7 +619,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
             last_mana = (e.ts, reading)
         gain = None
         if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and combatlog_lines.int_or_none(e.sfx[2]) == 0:
-            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=combatlog_lines.log_num(e.sfx[0]), order=order,
+            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src,
+                        amount=combatlog_lines.log_num(e.sfx[0]), order=order,
                         overflow=combatlog_lines.log_num(e.sfx[1]))
             energizes[e.spell_name] = e.ts
         aura, auras = _track_aura(e, me, rules, auras)

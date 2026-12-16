@@ -69,7 +69,8 @@ def report(ch, sessions, runs, seed):
                       f"{summary['pulls']} pulls, weight {summary['weight']:.2f}, {len(cases)} samples.",
                       "", "Priority after the optional stun", "", ", ".join(order) + "."
                       + (" Reserve Holy Shield mana." if choice["reserve"] else ""), "",
-                      "| Timing | Stun | Cast rate | Enemy swings | Melee damage taken | Change | Threat/s | Ending mana |",
+                      "| Timing | Stun | Cast rate | Enemy swings | Melee damage taken | Change | "
+                      "Threat/s | Ending mana |",
                       "|---|---|---:|---:|---:|---:|---:|---:|"])
         for row in rows:
             duration = row["duration"]

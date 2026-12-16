@@ -6,7 +6,8 @@ All the addon files load as the .toc lists them, with the rotation table, a scor
 Each scenario reports:
 - Lua lines run in each addon file (a line hook, so exact; a line is a few VM instructions);
 - kilobytes allocated inside the addon's own handlers (every OnUpdate, OnEvent, C_Timer callback and the
-  tooltip post-call, wrapped when the addon sets them) with the garbage collector stopped. Client calls the addon makes run in
+  tooltip post-call, wrapped when the addon sets them) with the garbage collector stopped. Client calls the addon
+  makes run in
   the mock's Lua and count too, as a table-returning C API would allocate in game;
 - with --top N, the N addon functions that ran the most lines, and the handlers that allocated the most.
 Last, a ten-minute session with the collector running: collectgarbage("count") after a full collection at the
@@ -261,8 +262,8 @@ SCENARIOS = [("idle in town, 60 s", Run.idle_town),
 
 def session(run):
     """Ten minutes: 2 idle, then five pulls (60 s and 2 s after) with 30 s between, then the rest idle. KB after
-    a full collection at the start and at the end. The run without the addon has no spell IDs, so it gets no
-    casts."""
+    a full collection at the start and at the end. The run without the addon has no spell IDs,
+    so it gets no casts."""
     g = run.g
     g.lua.execute("collectgarbage('collect'); CostStart = collectgarbage('count')")
     g.advance(120)

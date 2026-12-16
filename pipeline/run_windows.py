@@ -35,11 +35,12 @@ def runs(db):
 
 
 def local(epoch, pad=0):
-    """Local time text (YYYY-MM-DDTHH:MM:SS) of an epoch, plus pad seconds, as the exporters' --since and --until take
-    it."""
+    """Local time text (YYYY-MM-DDTHH:MM:SS) of an epoch, plus pad seconds, as the exporters'
+    --since and --until take it."""
     return dt.datetime.fromtimestamp(epoch + pad).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def slug(run):
     """File name stem for a run: instance name in letters and digits, then its start as _YYYYMMDD_HHMM."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
+    return re.sub(r"[^A-Za-z0-9]+", "_",
+                  run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")

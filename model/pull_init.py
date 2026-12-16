@@ -207,7 +207,8 @@ class PullInit:
         if encounter.priest_shields:
             self.taken["priest"] = 0.0
         self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0,
-                           crit=0, crush=0, hit=0, swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
+                           crit=0, crush=0, hit=0, swings_out=0, out_miss=0, out_dodge=0,
+                           out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
                            cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0,

@@ -115,7 +115,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
         if not (s.get("complete") and s.get("stats") and level_of(s) == lvl and talent_key(s) == tk):
             continue
         k = s.get("hash") or s.get("id")
-        series.append((s, k not in seen))     # every snapshot in order for the changes; one per state for the pooled fit
+        series.append((s, k not in seen))  # every snapshot in order for the changes; one per state for the pooled fit
         seen.add(k)
     pts, unread, unknown = collections.defaultdict(list), collections.defaultdict(list), []
     for s, new_state in series:
@@ -248,7 +248,8 @@ def tooltip_series(snaps, snap, consts):
         e = dict(spell=tip["spell"], rank=cur.get("rank"), value_now=tv_now[0], sp_now=holy_sp(snap), level_now=lvl_now,
                  other_tick=tv_now[2], rounding_sd=round(tv_now[1], 4),
                  points=[dict(level=g[0], talents_as_now=g[1] == tal_now, sp=sp, values=sorted(v))
-                         for g, d in sorted(groups.items(), key=lambda kv: kv[0][0] or 0) for sp, v in sorted(d.items())])
+                         for g, d in sorted(groups.items(), key=lambda kv: kv[0][0] or 0)
+                         for sp, v in sorted(d.items())])
         if any(len(v) > 1 for d in groups.values() for v in d.values()):
             e["note"] = "tooltips disagree at the same level, talents and spell power"
             out[name] = e

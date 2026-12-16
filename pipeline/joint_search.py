@@ -106,8 +106,8 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
     """Search items and orders together for one pack band: every loadout from loadouts with every candidate order
     (and Templar's Bulwark at the start, middle or end of a median pull when ready), on the same random streams.
     Returns the best row, the best per item, the best order with each spell left out, the skipped items and the
-    number of rows played. Raises ValueError when leaving out Holy Strike, Consecration or Bulwark beats the survival
-    threshold."""
+    number of rows played. Raises ValueError when leaving out Holy Strike, Consecration or
+    Bulwark beats the survival threshold."""
     fight = dict(ch.fight, **summary["fight"])
     fight.update(N_MOBS=summary["mobs"], MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]),
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
@@ -136,7 +136,8 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
                                   runs, seed, best["delay"])))
     # Mandatory spells have diagnostic rows but are outside the candidate set.
     for name, omitted in drops:
-        if name in (ps.STRIKE, ps.GROUND, ps.BULWARK) and best["taken"] > omitted["taken"] * (1 + history.TAKEN_TOLERANCE):
+        if name in (ps.STRIKE, ps.GROUND,
+                    ps.BULWARK) and best["taken"] > omitted["taken"] * (1 + history.TAKEN_TOLERANCE):
             raise ValueError(f"Removing {name} beats the survival threshold")
     return best, by_item, drops, skipped, len(rows)
 
@@ -144,7 +145,8 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
 def report(summary, result, title, runs):
     best, by_item, drops, skipped, count = result
     yield f"# {title}"
-    yield f"\n{summary['pulls']} pulls, {summary['weight']:.1f} weighted. {len(summary['shapes'])} shapes, {runs} runs each, {count} combinations."
+    yield (f"\n{summary['pulls']} pulls, {summary['weight']:.1f} weighted. {len(summary['shapes'])} "
+           f"shapes, {runs} runs each, {count} combinations.")
     yield f"Light's Fury uses {summary['light']['grants']} paired hits. Enemy level {summary['fight']['MOB_LVL']:g}."
     yield (f"\n{summary['observed']} of {summary['available']} eligible pulls had complete HP and killing blows. "
            f"{summary['pulls']} reproduced every death time "
@@ -156,11 +158,13 @@ def report(summary, result, title, runs):
     yield f"\nSelected {best['label']}. Rival threat per second per enemy {best['rival']:g}."
     yield "\nExample casts from one simulation at the middle duration, starting with %.0f mana" % best["example_mana"]
     yield "\n" + ", ".join(f"{t:.1f}s {name}" for t, name in best["example"])
-    yield "\n| Gear or omission | Taken | Seconds | Swings | Threat/s | Damage/s | At risk | Mana paid | Refund | End mana | Priority |"
+    yield ("\n| Gear or omission | Taken | Seconds | Swings | Threat/s | Damage/s | At risk | Mana "
+           "paid | Refund | End mana | Priority |")
     yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
     for label, row in [("Selected", best), *((r["label"], r) for r in by_item),
                        *(("Without " + name, r) for name, r in drops)]:
-        order = ", ".join(f"{n} from {row['delay']:.1f}s" if n == ps.BULWARK else n for n in row["order"]) + (" (reserve Holy Shield)" if row["reserve"] else "")
+        order = ", ".join(f"{n} from {row['delay']:.1f}s" if n == ps.BULWARK else n
+                          for n in row["order"]) + (" (reserve Holy Shield)" if row["reserve"] else "")
         yield (f"| {label} | {row['taken']:.1f} | {row['seconds']:.2f} | {row['swings']:.1f} | "
                f"{row['threat']:.2f} | {row['damage']:.2f} | {row['risk']:.2%} | "
                f"{row['paid']:.1f} | {row['refunds']:.1f} | {row['mana']:.1f} | {order} |")

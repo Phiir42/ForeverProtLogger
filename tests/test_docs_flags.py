@@ -1,5 +1,6 @@
 """Every command-line flag of a script in pipeline/ or model/ is described in a page under docs/tools/ (indexed by
-docs/pc-tools.md), in a section whose heading names the script. Flags hidden from --help (argparse.SUPPRESS) are exempt."""
+docs/pc-tools.md), in a section whose heading names the script. Flags hidden from --help (argparse.SUPPRESS) are
+exempt."""
 import re
 import unittest
 from pathlib import Path

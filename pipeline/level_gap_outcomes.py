@@ -2,7 +2,8 @@
 
 Each damage or miss event from you on a creature inside one of the addon's recorded pulls is counted under (enemy
 level - your level). The enemy's level comes from the advanced log block, whose last field is a creature's level
-(for players it is the item level, so your own level comes from the pull record). White swings and Holy Strike share the melee table, so
+(for players it is the item level, so your own level comes from the pull record). White swings and Holy Strike share
+the melee table, so
 dodge, parry, miss and glancing are pooled over them; crits are listed per ability. ability_formulas'
 MEASURED_AVOIDANCE and MEASURED_GLANCING come from this table.
 
@@ -109,7 +110,8 @@ def main():
     db = fpl_sv.load_sv(args.sv or consts["paths"]["saved_variables"])
     me = args.guid
     if not me:
-        guids = {s["header"].get("guid") for s in fpl_sv.as_list(db.get("snapshots")) if isinstance(s, dict) and s.get("header")}
+        guids = {s["header"].get("guid") for s in fpl_sv.as_list(db.get("snapshots"))
+            if isinstance(s, dict) and s.get("header")}
         guids.discard(None)
         if len(guids) != 1:
             parser.exit(2, f"Give --guid: the snapshots name {len(guids)} characters\n")

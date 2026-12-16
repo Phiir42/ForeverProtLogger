@@ -12,7 +12,8 @@ SPELL_CAST_SUCCESS describes the caster (its mana is after the cast, field 13 th
 suffix is amount, base amount, overheal, absorbed, critical. A melee swing's SWING_DAMAGE block describes the
 attacker; the character's health is read here at spell damage and heals and is carried between readings by the
 logged damage and healing (health_at). (The swing's second line, SWING_DAMAGE_LANDED, carries the character's
-block, which rotation_observations reads: there the health after every landed swing is known.) A party member's unit flags carry 0x2 and a raid member's 0x4.
+block, which rotation_observations reads: there the health after every landed swing is known.) A party member's unit
+flags carry 0x2 and a raid member's 0x4.
 """
 import _paths  # noqa: F401
 import argparse

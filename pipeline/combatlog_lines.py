@@ -198,7 +198,8 @@ def iter_events(path, stats):
 def damage_fields(sfx):
     """amount, base, overkill, school, resisted, blocked, absorbed, critical, glancing, crushing."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
-    return dict(amount=log_num(g(0)), base=log_num(g(1)), school=log_num(g(3)), resisted=log_num(g(4)), blocked=log_num(g(5)),
+    return dict(amount=log_num(g(0)), base=log_num(g(1)), school=log_num(g(3)), resisted=log_num(g(4)),
+                blocked=log_num(g(5)),
                 absorbed=log_num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
 
 

@@ -19,7 +19,8 @@ from replay_defense import (
     with_recorded_swings as with_recorded_swings,
 )
 from replay_validation import (
-    compare, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre, observed_threat as observed_threat,
+    compare, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
+    observed_threat as observed_threat,
 )
 from priority_comparison import (
     group_advice, pick, rank,
@@ -63,8 +64,8 @@ def _tooltip_number(text, pattern):
 def defensive_spells(book):
     """Lay on Hands, Holy Light, Flash of Light, Divine Protection, Divine Shield and Blessing of Protection as
     simulator spells, from the spellbook's records (rotation_observations.spell_rules). A heal's range is its
-    tooltip's, which holds the sheet's spell power. A spell whose record lacks what the simulator needs is left
-    out."""
+    tooltip's, which holds the sheet's spell power. A spell whose record lacks what the
+    simulator needs is left out."""
     out = {}
     for name in (ps.HOLY_LIGHT, ps.FLASH):
         rule = book.get(name) or {}
@@ -674,7 +675,8 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
                     past[trace["zone"], level].update(damage=hit, amount=amount)
         # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
         # healer (incoming_healing.GROUP_HEALER); the advice ranks survival by the lowest health (pick).
-        encounter = replace(encounter, healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
+        encounter = replace(encounter,
+                            healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = native.get("health") or {}
         if health.get("max") and health.get("start") is not None:

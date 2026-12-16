@@ -7,7 +7,8 @@ import ability_formulas as af
 
 # Tooltips of the level-48 spellbook (snapshot #41, Holy spell power 147).
 TIPS = {
-    ("Seal of Fury", 5): "Fills the Paladin with divine fury for 30 sec, causing melee attacks to deal an additional 33 "
+    ("Seal of Fury",
+     5): "Fills the Paladin with divine fury for 30 sec, causing melee attacks to deal an additional 33 "
                          "Holy damage. ... Unleashing this Seal's energy inflicts 143 to 152 Holy damage to an enemy",
     ("Holy Strike", 6): "An instant strike that causes 43% weapon damage plus an additional 49 to 56 as Holy damage.",
     ("Consecration", 1): "Consecrates the land beneath the Paladin, doing 16 Holy damage over 8 sec to enemies who "

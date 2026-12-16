@@ -63,7 +63,8 @@ def load_model(path=MODEL_PATH):
 
 def diff_rows(export, model, tol):
     """Rows (section, key, model, export, change, se, flag, source). The flag is "*" for a change larger than its
-    standard error, "new" for a key the model lacks, plus "P" when the model's value predates a patch that changed it."""
+    standard error, "new" for a key the model lacks, plus "P" when the model's value predates
+    a patch that changed it."""
     stale = {k for p in ((export.get("checks") or {}).get("patches") or {}).get("model_predates") or []
              for k in p.get("keys") or []}
     rows = []
@@ -155,7 +156,8 @@ def creature_types(addon_pulls, native):
             if isinstance(guid, str) and guid in enemies and combatlog_lines.npc_id(guid):
                 valid = isinstance(kind, str) and kind.strip() and not kind.startswith("<")
                 observations[guid].add(kind if valid else None)
-    return {guid: next(iter(values)) for guid, values in observations.items() if len(values) == 1 and None not in values}
+    return {guid: next(iter(values))
+            for guid, values in observations.items() if len(values) == 1 and None not in values}
 
 
 def _sheet(args, db, snaps, consts, buff_info):
@@ -205,10 +207,12 @@ def _print_ap_offsets(apo, consts, out):
     for log, r in apo.items():
         sn, sw = r.get("snapshots"), r.get("swings")
         if sn and max(sn["readings"]) - min(sn["readings"]) > consts["export"]["ap_offset_tolerance"]:
-            print(f"  note: {log}: the log's attack power is above the snapshots' by {sorted(sn['readings'])}", file=out)
+            print(f"  note: {log}: the log's attack power is above the snapshots' by {sorted(sn['readings'])}",
+                  file=out)
         if sn and sw and abs(sw["offset"] - sn["median"]) > consts["export"]["ap_offset_se_mult"] * sw["se"] \
                 + consts["export"]["ap_offset_tolerance"]:
-            print(f"  note: {log}: white swings put the log's attack power {sw['offset']} +/- {sw['se']} above the game's, "
+            print(f"  note: {log}: white swings put the log's attack power {sw['offset']} +/- {sw['se']} "
+                  f"above the game's, "
                   f"the snapshots {sn['median']}", file=out)
         if r["used"] is None:
             print(f"  note: {log}: no snapshot nearby and too few white swings to calibrate its attack power; Holy "
@@ -225,12 +229,14 @@ def _fight(lv, se, n, n_mobs, log_res):
         "N_MOBS": V(n_mobs, P, n=n, note=f"mean attackers per pull {lv['N_MOBS_mean']} (median "
                                                 f"{summ.get('attackers_per_pull_median')}), rounded"),
         "MOB_SPEED": V(rnd(lv["MOB_SPEED"], 3), P, n=summ.get("incoming_swings"), se=rnd(se.get("MOB_SPEED"), 3),
-                       note=f"N_MOBS / {lv['swings_per_s_all']} swings per second at you, all outcomes (the model rolls "
+                       note=f"N_MOBS / {lv['swings_per_s_all']} swings per second at you, all outcomes "
+                       f"(the model rolls "
                             f"misses, dodges and parries itself; {summ.get('swings_per_s_landed')} landed)"),
         "MOB_RAW_HIT": V(lv["MOB_RAW_HIT"], P, n=lv.get("MOB_RAW_HIT|n"), se=rnd(se.get("MOB_RAW_HIT"), 1),
                          note="median pre-mitigation size of the swings that landed"),
         "PHYS_SHARE": V(rnd(lv["PHYS_SHARE"], 3), P, se=rnd(se.get("PHYS_SHARE"), 3),
-                        note=f"swing / (swing + {summ.get('nonswing_landed_per_swing')} other damage landed per swing), "
+                        note=f"swing / (swing + {summ.get('nonswing_landed_per_swing')} other damage "
+                        f"landed per swing), "
                              f"the model's definition"),
     }
     if lv.get("MOB_ARMOR") is not None:
@@ -243,7 +249,8 @@ def _fight(lv, se, n, n_mobs, log_res):
         fight["FEARED_S"] = V(rnd(lv["FEARED_S"], 3), P, n=lv["pulls"],
                               note=f"seconds an enemy kept you feared per pull; {lv['FEAR_PULLS']:.1%} of the pulls "
                                    "had a fear (constants fears)")
-        fight["FEAR_PULLS"] = V(rnd(lv["FEAR_PULLS"], 4), P, n=lv["pulls"], note="share of the pulls with a fear on you")
+        fight["FEAR_PULLS"] = V(rnd(lv["FEAR_PULLS"], 4), P, n=lv["pulls"],
+                                note="share of the pulls with a fear on you")
     for sch in RES_SCHOOLS:
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
@@ -330,7 +337,8 @@ def _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, boot
     other_tick = cons_tip.get("other_tick")
     if other_tick is None:
         other_tick = consts["conversions"]["CONS_EXTRA_TARGET_TICK"]
-    first4 = cons_tip.get("value_now") or (model.ASSUMPTIONS["CONS_TICK"] + model.ASSUMPTIONS["C_CONS"] * (holy_sp(snap) or 0))
+    first4 = cons_tip.get("value_now") or (model.ASSUMPTIONS["CONS_TICK"] + model.ASSUMPTIONS["C_CONS"]
+                                           * (holy_sp(snap) or 0))
     ctx = dict(absorbs_read=absorbs_read, hstrike_wpn=int(wpn_m.group(1)) / 100 if wpn_m else None,
                cons_split=(other_tick + first4) / 2, cons_other_tick=other_tick,
                ranks_now={k["tooltip"]["spell"]: (book.get(k["tooltip"]["spell"]) or {}).get("rank")
@@ -372,7 +380,8 @@ def _print_selection(snap, snaps, rule, pairs, matched, no_log, bi_info, sheet_n
     for pid, why in no_log:
         print(f"  pull #{pid}: {why}", file=out)
     for p in spanned:
-        print(f"  note: the pulls span the patch {p['name']} ({p['date']}), which changed {', '.join(p['keys'])}: those "
+        print(f"  note: the pulls span the patch {p['name']} ({p['date']}), which changed "
+              f"{', '.join(p['keys'])}: those "
               f"values mix pulls from before and after it (--since {p['date']} takes only the later ones)", file=out)
     for m in log_meta:
         print(f"  log {m['log']}: {m['pulls']} pulls"
@@ -388,14 +397,16 @@ def _add_item_checks(items, snap, consts, tal):
     items["GetShieldBlock"] = saved_num(st.get("GetShieldBlock"))
     items["unit_stat"] = {n: unit_stat(st, k) for k, n in enumerate(STAT_NAMES)}
     ss_m = re.search(r"absorbed by your shield by (\d+)%", tal.get("Shield Specialization", (0, ""))[1])
-    items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts, 1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
+    items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts,
+                                          1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
 
 
 def _check_auras_read(snap, snaps, consts, buff_info, weapon):
     """Stop when the snapshot lists no auras while its stats show buffs: they can't be taken off."""
     unread = unread_aura_evidence(snap, snaps, consts, buff_info, weapon)
     if unread:
-        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras were probably not read "
+        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras "
+                   f"were probably not read "
                    "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
                    "another snapshot with --snapshot (see --list-snapshots).")
 
@@ -529,7 +540,6 @@ def build(args, consts, out=None):
         armor_reference=inspiration_reference(snap, snaps, auras, consts, buff_info))
     tips = tooltip_series(snaps, snap, consts)
 
-    # pulls
     t_from, t_to = sel[0]["start"], max(saved_num(p.get("stop")) or p["start"] for p in sel)
     logs = find_logs(consts, args.logs, t_from, t_to)
     log_pulls, log_meta = parse_logs(logs, consts)
@@ -541,7 +551,6 @@ def build(args, consts, out=None):
                    f"be measured.{earlier_snapshot_hint(db, snaps, snap, args, consts)}")
     pull_levels = _pull_levels(pairs, snap, out)
     prepare_pulls(pairs, snaps, consts, rp)
-    # values from the logs
     absorbs_read, snap_offs, addon_by_log = _scan(logs, matched, pairs, consts, snaps, out)
 
     vs_pulls = char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps)
@@ -574,7 +583,8 @@ def build(args, consts, out=None):
         "saved_variables": sv_path,
         "snapshot": _snapshot_brief(snap),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
-                          addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
+                          addon_pulls=[a.get("id") for a, lp in pairs],
+                          not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=combatlog_pulls.PULL_RULES, pull_levels=pull_levels,
                           patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
         "CHAR": {"recorded": rec, "buff_independent": bi},
@@ -595,7 +605,8 @@ def build(args, consts, out=None):
                    "log_attack_power_offset": apo,
                    "slimmed_snapshots": slimmed_snapshots(snaps),
                    "abilities": ability_checks(lv, tips, coefs, consts),
-                   "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k)) for k, v in rp.items() if v}},
+                   "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k))
+                                       for k, v in rp.items() if v}},
         "log_summary": lv["summary"],
         "items": items,
         "not_filled": not_filled(asm),

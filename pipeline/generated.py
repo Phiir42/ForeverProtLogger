@@ -24,7 +24,8 @@ def write_atomic(path, content):
 def lua(value):
     """A Lua literal for a string, bool, finite number, dict (keys sorted) or list."""
     if isinstance(value, str):
-        return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]), value) + '"'
+        return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]),
+                            value) + '"'
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)) and math.isfinite(value):

@@ -50,7 +50,8 @@ class Shields(unittest.TestCase):
             sim = ps.Pull(self.sheet, checked, start)
         result = sim.run()
         self.assertEqual((sim.shield_charges, sim.redoubt_charges), (1, 2))
-        self.assertEqual((result.counts["block"], result.counts["swings_in"], result.counts["shield_blocks"]), (0, 0, 2))
+        self.assertEqual((result.counts["block"], result.counts["swings_in"], result.counts["shield_blocks"]),
+                         (0, 0, 2))
         self.assertEqual((result.taken["other"], result.taken["blocked"], result.counts["refunds"]), (10, 0, 1))
         self.assertGreater(result.damage_by_source["holy_shield"], 0)
         self.assertAlmostEqual(result.damage_by_source["shield_spike"], self.sheet.values["SPIKE_DMG"], delta=5)
@@ -243,7 +244,8 @@ class Shields(unittest.TestCase):
 
     def test_paired_hits_do_not_stack_and_earlier_tuning_is_excluded(self):
         hits = [dict(t=t, event="SPELL_DAMAGE", name=ps.FURY, amount=v, target="a") for t, v in [(1, 30), (2, 60)]]
-        auras = [dict(t=t, event="refresh", name="Light's Fury", pool=v) for t, v in [(1.01, 26), (2.01, 52), (2.02, 52)]]
+        auras = [dict(t=t, event="refresh", name="Light's Fury", pool=v)
+                 for t, v in [(1.01, 26), (2.01, 52), (2.02, 52)]]
         self.assertEqual(list(ro.fury_grants(dict(damage=hits, aura_events=auras))), [("a", 30, 26), ("a", 60, 52)])
         old = dict(start="2026-12-01", lf=dict(n=10, damage=100, shield=50))
         new = dict(start="2026-12-06", lf=dict(n=2, damage=90, shield=78))

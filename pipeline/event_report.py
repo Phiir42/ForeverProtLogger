@@ -22,7 +22,8 @@ def lines(event):
                "pulls (recorded_tiebreak) " + ("a challenger won." if tiebreak["changed"] else "the pick stayed."))
         for r in tiebreak["rows"][1:]:
             yield (", ".join(r["priority"]) + f": survival cost {r['tiebreak_cost']:+.4f} ± "
-                   f"{2 * r['tiebreak_cost_se']:.4f}, net TPS {r['tiebreak_gain']:+.2f} ± {2 * r['tiebreak_gain_se']:.2f}"
+                   f"{2 * r['tiebreak_cost_se']:.4f}, net TPS {r['tiebreak_gain']:+.2f} ± "
+                   f"{2 * r['tiebreak_gain_se']:.2f}"
                    " against the pick.")
     if event["verification"]:
         yield f"Confirmation used all {event['pulls']} qualifying pulls with {CONFIRM_RUNS} independent trials each."

@@ -39,7 +39,8 @@ def choose_coefs(tips, probe, consts, model, bootstrap_errors=None):
                                  note=f"fitted to damage dealt over spell power {rng:.0f} apart")
             else:
                 out[name] = dict(value=model.ASSUMPTIONS[keys["coef"]], source="model", se=None, n=None,
-                                 note=f"kept from the model: {why_log}, and no level of the tooltips shows two spell powers")
+                                 note=f"kept from the model: {why_log}, and no level of the tooltips "
+                                 f"shows two spell powers")
             continue
         by_lvl = collections.defaultdict(dict)
         for p in t["points"]:
@@ -102,11 +103,13 @@ def talent_values(tal, book, lv, se, n_pulls):
         t["HS_BLOCK"] = hs_block
     hsp = book.get("Holy Shield")
     if hsp and hsp.get("base_cd"):
-        t["HS_INTERVAL"] = V(as_list(hsp["base_cd"])[0] / 1000, T, note="cooldown: cast on cooldown (the model's rotation)")
+        t["HS_INTERVAL"] = V(as_list(hsp["base_cd"])[0] / 1000, T,
+                             note="cooldown: cast on cooldown (the model's rotation)")
     redoubt = block_bonus("Redoubt", "REDOUBT") if rank("Redoubt") else V(0.0, S, note="not talented")
     if redoubt:
         t["REDOUBT"] = redoubt
-    m = re.search(r"(\d+)% chance after Blocking and a (\d+)% chance after receiving a non-periodic critical", text("Reckoning"))
+    m = re.search(r"(\d+)% chance after Blocking and a (\d+)% chance after receiving a non-periodic critical",
+                  text("Reckoning"))
     if m:
         t["RECK_BLOCK"] = V(int(m.group(1)) / 100, T, note=f"Reckoning {rank('Reckoning')}")
         t["RECK_CRIT"] = V(int(m.group(2)) / 100, T, note=f"Reckoning {rank('Reckoning')}")
@@ -261,7 +264,8 @@ def _ability_base(name, ch, n, tip, rank_note, lv, se, consts, P):
         bse = se.get(f"{name}|base")
         if bse is not None and ch.get("se"):
             bse = math.sqrt(bse ** 2 + (msp * ch["se"]) ** 2)
-        note = f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, less the coefficient x spell power"
+        note = (f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, "
+                f"less the coefficient x spell power")
         if lv.get(f"{name}|w_mean") is not None:
             note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage at a "
                     f"{consts['conversions']['HSTRIKE_NORM_SPEED']:g} s swing (mean {lv[f'{name}|w_mean']:.1f}) "
@@ -304,13 +308,15 @@ def _spellbook_values(a, tal, book, lv, consts):
         if sp:
             logc = lv.get(f"cast|{name}|log_cost")
             a[key] = V(mana_cost(sp), S, note=(f"{sp.get('rank') or ''} spellbook cost; the combat log shows {logc}, "
-                                                f"its cost before talent discounts").strip() if logc else sp.get("rank"))
+                                                f"its cost before talent discounts").strip()
+                                                if logc else sp.get("rank"))
     ss = tal.get("Shield Specialization")
     if ss:
         m = re.search(r"restore (\d+)% of your maximum Mana", ss[1])
         if m:
             chk = lv.get("ss_refund_log")
-            a["SS_REFUND"] = V(int(m.group(1)) / 100, T, note=f"the logs show {chk:.4f} of max mana per proc" if chk else None)
+            a["SS_REFUND"] = V(int(m.group(1)) / 100, T,
+                               note=f"the logs show {chk:.4f} of max mana per proc" if chk else None)
         m = re.search(r"once every (\d+(?:\.\d+)?) sec", ss[1])
         if m:
             a["SS_ICD"] = V(float(m.group(1)), T)
@@ -407,7 +413,8 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
             keep(keys["crit_mult"], "no crits in the logs")
     _text_values(a, book, lv, tips, consts, logv)
     ret = [b for b in auras if b["name"] == "Retribution Aura" and b.get("mine")]
-    a["RET"] = V(bool(ret), S, note="your Retribution Aura is active" if ret else "no Retribution Aura of yours is active")
+    a["RET"] = V(bool(ret), S,
+                 note="your Retribution Aura is active" if ret else "no Retribution Aura of yours is active")
     logv("OUT5_FRAC", nd=3, note="share of pull time 5 s or more after spending mana")
     logv("SPIKE_DMG", nd=1, note="mean shield spike hit (crits left out)")
     logv("SPIKE_PER_BLOCK", nd=3, n=lv.get("blocks"), note="shield spike hits per block")
@@ -418,10 +425,12 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
     logv("GLANCE", nd=4, rate_scale=1, note="share of your white swings that glanced")
     if not logv("GLANCE_DMG", nd=3, n=lv.get("GLANCE|x")):
         keep("GLANCE_DMG", f"{lv.get('GLANCE|x', 0)} glancing blows, fewer than {ex['min_glances']}")
-    if not logv("MELEE_ACTIVE", nd=3, note="regular white swings / (combat time / swing interval at the pull's weapon speed and haste)"):
+    if not logv("MELEE_ACTIVE", nd=3,
+                note="regular white swings / (combat time / swing interval at the pull's weapon speed and haste)"):
         keep("MELEE_ACTIVE", "no weapon speed for the pulls")
     if lv.get("ABSORB_EFF") is not None:
-        logv("ABSORB_EFF", nd=3, note=f"{lv['absorbed']} absorbed by Light's Fury / {lv['seal_damage']} Seal of Fury damage")
+        logv("ABSORB_EFF", nd=3,
+             note=f"{lv['absorbed']} absorbed by Light's Fury / {lv['seal_damage']} Seal of Fury damage")
     else:
         keep("ABSORB_EFF", "no Seal of Fury damage or absorbs read")
     a["KINGS"] = kings_value(auras, "the snapshot's")
@@ -546,7 +555,8 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
         creed["own_reduction"] = rnd(1 - creed["ratio"] / w["ratio"], 4)
         creed["own_se"] = rnd(math.hypot(creed["se"], creed["ratio"] / w["ratio"] * w["se"]) / w["ratio"], 4)
     if w:
-        out["note"] = (f"swings you took with Righteous Fury up landed at {w['ratio']} +/- {w['se']} of the armor formula "
+        out["note"] = (f"swings you took with Righteous Fury up landed at {w['ratio']} +/- {w['se']} "
+                       f"of the armor formula "
                        f"({100 * w['reduction']:.1f}% less; Improved Righteous Fury's tooltip says "
                        f"{'nothing' if tooltip is None else f'{100 * tooltip:g}%'}), n = {w['n']}"
                        + (f"; without it {out['without_rf']['ratio']} (n = {out['without_rf']['n']})"
@@ -563,7 +573,8 @@ def not_filled(asm):
         "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
               "the tooltip's 80% and 90%) or multiplies it (x3.42). The first threat samples beside a log (9 Dec, 13 "
               "solo pulls in Durotar, threat_join.py) read white swings x1.80 and Holy damage x3.42, the multiplying "
-              "reading, and the 31 Wailing Caverns pulls of 9 Dec confirm it (Holy 1.92 x physical, 'mult' predicts 1.90 and "
+              "reading, and the 31 Wailing Caverns pulls of 9 Dec confirm it (Holy 1.92 x physical, "
+              "'mult' predicts 1.90 and "
               "'add' 1.50), so the model multiplies.",
         "LAM": "How much threat counts against survival: a choice, not a measurement.",
         "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",

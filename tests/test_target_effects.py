@@ -39,7 +39,8 @@ def stamp(sec):
 
 
 def hit(sec, dst, spell_id, name, amount, base, resisted=0, crit="nil", event="SPELL_DAMAGE", school=2):
-    return (f'{stamp(sec)}  {event},{ME},"Tester",0x511,0x80000000,{dst},"Mob",{HOSTILE},0x80000000,{spell_id},"{name}",'
+    return (f'{stamp(sec)}  '
+            f'{event},{ME},"Tester",0x511,0x80000000,{dst},"Mob",{HOSTILE},0x80000000,{spell_id},"{name}",'
             f"0x{school:x},{ADV},{amount},{base},-1,{school},{resisted},0,0,{crit},nil,nil,ST")
 
 
@@ -124,7 +125,8 @@ class Tracking(unittest.TestCase):
         self.assertEqual(tgt.ids(MOB_A), {7386})
         tgt.update(self.ev(aura(1, OTHER, MOB_A, 7386, "Sunder Armor", "SPELL_AURA_REMOVED", kind="DEBUFF")))
         self.assertEqual(tgt.names(MOB_A), {"Sunder Armor"}, "the other caster's copy stays")
-        tgt.update(self.ev(aura(2, "0000000000000000", MOB_A, 7386, "Sunder Armor", "SPELL_AURA_REMOVED", kind="DEBUFF")))
+        tgt.update(self.ev(aura(2, "0000000000000000", MOB_A, 7386, "Sunder Armor", "SPELL_AURA_REMOVED",
+                                kind="DEBUFF")))
         self.assertEqual(tgt.ids(MOB_A), set(), "a removal from no known caster takes every copy")
 
     def test_death_restart_and_friendly_units(self):
@@ -133,7 +135,8 @@ class Tracking(unittest.TestCase):
         tgt.update(self.ev(died(1, MOB_A)))
         self.assertEqual(tgt.ids(MOB_A), set())
         tgt.update(self.ev(aura(2, MOB_B, MOB_B, 1277424, "Shield Wall")))
-        tgt.update(self.ev(f"{stamp(3)}  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18"))
+        tgt.update(self.ev(f"{stamp(3)}  "
+                           f"COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18"))
         self.assertEqual(tgt.ids(MOB_B), set())
         tgt.update(self.ev(aura(4, OTHER, ME, 20217, "Blessing of Kings", dst_flags="0x511")))
         self.assertEqual(dict(tgt.on), {}, "auras on players aren't tracked")
@@ -181,7 +184,8 @@ class IronCreedScan(unittest.TestCase):
     def test_up_from_apply_or_refresh_until_removed(self):
         creed = lambda sec, event: aura(sec, ME, ME, 1311033, "Iron Creed", event, dst_flags="0x511")
         lines = [*self.pair(1, 80), creed(2, "SPELL_AURA_APPLIED"), *self.pair(3, 78),
-                 creed(7, "SPELL_AURA_REFRESH"), *self.pair(12, 78), creed(13, "SPELL_AURA_REMOVED"), *self.pair(14, 80)]
+                 creed(7, "SPELL_AURA_REFRESH"), *self.pair(12, 78), creed(13, "SPELL_AURA_REMOVED"),
+                 *self.pair(14, 80)]
         self.assertEqual(self.taken(lines), [(80, False), (78, True), (78, True), (80, False)])
 
     def test_a_missing_removal_ends_with_the_auras_duration(self):
@@ -225,12 +229,14 @@ class ScanAndSurvey(unittest.TestCase):
         self.assertEqual(chk["listed"]["Shield Wall"], dict(hits=2, differ_from_base=2,
                                                             abilities={"Seal of Fury": 1, "Consecration": 1}))
         self.assertEqual(chk["listed"]["Judgement of the Crusader"]["hits"], 2)
-        self.assertEqual(chk["changed"], dict(hits=1, abilities={"Seal of Fury": 1}, auras_on_those_mobs={"Odd Hex": 1}))
+        self.assertEqual(chk["changed"], dict(hits=1, abilities={"Seal of Fury": 1},
+                                              auras_on_those_mobs={"Odd Hex": 1}))
         self.assertEqual(chk["no_base"], 1)
         self.assertIn("2 on mobs under Shield Wall (2 of them away from the log's base)", chk["note"])
         self.assertIn("1 whose damage was away from the log's base on mobs without a listed aura (auras on those "
                       "mobs: Odd Hex 1)", chk["note"])
-        self.assertIsNone(fpl_logs.target_effects_check([dict(_target_effects=dict(listed=[], changed=[], no_base=0))])["note"])
+        self.assertIsNone(fpl_logs.target_effects_check([dict(_target_effects=dict(listed=[],
+            changed=[], no_base=0))])["note"])
 
     def test_survey(self):
         hits = te.collect([self.log], ME, 0, 4.0e9)

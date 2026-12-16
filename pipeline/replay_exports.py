@@ -52,7 +52,8 @@ def export_runs(sv_paths, out_dir, force=False, out=sys.stdout):
             if path.exists() and not force:
                 results.append((path.name, "kept"))
                 continue
-            args = fpl_build.options(sv=str(sv), snapshot=sheet["id"], restored=True, since=run_windows.local(run["since"], -1),
+            args = fpl_build.options(sv=str(sv), snapshot=sheet["id"], restored=True,
+                                     since=run_windows.local(run["since"], -1),
                                      until=run_windows.local(run["until"], 1), instance=run["instance"], no_diff=True,
                                      out=str(path))
             printed, errors = io.StringIO(), io.StringIO()

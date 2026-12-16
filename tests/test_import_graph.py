@@ -118,7 +118,8 @@ class ImportGraph(unittest.TestCase):
 
     def test_module_names_are_unique(self):
         # Commands import modules by bare name from both folders, so a name in both would shadow one of them.
-        names = [p.stem for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py") if p.stem != "__init__"]
+        names = [p.stem for folder in ("pipeline",
+                                       "model") for p in (ROOT / folder).glob("*.py") if p.stem != "__init__"]
         self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
 
     def test_cycle_finder(self):

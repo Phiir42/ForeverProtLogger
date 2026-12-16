@@ -10,7 +10,8 @@ import model_modes
 
 
 def run(**fight):
-    return m.model(f=dict(m.FIGHT, **fight), swaps=dict(sp={"Spell power": 10}, mixed={"Spell power": 10, "Stamina": 5}))
+    return m.model(f=dict(m.FIGHT, **fight), swaps=dict(sp={"Spell power": 10},
+        mixed={"Spell power": 10, "Stamina": 5}))
 
 
 class Corrections(unittest.TestCase):
@@ -79,9 +80,11 @@ class SurvivalMeasure(unittest.TestCase):
         self.assertLess(armored["info"]["net_dtps"], info["net_dtps"])
 
     def test_swap_values_use_the_same_scale(self):
-        d = dict(CHAR=m.CHAR, FIGHT=m.FIGHT, TALENTS=m.TALENTS, ASSUMPTIONS=dict(m.ASSUMPTIONS, SURVIVAL_MEASURE="health"))
+        d = dict(CHAR=m.CHAR, FIGHT=m.FIGHT, TALENTS=m.TALENTS, ASSUMPTIONS=dict(m.ASSUMPTIONS,
+            SURVIVAL_MEASURE="health"))
         char = dict(m.CHAR, HP=m.CHAR["HP"] + 100)
-        direct = model_modes.swap_values(m, d, None, {"s": {"Stamina": 100 / (m.ASSUMPTIONS["HP_PER_STA"] * m.ASSUMPTIONS["KINGS"])}}, general=False)
+        direct = model_modes.swap_values(m, d, None, {"s": {"Stamina": 100
+            / (m.ASSUMPTIONS["HP_PER_STA"] * m.ASSUMPTIONS["KINGS"])}}, general=False)
         sheet = model_modes.swap_values(m, d, None, {"c": {}}, {"c": char}, general=False)
         self.assertAlmostEqual(direct["s"], sheet["c"], places=3)
 

@@ -34,7 +34,8 @@ DEFENSIVE = (ps.BULWARK, ps.LAY_ON_HANDS, ps.DIVINE_SHIELD, ps.DIVINE_PROTECTION
 SELF_HEALS = (ps.LAY_ON_HANDS, ps.HOLY_LIGHT, ps.FLASH)
 # Health shares at which each spell is tried. The emergency buttons are tried low, the heals higher, because a
 # cast with a cast time has to start before the damage it answers.
-SHARES = {ps.BULWARK: (0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ps.LAY_ON_HANDS: (0.1, 0.2, 0.3, 0.4), ps.DIVINE_SHIELD: (0.15, 0.3),
+SHARES = {ps.BULWARK: (0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), ps.LAY_ON_HANDS: (0.1, 0.2, 0.3, 0.4),
+          ps.DIVINE_SHIELD: (0.15, 0.3),
           ps.DIVINE_PROTECTION: (0.15, 0.3), ps.PROTECTION: (0.15, 0.3), ps.HOLY_LIGHT: (0.35, 0.5, 0.7),
           ps.FLASH: (0.5, 0.7)}
 # The orders the advice would use together: Bulwark first, then the others below it, a heal on top.
@@ -169,7 +170,8 @@ def report(rows):
            f"is under the share (pressed {ps.REACTION} s after health first falls under it). The first row is the "
            "order alone, with means per pull; other rows give the mean change per pull against it, ± two standard "
            "errors across pulls. Survival cost is percent of the healer's mana pool per pull "
-           "(live_encounters.survival_costs), with the healer only. Deaths are per 100 pulls. Lowest health is in points of maximum. Damage taken "
+           "(live_encounters.survival_costs), with the healer only. Deaths are per 100 pulls. Lowest "
+           "health is in points of maximum. Damage taken "
            "and threat are percent of the first row's total. Uses are casts per 100 pulls.")
     shown = (("survival", "Survival cost", 100, False),
              ("died", "Deaths /100", 100, False), ("lowest", "Lowest health", 100, False),

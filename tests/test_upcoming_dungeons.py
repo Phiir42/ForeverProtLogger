@@ -28,7 +28,8 @@ def enemy(name="Raider", hp=6000, level=45, mine=2000, party=4000, raw=250, kill
 def row(profile="2–4", level=45, enemies=None, t0=0.0):
     enemies = enemies if enemies is not None else [enemy(), enemy(name="Caster", hp=5000, mine=1000, party=4000)]
     return dict(profile=profile, level=level, seconds=20.0, enemies=enemies, t0=t0, index=int(t0), mana=1500, end=900,
-                cap=2000, swings=16, raw=250, other_hits=[(3.0, 40)], zone="Old Dungeon", lf=dict(n=1, damage=10, shield=8))
+                cap=2000, swings=16, raw=250, other_hits=[(3.0, 40)], zone="Old Dungeon",
+                lf=dict(n=1, damage=10, shield=8))
 
 
 CATALOG = {

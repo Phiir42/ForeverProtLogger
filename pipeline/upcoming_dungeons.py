@@ -153,7 +153,8 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
     if creature["hp"]:
         return creature["hp"] * fit["ratio"]
     if enemy and enemy.get("hp") and fit["curve"]:
-        return hp_scale * enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"] - (enemy.get("level") or creature["level"])))
+        return hp_scale * enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"]
+            - (enemy.get("level") or creature["level"])))
     return None
 
 
@@ -403,7 +404,8 @@ def projected_sessions(sessions, kinds, catalog=None):
 def summary(sessions, level):
     """The projected dungeons and the weight each pull of theirs has at this level (0 when out of range)."""
     weights = projected_weights(sessions, level)
-    return [dict(dungeon=s["dungeon"], typical=s["typical"], pulls=len(s["rows"]), weight=round(weights.get(key, 0.0), 4),
+    return [dict(dungeon=s["dungeon"], typical=s["typical"], pulls=len(s["rows"]),
+                 weight=round(weights.get(key, 0.0), 4),
                  health=s.get("health_fit"))
             for key, s in sorted(sessions.items(), key=lambda kv: kv[1].get("typical", 0)) if s.get("projected")]
 

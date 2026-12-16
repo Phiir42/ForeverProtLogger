@@ -96,7 +96,8 @@ class LightWhenLow(unittest.TestCase):
         policy = ps.Priority(order, below={ps.LIGHT: 0.5})
         sim = SimpleNamespace(now=0.0, spells=s.spells, mana=5000.0, engaged=1, health=900.0, max_hp=1000.0,
                               seal=ps.FURY, seal_end=20.0, seal_lock=False, crusader_on_target=lambda: False,
-                              crusader_target=lambda: True, light_on_target=lambda: True, wisdom_on_target=lambda: False)
+                              crusader_target=lambda: True, light_on_target=lambda: True,
+                              wisdom_on_target=lambda: False)
         self.assertFalse(policy.wants(sim, ps.LIGHT))
         sim.health = 400.0
         self.assertTrue(policy.wants(sim, ps.LIGHT))          # even with Judgement of Light already up

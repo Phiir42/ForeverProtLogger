@@ -506,7 +506,8 @@ def affordability_lines(entries):
                       "Mean absolute error uses the same recorded balances through the earliest issue across "
                       "all scenarios. A dash means an earlier issue invalidated the balance. These scenarios "
                       "do not change live advice.",
-                      "", "| Pull | Original shortfall | Recovery | Mana before cast | Mean error (casts) | First replay issue |",
+                      "", "| Pull | Original shortfall | Recovery | Mana before cast | Mean error "
+                      "(casts) | First replay issue |",
                       "|---:|---|---|---:|---:|---|"]
             for i, cases in scenarios:
                 t, name, _ = cases[0][2]
@@ -532,9 +533,11 @@ def affordability_lines(entries):
                   "This comparison uses the opening cooldown and recorded shield casts. It excludes other "
                   "mana reserves and profile rank limits."]
         for i, (t, held, allowed) in released:
-            lines.append(f"- Pull {i} at {t:.3f}s. Always reserving allows {held}. Timing the reserve allows {allowed}.")
+            lines.append(f"- Pull {i} at {t:.3f}s. Always reserving allows {held}. Timing the reserve "
+                         f"allows {allowed}.")
         for i, (t, actual, before) in timed:
-            lines.append(f"- Pull {i} at {t:.3f}s with the timed reserve. Native balance allows {actual}. Replay balance allows {before}.")
+            lines.append(f"- Pull {i} at {t:.3f}s with the timed reserve. Native balance allows "
+                         f"{actual}. Replay balance allows {before}.")
     return lines
 
 
@@ -675,11 +678,13 @@ def describe(rows):
                              f"{sum(errors)/len(errors):.1f} mana.")
         long = [(i, w) for i, w in windows if w["outside"] > 0]
         if long:
-            lines += ["", "| Pull | Payment times (s) | Seconds past five | Logged returns | Residual | Predicted | Difference |",
+            lines += ["", "| Pull | Payment times (s) | Seconds past five | Logged returns | Residual "
+                      "| Predicted | Difference |",
                       "|---:|---:|---:|---:|---:|---:|---:|"]
             for i, w in long:
                 lines.append(f"| {i} | {w['start']:.3f} to {w['stop']:.3f} | {w['outside']:.3f} | "
-                             f"{w['logged']:.0f} | {w['residual']:.1f} | {w['expected']:.1f} | {w['difference']:+.1f} |")
+                             f"{w['logged']:.0f} | {w['residual']:.1f} | {w['expected']:.1f} | "
+                             f"{w['difference']:+.1f} |")
     for i, row in entries:
         lines += ["", f"<details><summary>Pull {i} mana events</summary>", "",
                   f"Modeled passive income {row['passive']:.2f} mana/s inside the five-second rule.", ""]
@@ -699,7 +704,8 @@ def describe(rows):
             lines += [f"After {stop-start:.2f}s since spending, the gap at {stop:.3f}s changed by "
                       f"{difference:+.1f} mana from the previous comparable reading. This interval crossed "
                       "the five-second regeneration boundary.", ""]
-        lines += ["| Seconds | Source or cast | Mana change | Native | Replay | Gap |", "|---:|---|---:|---:|---:|---:|"]
+        lines += ["| Seconds | Source or cast | Mana change | Native | Replay | Gap |",
+                  "|---:|---|---:|---:|---:|---:|"]
         for t, name, *values in row["events"]:
             cells = ["—" if v is None else f"{v:.1f}" for v in values]
             lines.append(f"| {t:.3f} | {name} | " + " | ".join(cells) + " |")

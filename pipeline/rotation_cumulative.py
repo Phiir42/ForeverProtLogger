@@ -87,7 +87,8 @@ def weigh(sessions, level):
     """(weight, row) for every usable row. A session's character level is the highest median enemy level seen
     up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
     carries its dungeon's lowest enemy level as grave_base. Projected sessions take their weight from
-    upcoming_dungeons.projected_weights. Each row carries level_weight, the weight its level alone gives, which decides whose
+    upcoming_dungeons.projected_weights. Each row carries level_weight, the weight its level alone gives, which
+    decides whose
     enemies stand for the level (summarize)."""
     recorded = {k: s for k, s in sessions.items() if not s.get("projected")}
     bases, behind = zone_bases(recorded), behind_pools(recorded)
@@ -269,7 +270,8 @@ def summarize(weighted, level, every_pull=None):
         total = sum(w for w, _ in rows)
         if total < MIN_WEIGHT:
             continue
-        start = weighted_median((r["mana"] / r["cap"], w) for w, r in rows if r.get("mana") is not None and r.get("cap"))
+        start = weighted_median((r["mana"] / r["cap"], w)
+                                for w, r in rows if r.get("mana") is not None and r.get("cap"))
         # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
         # nearest recorded ones. Fight lengths and sizes use every pull, unless the pulls carry their enemies
         # (a roster): a shape then plays its own enemies, so it comes from the near pulls too. Held out by run,
@@ -410,7 +412,8 @@ def report(result, band_lines=None):
     pulls and its value, the selection rule, the projected dungeon lines, then each band. band_lines(band) adds the
     event simulator's lines to a band (event_report.band_lines)."""
     lines = ["", "## Orders from all recorded dungeon pulls", "",
-             f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
+             f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted "
+             f"by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
              f"enemies were more than {LEVEL_GAP} levels below the character at the time are left out. The "
              f"character's level in a session is estimated as the highest median enemy level seen so far plus {ABOVE}.",
              "", f"Mana carried into the next pull: {result['carry']:.2f} of what is left (least-squares slope over "
@@ -422,7 +425,8 @@ def report(result, band_lines=None):
     for band, b in result["bands"].items():
         c, f = b["choice"], b["fight"]
         lines += [f"### {band}", "",
-                  f"{b['pulls']} pulls, weight {b['weight']:.0f}. Median {b['seconds']:.0f} s, {b['mobs']} enemies alive "
+                  f"{b['pulls']} pulls, weight {b['weight']:.0f}. Median {b['seconds']:.0f} s, "
+                  f"{b['mobs']} enemies alive "
                   f"on average, starting mana {b['start']:.0%}. Enemy level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per "
                   f"swing before armor, one swing per {f['MOB_SPEED']:.2f} s from each living enemy.", "",
                   "Order: " + " > ".join(c["priority"]) + (". Holy Shield's mana is kept before Consecration."
@@ -437,7 +441,8 @@ def report(result, band_lines=None):
                 lines.append(f"| {name} | {(row['threat'] / c['threat'] - 1) if c['threat'] else 0:+.1%} | "
                              f"{(row['taken'] / c['taken'] - 1) if c['taken'] else 0:+.1%} | "
                              f"{row['spend'] - c['spend']:+.0f} |")
-        lines += ["", "Consistency check: " + ("passed." if not b["faults"] else "FAILED: " + "; ".join(b["faults"]) + "."),
+        lines += ["", "Consistency check: " + ("passed." if not b["faults"] else "FAILED: "
+                                               + "; ".join(b["faults"]) + "."),
                   ""]
         if band_lines:
             lines.extend(band_lines(b))

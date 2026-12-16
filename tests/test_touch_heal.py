@@ -36,7 +36,8 @@ class HistoryBase(unittest.TestCase):
     def sessions(self):
         row = dict(zone="Wailing Caverns", profile="2–4", level=20, seconds=30, swings=10, mana=500, cap=1000,
                    roster=[dict(level=17), dict(level=21), dict(level=0)], enemies=[])
-        other = dict(zone="Wailing Caverns", profile="2–4", level=22, seconds=30, swings=10, roster=[dict(level=19)], enemies=[])
+        other = dict(zone="Wailing Caverns", profile="2–4", level=22, seconds=30, swings=10,
+                     roster=[dict(level=19)], enemies=[])
         return {"a": dict(rows=[row]), "b": dict(rows=[other])}
 
     def test_lowest_recorded_level_of_each_dungeon(self):

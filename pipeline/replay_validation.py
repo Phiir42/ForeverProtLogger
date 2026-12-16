@@ -199,7 +199,8 @@ def summarize(pulls):
         expected = None
         if log and all("expected_absolute_error" in r for r in rows):
             expected = sum(r["expected_absolute_error"] for r in rows) / log
-        out[label] = dict(pulls=len(rows), log=log, sim=sim, expected_error=expected, bias=(sim / log - 1) if log else None,
+        out[label] = dict(pulls=len(rows), log=log, sim=sim, expected_error=expected,
+                          bias=(sim / log - 1) if log else None,
                           error=sum(errors) / log if log else None, inside=inside / len(rows),
                           z_rms=(sum(v * v for v in z) / len(z)) ** 0.5 if z else None)
     return out
@@ -245,7 +246,8 @@ def weapon_lines(pulls):
              "recorded casts, enemy defenses and movement. The second uses the weapon tooltip and opening "
              "attack power without centering on the pull's landed swings. Attack power calibration can use "
              "other readings in this log.", "",
-             "| Measure | Log | Normal replay | Weapon formula | Mean absolute error, normal | Mean absolute error, formula |",
+             "| Measure | Log | Normal replay | Weapon formula | Mean absolute error, normal | Mean "
+             "absolute error, formula |",
              "|---|---:|---:|---:|---:|---:|"]
     for label in checked[0]["weapon_check"]["means"]:
         rows = [(p["rows"][label]["log"], p["rows"][label]["mean"], p["weapon_check"]["means"][label])
@@ -273,7 +275,8 @@ def validation_lines(result, name):
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
              "Consecration, mana from outside and blocks of special attacks. The simulation rolls ordinary swings, "
              "including hits, misses, critical hits and blocks. It models procs, absorbs and mana refunds.", "",
-             "| Measure | Log, comparable pulls | Simulated | Bias | Typical error per pull | Simulated variation | Pulls inside the 5-95% range |",
+             "| Measure | Log, comparable pulls | Simulated | Bias | Typical error per pull | Simulated "
+             "variation | Pulls inside the 5-95% range |",
              "|---|---:|---:|---:|---:|---:|---:|"]
     for label, s in result["summary"].items():
         variation = f"{s['expected_error']:.1%}" if s.get("expected_error") is not None else "n/a"
@@ -282,7 +285,8 @@ def validation_lines(result, name):
         lines.append(f"| {label} | {s['log']:,.0f} | {s['sim']:,.0f} | {bias} | {error} | {variation} | "
                      f"{s['inside']:.0%} of {s['pulls']} |")
     lines += ["", "Bias is the simulated total against the log's. The typical error is the sum over pulls of the "
-              "distance between the simulated mean and the log, as a share of the log's total. Simulated variation uses the same "
+              "distance between the simulated mean and the log, as a share of the log's total. "
+              "Simulated variation uses the same "
               "denominator and compares each replay with the mean of the remaining replays. A pull's logged "
               "value should be inside the simulated 5-95% range about 90% of the time.", "",
               "## Each pull", "",
@@ -331,7 +335,8 @@ def _absorb_lines(done):
                   f"damage in the log and {predicted:,.0f} in the replay."]
     if external or any(p.get("other_absorbs") for p in done):
         lines += ["", "### Melee damage by absorb coverage", "",
-                  "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
+                  "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical "
+                  "error | Simulated variation |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
         for label, group in (
             ("Other player", external),
@@ -353,7 +358,8 @@ def _absorb_lines(done):
     specials = sum(p.get("special_blocks", 0) for p in done)
     if specials:
         lines += ["", f"The replay uses {specials} recorded blocks of special attacks for charge use, refunds "
-                  "and damage responses. The Blocks row counts ordinary swings. The Holy Shield blocks row includes both."]
+                  "and damage responses. The Blocks row counts ordinary swings. The Holy Shield blocks "
+                  "row includes both."]
     return lines
 
 
@@ -370,13 +376,16 @@ def _swing_check_lines(controlled):
               f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
               f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
               f"For {unblocked} isolated absorbs with no spike response in a pull with a spike, "
-              "the diagnostic assumes no block. It uses recorded critical flags and rolls for unresolved crushing blows. "
+              "the diagnostic assumes no block. It uses recorded critical flags and rolls for unresolved "
+              "crushing blows. "
               "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
               "not whether the predicted hit chances are right.", "",
-              "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
+              "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal "
+              "| Mean absolute error, fixed |",
               "|---|---:|---:|---:|---:|---:|---:|"]
     for label, key in (("Melee damage taken", "melee"), ("Blocks", "blocks"), ("Holy Shield blocks", "shield_blocks"),
-                       ("Shield Specialization refunds", "refunds"), ("Shield spike", "spike"), ("Holy Shield", "shield"),
+                       ("Shield Specialization refunds", "refunds"), ("Shield spike", "spike"),
+                       ("Holy Shield", "shield"),
                        ("Effective healing from recorded self-heals", "self_healing"),
                        ("Ogre Dominance stack-seconds", "ogre_seconds")):
         matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled
@@ -412,13 +421,15 @@ def _sheet_lines(result, done):
                   "can miss a dip between samples. The simulation checks after every hit."]
         if paired:
             error = statistics.mean(abs(h["simulated_min"]["mean"] - h["log_min"]) for h in paired)
-            lines.append(f"Mean absolute difference from the log: {100 * error:.2f} percentage points of maximum health.")
+            lines.append(f"Mean absolute difference from the log: {100 * error:.2f} percentage points "
+                         f"of maximum health.")
         for reason, n in sorted(Counter(h["exclusion"] for h in health if h["exclusion"]).items()):
             lines.append(f"- {reason} ({n} pulls)")
     excluded = Counter(p["mana_exclusion"] for p in done if p.get("mana_exclusion"))
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
-                  "Excluded from ending mana only: " + ", ".join(f"{k} ({v})" for k, v in sorted(excluded.items())) + "."]
+                  "Excluded from ending mana only: " + ", ".join(f"{k} ({v})"
+                      for k, v in sorted(excluded.items())) + "."]
     equipped = sum(p.get("weapon_snapshot") is not None for p in done)
     if equipped:
         lines += ["", f"Matched the weapon's base speed and damage range to the saved equipment on {equipped} pulls. "

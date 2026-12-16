@@ -65,7 +65,8 @@ class BarFreshness(display.Base):
         self.assertEqual(g.errors, [])
 
     RANKS = """
-            body = "#showtooltip\\n/cast [mod:shift] Consecration(Rank 1); [mod:ctrl] Consecration(Rank 2); Consecration"
+            body = "#showtooltip\\n/cast [mod:shift] Consecration(Rank 1); " ..
+                "[mod:ctrl] Consecration(Rank 2); Consecration"
             GetMacroBody = function() return body end
             function highlight(id)
                 local r = Mock.addon.rotation.R

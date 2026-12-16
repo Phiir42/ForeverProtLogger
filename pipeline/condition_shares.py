@@ -73,7 +73,8 @@ MAX_AGE_S = 24 * 3600
 def refresh_log(consts, root):
     """refresh() as lines for the refresh log."""
     try:
-        return ["Updated conditions-on-you.json (bleeds and stuns on you per pull band)."] if refresh(consts, root) else []
+        return ["Updated conditions-on-you.json (bleeds and stuns on you per pull band)."] if refresh(consts,
+            root) else []
     except (OSError, ValueError, KeyError, fpl_common.Stop) as exc:
         return [f"Could not measure bleeds and stuns on you. {exc}"]
 

@@ -199,7 +199,8 @@ def _scan_segment(events, me, counts, cooldowns=None):
                         counts["oil_damage"] += amount
         if e.dst != me:
             continue
-        if combatlog_lines.is_hostile_npc(e.src, e.src_flags) and v in combatlog_lines.DAMAGE_EVENTS | combatlog_lines.MISS_EVENTS:
+        if (combatlog_lines.is_hostile_npc(e.src, e.src_flags)
+                and v in combatlog_lines.DAMAGE_EVENTS | combatlog_lines.MISS_EVENTS):
             outcome = _attack_outcome(e, v)
             if outcome is None:
                 continue
@@ -495,7 +496,8 @@ def proc_report(counts, table=None):
             if counts.get(f"proc_{item}_spaced") else ""
         lines.append(f"| {row.get('name', item)} ({item}) | {row.get('trigger', 'hit')} | {n} | {hits} | "
                      f"{hits / n:.2%} | {prior} | {expected} | {kinds} | {early} |" if n else
-                     f"| {row.get('name', item)} ({item}) | {row.get('trigger', 'hit')} | 0 | {hits} | | {prior} | | | |")
+                     f"| {row.get('name', item)} ({item}) | {row.get('trigger', 'hit')} | 0 | {hits} "
+                     f"| | {prior} | | | |")
     lines += ["", f"A log rate replaces a table rate other than the tooltip's once it rests on {PROC_MIN_EVENTS} "
               f"events and {PROC_MIN_PROCS} procs. Procs by hit give procs/events for each kind of hit that struck "
               "you; a kind with events and no procs over many events does not roll the proc."]
@@ -509,7 +511,8 @@ def report(counts, rows, pending=0):
              "Talent ranks and equipment use the last player boss record for up to 30 minutes. "
              "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "
              "3 seconds for Shield Specialization, 1.5 seconds for Reckoning and 1 second for Krol'dok Resolve. "
-             "The resolve row includes all isolated blocks with the set. The ready and cooling rows split those trials. "
+             "The resolve row includes all isolated blocks with the set. The ready and cooling rows "
+             "split those trials. "
              "The stack row counts Ogre Dominance gains on positive damage. The ogre rows count gains and "
              "refreshes on direct physical hits with a 3-second cooldown. Prevented hits are the subset of "
              "ready hits fully blocked or absorbed. "

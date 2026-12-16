@@ -233,8 +233,10 @@ def _weapon_buffs(snap, consts, known, unknown):
                 continue
             ent, where = wtab.get(ln["l"]), f"{it.get('name')} (slot {it.get('slot')})"
             if ent is None:
-                unknown.append(dict(spell_id=None, name=ln["l"], rank=None, source=where, text=f"{ln['l']} {ln['v_left']}",
-                                    parsed={}, why="an oil or stone on the weapon that isn't in constants.yaml's weapon_buffs"))
+                unknown.append(dict(spell_id=None, name=ln["l"], rank=None, source=where,
+                                    text=f"{ln['l']} {ln['v_left']}",
+                                    parsed={}, why="an oil or stone on the weapon that isn't in "
+                                    "constants.yaml's weapon_buffs"))
                 continue
             known.append(dict(spell_id=None, name=ln["l"], rank=None, kind=ent.get("kind", "consumable"), mine=True,
                               source=where, effects=dict(ent.get("effects") or {}), value_source="constants.yaml",
@@ -282,7 +284,8 @@ def classify_auras(snap, consts, buff_info):
             same = [k for k, e in table.items() if e.get("name") == name]
             unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
                                 parsed=parse_effects(text),
-                                why=(f"this rank isn't in the table (have spell IDs {same})" if same else "not in the table")))
+                                why=(f"this rank isn't in the table (have spell IDs {same})"
+                                     if same else "not in the table")))
             continue
         kind = ent.get("kind")
         if kind == "class_buff":

@@ -16,7 +16,8 @@ class ProcModel(TestCase):
         with TemporaryDirectory() as folder:
             p = Path(folder) / "log"
             p.write_text("x")
-            with mock.patch.object(wc.fpl_logs, "find_logs", return_value=[p]), mock.patch.object(wc, "refresh") as refresh:
+            with mock.patch.object(wc.fpl_logs, "find_logs", return_value=[p]), mock.patch.object(wc,
+                "refresh") as refresh:
                 state = fpl_refresh.check_wisdom({}, None, None)
                 p.write_text("xx")
                 state = fpl_refresh.check_wisdom({}, *state)

@@ -193,12 +193,14 @@ class RotationComparison(unittest.TestCase):
     def test_pull_haste_applies_to_the_previous_spell_including_lower_ranks(self):
         rank = "Consecration (Rank 1)"
         base = {n: rr.Action(cost=0, gcd=1.5, cooldown=8) for n in
-                (rr.GROUND, rr.SHIELD, rr.STRIKE, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury", "Blessing of Kings")}
+                (rr.GROUND, rr.SHIELD, rr.STRIKE, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury",
+                 "Blessing of Kings")}
         base[rank] = rr.Action(cost=0, gcd=1.5, family=rr.GROUND, cooldown=8)
         base[rr.HAMMER] = rr.Action(cost=0, gcd=1, cast_time=0.87)
         base[rr.JUDGE] = rr.Action(cost=0, gcd=False)
         actions = rr.pull_actions(base, 1.15)
-        for name in (rank, rr.GROUND, rr.SHIELD, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury", "Blessing of Kings"):
+        for name in (rank, rr.GROUND, rr.SHIELD, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury",
+                     "Blessing of Kings"):
             self.assertAlmostEqual(actions[name].gcd, 1.5 / 1.15)
             self.assertEqual(actions[name].cooldown, 8)
         for name in (rr.STRIKE, rr.HAMMER, rr.JUDGE):
@@ -380,7 +382,8 @@ class RotationComparison(unittest.TestCase):
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
         wanted = [data["snapshot"], ref["snapshot"]]
-        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], report.gear.fpl_sv.load_sv)
+        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"],
+                                      report.gear.fpl_sv.load_sv)
         if db is None:
             self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
         result = report.analyze(data, db, c, None, 16, 0.5, ref)

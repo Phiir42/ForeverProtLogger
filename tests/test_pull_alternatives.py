@@ -14,7 +14,8 @@ def row(index, start, mana=500.0, log="a", died=False, skipped=False, casts=(), 
     out = dict(saved=saved, native=dict(health=dict(died=died)), trace=dict(length=length))
     if skipped:
         return dict(out, skipped="no starting mana or no enemies")
-    spells = {ps.STRIKE: ps.Spell(cost=50.0, cooldown=10.0, gcd=1.5), "Trinket": ps.Spell(cost=0.0, cooldown=0.0, gcd=0.0)}
+    spells = {ps.STRIKE: ps.Spell(cost=50.0, cooldown=10.0, gcd=1.5), "Trinket": ps.Spell(cost=0.0,
+        cooldown=0.0, gcd=0.0)}
     setup = SimpleNamespace(char=dict(MANA=1000.0), spells=spells)
     return dict(out, setup=setup, encounter=index, start=ps.Start(mana=mana), casts=list(casts))
 

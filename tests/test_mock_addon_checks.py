@@ -232,8 +232,10 @@ class StaticChecksTest(unittest.TestCase):
 
 
 LINE = {"l": "Holy Shield", "r": "10 sec cooldown", "c": "ffffff"}
-ITEM = {"slot": 16, "item_string": T.SLOT16["item_string"], "item_id": 279886, "enchant_id": 853, "name": "Sacrificial Sword",
-        "link": "<link>", "stats": {"ITEM_MOD_STAMINA_SHORT": 8}, "tooltip": [LINE, {"l": "Durability 90 / 90", "v": True}],
+ITEM = {"slot": 16, "item_string": T.SLOT16["item_string"], "item_id": 279886, "enchant_id": 853,
+        "name": "Sacrificial Sword",
+        "link": "<link>", "stats": {"ITEM_MOD_STAMINA_SHORT": 8},
+        "tooltip": [LINE, {"l": "Durability 90 / 90", "v": True}],
         "v_durability": {"cur": 90, "max": 90}}
 
 
@@ -260,7 +262,8 @@ def valid_snapshot(sid, digest, when, reason="login"):
                                   "cost": [{"type": 0, "name": "MANA", "cost": 90, "min_cost": 90}],
                                   "v_cooldown": {"start": 0, "duration": 0}, "tooltip": [LINE]}]},
         "equipped": [dict(ITEM)],
-        "bags": {"scanned": [{"bag": 0, "slots": 20, "kind": "Backpack"}], "gear": [dict(ITEM, slot=None, bag=0, bag_slot=6)],
+        "bags": {"scanned": [{"bag": 0, "slots": 20, "kind": "Backpack"}],
+                 "gear": [dict(ITEM, slot=None, bag=0, bag_slot=6)],
                  "consumables": [{"item_id": 8766, "count": 26, "name": "Morning Glory Dew", "use": "Use: ..."}]},
     }
 
@@ -332,7 +335,8 @@ class HelperLogicTest(unittest.TestCase):
                 [valid_pull(1, 150.5, 160.25), valid_pull(2, 250, 260, "coarse")])
         self.t20.assertRecordsConsistent(ok)
         self.t20.assertRecordsConsistent(db([valid_snapshot(1, "a", 250)], [valid_pull(1, 250, 260, "coarse")]))
-        self.t20.assertRecordsConsistent(db([valid_snapshot(2, "a", 1), valid_snapshot(1, "a", 1)], version=T.SCHEMA + 1))
+        self.t20.assertRecordsConsistent(db([valid_snapshot(2, "a", 1), valid_snapshot(1, "a", 1)],
+                                            version=T.SCHEMA + 1))
         for bad in (db([valid_snapshot(1, "a", 100), valid_snapshot(2, "a", 200, "equipment")]),     # duplicate
                     db([valid_snapshot(1, "a", 155)], [valid_pull(1, 150.5, 160.25)]),            # in combat
                     db([valid_snapshot(1, "a", 252)], [valid_pull(1, 250, 260, "coarse")]),         # in combat

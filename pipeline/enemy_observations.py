@@ -190,7 +190,8 @@ def scan_log(path, me):
             elif event in combatlog_lines.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
                 amount = _num(g(0))
                 if amount is not None:
-                    spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), amount, g(7) == "1", None])
+                    spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]),
+                                   amount, g(7) == "1", None])
             elif event in combatlog_lines.MISS_EVENTS and event != "DAMAGE_SHIELD_MISSED" and row[9].isdigit():
                 spells.append([t, src, int(row[9]), row[10], combatlog_lines.flag(row[11]), 0, False, g(0)])
     keep = {s[1] for s in swings} | {s[1] for s in spells}
@@ -312,7 +313,8 @@ def kind_profiles(rows, skip=()):
     pooled = [v for values in residuals.values() for v in values]
     mu, within = mean(pooled), pvariance(pooled)
     means = [(mean(v), len(v)) for v in residuals.values() if len(v) >= MIN_LANDED]
-    tau2 = max(1e-4, pvariance([m for m, _ in means]) - mean([within / n for _, n in means])) if len(means) > 1 else 1e-4
+    tau2 = max(1e-4, pvariance([m for m, _ in means]) - mean([within / n
+        for _, n in means])) if len(means) > 1 else 1e-4
     gaps = [g for row in rows for g in row["gaps"]]
     speed0 = median(gaps) if gaps else 2.0
     timed = [r for r in rows if r["contact"] >= MIN_CONTACT]
@@ -358,7 +360,8 @@ def kind_profiles(rows, skip=()):
             rolls=rolls, misses=sum(r["misses"] for r in group), crits=sum(r["crits"] for r in group),
             dual_wield=npc in dual, life=round(median(lives), 1) if lives else None, kills=len(lives),
             hp=round(median(hps)) if hps else None)
-    return dict(version=KINDS_VERSION, curve=[round(a, 4), round(b, 5)], hit_shift=round(mu, 4), tau=round(math.sqrt(tau2), 4),
+    return dict(version=KINDS_VERSION, curve=[round(a, 4), round(b, 5)], hit_shift=round(mu, 4),
+                tau=round(math.sqrt(tau2), 4),
                 speed=round(speed0, 3), rate=round(rate0, 4), uptime=round(min(1.0, rate0 * speed0), 3),
                 spells={k: round(v, 2) for k, v in spell0.items()}, units=len(rows),
                 sessions=len({r["session"] for r in rows}), kinds={str(k): v for k, v in kinds.items()})
@@ -480,12 +483,15 @@ def describe(profiles, check, rows):
         h, r = check["hit"], check.get("rate", {})
         lines += ["Each session predicted from the others: mean absolute error of a unit's mean hit "
                   f"{h['pooled']:.1%} from the level curve, {h['kind']:.1%} from kind profiles "
-                  f"({h['known_pooled']:.1%} and {h['known_kind']:.1%} for the {h['known_share']:.0%} of hits from kinds "
-                  f"seen before); swing rate at you {r.get('pooled', 0):.1%} and {r.get('kind', 0):.1%} of the mean.", ""]
+                  f"({h['known_pooled']:.1%} and {h['known_kind']:.1%} for the {h['known_share']:.0%} "
+                  f"of hits from kinds "
+                  f"seen before); swing rate at you {r.get('pooled', 0):.1%} and {r.get('kind', 0):.1%} "
+                  f"of the mean.", ""]
     if young and old:
         lines += [f"Crits: {rate(young, 'crits'):.2%} of {sum(r['rolls'] for r in young):,} swings while you were "
                   f"below level 40, {rate(old, 'crits'):.2%} of {sum(r['rolls'] for r in old):,} from level 40.", ""]
-    lines += ["| Enemy (ID) | Levels | Units | Landed | Swing school | Hit ratio | Spread | Speed | Rate | Spells (dps) | Misses | "
+    lines += ["| Enemy (ID) | Levels | Units | Landed | Swing school | Hit ratio | Spread | Speed | "
+              "Rate | Spells (dps) | Misses | "
               "Crits | Lifetime | HP |", "|---|---|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|"]
     for npc, k in sorted(profiles["kinds"].items(), key=lambda kv: -kv[1]["rolls"]):
         if k["rolls"] < 20:

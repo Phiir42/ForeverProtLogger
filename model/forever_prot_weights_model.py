@@ -1,6 +1,7 @@
 """Stat-weight model v2 for Phiir (WoW: Forever Protection Paladin).
 
-Version 3.3, 6 Dec 2026 (level 45 sheet; Reckoning lockout on blocks only, Holy Strike coefficient 0.43). Version 3: Adds mana: each pull, Holy Strike, Holy Shield and Seal of Fury go
+Version 3.3, 6 Dec 2026 (level 45 sheet; Reckoning lockout on blocks only, Holy Strike coefficient 0.43). Version 3:
+Adds mana: each pull, Holy Strike, Holy Shield and Seal of Fury go
 on cooldown, then Judgement and Consecration are funded by threat per mana from the starting mana pool plus
 Shield Specialization refunds and MP5. Adds Intellect, Spirit, MP5 and spell crit, and per-ability crit sizes.
 (v2.2 added the TWO_ROLL test option.) Plain Python + numpy. Run: python forever_prot_weights_model.py
@@ -33,24 +34,30 @@ def resist_mean(r, attacker_level):
     [C]; not yet checked on Forever. Level differences and binary spells (whole resists) keep the same average."""
     return min(0.75, 0.75 * max(0.0, r) / (5 * max(1, attacker_level)))
 
-# ---- Character (7 Dec 2026, level 46, Krol'dok gear: Twilight Barrier, Zarmok's Plated Signet, Krol'dok Warplate 3-piece).
-#      Sheet (7 Dec, Kings + Fortitude + Divine Spirit + camp: Enchanted Lute, Sharpening Wheel +20 Str, Mana Well 29 MP5):
-#      HP 4796, mana 2099, Str 179, Agi 73, Sta 284, Int 81, Spi 126, AP 476, hit 4.5, crit 11.5, spell damage 67, Def 249,
+# ---- Character (7 Dec 2026, level 46, Krol'dok gear: Twilight Barrier, Zarmok's Plated Signet, Krol'dok Warplate
+# 3-piece).
+# Sheet (7 Dec, Kings + Fortitude + Divine Spirit + camp: Enchanted Lute, Sharpening Wheel +20 Str, Mana Well 29
+# MP5):
+# HP 4796, mana 2099, Str 179, Agi 73, Sta 284, Int 81, Spi 126, AP 476, hit 4.5, crit 11.5, spell damage 67, Def
+# 249,
 #      dodge 6.3, parry 6.7, block 6 (log: 5.9), armor 4504, main hand 89-112.
-#      In Krol'dok (log): HP 5411 with a warlock's Blood Pact, spell power 89 (sheet 67; +22 from a group/dungeon buff, source unidentified).
+# In Krol'dok (log): HP 5411 with a warlock's Blood Pact, spell power 89 (sheet 67; +22 from a group/dungeon buff,
+# source unidentified).
 #      The model uses the in-dungeon HP and spell power, since the fight values come from that run.
 CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PARRY=6.7, BLOCK=5.9,
             STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
-            W_SPEED=None,                 # the main-hand weapon's own swing time, where SPEED has haste in it; None: SPEED
+            W_SPEED=None,  # the main-hand weapon's own swing time, where SPEED has haste in it; None: SPEED
             INT=81, SPI=126, HOLY_CRIT=None,   # % on the Holy school sheet, when present in a character export
             MANA=2099,
             MP5=29.0,                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
             RES_FIRE=0, RES_NATURE=0, RES_FROST=0, RES_SHADOW=0, RES_ARCANE=0)   # snapshot UnitResistance (total)
 # ---- Fight ----
 FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 (Dec 5 Uldaman: 43)
-             N_MOBS=5, MOB_SPEED=5.56,  # LOG: 5 attackers per pull, 0.90 swings/s landing on you (Dec 5: 3 mobs, 1.27/s)
+             # LOG: 5 attackers per pull, 0.90 swings/s landing on you (Dec 5: 3 mobs, 1.27/s)
+             N_MOBS=5, MOB_SPEED=5.56,
              MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
-             PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
+             # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
+             PHYS_SHARE=0.876,
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
              BEHIND=0.14,        # LOG 5, 6 and 8 Dec: 13.6%, 13.9%, 13.7% of the swings at you came from outside
                                  # your front 180 degrees (12.3% over 49,798 swings in 22 logs; 9% to 16% by
@@ -68,7 +75,7 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     REDOUBT_PROC=0.10,
-    HOLY_SHIELD=True, HS_BLOCK=0.30,    # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
+    HOLY_SHIELD=True, HS_BLOCK=0.30,  # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
                                         # hidden blocks counted: +19.5+/-3.2, +32.6+/-2.6, +32.4+/-2.8 with Holy
                                         # Shield alone (5 Dec is low) and +53.1, +60.5, +55.0 with Redoubt as well
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
@@ -78,11 +85,12 @@ TALENTS = dict(
     REDOUBT=0.30,                       # tooltip, rank 5, against enemies in front of you. LOG 5, 6 and 8 Dec, front
                                         # swings with hidden blocks counted: +29.0+/-2.1, +29.7+/-1.7, +29.8+/-1.9.
                                         # Over all swings and the blocks the log shows it reads 19 to 26.
-    RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
+    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
+    RECK_BLOCK=0.32, RECK_CRIT=0.80,
     TOUGHNESS=1.06,                     # 3/5
     SHIELD_SPEC=1.30,                   # 2/2, +30% to the shield's own block value only (sheet + log fit, v3.5)
-    IMP_RF=0.12,                        # 3/3; LOG: hits land at 0.884 x the armor formula; applied BEFORE block (blocks stop full BV)
-    HSTRIKE_THREAT=1.0,                 # Holy Strike's own threat multiplier (Iron Creed: +10% per rank; not taken on 6 Dec)
+    IMP_RF=0.12,  # 3/3; LOG: hits land at 0.884 x the armor formula; applied BEFORE block (blocks stop full BV)
+    HSTRIKE_THREAT=1.0,  # Holy Strike's own threat multiplier (Iron Creed: +10% per rank; not taken on 6 Dec)
     TWO_ROLL=False,                     # True = block rolled separately on non-avoided swings (crits blockable).
                                         # LOG: 0 of 256 crits and 0 of 27 crushes taken were blocked across
                                         # 5 logs (~70 expected if two-roll), so the one-roll table stands.
@@ -90,10 +98,15 @@ TALENTS = dict(
 # ---- Ability numbers and other assumptions ----
 ASSUMPTIONS = dict(
     SHIELD_BV=21,          # Twilight Barrier 21 block. Shield Specialization x1.3 applies to it
-    BV_FLAT=19,            # "+X block value of your shield" items: Dragon's Blood Necklace 8 + Zarmok's Plated Signet 11; ALSO x1.3
-    BV_OFFSET=-2,          # LOG 6 Dec, exact integer blocks: 37 (Heart 17 + neck 8, Str ~138), 45 (Twilight 21 + 8), 59 (+ Signet 11, same AP).
-                           # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 / 44.3 / 58.6; Dec 5 log 38.3).
-                           # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5 log median: 38).
+    # "+X block value of your shield" items: Dragon's Blood Necklace 8 + Zarmok's Plated Signet 11; ALSO x1.3
+    BV_FLAT=19,
+    # LOG 6 Dec, exact integer blocks: 37 (Heart 17 + neck 8, Str ~138), 45 (Twilight 21 + 8), 59 (+ Signet 11, same
+    # AP).
+    BV_OFFSET=-2,
+                           # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 /
+                           # 44.3 / 58.6; Dec 5 log 38.3).
+                           # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5
+                           # log median: 38).
                            # Talent on everything (40.9/42.6) or on shield+necklace (39.0/40.2) fits neither.
     RF='mult', RF_ALL=0.80, RF_HOLY=0.90,  # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
                                            # 6 Dec and 8-9 Dec; the 4 Dec tuning raised all threat from 33%).
@@ -104,31 +117,37 @@ ASSUMPTIONS = dict(
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
-    HSTRIKE_WPN=0.43, HSTRIKE_BASE=24.9, C_HSTRIKE=0.1875, HSTRIKE_CD=14.3,   # rank 6 tooltip: 43% weapon damage + 24.9 + 0.1875 x spell power
+    # rank 6 tooltip: 43% weapon damage + 24.9 + 0.1875 x spell power
+    HSTRIKE_WPN=0.43, HSTRIKE_BASE=24.9, C_HSTRIKE=0.1875, HSTRIKE_CD=14.3,
     HSTRIKE_NORM_SPEED=2.4,             # LOG: the strike's weapon damage takes attack power / 14 x 2.4 s, whatever the
                                         # weapon's speed (one-handers of 1.9 to 2.6 s; slope on white damage 0.548 +/-
                                         # 0.017 with the 1.9 s sword, 0.543 expected, 0.43 if the weapon's own speed)
-    C_HSTRIKE_TARGET=0.4286,            # LOG: Judgement of the Crusader adds 42.9% (3/7) of its value to a Holy Strike at four
+    C_HSTRIKE_TARGET=0.4286,  # LOG: Judgement of the Crusader adds 42.9% (3/7) of its value to a Holy Strike at four
                                         # debuff ranks (+15.4 of 35, +24.9 of 58, +39.4 of 92, +54.4 of 127); the other
                                         # Holy abilities gain their spell power coefficient x the value
     CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46, CONS_EXTRA_TARGET_TICK=6.0,  # targets beyond the first four
-    HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,   # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
+    # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
+    HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,
     RET=True, RET_BASE=16.4, C_RET=0.056,                                    # LOG fit n=1,515
-    OUT5_FRAC=0.102,       # LOG Krol'dok 6 Dec: 10.2% (Dec 5: 15.8%) of pull time was >= 5 s after spending mana. Regen measured 18.8 mana/s there,
-                           # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
+    # LOG Krol'dok 6 Dec: 10.2% (Dec 5: 15.8%) of pull time was >= 5 s after spending mana. Regen measured 18.8
+    # mana/s there,
+    OUT5_FRAC=0.102,
+                           # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the
+                           # five-second rule.
     KROLDOK_HEAL_PER_BLOCK=0.0,          # effective set healing per melee block, measured for the selected zone
-    STACKING_STA=0.0,                    # Stamina per stack of a worn bonus that stacks as you take damage (Krol'dok 5/5)
+    STACKING_STA=0.0,  # Stamina per stack of a worn bonus that stacks as you take damage (Krol'dok 5/5)
     SPIKE_DMG=18, SPIKE_PER_BLOCK=1.11,  # LOG: Mithril Shield Spike 18 per proc. 5, 6 and 8 Dec: 2,759 procs on 2,481
                                          # blocked swings with hidden blocks counted (1.04, 1.13, 1.14 by log); the
                                          # part above 1 is blocked melee specials, which draw a spike as well
     MURLOC_SHARE=0.,                    # fraction of eligible hits on recognized Murlocs
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
-    OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
+    # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
+    OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,
     GLANCE=0.093, GLANCE_DMG=0.84,                # LOG: 9.3% glancing at 84% of a normal hit
     JUDGE_MISS=5.2, CONS_MISS=0.5, HSH_MISS=1.3, RET_MISS=0.9,   # LOG; Judgement misses are not covered by Precision
     MELEE_ACTIVE=0.87,                   # LOG: regular swings per combat second / (1 / weapon speed)
-    MOVE_FRAC=0.081,                     # LOG 9 Dec: share of pull time you were moving (79 s of 978 s, advanced-log positions)
-    MOVE_PCT=100.0,                      # your speed in % of normal run speed from worn items (model_modes.merged sets it)
+    MOVE_FRAC=0.081,  # LOG 9 Dec: share of pull time you were moving (79 s of 978 s, advanced-log positions)
+    MOVE_PCT=100.0,  # your speed in % of normal run speed from worn items (model_modes.merged sets it)
     ABSORB_EFF=0.56,                     # LOG: Light's Fury absorbed 8.8/s vs 15.7/s seal damage
     # ASSUMED, off by default: the least share of incoming damage counted as getting through. With 0 a fight
     # whose absorbs and block healing cover every hit has no time to death and raises SurvivalRateError. The
@@ -154,16 +173,17 @@ ASSUMPTIONS = dict(
     INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
     MANA_PER_INT=15,
     CONS_CRIT_MULT=1.5,                  # LOG: Consecration crits x1.5; seal, Holy Strike, Judgement, white x2.0
-    JUDGE_CD_TRUE=8.0, SWIFT_CD=60.0,    # LOG: Judgement every 8.0 s at best (off the GCD); Swift Judgement resets it, 60 s
+    # LOG: Judgement every 8.0 s at best (off the GCD); Swift Judgement resets it, 60 s
+    JUDGE_CD_TRUE=8.0, SWIFT_CD=60.0,
     HSTRIKE_CD_TRUE=10.0, CONS_CD=8.0, SEAL_DUR=30.0,   # LOG cooldowns; seal duration ASSUMPTION
     COST_J=67, COST_HSTRIKE=17, COST_CONS=320, COST_HSHIELD=135, COST_SEAL=140,   # LOG (Holy Shield rank 2 tooltip 135)
-    SS_REFUND=0.04, SS_ICD=3.0,          # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
+    SS_REFUND=0.04, SS_ICD=3.0,  # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
     MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
-    PULL_INTERVAL=92.0,                  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
+    PULL_INTERVAL=92.0,  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
     ZONE="",                             # the encounter's zone: biome item effects (item_effects.biomes_of)
-    BOSS_PROFILE=0.0,                    # 1 on a boss encounter's profile: long-cooldown uses are ready (item_effects.uses_per_pull)
-    START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
+    BOSS_PROFILE=0.0,  # 1 on a boss encounter's profile: long-cooldown uses are ready (item_effects.uses_per_pull)
+    START_MANA=0.60,  # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
     HP_PER_STA=15,                       # health per Stamina (Forever since 1 Dec: 15 above the first 20 points)
@@ -172,7 +192,7 @@ ASSUMPTIONS = dict(
     ARMOR_PER_AGI=2,
     AGI_PER_CRIT=20,                     # Agility per 1% melee crit (Classic level 60)
     AGI_PER_DODGE=20,                    # Agility per 1% dodge (Classic level 60)
-    SPI_REGEN=0.1, REGEN_BASE=7.5,       # mana per second outside the five-second rule = REGEN_BASE + SPI_REGEN x Spirit
+    SPI_REGEN=0.1, REGEN_BASE=7.5,  # mana per second outside the five-second rule = REGEN_BASE + SPI_REGEN x Spirit
                                          # (Classic paladin: Spirit/5 + 15 per 2 s tick)
 )
 
@@ -362,7 +382,8 @@ class _Profile:
         phys = 1 + a['RF_ALL']
         MA = a['MELEE_ACTIVE']
         base = dict(HP=c['HP'], ARMOR=c['ARMOR'], DEF=c['DEF'], DODGE=c['DODGE'], PARRY=c['PARRY'], BLOCK=c['BLOCK'],
-                    BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
+                    BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'],
+                    SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
                     EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
                     SPIKE_DMG=a['SPIKE_DMG'], EYE=a.get('CURSED_EYE', 0))
         base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
@@ -447,7 +468,7 @@ class _Profile:
         # survival
         D = physical_raw * physical_share(st['ARMOR'], f['MOB_LVL'])
         rf = 1 - t['IMP_RF']
-        Dr = rf * D                                    # Imp. RF reduces the hit first; the block then removes full BV (LOG)
+        Dr = rf * D  # Imp. RF reduces the hit first; the block then removes full BV (LOG)
         r = sr['rate']
         blocked, answers = max(0.0, Dr - st['BV']), 1.0
         critical, crit_answers = max(0.0, 2 * Dr - st['BV']), 1.0
@@ -485,9 +506,11 @@ class _Profile:
             max_c = T_P / a['CONS_CD']
             n_hs = T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0
             n_seal = T_P / a['SEAL_DUR']
-            # Mana: starting pool + Shield Specialization refunds (4% of max per block, once per 3 s) + MP5 + Mana Spring
+            # Mana: starting pool + Shield Specialization refunds (4% of max per block, once per 3 s) + MP5 + Mana
+            # Spring
             ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
-            spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']   # outside the five-second rule only
+            # outside the five-second rule only
+            spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']
             income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
             avail = a['START_MANA'] * st['MANA'] + income * T_P
             # Fixed spend first (Holy Shield, Seal), then the rest by threat per mana. Without the mana for all of
@@ -517,7 +540,8 @@ class _Profile:
         """Melee and spell hit chances and expected damage multipliers."""
         a, c = self.a, self.c
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
-        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
+        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0,
+            a['MOB_PARRY'] - de)) / 100)
         lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
         lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
@@ -532,7 +556,8 @@ class _Profile:
         spell_crit = (spell_pct + st['SCRIT']) / 100
         cs = 1 + spell_crit                                          # seal, Holy Strike: x2 crits (LOG)
         cc = 1 + (a['CONS_CRIT_MULT'] - 1) * spell_crit              # Consecration: x1.5 crits (LOG)
-        cj = 1 + max(0.0, a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
+        # Judgement: own low crit rate, gear crit adds
+        cj = 1 + max(0.0, a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100
         return l, lj, lc, lh, lr, white_table, cs, cc, cj
 
     def weapon_damage(self, st, e):
@@ -544,7 +569,8 @@ class _Profile:
         ao = physical_share(max(0.0, f['MOB_ARMOR'] + st['ENEMY_ARMOR']), c['LEVEL']) if st['ENEMY_ARMOR'] else arm_out
         # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
         # a speed gain can't take swings above one per weapon swing (MELEE_ACTIVE itself can be, over short pulls)
-        ma = min(max(MA, 1.0), max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
+        ma = min(max(MA, 1.0),
+                 max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
         swings = ma / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         return w, ao, swings
 
@@ -625,8 +651,10 @@ class _Profile:
         # Damage per second the enemies would do before armor, avoidance, block and absorbs: how dangerous the
         # enemies are, apart from the player's mitigation. The SURVIVAL_MEASURE "danger" option scales by it.
         raw = r * f['MOB_RAW_HIT'] + mag
-        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, grave_heal=grave_heal, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
-                    redoubt_up=sr['red_up'], reck_per_s=sr["reck"], blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
+        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, grave_heal=grave_heal,
+                    block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
+                    redoubt_up=sr['red_up'], reck_per_s=sr["reck"], blocks_per_s=blocks,
+                    swings_in_per_s=r, dps=sum(dmg.values()),
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
         info.update(swings_out=swings, landing=l, judge_landing=lj,

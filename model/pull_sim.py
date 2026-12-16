@@ -43,7 +43,8 @@ from pull_init import PullInit, _stream  # noqa: F401  (tests read pull_sim._str
 from pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
-    EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result, Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
+    EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result,
+    Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
     HOLY_WRATH,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.

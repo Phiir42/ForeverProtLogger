@@ -159,7 +159,8 @@ DIAG_KEYS = ({"secrets", "logging"}, {"threat", "restricted"})
 DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
 # Design: "Threat samples" (0.3.0).
-THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples", "aggro_losses", "zero_threat_losses"})
+THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples",
+    "aggro_losses", "zero_threat_losses"})
 MOCK_TARGET_GUID = "Creature-0-3657-0-2229222-2734-F46CCDB5F0"   # the mock's default target GUID
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
@@ -573,7 +574,8 @@ class S03BaselineSnapshotTest(AddonTest):
         hs = [s for s in spells if s.get("slot") == HOLY_SHIELD_SLOT]
         self.assertEqual(len(hs), 1)
         hs = hs[0]
-        self.assertEqual((hs.get("name"), hs.get("rank"), hs.get("spell_id")), ("Holy Shield", "Rank 1", HOLY_SHIELD_ID))
+        self.assertEqual((hs.get("name"), hs.get("rank"), hs.get("spell_id")),
+                         ("Holy Shield", "Rank 1", HOLY_SHIELD_ID))
         tip = seq(hs.get("tooltip"))
         self.assertEqual(len(tip), 4, tip)
         self.assertEqual([x.get("l") for x in tip[:3]], ["Holy Shield", "90 Mana", "Instant"])

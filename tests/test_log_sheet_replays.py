@@ -119,7 +119,7 @@ class Sheet(unittest.TestCase):
     def test_ranks_learned_by_the_level_or_cast(self):
         snap = lsr.sheet_snapshot(self.template(), 25, set(), 10.0, 1.0)
         names = Counter(s["name"] for s in snap["spellbook"]["spells"])
-        self.assertEqual(names, Counter({"Seal of Fury": 2, "Judgement": 1}))       # ranks at 10 and 18; Holy Shield at 30
+        self.assertEqual(names, Counter({"Seal of Fury": 2, "Judgement": 1}))  # ranks at 10 and 18; Holy Shield at 30
         cast = lsr.sheet_snapshot(self.template(), 25, {101}, 10.0, 1.0)
         self.assertEqual(Counter(s["name"] for s in cast["spellbook"]["spells"])["Seal of Fury"], 1)
         self.assertEqual(snap["stats"]["GetManaRegen"], [11.0, 1.0])

@@ -388,7 +388,8 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(r.damage_by_source["holy_shield"], 4 * 90)
         self.assertEqual(r.taken["melee"], 0)
         # one spike per block, and Retribution Aura answers no swing that dealt nothing
-        self.assertAlmostEqual(r.damage_by_source["shield_spike"] / blocks, 18, delta=18 * ps.HIT_SPREAD["shield_spike"])
+        self.assertAlmostEqual(r.damage_by_source["shield_spike"] / blocks, 18,
+                               delta=18 * ps.HIT_SPREAD["shield_spike"])
         self.assertEqual(r.damage_by_source["ret_aura"], 0)
         # Shield Specialization: 4% of the mana pool, at most once in 3 seconds
         self.assertEqual(r.counts["refunds"], 3)
@@ -418,7 +419,8 @@ class Rules(unittest.TestCase):
         enc = ps.Encounter(mobs=mobs(6, swing=0.0), max_seconds=12)
         r = one(s, enc, ps.Start(mana=2000, seal=None), casts=[(0.0, ps.GROUND, None)])
         full = s.values["CONS_TICK"] + s.values["C_CONS"] * s.char["SP"]
-        self.assertAlmostEqual(r.damage_by_source["consecration"], 8 * (4 * full + 2 * s.values["CONS_EXTRA_TARGET_TICK"]))
+        self.assertAlmostEqual(r.damage_by_source["consecration"],
+                               8 * (4 * full + 2 * s.values["CONS_EXTRA_TARGET_TICK"]))
         self.assertEqual(r.counts["ground_hits"], 48)
         half = one(s, replace(enc, ground_share=0.5), ps.Start(mana=2000, seal=None), casts=[(0.0, ps.GROUND, None)])
         self.assertLess(half.counts["ground_hits"], 40)
@@ -448,7 +450,8 @@ class Rules(unittest.TestCase):
         base = a["HSTRIKE_WPN"] * weapon + a["HSTRIKE_BASE"] + a["C_HSTRIKE"] * sp
         self.assertAlmostEqual(plain.damage_by_source["holy_strike"], base)
         # Judgement of the Crusader adds C_HSTRIKE_TARGET of its value, not the spell power coefficient
-        judged = one(s, enc, ps.Start(mana=500, seal=ps.CRUSADER), casts=[(0.0, ps.JUDGE, None), (1.0, ps.STRIKE, None)])
+        judged = one(s, enc, ps.Start(mana=500, seal=ps.CRUSADER), casts=[(0.0, ps.JUDGE, None),
+            (1.0, ps.STRIKE, None)])
         self.assertAlmostEqual(judged.damage_by_source["holy_strike"], base + a["C_HSTRIKE_TARGET"] * 100.0)
         # haste shortens SPEED and leaves the strike alone
         hasted = one(replace(s, char=dict(s.char, SPEED=1.652)), enc, ps.Start(mana=500, seal=None),
@@ -464,7 +467,8 @@ class Rules(unittest.TestCase):
         without = one(s, enc, ps.Start(mana=500, seal=None), casts=casts)
         with_creed = one(replace(s, iron_creed=0.02), enc, ps.Start(mana=500, seal=None), casts=casts)
         self.assertAlmostEqual(with_creed.taken["melee"], without.taken["melee"] * (0.98 + 0.98 + 1) / 3)
-        no_fury = one(replace(s, iron_creed=0.02, righteous_fury=False), enc, ps.Start(mana=500, seal=None), casts=casts)
+        no_fury = one(replace(s, iron_creed=0.02, righteous_fury=False), enc, ps.Start(mana=500, seal=None),
+                      casts=casts)
         self.assertAlmostEqual(no_fury.taken["melee"], without.taken["melee"] / (1 - s.talents["IMP_RF"]))
         carried = one(replace(s, iron_creed=0.02), enc, ps.Start(mana=500, seal=None, creed_left=1.5))
         self.assertAlmostEqual(carried.taken["melee"], without.taken["melee"] * (0.98 + 1 + 1) / 3)
@@ -670,7 +674,8 @@ def trace():
         mana_readings=[dict(mana=900, t=0.0, player_cast=False, native_cost=None),
                        dict(mana=500, t=19.0, player_cast=True, native_cost=72)],
         carry_in=dict(cooldowns={"Holy Shield": 4.0, "Cleanse": 1.0}, last_casts={}, gcd=0.5, last_spend=-2.0,
-                      auras=[dict(name="Seal of Fury", remaining=12.0), dict(name="Holy Shield", remaining=6.0, charges=2)],
+                      auras=[dict(name="Seal of Fury", remaining=12.0), dict(name="Holy Shield",
+                          remaining=6.0, charges=2)],
                       last_mana_gains={"Shield Specialization": -1.0}),
         targets={a: dict(name="Trooper", npc_id=1, level=45, armor=2000, first=0.5, last=14.0, death=14.0),
                  b: dict(name="Caster", npc_id=2, level=None, armor=None, first=6.0, last=20.0, death=None)})
@@ -706,8 +711,10 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual((gone.char["CRIT"], gone.char["HOLY_CRIT"]), (10.5, 12.0))
         self.assertIsNot(gone.table, sheet.table)
         # one pull of the group still had it, or the start buffs are unknown: the sheet stays
-        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally), sheet)
-        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally), sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally),
+                      sheet)
+        self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally),
+                      sheet)
         self.assertIs(recorded_sheet.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])]), sheet)
 
     def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):

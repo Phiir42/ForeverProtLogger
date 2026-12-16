@@ -2,7 +2,8 @@
 
 item_effects.parse() falls back on these when its own rules read nothing: outcomes() for the part of a proc or use
 line after its trigger, passive() for an "Equip:" or "Set:" line, use() for a "Use:" line, and NO_VALUE for lines
-with no value in a fight the model plays. model/item_effect_values.py values the kinds below. They return the same plain dict records as item_effects (kinds stats,
+with no value in a fight the model plays. model/item_effect_values.py values the kinds below. They return the same
+plain dict records as item_effects (kinds stats,
 damage, heal, mana, absorb, extra_attacks, enemy_slow, enemy_armor, threat), plus:
 
 - enemy_ap: attack power taken off the enemies an effect lands on, valued by equivalents() as the share of their
@@ -35,6 +36,8 @@ still unread.
 """
 import re
 
+from item_exclusions import CLASS_RX, no_value as no_value
+
 from item_effect_values import AP_PER_DPS, STAT_KEYS
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
@@ -46,138 +49,7 @@ STAT_NAMES = {"strength": "Strength", "agility": "Agility", "stamina": "Stamina"
               "spirit": "Spirit", "armor": "Armor", "attack power": "Attack power", "defense": "Defense",
               "defense skill": "Defense", "block value": "Block value", "spell damage": "Spell power",
               "spell power": "Spell power"}
-CLASS_WORDS = ("Ghost Wolf", "Sprint", "Mana Shield", "Searing Pain", "Mind Blast", "Shock", "Psychic Scream",
-               "Intercept", "Concussive Shot", "Blink", "Gouge", "Multi-Shot", "Flash Heal", "pet", "pets",
-               "Bear", "Cat", "Travel Form", "Moonkin", "Stealth", "stealth", "Totem", "Totems", "Frostbolt",
-               "Fireball", "Arcane Missiles", "Arcane Explosion", "Shadow Bolt", "Corruption", "Immolate",
-               "Rejuvenation", "Healing Touch", "Regrowth", "Moonfire", "Starfire", "Wrath", "Lightning Bolt",
-               "Chain Lightning", "Chain Heal", "Healing Wave", "Lesser Healing Wave", "Renew", "Prayer of Healing",
-               "Power Word: Shield", "Power Word: Fortitude", "Smite", "Holy Nova", "Mind Flay", "Shadow Word: Pain",
-               "Backstab", "Sinister Strike", "Eviscerate", "Rupture", "Kidney Shot", "Vanish", "Evasion", "Feint",
-               "Ambush", "Garrote", "Sap", "Poisons", "Aimed Shot", "Arcane Shot", "Serpent Sting", "Hunter's Mark",
-               "Aspect", "Trap", "Traps", "Feign Death", "Raptor Strike", "Mongoose Bite", "Wing Clip",
-               "Heroic Strike", "Rend", "Cleave", "Whirlwind", "Slam", "Execute", "Shield Slam", "Revenge",
-               "Sunder Armor", "Taunt", "Bloodthirst", "Mortal Strike", "Overpower", "Battle Shout",
-               "Demoralizing Shout", "Berserker Rage", "Hamstring", "Shield Wall", "Last Stand", "Polymorph",
-               "Frost Nova", "Fire Blast", "Scorch", "Flamestrike", "Blizzard", "Cone of Cold", "Evocation",
-               "Counterspell", "Drain Life", "Drain Soul", "Life Tap", "Curse", "Curses", "Imp", "Voidwalker",
-               "Succubus", "Felhunter", "Healthstone", "Soulstone", "Banish", "Hellfire", "Rain of Fire",
-               "Windfury", "Rockbiter", "Flametongue", "Frostbrand", "Purge", "Stormstrike", "Reincarnation",
-               "Innervate", "Barkskin", "Entangling Roots", "Hurricane", "Swipe", "Maul", "Claw", "Rake", "Shred",
-               "Ferocious Bite", "Tiger's Fury", "Dash", "Prowl", "Faerie Fire", "Thorns", "Insect Swarm",
-               "Tranquility", "Rebirth", "Thunder Clap", "Mocking Blow", "Piercing Howl", "Intimidating Shout",
-               "Disengage", "Volley", "Scatter Shot", "Shadowform", "Inner Fire", "Fade", "Mana Burn",
-               "Lightning Shield", "Earth Shield", "Water Shield", "Bloodrage", "Shield Bash", "Pummel", "Kick",
-               "Cheap Shot", "Blade Flurry", "Adrenaline Rush", "Riposte", "Expose Armor", "Slice and Dice",
-               "Hemorrhage", "Conflagrate", "Shadowburn", "Death Coil", "Howl of Terror", "Pyroblast",
-               "Ice Barrier", "Ice Block", "Mage Armor", "Frost Armor", "Ice Armor", "Demon Armor", "Demon Skin",
-               "Rip", "Pounce", "Ravage", "Revive Pet", "Destruction spells", "Energy", "combo point",
-               "Combo Point", "Shapeshift", "Riptide", "Ritual of Summoning", "Drain Mana", "Fear Ward",
-               "Feral Combat", "Earth Shock", "Frost Shock", "Flame Shock", "Holy Fire", "Greater Heal",
-               "Lesser Heal", "Heal spell", "Mend Pet", "Steady Shot", "Arcane Intellect", "Frost Ward",
-               "Fire Ward", "Shadow Ward", "Dire Bear", "Mark of the Wild", "Gift of the Wild", "Starshards",
-               "Desperate Prayer", "Elune's Grace", "Feedback", "Hex of Weakness", "Touch of Weakness",
-               "Mind Control", "Mind Soothe", "Psychic", "Shackle", "Rogue", "Druid", "Hunter", "Mage",
-               "Priest", "Shaman", "Warlock", "Warrior", "Arcane Power", "Presence of Mind", "Combustion",
-               "Cold Snap", "Conjure", "Nature's Swiftness", "Elemental Mastery", "Searing Totem", "Sentry",
-               "Rapid Fire", "Rapid Shot", "Kill Shot", "Shoot", "Fire Nova", "Healing Stream", "Mana Spring",
-               "Tremor", "Grounding", "Stoneskin", "Strength of Earth", "Magma", "Seed", "Siphon", "Amplify Curse",
-               "Shadow Mend", "Lacerate", "Mangle", "Savage Roar", "Fel Armor", "Quick Shots", "Improved Hawk",
-               "Hawk", "Monkey", "Cheetah", "Pack", "Beast", "Shadow Weaving", "Challenging Shout", "Penance",
-               "Prayer of Mending", "Shadow Word: Death", "Lightning Mastery", "Swiftmend", "Challenging Roar",
-               "Nature's Grasp", "Shifting Power", "Blind", "finishing moves", "Maelstrom Weapon", "Primal Bite",
-               "Rumination", "totem", "totems", "totem spells", "Shadow Bolts", "Arcane Shots", "ranged critical hits",
-               "Life Tap", "Siphon Life", "Curse of Agony", "Clearcasting", "shapeshifting", "Well Fed")
-# Spell names common words share (Shock, Heal, Wrath): counted only after "your", "of", "cast" and the like.
-GENERIC_WORDS = {"Shock", "Wrath", "Smite", "Fade", "Cat", "Bear", "Pack", "Beast", "Hawk", "Monkey", "Trap", "Traps",
-                 "Seed", "Kick", "Rip", "Claw", "Rake", "Maul", "Swipe", "Slam", "Sap", "Imp", "Curse", "Curses",
-                 "Poisons", "Execute", "Taunt", "Cleave", "Rend", "Dash", "Prowl", "Thorns", "Purge", "Feedback",
-                 "Blind", "Energy", "pet", "pets", "Stealth", "stealth", "Shoot", "Sentry", "Siphon", "Psychic",
-                 "Aspect", "totem", "totems", "Shapeshift", "Hunter", "Mage", "Priest", "Shaman", "Warlock",
-                 "Warrior", "Rogue", "Druid"}
-CLASS_RX = re.compile(r"\b(?:your|of|by|the|when you cast|casting|cast|Causes|Increases|Increased|Reduces|"
-                      r"Improves) (?:[\w' ]+ )?(?:" + "|".join(re.escape(w) for w in CLASS_WORDS) + r")\b(?! damage)|"
-                      r"\b(?:" + "|".join(re.escape(w) for w in CLASS_WORDS if w not in GENERIC_WORDS) +
-                      r")\b(?! damage)|\b\d+ [Ee]nergy\b|\byour energy\b|\benergy cost|\b(?:pets?|Rage|Cat Form|Bear Form|Travel Form|Moonkin Form|Rogue|"
-                      r"Druid|Hunter|Mage's|Priest|Shaman|Warlock|Warrior)\b")
-# Paladin abilities a line changes that the gear model has no channel for (the rotation and event simulators play
-# them, but no swap stat carries a change to them).
-PALADIN_RX = re.compile(r"\b(?:Hammer of Justice|Seal spells|Seal of the Crusader|Judgement of the Crusader|"
-                        r"Judgement|Flash of Light|Holy Light|Holy Shock|Repentance|Cleanse|Purify|Seal of|"
-                        r"Lay on Hands|Divine|Blessings?|Consecration|Exorcism|Hammer of Wrath|Righteous|Aura|"
-                        r"Turn Undead|Forbearance|Judgements)\b")
-
-NO_VALUE = (
-    (re.compile(r"in the Battle Ring and The Maul", re.I), "only in Dire Maul's arena"),
-    (re.compile(r"duration of all Blessings", re.I), "Blessings already last longer than a pull; recast time only"),
-    (re.compile(r"(?:Your Flash of Light and Holy Light spells|Your casts of Greater Heal, Healing Touch, Healing Wave, "
-                r"or Holy Light)", re.I),
-     "procs from Flash of Light or Holy Light, which your simulated pulls don't cast"),
-    (re.compile(r"\byour (?:Arcane|Fire|Frost|Shadow|Nature) spells|(?:Frost|Fire|Shadow|Arcane|Nature) and (?:Frost|Fire|"
-                r"Shadow|Arcane|Nature) spell damage", re.I), "school you don't cast"),
-    (re.compile(r"\b(?:Charms?|chicken|knocking you both away|Knockback|unable to move|preventing all actions|"
-                r"Disorient|Disease effects|Dispel 1 beneficial|Slows nearby enemies)\b", re.I),
-     "control or utility the model doesn't play"),
-    (re.compile(r"\b(?:experience gained|walk on water|melee attack range|Disenchant|full inventory|if you are not "
-                r"worthy|Misses with)\b", re.I), "utility outside a fight"),
-    (re.compile(r"\b(?:your healing spells|Healing spells have|your heals on others|magical heals provide|"
-                r"healing received|grant an ally|Increases healing done (?:by magical spells and effects |by spells and "
-                r"effects |by the next \d+ spells )?by up to \d+(?: for \d+ sec)?$)", re.I),
-     "healing others or healing power only (the model counts spell power)"),
-    (re.compile(r"\b(?:Whelpling|spirit of Eskhandar)\b", re.I), "summoned helper (damage unmeasured)"),
-    (re.compile(r"\blook-alike, causing nearby creatures to attack it", re.I),
-     "pulls enemies off you (a tank doesn't use it)"),
-    (re.compile(r"\bCalls forth (?:Anathema|Benediction)\b", re.I), "turns the staff into its other form"),
-    (re.compile(r"against Frozen targets|one of your spells is resisted|mana regeneration to continue|Mana "
-                r"Regeneration|your damage spells have a chance|Each spell you cast can trigger|absorbing 0 damage|"
-                r"Cheat Death|Return to Sender|Ranged damage taken|Off Hand attacks", re.I),
-     "condition the model doesn't track (rare or not your play)"),
-    (re.compile(r"Imbues your weapon with (?:Fire|Frost|Shadow|Arcane|Nature)|Thrown attacks|ranged auto-attacks|"
-                r"ranged attacks? (?:with|from)", re.I), "school or weapon type you don't use"),
-    (re.compile(r"Must remain seated while drinking|Conjures? \d* ?food|Conjures food", re.I), "food or drink"),
-    (re.compile(r"^Smite your target with the power", re.I), "no trigger stated (rate unknown)"),
-    (re.compile(r"\b(?:run|swim|swimming|running|movement|travel) speed|Lets you walk on water|fall speed|"
-                r"damage from falling|from falls|Water ?[Bb]reath|Underwater Breath", re.I), "movement or travel"),
-    (re.compile(r"\b(?:Returns you to|teleport|portal|Transforms?|Transform into|resemble|Become a|look like|"
-                r"appearance|firework|dance|rose petals|Traveler's Sign|sonar|look far into the distance|"
-                r"treasure chest|lockpicking|Open a difficult lock|Cooking|invisib|Stealth|Detect large objects|"
-                r"Reveals the grave|Right Click|Empty to create|Jumper Cables|resurrect|revive targets|"
-                r"reduces their size|Shrinks)", re.I), "utility outside a fight"),
-    (re.compile(r"\b(?:Weakens the servants|protective enchantments|Dispels \w+'s Aura|Charm a targeted|"
-                r"Usable at|Must be within close proximity|Razelikh|Morbent|Invokes \w+ spirits|"
-                r"control of a mechanical target|control their mind|Captures the target)", re.I),
-     "quest or special target"),
-    (re.compile(r"\bChance to embed a seed|Healing Blossom|killing blow|when you kill|Static Electricity", re.I),
-     "after a kill or a mechanic the model doesn't track"),
-    (re.compile(r"\b(?:Charm effects|movement impairing|loss of control|Root effect|Snare effect|Knocks? down|"
-                r"Disorients|horrified|freezing the attacker|flee in terror|Roots? the target|Rooted|Slows? the "
-                r"target's movement|reduces their movement|Knocks target silly|wander aimlessly)", re.I),
-     "control or utility the model doesn't play"),
-    (re.compile(r"\b(?:party members|nearby party|all party|group members)\b", re.I),
-     "helps your group, not you (not in your scores)"),
-    (re.compile(r"\bReduces? (?:the )?(?:your )?threat|making them less likely to attack you|Reduce your threat",
-                re.I), "lowers your threat (a tank doesn't use it)"),
-    (re.compile(r"\b(?:Reflects \w+ spells|spell shield that absorbs \d[\d,]* to \d[\d,]* of that school|"
-                r"invulnerable to melee damage|Prevents an attack that would otherwise kill you)", re.I),
-     "rare emergency effect (rate of qualifying hits unmeasured)"),
-    (re.compile(r"\b(?:healing and mana potions|Allows \d+% of your Mana regeneration to continue while casting)",
-                re.I), "consumable or regeneration rule the model doesn't track"),
-    (re.compile(r"\b(?:Dragonling|mobile bomb|Mechanical Dragonling|look-alike|Zombie Troll|Blood Parrot)\b", re.I),
-     "summoned helper (damage unmeasured)"),
-    (re.compile(r"\b(?:magical resistances of your spell targets|Spell Piercing)", re.I),
-     "enemies have no Holy resistance to lower (level-based resistance is not lowered)"),
-    (re.compile(r"\bincreases Fire damage done to target|Nature resistance by \d+\. Affects", re.I),
-     "spell debuff for casters"),
-    (re.compile(r"\b(?:physical damage taken by \d+|Tenderize|lacerations)\b", re.I),
-     "tiny physical damage taken increase (under 1 damage a hit)"),
-    (re.compile(r"\bWeapon damage plus|weapon damage plus|alternates your attack speed|guaranteed to land and "
-                r"will be critical|transferred to the caster|Unleash|cannot cast spells or attack", re.I),
-     "weapon swing effect the model doesn't simulate"),
-)
-
-# Lines whose effect is a buff with no number on the tooltip: the number is in the triggered spell only.
 _NEXT = object()      # a rule group read nothing: try the next group
-NO_NUMBER = (re.compile(r"^[^\d]*$"), "no number in the tooltip (the effect's size is in its triggered spell)")
 
 
 def _n(s):
@@ -192,28 +64,14 @@ def _secs(n, unit):
     return _n(n) * (60 if unit.lower().startswith("min") else 1)
 
 
-def no_value(text):
-    """The reason a line has no value in a fight the model plays, or None."""
-    for rx, reason in NO_VALUE:
-        if rx.search(text):
-            return reason
-    if PALADIN_RX.search(text) and not re.search(r"Holy spells|Holy damage to|Holy damage\.", text):
-        return "paladin ability modifier the gear model has no channel for (needs a simulator run)"
-    if CLASS_RX.search(text):
-        return "another class's ability"
-    bare = re.sub(r"\(\d[^)]*Cooldown\)|for \d+ (?:sec|min|hour)\w*|\d+ (?:sec|min)\w*", "", text)
-    if NO_NUMBER[0].search(bare):
-        return NO_NUMBER[1]
-    return None
-
-
 def _targets(r):
     m = re.search(r"(?:up to|Affects|affect up to) (\d+) targets|jumping to (\d+) additional", r)
     if m:
         return int(m.group(1) or 0) or 1 + int(m.group(2))
     if re.search(r"split between", r):
         return 1
-    if re.search(r"targets in an? \d+ y(?:ar)?ds? radius|all (?:nearby )?enemies|all targets around|all enemies within|any enemy in an|nearby enemies|"
+    if re.search(r"targets in an? \d+ y(?:ar)?ds? radius|all (?:nearby )?enemies|all targets around|all "
+                 r"enemies within|any enemy in an|nearby enemies|"
                  r"enemies in front|all targets in a cone|in a cone", r, re.I):
         return 4
     return 1
@@ -304,8 +162,10 @@ def damage(r):
 
 
 ZONE_TAIL = re.compile(r"\.?\s*(?:Healing|Damage|This effect|Mana Regeneration) is (?:doubled|increased) (?:in|during|"
-                       r"at) [\w ]+\.?$|\.?\s*Damage range and school change with the Season\.?$|\.? Restore 0 times as "
-                       r"much .*$|\.\s*Restore\b.*$|\.\s*(?:Healing|Damage|Mana Regeneration) is$|\.\s*Effect and duration are(?: doubled in [\w ]+)?\.?$")
+                       r"at) [\w ]+\.?$|\.?\s*Damage range and school change with the Season\.?$|\.? "
+                       r"Restore 0 times as "
+                       r"much .*$|\.\s*Restore\b.*$|\.\s*(?:Healing|Damage|Mana Regeneration) "
+                       r"is$|\.\s*Effect and duration are(?: doubled in [\w ]+)?\.?$")
 
 
 def _outcomes_1(r, base):
@@ -366,7 +226,8 @@ def _outcomes_2(r, base):
     m = re.match(r"^(?:gain )?" + NUM + r"% attack speed for " + NUM + r" sec", r)
     if m:
         return [dict(kind="attack_speed", percent=_n(m.group(1)), seconds=_n(m.group(2)))]
-    m = re.match(r"^grant [\w ]+ for " + NUM + r" sec, causing your melee attacks to deal " + NUM + r" (\w+) damage(?:\. "
+    m = re.match(r"^grant [\w ]+ for " + NUM + r" sec, causing your melee attacks to deal "
+                 + NUM + r" (\w+) damage(?:\. "
                  r"Deals (\d+) times as much damage to (\w+?)s?)?$", r)
     if m:
         rec = dict(kind="damage", amount=_n(m.group(2)), school=m.group(3), targets=1, every="hit",
@@ -380,7 +241,8 @@ def _outcomes_2(r, base):
     m = re.match(r"^increase your Critical Strike chance by " + NUM + r"% for " + NUM + r" sec", r, re.I)
     if m:
         return [dict(kind="stats", stats={"Crit (1%)": _n(m.group(1))}, seconds=_n(m.group(2)))]
-    m = re.match(r"^Wax, dealing " + NUM + r" (\w+) damage or Wane, granting " + NUM + r" (\w+) for " + NUM + r" sec$", r)
+    m = re.match(r"^Wax, dealing " + NUM + r" (\w+) damage or Wane, granting " + NUM + r" (\w+) for "
+                 + NUM + r" sec$", r)
     if m:     # either half of the time: half the damage and half the buff
         return [dict(kind="damage", amount=_n(m.group(1)) / 2, school=m.group(2), targets=1),
                 dict(kind="stats", stats={m.group(4): _n(m.group(3)) / 2}, seconds=_n(m.group(5)))]
@@ -425,7 +287,8 @@ def _outcomes_3(r, base):
                  r"(?: damage)?(?: over " + NUM + r" sec)?", r)
     if m:
         return [dict(kind="heal", amount=_range(m.group(1), m.group(2)))]
-    m = re.search(r"(?:[Rr]educes?|[Ll]owers?|lowering|Punctures) (?:the )?(?:target(?: enemy)?'?s?|an enemy's|their|target "
+    m = re.search(r"(?:[Rr]educes?|[Ll]owers?|lowering|Punctures) (?:the )?(?:target(?: enemy)?'?s?|an "
+                  r"enemy's|their|target "
                   r"enemy's) (?:physical )?armor(?:,)? (?:lowering it )?by " + NUM +
                   r"(?: for " + NUM + r" sec)?(?:\. Stacks up to (\d+) times)?", r)
     if m:
@@ -433,7 +296,8 @@ def _outcomes_3(r, base):
                     seconds=_n(m.group(2)) if m.group(2) else 30.0)]
         dmg = damage(r) if DAMAGE.search(r[:m.start()]) else None
         return (dmg or []) + out
-    m = re.search(r"(?:[Rr]educes?|[Rr]educing|[Ll]owers?|lowers their) (?:the )?(?:target(?: enemy)?'?s? |an enemy's )?"
+    m = re.search(r"(?:[Rr]educes?|[Rr]educing|[Ll]owers?|lowers their) (?:the )?(?:target(?: "
+                  r"enemy)?'?s? |an enemy's )?"
                   r"(?:[Aa]ttack [Pp]ower)(?: of the target)? by " + NUM + r" for " + NUM + r" (sec|min)", r)
     if m:
         out = [dict(kind="enemy_ap", amount=_n(m.group(1)), seconds=_secs(m.group(2), m.group(3)), targets=1)]
@@ -492,7 +356,8 @@ def _control(r, base):
     """Stuns, fears and slows that stop or slow an enemy's swings, and prefixes in front of an effect the model reads:
     a list of effects, None to stop, or _NEXT."""
     m = re.match(r"^(?:Stun the target|Knocks down all nearby enemies|(?:inflict [\w ]+|[\w ]+ to strike the target), "
-                 r"stunning (?:the target|them)|(?:causing|cause) the attacker to flee in terror) for " + NUM + r" sec", r)
+                 r"stunning (?:the target|them)|(?:causing|cause) the attacker to flee in terror) for "
+                 + NUM + r" sec", r)
     if m:     # a fleeing enemy does not swing either
         return [dict(kind="enemy_stun", seconds=_n(m.group(1)), targets=10 if "all nearby" in r else 1)]
     m = re.match(r"^Cripples the target, reducing movement speed by \d+%, increasing time between melee attacks by " +
@@ -554,7 +419,8 @@ def _conditional(r):
         stat = (re.match(r"^Increases " + PRIMARY + r" by " + NUM + r"$", m.group(1))
                 or re.match(r"^\+" + NUM + r" " + PRIMARY + r"$", m.group(1)))
         if stat:
-            name, n = (stat.group(1), stat.group(2)) if not stat.group(1)[0].isdigit() else (stat.group(2), stat.group(1))
+            name, n = (stat.group(1), stat.group(2)) if not stat.group(1)[0].isdigit() else (stat.group(2),
+                stat.group(1))
             name = STAT_NAMES[name.lower()]
             return [dict(kind="stats", stats={name: _n(n)}, condition=condition)]
     return _NEXT
@@ -568,7 +434,8 @@ def _passive_1(r):
         names = RESISTANCES if m.group(1).startswith("Increases") else ("MP5",)
         return [dict(kind="stats", stats={s: _n(m.group(3)) for s in names}, zone_only=m.group(4), beyond_tokens=True)]
     m = re.match(r"^Increases (?:spell damage and healing|damage and healing done) by up to " + NUM + r"(?: for all "
-                 r"magical spells and effects)?(?:\. Grants an additional " + NUM + r" spell damage against (\w+?)s)?$", r)
+                 r"magical spells and effects)?(?:\. Grants an additional " + NUM
+                 + r" spell damage against (\w+?)s)?$", r)
     if m and m.group(2):      # the base amount is in the item's stat tokens; the extra counts against one type
         return [dict(kind="stats", stats={"Spell power": _n(m.group(2))}, only_vs=m.group(3), beyond_tokens=True)]
     if m:
@@ -688,7 +555,8 @@ def _passive_3(r):
                  r"Underground)? areas$", r)
     if m:
         return [dict(kind="stats", stats={m.group(1): _n(m.group(2))}, zone_only=m.group(3))]
-    m = re.match(r"^Each melee hit grants you a stack of [\w ]+\. At (\d+) stacks perfect your form, inflicting " + NUM +
+    m = re.match(r"^Each melee hit grants you a stack of [\w ]+\. At (\d+) stacks perfect your form, inflicting "
+                 + NUM +
                  r" (\w+) damage to your current target and increasing all your stats by " + NUM + r" for " + NUM +
                  r" sec$", r)
     if m:
@@ -778,14 +646,16 @@ def passive(rest, base):
 
 def _use_1(r):
     """One group of use() rules: a list of effects, None to stop, or _NEXT."""
-    m = re.match(r"^Creates a mobile bomb that charges the nearest enemy and explodes for " + NUM + SPAN + r" fire damage$", r)
+    m = re.match(r"^Creates a mobile bomb that charges the nearest enemy and explodes for "
+                 + NUM + SPAN + r" fire damage$", r)
     if m:
         return [dict(kind="damage", amount=_range(m.group(1), m.group(2)), school="Fire", targets=1)]
     m = re.match(r"^Summons a Mana Spring Totem for " + NUM + r" sec, restoring " + NUM + r" Mana every " + NUM +
                  r" sec to party members", r)
     if m:     # the totem's mana to you over its life
         return [dict(kind="mana", amount=_n(m.group(2)) * _n(m.group(1)) / _n(m.group(3)))]
-    m = re.match(r"^Your next (\d+) damage or healing spells cast within " + NUM + r" seconds will grant a bonus of up to " +
+    m = re.match(r"^Your next (\d+) damage or healing spells cast within " + NUM
+                 + r" seconds will grant a bonus of up to " +
                  NUM + r" damage", r)
     if m:     # stacks build one a spell: the casts it covers average half of the five stacks plus one (judgement)
         n = int(m.group(1))
@@ -887,7 +757,8 @@ def _use_2(r):
     if m:
         hits = _n(m.group(1)) / _n(m.group(3))
         return [dict(kind="damage", amount=_n(m.group(1)) * (hits + 1) / 2, school="Physical", targets=1)]
-    m = re.match(r"^Increases your (?:melee and ranged )?attack power by " + NUM + r"(?:\. Effect lasts for| for) " + NUM +
+    m = re.match(r"^Increases your (?:melee and ranged )?attack power by " + NUM
+                 + r"(?:\. Effect lasts for| for) " + NUM +
                  r" sec", r, re.I)
     if m:
         return [dict(kind="stats", stats={"Attack power": _n(m.group(1))}, seconds=_n(m.group(2)))]

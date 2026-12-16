@@ -350,7 +350,8 @@ def history_enemies(sessions, level):
     for band, summary in rotation_cumulative.summarize(rotation_cumulative.weigh(sessions or {}, level), level).items():
         enemy = summary["fight"]
         if band in PACKS and summary["shapes"] and None not in enemy.values():
-            out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"], MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
+            out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"],
+                                        MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
                              samples=[(shape["start"], shape["seconds"]) for shape in summary["shapes"]],
                              pulls=summary["pulls"], weight=round(summary["weight"], 1))
     return out
@@ -518,7 +519,7 @@ def _result_extras(profile, result):
             profile[key] = result[key]
     if result.get("weapon_preview"):
         profile["weapon"] = result["weapon_preview"]
-    if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
+    if result["auras"] is not None:  # Missing scores leave the addon to suggest a default for an empty aura slot.
         profile["auras"] = result["auras"]
 
 
@@ -569,7 +570,8 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
     # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
     extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
-    extra["proc_rates"], extra["line_reasons"] = item_effects.addon_rates(), line_values.line_reasons(fpl_sv.level_of(snap))
+    extra["proc_rates"], extra["line_reasons"] = (item_effects.addon_rates(),
+                                                  line_values.line_reasons(fpl_sv.level_of(snap)))
     return extra
 
 
@@ -614,7 +616,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     blessings = blessing_swaps(snap, data)
     book = fpl_items.spellbook(snap)
     costs_by_log = confirmed_costs(traces, book) if mixed_labels else {}
-    blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0 for name in blessings if name != "off"}
+    blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0 for name in blessings
+                      if name != "off"}
     detailed_levels = _kit_levels(snap)
     enemies = history_enemies(sessions, fpl_sv.level_of(snap))
     boss_mixes = boss_swings(sessions, fpl_sv.level_of(snap))
@@ -624,7 +627,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         if activity and overlaps is not None:
             overlaps[label] = activity
         history = enemies.get(label)
-        fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_fight, zone)
+        fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity,
+                                                  history, adjust_fight, zone)
         response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
         band = label if label in PACKS else "Single boss"
         measured = (event_weights or {}).get(band) if not adjust_fight else None
@@ -654,10 +658,13 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
         # weight for every stat it meets, the worn item's included
         weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
-        profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights, replacements=result["replacements"],
+        profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights,
+                             replacements=result["replacements"],
                              **_survival_weights(model, result),
-                             weight_errors=encounter_scores.weight_errors(result["weights"], errors_table), weapon_error=errors_table["Attack power"],
-                             add_auras=phases, aura_effects=effects, blessing_effects=choices, fight=fight, fallback=fallback,
+                             weight_errors=encounter_scores.weight_errors(result["weights"], errors_table),
+                             weapon_error=errors_table["Attack power"],
+                             add_auras=phases, aura_effects=effects, blessing_effects=choices,
+                             fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
             profiles[-1]["enemy_history"] = _enemy_history(history, fix, count, dynamic)
@@ -672,10 +679,12 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     if not profiles and not sets:
         raise ValueError("No encounter has an inventory comparison")
     extra = _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview_scores, enchant_info)
-    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap), snapshot_id=snap["id"],
+    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
+                snapshot_id=snap["id"],
                 zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
                 equipped=equipped, talents=talents, profiles=profiles, items=items, omitted=omitted, extra_sets=sets,
-                slots=records["slots"], item_stats={k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                slots=records["slots"], item_stats={k: v
+                                                    for k, v in consts["item_stats"].items() if isinstance(v, str)},
                 # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
                 item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
                                   if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
@@ -728,7 +737,8 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
     # finds a better one on both trial batches (live_encounters.incumbent).
     installed = live_encounters.installed_orders(path.with_name("RotationData.lua")) if path else {}
-    key = measurement_key(data, consts["character"]["guid"], sessions, corrections, installed) if read or write else None
+    key = measurement_key(data, consts["character"]["guid"], sessions, corrections,
+                          installed) if read or write else None
     evidence = read_measurements(read, key)
     if evidence is None:
         ch = gear_comparison.rt.Character(data, db, consts)

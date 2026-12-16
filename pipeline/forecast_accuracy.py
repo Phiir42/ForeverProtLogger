@@ -47,14 +47,9 @@ def attach_reads(records, pulls):
             r["reads"] = matches[0]["reads"]
 
 
-def recent_readings(pulls):
-    """Report lines on the addon's recent pull diagnostics: the party threat checks and, per pull, what the client
-    let the rotation display read. These rows describe client access and never count as forecasts."""
+def party_threat_checks(pulls):
     from datetime import datetime
-    lines = ["", "## Recent combat diagnostics", "",
-             "The addon keeps up to 20 pulls across the account, including fights outside the forecast zone. "
-             "These rows describe client access only. They never add forecast pairs. A dash means no check was recorded. "
-             "Plain means the call was readable, even if no spell was active.", ""]
+    lines = []
     checks = [p for p in reversed(pulls) if positive(p.get("start")) and p["start"] <= 4102444800
               and p["reads"].get("player_tanking")]
     if checks:
@@ -72,12 +67,28 @@ def recent_readings(pulls):
         lines += ["", "### Rotation checks", ""]
     else:
         lines += ["No party tanking checks were recorded in these pulls.", ""]
+    return lines
+
+
+def recent_readings(pulls):
+    """Report lines on the addon's recent pull diagnostics: the party threat checks and, per pull, what the client
+    let the rotation display read. These rows describe client access and never count as forecasts."""
+    from datetime import datetime
+    lines = ["", "## Recent combat diagnostics", "",
+             "The addon keeps up to 20 pulls across the account, including fights outside the forecast zone. "
+             "These rows describe client access only. They never add forecast pairs. A dash means no "
+             "check was recorded. "
+             "Plain means the call was readable, even if no spell was active.", ""]
+    lines.extend(party_threat_checks(pulls))
     lines += ["Peak and last are attacker counts. Last uses the last nonempty sample. A legacy profile with a zero "
              "peak can be a fallback or a manual choice. The spell mana flag describes "
              "individual spell checks. Macro hints record the requested highlight. Button match describes "
              "whether the selected Consecration rank mapped to a visible button. Opening mana identifies "
              "the reading source. None of these confirms a key press.", "",
-             "| Local time | Instance type | Final profile | Peak | Last | Snapshot | Cast | Channel | Buff list | Stance count | Stance forms | Mana | Spell mana flag | Consecration macro | Target health | Button match | Opening mana |",
+             "| Local time | Instance type | Final profile | Peak | Last | Snapshot | Cast | Channel "
+             "| Buff list | Stance count "
+             "| Stance forms | Mana | Spell mana flag | Consecration macro | Target health | Button "
+             "match | Opening mana |",
              "|---|---|---|---:|---:|---:|---|---|---|---|---|---|---|---|---|---|---|"]
     casts, pairs = [], []
     for pull in reversed(pulls):
@@ -107,11 +118,13 @@ def recent_readings(pulls):
         cells.extend(reads.get(k) for k in ("casting", "channel", "combat_aura", "stance_count", "stance_forms",
                                            "advisor_mana", "usable_mana", "ground_macro", "seal_health",
                                            "ground_button", "opening_mana"))
-        lines.append("| " + " | ".join(str("—" if v is None else v).replace("|", "/").replace("\n", " ") for v in cells) + " |")
+        lines.append("| " + " | ".join(str("—" if v is None else v).replace("|", "/").replace("\n", " ")
+                                       for v in cells) + " |")
     if casts:
         lines += ["", "### Consecration hints before casts", "",
                   "The last 12 readable successes per pull are compared with panel hints at most half a second old. "
-                  "A matching spell ID does not identify the button used. A dash means the reading was unavailable.", "",
+                  "A matching spell ID does not identify the button used. A dash means the reading "
+                  "was unavailable.", "",
                   "| Pull start | Seconds | Suggested rank | Modifier | Button | Cast rank | Same spell ID |",
                   "|---|---:|---:|---|---|---:|---|"]
         for when, entry in casts:
@@ -152,7 +165,8 @@ def read_report(records):
     lines = ["", "## Combat readings", ""]
     if not samples:
         return lines + ["No retained combat diagnostics matched a duration forecast."]
-    lines += [f"{len(samples)} duration forecasts matched recent pull diagnostics by start time, snapshot and duration. "
+    lines += [f"{len(samples)} duration forecasts matched recent pull diagnostics by start time, "
+              f"snapshot and duration. "
               "Counts are pulls. Plain means the client allowed the read, even if no spell was active. "
               "Mixed means the same read was both plain and restricted or unavailable during a pull.", "",
               "| Read | Plain only | Mixed | Hidden only | Unavailable with missing API or error | No record |",
@@ -334,7 +348,8 @@ def validate(records, sessions):
         if not match or counts[id(match[1])] != 1:
             continue
         key, pull = match
-        name = {"Solo": "1 attacker", "2–4": "2-4 attackers", "5+": "5+ attackers"}.get(pull["profile"], pull["profile"])
+        name = {"Solo": "1 attacker", "2–4": "2-4 attackers", "5+": "5+ attackers"}.get(
+            pull["profile"], pull["profile"])
         item.update(zone=pull["zone"], profile=name, enemies=len(pull["enemies"]), time=pull["start"])
         if positive(pull.get("cap")) and pull.get("mana") is not None and pull.get("end") is not None:
             for field, error in (("spend", "native_mana_error"), ("planSpend", "plan_mana_error")):
@@ -413,7 +428,8 @@ def validation_report(result):
         lines += ["", f"On the same {len(revised)} revised pulls, mean absolute duration error changed "
                   f"from {first:.1f} to {later:.1f} seconds after the profile changed."]
     lines += ["", "The offline mana check subtracts the opening spend estimate from the native starting mana. "
-              "Both samples must be within one second of the pull boundaries. A final reading before payment is excluded.",
+              "Both samples must be within one second of the pull boundaries. A final reading before "
+              "payment is excluded.",
               "", (f"Mean absolute ending mana error was {mean(mana):.1f} across {len(mana)} matched pulls."
                    if mana else "No native mana pairs with a saved spend estimate yet.")]
     paired = [r for r in result["checks"] if "native_mana_error" in r and "plan_mana_error" in r]
@@ -452,7 +468,8 @@ def validation_report(result):
               "across at least two later sessions and at least 10% lower mean absolute error.", ""]
     if not result["fits"]:
         return lines + ["No eligible forecasts yet. Original estimates remain in use."]
-    lines += ["| Zone | Level | Profile | Samples | Tests | Test sessions | Original MAE (s) | Adjusted MAE (s) | Applied |",
+    lines += ["| Zone | Level | Profile | Samples | Tests | Test sessions | Original MAE (s) | Adjusted "
+              "MAE (s) | Applied |",
               "|---|---:|---|---:|---:|---:|---:|---:|---|"]
     for r in result["fits"]:
         scores = f"{r['baseline']:.1f} | {r['candidate']:.1f}" if r["tests"] else "— | —"
@@ -466,7 +483,8 @@ def describe(groups, records, traces=None):
     lines = ["", "## Prediction accuracy", "",
              "Positive bias means the forecast was high. The historical comparison uses earlier pulls in the "
              "same profile to predict duration and net mana spent as a fraction of capacity. Mana comparisons "
-             "exclude stale readings and final casts without a later balance. Live rows cover this character's retained advisor history across zones. "
+             "exclude stale readings and final casts without a later balance. Live rows cover this "
+             "character's retained advisor history across zones. "
              "They compare forecasts saved during play with later readings, including changes in player choices. "
              "A missing observation does not count as a success.", "",
              "| Source | Forecast | Pairs | Mean error | Mean absolute error |",
@@ -474,7 +492,8 @@ def describe(groups, records, traces=None):
     past = list(historical(groups, traces))
     for source, samples in (("Historical median", past), ("Live advisor", records)):
         for key, label in (("duration","Pull seconds"), ("revised","Revised pull seconds"), ("mana","Ending mana"),
-                           ("planMana","Advisor ending mana"), ("lifetime","Target seconds left"), ("lead","Three-second threat lead")):
+                           ("planMana","Advisor ending mana"), ("lifetime","Target seconds left"),
+                           ("lead","Three-second threat lead")):
             if samples is past and key in ("revised", "planMana", "lifetime", "lead"):
                 continue
             values = errors(samples, key)

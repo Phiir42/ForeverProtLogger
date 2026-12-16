@@ -286,7 +286,8 @@ def best_plan(model, data, inputs, pulls, inventory):
                 review["copies"].extend(compare_copies(goal, plan, metrics, candidates))
     excluded = sum("balanced" not in m for _, m in results)
     main = goals.get("balanced") or goals["damage"]
-    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals, selected=selected, **review)
+    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals,
+                selected=selected, **review)
 
 
 def mana_change(value):

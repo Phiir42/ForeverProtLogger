@@ -8,7 +8,8 @@ what it would have moved (sacrifice_rows).
 
 Usage (from the repository root on the PC):
     .venv\\Scripts\\python.exe pipeline\\seal_comparison.py --inputs inputs\\auto\\<export>.json --out inputs\\seals.md
-    .venv\\Scripts\\python.exe pipeline\\seal_comparison.py --logs "<Logs>\\WoWCombatLog-12*.txt" --out inputs\\sacrifice.md
+    .venv\\Scripts\\python.exe pipeline\\seal_comparison.py --logs "<Logs>\\WoWCombatLog-12*.txt" --out
+    inputs\\sacrifice.md
 """
 import argparse
 import collections
@@ -108,7 +109,8 @@ def burden_rates(ch, sessions, rotation_text, runs=10, seed=8_000_000):
         hp = base.char["HP"]
         mana, low, taken = le.healer_runs(cases, policy, seed, runs)
         mana2, low2, _ = le.healer_runs(cases, policy, seed, runs, le.LOWEST_SHIFT)
-        lines.append(f"| {band} | {len(cases)} | {mana / (taken / hp):.3f} | {(mana2 - mana) / ((low2 - low) / hp):.3f} |")
+        lines.append(f"| {band} | {len(cases)} | {mana / (taken / hp):.3f} | "
+                     f"{(mana2 - mana) / ((low2 - low) / hp):.3f} |")
         if band != BANDS[0]:
             for k, v in enumerate((mana, mana2, low / hp, low2 / hp, taken / hp)):
                 pool[k] += len(cases) * v
@@ -129,7 +131,8 @@ def seal_report(rows):
         lines += [f"## {band}", "", f"{res['pulls']} pulls, {res['runs']} runs each. Order: "
                   f"{' > '.join(res['order'])}. Pick under the order's objective: {res['pick']}.", "",
                   "| Seal | Lowest health | Damage taken | Threat per s | Damage per s | Mana per pull | "
-                  "Light heals per pull | Justice stuns per pull |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+                  "Light heals per pull | Justice stuns per pull |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for variant, r, e in zip(res["variants"], res["rows"], res["effects"]):
             lines.append(
                 f"| {variant} | {100 * r['lowest']:.1f}% ± {100 * r['lowest_se']:.1f} | "

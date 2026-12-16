@@ -13,7 +13,8 @@ def sources():
     """Every checked file: Python in pipeline/ and model/, Lua in the addon except the generated tables."""
     for folder in ("pipeline", "model"):
         yield from sorted((ROOT / folder).glob("*.py"))
-    yield from sorted(p for p in (ROOT / "addon" / "ForeverProtLogger").glob("*.lua") if not p.name.endswith("Data.lua"))
+    yield from sorted(p for p in (ROOT / "addon" / "ForeverProtLogger").glob("*.lua")
+                      if not p.name.endswith("Data.lua"))
 
 
 def function_lengths():

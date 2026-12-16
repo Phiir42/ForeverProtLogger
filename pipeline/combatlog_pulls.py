@@ -489,7 +489,8 @@ class Parser:
         self.fears.aura(e, ev, self.cur, hostile)
 
     def _incoming_swing(self, e, p):
-        """collect for an enemy swing at you: its outcome under your Holy Shield and Redoubt state, its sizes, and a wait for the shield spike it may bring."""
+        """collect for an enemy swing at you: its outcome under your Holy Shield and Redoubt state, its sizes, and a
+        wait for the shield spike it may bring."""
         ev, names = e.ev, self.names
         state = buff_state(self.my_auras, names)
         oc = p["incoming_melee"][state]
@@ -577,7 +578,8 @@ class Parser:
                 w["hit_amounts"].append(d["amount"])
 
     def _ability(self, e, p):
-        """collect for your ability on an enemy: hits and crits by spell power and Judgement of the Crusader, misses, the shield spike credit and Consecration ticks."""
+        """collect for your ability on an enemy: hits and crits by spell power and Judgement of the Crusader,
+        misses, the shield spike credit and Consecration ticks."""
         ev, names = e.ev, self.names
         a = p["abilities"].setdefault(e.spell_name, dict(ids=[], hits=0, crits=0, dmg=0, crit_dmg=0,
                                                           misses={}, by_sp={}, crit_by_sp={}))

@@ -402,7 +402,8 @@ def gear_key(snap, consts):
 def talent_key(snap):
     """Sorted (talent name, rank) pairs for a snapshot's ranked talents."""
     t = snap.get("talents") or {}
-    return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes")) if isinstance(n, dict) and n.get("rank")))
+    return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes"))
+        if isinstance(n, dict) and n.get("rank")))
 
 
 def level_of(snap):
@@ -648,4 +649,5 @@ def unit_stat(st, i):
 
 def helpful_auras(snap):
     """A snapshot's auras with filter HELPFUL, the default when none is saved."""
-    return [a for a in as_list(snap.get("auras")) if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]
+    return [a for a in as_list(snap.get("auras"))
+        if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]

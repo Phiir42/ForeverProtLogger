@@ -140,8 +140,10 @@ def report(ctx, events, bands, bosses, stats, lines, talents):
     out = ["# Item swap on the event simulator", "",
            f"Level {ctx.base.char['LEVEL']:g} sheet, snapshot {ctx.base.snap['id']}"
            + (f", with {', '.join(talents)} added" if talents else "") + f"; {events.runs} runs per pull.",
-           "Stats: " + ", ".join(f"{k} {v:+g}" for k, v in stats.items()) + (". Lines: " + " ".join(lines) if lines else ""),
-           "", "Stamina equivalents (survival part in Stamina, threat net of mana in percent, standard error of survival).",
+           "Stats: " + ", ".join(f"{k} {v:+g}"
+                                 for k, v in stats.items()) + (". Lines: " + " ".join(lines) if lines else ""),
+           "", "Stamina equivalents (survival part in Stamina, threat net of mana in percent, standard "
+           "error of survival).",
            "", "| Band | Pulls | Value | Survival | Threat % | SE |", "|---|---:|---:|---:|---:|---:|"]
     if events.added_procs:
         out[4:4] = [f"Proc on {', '.join(p.triggers)} at {p.chance:.2%} per event, cooldown {p.cooldown:g} s."

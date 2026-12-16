@@ -112,7 +112,8 @@ def main(argv=None):
                 ps += Parser(consts, gap).run(path)
             ps = select_pulls(ps, args)
             d = [p["duration_s"] for p in ps]
-            print(f"{gap:5}  {len(ps):5}  {statistics.median(d) if d else 0:8.1f}  {statistics.mean(d) if d else 0:6.1f}")
+            print(f"{gap:5}  {len(ps):5}  {statistics.median(d) if d else 0:8.1f}  "
+                  f"{statistics.mean(d) if d else 0:6.1f}")
 
     if args.combatant:
         print("\n".join(format_encounters(sel_encs, consts["character"]["guid"])))

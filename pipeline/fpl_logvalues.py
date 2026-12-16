@@ -104,7 +104,8 @@ def start_mana(lp, max_age):
     if m.get("first_cast") is not None and m.get("max"):
         return m["first_cast"] / m["max"], f"the mana at the first cast{old}"
     if m.get("start") is not None and m.get("max"):
-        return m["start"] / m["max"], f"a reading {age:g} s old (nothing newer)" if age is not None else "the start reading"
+        return m["start"] / m["max"], (f"a reading {age:g} s old "
+                                       f"(nothing newer)") if age is not None else "the start reading"
     return None, None
 
 

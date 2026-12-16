@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Ruff checks the 120-character line limit. Tooltip exclusion rules have a separate module.
 - The analytical gear model separates incoming damage, attacks, mana and item changes.
 - Python commands import their shared calculations from library modules. Direct script names stay the same.
 - The refresh and saved-run replay share one module for grouping runs and naming exports.

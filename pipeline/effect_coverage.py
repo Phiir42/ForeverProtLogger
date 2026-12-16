@@ -3,7 +3,8 @@
 
 Reads the worn, bag and bank items of a model export (fpl_export.py JSON), the items of candidate lists
 (config/candidates/*.yaml) and, with --catalog, every wearable item in Forever's game files with its set bonuses
-(config/items/forever_items.json.gz, one row per distinct line), and sorts each effect line into: counted (an effect with a value, with where its proc rate
+(config/items/forever_items.json.gz, one row per distinct line), and sorts each effect line into: counted (an effect
+with a value, with where its proc rate
 comes from), no fight value (the reason), read by other code (plain stat lines, Krol'dok's set bonuses, the Satchel of
 Potions), or unread. An unread line is one model/item_effects.py needs a rule for.
 

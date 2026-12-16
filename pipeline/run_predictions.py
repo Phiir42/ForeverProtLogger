@@ -165,7 +165,8 @@ def summary(row, errors=None, previous=None):
     noise = hr.band_totals(row["sources"].get(hr.RESEED, []))
     logged = hr.logged_totals(row["pulls"], "log_values")
     preds = {name: hr.band_totals(row["sources"][src]) for src, name in SOURCES.items() if src in row["sources"]}
-    lines += ["| Band | Measure | Log | Run | " + " | ".join(preds) + " |", "|---|---|---:|---:|" + "---:|" * len(preds)]
+    lines += ["| Band | Measure | Log | Run | " + " | ".join(preds) + " |",
+              "|---|---|---:|---:|" + "---:|" * len(preds)]
     worst = []
     for band in rc.BANDS:
         if band not in own or own[band]["pulls"] < MIN_BAND_PULLS:
@@ -187,7 +188,8 @@ def summary(row, errors=None, previous=None):
     lines.append("")
     if worst:
         _, name, band, m, err, seed = max(worst, key=lambda w: w[0])
-        seed_text = f"; two seed sets of the same pulls differ by {abs(seed):.1%}" if seed is not None and m != "lowest" else ""
+        seed_text = (f"; two seed sets of the same pulls differ by "
+                     f"{abs(seed):.1%}") if seed is not None and m != "lowest" else ""
         lines += [f"Largest miss: {name.lower()} {SHORT[m].lower()} on {band}{_error_text(err, m)}{seed_text}.", ""]
     lines += advice_lines(row)
     lines += margin_lines(errors, previous)

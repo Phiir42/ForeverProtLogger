@@ -35,9 +35,11 @@ class ScoreProvenance(unittest.TestCase):
         evidence = dict(blocks={"pack": dict(measured=dict(samples=[[200, 10]], reference_hit=100,
                                                             reference_value=40), pulls=7)},
                         fixes={"pack": [{"Stamina": 0.05}, {}]})
-        with tempfile.TemporaryDirectory() as folder, patch("rotation_cumulative.history_sessions", return_value=history), \
+        with tempfile.TemporaryDirectory() as folder, patch("rotation_cumulative.history_sessions",
+            return_value=history), \
                 patch.object(scores, "history_enemies", return_value={"pack": {}}), \
-                patch("gear_trials.rt.Character"), patch("gear_trials.pack_measurements", return_value=evidence) as compute:
+                patch("gear_trials.rt.Character"), patch("gear_trials.pack_measurements",
+                    return_value=evidence) as compute:
             path = Path(folder) / "local.json"
             initial = scores.gear_inputs(data, {}, cfg, None, write=path)
             reused = scores.gear_inputs(data, {}, cfg, None, read=path)

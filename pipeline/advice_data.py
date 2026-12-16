@@ -154,7 +154,8 @@ def main():
     parser.add_argument("--history", type=Path,
                         help="dungeon-history.json: with --rotation, search the talent order on the event simulator")
     parser.add_argument("--rotation", type=Path, help="RotationData.lua whose band orders the event search plays")
-    parser.add_argument("--replan", action="store_true", help="Search the talent order again whatever the plan file holds")
+    parser.add_argument("--replan", action="store_true",
+                        help="Search the talent order again whatever the plan file holds")
     parser.add_argument("--jobs", type=int, default=2, help="Processes for the talent search")
     parser.add_argument("--prices", type=Path,
                         help="Auctionator.lua (default: beside the SavedVariables file the inputs name)")

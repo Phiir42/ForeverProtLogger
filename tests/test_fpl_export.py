@@ -53,7 +53,8 @@ class LoadSV(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "ForeverProtLogger.lua")
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = {\n["schema_version"] = 3,\n}\n')
+                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = '
+                         '{\n["schema_version"] = 3,\n}\n')
             self.assertEqual(fpl_sv.load_sv(path), {"schema_version": 3})
 
 
@@ -78,7 +79,8 @@ class ParseEffects(unittest.TestCase):
         self.assertEqual(fpl_buffs.parse_effects("Gain 6 mana every 2 seconds."), {"mana_per_s": 3.0})
 
     def test_haste(self):
-        self.assertEqual(fpl_buffs.parse_effects("Grants 15% haste and 10 mana regen every 5 seconds.")["haste_pct"], 15)
+        self.assertEqual(fpl_buffs.parse_effects("Grants 15% haste and 10 mana regen every "
+                                                 "5 seconds.")["haste_pct"], 15)
 
 
 class CampParts(unittest.TestCase):
@@ -96,7 +98,8 @@ class CampParts(unittest.TestCase):
         self.assertEqual(rec["effects"], {"mp5": 29, "stat_mult": 1.08, "sta": 20})
 
     def test_unknown_camp_part_stops(self):
-        snap = dict(auras=[aura(1229741, "Camp Benefits", "Gained the following:\\nRubber Duck: Increases Spirit by 3.")])
+        snap = dict(auras=[aura(1229741, "Camp Benefits",
+                                "Gained the following:\\nRubber Duck: Increases Spirit by 3.")])
         with self.assertRaises(fpl_buffs.UnknownBuffs) as cm:
             fpl_buffs.classify_auras(snap, CONSTS, {})
         self.assertIn("Rubber Duck", str(cm.exception))
@@ -208,9 +211,11 @@ class ClassifyAuras(unittest.TestCase):
             self.assertEqual((rec["kind"], rec["effects"]), ("self", {"resist_fire": 30}), text)
 
     def test_class_buff_kind_follows_the_caster(self):
-        mine = fpl_buffs.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.", mine=True)]),
+        mine = fpl_buffs.classify_auras(dict(auras=[aura(20217, "Blessing of Kings",
+            "Increases stats by 10%.", mine=True)]),
                                  CONSTS, {})
-        theirs = fpl_buffs.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.")]), CONSTS, {})
+        theirs = fpl_buffs.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.")]),
+                                          CONSTS, {})
         self.assertEqual(mine[0]["kind"], "self")
         self.assertEqual(theirs[0]["kind"], "group")
 
@@ -270,7 +275,8 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual(fpl_char.char_recorded({"stats": st}, [])["HOLY_CRIT"]["value"], 11.75)
         self.assertIsNone(fpl_char.char_recorded({"stats": {"GetSpellCritChance": {3: 99}}}, [])["HOLY_CRIT"]["value"])
         c, *_ = self.run_bi([buff("Group", "group", int=10, agi=20, crit_pct=1)], HOLY_CRIT=11.75)
-        self.assertAlmostEqual(c["HOLY_CRIT"]["value"], 10.75 - 10 / CONSTS["conversions"]["INT_PER_SPELL_CRIT"], places=3)
+        self.assertAlmostEqual(c["HOLY_CRIT"]["value"], 10.75 - 10 / CONSTS["conversions"]["INT_PER_SPELL_CRIT"],
+                               places=3)
 
     def setUp(self):
         self.items = dict(unit_stat=dict(str=150, agi=64, sta=277, int=74, spi=115), equipped=[], sets=[])
@@ -352,7 +358,8 @@ def snap_with(sid, level, sp, lo, hi, talents=()):
     return dict(id=sid, complete=True, stats=dict(GetSpellBonusDamage=[0, sp]), header=dict(level=level),
                 talents=dict(nodes=[dict(name=n, rank=r) for n, r in talents]),
                 spellbook=dict(spells=[dict(name="Seal of Fury", rank="Rank 5",
-                                            tooltip=tip("Seal of Fury", f"Judgement inflicts {lo} to {hi} Holy damage."))]))
+                                            tooltip=tip("Seal of Fury",
+                                                f"Judgement inflicts {lo} to {hi} Holy damage."))]))
 
 
 class TooltipSeries(unittest.TestCase):
@@ -806,7 +813,8 @@ class KroldokResolve(unittest.TestCase):
         self.assertEqual(calibrated["healing_per_block"], 30)
         other = dict(pull, zone="Another dungeon")
         self.assertIsNone(fpl_logs.resolve_check([pull, other], snaps, worn, config)["healing_per_block"])
-        self.assertIsNone(fpl_logs.resolve_check([pull, dict(other, _snapshot=None)], snaps, worn, config)["healing_per_block"])
+        self.assertIsNone(fpl_logs.resolve_check([pull, dict(other, _snapshot=None)], snaps,
+                                                 worn, config)["healing_per_block"])
 
 
 class ApOffsets(unittest.TestCase):
@@ -929,12 +937,14 @@ class BuffTexts(unittest.TestCase):
         self.assertIn("the numbers ['8'] in it weren't read", str(cm.exception))
 
     def test_tooltip_buff_with_two_stats(self):
-        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(1249519, "Well Fed", "Stamina and Spirit increased by 12.")]),
+        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(1249519, "Well Fed",
+            "Stamina and Spirit increased by 12.")]),
                                    CONSTS, {})
         self.assertEqual(rec["effects"], {"sta": 12, "spi": 12})
 
     def test_level_scaled_group_buff_reads_its_tooltip(self):
-        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(11767, "Blood Pact", "Stamina increased by 51.", rank="Rank 5")]),
+        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(11767, "Blood Pact", "Stamina increased by 51.",
+            rank="Rank 5")]),
                                    CONSTS, {})
         self.assertEqual((rec["kind"], rec["effects"]), ("group", {"sta": 51}))
 
@@ -947,17 +957,20 @@ class BuffTexts(unittest.TestCase):
 
 class ByNameAuras(unittest.TestCase):
     def test_another_paladins_aura_is_taken_off_with_its_stats(self):
-        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(424242, "Devotion Aura", "Armor increased by 505.")]), CONSTS, {})
+        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(424242, "Devotion Aura", "Armor increased by 505.")]),
+                                          CONSTS, {})
         self.assertEqual((rec["kind"], rec["effects"]), ("group", {"armor": 505}))
         self.assertIn("cast by party1, not you", rec["notes"])
 
     def test_your_own_is_kept(self):
-        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(424242, "Devotion Aura", "Armor increased by 505.", mine=True,
+        (rec,) = fpl_buffs.classify_auras(dict(auras=[aura(424242, "Devotion Aura",
+            "Armor increased by 505.", mine=True,
                                                     source="player")]), CONSTS, {})
         self.assertEqual(rec["kind"], "self")
 
     def test_retribution_aura_needs_to_be_yours(self):
-        theirs = fpl_buffs.classify_auras(dict(auras=[aura(10301, "Retribution Aura", "Does 20 Holy damage.")]), CONSTS, {})
+        theirs = fpl_buffs.classify_auras(dict(auras=[aura(10301, "Retribution Aura", "Does 20 Holy damage.")]),
+                                          CONSTS, {})
         self.assertEqual(theirs[0]["kind"], "group")
         self.assertEqual(theirs[0]["effects"], {})
 
@@ -978,7 +991,8 @@ class WeaponOils(unittest.TestCase):
         self.assertIn("weapon enchant Dense Sharpening Stone", str(cm.exception))
 
     def test_oil_spell_power_comes_off(self):
-        items = dict(unit_stat=dict(str=150, agi=64, sta=277, int=74, spi=115), equipped=[dict(stats={"Spell power": 51})],
+        items = dict(unit_stat=dict(str=150, agi=64, sta=277, int=74, spi=115),
+                     equipped=[dict(stats={"Spell power": 51})],
                      sets=[])
         (oil,) = fpl_buffs.classify_auras(self.oiled("Lesser Wizard Oil"), CONSTS, {})
         c, removed, kept, sp, info = fpl_char.buff_independent(char(SP=67), [oil], CONSTS, {}, items,
@@ -1459,7 +1473,8 @@ class UnreadAuras(unittest.TestCase):
         self.assertEqual(len(why), 2)
         self.assertIn("its attack speed 1.652 s is faster than the main-hand weapon's 1.9 s", why[0])
         self.assertIn("the same as snapshot #11's, which listed Warchief's Blessing", why[1])
-        self.assertEqual(fpl_char.unread_aura_evidence(listed, [listed, empty], CONSTS, {}, weapon), [], "it lists an aura")
+        self.assertEqual(fpl_char.unread_aura_evidence(listed, [listed, empty], CONSTS, {}, weapon),
+                         [], "it lists an aura")
         bare = self.snap(13, [], 300, hp=4344, speed=1.9, mana=2033)
         self.assertEqual(fpl_char.unread_aura_evidence(bare, [listed, empty, bare], CONSTS, {}, weapon), [],
                          "no auras, the weapon's speed, and stats no buffed snapshot had: unbuffed")
@@ -1518,7 +1533,8 @@ class Patches(unittest.TestCase):
     ARGS = types.SimpleNamespace(since=None, until=None, instance=None)
 
     def snap(self, sid, iso):
-        return dict(id=sid, time=at(iso), date=iso, complete=True, header=dict(level=47), equipped=[dict(slot=1, item_id=7)])
+        return dict(id=sid, time=at(iso), date=iso, complete=True, header=dict(level=47),
+                    equipped=[dict(slot=1, item_id=7)])
 
     def db(self):
         return dict(pulls=[dict(id=i, start=at(iso)) for i, iso in
@@ -1555,12 +1571,13 @@ class Patches(unittest.TestCase):
     def test_model_values_older_than_a_patch(self):
         pulls = self.db()["pulls"]
         self.assertEqual([p["name"] for p in fpl_sv.model_predates(pulls[1:], self.CONSTS)], ["first wave"])
-        self.assertEqual(fpl_sv.model_predates(pulls[:1], self.CONSTS), [])          # the pulls are older than the patch
+        self.assertEqual(fpl_sv.model_predates(pulls[:1], self.CONSTS), [])  # the pulls are older than the patch
         self.assertEqual(fpl_sv.model_predates(pulls, dict(self.CONSTS, model_logs_until="2026-12-06T00:00")), [])
-        self.assertEqual(fpl_sv.model_predates(pulls, CONSTS), [])                   # the real file: nothing since 6 Dec
+        self.assertEqual(fpl_sv.model_predates(pulls, CONSTS), [])  # the real file: nothing since 6 Dec
 
     def test_diff_marks_them(self):
-        model = types.SimpleNamespace(CHAR={}, FIGHT={}, TALENTS={"IMP_RF": 0.09}, ASSUMPTIONS={"C_SOF": 0.1, "C_JOF": 0.36})
+        model = types.SimpleNamespace(CHAR={}, FIGHT={}, TALENTS={"IMP_RF": 0.09},
+                                      ASSUMPTIONS={"C_SOF": 0.1, "C_JOF": 0.36})
         pre = [fpl_sv.patch_brief(self.CONSTS["patches"][0])]
         export = {"CHAR": {"recorded": {}}, "FIGHT": {}, "TALENTS": {"IMP_RF": dict(value=0.12, source="tooltip")},
                   "ASSUMPTIONS": {"C_SOF": dict(value=0.0878, source="pulls:n=17", se=0.0129),
@@ -1579,7 +1596,8 @@ class Patches(unittest.TestCase):
 
 class RighteousFury(unittest.TestCase):
     def test_tooltip(self):
-        m = fpl_sections.RF_TEXT.search("Increases all threat generated by 80%, and all threat generated by your Holy attacks by "
+        m = fpl_sections.RF_TEXT.search("Increases all threat generated by 80%, and all threat "
+                                        "generated by your Holy attacks by "
                               "an additional 90%.  Lasts 30 min.")
         self.assertEqual(m.groups(), ("80", "90"))
 
@@ -1593,7 +1611,7 @@ class RighteousFury(unittest.TestCase):
                  (dict(id=2, start=10, buffs=[25780]), lp_up),           # one log pull, twice
                  (dict(id=3, start=10, buffs=[2791]), lp_down), (dict(id=4, buffs=[25780]), None)]
         r = fpl_sections.rf_mitigation(pairs, CONSTS, {25780: dict(name="Righteous Fury")}, 0.12)
-        self.assertEqual(r["with_rf"]["n"], 30)                      # counted once; swings under 40 before mitigation out
+        self.assertEqual(r["with_rf"]["n"], 30)  # counted once; swings under 40 before mitigation out
         self.assertAlmostEqual(r["with_rf"]["ratio"], 0.88, places=4)
         self.assertAlmostEqual(r["with_rf"]["reduction"], 0.12, places=4)
         self.assertAlmostEqual(r["without_rf"]["ratio"], 1.0, places=4)
@@ -1786,7 +1804,8 @@ class Ranks(unittest.TestCase):
     def test_cast_ids_name_the_rank(self):
         rank_of = fpl_logvalues.spell_ranks(self.SNAPS)
         lp = dict(casts={"Holy Shield": dict(ids=[20927])})
-        self.assertEqual(fpl_logvalues.pull_ranks(lp, self.SNAPS[0], CONSTS, rank_of)["Holy Shield"], ("Rank 2", "cast in the pull"))
+        self.assertEqual(fpl_logvalues.pull_ranks(lp, self.SNAPS[0], CONSTS, rank_of)["Holy Shield"],
+                         ("Rank 2", "cast in the pull"))
         self.assertEqual(fpl_logvalues.pull_ranks(dict(casts={}), self.SNAPS[0], CONSTS, rank_of)["Holy Shield"],
                          ("Rank 1", "snapshot #1"))
 
@@ -1842,7 +1861,8 @@ class LogValues(unittest.TestCase):
         lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={"Judgement of Fury": jdg}, casts={}))
         self.assertIsNone(lv["JUDGE_CRIT"])
         self.assertEqual(lv["JUDGE_MISS"], 100.0)
-        safe = fpl_logvalues.json_safe({"a": [float("nan"), 1.5, (float("inf"), "x")], "b": {"c": float("-inf")}, 2: True})
+        safe = fpl_logvalues.json_safe({"a": [float("nan"), 1.5, (float("inf"), "x")],
+                                        "b": {"c": float("-inf")}, 2: True})
         self.assertEqual(safe, {"a": [None, 1.5, [None, "x"]], "b": {"c": None}, 2: True})
         json.dumps(safe, allow_nan=False)
 
@@ -1872,14 +1892,16 @@ class LogValues(unittest.TestCase):
     def test_block_bonuses_are_the_talents_own_with_the_pulls_as_a_check(self):
         shield = "Increases chance to block by 30% for 10 sec, and deals 71 Holy damage for each attack blocked."
         redoubt = "Damaging melee attacks against you have a 10% chance to increase your chance to block by 18%."
-        lv = {"HS_BLOCK": 0.312, "HS_BLOCK|se": 0.017, "HS_BLOCK|n": 949, "REDOUBT": 0.21, "REDOUBT|se": 0.03, "REDOUBT|n": 400}
+        lv = {"HS_BLOCK": 0.312, "HS_BLOCK|se": 0.017, "HS_BLOCK|n": 949, "REDOUBT": 0.21,
+              "REDOUBT|se": 0.03, "REDOUBT|n": 400}
         t = fpl_sections.talent_values({"Holy Shield": (1, shield), "Redoubt": (3, redoubt)}, {}, lv, {}, 12)
         self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"]), (0.30, "tooltip"))
         self.assertIn("give 0.312 +/- 0.017 (n 949)", t["HS_BLOCK"]["note"])
         self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["source"]), (0.18, "tooltip"))
         # a snapshot without the talents' texts: the pulls' own front-arc value
         t = fpl_sections.talent_values({"Holy Shield": (1, ""), "Redoubt": (5, "")}, {}, lv, {}, 12)
-        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"], t["HS_BLOCK"]["n"]), (0.312, "pulls:n=12", 949))
+        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"], t["HS_BLOCK"]["n"]),
+                         (0.312, "pulls:n=12", 949))
         self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["se"]), (0.21, 0.03))
         # neither a text nor placed swings: the model's own value stands
         t = fpl_sections.talent_values({"Holy Shield": (1, ""), "Redoubt": (0, "")}, {}, {}, {}, 12)
@@ -1908,7 +1930,8 @@ class LogValues(unittest.TestCase):
 
     def test_hits_at_another_rank_are_left_out(self):
         hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
-        old = self.pull(_ranks={"Holy Shield": ("Rank 1", "snapshot #1")}, _hits={"Holy Shield": [(67, 80, 80, None)] * 2})
+        old = self.pull(_ranks={"Holy Shield": ("Rank 1", "snapshot #1")},
+                        _hits={"Holy Shield": [(67, 80, 80, None)] * 2})
         new = self.pull(_ranks={"Holy Shield": ("Rank 2", "cast in the pull")},
                         _hits={"Holy Shield": [(67, 95, 95, None)] * 2})
         lv = self.run_lv([old, new], dict(combat_s=100.0, abilities={"Holy Shield": hs}, casts={}),
@@ -1919,7 +1942,8 @@ class LogValues(unittest.TestCase):
         self.assertEqual(lv["Holy Shield|unverified_rank_why"], {"cast at Rank 1": 2})
 
     def test_start_mana_uses_the_checked_reading(self):
-        lv = self.run_lv([self.pull(_start_mana=(0.25, "x")), self.pull()], dict(combat_s=100.0, abilities={}, casts={}))
+        lv = self.run_lv([self.pull(_start_mana=(0.25, "x")), self.pull()],
+                         dict(combat_s=100.0, abilities={}, casts={}))
         self.assertAlmostEqual(lv["START_MANA"], (0.25 + 0.5) / 2)
 
     def test_swing_uptime_counts_only_pulls_with_known_swing_intervals(self):
@@ -1945,7 +1969,8 @@ class CharVsPulls(unittest.TestCase):
                  dict(spell_id=2791, name="Power Word: Fortitude", kind="group", effects={})]
         pairs = [(dict(id=1, buffs=[2791, 1229741], start=201), {}),
                  (dict(id=2, buffs=[2791, 1229741, 25780], start=202), {}), (dict(id=3, buffs=[2791]), None)]
-        r = fpl_sections.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {25780: dict(name="Righteous Fury")}, self.SNAPS)
+        r = fpl_sections.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {25780: dict(name="Righteous Fury")},
+                                       self.SNAPS)
         self.assertEqual(r["pulls"], 2)
         self.assertIn("Warchief's Blessing (in 0 of 2 pulls)", r["text"])
         self.assertIn("the pulls had Camp Benefits (2 of 2)", r["text"])
@@ -2049,7 +2074,8 @@ class RealZulFarrak(unittest.TestCase):
         sys.stdout = buf
         try:
             with patch.object(fpl_sv, "load_sv", return_value=historical):
-                cls.code = fpl_export.main(["--snapshot", "9", "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
+                cls.code = fpl_export.main(["--snapshot", "9", "--since", "2026-12-09T02:04",
+                                            "--until", "2026-12-09T02:30",
                                     "--out", out, "--bootstrap", "5"])
         finally:
             sys.stdout = old

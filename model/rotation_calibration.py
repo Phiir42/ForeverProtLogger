@@ -74,7 +74,8 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
                                               - (on["parts"]["seal"] - off["parts"]["seal"])) / procs if procs else 0.0,
         shield_crusader_fury_prevention_per_proc=((judged_on["info"]["absorb"] - ij["absorb"])
                                                   - (i1["absorb"] - i0["absorb"])) / procs if procs else 0.0,
-        shield_crusader_threat_per_proc=(1 - a["HSH_MISS"] / 100) * a["C_HSHIELD"] * crusader_power * holy * a["HS_THREAT"],
+        shield_crusader_threat_per_proc=(1 - a["HSH_MISS"] / 100) * a["C_HSHIELD"] * crusader_power
+        * holy * a["HS_THREAT"],
         consecration_primary_threat_per_tick=i0["cons_primary_per_tick"],
         consecration_extra_threat_per_tick=i0["cons_extra_per_tick"],
         consecration_threat_per_tick=(min(encounter["N_MOBS"], 4) * i0["cons_primary_per_tick"]

@@ -572,7 +572,8 @@ class Encounter:
     mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
     attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
     behind_share is the chance that an enemy swings from outside your front 180 degrees when its Mob.behind has no
-    recorded side for the swing; such a swing can miss, crit or crush and is never dodged, parried or blocked. grave_base_level is the dungeon's lowest enemy level,
+    recorded side for the swing; such a swing can miss, crit or crush and is never dodged, parried or blocked.
+    grave_base_level is the dungeon's lowest enemy level,
     which sets Touch of the Grave's heal (GRAVE_HEAL_EXPONENT); None outdoors, where the heal is whole."""
     mobs: tuple
     max_seconds: float = 300.0
@@ -657,7 +658,8 @@ class Result:
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
     health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
     heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
-    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing; worn item procs item and item_over.
+    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing; worn
+    item procs item and item_over.
     health_min is the lowest health when health is tracked. by_mob holds each
     enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
     (before armor) and taken (after block and absorbs)."""
@@ -770,8 +772,8 @@ class Priority:
 
     def wants(self, sim, name, *, check_mana=True):
         """Whether the order casts name now: its minimum delay has passed, you have the mana (when check_mana), enough
-        enemies are engaged, your health is under its line, and the seal, debuff and cooldown conditions for that spell
-        hold."""
+        enemies are engaged, your health is under its line, and the seal, debuff and cooldown
+        conditions for that spell hold."""
         now = sim.now
         if now < self.not_before.get(name, 0):
             return False

@@ -584,7 +584,8 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
                 mob_level = trace["targets"].get(guid, {}).get("level")
                 if mob_level:
                     past[trace["zone"], mob_level].update(damage=hit, amount=amount)
-        encounter = replace(encounter, healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
+        encounter = replace(encounter,
+                            healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = lp.get("health") or {}
         if health.get("max") and health.get("start") is not None:

@@ -68,7 +68,8 @@ def reference_snapshot(snaps, run):
     """The latest whole snapshot at the run's level taken before the run ended, for the rotation's reference."""
     found = None
     for s in snaps:
-        if s.get("complete") and not s.get("slim") and fpl_sv.level_of(s) == run["level"] and s.get("time", 0) <= run["until"]:
+        if (s.get("complete") and not s.get("slim") and fpl_sv.level_of(s) == run["level"]
+                and s.get("time", 0) <= run["until"]):
             found = s
     return found
 
@@ -133,7 +134,8 @@ def mark_outdoor(export):
 
 def saved_near_exports(level, work=None, outdoor=False):
     """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
-    median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a fixed number of pulls, so later pulls
+    median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a
+    fixed number of pulls, so later pulls
     remove a run from the save file while its export and its combat log stay on disk."""
     found = []
     for path in (work or WORK).glob("*_snap*.json"):
@@ -178,7 +180,8 @@ def kept_runs(db, snaps, level, log):
 
 def pool(exports, run_level, level, work=None, outdoor=False):
     """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
-    outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
+    outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them.
+    exports are the run's export
     and, when the run's level is below the character's, its reference; both must list the same pulls. Returns the
     pooled copies' paths and a log line, or the given paths and None when there is nothing to add.
 
@@ -345,7 +348,8 @@ def step(log, *args, cache=None):
 
 
 def copy_save(sv, version):
-    """Copy the save to inputs/auto/save-copy/ and return the copy's path. The scripts read the copy, so a save the game writes
+    """Copy the save to inputs/auto/save-copy/ and return the copy's path. The scripts read the copy, so a save the
+    game writes
     during the build (one every few minutes while playing, and a build takes about 10) neither stops the build nor
     changes what it reads; the watcher builds again from the newer save afterwards. The copy stays in place after
     the build because the exports name it as their saved_variables, and a script run on a kept export by hand reads
@@ -414,7 +418,8 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
             log.append(f"Wisdom calibration checked {len(state['sessions'])} sessions. See wisdom-validation.md.")
             if consts.get("paths"):
                 state = defense_calibration.refresh(consts, WORK)
-                log.append(f"Defensive and item effects checked {len(state['sessions'])} sessions. See defense-validation.md.")
+                log.append(f"Defensive and item effects checked {len(state['sessions'])} sessions. "
+                           f"See defense-validation.md.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Proc calibration incomplete. Keeping previous estimates or theory. {exc}")
     if consts.get("paths") and consts.get("character", {}).get("guid"):
@@ -695,7 +700,8 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                 gap = enemy_gap(export) if stage in ("near", "outdoor") else None
                 if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
                     far.append(run)
-                    passed_over = f"Passed over {run['instance']} from {local(run['since'])}: its enemies are {gap:g} levels below you."
+                    passed_over = (f"Passed over {run['instance']} from {local(run['since'])}: its "
+                                   f"enemies are {gap:g} levels below you.")
                 else:
                     passed_over = None
                 if report is None and stage != "saved":
@@ -720,7 +726,8 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                     count = measured_pulls(export)
                     if count is not None and count < MIN_TABLE_PULLS:
                         thin.append(run)
-                        log.append(f"Passed over {run['instance']} from {local(run['since'])} for now: {count} pulls with "
+                        log.append(f"Passed over {run['instance']} from {local(run['since'])} for "
+                                   f"now: {count} pulls with "
                                    f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
                         continue
                 result = build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify,
@@ -811,7 +818,8 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
             log.append(f"Trying again in {interval:g} s (attempt {count + 1} of {RETRIES + 1}).")
             write_status(log)
             return seen, (mtime, count)
-        log.append("Automatic retries stopped for this save. Restart the watcher after fixing the error or wait for the next save.")
+        log.append("Automatic retries stopped for this save. Restart the watcher after fixing the "
+                   "error or wait for the next save.")
         write_status(log)
         return mtime, (mtime, count)
     write_status(log)

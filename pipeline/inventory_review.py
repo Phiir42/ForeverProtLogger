@@ -146,11 +146,14 @@ def lines(cache, inventory, key_for):
         return []
     notes = ["", "## Before selling gear", "",
              "Check saved sets and special uses before selling. Each row shows the best displayed swap in "
-             "Stamina equivalents, including conditional totals for the selected slot. A set can use a piece that loses alone. "
+             "Stamina equivalents, including conditional totals for the selected slot. A set can use "
+             "a piece that loses alone. "
              "These comparisons cover the saved build and listed fights only. A missing score is unknown."]
     if inventory.get("bank_date"):
         notes.append(f"The last bank scan was {_cell(inventory['bank_date'])}.")
     if not inventory.get("bags_scanned"):
         notes.append("Bag coverage is unconfirmed.")
-    return notes + ["", "| Item | Saved location | Combat use or limitation | Best displayed swap | Other tooltip details |",
+    return notes + ["",
+                    "| Item | Saved location | Combat use or limitation | Best displayed swap | Other "
+                    "tooltip details |",
                     "|---|---|---|---|---|", *rows, *copy_lines(inventory.get("copies"))]
