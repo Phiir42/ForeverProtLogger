@@ -241,15 +241,41 @@ local function stanceAuras(previous)
     return result
 end
 
+-- One aura before a pull. Out of combat the panel's profile follows your target and the last pull's size, and the
+-- event simulator's picks for different pull sizes can differ on a few percent of healer mana (parser validation,
+-- "Pre-pull aura"), so following the profile asked for a swap each time the target or the last pull changed.
+-- Your running aura stands while any pull size picks it.
+-- A lower rank of it stands for its name, and the spellbook rank is then suggested. Otherwise the pick with the most
+-- recorded pulls behind it is suggested; equal counts go to Retribution, as aura_check breaks its ties.
+local function prePullAura(running, taken)
+    local d = R.d
+    if type(d) ~= "table" or type(d.profiles) ~= "table" or not R.book then return end
+    local weight, any = {}, false
+    for _, p in ipairs(d.profiles) do
+        local name = type(p) == "table" and p.kind == "pack" and p.aura
+        if plainString(name) and R.book[name] and not taken[name] then
+            weight[name] = (weight[name] or 0) + (plainNumber(p.pulls) and p.pulls or 1)
+            any = true
+        end
+    end
+    if not any then return end
+    if running and weight[running] then return running end
+    local best = weight["Retribution Aura"] and "Retribution Aura"
+    for _, name in ipairs(AURAS) do
+        if weight[name] and (not best or weight[name] > weight[best]) then best = name end
+    end
+    return best
+end
+
 function R.bestAura(profile, auras, boss, attackers)
-    local taken, mine, active = {}, nil, false
+    local taken, mine, active, running = {}, nil, false, nil
     for _, a in ipairs(auras) do
         if ALL_AURAS[a.name] then
             -- a lower rank of your own aura than the spellbook's counts as not running it
             local book = R.book and R.book[a.name]
             local lower = a.mine and book and a.spell_id and book.spell_id and a.spell_id ~= book.spell_id
             if a.mine then
-                active = true
+                active, running = true, a.name
                 mine = (not lower) and a.name or nil
             else taken[a.name] = true end
         end
@@ -258,6 +284,9 @@ function R.bestAura(profile, auras, boss, attackers)
     -- the objectives that put damage taken first. Speed and Threat keep their per-mode values below.
     local mode = settings().objective or "auto"
     local picked = type(profile) == "table" and profile.aura
+    if not R.pull and (mode == "auto" or mode == "sustain" or mode == "survival") then
+        picked = prePullAura(running, taken) or picked
+    end
     if plainString(picked) and (mode == "auto" or mode == "sustain" or mode == "survival") and R.book
         and R.book[picked] and not taken[picked] then
         note("aura_source", "event")

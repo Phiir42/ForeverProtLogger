@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.115: One aura before a pull
+
+Out of combat the aura advice no longer follows the targeted enemy or the last pull's size. The aura you run stays
+while any pack band's event simulator pick is that aura; with none running, or one no band picks, the addon suggests
+the pick with the most recorded pulls, Retribution on equal counts (`prePullAura` in RotationBuffs.lua). Inside a
+pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-pull aura".
 ## 2026-12-16: No local data read in model/
 
 ### Changed
