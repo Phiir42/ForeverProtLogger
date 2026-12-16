@@ -20,6 +20,18 @@ class Reductions(unittest.TestCase):
         self.assertEqual((proc.triggers, proc.damage), (("hit",), 40))
         self.assertEqual((proc,), item_events.procs_of(lines[:1], 2.2))
 
+    def test_log_replay_keeps_only_items_and_enchants_the_log_shows_worn(self):
+        belt = dict(slot=6, item_id=276742, enchant_id=0,
+                    tooltip=[dict(l="Equip: Deals 20 to 30 Physical damage every time you block.")])
+        sword = dict(slot=16, item_id=17719, enchant_id=803, tooltip=[dict(l="Enchanted: Fiery Weapon")])
+        snap = dict(equipped=[belt, sword])
+        items, enchants = [0] * 19, [0] * 19
+        self.assertEqual(recorded_sheet.worn_item_procs(snap, 2.2, worn=(items, enchants)), ())
+        items[5], items[15], enchants[15] = 276742, 10823, 803     # the belt, and Fiery Weapon on another sword
+        procs = recorded_sheet.worn_item_procs(snap, 2.2, worn=(items, enchants))
+        self.assertEqual(sorted(p.triggers for p in procs), [("block",), ("hit",)])
+        self.assertEqual(len(recorded_sheet.worn_item_procs(snap, 2.2)), 2)
+
     def test_same_force_of_will_proc_for_worn_and_candidate(self):
         candidate, = item_events.procs_of([FORCE], 2.2, 11810)
         snap = dict(equipped=[dict(item_id=11810, tooltip=[dict(l="Equip: " + FORCE)])])

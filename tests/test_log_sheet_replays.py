@@ -32,6 +32,7 @@ class CombatantInfo(unittest.TestCase):
         self.assertEqual(r["armor"], 1338)
         self.assertEqual(r["talents"], [(105706, 130435, 5), (105705, 130434, 2), (105703, 130432, 3)])
         self.assertEqual(r["items"], [0, 281265, 3480, 6125, 250491])
+        self.assertEqual(r["enchants"], [0, 0, 0, 0, 8481])
 
     def test_level_is_talent_points_plus_nine(self):
         self.assertEqual(lsr.character_level(lsr.combatant_info(LINE)), 19)

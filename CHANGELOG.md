@@ -30,6 +30,15 @@
 
 ### Fixed
 
+- Replays of pulls read from a combat log (recorded_encounters) gave every pull the item procs of the template
+  snapshot's gear: Fiery Weapon and Girdle of Extracted Answers' block damage were played in logs from before you
+  wore them. A pull now plays an item's procs only when its COMBATANT_INFO shows the item in that slot, and an
+  enchant's only when the slot held the same enchant. Replays with your casts went from 5.4% too much damage and 7.8%
+  too much threat over nine held-out runs to -2.9% and -1.1%.
+- holdout_runs.py and the after-run report predicted a dungeon's bosses with the boss spell catalog built from every
+  log, the run's own included. Each run now uses the catalog rebuilt from the logs before it
+  (boss_spell_model.before, `--boss-scan`). The log's threat in the held-out report counts every source, as the
+  simulated threat does.
 - The event simulator hit with Hammer of Wrath rank 1's damage (286 to 314) while it paid the highest learned
   rank's cost. At level 52 that is rank 2 at 360 mana, 369 to 408 damage at zero spell power. The damage now comes
   from the learned rank's tooltip (pull_replay.hammer_range).

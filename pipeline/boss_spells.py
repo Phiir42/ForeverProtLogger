@@ -12,6 +12,7 @@ boss's level by the same scale. docs/parser-validation.md, "Boss spells", gives 
 with the recorded bosses.
 """
 import json
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -51,12 +52,34 @@ CAST_SECONDS = 3.0
 MELEE_LEVEL = 40
 
 
-@lru_cache(maxsize=1)
+# The catalog that load() returns in place of the files while held_out() is active.
+_held = None
+
+
 def load(path=None):
-    """The catalog: the refreshed copy in inputs/auto when it was made from the committed catalog as it is now, else
-    the committed catalog. With a path, that file."""
+    """The catalog: the one held_out() set, else the refreshed copy in inputs/auto when it was made from the committed
+    catalog as it is now, else the committed catalog. With a path, that file."""
     if path is not None:
         return load_file(path)
+    if _held is not None:
+        return _held
+    return _load_default()
+
+
+@contextmanager
+def held_out(data):
+    """Use data as the catalog inside the block: holdout_trials plays a run with the catalog built from the logs
+    before it (boss_spell_model.before())."""
+    global _held
+    previous, _held = _held, data
+    try:
+        yield data
+    finally:
+        _held = previous
+
+
+@lru_cache(maxsize=1)
+def _load_default():
     data = load_file(CONFIG)
     if AUTO.exists():
         try:
@@ -66,6 +89,9 @@ def load(path=None):
         if auto.get("base") and auto["base"] == data.get("version"):
             return auto
     return data
+
+
+load.cache_clear = _load_default.cache_clear
 
 
 def load_file(path):

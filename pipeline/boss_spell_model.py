@@ -22,6 +22,7 @@ from pathlib import Path
 import _paths  # noqa: F401
 import boss_spell_logs
 import boss_spells as bs
+import enemy_observations
 import upcoming_dungeons
 from pull_bands import band_of
 
@@ -862,7 +863,9 @@ def refresh(scan, history, levels, base=None):
             name, level, dungeon = bosses[npc]
         known = (old or {}).get("logged_parts", {})
         spells = with_logs(classic, rec, levels.get(npc, level), lambda sid: known.get(str(sid), []))
-        if not spells and not old:
+        if not spells and (not old or old.get("source") == "logs"):
+            # A boss known only from the logs, with none of them in this scan (a catalog cut before its first
+            # visit): nothing says what it casts, so it keeps the template enemy's spells (no profile).
             continue
         boss = dict(old or {}, name=name, level=level, dungeon=dungeon, spells=spells,
                     source=(old or {}).get("source", "logs"))
@@ -873,6 +876,25 @@ def refresh(scan, history, levels, base=None):
             boss.pop("logged_parts", None)
         out[npc] = adjusted(boss, adjust)
     return dict(base, bosses=out, logs=len(scan["logs"]), base=base.get("version"), version=None)
+
+
+def before(scan_file, key, history, levels, base=None):
+    """refresh() with only the evidence recorded before session `key`: the logs of the scan file whose session starts
+    before it, and the dungeon history's earlier sessions. holdout_trials plays a held-out run with it, so that a
+    boss's logged casts on the run itself do not reach its prediction. The scale, mitigation, adjustments, cast rate
+    and melee adjustment stay as the full build fit them on every log."""
+    data = json.loads(Path(scan_file).read_text(encoding="utf-8"))
+    if "npcs" in data:
+        raise ValueError("a scan of the version 1 layout does not keep its logs apart")
+    data = dict(data, logs={name: log for name, log in data["logs"].items() if (session_key(name) or key) < key})
+    prior = dict(history, sessions={k: s for k, s in history.get("sessions", {}).items() if k < key})
+    return refresh(boss_spell_logs.merged(data), prior, levels, base)
+
+
+def session_key(name):
+    """The dungeon history's session key of a combat log's file name, or None for a name that is not a combat log's
+    (left out of a held-out catalog)."""
+    return enemy_observations.session_key(name)
 
 
 SOURCE = ("Spell lists and timers: cmangos classic-db creature_ai_scripts, creature_spell_list and "
