@@ -83,6 +83,8 @@ class PullInit:
         self.spell_crit = max(0.0, holy_crit) / 100
         self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
                             + a["BV_OFFSET"])
+        if setup.recorded_block_value is not None:
+            self.block_value = setup.recorded_block_value
         self.ret_on = bool(a["RET"])
         can_retaliate = self.ret_on or setup.ret_changes
         self.melee_specials = dict(encounter.melee_specials) if can_retaliate and encounter.melee_specials else None

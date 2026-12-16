@@ -439,6 +439,10 @@ def _sheet_lines(result, done):
     buffed = sum(p.get("crit_snapshot") is not None for p in done)
     if buffed:
         lines += ["", f"Recorded melee and Holy crit with Rallying Cry on {buffed} pulls."]
+    blocks = sum(p.get("block_value") is not None for p in done)
+    if blocks:
+        lines += ["", f"Block value from the preceding snapshot on {blocks} pulls. "
+                  f"The export formula supplied the other {len(done) - blocks}."]
     ranks = Counter(p.get("creed_rank") for p in done)
     fallback = ranks.pop(None, 0)
     if ranks:

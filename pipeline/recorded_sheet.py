@@ -134,6 +134,14 @@ def recorded_resolve(snapshot, zone, config):
     return None
 
 
+def recorded_block_value(snapshot, when):
+    """The last complete same-session sheet before the pull. Later gear can change the shield or flat bonus."""
+    if not snapshot or not snapshot.get("time") or not 0 <= when - snapshot["time"] <= SAME_SESSION:
+        return None
+    value = fpl_sv.saved_num((snapshot.get("stats") or {}).get("GetShieldBlock"))
+    return value if value is not None and 0 < value < float("inf") else None
+
+
 def historical_strike(setup, bases, trace):
     """Use a single observed Holy Strike rank for the pull. Keep the export if the rank is ambiguous."""
     ids = {c.get("spell_id") for c in trace["casts"] if c["name"] == ps.STRIKE}
