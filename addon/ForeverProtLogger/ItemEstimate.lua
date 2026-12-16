@@ -605,4 +605,33 @@ local function approximate(link, data, cache, onlySlot)
     return nil, "full", item.notes
 end
 
-ns.itemEstimate = { plain = plain, read = read, itemKey = itemKey, approximate = approximate }
+-- The PC stores each catalog row as an array in cache.catalog_fields order (pipeline/gear_payload.py pack_catalog);
+-- a tooltip unpacks the entry it shows. Unpacked entries are kept while something uses them.
+local unpackedEntries = setmetatable({}, { __mode = "v" })
+local function unpackRow(cache, packed)
+    local row, refs, shared = {}, cache.catalog_refs, cache.catalog_shared
+    for f, name in ipairs(cache.catalog_fields) do
+        local v = packed[f]
+        if v ~= nil and v ~= false then
+            if refs and refs[name] then v = shared[v] end
+            row[name] = v
+        end
+    end
+    return row
+end
+
+local function unpackEntry(cache, entry)
+    if type(entry.packed) ~= "table" or type(cache.catalog_fields) ~= "table" then return entry end
+    local memo = unpackedEntries[entry]
+    if memo then return memo end
+    memo = { scores = {} }
+    for k, v in pairs(entry) do if k ~= "packed" then memo[k] = v end end
+    for i, packed in pairs(entry.packed) do
+        if type(packed) == "table" then memo.scores[i] = unpackRow(cache, packed) end
+    end
+    unpackedEntries[entry] = memo
+    return memo
+end
+
+ns.itemEstimate = { plain = plain, read = read, itemKey = itemKey, approximate = approximate,
+    unpackEntry = unpackEntry }

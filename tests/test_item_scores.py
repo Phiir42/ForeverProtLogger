@@ -354,6 +354,26 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Pack", "+3.0"), lines)
         self.assertIsNotNone(g.FPLGearScores)
 
+    def test_a_packed_catalog_shows_the_same_lines(self):
+        import checkout_paths  # noqa: F401
+        import gear_payload
+        catalog = {20222: dict(name="Listed belt", scores=[
+            dict(delta=3.0, slot=6, margin=1.5, survival=-2.0, caveats=["Procs counted at their rates"]),
+            dict(delta=-1.0, slot=6, margin=0.5, caveats=["Procs counted at their rates"])])}
+        link = "|Hitem:20222::::::::46:1486::11:::::::|h[Listed belt]|h"
+        shown = []
+        for table in (catalog, gear_payload.pack_catalog(catalog)):
+            fields = table if "catalog_fields" in table else {"catalog": catalog}
+            for key in ("catalog", "catalog_fields", "catalog_refs", "catalog_shared"):
+                self.cache[key] = self.game.to_lua(fields[key]) if key in fields else None
+            plain = self.render(link)
+            self.shift(True)
+            held = self.render(link)
+            self.shift(False)
+            shown.append((plain, held))
+        self.assertIn(("  Boss", "+3.0"), shown[0][0])
+        self.assertEqual(shown[0], shown[1])
+
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04
