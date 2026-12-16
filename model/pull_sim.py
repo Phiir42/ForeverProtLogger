@@ -1,8 +1,8 @@
 """Event simulation of whole pulls for a Protection Paladin.
 
 One run plays one pull as timed events: each enemy's swings, your white swings, casts, Consecration ticks, procs,
-absorbs and mana changes. Every outcome is rolled from the hit tables and per-hit values the formula model uses
-(forever_prot_weights_model.py, ability_formulas.py), so one run is one possible pull and many runs give the spread
+absorbs and mana changes. Every outcome is rolled from the hit tables and per-hit values of ability_formulas.py and
+the character export, so one run is one possible pull and many runs give the spread
 of threat, damage taken and mana for one way of playing it.
 
 What a run tracks that the rate model averages over a whole pull:
@@ -35,7 +35,7 @@ import math
 import random
 from collections import deque
 
-from forever_prot_weights_model import physical_share
+from ability_formulas import physical_share
 from pull_attacks import YourAttacks
 from pull_events import (
     _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,

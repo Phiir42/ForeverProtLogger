@@ -9,8 +9,9 @@ enemy level has a result:
 - Spell power coefficients. The slope of each tooltip between two spell power readings at one level
   (fpl_export.py measures it; DEFAULT_COEFFICIENTS holds the 9 December values). Seal of Fury, its Judgement,
   Consecration and Holy Shield keep the full coefficient on every rank (tooltips at 99 and 147 spell power).
-- Weapon damage, armor and crits stay in forever_prot_weights_model.py, which already computes them from the
-  character sheet and the Classic armor formula. Holy Strike's weapon part takes attack power at a 2.4 s swing
+- Armor (physical_share, armor_constant) and enemy crits on you (enemy_crit) are here, shared by the rate model
+  and the event simulator. Weapon damage stays in forever_prot_weights_model.py, which computes it from the
+  character sheet. Holy Strike's weapon part takes attack power at a 2.4 s swing
   there (HSTRIKE_NORM_SPEED), so its Holy part is the tooltip's.
 - Hit table. The Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
   melee and spell misses alike. Enemies dodge and parry about half as often as in Classic below your level
@@ -235,6 +236,22 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expe
 def physical_share(armor, attacker_level):
     """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
     return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
+
+
+# Enemies did not crit while the character was below level 40: 26 crits in 36,460 swings (0.07%) in the logs of
+# 7 to 29 November at character levels 19 to 39, 4 of them in 637 swings from enemies of level 40 and up. At level
+# 41 on 1 December, before the class tuning of 4 December, they crit 3.3% of 5,253 swings, so the change came with
+# the character's level. Level 40 itself has no swings in the logs; it is put with the levels above by judgement.
+ENEMY_CRIT_LEVEL = 40
+LOW_LEVEL_ENEMY_CRIT = 26 / 36460 * 100     # percent
+
+
+def enemy_crit(defense, enemy_level, level):
+    """Percent chance that an enemy's swing crits you: Classic's 5 less 0.04 per point of your defense above the
+    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT while you are below ENEMY_CRIT_LEVEL."""
+    if level < ENEMY_CRIT_LEVEL:
+        return LOW_LEVEL_ENEMY_CRIT
+    return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
 
 
 def armor_constant(attacker_level):
