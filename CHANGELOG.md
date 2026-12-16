@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.126
+
+### Changed
+
+- Tooltip estimates explain why a stat or effect is missing. Item hovers reuse the drawing functions
+  and prepare detailed notes only with Shift held.
+
 ## 0.5.125
 
 ### Changed
