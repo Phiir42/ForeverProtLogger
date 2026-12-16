@@ -451,13 +451,13 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   identity or a normalized name. Otherwise the panel uses Single boss. The generator fills gaps with modeled
   fights at full mana using 1 mob for 12 seconds, a boss for 45 seconds, 3 mobs for 20 seconds or 5 for 25
   seconds. Older tables use the built-in priorities for missing sizes.
-- **Objectives.** For the 1, 2-4 and 5+ attacker sizes the PC plays candidate orders on the event simulator
-  against every recorded pull of the size, weighted toward your level, with the group healer
+- **Objectives.** For each pull size (1, 2-4 and 5+ attackers and Single boss) the PC plays candidate orders on the
+  event simulator against every recorded pull of the size, weighted toward your level, with the group healer
   (`live_encounters.event_plans`). The candidates are the size's Threat order, its variants and the rate model's
   plans. Speed has the shortest kill time, Sustain the least mana among orders that kill within 1/0.9 of Speed's
   time, and Survival the lowest survival cost in the healer's mana. Speed and Sustain only choose among orders tied
-  for the best survival, and a tie on any objective keeps the Threat order. Single boss and pull sizes without
-  calibrated enemies keep the rate model: it compares permutations of Fury, Holy Strike, Holy Shield and
+  for the best survival, and a tie on any objective keeps the Threat order. Pull sizes without calibrated enemies
+  keep the rate model: it compares permutations of Fury, Holy Strike, Holy Shield and
   Consecration from full mana, Speed maximizes modeled damage with threat multipliers removed, Sustain minimizes
   net mana cost at 90% or more of that damage, and Survival maximizes prevention. Threat retains the recorded
   priority where present. The live seal planner, emergency Holy Shield, execute and party threat overrides can

@@ -88,6 +88,16 @@ limits of these observations.
 Earlier notes below include historical snapshots and branches. Verify
 their remaining checks against the current checkout.
 
+- **Boss opener and order (Claude Code, 16 Dec).** The Single boss Threat order, its Seal of the Crusader opener,
+  the in-game seal table and the boss opening seal still come from the rate model (`rotation_cumulative`'s timed
+  search and `seal_planner`). On Maraudon snapshot 216 the event simulator's removal table gives the boss order
+  17% more net threat per second and 371 less mana per pull without Seal of the Crusader, but a trial of
+  `live_encounters.compare` on the boss band kept the order because its two batches disagreed
+  ([evidence](../docs/parser-validation.md#single-boss-plans-on-the-event-simulator-16-december-2026)).
+  Next: decide with Chris whether the event simulator decides the boss order, then extend `refine` to the boss
+  band with a variant that drops Seal of the Crusader, and design a seal table on the event simulator (the rate
+  model's grid has 280 cells; one event-simulator band takes about a minute).
+
 - **Swings from behind (Claude Code, PR 78, 11 Dec).** An enemy outside your front
   180 degrees is never dodged, parried or blocked
   ([evidence](../docs/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing

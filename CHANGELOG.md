@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16: Single boss plans from the event simulator
+
+The Single boss Speed, Sustain and Survival plans in RotationData.lua come from `live_encounters.event_plans`, as
+the pack sizes' do. On Maraudon snapshot 216 all three are the boss order (Seal of the Crusader > Seal of Fury >
+Holy Shield > Holy Strike) at 921 mana, where the rate model planned Seal of Fury with Consecration at 1,675 to
+1,979 mana (docs/parser-validation.md). The rotation report's "Objective plans on the event simulator" gains a
+Single boss table.
+
 ## 2026-12-16: Shorter documentation pages
 
 `docs/pc-tools.md` is now an index of six pages under `docs/tools/` (recording and export, gear, calibrations,

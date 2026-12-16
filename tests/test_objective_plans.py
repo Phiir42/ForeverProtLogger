@@ -1,6 +1,7 @@
 """Speed, Sustain and Survival plans chosen from event-simulator rows (live_encounters.objective_choice)."""
 
 import unittest
+from unittest import mock
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import live_encounters as le
@@ -51,12 +52,30 @@ class ObjectiveChoice(unittest.TestCase):
 
 
 class EventBandPlans(unittest.TestCase):
-    def test_rate_model_stays_without_history_or_for_boss_or_faults(self):
+    def test_rate_model_stays_without_history_or_for_faults(self):
         band = dict(choice=dict(priority=["Holy Shield"], reserve=False), faults=[])
         self.assertIsNone(rd.event_band_plans(None, {}, "2-4 attackers", band, {}, None, 0))
-        self.assertIsNone(rd.event_band_plans(None, {"s": {}}, "Single boss", band, {}, None, 0))
+        self.assertIsNone(rd.event_band_plans(None, {"s": {}}, "Elite", band, {}, None, 0))
         self.assertIsNone(rd.event_band_plans(None, {"s": {}}, "5+ attackers", dict(band, faults=["x"]), {}, None, 0))
         self.assertIsNone(rd.event_band_plans(None, {"s": {}}, "5+ attackers", None, {}, None, 0))
+
+    def test_boss_band_takes_event_plans_with_its_reserve(self):
+        band = dict(choice=dict(priority=["Seal of the Crusader", "Holy Shield"], reserve=False), faults=[])
+        calls = []
+
+        def fake(ch, sessions, label, orders, mana_value, reserve=0.0):
+            calls.append((label, orders, reserve))
+            return dict(plans=dict(sustain=dict(spend=400.0)), openings={}, pulls=8, shapes=2, orders=len(orders))
+
+        rate = dict(speed=dict(priority=["Seal of Fury", "Consecration"]))
+        with mock.patch.object(le, "choice", lambda b: b["choice"]), \
+                mock.patch.object(le, "variants", lambda order, reserve, spells: []), \
+                mock.patch.object(le, "event_plans", fake):
+            out = rd.event_band_plans(mock.Mock(spells={}), {"s": {}}, "Single boss", band, rate, None, 288)
+        self.assertEqual([c[0] for c in calls], ["Single boss", "Single boss"])
+        self.assertEqual(calls[0][1], [("Seal of the Crusader", "Holy Shield"), ("Seal of Fury", "Consecration")])
+        self.assertEqual(calls[1][2], 288)
+        self.assertEqual(out["unreserved_sustain"], 400.0)
 
     def test_report_lists_each_objective(self):
         plan = dict(priority=["Judgement", "Holy Shield", "Seal of Fury"], seconds=31.0, spend=500.0, survival=0.8)

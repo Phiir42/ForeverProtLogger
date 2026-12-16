@@ -203,11 +203,11 @@ def encounter_durations(result):
 
 
 def event_band_plans(character, sessions, label, band, rate_plans, cumulative, reserve):
-    """A pack band's Speed, Sustain and Survival plans from the event simulator (live_encounters.event_plans), with
-    the band's event order, its variants and the rate model's plans as candidates. Also the Sustain spend without a
-    reserve, which prices the 1 attacker reserve. None for the boss band, a band with a consistency fault or without
-    calibrated enemies, and without the dungeon history; the rate model's plans stay there."""
-    if not sessions or band is None or band.get("faults") or label not in pull_bands.PACKS:
+    """A band's Speed, Sustain and Survival plans from the event simulator (live_encounters.event_plans), with the
+    band's order, its variants and the rate model's plans as candidates. Also the Sustain spend without a reserve,
+    which prices the 1 attacker reserve. None for a band with a consistency fault or without calibrated enemies, and
+    without the dungeon history; the rate model's plans stay there."""
+    if not sessions or band is None or band.get("faults") or label not in pull_bands.BANDS:
         return None
     selected = live_encounters.choice(band)
     orders = [tuple(selected["priority"])]
@@ -366,7 +366,7 @@ def ground_plan_report(result):
 
 
 def event_plan_report(result):
-    """The report section listing each pack size's Speed, Sustain and Survival plans from the event simulator, with
+    """The report section listing each pull size's Speed, Sustain and Survival plans from the event simulator, with
     the kill time, mana spent and survival cost each plan measured."""
     measured = result.get("event_plans") or {}
     if not measured:

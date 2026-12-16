@@ -10,6 +10,50 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Single boss plans on the event simulator, 16 December 2026
+
+The Single boss Speed, Sustain and Survival plans now come from `live_encounters.event_plans` as the pack sizes'
+do. Maraudon snapshot 216 (level 51): 98 boss pulls as 24 shapes, 4 runs each with the group healer, full mana,
+measured per pull. The band's order is the timed search's boss order.
+
+| Order | Shield reserve | Kill time (s) | Mana spent | Survival cost | Threat per second |
+|---|---|---:|---:|---:|---:|
+| Seal of the Crusader > Seal of Fury > Holy Shield > Holy Strike (band order) | no | 40.9 | 921 | 1.021 +/- 0.020 | 339 |
+| Holy Shield > Seal of the Crusader > Seal of Fury > Holy Strike | no | 40.9 | 916 | 1.041 +/- 0.020 | 340 |
+| band order > Consecration | no | 40.5 | 1339 | 1.012 +/- 0.017 | 382 |
+| band order > Consecration | yes | 40.5 | 1310 | 1.008 +/- 0.017 | 383 |
+| band order without Holy Strike | no | 41.3 | 876 | 1.083 +/- 0.021 | 293 |
+| Seal of Fury > Consecration > Holy Strike > Holy Shield (old rate-model Speed and Sustain) | no | 39.9 | 1293 | 0.978 +/- 0.019 | 416 |
+| the same | yes | 39.9 | 1259 | 0.967 +/- 0.022 | 421 |
+| Seal of Fury > Holy Shield > Holy Strike > Consecration (old rate-model Survival) | no | 39.9 | 1250 | 1.006 +/- 0.016 | 420 |
+
+Every kill time is within the 8% margin of the fastest, and every survival cost is within two standard errors of
+the band order's, so all three objectives keep the band order: Speed, Sustain and Survival each spend 921 mana in
+40.9 s, against the rate model's 1,979, 1,675 and 1,805 mana over its generic 33.5 s fight. The rows for the two
+rate-model orders come from a separate run of the same cases and seed with those orders added
+(`event_plans` includes them as candidates). Boss openings at 25, 50 and 75% mana were unchanged: no boss has two
+replayed pulls at level 51, so `encounter_durations` lists none.
+
+The Seal of Fury > Consecration order shows 23% more threat per second than the band order on the same pulls (421
+against 339) with a survival cost that is not higher. The band order is the Threat objective's order and comes from
+the timed search (`rotation_cumulative`), which the event simulator does not yet check for the boss band
+(`live_encounters.refine` checks only Hammer of Wrath and Exorcism there).
+
+A trial of the pack bands' order comparison (`live_encounters.compare`) on the same 98 boss pulls, with one added
+variant that drops Seal of the Crusader, kept the boss order because its two batches of 8 trials per shape chose
+different winners. Its removal table, on the same seed:
+
+| Omitted | Damage taken | Seconds | Threat per second | Net threat per second | Mana spent |
+|---|---:|---:|---:|---:|---:|
+| None | 5602 | 40.84 | 340.9 | 287.0 | 922 |
+| Seal of the Crusader | 5458 | 40.40 | 368.2 | 335.6 | 551 |
+| Holy Strike | 5764 | 41.23 | 294.0 | 243.0 | 880 |
+| Holy Shield | 5968 | 42.03 | 257.9 | 221.0 | 650 |
+
+Opening with Seal of the Crusader costs 371 mana per boss pull and lowers threat on the event simulator, while the
+timed search keeps it. The game still shows the timed search's boss order; which model decides the boss opener is
+open in the [handoff](../workflow/HANDOFF.md).
+
 ## Objective plans on the event simulator, 16 December 2026
 
 The 1, 2-4 and 5+ attacker plans (Speed, Sustain, Survival) now come from `live_encounters.event_plans`: each
