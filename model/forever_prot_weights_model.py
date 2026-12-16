@@ -203,7 +203,17 @@ ITEMS = {
     "Herod's Shoulder":                      {'Armor': 196, 'Stamina': 15, 'Attack power': 12},
 }
 
+# Memo tables for _stream and simulate. A set search can ask for many sheets, so each is cleared when full.
 _STREAMS, _SIMS = {}, {}
+STREAMS_KEPT, SIMS_KEPT = 64, 200_000
+
+
+def _remember(table, kept, key, value):
+    """Store value under key in the memo table, clearing the table first when it holds kept entries."""
+    if len(table) >= kept:
+        table.clear()
+    table[key] = value
+    return value
 
 
 def _stream(n_mobs, speed, T=100000.0, seed=20261206):
@@ -218,7 +228,8 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
             ts.append(tt[tt < T])
         t = np.sort(np.concatenate(ts))
         u = rng.random((4, len(t)))     # rows fill in order, so the first three are the same with or without the fourth
-        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), u[3].tolist(), T)
+        _remember(_STREAMS, STREAMS_KEPT, key, (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(),
+                                                u[3].tolist(), T))
     return _STREAMS[key]
 
 
@@ -243,6 +254,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):  # n
     red_left, red_end = 0, -1.0
     reck_ready, reck = -1.0, 0
     two = tal.get('TWO_ROLL', False)
+    # A full table leaves no hits; the two-roll table also divides by the share not avoided.
+    if avoid > 1.0 or (two and avoid >= 1.0):
+        raise ValueError('attack table overflow')
+    c_front = min(c, 1.0 - avoid)       # two-roll first roll: crits past the avoidance fall off the table
     S_hit = S_crit = S_blk = S_bcrit = S_hs = S_red = S_hsup = 0.0
     for i in range(len(t)):
         ti = t[i]
@@ -256,16 +271,14 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):  # n
         B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
         if two:
             B = physical * min(1.0, B)
-            h = 1.0 - avoid - c                      # first roll: miss / dodge / parry / crit / hit
+            h = 1.0 - avoid - c_front                # first roll: miss / dodge / parry / crit / hit
             # second roll: block on anything not avoided
             S_hit += front * h * (1 - B) + behind * (1.0 - m - c_behind)
-            S_crit += front * c * (1 - B) + behind * c_behind
-            S_blk += front * h * B; S_bcrit += front * c * B
+            S_crit += front * c_front * (1 - B) + behind * c_behind
+            S_blk += front * h * B; S_bcrit += front * c_front * B
             if hs_ch > 0:
                 S_hs += front * (1 - avoid) * B; S_hsup += 1
         else:
-            if avoid > 1.0:
-                raise ValueError('attack table overflow')
             # one-roll table, Classic order: miss, dodge, parry, block, crit, hit; at high block, block pushes crits off
             B = min(B, 1.0 - avoid)
             ci = min(c, 1.0 - avoid - B)
@@ -318,7 +331,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):  # n
     n = len(t)
     out = dict(hit=S_hit / n, crit=S_crit / n, blk=S_blk / n, bcrit=S_bcrit / n, hs=S_hs / n, red_up=S_red / n,
                hs_up=S_hsup / n, rate=n / T, reck=reck / T)
-    _SIMS[key] = out
+    _remember(_SIMS, SIMS_KEPT, key, out)
     return out
 
 
