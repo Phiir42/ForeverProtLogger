@@ -5,7 +5,7 @@ import re
 import unittest
 
 from lupa.lua51 import LuaError
-from harness import DEFAULT_STEP, FIXTURES_DIR, REPO_DIR, SECRET, Game, parse_sv_with_slpp, read_text, slpp_view, to_py
+from harness import DEFAULT_STEP, FIXTURES_DIR, REPO_DIR, SECRET, Game, parse_saved, read_text, saved_view, to_py
 
 SV_FIXTURE = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 
@@ -746,18 +746,18 @@ class SavedVariablesTest(unittest.TestCase):
         self.assertTrue(text.endswith("}\r\n"))
         self.assertEqual(sorted(text.split("\r\n")), sorted(original.split("\r\n")),
                          "same lines as the client's file (order of keys may differ)")
-        self.assertEqual(parse_sv_with_slpp(text), parse_sv_with_slpp(original))
+        self.assertEqual(parse_saved(text), parse_saved(original))
         self.assertEqual(g.load_sv(text).db(), db)
 
     def test_writer_matches_the_real_file_style(self):
-        # Task item 6: load the client's file in the mock, save it, parse both with slpp and
+        # Task item 6: load the client's file in the mock, save it, parse both with lua_data and
         # compare; and the text has the client's style line by line. Byte equality cannot
         # hold: the client wrote the keys in its own hash order, the writer uses next() order.
         original = read_text(SV_FIXTURE)
         g = bare(sv_file=SV_FIXTURE)
         text = g.save_sv()
         self.assertEqual(g.sv_skipped, [])
-        self.assertEqual(parse_sv_with_slpp(text), parse_sv_with_slpp(original))
+        self.assertEqual(parse_saved(text), parse_saved(original))
         self.assertEqual(len(text.encode("utf-8")), len(original.encode("utf-8")))
 
         def shapes(t):
@@ -779,7 +779,7 @@ class SavedVariablesTest(unittest.TestCase):
         # the same file loaded in another session is written with the same bytes (next() order
         # depends only on the order the keys were read in); scenario 16 relies on this
         self.assertEqual(bare(sv_file=SV_FIXTURE).save_sv(), text)
-        self.assertEqual(parse_sv_with_slpp(g.load_sv(text).save_sv()), parse_sv_with_slpp(original))
+        self.assertEqual(parse_saved(g.load_sv(text).save_sv()), parse_saved(original))
 
     def test_writer_formats(self):
         g = bare()
@@ -790,12 +790,12 @@ class SavedVariablesTest(unittest.TestCase):
         self.assertIn('["i"] = 3,', text)
         self.assertIn('["f"] = 0.1,', text)
         self.assertIn('["big"] = 1796784041.123,', text)
-        data = parse_sv_with_slpp(text)
-        self.assertEqual(data, slpp_view(g.db()))
-        self.assertEqual(data["s"], 'a "q" \\\\ b\\nc|cff|r', "slpp decodes only \\\" in strings")
+        data = parse_saved(text)
+        self.assertEqual(data, saved_view(g.db()))
+        self.assertEqual(data["s"], 'a "q" \\ b\nc|cff|r', "every escape is decoded")
         self.assertEqual(data["arr"], [1, 2, {"x": 1}])
         self.assertEqual(data["empty"], {})
-        self.assertEqual(data["mixed"], {0: "a", "z": 1}, "slpp: 0-based array part in a mixed table")
+        self.assertEqual(data["mixed"], {1: "a", "z": 1}, "keyless entries of a mixed table are under 1, 2, ...")
         self.assertEqual(g.load_sv(text).db(), g.db())
 
     def test_to_py_marks_secrets(self):

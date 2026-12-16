@@ -215,51 +215,27 @@ def write_saved_variables(lua_globals, names):
     return "\r\n".join(lines) + "\r\n", skipped
 
 
-def parse_sv_with_slpp(text, name=None):
-    """Parses a SavedVariables text with slpp (as the project's Python side does) and
-    returns the value of the first (or the named) variable, exactly as slpp gives it.
-
-    slpp quirks (slpp 1.2): an empty table is {}; in a table with both an array part and
-    other keys, the array part gets 0-based integer keys; in strings only \\" is decoded,
-    the escapes \\\\ \\n \\r \\000 stay as written. slpp_view() applies the same quirks to
-    plain data, so parse_sv_with_slpp(g.save_sv()) == slpp_view(g.db()) is the round-trip
-    check."""
-    from slpp import slpp
+def parse_saved(text, name=None):
+    """Parses a SavedVariables text with pipeline/lua_data.py (as the project's Python side does) and returns the
+    value of the first (or the named) variable. saved_view() gives what it should return for plain data, so
+    parse_saved(g.save_sv()) == saved_view(g.db()) is the round-trip check."""
+    import lua_data
     pattern = re.compile(r"^(\w+)\s*=\s*", re.M)
-    matches = list(pattern.finditer(text))
-    for i, m in enumerate(matches):
-        if name is not None and m.group(1) != name:
-            continue
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        return slpp.decode(text[m.end():end].strip())
+    for m in pattern.finditer(text):
+        if name is None or m.group(1) == name:
+            return lua_data.assigned(text, m.group(1))
     raise ValueError("no SavedVariables assignment%s found" % ("" if name is None else " for " + name))
 
 
-def slpp_view(data):
-    """What slpp should return for plain data (from Game.db()) written by save_sv():
-    floats at the writer's 14 significant digits, strings with \\\\ \\n \\r \\000 left
-    escaped, mixed tables with a 0-based array part."""
-    if isinstance(data, bool) or data is None:
-        return data
+def saved_view(data):
+    """What lua_data should return for plain data (from Game.db()) written by save_sv(): the same data with floats at
+    the writer's 14 significant digits."""
     if isinstance(data, float):
         return float(_number(data)) if not (math.isnan(data) or math.isinf(data)) else data
-    if isinstance(data, int):
-        return data
-    if isinstance(data, str):
-        return (data.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\0", "\\000"))
     if isinstance(data, list):
-        return [slpp_view(v) for v in data]
+        return [saved_view(v) for v in data]
     if isinstance(data, dict):
-        n = 0
-        while (n + 1) in data:
-            n += 1
-        out = {}
-        for k, v in data.items():
-            if isinstance(k, int) and not isinstance(k, bool) and 1 <= k <= n:
-                out[k - 1] = slpp_view(v)
-            else:
-                out[slpp_view(k) if isinstance(k, str) else k] = slpp_view(v)
-        return out
+        return {k: saved_view(v) for k, v in data.items()}
     return data
 
 
@@ -489,5 +465,5 @@ class Game(object):
 
 
 __all__ = ["Game", "LuaLoadError", "DEFAULT_STEP", "SECRET", "Secret", "to_py", "parse_toc",
-           "parse_sv_with_slpp", "slpp_view",
+           "parse_saved", "saved_view",
            "write_saved_variables", "read_text", "REPO_DIR", "TESTS_DIR", "FIXTURES_DIR", "ADDON_NAME"]

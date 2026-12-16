@@ -20,7 +20,7 @@ import re
 import symtable
 import unittest
 
-from harness import DEFAULT_STEP, TESTS_DIR, Game, parse_sv_with_slpp, read_text, to_py
+from harness import DEFAULT_STEP, TESTS_DIR, Game, parse_saved, read_text, to_py
 import test_addon as T
 
 ADDON_TESTS = os.path.join(TESTS_DIR, "test_addon.py")
@@ -478,7 +478,7 @@ class ScenarioControlsReplayTest(unittest.TestCase):
             g = bare(sv_text=text)
             self.assertEqual(g.db()["settings"], settings)
             out = g.save_sv()
-            self.assertEqual(parse_sv_with_slpp(out), parse_sv_with_slpp(text))
+            self.assertEqual(parse_saved(out), parse_saved(text))
             self.assertEqual(bare(sv_text=text).save_sv(), out, "the same file is written the same way")
         self.assertEqual(bare(sv_text=T.SV_SCHEMA_NEWER).db()["schema_version"], 4)
 

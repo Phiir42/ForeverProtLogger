@@ -29,7 +29,7 @@ import os
 import re
 import unittest
 
-from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables
+from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_saved, saved_view, write_saved_variables
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 ADDON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "addon", "ForeverProtLogger")
@@ -858,15 +858,15 @@ class S06IncompleteTest(AddonTest):
 # --------------------------------------------------------------------------------------
 
 class S07SavedVariablesTest(AddonTest):
-    # Design: "Test scenarios" 7 (the DB written in WoW's format parses with slpp to the same
+    # Design: "Test scenarios" 7 (the DB written in WoW's format parses with lua_data to the same
     # data; floats compared at the 14 significant digits the file keeps).
-    def test_07a_db_round_trips_through_slpp(self):
+    def test_07a_db_round_trips_through_lua_data(self):
         g = self.start()
         self.pull(g, 4.0)
         text = g.save_sv()
         self.assertEqual(g.sv_skipped, [], "values the client cannot save (functions, secrets)")
         self.assertTrue(text.startswith("\r\nForeverProtLoggerDB = {\r\n"))
-        self.assertEqual(parse_sv_with_slpp(text), slpp_view(g.db()))
+        self.assertEqual(parse_saved(text), saved_view(g.db()))
         self.assertClean(g)
 
     # Design: same; "Automatic snapshots" > Dedupe (after /reload the login snapshot equals
@@ -877,7 +877,7 @@ class S07SavedVariablesTest(AddonTest):
         db = g.db()
         g.logout()
         g2 = g.load_sv(g.save_sv())
-        self.assertEqual(slpp_view(g2.db()), slpp_view(g.db()))
+        self.assertEqual(saved_view(g2.db()), saved_view(g.db()))
         g2.login()
         db2 = g2.db()
         self.assertEqual(db2.get("schema_version"), SCHEMA)
@@ -1750,7 +1750,7 @@ class S16NewerSchemaTest(AddonTest):
                          "no line may promise that /reload writes the session to disk")
         # ForeverProtLoggerDB's own text; the rotation display's FPLRotationDB is a separate table.
         text, _ = write_saved_variables(g.G, ["ForeverProtLoggerDB"])
-        self.assertEqual(parse_sv_with_slpp(text), parse_sv_with_slpp(expected), "the newer file's data changed")
+        self.assertEqual(parse_saved(text), parse_saved(expected), "the newer file's data changed")
         self.assertEqual(text, expected, "the newer file is not written back byte for byte")
         self.assertClean(g)
 

@@ -1,4 +1,6 @@
 """The PC's snapshot archive: every snapshot the refresh has read stays readable after the addon drops it."""
+import json
+import lzma
 import os
 import tempfile
 import unittest
@@ -84,6 +86,21 @@ class SnapshotArchive(unittest.TestCase):
         before = os.path.getmtime(fpl_sv.archive_path(self.sv))
         self.assertEqual(snapshot_archive.update(self.sv), 0)
         self.assertEqual(os.path.getmtime(fpl_sv.archive_path(self.sv)), before)
+
+
+    def test_an_old_archive_is_resolved_once_and_rewritten_with_the_mark(self):
+        # An archive the old reader wrote holds "\\n" where the text had a line break. Once rewritten with the
+        # format mark, a backslash in a string stays a backslash on every later read.
+        path = fpl_sv.archive_path(self.sv)
+        with lzma.open(path, "wt", encoding="utf-8") as fh:
+            json.dump([{"id": 1, "time": 1001, "note": "a\\nb"}], fh)
+        self.write([(2, "whole")])
+        snapshot_archive.update(self.sv)
+        with lzma.open(path, "rt", encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["format"], fpl_sv.ARCHIVE_FORMAT)
+        self.assertEqual(fpl_sv.archived_snapshots(self.sv)[0]["note"], "a\nb")
+        snapshot_archive._write(path, [{"id": 1, "time": 1001, "note": "C:\\new\\table"}])
+        self.assertEqual(fpl_sv.archived_snapshots(self.sv)[0]["note"], "C:\\new\\table")
 
 
 if __name__ == "__main__":

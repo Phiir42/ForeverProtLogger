@@ -30,17 +30,25 @@ def update(sv, db=None):
         if isinstance(snap.get("id"), int) and snap["id"] not in archived:
             archived[snap["id"]] = snap
             added += 1
-    if added:
+    old_format = os.path.isfile(fpl_sv.archive_path(sv)) and not _marked(fpl_sv.archive_path(sv))
+    if added or old_format:
         _write(fpl_sv.archive_path(sv), [archived[k] for k in sorted(archived)])
     texts = fpl_sv.archived_text_store(sv)
     merged = fpl_sv.merge_texts(fpl_sv.text_store({"texts": texts}), fpl_sv.text_store(db))
-    if merged != fpl_sv.text_store({"texts": texts}):
-        _write(fpl_sv.text_archive_path(sv), merged)
+    text_path = fpl_sv.text_archive_path(sv)
+    if merged != fpl_sv.text_store({"texts": texts}) or (os.path.isfile(text_path) and not _marked(text_path)):
+        _write(text_path, merged)
     return added
 
 
 def _write(path, value):
     partial = path + ".part"
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
-        json.dump(value, fh, separators=(",", ":"))
+        json.dump(dict(format=fpl_sv.ARCHIVE_FORMAT, value=value), fh, separators=(",", ":"))
     os.replace(partial, path)
+
+
+def _marked(path):
+    """Whether the archive at path carries the current format mark (fpl_sv.read_archive)."""
+    with lzma.open(path, "rt", encoding="utf-8") as fh:
+        return fh.read(len('{"format":')) == '{"format":'

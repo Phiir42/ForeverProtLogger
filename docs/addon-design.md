@@ -914,7 +914,7 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
    or a consumable count changed stores nothing; equipping another item stores one.
 5. In combat a trigger stores nothing; after `PLAYER_REGEN_ENABLED` one snapshot appears.
 6. An uncached item (info nil) gives `complete = false`, then a retry completes it in place.
-7. SavedVariables round trip: the DB written in WoW's format parses with `slpp` to the
+7. SavedVariables round trip: the DB written in WoW's format parses with `pipeline/lua_data.py` to the
    same data.
 8. `/fpl export` text parses as JSON and contains no `|`, though the game strings had
    `|cnIQ3:`, `|cFFFFFFFF…|r` and `|A:coin-gold…|a`.

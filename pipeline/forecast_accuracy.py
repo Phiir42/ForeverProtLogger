@@ -1,21 +1,19 @@
 """Score earlier predictions against later observations without fitting to the outcome."""
 from math import isfinite
 from pathlib import Path
-import re
 from statistics import mean, median
 
-from slpp import SLPP
 from fpl_sv import as_list
+import lua_data
 from pull_bands import PROFILE_BANDS
 
 
 def live_data(path, guid):
     """Forecasts are character-specific. The separate diagnostics list is account-wide."""
     text = Path(path).read_text(encoding="utf-8-sig")
-    match = re.search(r"^FPLRotationDB\s*=", text, re.M)
-    if not match:
+    db = lua_data.assigned(text, "FPLRotationDB")
+    if db is None:
         return [], []
-    db = SLPP().decode(text[match.end():])
     records = as_list(db.get("accuracy")) if isinstance(db, dict) else []
     pulls = as_list(db.get("pulls")) if isinstance(db, dict) else []
     attach_reads(records, pulls)

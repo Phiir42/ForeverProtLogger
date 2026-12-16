@@ -18,9 +18,9 @@ BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 
 def load_orders(path):
     """{band: {objective: (order, keep Holy Shield's mana before Consecration)}} from an installed RotationData.lua."""
-    from slpp import slpp as lua
+    import lua_data
     text = Path(path).read_text(encoding="utf-8")
-    data = lua.decode(text[text.index("{"):])
+    data = lua_data.decode(text[text.index("{"):].strip())
     out = {}
     for profile in data["profiles"]:
         label = profile.get("label")

@@ -1,10 +1,9 @@
 """Compare the addon's own records from play (SelfCheck.lua) with the installed addon, and write the result."""
-import re
 from pathlib import Path
-
+import re
 
 import fpl_sv
-from fpl_sv import lua
+import lua_data
 from generated import write_atomic
 
 # Longest single panel refresh, in milliseconds, before the check fails: one frame at 60 frames a second, a judgement.
@@ -18,8 +17,7 @@ TABLES = (("rotation_data", "RotationData.lua"), ("gear_scores", "ItemScoreData.
 def rotation_db(path):
     """FPLRotationDB from the SavedVariables file, or {} when the file has none."""
     text = Path(path).read_text(encoding="utf-8")
-    match = re.search(r"^FPLRotationDB\s*=", text, re.M)
-    db = lua.decode(text[match.end():]) if match else {}
+    db = lua_data.assigned(text, "FPLRotationDB")
     return db if isinstance(db, dict) else {}
 
 
