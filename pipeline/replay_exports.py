@@ -2,7 +2,7 @@
 
 The addon keeps only the newest snapshots whole (settings.keep_full_snapshots, 20) and slims the rest, and an
 export of a run needs a whole one, so a run could only be replayed with a later sheet, and once every
-snapshot of its level was slimmed, not at all. Here each run (fpl_refresh.runs: one dungeon instance or one
+snapshot of its level was slimmed, not at all. Here each run (run_windows.runs: one dungeon instance or one
 outdoor zone, no gap over an hour, no level-up) is exported with `fpl_export.py --restored` and the newest
 snapshot taken at or before its first pull, or the first one taken during the run when none was. The exports
 feed `sim_errors.py --inputs` and `pull_sim_report.py --validate`, never gear scores or advice.
@@ -20,7 +20,7 @@ from pathlib import Path
 import _paths  # noqa: F401
 import fpl_build
 import fpl_sv
-import fpl_refresh as fr
+import run_windows
 
 
 def run_sheet(snaps, run):
@@ -39,8 +39,8 @@ def export_runs(sv_paths, out_dir, force=False, out=sys.stdout):
     for sv in sv_paths:
         db = fpl_sv.load_sv(str(sv))
         snaps = fpl_sv.snapshots(db)
-        for run in sorted(fr.runs(db), key=lambda r: r["since"]):
-            stem = fr.slug(run)
+        for run in sorted(run_windows.runs(db), key=lambda r: r["since"]):
+            stem = run_windows.slug(run)
             if stem in seen:
                 continue
             seen.add(stem)
@@ -52,8 +52,8 @@ def export_runs(sv_paths, out_dir, force=False, out=sys.stdout):
             if path.exists() and not force:
                 results.append((path.name, "kept"))
                 continue
-            args = fpl_build.options(sv=str(sv), snapshot=sheet["id"], restored=True, since=fr.local(run["since"], -1),
-                                     until=fr.local(run["until"], 1), instance=run["instance"], no_diff=True,
+            args = fpl_build.options(sv=str(sv), snapshot=sheet["id"], restored=True, since=run_windows.local(run["since"], -1),
+                                     until=run_windows.local(run["until"], 1), instance=run["instance"], no_diff=True,
                                      out=str(path))
             printed, errors = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
@@ -69,7 +69,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", nargs="+", required=True,
                     help="SavedVariables files, newest first (the live save, then older copies)")
-    ap.add_argument("--out-dir", type=Path, default=Path(fr.ROOT) / "inputs" / "replay",
+    ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[1] / "inputs" / "replay",
                     help="Where the exports go (default inputs/replay)")
     ap.add_argument("--force", action="store_true", help="Export again a run whose file exists")
     args = ap.parse_args(argv)

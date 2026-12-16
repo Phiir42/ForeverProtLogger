@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16
+
+### Changed
+
+- The refresh and saved-run replay share one module for grouping runs and naming exports.
+  Holdout checks and gear weights share the same stat conversions.
+
 ## 0.5.127
 
 ### Changed

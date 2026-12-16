@@ -37,6 +37,7 @@ import defense_calibration
 from checkout_lock import RefreshBusy, builds_held, checkout_lock
 from generated import write_atomic
 import snapshot_archive
+from run_windows import local, runs, slug
 import step_cache
 import table_install
 from table_install import drop, file_version
@@ -45,8 +46,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
-RUN_GAP_S = 3600          # pulls further apart than this belong to different runs
-MIN_PULLS = 5
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
 STEP_CACHE = True         # reuse step outputs whose inputs are unchanged (step_cache.py); --no-cache turns it off
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
@@ -63,37 +62,6 @@ PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
 PLAN_HARDER = ("5", "1.5")
-
-
-def runs(db):
-    """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
-    pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
-    set), with no gap longer than RUN_GAP_S and no level-up."""
-    out, latest = [], {}
-    for p in sorted(fpl_sv.recorded_pulls(db), key=lambda p: p["start"]):
-        inst = p.get("instance")
-        name = inst.get("name") if isinstance(inst, dict) else None
-        outdoor = not name
-        if outdoor:
-            name = None if p.get("in_instance") else p.get("zone")
-        if not name:
-            continue
-        logged = 1 if p.get("logging") is True else 0     # the addon's reading; the log itself decides in the export
-        # A pull outside between two wings of a dungeon does not end the dungeon's run.
-        last = latest.get((name, outdoor))
-        if last and p["start"] - last["until"] <= RUN_GAP_S and last["level"] == p.get("level"):
-            last["until"], last["pulls"] = p["start"], last["pulls"] + logged
-        else:
-            latest[name, outdoor] = dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"),
-                                         pulls=logged, outdoor=outdoor)
-            out.append(latest[name, outdoor])
-    return sorted((r for r in out if r["pulls"] >= MIN_PULLS), key=lambda r: r["since"], reverse=True)
-
-
-def local(epoch, pad=0):
-    """Local time text (YYYY-MM-DDTHH:MM:SS) of an epoch, plus pad seconds, as the exporters' --since and --until take
-    it."""
-    return dt.datetime.fromtimestamp(epoch + pad).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def reference_snapshot(snaps, run):
@@ -376,11 +344,6 @@ def step(log, *args, cache=None):
     return ok
 
 
-def slug(run):
-    """File name stem for a run: instance name in letters and digits, then its start as _YYYYMMDD_HHMM."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
-
-
 def copy_save(sv, version):
     """Copy the save to inputs/auto/save-copy/ and return the copy's path. The scripts read the copy, so a save the game writes
     during the build (one every few minutes while playing, and a build takes about 10) neither stops the build nor
@@ -612,9 +575,73 @@ def performance_report(generate, name, export, reference, sv):
     return Background(run)
 
 
+def export_window(run, sv):
+    return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
+            "--no-diff", "--sv", sv]
+
+
+def run_export(run, stage, current, snaps, generate, sv, log):
+    """Return the two exports, SKIP for a rejected run, or False when a step fails."""
+    if stage == "saved":
+        export = reference = run["saved"]
+        log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
+                   f"Using the kept export {export.name}, with the character of its level {run['sheet']} snapshot.")
+        if run["level"] != run["sheet"]:
+            # The rotation comparison replays the pulls with a sheet of the level they were fought at.
+            reference = saved_reference(run, export)
+            if reference is None:
+                # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                reference = export
+                log.append(f"No matching level {run['level']} reference for it. The rotation replays its "
+                           "pulls with its own sheet.")
+            else:
+                log.append(f"Reference: {reference.name}.")
+        return export, reference
+    name = slug(run)
+    window = export_window(run, sv)
+    log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
+    export = WORK / f"{name}_snap{current['id']}.json"
+    exported = generate("fpl_export.py", *window, publish_as=export)
+    if exported is False:
+        return False
+    if exported is None:
+        return SKIP
+    if run.get("outdoor"):
+        mark_outdoor(export)
+    reference = WORK / f"{name}_reference.json"
+    if run["level"] == fpl_sv.level_of(current):
+        reference = export
+    elif not reference.is_file() or not saved_reference(run, export, [reference]):
+        ref = reference_snapshot(snaps, run)
+        regenerated = (generate("fpl_export.py", *window, "--snapshot", ref["id"], publish_as=reference)
+                       if ref is not None else None)
+        if not regenerated:
+            reference = saved_reference(run, export)
+            if reference is None:
+                if regenerated is False:
+                    return False
+                # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                reference = export
+                log.append(f"No matching level {run['level']} reference. The rotation replays these pulls "
+                           "with the current sheet.")
+            else:
+                log.append(f"Reference: {reference.name}.")
+    return export, reference
+
+
+def export_neighbors(run, candidates, current, generate, sv):
+    # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
+    others = [r for r in candidates if r is not run and r["level"] == run["level"]
+              and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
+    for other in others:
+        kept = WORK / f"{slug(other)}_snap{current['id']}.json"
+        if not kept.is_file() and generate("fpl_export.py", *export_window(other, sv), publish_as=kept) \
+                and other.get("outdoor"):
+            mark_outdoor(kept)
+
+
 def build_tables(sv, deploy, refine, build, verify, game_sv=None):
-    """sv is the save the scripts read; game_sv is the save in the game folder, beside which the addon is installed
-    (sv when not given)."""
+    """Build from the save copy sv and install beside game_sv, which defaults to sv."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()
     db = snapshot_archive.load(sv)      # keeps every snapshot read, so the addon can drop its oldest
@@ -638,10 +665,6 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
 
     refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)
 
-    def window_of(run):
-        return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
-                "--no-diff", "--sv", sv]
-
     report = None                     # the performance report's Background step, started with the first export
     try:
         candidates = runs(db)
@@ -663,52 +686,12 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
             else:
                 attempts = far if allow_far else thin
             for run in attempts:
-                if stage == "saved":
-                    export = reference = run["saved"]
-                    log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
-                               f"Using the kept export {export.name}, with the character of its level {run['sheet']} snapshot.")
-                    if run["level"] != run["sheet"]:
-                        # The rotation comparison replays the pulls with a sheet of the level they were fought at.
-                        reference = saved_reference(run, export)
-                        if reference is None:
-                            # Replaying with today's sheet is less exact than with that day's, and better than no table.
-                            reference = export
-                            log.append(f"No matching level {run['level']} reference for it. The rotation replays its "
-                                       "pulls with its own sheet.")
-                        else:
-                            log.append(f"Reference: {reference.name}.")
-                else:
-                    name = slug(run)
-                    window = window_of(run)
-                    log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
-                    export = WORK / f"{name}_snap{current['id']}.json"
-                    exported = generate("fpl_export.py", *window, publish_as=export)
-                    if exported is False:
-                        return False, log
-                    if exported is None:
-                        continue
-                    if run.get("outdoor"):
-                        mark_outdoor(export)
-                    reference = WORK / f"{name}_reference.json"
-                if stage == "saved":
-                    pass
-                elif run["level"] == fpl_sv.level_of(current):
-                    reference = export
-                elif not reference.is_file() or not saved_reference(run, export, [reference]):
-                    ref = reference_snapshot(snaps, run)
-                    regenerated = (generate("fpl_export.py", *window, "--snapshot", ref["id"], publish_as=reference)
-                                   if ref is not None else None)
-                    if not regenerated:
-                        reference = saved_reference(run, export)
-                        if reference is None:
-                            if regenerated is False:
-                                return False, log
-                            # Replaying with today's sheet is less exact than with that day's, and better than no table.
-                            reference = export
-                            log.append(f"No matching level {run['level']} reference. The rotation replays these pulls "
-                                       "with the current sheet.")
-                        else:
-                            log.append(f"Reference: {reference.name}.")
+                pair = run_export(run, stage, current, snaps, generate, sv, log)
+                if pair is SKIP:
+                    continue
+                if pair is False:
+                    return False, log
+                export, reference = pair
                 gap = enemy_gap(export) if stage in ("near", "outdoor") else None
                 if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
                     far.append(run)
@@ -716,7 +699,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                 else:
                     passed_over = None
                 if report is None and stage != "saved":
-                    report = performance_report(generate, name, export, reference, sv)
+                    report = performance_report(generate, slug(run), export, reference, sv)
                 if passed_over:
                     log.append(passed_over)
                     continue
@@ -726,14 +709,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                     continue
                 single = export, reference
                 if stage in ("near", "outdoor", "thin"):
-                    # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
-                    others = [r for r in candidates if r is not run and r["level"] == run["level"]
-                              and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
-                    for other in others:
-                        kept = WORK / f"{slug(other)}_snap{current['id']}.json"
-                        if not kept.is_file() and generate("fpl_export.py", *window_of(other), publish_as=kept) \
-                                and other.get("outdoor"):
-                            mark_outdoor(kept)
+                    export_neighbors(run, candidates, current, generate, sv)
                 if not allow_far:
                     pooled, note = pool([export] if reference == export else [export, reference], run["level"],
                                         fpl_sv.level_of(current), outdoor=bool(run.get("outdoor")))

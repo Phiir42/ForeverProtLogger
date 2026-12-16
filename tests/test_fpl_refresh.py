@@ -8,6 +8,7 @@ from unittest import mock
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import checkout_lock
 import fpl_refresh as fr
+import run_windows
 
 
 def pull(start, instance=None, logging=True, level=48):
@@ -39,7 +40,7 @@ class Runs(unittest.TestCase):
                                                                     for i in range(1, 6)]
         outdoors = [pull(5000 + i) for i in range(10)]
         wc = [pull(20000 + 60 * i, "Wailing Caverns") for i in range(5)]
-        late = [pull(20000 + 60 * 4 + fr.RUN_GAP_S + 1, "Wailing Caverns")]
+        late = [pull(20000 + 60 * 4 + run_windows.RUN_GAP_S + 1, "Wailing Caverns")]
         got = self.runs(zf + outdoors + wc + late)
         self.assertEqual([(r["instance"], r["since"], r["pulls"], r["level"]) for r in got],
                          [("Wailing Caverns", 20000, 5, 48), ("Zul'Farrak", 1000, 5, 47)])  # the late pull is too few
