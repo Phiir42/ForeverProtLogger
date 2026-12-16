@@ -211,7 +211,8 @@ def set_lines(item, lines, consts=None):
             st_, _ = equip_stats([m.group(2)])
             set_lines.append(dict(text=ln["l"], active=(ln.get("c") or "").lower() in active_set,
                                   pieces=(int(m.group(1)) if m.group(1) else
-                                          (consts.get("set_thresholds") or {}).get(item.get("set_id"), {}).get(m.group(2))),
+                                          (consts.get("set_thresholds") or {}).get(item.get("set_id"),
+                                              {}).get(m.group(2))),
                                   stats={k: rnd(float(v), 3) for k, v in st_.items()}))
             if item.get("set_id") == resolve.get("set_id") and m.group(2) == resolve.get("tooltip"):
                 set_lines[-1]["effect"] = "Krol'dok Resolve healing"
@@ -340,7 +341,8 @@ def items_section(db, snap, consts, rp):
     """Item records for equipped gear, active set bonuses, bags and bank, with level, bag scan and gear slots."""
     lvl = level_of(snap)
     eq = [item_record(i, consts, rp, lvl) for i in as_list(snap.get("equipped")) if isinstance(i, dict)]
-    bags = [item_record(i, consts, rp, lvl) for i in as_list((snap.get("bags") or {}).get("gear")) if isinstance(i, dict)]
+    bags = [item_record(i, consts, rp, lvl) for i in as_list((snap.get("bags") or {}).get("gear"))
+        if isinstance(i, dict)]
     bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     bank = [item_record(i, consts, rp, lvl) for i in as_list(bank_db.get("gear")) if isinstance(i, dict)]
     return dict(equipped=eq, sets=set_bonuses(eq), bags=bags, bank=bank, bank_date=bank_db.get("date"), level=lvl,

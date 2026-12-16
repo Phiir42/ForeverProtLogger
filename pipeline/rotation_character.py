@@ -49,7 +49,8 @@ def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
     bases = af.rank_bases(all_ranks(snap), fpl_sv.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
+    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"],
+                               char.get("EXP") or 0.0)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
@@ -280,8 +281,8 @@ def wisdom_action(spell):
 
 def with_wisdom(ch, rules, evidence, flat=False):
     """rules with the Seal of Wisdom action and the Wisdom proc model fitted to your logs (procs.fit per trigger), or
-    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per trigger without the weapon
-    speed."""
+    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per
+    trigger without the weapon speed."""
     spell = ch.spells[WISDOM]
     action = wisdom_action(spell)
     if not action:

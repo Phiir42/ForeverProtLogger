@@ -44,7 +44,8 @@ def report(cache, cands, level, source):
                 cells.append("—")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + item_score_report.scenario_totals(s, s["delta"]))
+            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + item_score_report.scenario_totals(s,
+                s["delta"]))
             notes.extend(s["caveats"])
         req = c.get("req_level")
         lvl = f"{req}" + (" (not yet)" if req and req > level else "")
@@ -93,7 +94,8 @@ def enhancement_table(cache, rows):
     if not rows:
         return ""
     profiles = cache["profiles"]
-    out = ["", "## Consumables and enchants", "", "Added to your character, valued with each profile's stat weights. An armor kit's value is net of the "
+    out = ["", "## Consumables and enchants", "",
+           "Added to your character, valued with each profile's stat weights. An armor kit's value is net of the "
            "enchant it replaces.", "",
            "| Item | " + " | ".join(p["label"] for p in profiles) + " | Notes |",
            "|---|" + "---:|" * len(profiles) + "---|"]

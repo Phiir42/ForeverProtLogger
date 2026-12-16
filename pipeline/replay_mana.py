@@ -99,7 +99,8 @@ def exit_lines(pulls):
              "These native traces continued more than one second after the final anchored addon combat window. "
              "Exit predictions stop at the last usable mana reading in that window's final second. "
              "Fixed returns use logged Shield Specialization and Wisdom. Full traces stay in the totals.", "",
-             "| Log pull | Addon pull | Tail (s) | Exit mana | Predicted | Fixed returns | Full log mana | Full prediction |",
+             "| Log pull | Addon pull | Tail (s) | Exit mana | Predicted | Fixed returns | Full log "
+             "mana | Full prediction |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for p, sample in tails:
         full = p["rows"]["Mana at the end"]

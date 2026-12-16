@@ -9,7 +9,7 @@ extend-exclude = ["inputs"]
 [tool.ruff.lint]
 # Syntax errors, undefined names, unused imports and variables (E9, F), likely bugs (B, PLE) and
 # suppressions that no longer suppress anything (RUF100).
-select = ["E9", "F", "B", "PLE", "RUF100"]
+select = ["E9", "E501", "F", "B", "PLE", "RUF100"]
 # Left off: these flag style in code that runs correctly (a zip without strict=, a helper defined and
 # called inside one loop pass, an unused name in a tuple unpack, a re-raise without `from`, and
 # assertRaises(Exception) on errors raised from Lua).

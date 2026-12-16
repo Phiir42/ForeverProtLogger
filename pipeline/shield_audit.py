@@ -65,7 +65,8 @@ def measure(events, me):
                 counts["bulwark paired"] += 1
                 counts["bulwark max HP"] += pools[BULWARK][1] == combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX])
             if last_cast is not None:
-                counts["shortest gap ms"] = min(counts.get("shortest gap ms", float("inf")), round(1000*(e.t-last_cast)))
+                counts["shortest gap ms"] = min(counts.get("shortest gap ms", float("inf")),
+                                                round(1000*(e.t-last_cast)))
             last_cast = e.t
         absorb = ro.shield_absorb(e, me)
         if absorb:
@@ -94,7 +95,8 @@ def measure(events, me):
                 if cap == maximum and 0 < e.t - at <= .25 and mana < before:
                     payments[spell][round((before - mana) / cost, 2)] += 1
             last_payment = None
-            if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]) > 0:
+            if (e.ev == "SPELL_CAST_SUCCESS" and e.src == me
+                and combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]) > 0):
                 last_payment = e.t, mana, cap, combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]), name
     for order in split.values():
         if len(order) == 2 and set(order) == {LF, BULWARK}:

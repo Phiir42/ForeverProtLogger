@@ -62,7 +62,8 @@ def report(ch, sessions, runs, seed):
              f"Level {ch.char['LEVEL']:g}. {ch.spells[ps.EXORCISM]['rank']}. "
              f"{spell.cost:g} mana, {spell.cooldown:g} s cooldown, {spell.gcd:g} s base global cooldown. "
              f"{runs} paired trials per sample starting at seed {seed}.", "",
-             "Every focus is assumed to be an Undead or Demon in range. The fixed-duration comparison keeps the rounded mean "
+             "Every focus is assumed to be an Undead or Demon in range. The fixed-duration comparison "
+             "keeps the rounded mean "
              "enemy count alive for the whole fight. Seal of Fury is paid before combat. Exorcism uses "
              "Judgement's miss rate and normal Holy threat. The second comparison lets enemies die earlier or "
              "later, keeping recorded party hits and modeling a group healer. "
@@ -90,7 +91,8 @@ def report(ch, sessions, runs, seed):
         rows = compare(encounters, choice["priority"], choice["reserve"], spell, runs, seed, weights=weights)
         lines.extend(["", f"Recorded enemy health and party hits, {len(full)} pulls in {sample['sessions']} "
                       f"sessions, weight {sum(weights):.2f}. Damage taken includes non-melee hits.", "",
-                      "| Priority | Exorcisms | Holy Shields | Lowest HP | Taken | Seconds | Threat/s | Damage/s | Ending mana |",
+                      "| Priority | Exorcisms | Holy Shields | Lowest HP | Taken | Seconds | Threat/s "
+                      "| Damage/s | Ending mana |",
                       "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
         for r in rows:
             lines.append(f"| {r['label']} | {r['casts']:.2f} | {r['shields']:.2f} | {r['lowest']:.2%} | "

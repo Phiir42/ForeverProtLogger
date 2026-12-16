@@ -15,7 +15,8 @@ A build's value against the saved build is in the gear scores' unit, Stamina equ
 The bands weigh by their pulls' level weights. A band whose installed order leaves Holy Strike out
 also plays it with Holy Strike put in after Holy Shield; a build takes whichever is worth more there, since
 Shieldsworn and Sacred Arbiter can bring Holy Strike into an order that left it out. The saved build is measured
-on its own best order of the two the same way, so a talent is credited only with what it adds. Stats, spell ranks and enemies stay the export's at every level.
+on its own best order of the two the same way, so a talent is credited only with what it adds. Stats, spell ranks
+and enemies stay the export's at every level.
 
 Talent effects on the simulator (rank text numbers as talent_path.per_rank reads them):
 - Sheet: Deflection, Toughness, Anticipation, Divine Strength, Divine Intellect, Conviction (talent_path.sheet_char).

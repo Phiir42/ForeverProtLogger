@@ -56,8 +56,10 @@ ONCE_EVERY = re.compile(r"(?:This effect )?(?:cannot|can only) (?:occur|trigger)
 ZONE_BONUS = re.compile(r"[.,]?\s*(?:This [\w ]*? is |[Cc]hance )?(doubled|tripled|quadrupled) in ((?:the )?[A-Z][\w']+"
                         r"(?: (?:and|or) [A-Z][\w']+)?)(?: areas)?\.?")
 BIOME_MULT = {"doubled": 2.0, "tripled": 3.0, "quadrupled": 4.0}
-VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores )?(?:(\d+) times as "
-                     r"much(?: damage)?(?: to| if attacking an?)|doubled against) ([\w ,'-]+?)(?: enemies| enemy| units)?"
+VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores "
+                     r")?(?:(\d+) times as "
+                     r"much(?: damage)?(?: to| if attacking an?)|doubled against) ([\w ,'-]+?)(?: "
+                     r"enemies| enemy| units)?"
                      r"(?:\.|$)")
 
 
@@ -287,7 +289,8 @@ def _passive(rest):
     m = re.match(r"^Restores " + NUM + r" (health|mana) per 5 sec(?: in ([\w ]+) areas)?$", r, re.I)
     if m:
         if m.group(2).lower() == "mana":
-            return [dict(kind="stats", stats={"MP5": _n(m.group(1))}, **(dict(zone_only=m.group(3)) if m.group(3) else {}))]
+            return [dict(kind="stats", stats={"MP5": _n(m.group(1))},
+                         **(dict(zone_only=m.group(3)) if m.group(3) else {}))]
         return [dict(kind="heal", amount=_n(m.group(1)), per_s=1 / 5)]
     m = re.match(r"^\+" + NUM + r" Attack Power(?:, doubled against ([\w ]+?) units| against ([\w ]+?)s?)?$", r)
     if m:
@@ -360,7 +363,8 @@ def _use(rest):
     m = re.match(r"^Reduces the Mana cost of all spells by " + NUM + r" for " + NUM + r" sec$", r)
     if m:
         return [dict(kind="mana", per_cast=_n(m.group(1)), seconds=_n(m.group(2)))]
-    m = re.match(r"^Absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage\.?\s+(?:Lasts|for) " + NUM + r" sec$", r) or \
+    m = re.match(r"^Absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage\.?\s+(?:Lasts|for) " + NUM + r" sec$",
+                 r) or \
         re.match(r"^Absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage for " + NUM + r" sec$", r) or \
         re.match(r"^absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage for " + NUM + r" sec$", r)
     if m:
@@ -402,9 +406,11 @@ def _use(rest):
     if m:
         stats = _stat_targets(m.group(1))
         if stats:
-            return [dict(kind="stats", stats={s: _n(m.group(2)) for s in stats}, seconds=_seconds(m.group(4), m.group(5)))]
+            return [dict(kind="stats", stats={s: _n(m.group(2)) for s in stats},
+                         seconds=_seconds(m.group(4), m.group(5)))]
     # "Increases all Resistances by 10 and grants Immunity to Fear for 30 sec" (Glimmering Mithril Insignia)
-    m = re.match(r"^Increases (.+?) by " + NUM + r" and grants [Ii]mmunity to [Ff]ear for " + NUM + r" (sec|min)\w*$", r)
+    m = re.match(r"^Increases (.+?) by " + NUM + r" and grants [Ii]mmunity to [Ff]ear for "
+                 + NUM + r" (sec|min)\w*$", r)
     if m and _stat_targets(m.group(1)):
         secs = _seconds(m.group(3), m.group(4))
         return [dict(kind="stats", stats={s: _n(m.group(2)) for s in _stat_targets(m.group(1))}, seconds=secs),
@@ -570,7 +576,8 @@ def rates(inputs, defaults=None):
                 n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {}, mag_shares={
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
-                spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c, ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
+                spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
+                ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
                 fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
                 biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d)
 
@@ -607,7 +614,8 @@ def proc_rate(effect, r):
         else:
             chance = d[{"attack": "attack_chance", "spell": "spell_chance", "struck": "struck_chance",
                         "block": "block_chance"}[trig]]
-    proc = Proc(frozenset([trig]), chance=chance if ppm is None else None, ppm=ppm, cooldown=effect.get("cooldown_s") or 0)
+    proc = Proc(frozenset([trig]), chance=chance if ppm is None else None, ppm=ppm,
+                cooldown=effect.get("cooldown_s") or 0)
     return proc.rate({trig: opportunity}, r["weapon_speed"])
 
 

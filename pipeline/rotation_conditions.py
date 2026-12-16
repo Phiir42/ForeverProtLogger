@@ -91,7 +91,8 @@ def _start_mana(trace, saved, native, consts, rules):
     if previous is not None and -previous["t"] <= near:
         spent = _cost(previous, rules) if previous["player_cast"] else 0
         if spent is not None:
-            return max(0, previous["mana"] - spent), previous["mana_max"], previous["t"], "last native reading before pull"
+            return max(0, previous["mana"]
+                       - spent), previous["mana_max"], previous["t"], "last native reading before pull"
     first_max = first["mana_max"] if first else None
     pool = first_max or (native.get("mana") or {}).get("max")
     if pool is None and previous:
@@ -332,7 +333,8 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
     return dict(blocked_windows=blocked, disarm_windows=disarmed, shield_windows=shield_windows,
                 spent_shields=list(_spent_shields(trace, me)),
                 start_mana=start, max_mana=max_mana,
-                start_mana_time=start_time, mana_source=mana_source, spell_power=spell_power, spell_power_source=spell_source,
+                start_mana_time=start_time, mana_source=mana_source, spell_power=spell_power,
+                spell_power_source=spell_source,
                 righteous_fury=_righteous_fury(trace, buffs, consts), regen=regen, mana_budget=budget,
                 camp_mana_per_second=camp_rate, camp_mp5=5 * (camp_rate or 0), camp_source=camp_source,
                 snapshot_spirit_mana_per_second=spirit_rate, blessing_mp5=blessing,

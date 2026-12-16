@@ -162,7 +162,8 @@ class TalentEffects:
                 spells[name] = replace(s, cost=s.cost * factor)
         if "Improved Judgement" in diff and ps.JUDGE in spells:
             s = spells[ps.JUDGE]
-            spells[ps.JUDGE] = replace(s, cooldown=s.cooldown - per["Improved Judgement"][0] * diff["Improved Judgement"])
+            spells[ps.JUDGE] = replace(s,
+                                       cooldown=s.cooldown - per["Improved Judgement"][0] * diff["Improved Judgement"])
         talents, values, spells, fields, char, enc = self.full_tree(sheet, enc, ranks, talents, values, spells, fields,
                                                                    char)
         sheet = replace(sheet, char=char, values=values, talents=talents, spells=spells, **fields)
@@ -255,7 +256,8 @@ class TalentEffects:
                 cut = self.rank_value("Champion of the Light", r"Hammer of Wrath by ([\d.]+) sec", 0.2) * r
                 spells[ps.HAMMER] = replace(spells[ps.HAMMER], cast_time=max(0.0, spells[ps.HAMMER].cast_time - cut))
         if rank("Purifying Power") and ps.EXORCISM in spells:
-            cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%", 17.0) / 100 * rank("Purifying Power")
+            cut = self.rank_value("Purifying Power", r"Holy Wrath spells by (\d+)%",
+                                  17.0) / 100 * rank("Purifying Power")
             spells[ps.EXORCISM] = replace(spells[ps.EXORCISM], cooldown=spells[ps.EXORCISM].cooldown * (1 - cut))
         if rank("Seal of Command"):
             spells[ps.COMMAND] = ps.Spell(cost=COMMAND_COST, gcd=GCD)

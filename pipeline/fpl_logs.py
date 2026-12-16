@@ -133,11 +133,13 @@ def boss_sheet_check(matched, snap, recorded):
                 player = enc.get("combatant") or {}
                 values = dict(player["stats"], armor=player["armor"]) if player else {}
                 prev = enc.get("me_at_start") or {}
-                rows[key] = dict(log=pull["log"], name=enc["name"], start=enc["start"], encounter_id=enc["encounter_id"],
+                rows[key] = dict(log=pull["log"], name=enc["name"], start=enc["start"],
+                                 encounter_id=enc["encounter_id"],
                                  selected_log_pulls=[], combatant_stats=values,
                                  difference_from_sheet={k: v - sheet[k] for k, v in values.items()
                                                         if v is not None and sheet.get(k) is not None},
-                                 preceding_advanced={k: prev[k] for k in ("hp_max", "mana_max", "sp", "armor") if k in prev},
+                                 preceding_advanced={k: prev[k] for k in ("hp_max", "mana_max",
+                                     "sp", "armor") if k in prev},
                                  advanced_age_s=enc.get("me_at_start_age_s"))
             rows[key]["selected_log_pulls"].append(pull["index"])
     return dict(snapshot_id=snap["id"], sheet=sheet, encounters=sorted(rows.values(), key=lambda r: r["start"]))
@@ -320,7 +322,8 @@ def resolve_check(pulls, snaps, worn_sets, config):
     sid, pieces = config["set_id"], config["pieces"]
     equipped = any(s["set_id"] == sid and s["pieces"] >= pieces for s in worn_sets)
     known = {s["id"] for s in snaps
-             if s.get("complete") and sum(i.get("set_id") == sid for i in as_list(s.get("equipped")) if isinstance(i, dict)) >= pieces}
+             if s.get("complete") and sum(i.get("set_id") == sid for i in as_list(s.get("equipped"))
+                 if isinstance(i, dict)) >= pieces}
     total = collections.Counter()
     zones = collections.defaultdict(collections.Counter)
     for pull in pulls:
@@ -586,23 +589,15 @@ def _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, dam
 
 
 def scan_logs(paths, matched, consts, snaps, weapon_events=None):
-    """One more pass over the logs for what the parser doesn't keep, attached to each log pull:
-      _absorbed  Light's Fury absorbs on me
-      _hits      {ability: [(spell power, base, amount, attack power)]}: non-crit hits on mobs without a listed
-                 damage-changing aura (target_effects in constants.yaml: Shield Wall, Judgement of the Crusader from
-                 anyone, ...) whose damage is within rounding of the base. `amount` is the damage dealt; `base` is the
-                 log's figure before the target's modifiers.
-      _target_effects  what the target left out of _hits: listed [(ability, aura names, differs from base)],
-                 changed [(ability, damage with partials added back, base, aura names on the mob)], and no_base (hits
-                 kept without a base figure, so they couldn't be checked)
-      _swings    [(attack power, base)]: plain white hits (no crit, glance or crush), to calibrate the log's attack power
-      _taken     [(amount, base, my armor, attacker level, swing time, RF observation, segment start, Iron Creed up)]:
-                 whole mob swings paired with their player armor block for the Improved Righteous Fury check.
-                 The RF observation is the last (epoch, active) pair at the swing, or None if no aura event is known.
-                 Iron Creed up: its aura was applied or refreshed within its duration before the swing and not removed.
-      _mana_first (mana, max mana, seconds after the start): the first reading of your own state in the pull
-    Hits count on hostile NPCs only, as the parser's attempts do.
-    Returns attack-power readings near snapshots. The optional weapon_events dictionary receives enchant events."""
+    """Attach evidence missing from the parsed pulls and return AP readings near snapshots.
+
+    _hits pairs spell power and attack power with unmodified noncritical hits on hostile NPCs.
+    _target_effects separates aura changes, unexplained changes and hits with no base damage.
+    _swings pairs attack power with ordinary white hits for attack-power calibration.
+    _taken pairs incoming swings with armor, attacker level and the Righteous Fury and Iron Creed auras.
+    _absorbed sums Light's Fury absorbs. _mana_first records mana, cap and seconds from the pull start.
+    The optional weapon_events dictionary receives enchant events.
+    """
     me, names = consts["character"]["guid"], consts["names"]
     margin = consts["export"]["window_margin_s"]
     absorb_name, window = consts["seal_absorb"], consts["export"]["ap_calibration_window_s"]
@@ -641,14 +636,16 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             if e.ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv and e.adv[combatlog_lines.A_GUID] == me:
-                ap_now, sp_now = saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_AP])), saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_SP]))
+                ap_now, sp_now = (saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_AP])),
+                                  saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_SP])))
                 t = e.ts.timestamp()
                 j = bisect.bisect_left(snap_t, t)
                 for k in (j - 1, j):
                     if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
                         if k not in best or abs(snap_t[k] - t) < best[k][0]:
                             best[k] = (abs(snap_t[k] - t), ap_now - snap_ap[k], t)
-            elif e.adv and e.adv[combatlog_lines.A_GUID].startswith(("Creature-", "Vehicle-")) and combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL]):
+            elif (e.adv and e.adv[combatlog_lines.A_GUID].startswith(("Creature-", "Vehicle-"))
+                  and combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])):
                 lvl[e.adv[combatlog_lines.A_GUID]] = combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])
             tgt.update(e)
             while i < len(wins) and e.t > wins[i]["t_end"] + margin:
@@ -659,11 +656,15 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             if resolve:
                 record_resolve(w, e, me, resolve["spell_id"], resolve["match_s"])
             if e.adv and e.adv[combatlog_lines.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
-                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
-                w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]), combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), round(e.t - w["t_start"], 3))
+                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 \
+                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
+                w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
+                                    combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]),
+                                    round(e.t - w["t_start"], 3))
             if e.ev == "SPELL_ABSORBED" and e.dst == me:
                 w["_absorbed"] += _light_fury_absorb(e.row, absorb_name, me)
-            elif e.ev in ("SWING_DAMAGE", "SWING_DAMAGE_LANDED") and e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
+            elif e.ev in ("SWING_DAMAGE",
+                          "SWING_DAMAGE_LANDED") and e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
                 _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, damage_swings, landed_armor)
             elif e.src != me:
                 continue

@@ -4,7 +4,8 @@ import math
 import statistics
 
 PHYSICAL = 1
-SCHOOL_NAMES = {0: "physical", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shadow", 6: "arcane"}   # school bit -> name
+SCHOOL_NAMES = {0: "physical", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shadow",
+                6: "arcane"}   # school bit -> name
 
 # Incoming swing outcomes that are blocks. block_absorbed is a swing the log shows as absorbed in full that the
 # shield spike answered (Parser.credit_spike).
@@ -42,7 +43,8 @@ def block_by_state(counters):
         if st in br and base_rate:
             r, n = br[st]["blocks"] / br[st]["n"], br[st]["n"]
             br[st]["bonus_pct"] = round(100 * (r - base_rate[0]), 1)
-            br[st]["bonus_se_pct"] = round(100 * math.sqrt(r * (1 - r) / n + base_rate[0] * (1 - base_rate[0]) / base_rate[1]), 1)
+            br[st]["bonus_se_pct"] = round(100 * math.sqrt(r * (1 - r) / n + base_rate[0]
+                * (1 - base_rate[0]) / base_rate[1]), 1)
     return br
 
 
@@ -83,7 +85,8 @@ def _attackers(pulls, out):
 
 
 def _incoming_melee(pulls, out, T):
-    """summarize: the incoming melee table and swing sizes. Returns the swing count and the base sizes of the landed swings."""
+    """summarize: the incoming melee table and swing sizes. Returns the swing count and the base
+    sizes of the landed swings."""
     tot = collections.Counter()
     for p in pulls:
         for st, oc in p["incoming_melee"].items():

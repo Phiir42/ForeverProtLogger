@@ -32,7 +32,8 @@ def main(argv=None):
     ap.add_argument("--until", help="pulls starting at or before this local time")
     ap.add_argument("--pull", type=int, nargs="+", help="only these pull ids")
     ap.add_argument("--logs", nargs="+", help="combat log files (default: the ones that cover the pulls)")
-    ap.add_argument("--lag", type=float, help="seconds added to sample times to meet log times (default in constants.yaml)")
+    ap.add_argument("--lag", type=float,
+                    help="seconds added to sample times to meet log times (default in constants.yaml)")
     ap.add_argument("--lag-scan", action="store_true", help="how well the samples line up for a range of time shifts")
     ap.add_argument("--summary-only", action="store_true", help="only the summary, not every pull")
     ap.add_argument("--csv", help="write one row per interval to this file")

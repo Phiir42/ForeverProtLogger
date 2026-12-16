@@ -71,7 +71,8 @@ def publish(files, dest, verify, restore_errors=None):
             restore_errors.append(note)
             raise OSError("\n".join(restore_errors)) from exc
 
-    with tempfile.TemporaryDirectory(dir=dest, prefix=".fpl-") as folder, ExitStack() as backups, ExitStack() as rollback:
+    with tempfile.TemporaryDirectory(dir=dest,
+                                     prefix=".fpl-") as folder, ExitStack() as backups, ExitStack() as rollback:
         staged = []
         for src in files:
             target = dest / src.name

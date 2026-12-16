@@ -22,7 +22,7 @@ class StyledBase(Base):
         return self.g
 
     def state(self):
-        self.g.ns.rotation.R.dirty = True                             # out of combat the display refreshes once a second
+        self.g.ns.rotation.R.dirty = True  # out of combat the display refreshes once a second
         self.g.advance(0.2)
         return self.g.ns.rotationView.state
 
@@ -291,7 +291,8 @@ class StyledDisplay(StyledBase):
         self.show_plates(3)
         g.advance(0.2)
         self.assertIn("3 attackers", self.notes())                         # a list without objective plans
-        g.lua.execute("for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do p.variants = { threat = p, speed = setmetatable({}, { __index = p }) } end")
+        g.lua.execute("for _, p in ipairs(Mock.addon.rotation.R.d.profiles) do p.variants = "
+                      "{ threat = p, speed = setmetatable({}, { __index = p }) } end")
         self.assertIn("3 attackers   Threat: default", self.notes())
         g.slash("/fpl rotation objective speed")
         self.assertIn("3 attackers   Speed: chosen", self.notes())
@@ -319,7 +320,8 @@ class StyledDisplay(StyledBase):
         end
         UnitIsUnit = function(a, b)
             if TestLoose[a] and b == "target" then return false end
-            if type(a) == "string" and TestLoose[a:gsub("target$", "")] and a:find("target$") then return b == "party2" end
+            if type(a) == "string" and TestLoose[a:gsub("target$", "")]
+                and a:find("target$") then return b == "party2" end
             return isUnit(a, b)
         end
         UnitName = function(unit)
@@ -356,7 +358,8 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         self.show_plates(3)
         self.assertFalse(any(n.startswith("Not on you") for n in self.notes()))
-        g.lua.execute('TestLoose.nameplate2 = true; Mock.addon.rotation.R.casts.seal_name, Mock.addon.rotation.R.casts.seal = "Seal of Fury", GetTime() + 20')
+        g.lua.execute('TestLoose.nameplate2 = true; Mock.addon.rotation.R.casts.seal_name, '
+                      'Mock.addon.rotation.R.casts.seal = "Seal of Fury", GetTime() + 20')
         g.advance(0.6)
         self.assertIn("Not on you: Sandfury Witch Doctor   Target it, Judgement", self.notes())
         g.lua.execute("Mock.addon.rotation.R.casts.seal = nil")
@@ -394,7 +397,8 @@ class StyledDisplay(StyledBase):
         g.advance(0.2)
         self.assertEqual(self.state().badge, "2-4 mobs (3)")
 
-    # The data side fills Mock.addon.rotation.R.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
+    # The data side fills Mock.addon.rotation.R.prep in each buff check (R.checkBuffs) and clears it in combat. These
+    # tests
     # set the field themselves, so the buff check keeps what they set.
     KEEP_PREP = """local check = Mock.addon.rotation.R.checkBuffs
         Mock.addon.rotation.R.checkBuffs = function(...)
@@ -805,7 +809,8 @@ class StyledDisplay(StyledBase):
         g.setInstance()
         g.advance(1.5)
         before = g.ns.rotationView.width
-        g.lua.execute('Mock.addon.rotation.R.prep = { { kind = "food", name = "%s", count = 3 } }' % ("Very long food name " * 3))
+        g.lua.execute('Mock.addon.rotation.R.prep = { { kind = "food", name = "%s", count = 3 } }'
+                      % ("Very long food name " * 3))
         g.advance(1.5)
         self.assertGreater(g.ns.rotationView.width, before)
 
@@ -841,7 +846,8 @@ class StyledDisplay(StyledBase):
         self.assertIn("locked", g.slash("/fpl rotation lock")[-1])
         self.assertTrue(g.G.FPLRotationDB.settings.locked)
         drag = frame.GetScript(frame, "OnDragStart")
-        g.lua.execute("FPLTestMoved = false; local f = FPLRotationFrame; f.StartMoving = function() FPLTestMoved = true end")
+        g.lua.execute("FPLTestMoved = false; local f = FPLRotationFrame; f.StartMoving = function() "
+                      "FPLTestMoved = true end")
         drag(frame)
         self.assertFalse(g.G.FPLTestMoved)
         self.assertIn("unlocked", g.slash("/fpl rotation lock")[-1])
@@ -1186,7 +1192,8 @@ class StyledDisplay(StyledBase):
             st = self.state()
             return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
         self.assertFalse(any(n.startswith("Aura") for n in notes()))         # no field: no line
-        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
+        g.lua.execute('Mock.addon.rotation.R.aura = '
+                      '{ name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
         self.assertEqual(notes()[0], "Aura: Devotion (now Retribution)")
         drawn = g.ns.rotationView.drawn
         self.state()
@@ -1195,7 +1202,8 @@ class StyledDisplay(StyledBase):
         self.assertEqual(notes()[0], "Aura: Devotion (none up)")
         g.slash("/fpl rotation compact")
         self.assertEqual(notes(), ["Aura: Devotion (none up)"])            # compact keeps it
-        g.lua.execute('Mock.addon.rotation.R.aura = { name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
+        g.lua.execute('Mock.addon.rotation.R.aura = '
+                      '{ name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
         self.assertEqual(notes(), [])                                      # already up: nothing
         g.lua.execute("Mock.addon.rotation.R.aura = nil")
         self.assertEqual(notes(), [])

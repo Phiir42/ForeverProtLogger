@@ -78,7 +78,8 @@ class AuctionPricesTest(unittest.TestCase):
     def test_prices_by_item_id(self):
         first = {k: ITEMS[k] for k in ("13454", "13935", "gr:15231:15", "suffixes")}
         second = {k: ITEMS[k] for k in ("20750", "92")}
-        realms = ap.load(self.write({"PvE Horde": [first, second], "Other": [{"13454": record(1, {DAY: (1, None, 1)})}]}))
+        realms = ap.load(self.write({"PvE Horde": [first, second],
+                                     "Other": [{"13454": record(1, {DAY: (1, None, 1)})}]}))
         self.assertEqual(set(realms), {"PvE Horde", "Other"})
         prices = realms["PvE Horde"]
         self.assertEqual(set(prices), {13454, 13935, 20750, 92})       # no random-suffix keys, no flags
@@ -162,9 +163,11 @@ class ConsumablesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "c.yaml"
             for text in ("consumables:\n  - {name: A, item: 1, level: 1, kind: elixir, group: g, effect: {}}\n",
-                         "consumables:\n  - {name: A, item: 1, level: 1, kind: pie, group: g, minutes: 5, effect: {}}\n",
+                         "consumables:\n  - "
+                         "{name: A, item: 1, level: 1, kind: pie, group: g, minutes: 5, effect: {}}\n",
                          "consumables:\n  - {name: A, item: 1, level: 1, kind: food, group: g, minutes: 5}\n",
-                         "consumables:\n  - {name: A, item: 1, level: 1, kind: food, group: g, minutes: 5, effect: {}}\n"
+                         "consumables:\n  - "
+                         "{name: A, item: 1, level: 1, kind: food, group: g, minutes: 5, effect: {}}\n"
                          "  - {name: B, item: 1, level: 1, kind: food, group: g, minutes: 5, effect: {}}\n"):
                 path.write_text(text, encoding="utf-8")
                 with self.assertRaises(ValueError):
@@ -216,7 +219,8 @@ class ConsumablesTest(unittest.TestCase):
 
     def test_the_buying_order_follows_each_groups_hull(self):
         table = [self.row("Cheap", "a", 10, 1.0), self.row("Middle", "a", 11, 3.0), self.row("Best", "a", 20, 4.0),
-                 self.row("Worse", "a", 9, 2.0), self.row("Other", "b", 6, 1.0), self.row("Later", "b", 50, 1.0, level=55),
+                 self.row("Worse", "a", 9, 2.0), self.row("Other", "b", 6, 1.0),
+                 self.row("Later", "b", 50, 1.0, level=55),
                  self.row("Potion", "c", 99, 1.0, kind="potion"), self.row("Unpriced", "d", 5, None)]
         steps = cs.ladder(table, 48)
         self.assertEqual([(s["row"]["name"], s["replaces"] and s["replaces"]["name"]) for s in steps],

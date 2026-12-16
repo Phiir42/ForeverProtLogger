@@ -118,7 +118,8 @@ def observation(p, trace):
     for guid, enemy in trace["targets"].items():
         if not enemy.get("npc_id") or enemy["first"] is None:
             continue
-        incoming = [e for e in trace["incoming_damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
+        incoming = [e for e in trace["incoming_damage"] if e["target"] == guid
+                    and e["event"] in combatlog_lines.DAMAGE_EVENTS]
         outgoing = [e for e in trace["damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
         stop = enemy["death"]
         if stop is None and len(kills[guid]) == 1:
@@ -148,12 +149,15 @@ def observation(p, trace):
     for hit in trace["damage"]:
         if hit.get("name") in ("Touch of the Grave", "Hammer of Wrath") and not hit.get("miss_type"):
             supplemental[hit["name"]] += hit["amount"]
-    return dict(supplemental=supplemental, arcs=arcs, lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
-                other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"], profile=label, seconds=p["duration_s"],
+    return dict(supplemental=supplemental, arcs=arcs, lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants),
+        shield=sum(a for _, _, a in grants)),
+                other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"],
+                profile=label, seconds=p["duration_s"],
                 boss_exclusion=boss_sample_exclusion(p), level=median(levels) if levels else None,
                 swings=len(p.get("incoming_swing_times", [])), raw=median(raw) if raw else None,
                 t0=p["t0"], t1=p["t1"], duration_s=p["duration_s"],
-                damage=sum(e["amount"] for e in trace["incoming_damage"] if e["event"] in combatlog_lines.DAMAGE_EVENTS),
+                damage=sum(e["amount"] for e in trace["incoming_damage"]
+                           if e["event"] in combatlog_lines.DAMAGE_EVENTS),
                 threat=None, cap=cap, mana=start, end=end, enemies=enemies)
 
 
@@ -208,7 +212,8 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
              "| Dungeon | Pulls | Metric | Pairs | Predicted | Observed | Bias | Mean absolute error |",
              "|---|---:|---|---:|---:|---:|---:|---:|"]
     for zone,n in sorted(Counter(r["zone"] for r in rows).items()):
-        for key,label in (("seconds","Seconds"),("damage","Damage taken"),("end","Ending mana"),("threat","Target threat/s")):
+        for key,label in (("seconds","Seconds"),("damage","Damage taken"),("end","Ending mana"),
+                          ("threat","Target threat/s")):
             vals = pairs[zone,key]
             stats = "— | — | — | —"
             if vals:
@@ -221,7 +226,8 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
               "| Effect | Opportunities | Expected | Observed |", "|---|---:|---:|---:|"]
     totals = defaultdict(Counter)
     for check in wisdom.get("checks", []):
-        totals[check["effect"]+" Wisdom / "+check["trigger"]].update(n=check["n"], pred=check["expected"], hits=check["hits"])
+        totals[check["effect"]+" Wisdom / "+check["trigger"]].update(n=check["n"], pred=check["expected"],
+            hits=check["hits"])
     import defense_observations as defense_calibration
     for _, key, n, expected, hits in defense_calibration.summarize(defense.get("sessions", {}))[1]:
         totals[key].update(n=n, pred=expected, hits=hits)
@@ -284,7 +290,8 @@ def describe_profiles(entries):
     for e in entries:
         if previous != e["zone"]:
             previous = e["zone"]
-            lines += ["", f"## {previous}", "", "| Enemy (ID) | Level / max HP (count) | Seen | Deaths | Lifetime | Mean damage | Peak | "
+            lines += ["", f"## {previous}", "",
+                      "| Enemy (ID) | Level / max HP (count) | Seen | Deaths | Lifetime | Mean damage | Peak | "
                       "Incoming hits | School resistance (resisted / dealt + resisted) | Companions |",
                       "|---|---|---:|---:|---:|---:|---:|---|---|---|"]
         life = f"{e['life']:.1f}s" if e["life"] is not None else "—"
@@ -338,7 +345,8 @@ def refresh(cfg, db, sv, root=ROOT):
                 row["end"] = None
     rows = [r for s in sessions.values() for r in s["rows"]]
     # A character save may provide target samples after the native file has stopped growing.
-    pairs, _ = fpl_logs.match_pulls(addons, rows, cfg["export"]["match_tolerance_s"], min_cover=cfg["export"]["min_match_cover"])
+    pairs, _ = fpl_logs.match_pulls(addons, rows, cfg["export"]["match_tolerance_s"],
+                                    min_cover=cfg["export"]["min_match_cover"])
     matches = defaultdict(list)
     for a,p in pairs:
         if p and a["instance"]["name"] == p["zone"]:

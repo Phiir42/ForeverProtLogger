@@ -83,7 +83,8 @@ class EncounterScores(unittest.TestCase):
         errors = weight_errors({"Stamina": 1.0, "Armor": 0.1, "Agility": 2.0, "Fire resistance": 0.0})
         self.assertEqual(errors, {"Armor": round(0.1 * WEIGHT_ERROR["Armor"], 4),
                                   "Agility": 2.0 * DEFAULT_WEIGHT_ERROR})
-        self.assertAlmostEqual(score_margin(errors, {"Stamina": 30, "Armor": 100}), round(10 * WEIGHT_ERROR["Armor"], 2))
+        self.assertAlmostEqual(score_margin(errors, {"Stamina": 30, "Armor": 100}),
+                               round(10 * WEIGHT_ERROR["Armor"], 2))
         self.assertAlmostEqual(score_margin({}, {"Stamina": 5}, weapon=10), round(10 * WEIGHT_ERROR["Attack power"], 2))
         data = inputs_file()
         items = data["items"]
@@ -165,7 +166,8 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertEqual(items["bags"], [])
         self.assertEqual(result["replacements"], {
-            3: dict(delta=0, survival=0, margin=0, caveats=["Lost set effect outside score", "Unrecognized effect, lost: Test effect"])
+            3: dict(delta=0, survival=0, margin=0, caveats=["Lost set effect outside score",
+                "Unrecognized effect, lost: Test effect"])
         })
 
         worn.update(pieces=4, active=[piece["text"] for piece in pieces[:2]], active_lines=pieces[:2])
@@ -487,7 +489,8 @@ class WornEffects(unittest.TestCase):
 class Movement(unittest.TestCase):
     def test_movement_lines_parse(self):
         import model_modes
-        self.assertEqual(model_modes.movement_line("Equip: Movement speed reduced by 25%."), {"Movement speed (%)": -25.0})
+        self.assertEqual(model_modes.movement_line("Equip: Movement speed reduced by 25%."),
+                         {"Movement speed (%)": -25.0})
         self.assertEqual(model_modes.movement_line("Equip: Swim speed increased by 33%."), {"Swim speed (%)": 33.0})
         self.assertEqual(model_modes.movement_line("Enchanted: +5 Stamina and Minor Speed Increase"),
                          {"Movement speed (%)": 4.0})
@@ -500,7 +503,7 @@ class Movement(unittest.TestCase):
         self.assertLess(run["slow"]["value"], 0)
         self.assertGreater(run["fast"]["value"], 0)
         self.assertAlmostEqual(run["swim"]["value"], run["slow"]["value"])
-        self.assertLess(run["fast"]["value"], -run["slow"]["value"])     # 1/speed: slowing costs more than speeding gains
+        self.assertLess(run["fast"]["value"], -run["slow"]["value"])  # 1/speed: slowing costs more than speeding gains
 
     def test_a_cloak_scores_land_movement_and_shows_its_swim_speed_underwater(self):
         data = inputs_file()

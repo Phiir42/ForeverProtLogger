@@ -17,7 +17,8 @@ NULL = "0000000000000000"
 LOG = "WoWCombatLog-121026_120000.txt"
 SNAPSHOT = {
     "talents": {"nodes": [
-        {"name": "Improved Judgement", "rank": 2, "desc_rank": "Decreases the cooldown of your Judgement ability by 2 sec."},
+        {"name": "Improved Judgement", "rank": 2,
+         "desc_rank": "Decreases the cooldown of your Judgement ability by 2 sec."},
         {"name": "Holy Shield", "rank": 1, "desc_rank": "Each block expends a charge. 4 charges."},
     ]},
     "spellbook": {"spells": [

@@ -224,7 +224,8 @@ def ground_lines(rows):
         for name, cost, mana, threat in last_ground_options(row["pull"], time):
             lower = name.removeprefix("Consecration (").removesuffix(")")
             left = row["pull"].duration - time
-            comparisons.append(f"| {i} | {left:.1f} | {recorded} → {lower} | {cost:.0f} | {mana:+.1f} | {threat:+.1f} |")
+            comparisons.append(f"| {i} | {left:.1f} | {recorded} → {lower} | {cost:.0f} | {mana:+.1f} "
+                               f"| {threat:+.1f} |")
     if comparisons:
         lines += ["| Pull | Seconds left | Rank change | Cost saved | Ending mana change | Threat change |",
                   "|---:|---:|---|---:|---:|---:|", *comparisons]
@@ -403,12 +404,14 @@ def creed_lines(rows):
              "aura time carried into the pull. Differing damage counts hits covered by only one method. "
              "These are recorded damage amounts, not damage prevented. A missing removal beyond the expected "
              "duration or an unmatched removal leaves coverage unknown.", "",
-             "| Pull | Holy Strikes | Applications and refreshes | Uptime | Total damage | Log | Timing check | Differing damage |",
+             "| Pull | Holy Strikes | Applications and refreshes | Uptime | Total damage | Log | "
+             "Timing check | Differing damage |",
              "|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for i, c in entries:
         uptime = f"{c['seconds']/c['length']:.1%}" if c["valid"] and c["length"] else "Unknown"
         log, diff = (c["covered"], c["different"]) if c["valid"] else ("Unknown", "Unknown")
-        lines.append(f"| {i} | {c['strikes']} | {c['starts']} | {uptime} | {c['total']} | {log} | {c['modeled']} | {diff} |")
+        lines.append(f"| {i} | {c['strikes']} | {c['starts']} | {uptime} | {c['total']} | {log} | "
+                     f"{c['modeled']} | {diff} |")
     scenarios = [(i, c["timing"]) for i, c in entries if c["timing"] and c["timing"]["swings"]]
     if scenarios:
         lines += ["", "### Moving Holy Strike", "",
@@ -572,7 +575,8 @@ def describe(zone, data, rows):
     lines.extend(ground_lines(rows))
     lines += ["", "## Simulated alternatives", "",
               f"Snapshot #{data['snapshot']['id']} at level {data['snapshot']['level']}, combat level "
-              f"{', '.join(map(str, data['selection']['pull_levels']))}. Compared {len(comparable)} of {len(rows)} pulls. "
+              f"{', '.join(map(str, data['selection']['pull_levels']))}. Compared {len(comparable)} "
+              f"of {len(rows)} pulls. "
               f"Each pair uses {performance_trials.RUNS} event trials per order. The recorded casts compete with "
               "orders that preserve utility casts. Selection checks survival, threat and damage. The first trial "
               "supplies the example casts. An independent payment replay checks legality and prevention before "
@@ -588,7 +592,8 @@ def describe(zone, data, rows):
     lines += ["", "## Cast review"]
     for i, row in enumerate(rows, 1):
         lines += _cast_review(i, row)
-    skipped = [s for s in data["per_pull"] if s.get("skip") or s.get("start_mana") is None or (s.get("length") or 0) <= 0]
+    skipped = [s for s in data["per_pull"] if s.get("skip") or s.get("start_mana") is None
+               or (s.get("length") or 0) <= 0]
     if skipped:
         lines += ["", "## Excluded records", ""]
         for s in skipped:

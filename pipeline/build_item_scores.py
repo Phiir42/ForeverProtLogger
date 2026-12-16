@@ -54,7 +54,8 @@ def main():
             cache["catalog"] = candidate_items.catalog(cache, cands, spec)
         notes = inventory_review.contribution_text(cache, inventory, item_key)
         payload = lua(gear_payload.for_addon(cache, notes))
-        write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
+        write_atomic(args.out,
+                     "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
             import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces, gear_only=True)

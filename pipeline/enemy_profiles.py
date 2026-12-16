@@ -16,4 +16,5 @@ if __name__ == "__main__":
     from pathlib import Path
     import fpl_common
     result = refresh(fpl_common.load_constants(), Path(fpl_common.REPO) / "inputs" / "auto")
-    print(f"{len(result['kinds'])} enemy kinds written to inputs/auto/enemy-kinds.md" if result else "No enemy swings found")
+    print(f"{len(result['kinds'])} enemy kinds written to inputs/auto/enemy-kinds.md" if result
+          else "No enemy swings found")

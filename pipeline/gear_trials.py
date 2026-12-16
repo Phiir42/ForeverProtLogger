@@ -125,7 +125,8 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                 event[name][1] += result.threat
                 event[name][2] += sum(result.damage_by_source.values())
 
-    # Survival uses total damage, or health missing at the lowest point, per completed pull. Threat and damage use actual elapsed time.
+    # Survival uses total damage, or health missing at the lowest point, per completed pull. Threat and damage use
+    # actual elapsed time.
     for name, totals in event.items():
         totals[1] /= elapsed[name]
         totals[2] /= elapsed[name]
@@ -317,7 +318,8 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
     if not check_exposure:
         damage = ("health missing at the lowest point, with the group healer" if healer
                   else "total melee damage")
-        yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / {damage})."
+        yield (f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change "
+               f"in log(HP / {damage}).")
         for name in controls:
             yield f"\nControl: in the event simulation {CONTROLS[name]}."
     for band, row in bands.items():
@@ -333,7 +335,8 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
             yield from exposure(ch, weighted, band, summary, choice, runs)
             continue
         if summary["light"]["grants"]:
-            yield f"\nLight's Fury grants {summary['light']['share']:.1%} of seal damage ({summary['light']['grants']} grants)."
+            yield (f"\nLight's Fury grants {summary['light']['share']:.1%} of seal damage "
+                   f"({summary['light']['grants']} grants).")
         yield "\n| Item stat | Added | Survival | TPS change (%) | DPS change (%) |"
         yield "|---|---:|---:|---:|---:|"
         for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks, controls,

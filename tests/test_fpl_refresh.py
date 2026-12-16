@@ -123,7 +123,8 @@ class Reference(unittest.TestCase):
             (root / "inputs").mkdir()
             per_pull = [dict(log="a", index=1), dict(log="a", index=2), dict(log=None, index=None, skip="short")]
             export = root / "new.json"
-            export.write_text(json.dumps(dict(snapshot=dict(level=48), selection=dict(instance="ZF"), per_pull=per_pull)))
+            export.write_text(json.dumps(dict(snapshot=dict(level=48), selection=dict(instance="ZF"),
+                                              per_pull=per_pull)))
             (root / "inputs" / "other.json").write_text(json.dumps(dict(
                 snapshot=dict(level=47), selection=dict(instance="ZF"), per_pull=per_pull[:1])))
             (root / "inputs" / "ref.json").write_text(json.dumps(dict(
@@ -355,7 +356,8 @@ class Refresh(unittest.TestCase):
                 return True
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
-                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
+                           "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
                        mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
@@ -376,7 +378,8 @@ class Refresh(unittest.TestCase):
             for name in ("ItemScoreData.lua", "RotationData.lua"):
                 (root / "addon" / name).write_text("built")
             (root / "addon" / "ForeverProtLogger.toc").write_text("Rotation.lua\n")   # a deploy cut short
-            with mock.patch.object(fr.table_install, "install_tables", return_value=(False, "run deploy.ps1")) as install:
+            with mock.patch.object(fr.table_install, "install_tables", return_value=(False,
+                "run deploy.ps1")) as install:
                 self.assertFalse(fr.refresh("sv")[0])
             install.assert_called_once()
             (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\n")
@@ -407,7 +410,8 @@ class Refresh(unittest.TestCase):
                 return True
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
-                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
+                           "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
                        mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
@@ -449,7 +453,8 @@ class Refresh(unittest.TestCase):
             root = Path(d)
             (root / "inputs").mkdir()
             (root / "addon").mkdir()
-            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            (root / "addon"
+             / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
             snap = {"id": 21}
             run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
             failing, hung, ran = set(), set(), {}
@@ -467,7 +472,8 @@ class Refresh(unittest.TestCase):
                 return True
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
-                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr,
+                           "runs", return_value=[run]),
                        mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fpl_common, "load_constants", return_value={}),
                        mock.patch.object(fr.fpl_sv, "load_sv", return_value={}),
@@ -511,7 +517,8 @@ class Refresh(unittest.TestCase):
             root = Path(d)
             (root / "inputs").mkdir()
             (root / "addon").mkdir()
-            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            (root / "addon"
+             / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
             items = root / fr.PLAN_ITEMS
             items.parent.mkdir(parents=True)
             items.write_text("items: []\n")
@@ -575,7 +582,8 @@ class Refresh(unittest.TestCase):
                     data = json.loads(out.read_text())
                     zone = args[args.index("--instance") + 1]
                     count = 3 if zone == "Blackfathom Deeps" else 20
-                    data.update(per_pull=[dict(log=zone, index=i, start_mana=1, length=9, zone=zone) for i in range(count)],
+                    data.update(per_pull=[dict(log=zone, index=i, start_mana=1, length=9,
+                                               zone=zone) for i in range(count)],
                                 selection=dict(pull_levels=[48], until=zone))
                     out.write_text(json.dumps(data))
                 return done
@@ -583,7 +591,8 @@ class Refresh(unittest.TestCase):
             with mock.patch.object(fr, "step", side_effect=few):
                 ok, log = fr.refresh("sv")
                 self.assertTrue(ok)
-                self.assertTrue(any("Passed over Blackfathom Deeps" in line and "fewer than 15" in line for line in log), log)
+                self.assertTrue(any("Passed over Blackfathom Deeps" in line and "fewer than 15" in line
+                                    for line in log), log)
                 self.assertEqual(inputs("advice_data.py"), fr.slug(mid) + "_snap21_pooled.json")   # with the 3 pulls
                 levels["Wailing Caverns"] = 20
                 for path in (root / "auto").glob("*.json"):
@@ -599,8 +608,10 @@ class Refresh(unittest.TestCase):
             kept.write_text(json.dumps(dict(snapshot=dict(level=47, id=20), selection=dict(until="2026-12-09T02:25:41"),
                                             per_pull=[dict(log="a", index=1)], FIGHT=dict(MOB_LVL=dict(value=45)))))
             other_level = root / "auto" / "Zul_Farrak_old_snap2.json"   # enemies too far below a level 48 character
-            other_level.write_text(json.dumps(dict(snapshot=dict(level=40, id=2), selection=dict(until="2026-12-10T00:00:00"),
-                                                   per_pull=[dict(log="b", index=1)], FIGHT=dict(MOB_LVL=dict(value=38)))))
+            other_level.write_text(json.dumps(dict(snapshot=dict(level=40, id=2),
+                                                   selection=dict(until="2026-12-10T00:00:00"),
+                                                   per_pull=[dict(log="b", index=1)],
+                                                   FIGHT=dict(MOB_LVL=dict(value=38)))))
             ran.clear()
             ok, log = fr.refresh("sv")
             self.assertTrue(ok)
@@ -620,7 +631,8 @@ class Refresh(unittest.TestCase):
                 ok, log = fr.refresh("sv")
                 self.assertTrue(ok)
                 self.assertEqual(inputs("advice_data.py"), fr.slug(field) + "_snap21.json")
-                self.assertTrue(json.loads((root / "auto" / (fr.slug(field) + "_snap21.json")).read_text())["selection"]["outdoor"])
+                self.assertTrue(json.loads((root / "auto"
+                                            / (fr.slug(field) + "_snap21.json")).read_text())["selection"]["outdoor"])
                 (root / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
                 kept.with_suffix(".away").rename(kept)
             runs.start()
@@ -650,7 +662,8 @@ class Refresh(unittest.TestCase):
 
             for outcome in (None, False):       # rejected, or failed outright (an export from an older exporter)
                 def failing(log, script, *args, outcome=outcome, cache=None):
-                    if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
+                    if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name
+                        for a in args]:
                         return outcome
                     return real_step(log, script, *args)
                 with mock.patch.object(fr, "step", side_effect=failing):

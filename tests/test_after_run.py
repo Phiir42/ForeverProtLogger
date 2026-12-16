@@ -103,7 +103,8 @@ class Summary(unittest.TestCase):
         self.assertIn("- 2-4 attackers (6 pulls): damage taken/s (-10%)", text)
 
     def test_margins_line_names_changes_and_unused_stats(self):
-        errors = dict(runs=9, by="x", stats={"Armor": dict(error=0.65, samples=28), "Hit (1%)": dict(error=0.9, samples=3)})
+        errors = dict(runs=9, by="x", stats={"Armor": dict(error=0.65, samples=28),
+                                             "Hit (1%)": dict(error=0.9, samples=3)})
         previous = dict(stats={"Armor": dict(error=0.71, samples=26)})
         text = ar.summary(row(), errors, previous)
         self.assertIn("measured on 9 runs (x): Armor 0.65 (was 0.71); Hit (1%) 0.90, not used yet.", text)
@@ -112,7 +113,8 @@ class Summary(unittest.TestCase):
 class WeightErrors(unittest.TestCase):
     def run_with(self, armor_own, armor_planner, armor_seed):
         def stats(armor):
-            return {"Stamina": dict(measures(lowest=0.75), hp=4000.0), "Armor": dict(measures(lowest=0.70 + armor), hp=4000.0)}
+            return {"Stamina": dict(measures(lowest=0.75), hp=4000.0),
+                    "Armor": dict(measures(lowest=0.70 + armor), hp=4000.0)}
         own = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_own)) for _ in range(5)]
         level = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_planner)) for _ in range(5)]
         seed = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_seed)) for _ in range(5)]
@@ -131,7 +133,8 @@ class WeightErrors(unittest.TestCase):
     def test_measured_errors_need_enough_samples(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "weight-errors.json"
-            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5, samples=weight_error_file.MEASURED_MIN_SAMPLES),
+            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5,
+                samples=weight_error_file.MEASURED_MIN_SAMPLES),
                                                    "Defense": dict(error=0.2, samples=3)})), encoding="utf-8")
             self.assertEqual(weight_error_file.measured_errors(path), {"Armor": 0.5})
             self.assertEqual(weight_error_file.measured_errors(Path(d) / "missing.json"), {})

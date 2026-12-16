@@ -302,7 +302,8 @@ def validate_casts(data, db, cfg, runs, sessions=None):
                                                      kill_mae_s=mean(map(abs, conditional_errors)),
                                                      last_kill_mae_s=mean(map(abs, conditional_last))),
                 damage_stages={k: dict(error=sum(v), mae=mean(map(abs, v))) for k, v in stages.items()},
-                threat_error=sum(abs(x-y) for x, y in threat) / sum(x for x, y in threat) if any(x for x,y in threat) else None,
+                threat_error=sum(abs(x-y) for x, y in threat) / sum(x for x, y in threat) if any(x
+                    for x, y in threat) else None,
                 kill_bias_s=mean(errors), kill_mae_s=mean(map(abs, errors)), last_kill_mae_s=mean(map(abs, duration)),
                 taken_observed=sum(x for x, y in taken), taken_predicted=sum(y for x, y in taken),
                 taken_mae=mean(abs(x - y) for x, y in taken))

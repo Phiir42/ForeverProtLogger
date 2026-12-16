@@ -120,7 +120,8 @@ def chain_lines(chains):
     yield ""
     yield ("Each run uses the recorded opening mana plus the previous pull's surplus or deficit against "
            "the recorded casts in the same trial. The plan drinks when it would open below both the recorded mana and "
-           f"{100 * RESERVE:.0f}% of maximum. Threat per second counts drinking time. Advice minus your casts, mean over "
+           f"{100 * RESERVE:.0f}% of maximum. Threat per second counts drinking time. Advice minus "
+           f"your casts, mean over "
            "runs.")
     yield ""
     yield ("| Run | Pulls | Threat/s yours | Threat/s % | Damage taken % | Extra drinking (s) | Lowest health "

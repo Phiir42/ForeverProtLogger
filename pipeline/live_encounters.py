@@ -746,7 +746,8 @@ BOSS_BAND = "Single boss"
 
 
 def installed_orders(path):
-    """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without one."""
+    """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without
+    one."""
     from slpp import slpp as lua
     try:
         text = path.read_text(encoding="utf-8")
@@ -813,7 +814,8 @@ def checked_order(cases, start, mana_value, qualifying, justice):
 def refine(ch, sessions, cumulative, installed=None):
     """Only bands with verified multi-session HP and recorded geometry can replace an order: the pack bands and,
     by the owner's decision of 16 December 2026, the boss band. Every pull is played with the group healer: a
-    dungeon pull of 2 or more attackers had one in most logs (docs/parser-validation.md). `installed` holds the orders of the table built before (installed_orders); each
+    dungeon pull of 2 or more attackers had one in most logs (docs/parser-validation.md). `installed` holds the
+    orders of the table built before (installed_orders); each
     band's comparison starts from its installed order, so the shown order changes only when another one wins on
     both trial batches and the confirmation."""
     level = ch.char["LEVEL"]

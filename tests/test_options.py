@@ -71,7 +71,8 @@ class Options(unittest.TestCase):
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
             "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
-            "profile", "buttons", "emergency", "cleanse_overlay", "autolog", "threat", "armor_warning", "minimap", "debug")))
+            "profile", "buttons", "emergency", "cleanse_overlay", "autolog", "threat", "armor_warning",
+            "minimap", "debug")))
         self.assertEqual(g.G.FPLTestInitializers, 20)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
@@ -212,7 +213,8 @@ class Options(unittest.TestCase):
         g = self.start()
         button = g.G.ForeverProtLoggerMinimapButton
         self.assertIsNotNone(button)
-        self.assertTrue(g.lua.eval("ForeverProtLoggerMinimapButton:GetParent() == Minimap"))        # where EllesmereUIMinimap looks for buttons
+        # where EllesmereUIMinimap looks for buttons
+        self.assertTrue(g.lua.eval("ForeverProtLoggerMinimapButton:GetParent() == Minimap"))
         self.assertGreaterEqual(button.GetWidth(button), 20)
         self.assertTrue(button.IsShown(button))
         self.set("minimap", False)
@@ -236,7 +238,8 @@ class Options(unittest.TestCase):
         self.assertEqual(status(), "Pull size auto, logging on, no gear scores")
         g.slash("/fpl autolog instance")
         g.lua.execute("""
-            ForeverProtLoggerDB.snapshots = { { id = 20, time = time() - 9000 }, { id = 21, time = time() - 3 * 3600 - 60 } }
+            ForeverProtLoggerDB.snapshots = { { id = 20, time = time() - 9000 },
+                { id = 21, time = time() - 3 * 3600 - 60 } }
             FPLGearScores = { snapshot_id = 21 }
         """)
         self.assertEqual(status(), "Pull size auto, logging in dungeons, scores from a snapshot 3 h ago")
@@ -253,7 +256,8 @@ class Options(unittest.TestCase):
             FPLTestIcon = { shown = {} }
             local ldb = { NewDataObject = function(_, name, obj) obj.name = name; FPLTestObject = obj; return obj end }
             local icon = {
-                Register = function(_, name, obj, db) FPLTestIcon.name, FPLTestIcon.obj, FPLTestIcon.db = name, obj, db end,
+                Register = function(_, name, obj, db)
+                    FPLTestIcon.name, FPLTestIcon.obj, FPLTestIcon.db = name, obj, db end,
                 Show = function(_, name) FPLTestIcon.shown[name] = true end,
                 Hide = function(_, name) FPLTestIcon.shown[name] = false end,
             }

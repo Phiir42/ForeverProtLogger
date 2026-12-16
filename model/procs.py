@@ -125,7 +125,8 @@ class Wisdom:
     fury_returns: float = 1.
 
     def gain(self, trigger, seal, judged):
-        lands = self.judge_landing if trigger == "Judgement of Fury" else 1 if trigger == "Consecration" else self.landing
+        lands = (self.judge_landing
+            if trigger == "Judgement of Fury" else 1 if trigger == "Consecration" else self.landing)
         multiple = self.fury_returns if trigger == "Judgement of Fury" else 1.
         return multiple * self.scale * lands * ((self.seal.get(trigger, 0) * self.seal_amount if seal else 0)
                                      + (self.judged.get(trigger, 0) * self.judged_amount if judged else 0))

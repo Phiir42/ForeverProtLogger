@@ -25,7 +25,8 @@ class LiveGrid(unittest.TestCase):
         for best in ("Crusader", "Wisdom", "Hold", "Late"):
             for extra in (0, 9.99, 10, 11):
                 choices = [dict(best="Fury", spend=100), dict(best=best, spend=100 - extra)]
-                with patch.object(se, "score", side_effect=choices), patch.object(se.le, "select", return_value=choices[1]):
+                with patch.object(se, "score", side_effect=choices), patch.object(se.le, "select",
+                    return_value=choices[1]):
                     self.assertEqual(se.pick((base, None, None), [1, 2], 0, 1, 0), best if extra >= 10 else "Fury")
 
     def test_wisdom_must_win_on_new_seeds_and_at_half_returns(self):

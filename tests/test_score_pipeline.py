@@ -141,7 +141,8 @@ class ScorePipeline(unittest.TestCase):
         )
         self.out.write_text(json.dumps(export), encoding="utf-8")
         listed = root / "candidates.yaml"
-        listed.write_text("items:\n  - {name: Listed Drape, id: 300006, equip_loc: INVTYPE_CLOAK, stats: {Stamina: 20}}\n",
+        listed.write_text("items:\n  - {name: Listed Drape, id: 300006, "
+                          "equip_loc: INVTYPE_CLOAK, stats: {Stamina: 20}}\n",
                           encoding="utf-8")
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--logs", log,
                     "--out", self.score_file, "--candidates", listed)
@@ -203,7 +204,8 @@ class ScorePipeline(unittest.TestCase):
             local tip = GameTooltip
             tip:SetText("Cursed Murloc Eye")
             FPLTestItemPostCall(tip, {id=273840, hyperlink="|Hitem:273840|h[Cursed Murloc Eye]|h",
-                lines={{leftText="Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."}}})
+                lines={{leftText="Equip: Spells and attacks deal 2 Shadow damage. " ..
+                    "Deals 4 times as much damage to Murlocs."}}})
             previewLines = {}
             for i=1,tip:NumLines() do previewLines[i] = _G["GameTooltipTextLeft"..i]:GetText() or "" end
         """)
@@ -231,7 +233,8 @@ class ScorePipeline(unittest.TestCase):
         logs = fpl_logs.find_logs(CONSTS, None, start, end)
         if not any("120826_223605" in path for path in logs):
             self.skipTest("the native Zul'Farrak log is unavailable")
-        self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
+        self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04",
+                    "--until", "2026-12-09T02:30",
                     "--instance", "Zul'Farrak", "--no-diff", "--out", self.out)
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--out",
                     self.score_file, "--history", self.out.with_name("absent-history.json"))

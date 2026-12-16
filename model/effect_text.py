@@ -1,7 +1,8 @@
 """Effect outcomes read from the part of a tooltip line after its trigger, and the number and stat words they use.
 
 outcomes(rest) gives the effect records' kind fields for one line ("stats", "damage", "heal", "mana", "absorb",
-"extra_attacks", "enemy_slow", "enemy_armor"), or None when no pattern here reads it; model/item_effect_rules.py reads the phrasings these patterns leave.
+"extra_attacks", "enemy_slow", "enemy_armor"), or None when no pattern here reads it; model/item_effect_rules.py
+reads the phrasings these patterns leave.
 model/item_effects.py adds the trigger, chance and cooldown.
 """
 import re
@@ -200,7 +201,8 @@ def _heal_mana(r):
         return [dict(kind="damage", amount=_n(m.group(1)), school=m.group(2), targets=1)]
     # Heals: "heal for 14 to 22", "heal for 88to_lc132 and generate 10 Rage" (Wowhead's text), "restore 100 health
     # and mana over 5 sec"
-    m = re.match(r"^heal (?:you |yourself )?for " + NUM + r"(?: ?to(?:_lc)? ?" + NUM + r")?(?: and generate \d+ Rage)?$",
+    m = re.match(r"^heal (?:you |yourself )?for " + NUM + r"(?: ?to(?:_lc)? ?" + NUM
+                 + r")?(?: and generate \d+ Rage)?$",
                  r)
     if m:
         return [dict(kind="heal", amount=_range(m.group(1), m.group(2)))]

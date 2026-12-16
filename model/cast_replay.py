@@ -155,7 +155,8 @@ class _Fight:
                  initial_shield_charges=None, initial_crusader_remaining=0, initial_consecration_remaining=0,
                  initial_spirit_delay=0, initial_wisdom_remaining=0, target_counts=(), shield_opportunities=None,
                  crusader_refresh_times=(), mana_events=(), blocked_windows=(), shield_refund_events=None,
-                 observed_shield_windows=(), spent_shields=(), initial_refund_icd_remaining=0, initial_consecration_action=GROUND,
+                 observed_shield_windows=(), spent_shields=(), initial_refund_icd_remaining=0,
+                 initial_consecration_action=GROUND,
                  mana_caps=(), crusader_windows=(), crusader_cast_limits=None, initial_crusader_limit=inf):
         if not isfinite(duration) or duration <= 0 or not isfinite(rules.max_mana) or rules.max_mana <= 0:
             raise ValueError("Positive fight duration and maximum mana are required")
@@ -226,7 +227,8 @@ class _Fight:
             state = self.initial
             state.ticks = min(rules.consecration_ticks,
                               int((initial_consecration_remaining + EPSILON) / rules.consecration_tick_interval) + 1)
-            state.next_tick = max(0, initial_consecration_remaining - (state.ticks - 1) * rules.consecration_tick_interval)
+            state.next_tick = max(0,
+                                  initial_consecration_remaining - (state.ticks - 1) * rules.consecration_tick_interval)
             state.ground_spell = initial_consecration_action
         if initial_refund_icd_remaining > 0:
             self.initial.recent_refunds = ((initial_refund_icd_remaining - rules.shield_refund_icd, 1.0),)
@@ -440,7 +442,8 @@ class _Fight:
                     same_cast = observed_shield and any(
                         abs(start - (result.shield_end - self.rules.shield_duration)) <= .025
                         and start - .025 <= end <= stop + .025 for start, stop in self.observed_shield_windows)
-                    fraction = base_fraction if observed_shield and not (shield_active or recent_shield or same_cast) else 1
+                    fraction = base_fraction if observed_shield and not (shield_active
+                        or recent_shield or same_cast) else 1
                     self.refund(result, end, amount, fraction, postpone=i in late_refunds)
                 if self.timed_refunds and used and self.rules.shield_refund_mana:
                     # Expected charges can outlast a recorded shield. A moved cast gets its own opportunities.
@@ -512,8 +515,8 @@ class _Fight:
 
     def finish_cast(self, result, name, time):
         """Apply a completed cast of name at time to result: pay its mana, start the five-second spirit rule, credit
-        Wisdom returns, apply its threat, prevented damage, seal, Judgement debuff, Holy Shield charges or ground
-        ticks."""
+        Wisdom returns, apply its threat, prevented damage, seal, Judgement debuff, Holy
+        Shield charges or ground ticks."""
         r = self.rules
         a = r.actions[name]
         # Hammer of Wrath can regenerate mana during its cast. Eligibility

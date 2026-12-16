@@ -286,7 +286,8 @@ class PerformanceReport(unittest.TestCase):
 
     def test_timing_diagnostics_do_not_inflate_total(self):
         def row(gain, issues):
-            actual = SimpleNamespace(threat=100, issues=issues, casts=[(0, "Strike")], damage_taken=10, mana_remaining=5)
+            actual = SimpleNamespace(threat=100, issues=issues, casts=[(0, "Strike")], damage_taken=10,
+                                     mana_remaining=5)
             alt = SimpleNamespace(threat=100+gain, casts=[(0, "Hit")], damage_taken=9, mana_remaining=3)
             pull = SimpleNamespace(actual=actual, rules=SimpleNamespace(base_damage_per_second=10), duration=4)
             return dict(saved=self.saved, label="Boss", damage=10, casts=Counter(Strike=1), died=False,

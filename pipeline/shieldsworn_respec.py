@@ -101,7 +101,8 @@ def report(base, mobs_list, length, start, step, width, shared_cooldown=False, k
     talents."""
     fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
     lines = ["# Shieldsworn " + ("by level 52, keeping Pursuit of Justice" if keep_pursuit else "respec"), "",
-             *(["Stats, spell ranks and enemies stay level 48's; only the talents change.", ""] if keep_pursuit else []),
+             *(["Stats, spell ranks and enemies stay level 48's; only the talents change.",
+                ""] if keep_pursuit else []),
              f"Level {base.char['LEVEL']:g} against level {fight0['MOB_LVL']:g} enemies, pull {length:g} s, starting "
              f"mana {start:.0%}. Threat and damage taken per second for each build's best priority.",
              "Shield Specialization: " + ("each strike's proc waits on and starts the blocks' 3 s cooldown (low case)."
@@ -122,7 +123,8 @@ def report(base, mobs_list, length, start, step, width, shared_cooldown=False, k
     ordered = sorted(rows, key=lambda name: tp.value(ctx, rows[name], current), reverse=True)
     lines += [f"Each priority uses {tp.TRIALS} paired trials with a healer. Builds are sorted by the talent "
               "planner's combined value in Stamina equivalents.", ""]
-    head = "| Build | " + " | ".join(f"{m} {'enemy' if m == 1 else 'enemies'}: threat / taken" for m in mobs_list) + " |"
+    head = "| Build | " + " | ".join(f"{m} {'enemy' if m == 1 else 'enemies'}: threat / taken"
+                                     for m in mobs_list) + " |"
     lines += [head, "|---|" + "---:|" * len(mobs_list)]
     for name in ordered:
         cells = []

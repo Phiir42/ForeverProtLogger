@@ -169,7 +169,8 @@ def gear_lines(rows):
              "Eight event trials per order on one enemy for 60 seconds, starting at half mana with no seal. "
              "This diagnostic changes weapon damage, speed and convertible stats. It keeps worn procs fixed. "
              "Mana kept excludes overflow. The live advice uses the cumulative history.", "",
-             "| Item | Plan | Threat/s | Wisdom threat/s | Gross mana | Kept mana | End mana | Holy Strikes | Consecrations |",
+             "| Item | Plan | Threat/s | Wisdom threat/s | Gross mana | Kept mana | End mana | Holy "
+             "Strikes | Consecrations |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for r in rows:
         name = r["name"].replace("|", r"\|")
@@ -201,7 +202,8 @@ def describe(plan):
         lines.append(f"- {name} — {sample['count']} returns over {sample['seconds']:.1f} s "
                      f"in {sample['pulls']} pulls, {rate}.")
     if any(0 < s["count"] < 10 for s in plan["samples"].values()):
-        lines += ["", "Fewer than ten returns were observed for at least one effect. Treat Wisdom estimates as tentative."]
+        lines += ["", "Fewer than ten returns were observed for at least one effect. Treat Wisdom "
+                  "estimates as tentative."]
     for up in (False, True):
         names = list(next(r for r in plan["rows"] if r["up"] == up)["scores"])
         lines += ["", "### " + ("Fury active with 30 seconds remaining" if up else "No active seal"), "",

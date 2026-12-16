@@ -190,7 +190,8 @@ def target_spans(pull, parsed, events, single_target, lag=0.0, lead=0.0):
 def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_casts=()):
     """One row per pair of consecutive readings on the same mob (on the same target serial when the mob is unknown):
     the change in threat value and what you did in between (log time in (previous reading, this reading], shifted by
-    `lag`). A target change in between doesn't matter, since the log gives what you did to that mob. on_target: damage, misses and
+    `lag`). A target change in between doesn't matter, since the log gives what you did to that mob. on_target:
+    damage, misses and
     auras on the target's GUID, by ability. other: heals, mana gains and casts not aimed at the target, which spread
     threat over every mob. no_threat: casts without a target listed in no_threat_casts, measured to add no threat of
     their own (Consecration's ticks count on the target). Auras on other mobs are left out.
@@ -380,7 +381,8 @@ def rf_lines(fit, rf, *, active=True):
         return ["  too few intervals with only white swings and plain Holy damage on the target"]
     scale = 100 if fit["phys"] > 10 else 1       # the game may count threat in hundredths
     unit = " (assuming threat in hundredths)" if scale == 100 else ""
-    physical = f"  physical {fit['phys']:.3f} +/- {fit['phys_se']:.3f} threat per damage over {fit['n']} intervals{unit}"
+    physical = (f"  physical {fit['phys']:.3f} +/- {fit['phys_se']:.3f} threat per damage over {fit['n']} "
+                f"intervals{unit}")
     if active:
         physical += f": a bonus to all threat of {fit['phys'] / scale - 1:.0%}"
         if rf:
@@ -519,7 +521,8 @@ def run(db, consts, args, out=None, log_paths=None):
     single = set(tc["single_target"])
     pulls = threat_pulls(db, args)
     if not pulls:
-        print("No pull with threat samples. ForeverProtLogger 0.3.0 and later record them. Use /reload after a pull to save.",
+        print("No pull with threat samples. ForeverProtLogger 0.3.0 and later record them. Use /reload "
+              "after a pull to save.",
               file=out)
         return 1
     lag = args.lag if args.lag is not None else tc["lag_s"]
@@ -550,7 +553,8 @@ def run(db, consts, args, out=None, log_paths=None):
         last = bisect.bisect_right(events, hi, lo=first, key=event_time)
         ev = events[first:last]         # the pull's own lines: earlier ones would bring in mobs of earlier pulls
         if not any(e["kind"] not in ("died", "player_aura", "header") for e in ev):
-            print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)", file=out)
+            print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)",
+                  file=out)
             continue
         data.append((p, parsed, ev))
         rows, spans = intervals(p, parsed, ev, lag, single, **options)
@@ -586,7 +590,8 @@ def run(db, consts, args, out=None, log_paths=None):
         for r in scan:
             a = f" ({r['changes_with_events'] / r['changes']:.0%})" if r["changes"] else ""
             b = (f"{r['no_change_without_events']}/{r['no_change']} quiet intervals "
-                 f"({r['no_change_without_events'] / r['no_change']:.0%})" if r["no_change"] else "no interval without a change")
+                 f"({r['no_change_without_events'] / r['no_change']:.0%})" if r["no_change"]
+                 else "no interval without a change")
             print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes{a}, {b}", file=out)
         here = next((r["no_change"] for r in scan if abs(r["lag"] - lag) < 1e-9), None)
         print("  Only an interval without a change can rule a shift out: a shift that moves later events into earlier "

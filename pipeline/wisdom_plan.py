@@ -46,7 +46,8 @@ JUDGE_SOON = 1.5    # s: a Judgement ready within this long lets the seal change
 def plan_name(below, hold, hold_most=None):
     judge = "always" if below > 1 else f"under {100 * below:.0f}%"
     held = "" if not hold else ", keep the seal" if hold > 1 else f", hold the seal to {100 * hold:.0f}%"
-    where = "" if not hold or hold_most is None else f" with {hold_most} enem{'y' if hold_most == 1 else 'ies'} or fewer"
+    where = "" if not hold or hold_most is None else (f" with {hold_most} "
+        f"enem{'y' if hold_most == 1 else 'ies'} or fewer")
     return f"Judge Wisdom {judge}{held}{where}"
 
 

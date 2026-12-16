@@ -65,7 +65,8 @@ def read_log(path, me, kind):
                 crit = combatlog_lines.damage_fields(e.sfx)["crit"]
             else:
                 # a crit that a block or an absorb took whole is logged as a miss with the critical flag
-                crit = combatlog_lines.miss_fields(e.sfx)["miss_type"] in ("BLOCK", "ABSORB") and len(e.sfx) > 4 and e.sfx[4] == "1"
+                crit = combatlog_lines.miss_fields(e.sfx)["miss_type"] in ("BLOCK",
+                    "ABSORB") and len(e.sfx) > 4 and e.sfx[4] == "1"
             attacks.append([epoch(e.ts), e.dst, int(crit)])
         elif e.dst == me and e.ev in AURAS and e.spell_id:
             auras.append((epoch(e.ts), e.spell_id, int(e.ev != "SPELL_AURA_REMOVED")))
@@ -178,8 +179,10 @@ def report(rows, per_point):
         k = sum((r[4] - r[5] / 100) * 5 * (r[3] - r[2]) for r in sheet) / den
         se = math.sqrt(sum((5 * (r[3] - r[2])) ** 2 * (r[5] / 100) * (1 - r[5] / 100) for r in sheet)) / den
         lines.append(f"Against the sheet ({len(sheet)} attacks): {100 * k:+.4f} ± {100 * se:.4f} per skill point; "
-                     f"{sum(r[4] for r in sheet)} crits, the sheet gives {sum(r[5] for r in sheet) / 100:.1f}, the sheet "
-                     f"+ {per_point} per point {sum(r[5] / 100 + per_point / 100 * 5 * (r[3] - r[2]) for r in sheet):.1f}")
+                     f"{sum(r[4] for r in sheet)} crits, the sheet gives {sum(r[5] for r in sheet) / 100:.1f}, "
+                     f"the sheet "
+                     f"+ {per_point} per point "
+                     f"{sum(r[5] / 100 + per_point / 100 * 5 * (r[3] - r[2]) for r in sheet):.1f}")
     lines += ["", "| Gap (your level − enemy's) | Attacks | Crit % | With a sheet | Crits | Sheet | Sheet + rule |",
               "|---|---:|---:|---:|---:|---:|---:|"]
     for lo, hi, label in ((-99, -1, "enemy higher"), (0, 0, "0"), (1, 2, "1–2"), (3, 5, "3–5"), (6, 10, "6–10"),

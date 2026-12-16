@@ -552,11 +552,16 @@ class EnvironmentalDamageTest(LogTest):
         self.assertEqual((pet.ev, pet.dst, pet.dst_name, pet.spell_name),
                          ("ENVIRONMENTAL_DAMAGE", DIABLO, "Mini Diablo", "Fire"))
         self.assertEqual(len(pet.adv), combatlog_lines.ADV_N)
-        self.assertEqual([pet.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP, combatlog_lines.A_HPMAX, combatlog_lines.A_ARMOR, combatlog_lines.A_LEVEL)],
+        self.assertEqual([pet.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP,
+                                               combatlog_lines.A_HPMAX, combatlog_lines.A_ARMOR,
+                                               combatlog_lines.A_LEVEL)],
                          [DIABLO, ME, "1727", "1737", "1607", "34"])
-        self.assertEqual(combatlog_lines.damage_fields(pet.sfx), dict(amount=10, base=10, school=4, resisted=0, blocked=0,
+        self.assertEqual(combatlog_lines.damage_fields(pet.sfx), dict(amount=10, base=10, school=4,
+            resisted=0, blocked=0,
                                                          absorbed=0, crit=False, glancing=False, crushing=False))
-        self.assertEqual([me.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP, combatlog_lines.A_HPMAX, combatlog_lines.A_POW, combatlog_lines.A_POWMAX)],
+        self.assertEqual([me.adv[i] for i in (combatlog_lines.A_GUID, combatlog_lines.A_OWNER, combatlog_lines.A_HP,
+                                              combatlog_lines.A_HPMAX, combatlog_lines.A_POW,
+                                              combatlog_lines.A_POWMAX)],
                          [ME, "0000000000000000", "2537", "2832", "1617", "1991"])
         self.assertEqual((me.spell_name, combatlog_lines.damage_fields(me.sfx)["amount"]), ("Fire", 12))
         self.assertEqual(pr.stats["unexpected_layout"], {})
@@ -566,7 +571,8 @@ class EnvironmentalDamageTest(LogTest):
         self.assertEqual((pulls, pr.me_state, pr.unit_info), ([], None, {}))
 
     def test_left_out_of_pulls_and_your_state(self):
-        """docs/tools/capture.md: environmental damage doesn't open or extend a pull, isn't incoming damage, and its advanced
+        """docs/tools/capture.md: environmental damage doesn't open or extend a pull, isn't incoming damage, and its
+        advanced
         block isn't read into your HP and mana."""
         pr, pulls = self.parse([NOV23[0], NOV23[FIRE_AT]])
         self.assertEqual((pulls, pr.me_state), ([], None))
@@ -788,7 +794,8 @@ class NeutralCreatures(LogTest):
         for flags, fights in (("0xa48", True), ("0x10a48", True), ("0xa28", True), ("0x10a28", True),
                               ("0xa18", False), ("0x1111", False), ("nil", False)):
             self.assertEqual(combatlog_lines.is_hostile_npc(self.guid, flags), fights, flags)
-        self.assertFalse(combatlog_lines.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"), "a hostile player is not a creature")
+        self.assertFalse(combatlog_lines.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"),
+                         "a hostile player is not a creature")
 
     def test_its_swings_and_your_hits_on_it_are_in_the_pull(self):
         at, adv = HiddenBlocks.at, GUARD_BLOCK.format(self.guid)

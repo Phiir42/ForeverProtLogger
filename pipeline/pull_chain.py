@@ -189,7 +189,8 @@ def segments(rows):
 def describe(rows):
     lines = ["", "## Consecutive pulls", "",
              "Compare threat per elapsed second across recorded, threat and reserve schedules. The search also "
-             "tries skipping or downranking the last Consecration and omitting all Consecrations. It keeps up to 64 paths. "
+             "tries skipping or downranking the last Consecration and omitting all Consecrations. It "
+             "keeps up to 64 paths. "
              "Recorded schedules use measured cast durations where available. Alternatives use tooltip durations. "
              "Only mana and its regeneration timer carry forward from the first pull's recorded or projected state. "
              "Fight lengths and other opening conditions stay fixed. Recorded gaps assume no drinking. "

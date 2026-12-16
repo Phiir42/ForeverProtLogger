@@ -46,7 +46,8 @@ class Base(unittest.TestCase):
         g.G.FPLRotationData = g.to_lua(dict(
             zone="Zul'Farrak", snapshot_id=22, guid=lua.eval('UnitGUID("player")'),
             level=level or lua.eval('UnitLevel("player")'), combat_levels=[47], spells=spells,
-            profiles=[dict(label="Gahz'rilla", kind="boss", priority=BOSS, reserve_shield=False, pulls=1, lower_ranks=[]),
+            profiles=[dict(label="Gahz'rilla", kind="boss", priority=BOSS, reserve_shield=False,
+                           pulls=1, lower_ranks=[]),
                       dict(label="1 attacker", kind="pack", min=1, max=1, priority=PACK, reserve_shield=False,
                            pulls=2, lower_ranks=[]),
                       dict(label="2-4 attackers", kind="pack", min=2, max=4, priority=PACK, reserve_shield=True,
@@ -355,7 +356,8 @@ class RotationDisplay(Base):
 
     def test_a_targeted_dungeon_boss_is_found_by_creature_id_before_the_pull(self):
         g = self.start()
-        g.lua.execute("function profileKind() local p = Mock.addon.rotation.R.profile(Mock.addon.rotation.R.d) return p.kind, p.label end")
+        g.lua.execute("function profileKind() local p = Mock.addon.rotation.R.profile(Mock.addon.rotation.R.d) "
+                      "return p.kind, p.label end")
         g.setTarget(dict(name="Razorlash", level=48, classification="elite",
                          guid="Creature-0-1-349-1-12258-0000ABCDEF"))
         self.assertEqual(g.G.profileKind()[0], "boss")
@@ -662,7 +664,8 @@ class RotationDisplay(Base):
     def test_an_error_is_saved_and_stops_the_hint(self):
         g = self.start()
         g.enter_combat()
-        g.lua.execute('UnitExists = function() error("boom") end; Mock.addon.rotation.R.refresh = function() error("broken") end')
+        g.lua.execute('UnitExists = function() error("boom") end; Mock.addon.rotation.R.refresh = '
+                      'function() error("broken") end')
         self.text("next")
         g.leave_combat()
         p = self.saved_pulls()[0]
@@ -1472,7 +1475,8 @@ class RotationDisplay(Base):
         self.aura_weights(ret=20, armor=0.05)
         self.assertEqual(self.buff_glow(), [2])
         self.assertIsNone(g.ns.rotation.R.aura.running)
-        g.lua.execute("Mock.addon.rotation.R.need = nil; C_Spell.GetSpellDescription = function() error('read failed') end")
+        g.lua.execute("Mock.addon.rotation.R.need = nil; C_Spell.GetSpellDescription = function() "
+                      "error('read failed') end")
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.ns.rotation.R.aura)
 
@@ -1520,7 +1524,9 @@ class RotationDisplay(Base):
         g.removeAura(25780)
         self.aura_weights(ret=20, armor=0.05)
         g.lua.execute("""local get = C_Spell.GetSpellDescription
-            C_Spell.GetSpellDescription = function(id) if id == 1032 then error("read failed") end return get(id) end""")
+            C_Spell.GetSpellDescription = function(id)
+                if id == 1032 then error("read failed") end return get(id)
+            end""")
         self.assertIn(1, self.buff_glow())
         self.assertIsNone(g.ns.rotation.R.aura)
 
@@ -1607,7 +1613,8 @@ class RotationDisplay(Base):
         g.setBagItem(0, 11, g.to_lua({"id": 13933, "name": "Lobster Stew", "q": 1, "ilvl": 55, "icon": 133899,
                                        "classID": 0, "subID": 5, "stack": 20}), 3)
         prep = self.prep()
-        rows = [(prep[i].kind, prep[i].name, prep[i].count, prep[i].slot, prep[i].value) for i in range(1, len(prep) + 1)]
+        rows = [(prep[i].kind, prep[i].name, prep[i].count, prep[i].slot, prep[i].value) for i in range(1,
+            len(prep) + 1)]
         # level 46: Greater Arcane Elixir (47) is out; food at 28 x 0.5 = 14, the elixir at 40 x 0.5 = 20.
         # The food is in the bags, so it comes before the elixir that is not.
         self.assertEqual(rows[0], ("food", "Lobster Stew", 3, None, 14.0))
@@ -1785,7 +1792,8 @@ class RotationDisplay(Base):
                       'talents = { points = 37, steps = { { level = 47, name = "Toughness", rank = "4" } } }',
                       'talents = { points = 37 }'):
             with self.subTest(table=table):
-                g.lua.execute('FPLAdvice = { character_guid = UnitGUID("player"), %s }; Mock.addon.rotation.R.hint_plan = nil; '
+                g.lua.execute('FPLAdvice = { character_guid = UnitGUID("player"), %s }; '
+                              'Mock.addon.rotation.R.hint_plan = nil; '
                               'Mock.addon.rotation.R.bags = nil' % table)
                 self.assertIs(g.lua.execute(call % "Mock.addon.rotation.R.talentHint"), True)
                 self.assertIsNone(g.lua.eval("Mock.addon.rotation.R.talentHint()"))
@@ -1800,7 +1808,8 @@ class RotationDisplay(Base):
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
         self.aura_weights(ret=20, armor=0.05)            # per point: 505 x 0.05 = 25.25 beats 20
         self.assertEqual(self.buff_glow(), [2])
-        g.lua.execute('for _, p in ipairs(FPLGearScores.profiles) do p.auras["Devotion Aura +505"] = 19 end; Mock.addon.rotation.R.need = nil')
+        g.lua.execute('for _, p in ipairs(FPLGearScores.profiles) do p.auras["Devotion Aura +505"] '
+                      '= 19 end; Mock.addon.rotation.R.need = nil')
         self.assertEqual(self.buff_glow(), [])           # the whole value for 505 armor is under Retribution's 20
 
     def test_another_characters_scores_or_another_pull_sizes_suggest_nothing(self):
@@ -1971,7 +1980,8 @@ class RotationDisplay(Base):
         self.assertEqual(idle.C_DamageMeter.IsDamageMeterAvailable, "boolean true")
         self.assertIn("error", idle.C_DamageMeter.GetCombatSessionFromType)   # needs its arguments
         self.assertEqual(idle.C_DamageMeter_sessions["Current/DamageDone"],
-                         "table: 1 plain, 0 secret (combatSources); combatSources[1]: table: 2 plain, 0 secret (name,totalAmount)"
+                         "table: 1 plain, 0 secret (combatSources); combatSources[1]: table: 2 plain, "
+                         "0 secret (name,totalAmount)"
                          if False else idle.C_DamageMeter_sessions["Current/DamageDone"])
         self.assertIn("combatSources[1]: table: 2 plain, 0 secret", idle.C_DamageMeter_sessions["Current/DamageDone"])
         self.assertNotIn("reset", list(g.G.TestCalls.values()))          # never the reset

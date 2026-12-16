@@ -6,7 +6,8 @@ import replay_exports as rx
 
 class RunSheet(unittest.TestCase):
     def snaps(self):
-        return [dict(id=1, time=100, complete=True, stats={"s": 1}), dict(id=2, time=200, complete=True, stats={"s": 2}),
+        return [dict(id=1, time=100, complete=True, stats={"s": 1}), dict(id=2, time=200,
+            complete=True, stats={"s": 2}),
                 dict(id=3, time=250, complete=False), dict(id=4, time=400, complete=True, stats={"s": 4})]
 
     def test_the_newest_complete_snapshot_at_or_before_the_first_pull(self):

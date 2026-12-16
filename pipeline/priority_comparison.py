@@ -204,18 +204,21 @@ def _row_cells(r, base, seconds):
 def advice_lines(result):
     values = "ability_formulas.py" if result["formulas"] else "the export's log values"
     lines = [f"# Priority orders from the pull simulator: {result['zone']}", "",
-             f"Snapshot #{result['snapshot']}, level {result['level']:g}. Each recorded pull is played {result['runs']} "
+             f"Snapshot #{result['snapshot']}, level {result['level']:g}. Each recorded pull is played "
+             f"{result['runs']} "
              f"times per order with the enemies, their swings, your movement and your mana as recorded; only your "
              f"casts change. Ability damage from {values}. Judgement and Swift Judgement are cast between global "
              "cooldowns whenever they are ready. The pick keeps your lowest health within two standard errors of the "
              "best order's and of your recorded casts' (survival first), takes no more damage than your recorded "
              "casts do in the same simulation; among such orders, those within 0.5% of the most modeled threat tie "
-             "and the tie goes to the least damage taken. A simulated order casts in the instant an ability is ready and spends "
+             "and the tie goes to the least damage taken. A simulated order casts in the instant an "
+             "ability is ready and spends "
              "mana down to nothing, so read its gain over your casts as an upper limit. The mana-matched line is "
              "the same search where every cast must leave the mana your recorded casts ended that pull with.", "",
              "The +/- figure is one standard error of the relative threat change, pairing the two orders "
              "by simulation seed across all pulls in the group. It measures random simulation variation only. "
-             "It excludes model error, variation between runs of the dungeon and uncertainty from selecting the order.", ""]
+             "It excludes model error, variation between runs of the dungeon and uncertainty from "
+             "selecting the order.", ""]
     for name, p in result["profiles"].items():
         lines += profile_lines(name, p)
     return lines
@@ -245,7 +248,8 @@ def profile_lines(name, p, heading="##"):
              + f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
              f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
              "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
-             "Mana left, all pulls | Time below cheapest paid GCD spell cost |" + (" Lowest health |" if health else ""),
+             "Mana left, all pulls | Time below cheapest paid GCD spell cost |"
+             + (" Lowest health |" if health else ""),
              "|---|---:|---:|---:|---:|---:|---:|" + ("---:|" if health else ""),
              f"| Your recorded casts | {cells(actual)} |"]
     for r in p["ranked"][:6]:

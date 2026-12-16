@@ -12,7 +12,8 @@ its label, or None. mod is "<change>:<spell>" or a bare change:
 
 pipeline/modifier_events.py plays each one on the pulls of each band (the same pulls, orders and scoring as
 talent_events.py) and writes the Stamina equivalents to inputs/auto/ability-modifiers.json. equivalents() reads
-that file through load() (pipeline/fpl_common.py) and item_effects.rates (r["ability_mods"]): a modifier counts as that many points of Stamina in the
+that file through load() (pipeline/fpl_common.py) and item_effects.rates (r["ability_mods"]): a modifier counts as
+that many points of Stamina in the
 profile's band; a modifier with no simulator value yet counts nothing, and line_values names it with a reason.
 """
 import re

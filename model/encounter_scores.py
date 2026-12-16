@@ -176,7 +176,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
         slot = row["slot"]
         swapped = [x for x in (row["item"], row["old"]) if x]
         value = dict(delta=row["delta"], caveats=row["caveats"],
-                     margin=with_rate_error(score_margin(errors, row.get("total") or {}, row.get("weapon"), table["Attack power"]),
+                     margin=with_rate_error(score_margin(errors, row.get("total") or {},
+                         row.get("weapon"), table["Attack power"]),
                                             rate_error(swapped, inputs["ASSUMPTIONS"], evaluated["weights"], channels)),
                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
@@ -184,10 +185,12 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
+    return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"),
+                rows=rows, replacements=replacements,
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
                 enchants=enchant_values.values(model_module, data, inputs, pulls, errors, _item_values),
-                worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]), auras=aura_values(model_module, data, inputs, pulls),
+                worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]),
+                auras=aura_values(model_module, data, inputs, pulls),
                 effect_rates=effect_rates(inputs), effect_weights=channels,
                 line_values=line_values.values_for(inputs, evaluated["weights"], channels))
 
@@ -197,7 +200,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
                 "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0, "Incoming damage (%)": -1.0,
                 "Enemy armor": -100.0, "Health": 100.0}
-RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval", "n_mobs", "feared_s",
+RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval",
+             "n_mobs", "feared_s",
              "fear_pulls", "boss")
 
 
@@ -340,7 +344,8 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
     # A weapon's value against bare hands includes its damage and speed, so its whole value takes the weapon error.
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot],
                       **({"survival": -survival[slot]} if slot in survival else {}),
-                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0, weapon_error)}
+                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0,
+                                                 weapon_error)}
                          if errors is not None else {}))
            for slot in removals if slot in vals}
     for w in worn_items:

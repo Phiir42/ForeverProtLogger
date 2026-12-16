@@ -84,7 +84,8 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     learned = _learned(snapshot)
     base = rules.actions.get(GROUND)
     saved_sp, level = fpl_sv.holy_sp(snapshot), fpl_sv.level_of(snapshot)
-    if not learned or base is None or saved_sp is None or level is None or rules.consecration_primary_threat_per_tick is None:
+    if (not learned or base is None or saved_sp is None or level is None
+        or rules.consecration_primary_threat_per_tick is None):
         return {}, {}
     sp = saved_sp if spell_power is None else spell_power
     ticks = rules.consecration_ticks
@@ -139,7 +140,10 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
         if coeff is None:
             row["crusader_note"] = "No independent rank coefficient fit. Crusader bonus omitted."
         actions[name] = replace(base, cost=row["mana"], gcd=row["gcd"], family=GROUND,
-                                ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick * row["primary_ratio"],
-                                ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick * row["extra_ratio"],
-                                ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick * row["crusader_ratio"])
+                                ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick
+                                * row["primary_ratio"],
+                                ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick
+                                * row["extra_ratio"],
+                                ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick
+                                * row["crusader_ratio"])
     return actions, evidence

@@ -178,7 +178,8 @@ class PrepInventory(unittest.TestCase):
         self.item(0, 11, 21546, "Elixir of Holy Power", 1)
         self.item(0, 12, 13454, "Greater Arcane Elixir", 1)
         self.item(0, 13, 13935, "Baked Salmon", 2)
-        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (1 in bags)", "Greater Arcane Elixir (1 in bags)",
+        self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (1 in bags)",
+                                                 "Greater Arcane Elixir (1 in bags)",
                                                  "Baked Salmon (2 in bags)"])
         g.addAura(dict(spellId=1310077, name="Holy Power", duration=1800))
         g.addAura(dict(spellId=1249519, name="Well Fed", duration=900))

@@ -30,14 +30,16 @@ def main(argv=None):
     ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
     snapshot_args = ap.add_mutually_exclusive_group()
     snapshot_args.add_argument("--snapshot", type=int, help="snapshot id (default: the latest complete one)")
-    snapshot_args.add_argument("--list-snapshots", action="store_true", help="list saved snapshots and their recorded pulls")
+    snapshot_args.add_argument("--list-snapshots", action="store_true",
+                               help="list saved snapshots and their recorded pulls")
     ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-09T02:00")
     ap.add_argument("--until", help="pulls starting at or before this local time")
     ap.add_argument("--instance", help="only pulls in this instance (or zone); 'any' = any instance")
     ap.add_argument("--restored", action="store_true",
                     help="accept a slimmed --snapshot whose tooltips the text archive can fill (for replays only)")
     ap.add_argument("--min-mobs", type=int, default=0, help="only logged pulls with at least this many attackers")
-    ap.add_argument("--logs", nargs="+", help="explicit combat log files (default: overlapping current and archived logs)")
+    ap.add_argument("--logs", nargs="+",
+                    help="explicit combat log files (default: overlapping current and archived logs)")
     ap.add_argument("--out", help="output file (default: inputs/fpl_inputs_<date>.json)")
     ap.add_argument("--no-write", action="store_true", help="don't write the JSON file")
     ap.add_argument("--no-diff", action="store_true", help="don't print the differences from the model")

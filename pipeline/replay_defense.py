@@ -26,7 +26,8 @@ def _block_candidates(trace):
         if hit.get("blocked") or hit.get("miss_type") == "BLOCK" or _possible_block(hit):
             yield i, hit
     for hit in trace.get("incoming_damage", ()):
-        if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
+        if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK",
+            "ABSORB")):
             yield None, hit
 
 

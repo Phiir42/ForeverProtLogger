@@ -14,7 +14,8 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 --per-pull       average weights over pulls with a start mana and length. Exclude log fragments rejected by the
                  exporter. Use fpl_export.py --min-mobs 1 to select pulls with at least one attacker.
 --gear           score every item you can use in your bags and bank against what you wear: the model is rerun with
-                 each swap's whole stat change (the items without their enchants, and newly completed set bonuses), by the
+                 each swap's whole stat change (the items without their enchants, and newly completed set bonuses),
+                 by the
                  general weighting (buff-independent CHAR, averaged over the pulls, mean of the multi-mob pull and
                  single target). Rings and trinkets are tried against each worn one. Possible set losses are shown
                  separately. With zero modeled miss rates, hit losses also show a score assuming spare hit.
@@ -39,9 +40,7 @@ SLOT_NAMES = {1: "head", 2: "neck", 3: "shoulder", 5: "chest", 6: "waist", 7: "l
               17: "off hand", 18: "relic"}
 
 
-# ---------------------------------------------------------------------------
 # Inputs
-# ---------------------------------------------------------------------------
 def load_inputs(path):
     """Read an fpl_export.py file; exit if any of the model's sections is missing."""
     with open(path, encoding="utf-8") as f:
@@ -136,9 +135,7 @@ def skipped_pulls(data):
     return out
 
 
-# ---------------------------------------------------------------------------
 # Runs
-# ---------------------------------------------------------------------------
 def run(m, d, pulls=None, **kw):
     """One model run, or one per pull (start mana and length) with the results' weights averaged.
     Returns (weights, w_surv, w_thr, runs)."""
@@ -170,9 +167,7 @@ def print_weights(m, d, pulls, out):
         print('   ', {k: round(float(v), 1) for k, v in m.score(w).items()}, file=out)
 
 
-# ---------------------------------------------------------------------------
 # Gear
-# ---------------------------------------------------------------------------
 def general_weights(m, d, pulls):
     """The doc's general-purpose weights: mean of the multi-mob pull and single target, each averaged over the pulls."""
     w_pull, *_ = run(m, d, pulls)
@@ -221,7 +216,8 @@ def _unmeasured_swaps(m, d, pulls, swaps, chars, *, general, survival):
 def weapon_char(c0, cur, new):
     """CHAR with the main hand's damage and speed swapped; the attack power part of the damage scales with speed."""
     f = new["speed"] / cur["speed"]
-    return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
+    return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f,
+                W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
                 SPEED=c0["SPEED"] * f, W_SPEED=new["speed"], UNARMED=new is UNARMED)
 
 
@@ -279,7 +275,8 @@ def in_water(d, data):
 def land_and_swim(r):
     """(movement stats scored everywhere, swim stats scored only in water)."""
     ms = movement_stats(r)
-    return {k: v for k, v in ms.items() if k != "Swim speed (%)"}, {k: v for k, v in ms.items() if k == "Swim speed (%)"}
+    return {k: v for k, v in ms.items() if k != "Swim speed (%)"}, {k: v
+        for k, v in ms.items() if k == "Swim speed (%)"}
 
 
 def swim_label(swim):
@@ -456,7 +453,8 @@ def set_completion(r, old, worn_sets, equipped=(), resolve=None, assumptions=Non
         stats.update(values)
         if not values:
             uns.append(ln["text"])
-    return dict(name=s.get("name") or r.get("set_name"), stats=dict(stats), texts=texts, unscored=uns) if texts else None
+    return dict(name=s.get("name") or r.get("set_name"), stats=dict(stats), texts=texts,
+                unscored=uns) if texts else None
 
 
 def set_loss(old, new, worn_sets, resolve, assumptions=None):
@@ -591,7 +589,8 @@ def summon_value(item, vals):
 def use_effect_stats(item, assumptions):
     """A trinket's use effect (fpl_export's use_effect) as model stats: item_effects.uses_per_pull uses a pull (a
     long cooldown is ready on a boss and unused on trash, a shorter one is spread over the pulls). The model divides
-    the amount by each pull's own length. The item's other effects (procs, auras, use effects the tooltip describes) are added at their
+    the amount by each pull's own length. The item's other effects (procs, auras, use effects the tooltip describes)
+    are added at their
     rates (effect_stats)."""
     out = effect_stats(item, assumptions)
     use = (item or {}).get("use_effect")
@@ -640,7 +639,8 @@ def _describe_option(o, vals, W, d, zero_misses):
     if g:
         if o["noset"] is not None:
             notes.append(f"turns on a bonus of {g['name']} (counted; {o['noset']:+.1f} without it): "
-                         + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})" if g["unscored"] else ""))
+                         + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})"
+                                                    if g["unscored"] else ""))
         else:
             notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
     if old and old.get("use_effect"):
@@ -850,7 +850,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"), d["ASSUMPTIONS"])
             if loss:
                 net = plus(net, loss["stats"], sign=[1, -1])
-            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss, swim=swim,
+            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
+                             set_loss=loss, swim=swim,
                              set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
     if options_only:
         return opts
@@ -910,7 +911,8 @@ def gear(m, data, d, pulls, out):
     print(f"    Hit: +1% is worth {result['hit_up']:.2f}; -1% costs {result['hit_down']:.2f} "
           f"({result['hit_note']})", file=out)
     up = [x for x in rows if x["delta"] >= EVEN]
-    print(f"\nUpgrades ({len(up)} of {len(rows)} usable items in your {'bags and bank' if items.get('bank') else 'bags'}):",
+    print(f"\nUpgrades ({len(up)} of {len(rows)} usable items in your "
+          f"{'bags and bank' if items.get('bank') else 'bags'}):",
           file=out)
     for x in up:
         r, old = x["item"], x["old"]
@@ -952,7 +954,6 @@ def gear(m, data, d, pulls, out):
     return rows
 
 
-# ---------------------------------------------------------------------------
 def main(argv, m, out=None):
     out = out or sys.stdout
     ap = argparse.ArgumentParser(prog="forever_prot_weights_model.py", description=__doc__,

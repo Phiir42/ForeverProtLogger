@@ -388,7 +388,8 @@ def report(ctx, result, level, dropped=None, title=None):
              f"Level {c['LEVEL']:g} against level {f['MOB_LVL']:g} enemies, pull {ctx.length:g} s, starting mana "
              f"{ctx.start:.0%}. Saved build {split(ctx, ctx.saved)}. Stats, spell ranks and enemies stay the "
              "export's at every level; only the talents change.",
-             "Value is the build's change against the saved build in Stamina equivalents: percent reduction in survival cost "
+             "Value is the build's change against the saved build in Stamina equivalents: percent "
+             "reduction in survival cost "
              f"plus percent threat, over one Stamina's {ctx.stamina_value():.3f}%, averaged over the fights. "
              f"Each order uses {TRIALS} paired trials with a healer. Cells show threat and damage taken per "
              "second against the saved build.", ""]
@@ -517,7 +518,8 @@ def nearby(context_args, moves=2, legacy=16, priorities=12, jobs=1):
              "the build against the saved one in Stamina equivalents. A row with more class points assumes "
              f"{legacy} Legacy points with five ranks of Well Rested and the listed Talented ranks; the actual "
              "Legacy allocation is not saved, so check it in game.", "",
-             "| Class points | Legacy plan | Goal | Δ threat/s | Δ damage taken/s | Δ end mana | Value | Rank changes |",
+             "| Class points | Legacy plan | Goal | Δ threat/s | Δ damage taken/s | Δ end mana | "
+             "Value | Rank changes |",
              "|---:|---|---|---:|---:|---:|---:|---|"]
     for points, cost in limits.items():
         plan = f"Talented {cost - 5}/5 ({cost} total, {legacy - cost} left)" if cost else "Saved budget"

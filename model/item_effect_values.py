@@ -2,7 +2,8 @@
 import paladin_mods
 
 AP_PER_DPS = 14.0       # the game: 14 attack power add 1 damage per second to a melee swing
-# A disarmed NPC that wields a weapon deals 50-70% less melee damage (Wowpedia's vanilla archive, "Disarm"); the low end.
+# A disarmed NPC that wields a weapon deals 50-70% less melee damage (Wowpedia's vanilla archive, "Disarm"); the low
+# end.
 DISARM_CUT = 0.5
 # Your spell damage's share of your threat: Holy (Consecration, Retribution Aura, Holy Shield, Judgement and Seal of
 # Fury, Holy Strike) at Righteous Fury's Holy multiplier 1.9 over other damage, plus Touch of the Grave and Fiery
@@ -38,7 +39,8 @@ def equivalents(effect, r, proc_rate, uptime):
         rate = proc_rate(effect, r)
         phys = r.get("phys_dps") or 0.0
         share = phys / (phys + (r.get("magic_dps") or 0.0)) if phys else 0.0
-        return {"Incoming damage (%)": -100 * share * (1 - pow(2.718281828, -rate * effect["seconds"]))} if rate > 0 else {}
+        return {"Incoming damage (%)": -100 * share * (1 - pow(2.718281828,
+            -rate * effect["seconds"]))} if rate > 0 else {}
     if kind == "enemy_stun":
         rate = proc_rate(effect, r)
         if rate <= 0 or r.get("boss") or not r.get("n_mobs"):

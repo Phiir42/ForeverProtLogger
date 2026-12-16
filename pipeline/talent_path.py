@@ -4,7 +4,8 @@ The snapshot's talent tree gives every talent's tab, row, rank and rank text. A 
 needs 5 x r points in its tab (the saved tree's rows imply it). The arrows between talents aren't saved; the ones
 talent_tree.PREREQUISITES lists are checked. Each build is run in each fight with paired event trials:
 threat and damage taken per second. A build's value is its change against the saved build, in Stamina equivalents (the
-unit of the item scores): percent reduction in survival cost plus percent threat, over the same for one point of Stamina, averaged
+unit of the item scores): percent reduction in survival cost plus percent threat, over the same for one point of
+Stamina, averaged
 over the fights. Stats, spell ranks and enemies stay the export's at every level; only the talents change.
 
 The search goes one point per level. Each level's best builds (--beam) are extended by every open point. They also

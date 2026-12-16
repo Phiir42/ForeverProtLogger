@@ -1,4 +1,5 @@
-"""The tooltip score modules (ItemEstimate.lua, ItemScores.lua) in the mock client: score lines, staleness checks, approximate
+"""The tooltip score modules (ItemEstimate.lua, ItemScores.lua) in the mock client: score lines, staleness checks,
+approximate
 estimates, equipped-item values and the cases that show no lines."""
 import unittest
 
@@ -509,7 +510,8 @@ class ItemScoresTest(unittest.TestCase):
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
     def test_biome_bonus_counts_in_the_tables_zone(self):
-        """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes guide)."""
+        """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
+        guide)."""
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_POWER_SHORT=8 } end")
         self.cache.item_stats.ITEM_MOD_SPELL_POWER_SHORT = "Spell power"
@@ -886,7 +888,8 @@ class ItemScoresTest(unittest.TestCase):
     def test_equipped_item_shows_best_upgrade_per_profile(self):
         items = self.cache["items"]
         items["item:30001:0:0:0:0:0:0"] = self.game.to_lua(dict(
-            name="A Very Long Shield Name Of The Ancients", scores=[dict(delta=0.4, slot=16), dict(delta=0.03, slot=16)]))
+            name="A Very Long Shield Name Of The Ancients", scores=[dict(delta=0.4, slot=16),
+                dict(delta=0.03, slot=16)]))
         self.cache["profiles"][2]["samples"] = 1
         self.cache["zone"] = "Zul'Farrak"
         self.cache["combat_levels"] = self.game.to_lua([47])
@@ -942,7 +945,8 @@ class ItemScoresTest(unittest.TestCase):
         self.assertNotIn("no upgrade", [right for _, right in lines])
         self.assertIn(("No scored upgrade in your saved bags", None), self.worn(6, shift=True))
         # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
-        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16),
+                                     duplicate=True).count((VALUE, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
@@ -1009,7 +1013,8 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(g.GetInventoryItemLink("player", 16))  # a chat link of the worn item
         self.assertIn((HEADER, "equipped"), lines)
         self.assertIn(("  Boss", "+1.2 Candidate"), lines)
-        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((HEADER, "equipped")), 1)
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16),
+                                     duplicate=True).count((HEADER, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, "equipped")])

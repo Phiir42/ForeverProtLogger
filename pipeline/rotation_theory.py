@@ -215,7 +215,8 @@ def check(paths, db_path=None):
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
             # below 0: spare hit or expertise, or a Judgement crit chance that a gear change would add to
-            mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT", "MOB_DODGE", "MOB_PARRY")                 else values[key]
+            mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT",
+                "MOB_DODGE", "MOB_PARRY")                 else values[key]
             diff = mine - log
             lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
@@ -245,7 +246,8 @@ def check(paths, db_path=None):
 def pull_crit(data):
     """The sheet's crit as the pulls had it: the recorded sheet less Rallying Cry's 10% when no pull had it."""
     crit = data["CHAR"]["recorded"]["CRIT"]["value"]
-    missing = {b["name"] for b in (data["checks"].get("char_vs_pulls") or {}).get("snapshot_only") or [] if not b["pulls"]}
+    missing = {b["name"] for b in (data["checks"].get("char_vs_pulls") or {}).get("snapshot_only")
+               or [] if not b["pulls"]}
     return crit - 10 if "Rallying Cry of the Dragonslayer" in missing else crit
 
 

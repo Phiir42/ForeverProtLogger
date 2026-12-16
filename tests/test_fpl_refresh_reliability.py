@@ -42,7 +42,8 @@ class RefreshFiles(unittest.TestCase):
         self.enterContext(mock.patch.object(fr.fpl_common, "load_constants", return_value={}))
         self.enterContext(mock.patch.multiple(fr.fpl_sv, load_sv=mock.Mock(return_value={}),
                                               snapshots=mock.Mock(return_value=[snap]),
-                                              pick_snapshot=mock.Mock(return_value=snap), level_of=lambda s: s["level"]))
+                                              pick_snapshot=mock.Mock(return_value=snap),
+                                              level_of=lambda s: s["level"]))
         self.process = self.enterContext(mock.patch.object(fr.subprocess, "run", side_effect=self.build))
 
     @staticmethod

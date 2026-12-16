@@ -43,7 +43,8 @@ RANK_LEVELS = {
 # Earliest level for abilities without ranks above, and for talents: a talent in row r needs 5 x (r - 1) points in
 # its tree (as the saved tree's rows imply), and points start at level 10. Holy Shield is in row 5, Swift Judgement
 # in row 4, Shieldsworn in row 7. Judgement and Seal of the Crusader: leveling guides.
-LEARNED_LEVELS = {"Judgement": 4, "Seal of the Crusader": 6, "Swift Judgement": 25, "Holy Shield": 30, "Shieldsworn": 40}
+LEARNED_LEVELS = {"Judgement": 4, "Seal of the Crusader": 6, "Swift Judgement": 25, "Holy Shield": 30,
+                  "Shieldsworn": 40}
 
 
 def learned_level(name):

@@ -147,5 +147,6 @@ def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs
     keys = keys_for(order, guard, spells, place)
     if not keys:
         return None
-    result = trial_plans(cases, keys, mana_value, reserve, fixed=finite is None, single=label in ("1 attacker", le.BOSS_BAND))
+    result = trial_plans(cases, keys, mana_value, reserve, fixed=finite is None,
+                         single=label in ("1 attacker", le.BOSS_BAND))
     return dict(result, pulls=summary["pulls"])

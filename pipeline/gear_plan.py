@@ -203,7 +203,8 @@ def progression(rows):
     steps = []
     for slot in SLOT_ORDER + sorted({r["slot"] for r in rows} - set(SLOT_ORDER)):
         best = LISTED
-        for r in sorted((r for r in rows if r["slot"] == slot and not r.get("off_type")), key=lambda r: (r["req_level"], -r["score"])):
+        for r in sorted((r for r in rows if r["slot"] == slot and not r.get("off_type")),
+                        key=lambda r: (r["req_level"], -r["score"])):
             if r["score"] > best:
                 best = r["score"]
                 steps.append(r)
@@ -411,7 +412,8 @@ def main(argv=None):
         harder, note = None, ""
         if args.harder:
             levels, scale = args.harder
-            harder = bis.build(data, db, consts, args.logs, formulas=True, extra_bags=cands, sessions=inputs["sessions"],
+            harder = bis.build(data, db, consts, args.logs, formulas=True, extra_bags=cands,
+                               sessions=inputs["sessions"],
                                adjust_fight=stronger(levels, scale))
             note = (f"\"Harder enemies\" repeats the scoring with enemies {levels:g} levels higher whose hits are "
                     f"{scale:g} times as large, and with ability values from game formulas instead of the logs. "

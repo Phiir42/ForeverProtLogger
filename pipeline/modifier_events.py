@@ -185,7 +185,8 @@ def reasons(events, bands):
         if any(b.get(k) for b in bands.values()):
             continue
         mod = k.split("=", 1)[0]
-        name = mod.partition(":")[2] or {"crusader_power": ps.CRUSADER, "crusader_ap": ps.CRUSADER, "light_judged_heal": ps.LIGHT,
+        name = mod.partition(":")[2] or {"crusader_power": ps.CRUSADER, "crusader_ap": ps.CRUSADER,
+                                         "light_judged_heal": ps.LIGHT,
                         "shock_light_cast": ps.HOLY_SHOCK, "shield_block_pct": ps.SHIELD}.get(mod)
         if name and not _cast(events, name, mod):
             out[k] = f"your simulated pulls don't cast {'your seals' if name == 'seals' else name}"

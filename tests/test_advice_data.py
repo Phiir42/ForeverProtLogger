@@ -21,7 +21,8 @@ STEPS = [dict(level=49, name="Iron Creed", rank=2, max=3, value=5.7),
 
 
 def plan(**changes):
-    return dict(dict(model="described", schema=ad.SCHEMA, character_guid=GUID, level=48, snapshot_id=7, points=sum(SAVED.values()),
+    return dict(dict(model="described", schema=ad.SCHEMA, character_guid=GUID, level=48,
+                     snapshot_id=7, points=sum(SAVED.values()),
                      saved=dict(SAVED), steps=[dict(s) for s in STEPS]), **changes)
 
 
@@ -134,7 +135,8 @@ class MainTest(unittest.TestCase):
         ctx.nodes = {n["name"]: dict(max=n["max_rank"]) for n in NODES}
         result = dict(steps=[dict(level=s["level"], name=s["name"], rank=s["rank"], value=s["value"]) for s in STEPS])
         orders = orders or mock.Mock(return_value=(ctx, 48, [(None, result)]))
-        patches = [mock.patch.object(ad.model_modes, "load_inputs", return_value={"saved_variables": str(Path(d) / "sv.lua")}),
+        patches = [mock.patch.object(ad.model_modes, "load_inputs",
+                                     return_value={"saved_variables": str(Path(d) / "sv.lua")}),
                    mock.patch.object(ad.fpl_common, "load_constants", return_value={}),
                    mock.patch.object(ad.fpl_sv, "load_sv", return_value={}),
                    mock.patch.object(ad.fpl_build, "load_model", return_value=None),

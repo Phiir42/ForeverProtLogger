@@ -83,7 +83,8 @@ class LoadOrder(unittest.TestCase):
                 self.assertIsNone(g.ns.rotation.R.view_error, name)
                 self.assertIsNotNone(g.ns.rotation.R.view, name)       # the styled panel stayed up
                 # Errors the modules catch and keep instead of raising.
-                for where in ("Mock.addon.rotation.R.error", "Mock.addon.rotation.R.glow_error", "FPLOptions.error", "FPLLauncher.error"):
+                for where in ("Mock.addon.rotation.R.error", "Mock.addon.rotation.R.glow_error",
+                              "FPLOptions.error", "FPLLauncher.error"):
                     self.assertIsNone(g.lua.eval(where), "%s: %s" % (name, where))
 
 

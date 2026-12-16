@@ -41,7 +41,8 @@ def _profile_lines(cache, profiles, overlaps):
                  "contact to death or last contact.", ""]
         for label, span in overlaps.items():
             rows.append(f"- {label} averaged {span['mean']:.2f} active attackers and peaked at {span['peak']}. "
-                        f"Multiple attackers were active for {span['multi_seconds']:.1f} of {span['seconds']:.1f} seconds.")
+                        f"Multiple attackers were active for {span['multi_seconds']:.1f} of "
+                        f"{span['seconds']:.1f} seconds.")
     if any(p["label"].endswith((" with adds", " (other pulls)")) for p in profiles + cache.get("extra_sets", [])):
         rows += ["", "A plain boss name covers single-boss kills. With adds means multiple attackers "
                  "in a confirmed boss kill. Other pulls include incomplete encounters and mismatched "
@@ -75,7 +76,8 @@ def _profile_lines(cache, profiles, overlaps):
                          "with the group healer. Boss profiles use the cumulative boss band."])
         if p.get("enemy_history"):
             f, h = p["fight"], p["enemy_history"]
-            rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history (weight {h['weight']:g}), "
+            rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history "
+                         f"(weight {h['weight']:g}), "
                              f"level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
                              f"armor, {f['N_MOBS']} alive on average, one swing per {f['MOB_SPEED']:.2f} s each."])
             rows.append("Starting mana and duration use the cumulative rotation sample. The table counts export pulls.")
@@ -121,11 +123,13 @@ def _effect_lines(loadouts):
                         f"{effect['speed']:+.2f} | {effect['sustain']:+.1f} |")
     if any(p.get("aura_effects") for p in loadouts):
         rows += ["", "## Learned aura effects", "",
-                 "Mean modeled change from no aura for the player. Prevention counts only remaining damage after healing and absorbs.",
+                 "Mean modeled change from no aura for the player. Prevention counts only remaining "
+                 "damage after healing and absorbs.",
                  "", "| Encounter | Aura | Threat/s | Damage/s | Damage prevented/s |", "|---|---|---:|---:|---:|"]
         for p in loadouts:
             for name, effect in sorted(p.get("aura_effects", {}).items()):
-                rows.append(f"| {p['label']} | {name} | {effect['threat']:+.2f} | {effect['speed']:+.2f} | {effect['survival']:.2f} |")
+                rows.append(f"| {p['label']} | {name} | {effect['threat']:+.2f} | {effect['speed']:+.2f} "
+                            f"| {effect['survival']:.2f} |")
     return rows
 
 
@@ -156,14 +160,17 @@ def _table_lines(cache, profiles):
     """The aura values, the worn items' values and the gear swaps, one column per encounter."""
     rows = []
     if all(p.get("auras") for p in profiles):
-        rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
-                 "model's whole value for your rank's armor, and this per-armor value only for a rank it has no value for. A resistance aura has a whole value for each number of points, which the "
+        rows += ["", "## Auras", "",
+                 "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
+                 "model's whole value for your rank's armor, and this per-armor value only for a rank "
+                 "it has no value for. A resistance aura has a whole value for each number of points, which the "
                  "addon looks up by your rank's points.", "",
                  "| Aura | " + " | ".join(p["label"] for p in profiles) + " |", "|---|" + "---:|" * len(profiles),
                  "| Retribution Aura | " + " | ".join(f"{p['auras']['Retribution Aura']:.1f}" for p in profiles) + " |",
                  "| Devotion Aura, per 100 armor | "
                  + " | ".join(f"{100 * p['auras']['Armor per point']:.1f}" for p in profiles) + " |"]
-    rows += ["", "## Worn items", "", "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
+    rows += ["", "## Worn items", "",
+             "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
              "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
              "|---:|---|" + "---:|" * len(profiles) + "---|"]
     for slot in sorted(cache["equipped"]):

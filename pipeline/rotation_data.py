@@ -77,7 +77,8 @@ def encounter_durations(result):
     durations = {}
     for name, profile in result["profiles"].items():
         samples = [p["duration"] for p in profile["pulls"]
-                   if p.get("policy") and not p["policy"]["issues"] and p["duration"] > 0 and not p.get("boss_exclusion")]
+                   if p.get("policy") and not p["policy"]["issues"] and p["duration"] > 0
+                   and not p.get("boss_exclusion")]
         if len(samples) >= 2:
             durations[name] = statistics.median(samples)
     return durations

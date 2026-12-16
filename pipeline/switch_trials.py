@@ -266,7 +266,8 @@ def report(rows):
            "The first row of each table gives its means per pull; each other cell is the mean change per pull "
            "against the first row, ± two standard errors across pulls. "
            "Survival cost (live_encounters.survival_costs, pulls with the healer only) is percent of the healer's "
-           "mana pool per pull. Lowest health changes are in points of maximum health; damage taken, threat and damage dealt are "
+           "mana pool per pull. Lowest health changes are in points of maximum health; damage taken, "
+           "threat and damage dealt are "
            "percent of the first row's total; mana is mana per pull; time at risk is seconds per pull with another "
            "player's threat on an enemy above 110% of yours.")
     measures_shown = (("survival", "Survival cost", False, True),

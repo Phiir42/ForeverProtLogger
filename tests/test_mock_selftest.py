@@ -171,7 +171,9 @@ class FramesEventsTimersTest(LuaMixin, unittest.TestCase):
             g:SetScript("OnEvent", function(self, event, ...) LOG[#LOG + 1] = "B:" .. event; error("boom") end)
             g:RegisterEvent("PLAYER_LOGIN")
             local h = CreateFrame("Frame")
-            h:SetScript("OnEvent", function(self, event, unit) LOG[#LOG + 1] = "C:" .. event .. ":" .. tostring(unit) end)
+            h:SetScript("OnEvent", function(self, event, unit)
+                LOG[#LOG + 1] = "C:" .. event .. ":" .. tostring(unit)
+            end)
             h:RegisterUnitEvent("UNIT_AURA", "player")
         """)
 
@@ -296,7 +298,9 @@ class FramesEventsTimersTest(LuaMixin, unittest.TestCase):
         self.run_lua("""
             local f = CreateFrame("Frame")
             f:RegisterEvent("PLAYER_REGEN_DISABLED")
-            f:SetScript("OnEvent", function() LOCK_IN_HANDLER = InCombatLockdown(); AFFECT = UnitAffectingCombat("player") end)
+            f:SetScript("OnEvent", function()
+                LOCK_IN_HANDLER = InCombatLockdown(); AFFECT = UnitAffectingCombat("player")
+            end)
         """)
         self.g.enter_combat()
         self.assertFalse(self.g.G.LOCK_IN_HANDLER)
@@ -372,18 +376,22 @@ class GameDataTest(LuaMixin, unittest.TestCase):
         self.assertEqual(to_py(self.run_lua("return {UnitStat('player', 3)}")), [228, 228, 151, 0])
         self.assertEqual(to_py(self.run_lua("return {UnitDamage('player')}")), [80.9143, 102.914, 0, 0, 0, 0, 1])
         self.assertEqual(self.run_lua("return select('#', UnitAttackSpeed('player'))"), 3)
-        self.assertEqual(self.run_lua("return GetCombatRating(CR_PARRY), GetCombatRatingBonus(CR_HIT_MELEE)"), (15, 1.5))
-        self.assertEqual(to_py(self.run_lua("local t = {} for i = 1, 30 do if GetCombatRating(i) ~= 0 then t[#t+1] = i end end return t")),
+        self.assertEqual(self.run_lua("return GetCombatRating(CR_PARRY), GetCombatRatingBonus(CR_HIT_MELEE)"),
+                         (15, 1.5))
+        self.assertEqual(to_py(self.run_lua("local t = {} for i = 1, 30 do if GetCombatRating(i) ~= "
+                                            "0 then t[#t+1] = i end end return t")),
                          [4, 6, 7, 8])
 
     def test_spellbook(self):
         self.assertEqual(self.run_lua("return C_SpellBook.GetNumSpellBookSkillLines()"), 4)
         self.assertEqual(self.run_lua("return C_SpellBook.GetSpellBookItemName(1, Enum.SpellBookSpellBank.Player)"),
                          ("Attack", ""))
-        total = self.run_lua("local n = 0 for i = 1, 4 do n = n + C_SpellBook.GetSpellBookSkillLineInfo(i).numSpellBookItems end return n")
+        total = self.run_lua("local n = 0 for i = 1, 4 do n = n + "
+                             "C_SpellBook.GetSpellBookSkillLineInfo(i).numSpellBookItems end return n")
         self.assertEqual(total, 103)
         info = to_py(self.run_lua("return C_SpellBook.GetSpellBookItemInfo(49, 0)"))
-        self.assertEqual((info["name"], info["subName"], info["spellID"], info["itemType"]), ("Holy Shield", "Rank 1", 20925, 1))
+        self.assertEqual((info["name"], info["subName"], info["spellID"], info["itemType"]),
+                         ("Holy Shield", "Rank 1", 20925, 1))
         self.assertEqual(to_py(self.run_lua("return C_Spell.GetSpellInfo(20925)")),
                          {"castTime": 0, "iconID": 135880, "maxRange": 0, "minRange": 0, "name": "Holy Shield",
                           "originalIconID": 135880, "spellID": 20925})
@@ -391,7 +399,8 @@ class GameDataTest(LuaMixin, unittest.TestCase):
 
     def test_spell_tooltips(self):
         lines = to_py(self.run_lua("local d = C_TooltipInfo.GetSpellBookItem(49, 0) local t = {} "
-                                   "for i, l in ipairs(d.lines) do t[i] = (l.leftText or '') .. '>>' .. (l.rightText or '') end return t"))
+                                   "for i, l in ipairs(d.lines) do t[i] = (l.leftText or '') .. '>>' "
+                                   ".. (l.rightText or '') end return t"))
         self.assertEqual(len(lines), 4)
         self.assertEqual(lines[2], "Instant>>10 sec cooldown")
         n = self.run_lua("""
@@ -493,7 +502,8 @@ class GameDataTest(LuaMixin, unittest.TestCase):
         self.assertIsNone(g.G.ITEM_ENCHANT_TIME_LEFT_MIN)
 
     def test_auras(self):
-        names = to_py(self.run_lua("local t = {} for i = 1, 40 do local a = C_UnitAuras.GetAuraDataByIndex('player', i, 'HELPFUL') "
+        names = to_py(self.run_lua("local t = {} for i = 1, 40 do local a = C_UnitAuras.GetAuraDataByIndex('player', "
+                                   "i, 'HELPFUL') "
                                    "if a then t[#t + 1] = a.spellId .. ':' .. tostring(a.sourceUnit) end end return t"))
         self.assertEqual(names, ["2580:player", "10300:player", "25780:player", "20217:player", "1279399:player",
                                  "1283391:nil"])
@@ -520,10 +530,13 @@ class ControlsTest(LuaMixin, unittest.TestCase):
         self.run_lua("""
             EV = {}
             local f = CreateFrame("Frame")
-            for _, e in ipairs({"GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE",
+            for _, e in ipairs({"GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED",
+                "BAG_UPDATE",
               "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "UNIT_AURA", "ADDON_ACTION_FORBIDDEN",
               "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA"}) do f:RegisterEvent(e) end
-            f:SetScript("OnEvent", function(_, e, a, b) EV[#EV + 1] = e .. "(" .. tostring(a) .. "," .. tostring(b) .. ")" end)
+            f:SetScript("OnEvent", function(_, e, a, b)
+                EV[#EV + 1] = e .. "(" .. tostring(a) .. "," .. tostring(b) .. ")"
+            end)
         """)
 
     def events(self):
@@ -666,7 +679,8 @@ class UnverifiedTest(LuaMixin, unittest.TestCase):
             self.assertEqual(self.run_lua("return type(%s)" % name), "function", name)
             msg = self.run_lua("local ok, e = pcall(%s, 1) return not ok and e" % name)
             self.assertIn("assumed API made to fail", msg or "", name)
-        msg = self.run_lua("local ok, e = pcall(function() CreateFrame('Frame'):RegisterEvent('BANKFRAME_CLOSED') end) return e")
+        msg = self.run_lua("local ok, e = pcall(function() CreateFrame('Frame'):RegisterEvent('BANKFRAME_CLOSED') "
+                           "end) return e")
         self.assertIn("unknown event", msg)
         self.assertFalse(G.LoggingCombat(True), "changing the logging state is assumed; removed it is a no-op")
         self.run_lua("FIRED = 0 C_Timer.After(0.1, function() FIRED = FIRED + 1 end) "
@@ -705,7 +719,9 @@ class UnverifiedTest(LuaMixin, unittest.TestCase):
                 end
                 for _, pat in ipairs({ "Defense", "Expertise", "Talent", "Threat", "Logging" }) do
                   local hits = {}
-                  for k, v in pairs(_G) do if type(k) == "string" and type(v) == "function" and k:find(pat) then hits[#hits + 1] = k end end
+                  for k, v in pairs(_G) do
+                      if type(k) == "string" and type(v) == "function" and k:find(pat) then hits[#hits + 1] = k end
+                  end
                   table.sort(hits)
                   out[#out + 1] = pat .. ":" .. table.concat(hits, ",")
                 end
@@ -831,7 +847,8 @@ class ScenarioControlsTest(LuaMixin, unittest.TestCase):
         self.assertTrue(any(l.endswith("(1 Hr Cooldown)") for l in drawn), drawn)
         self.assertFalse(any("|4" in l for l in drawn), drawn)
         # aura time left (saved by 0.2.0): "56 |4minute:minutes; remaining", "25 |4second:seconds; remaining"
-        inst = self.run_lua("local id = Mock.addAura({ spellId = 2791, name = 'Power Word: Fortitude', duration = 3600, "
+        inst = self.run_lua("local id = Mock.addAura({ spellId = 2791, name = 'Power Word: Fortitude', "
+                            "duration = 3600, "
                             "desc = 'Increases Stamina by 42.' }) return id")
         self.assertEqual(self.tip("C_TooltipInfo.GetUnitBuffByAuraInstanceID('player', %d)" % inst)[-1],
                          "60 |4minute:minutes; remaining")
@@ -854,7 +871,8 @@ class ScenarioControlsTest(LuaMixin, unittest.TestCase):
         self.assertEqual(self.run_lua("return C_Spell.GetSpellCooldown(20925).duration"), 10)
         n = self.run_lua("local tip = CreateFrame('GameTooltip', 'CdTip', nil, 'GameTooltipTemplate') "
                          "tip:SetOwner(WorldFrame, 'ANCHOR_NONE') tip:SetSpellBookItem(49, 0) "
-                         "for i = 1, tip:NumLines() do if (_G['CdTipTextLeft' .. i]:GetText() or ''):find('^Cooldown remaining') "
+                         "for i = 1, tip:NumLines() do if (_G['CdTipTextLeft' .. i]:GetText() or "
+                         "''):find('^Cooldown remaining') "
                          "then return i end end return 0")
         self.assertGreater(n, 0)
         self.g.advance(11)
@@ -869,7 +887,8 @@ class ScenarioControlsTest(LuaMixin, unittest.TestCase):
                              "n = n + C_SpellBook.GetSpellBookSkillLineInfo(i).numSpellBookItems end return n")
         self.assertEqual(total, 104)
         info = to_py(self.run_lua("local t = C_SpellBook.GetSpellBookSkillLineInfo(3) "
-                                  "return C_SpellBook.GetSpellBookItemInfo(t.itemIndexOffset + t.numSpellBookItems, 0)"))
+                                  "return C_SpellBook.GetSpellBookItemInfo(t.itemIndexOffset + "
+                                  "t.numSpellBookItems, 0)"))
         self.assertEqual((info["name"], info["subName"], info["spellID"]), ("Holy Shield", "Rank 3", 20928))
 
     def test_talents_not_ready(self):

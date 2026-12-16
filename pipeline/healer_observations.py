@@ -110,7 +110,8 @@ def scan(path, consts):
     for e in combatlog_lines.iter_events(path, stats):
         ev = e.ev
         if e.adv and e.adv[combatlog_lines.A_GUID] == me:
-            hp = (combatlog_lines.log_num(e.adv[combatlog_lines.A_HP]), combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX]))
+            hp = (combatlog_lines.log_num(e.adv[combatlog_lines.A_HP]),
+                  combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX]))
         if ev in HEAL_EVENTS:
             amount, over, absorbed, crit = _heal_fields(e.sfx)
             if e.dst == me:
@@ -126,11 +127,13 @@ def scan(path, consts):
                 given.append((round(e.t, 3), e.src, amount, over))
         elif ev in combatlog_lines.DAMAGE_EVENTS and e.dst == me:
             f = combatlog_lines.damage_fields(e.sfx)
-            hits.append((round(e.t, 3), f["amount"], hp[0] if hp and e.adv and e.adv[combatlog_lines.A_GUID] == me else None))
+            hits.append((round(e.t, 3), f["amount"],
+                         hp[0] if hp and e.adv and e.adv[combatlog_lines.A_GUID] == me else None))
         elif ev == "SPELL_CAST_SUCCESS" and e.src.startswith("Player-") and e.src != me and e.adv \
                 and e.adv[combatlog_lines.A_GUID] == e.src and e.adv[combatlog_lines.A_PTYPE] == "0":
             casts.append((round(e.t, 3), e.src, e.spell_name, combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]),
-                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]), combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), e.dst == me))
+                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
+                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), e.dst == me))
         elif ev == "SPELL_CAST_START" and e.src.startswith("Player-") and e.src != me:
             # A cast start names no target; a heal on the character is matched to its caster's last start.
             cast_starts.append((round(e.t, 3), e.src, e.spell_name))
@@ -293,7 +296,8 @@ def mending_rows(rows):
 
 
 def mending_samples(rows):
-    """Prayer of Mending on the character (Healer.mend) in the pulls from the healer's first use of it on (mending_rows):
+    """Prayer of Mending on the character (Healer.mend) in the pulls from the healer's first use of it on
+    (mending_rows):
     heal sizes as shares of maximum health, seconds from the first hit to the first heal and from each heal to the
     next. A pull in which no
     charge healed you counts its last hit as the first heal's time, and the time from a pull's last heal to its last
@@ -390,7 +394,8 @@ def logged(row):
     true_low = min([row["hp_start"] or hp_max] + [health(t) for t, a, _ in row["hits"] if a > 0])
     at_me = [c for c in row["casts"] if c[1] == healer and c[6] and c[5] and c[2] not in MENDING]
     periodic = {h["spell"] for h in mine if h["periodic"]}
-    return dict(mends=sum(1 for h in mine if h["spell"] in MENDING), raw=sum(h["amount"] for h in mine), healed=sum(h["amount"] - h["over"] for h in mine),
+    return dict(mends=sum(1 for h in mine if h["spell"] in MENDING), raw=sum(h["amount"] for h in mine),
+                healed=sum(h["amount"] - h["over"] for h in mine),
                 low=low / hp_max, true_low=true_low / hp_max, mana=sum(c[3] / c[5] for c in at_me),
                 heals=sum(1 for c in at_me if c[2] not in periodic), hots=sum(1 for c in at_me if c[2] in periodic))
 

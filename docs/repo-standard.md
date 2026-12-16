@@ -40,7 +40,7 @@ repository does not meet these rules yet.
   code are ignored there, each named with its reason. Guides for new projects also enable `I` and `UP`
   ([KDnuggets, Python project setup 2026](https://www.kdnuggets.com/python-project-setup-2026-uv-ruff-ty-polars));
   those are left off until the existing code is brought to them, because they would reformat most files. CI
-  installs one minor version of ruff, since a newer one can add checks to a selected group.
+  checks the 120-character line limit (`E501`) and installs one minor version of ruff, since a newer one can add checks to a selected group.
 - Python dependencies carry a lower and an upper bound (`pipeline/requirements.txt`,
   `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
 - Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,

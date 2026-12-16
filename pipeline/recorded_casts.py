@@ -231,14 +231,16 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
     extra_mana = fields["max_mana"] - conditions["max_mana"]
     fight["mana_caps"] = [(t, cap + extra_mana) for t, cap in conditions["mana_budget"]["pool_changes"]]
     fight["shield_refund_events"] = [(e["t"], max(0, e["amount"] + extra_mana * evidence["refund_fraction"]),
-                                      e["holy_shield_active"], fraction) for e in conditions["shield_refunds"]["events"]]
+                                      e["holy_shield_active"],
+                                      fraction) for e in conditions["shield_refunds"]["events"]]
     previous = trace["carry_in"]["last_mana_gains"].get("Shield Specialization")
     fight["initial_refund_icd_remaining"] = max(0, 3 + previous) if previous is not None else 0
     hammer_time = observations.hammer_duration(spells.get(HAMMER, {}).get("cast_time"), saved.get("haste"))
     casts, observed_durations = _cast_starts(trace, spells, hammer_time)
     fixed = [(t, n) for t, n in casts if n not in CORE]
     actions = {}
-    for n in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER, WISDOM, HAMMER, *dict.fromkeys(n for _, n in fixed)):
+    for n in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER, WISDOM, HAMMER,
+              *dict.fromkeys(n for _, n in fixed)):
         rule = spells.get(n, {})
         if n in CORE and not rule:
             continue
@@ -337,7 +339,8 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             trace = traces[saved["log"], saved["index"]]
             cond = rotation_conditions.conditions(trace, saved, native, ref_snap, consts,
                         regen_snapshot=regen_sources.get(saved.get("snapshot")),
-                        addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons], buff_info=db.get("buff_info", {}))
+                        addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons],
+                        buff_info=db.get("buff_info", {}))
             observed_mana = cond["max_mana"]
             if not observed_mana or cond["start_mana"] is None:
                 raise ValueError(f"Missing native starting resources on pull {saved['index']}")
@@ -351,7 +354,8 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             from pull_haste import replay_fight
             from rotation_character import sheet_haste
             observed = replay_fight(fight, saved, inputs, sheet_haste=sheet_haste(data, "buff_independent"))
-            fields, direct, evidence = calibrate(model, calibration, observed, spells, mana=current_pool, spell_power=sp)
+            fields, direct, evidence = calibrate(model, calibration, observed, spells,
+                                                 mana=current_pool, spell_power=sp)
             fields["consecration_primary_threat_per_tick"] *= coverage["fraction"][0]
             fields["consecration_extra_threat_per_tick"] *= coverage["fraction"][1]
             fields.update(shield_duration=spells[SHIELD]["duration"], shield_charges=spells[SHIELD]["charges"],
@@ -359,7 +363,8 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             fields["base_mana_per_second"] = evidence["passive_mana"] + (cond["camp_mp5"] + cond["blessing_mp5"]) / 5
             if cond["snapshot_spirit_mana_per_second"] is not None:
                 fields["spirit_mana_per_second"] = (cond["snapshot_spirit_mana_per_second"]
-                                                     + (char["SPI"] - ref_char["SPI"]) * inputs["ASSUMPTIONS"]["SPI_REGEN"])
+                                                     + (char["SPI"] - ref_char["SPI"])
+                                                     * inputs["ASSUMPTIONS"]["SPI_REGEN"])
             fields["locked_melee_threat_per_second"] = evidence["white_threat_per_second"]
             pull = prepare(saved, trace, fields, direct, evidence, spells, cond, snap, snaps, sp)
             state = dict(index=saved["index"], observed_mana=cond["start_mana"], max_mana=observed_mana,

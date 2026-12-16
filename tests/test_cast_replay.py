@@ -163,7 +163,8 @@ class CastReplayTest(unittest.TestCase):
         self.assertEqual(candidate.mana_remaining, 28)
         blocked = replay(rules, 2, 400, [(1.5, GROUND)], initial_cooldowns={lower: 2}, **fight)
         self.assertEqual(blocked.issues, ((1.5, GROUND, "cooldown"),))
-        carry = replay(rules, 2.25, 0, [], initial_consecration_action=lower, initial_consecration_remaining=2.2, **fight)
+        carry = replay(rules, 2.25, 0, [], initial_consecration_action=lower,
+                       initial_consecration_remaining=2.2, **fight)
         self.assertEqual(carry.threat, (6 * 4 + 2 * 2) * 3)
 
     def test_mana_cap_changes_clamp_absolute_mana_and_scale_modeled_refund(self):

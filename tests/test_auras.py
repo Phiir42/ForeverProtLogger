@@ -54,7 +54,8 @@ class HolyStrike(unittest.TestCase):
         off, on = m.model(**kw), m.model(target_holy=127, **kw)
         a = m.ASSUMPTIONS
         self.assertAlmostEqual(on["dmg"]["seal"] / off["dmg"]["seal"],
-                               (a["SOF_BASE"] + a["C_SOF"] * (m.CHAR["SP"] + 127)) / (a["SOF_BASE"] + a["C_SOF"] * m.CHAR["SP"]))
+                               (a["SOF_BASE"] + a["C_SOF"] * (m.CHAR["SP"] + 127))
+                               / (a["SOF_BASE"] + a["C_SOF"] * m.CHAR["SP"]))
         for name, base, coef in (("judgement", "JOF_BASE", "C_JOF"), ("holy_shield", "HSHIELD_DMG", "C_HSHIELD")):
             self.assertAlmostEqual(on["dmg"][name] / off["dmg"][name],
                                    (a[base] + a[coef] * (m.CHAR["SP"] + 127)) / (a[base] + a[coef] * m.CHAR["SP"]))

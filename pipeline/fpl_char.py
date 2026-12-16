@@ -128,7 +128,8 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
         changing = sorted({b["name"] for b in listed if shows_in_stats(b)
                            and not (b["spell_id"] is None and b["name"] in carried)})
         if changing and {k: v["value"] for k, v in char_recorded(other, []).items()} == mine:
-            why.append(f"its recorded stats are the same as snapshot #{other['id']}'s, which listed {', '.join(changing)}")
+            why.append(f"its recorded stats are the same as snapshot #{other['id']}'s, which listed "
+                       f"{', '.join(changing)}")
             break
     return why
 
@@ -209,7 +210,8 @@ def _spell_power_check(c, val, items, kept, consts):
     left = (c["SP"]["value"] or 0) - sp_items - sp_self
     sp_check = dict(recorded=val["SP"], items=rnd(sp_items, 1), self_buffs=sp_self, unexplained=rnd(float(left), 1))
     if abs(left) >= consts["export"]["sp_unexplained_min"]:
-        c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
+        c["SP"] = V(rnd(sp_items + sp_self, 1), "items",
+                    note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
                     "listed buff explains (a party or instance effect) is left out")
     return sp_check
 
@@ -328,7 +330,8 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
             setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
     speed_note = _speed_without(val, removed, weapon, consts, setv)
     sp_check = _spell_power_check(c, val, items, kept, consts)
-    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras), stat_mult_kept=stat_mult(kept),
+    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras),
+                                            stat_mult_kept=stat_mult(kept),
                                             speed_check=speed_note, kings=kings_note)
 
 
@@ -351,6 +354,7 @@ def block_value_check(items, strength, consts, shield_spec):
     pred = shield_spec * (sh_block + other) + strength / consts["conversions"]["STR_PER_BV"] + offset
     got = items.get("GetShieldBlock")
     return dict(GetShieldBlock=got, predicted=rnd(pred, 2), difference=rnd(got - pred, 2) if got is not None else None,
-                formula=f"{shield_spec} x (shield block {sh_block} + item block value {rnd(float(other), 1)}) + Str {strength}/"
+                formula=f"{shield_spec} x (shield block {sh_block} + item block value {rnd(float(other), 1)}) "
+                f"+ Str {strength}/"
                         f"{consts['conversions']['STR_PER_BV']} {offset:+}",
                 shield_block=sh_block, item_block_value=rnd(float(other), 1))

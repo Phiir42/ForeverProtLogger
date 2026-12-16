@@ -488,5 +488,6 @@ class Game(object):
         return Game(sv_text=text, **args)
 
 
-__all__ = ["Game", "LuaLoadError", "DEFAULT_STEP", "SECRET", "Secret", "to_py", "parse_toc", "parse_sv_with_slpp", "slpp_view",
+__all__ = ["Game", "LuaLoadError", "DEFAULT_STEP", "SECRET", "Secret", "to_py", "parse_toc",
+           "parse_sv_with_slpp", "slpp_view",
            "write_saved_variables", "read_text", "REPO_DIR", "TESTS_DIR", "FIXTURES_DIR", "ADDON_NAME"]

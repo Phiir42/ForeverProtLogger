@@ -118,7 +118,8 @@ def addon_data(result, consts, spells):
         rules[name] = rule
     # Every active spell the model saw, so the addon can name abilities learned since.
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
-                guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
+                guid=consts["character"]["guid"], combat_levels=result["combat_levels"],
+                profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
                 rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
                 seal_grids=grids, plans=_live_plans(result.get("plans", {})),

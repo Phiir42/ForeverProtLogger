@@ -37,7 +37,8 @@ class HolyWrath(unittest.TestCase):
 
     def test_cast_time_cooldown_and_crit(self):
         crit = replace(self.sheet, char=dict(self.sheet.char, HOLY_CRIT=100))
-        r = one(crit, ps.Encounter(mobs=mobs(creature_type="Undead", leave=70.0, swing=0.0), max_seconds=70), policy=self.policy)
+        r = one(crit, ps.Encounter(mobs=mobs(creature_type="Undead", leave=70.0, swing=0.0), max_seconds=70),
+                policy=self.policy)
         # The cooldown starts at the end of the 2 s cast (no hits, so no pushback).
         self.assertEqual([t for t, n in r.casts], [0, 2.0 * ps.gcd_scale(crit.char) + 60])
         self.assertAlmostEqual(r.damage_by_source["holy_wrath"], 2 * 1.5 * self.hit)
@@ -45,7 +46,8 @@ class HolyWrath(unittest.TestCase):
     def test_stun_delays_the_enemy_swings(self):
         enc = ps.Encounter(mobs=mobs(creature_type="Undead", swing_times=(2.5, 3.5, 5.0)), max_seconds=6)
         with_stun = one(self.sheet, enc, policy=self.policy)
-        no_stun = replace(self.sheet, spells={**self.sheet.spells, ps.HOLY_WRATH: replace(self.spell, stun_seconds=None)})
+        no_stun = replace(self.sheet, spells={**self.sheet.spells, ps.HOLY_WRATH: replace(self.spell,
+            stun_seconds=None)})
         without = one(no_stun, enc, policy=self.policy)
         self.assertEqual(without.counts["stuns"], 0)
         self.assertLess(with_stun.taken["melee"], without.taken["melee"])
