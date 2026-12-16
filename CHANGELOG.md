@@ -66,6 +66,12 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.129 (2026-12-16)
+
+### Changed
+
+- Keep Holy Shield first below half health in Auto and in manual Survival, even during a threat warning.
+
 ## 0.5.128 (2026-12-16)
 
 ### Changed
