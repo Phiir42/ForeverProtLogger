@@ -784,6 +784,49 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
         self.assertTrue(lines[3][0].startswith("Scored "))
 
+    def enchant_table(self):
+        """Enchant values as the PC writes them: the worn shield's Mithril Spike (463), the worn sword's
+        Beastslayer (853), the candidate's enchant 4 and a catalogue shield enchant 7663."""
+        self.cache["enchants"] = self.game.to_lua({463: dict(name="Mithril Shield Spike", slot=17, slots=[17]),
+                                                   853: dict(name="Lesser Beastslayer", slot=16),
+                                                   4: dict(name="Crusader", slots=[16]),
+                                                   7663: dict(name="+12 Stamina", slots=[17])})
+        for i, (spike, slayer, crusader, stamina) in enumerate(((3.0, 0.5, 4.0, 12.0), (2.0, 0.4, 2.0, 11.0))):
+            self.cache["profiles"][i + 1]["enchants"] = self.game.to_lua(
+                {463: dict(value=spike), 853: dict(value=slayer), 4: dict(value=crusader), 7663: dict(value=stamina)})
+
+    def test_enchants_show_beside_the_item_score(self):
+        self.enchant_table()
+        self.shift(False)
+        lines = self.render()
+        at = lines.index((HEADER, "vs best slot"))
+        # the rows compare the main hand (Boss) and the shield (Pack): each with the enchant worn there
+        self.assertEqual(lines[at + 3:at + 7], [("  Not counted: your Lesser Beastslayer", "0.5"),
+                                                ("  Not counted: your Mithril Shield Spike", "2.0"),
+                                                ("  Its enchant: Crusader", "+2.0 to +4.0"),
+                                                ("  As enchanted", "-0.8 to +4.8")])
+        self.shift(True)
+        self.assertIn(("Scores compare the items without enchants. An enchant line is its value on its own; enchant"
+                       " the new item to keep it.", None), self.render())
+        # an unenchanted candidate shows only the worn enchant left out
+        plain = self.link.replace("20001:4:", "20001:0:")
+        self.cache["items"][variant(plain)] = self.cache["items"][variant(self.link)]
+        left = [l for l, _ in self.render(plain)]
+        self.assertIn("  Not counted: your Lesser Beastslayer", left)
+        self.assertFalse(any(l.startswith("  Its enchant") or l == "  As enchanted" for l in left))
+
+    def test_a_worn_item_shows_its_enchant_and_with_shift_the_others(self):
+        self.enchant_table()
+        self.cache["equipped"][17]["scores"] = self.game.to_lua([dict(value=40.0), dict(value=30.0)])
+        lines = self.worn(17)
+        self.assertIn(("  Enchant: Mithril Shield Spike", "2.0 to 3.0"), lines)
+        self.assertNotIn(("  +12 Stamina", "+9.0 to +9.0"), lines)
+        lines = self.worn(17, shift=True)
+        at = lines.index(("Other enchants, change from yours", None))
+        self.assertEqual(lines[at + 1], ("  +12 Stamina", "+9.0"))
+        self.cache["enchants"] = None       # a table from before enchants were scored apart
+        self.assertFalse(any(l.startswith("  Enchant") for l, _ in self.worn(17, shift=True)))
+
     def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
         g = self.game.G
         # The same ring variant is worn and scored as a bag candidate for the other ring slot.
