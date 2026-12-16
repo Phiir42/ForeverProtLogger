@@ -1,5 +1,5 @@
-"""Every command-line flag of a pipeline script is described in docs/pc-tools.md, in a section whose heading names
-the script. Flags hidden from --help (argparse.SUPPRESS) are exempt."""
+"""Every command-line flag of a pipeline script is described in a page under docs/tools/ (indexed by
+docs/pc-tools.md), in a section whose heading names the script. Flags hidden from --help (argparse.SUPPRESS) are exempt."""
 import re
 import unittest
 from pathlib import Path
@@ -16,7 +16,9 @@ def sections(text):
 
 class PcToolsFlags(unittest.TestCase):
     def test_every_flag_is_in_its_section(self):
-        docs = sections((ROOT / "docs" / "pc-tools.md").read_text(encoding="utf-8"))
+        docs = {}
+        for page in sorted((ROOT / "docs" / "tools").glob("*.md")):
+            docs.update(sections(page.read_text(encoding="utf-8")))
         missing = []
         for script in sorted((ROOT / "pipeline").glob("*.py")):
             flags = [f for f, rest in FLAG.findall(script.read_text(encoding="utf-8")) if "SUPPRESS" not in rest]
@@ -27,7 +29,7 @@ class PcToolsFlags(unittest.TestCase):
                 missing.append(f"{script.name}: no section names it")
                 continue
             missing += [f"{script.name}: {f}" for f in flags if not re.search(re.escape(f) + r"(?![\w-])", body)]
-        self.assertEqual(missing, [], "describe these in docs/pc-tools.md")
+        self.assertEqual(missing, [], "describe these in docs/tools/")
 
 
 if __name__ == "__main__":

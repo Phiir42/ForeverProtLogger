@@ -19,7 +19,7 @@ model/                     stat-weight model, rotation search and the whole-pull
 config/                    constants.yaml (paths and game data), consumables.yaml, candidates/ (item lists)
 tools/                     deploy.ps1, install-refresh-task.ps1
 tests/                     Lua 5.1 mock of the Forever client, addon tests, script and model tests
-docs/                      user-guide.md, pc-tools.md, addon-design.md, savedvariables-schema.md, findings.md,
+docs/                      user-guide.md, pc-tools.md, tools/, addon-design.md, savedvariables-schema.md, findings.md,
                            parser-validation.md, repo-standard.md, project-vision.md, prompt.md,
                            model/ (model docs), probe/ (raw probe output), reference/ (not shipped)
 workflow/                  HANDOFF.md (open work), IN_GAME_CHECKS.md, TEXT_CHANGES.md, review records

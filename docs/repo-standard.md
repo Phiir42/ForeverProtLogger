@@ -59,10 +59,11 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 |---|---|
 | `README.md` | What the project is, its status in a few sentences, layout, install, links. Under two screens. |
 | `docs/user-guide.md` | What the addon shows in game, its commands and what it records. |
-| `docs/pc-tools.md` | Every script: what it does, its flags, how to run it. |
+| `docs/pc-tools.md` | Index of the script pages. |
+| `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
 | `docs/findings.md`, `docs/parser-validation.md`, `docs/validation/` | Client observations, current measurements and dated validation archives. |
-| `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. |
+| `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 
@@ -123,4 +124,5 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
-- `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
+- Changelog entries before 0.5.8 (in `docs/changelog/2026-12-08-to-14.md`) run to several thousand characters
+  each, longer than the rule above allows.
