@@ -2,6 +2,18 @@
 
 ## 2026-12-16
 
+### Added
+
+- pipeline/whole_runs.py plays whole dungeon runs with mana, cooldowns and Forbearance carried between pulls, your
+  logged spends and Cannibalize between pulls, and compares the advice against the one-pull assumption (fresh
+  mana and cooldowns every pull).
+
+### Changed
+
+- A use effect with a 5 minute or longer cooldown counts on a boss profile for the share of boss pulls it is ready
+  on (item_effects.BOSS_READY, measured on nine runs: 77% at 5 min, 60% at 10 min, 40% at 20 min) instead of every
+  boss pull.
+
 ### Fixed
 
 - The group healer is fitted on Victoria's pulls only. The Alcaz Prison run of 16 December was healed by another

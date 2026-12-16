@@ -451,6 +451,28 @@ the screen. Results: [parser validation](../validation/2026-12-15.md#defensive-c
 .\.venv\Scripts\python.exe pipeline\defensive_thresholds.py --rows inputs\replay\defense-*.json --out inputs\replay\defense-report.md
 ```
 
+## Whole dungeon runs (whole_runs.py)
+
+`pipeline/whole_runs.py` plays each dungeon run of a combat log pull by pull in recorded order, carrying your mana,
+cooldowns and Forbearance from one pull to the next. Between pulls mana regenerates (MP5, Mana Spring, Spirit
+outside the five-second rule) and your logged spends and gains between the pulls (seals, blessings, Cannibalize)
+are applied; mana the log shows arriving from outside the model (a camp's Mana Well) is fitted per run. Each run is
+played with your recorded casts (the opening mana check) and with the advice of `--rotation-data` under the addon's
+emergency ladder in five ways: carried, fresh (each pull at its recorded mana with every defensive ready, as the
+one-pull replays assume), saved (Lay on Hands and Divine Shield kept for bosses), protection and favor (Blessing of
+Protection added, with and without Guardian's Favor). Boss pulls are those the dungeon history (`--history`) labels
+with a boss. Inputs are `--template`, `--sv` and `--logs` as for `switch_thresholds.py` (`--inputs` is not taken),
+optionally `--zones` (comma-separated dungeons), each writing one `--rows` file with `--runs` trials per run and
+way (20). Without `--logs`, `--rows` takes the row files and the report goes to `--out` or the screen: opening mana
+against the log, the ways compared, and the share of boss pulls a use saved for bosses is ready on, by cooldown
+(the source of `item_effects.BOSS_READY`). Results:
+[validation](../validation/2026-12-16.md#whole-dungeon-runs).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\whole_runs.py --template inputs\auto\Alcaz_Prison_20261216_0043_snap255.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --rotation-data inputs\auto\RotationData.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-121526_194404.txt" --rows inputs\replay\runs-alcaz.json
+.\.venv\Scripts\python.exe pipeline\whole_runs.py --rows inputs\replay\runs-*.json --out inputs\replay\runs-report.md
+```
+
 ## The advice against your casts (advice_vs_play.py)
 
 `pipeline/advice_vs_play.py` replays recorded pulls twice with the same dice: once with your recorded casts and

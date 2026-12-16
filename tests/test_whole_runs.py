@@ -1,0 +1,128 @@
+"""Whole dungeon runs (pipeline/whole_runs.py): mana between pulls, cooldowns carried, the emergency ladder and boss
+readiness of saved uses."""
+import math
+import unittest
+from dataclasses import replace
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import pull_rules
+import whole_runs as wr
+from test_pull_sim import SPELLS, mobs, setup
+
+ps = wr.ps
+LOH = ps.Spell(cost=0, cooldown=1200.0)
+
+
+def run_pull(at, s=None, boss=None, seconds=20.0, mana=1000.0, casts=(), between=(), spent_before=-math.inf):
+    s = s or setup()
+    enc = ps.Encounter(mobs=mobs(1, swing_times=(), leave=seconds), max_seconds=seconds, no_melee=((0, seconds),))
+    start = ps.Start(mana=mana, seal=ps.FURY)
+    return wr.RunPull(at=at, stamp="", index=0, zone="Test", boss=boss, setup=s, encounter=enc, start=start,
+                      casts=list(casts), recorded=list(casts), recorded_encounter=enc, recorded_start=start,
+                      seconds=seconds, mana_start=mana, mana_end=None, between=tuple(between),
+                      spent_before=spent_before)
+
+
+class GapMana(unittest.TestCase):
+    def test_regeneration_without_spends(self):
+        s = setup()
+        every, spirit = pull_rules.regen(s)
+        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0), 100.0 + 10 * (every + spirit))
+
+    def test_a_spend_pauses_spirit_for_the_five_second_rule(self):
+        s = setup()
+        every, spirit = pull_rules.regen(s)
+        got = wr.gap_mana(s, 500.0, 0.0, -math.inf, ((4.0, -50.0),), 20.0)
+        rule = pull_rules.FIVE_SECONDS - pull_rules.SPIRIT_LEAD
+        self.assertAlmostEqual(got, 500.0 + 20 * every + (20 - rule) * spirit - 50.0)
+
+    def test_a_gain_does_not_start_the_rule_and_mana_stops_at_the_cap(self):
+        s = setup()
+        cap = s.char["MANA"]
+        every, spirit = pull_rules.regen(s)
+        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, ((1.0, 150.0),), 3.0),
+                               100.0 + 3 * (every + spirit) + 150.0)
+        self.assertEqual(wr.gap_mana(s, cap - 1, 0.0, -math.inf, ((1.0, 500.0),), 3.0), cap)
+
+    def test_outside_mana_adds_its_rate(self):
+        s = setup()
+        base = wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0)
+        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0, extra=2.0), base + 20.0)
+
+    def test_fit_extra_is_the_rate_through_zero(self):
+        run = [run_pull(0.0), run_pull(100.0), run_pull(200.0)]
+        checks = [None, (300.0, 200.0, 20.0), (500.0, 300.0, 40.0)]
+        self.assertAlmostEqual(wr.fit_extra(run, checks), (100 * 20 + 200 * 40) / (20 ** 2 + 40 ** 2))
+        self.assertEqual(wr.fit_extra(run, [None, (100.0, 200.0, 20.0), None]), 0.0)
+
+
+class Carrying(unittest.TestCase):
+    def test_cooldowns_and_forbearance_carry_into_the_next_pull(self):
+        pull = run_pull(1000.0)
+        carry = wr.Carry(mana=400.0, ready={ps.LAY_ON_HANDS: 1300.0, ps.SHIELD: 990.0}, forbearance=1030.0,
+                         ended=980.0, spent=979.0)
+        start = wr.opening(pull, pull.start, carry)
+        self.assertAlmostEqual(start.cooldowns[ps.LAY_ON_HANDS], 300.0)
+        self.assertNotIn(ps.SHIELD, start.cooldowns)
+        self.assertAlmostEqual(start.forbearance_left, 30.0)
+        self.assertGreater(start.mana, 400.0)
+
+    def test_a_recorded_lay_on_hands_is_cooling_down_at_the_next_pull(self):
+        s = setup()
+        s = replace(s, spells=dict(SPELLS, **{ps.LAY_ON_HANDS: LOH}))
+        first = run_pull(0.0, s, casts=[(1.0, ps.LAY_ON_HANDS, None)])
+        second = run_pull(60.0, s)
+        trials = wr.play_run([first, second], None, "recorded", 1)
+        self.assertEqual(trials[0][0]["used"][ps.LAY_ON_HANDS], 1)
+        self.assertFalse(trials[0][1]["ready"][ps.LAY_ON_HANDS])
+        self.assertTrue(trials[0][0]["ready"][ps.LAY_ON_HANDS])
+
+    def test_split_runs_by_zone_and_long_breaks(self):
+        pulls = [run_pull(0.0), run_pull(100.0), run_pull(100.0 + wr.RUN_BREAK_S + 200.0)]
+        self.assertEqual([len(r) for r in wr.split_runs(pulls)], [2, 1])
+
+
+class FakeSim:
+    def __init__(self, health, ready):
+        self.spells = {ps.BULWARK: 1, ps.LAY_ON_HANDS: 1, ps.DIVINE_SHIELD: 1}
+        self.health, self.max_hp, self.now, self.died_at = health, 100.0, 10.0, None
+        self.ready, self.cast_names = ready, []
+
+    def usable(self, name, check_mana=True):
+        return self.ready.get(name, False)
+
+    def cast(self, name):
+        self.cast_names.append(name)
+        return True
+
+    def wake_at(self, when):
+        pass
+
+
+class LadderRules(unittest.TestCase):
+    def press(self, sim, held=()):
+        ladder = wr.Ladder(lambda s: None, wr.LADDER, held, reaction=0.0)
+        ladder(sim)
+        return sim.cast_names
+
+    def test_divine_shield_waits_while_lay_on_hands_is_ready(self):
+        sim = FakeSim(25.0, {ps.LAY_ON_HANDS: True, ps.DIVINE_SHIELD: True})
+        self.assertEqual(self.press(sim), [])
+        sim = FakeSim(25.0, {ps.LAY_ON_HANDS: False, ps.DIVINE_SHIELD: True})
+        self.assertEqual(self.press(sim), [ps.DIVINE_SHIELD])
+
+    def test_held_spells_are_not_cast(self):
+        sim = FakeSim(10.0, {ps.LAY_ON_HANDS: True})
+        self.assertEqual(self.press(sim, held=(ps.LAY_ON_HANDS,)), [])
+        self.assertEqual(self.press(FakeSim(10.0, {ps.LAY_ON_HANDS: True})), [ps.LAY_ON_HANDS])
+
+
+class BossReady(unittest.TestCase):
+    def test_a_use_spent_on_every_boss_it_is_ready_for(self):
+        shares = wr.boss_ready([[0.0, 200.0, 400.0], [1000.0]], cooldowns=(300, 100))
+        self.assertAlmostEqual(shares[300], 3 / 4)
+        self.assertAlmostEqual(shares[100], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
