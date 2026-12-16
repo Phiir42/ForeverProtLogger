@@ -119,7 +119,7 @@ def _num(value):
         return None
 
 
-def scan_log(path, me):
+def scan_log(path, me):  # noqa: C901
     """Every creature's swings and damaging spells at `me` in one combat log.
 
     units: {guid: [name, first, last, death, level, max health]} for creatures that exchanged damage with you.

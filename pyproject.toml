@@ -8,9 +8,14 @@ extend-exclude = ["inputs"]
 
 [tool.ruff.lint]
 # Syntax errors, undefined names, unused imports and variables (E9, F), likely bugs (B, PLE) and
-# suppressions that no longer suppress anything (RUF100).
-select = ["E9", "E501", "F", "B", "PLE", "RUF100"]
+# suppressions that no longer suppress anything (RUF100), and functions with more than 20 branches (C901).
+select = ["E9", "E501", "F", "B", "PLE", "RUF100", "C901"]
 # Left off: these flag style in code that runs correctly (a zip without strict=, a helper defined and
 # called inside one loop pass, an unused name in a tuple unpack, a re-raise without `from`, and
 # assertRaises(Exception) on errors raised from Lua).
 ignore = ["B905", "B023", "B007", "B904", "B017"]
+
+[tool.ruff.lint.mccabe]
+# A function over this many branches is split. The functions above it when the limit was set carry
+# `# noqa: C901`; RUF100 reports the comment once a split brings one under the limit.
+max-complexity = 20

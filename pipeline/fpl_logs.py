@@ -588,7 +588,7 @@ def _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, dam
             landed_armor[key].append(armor)
 
 
-def scan_logs(paths, matched, consts, snaps, weapon_events=None):
+def scan_logs(paths, matched, consts, snaps, weapon_events=None):  # noqa: C901
     """Attach evidence missing from the parsed pulls and return AP readings near snapshots.
 
     _hits pairs spell power and attack power with unmodified noncritical hits on hostile NPCs.

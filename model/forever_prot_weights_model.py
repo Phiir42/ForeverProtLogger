@@ -222,7 +222,7 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
     return _STREAMS[key]
 
 
-def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):
+def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):  # noqa: C901
     """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s.
 
     behind is the share of the swings that come from outside your front 180 degrees. Such a swing can miss or

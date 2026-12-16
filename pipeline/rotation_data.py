@@ -101,7 +101,7 @@ def band_order(selected, checks, character):
     return order
 
 
-def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
+def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):  # noqa: C901
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
     the order fitted to the newest run."""

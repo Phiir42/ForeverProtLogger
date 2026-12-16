@@ -150,7 +150,7 @@ class _Fight:
     next_instant = None
     withheld = 0
 
-    def __init__(self, rules, duration, *, initial_seal=None, initial_seal_remaining=None,
+    def __init__(self, rules, duration, *, initial_seal=None, initial_seal_remaining=None,  # noqa: C901
                  initial_cooldowns=None, initial_gcd_remaining=0, initial_shield_remaining=0,
                  initial_shield_charges=None, initial_crusader_remaining=0, initial_consecration_remaining=0,
                  initial_spirit_delay=0, initial_wisdom_remaining=0, target_counts=(), shield_opportunities=None,

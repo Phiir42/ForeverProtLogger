@@ -410,7 +410,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.dispelled.add(running[0])
             self.counts["dispelled"] += 1
 
-    def cast(self, name, target=None, forced=False):
+    def cast(self, name, target=None, forced=False):  # noqa: C901
         """Cast `name` now. A forced cast (a replayed one) goes through whatever the state, and what it broke is
         added to the issues."""
         spell = self.spells.get(name)
@@ -593,7 +593,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         return True
 
     # ----- the run -----
-    def run(self):
+    def run(self):  # noqa: C901
         """Stop at player death, encounter completion or the time limit. Return the pull's
         Result: length, threat in total and per enemy, damage taken, lowest health, mana and the per-spell counts."""
         heap = self.heap

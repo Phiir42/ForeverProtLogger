@@ -443,7 +443,7 @@ def _median_base(s, periodic=None):
     return statistics.median(values) if values else None
 
 
-def measured(spell, rec, level, life, units=1):
+def measured(spell, rec, level, life, units=1):  # noqa: C901
     """Apply what the logs recorded of this spell from this boss: its first cast and repeat times, the amount per hit
     before mitigation, the share of casts that reached you and the hits per cast of damage over time. A spell with
     no cast event in the log (a debuff or a proc) takes its timing and its share on you from its uses on the group

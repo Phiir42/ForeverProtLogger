@@ -313,7 +313,7 @@ def positive(value):
     return type(value) in (int, float) and isfinite(value) and value > 0
 
 
-def validate(records, sessions):
+def validate(records, sessions):  # noqa: C901
     """Pair advisor observations to unique native pulls. Never infer an opening profile from the outcome."""
     from collections import Counter, defaultdict
     from itertools import groupby

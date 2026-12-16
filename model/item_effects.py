@@ -679,7 +679,7 @@ def equivalents(effect, r):
     return out
 
 
-def _equivalents(effect, r):
+def _equivalents(effect, r):  # noqa: C901
     kind = effect["kind"]
     if kind in ("none", "summon_weapon") or effect["trigger"] in ("kill", "death", "low_health"):
         return {}

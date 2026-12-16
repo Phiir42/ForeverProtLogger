@@ -156,7 +156,7 @@ def _count_potions(uses, potions, counts):
             counts["mana" if sid == SATCHEL_MANA else "health"] += value
 
 
-def _scan_segment(events, me, counts, cooldowns=None):
+def _scan_segment(events, me, counts, cooldowns=None):  # noqa: C901
     """Add one log segment's trials to counts: talent ranks and worn items from your COMBATANT_INFO records, the
     defensive effects and item procs that followed incoming attacks (match_attacks), and health and mana from potions
     used. cooldowns carries each effect's internal cooldown between segments."""

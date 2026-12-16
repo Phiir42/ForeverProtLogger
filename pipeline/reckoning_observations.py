@@ -31,7 +31,7 @@ def taken(e):
     return None
 
 
-def measure(path, player, window=0.06):
+def measure(path, player, window=0.06):  # noqa: C901
     """Counts for one log, by Reckoning rank: eligible blocks, crits taken, procs credited to each, unattributed
     procs."""
     stats = {"events": collections.Counter(), "bad_lines": 0, "unexpected_layout": collections.Counter()}

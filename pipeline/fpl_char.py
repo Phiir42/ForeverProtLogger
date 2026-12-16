@@ -238,7 +238,7 @@ def _speed_without(val, removed, weapon, consts, setv):
     return speed_note
 
 
-def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):
+def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):  # noqa: C901
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
     # Another paladin's Blessing of Kings multiplies stats exactly as the player's own does, and the character the
     # model takes is the one with the player's own Kings, so it is kept as if it were the player's.

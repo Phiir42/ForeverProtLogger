@@ -300,7 +300,7 @@ def repeated_changes(rows):
     return lines
 
 
-def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
+def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):  # noqa: C901
     """Compare native Iron Creed windows with six seconds after each successful Holy Strike."""
     if not player:
         return None

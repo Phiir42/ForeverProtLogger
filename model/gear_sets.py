@@ -192,7 +192,7 @@ def compare_copies(goal, plan, metrics, candidates):
                    without=without, swaps=len(other))
 
 
-def best_plan(model, data, inputs, pulls, inventory):
+def best_plan(model, data, inputs, pulls, inventory):  # noqa: C901
     """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
     links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
     the pulls cannot score it."""
