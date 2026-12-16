@@ -49,14 +49,18 @@ def archived_snapshots(sv_path):
 
 def with_archive(db, sv_path):
     """db with the archived snapshots older than its oldest snapshot put before its own. A snapshot the save still
-    holds is taken from the save."""
+    holds is taken from the save, except that a snapshot the addon has slimmed is taken whole from the archive when
+    the archive holds it whole (the addon slims a snapshot once the PC has archived it, Snap.slimOld)."""
     if not isinstance(db, dict):
         return db
     own = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
+    archived = archived_snapshots(sv_path)
+    if not archived:
+        return db
     first = min((s.get("id", 0) for s in own), default=float("inf"))
-    older = [s for s in archived_snapshots(sv_path) if s.get("id", 0) < first]
-    if older:
-        db["snapshots"] = older + own
+    whole = {s.get("id"): s for s in archived if not s.get("slim")}
+    own = [whole.get(s.get("id"), s) if s.get("slim") else s for s in own]
+    db["snapshots"] = [s for s in archived if s.get("id", 0) < first] + own
     return db
 
 
@@ -363,7 +367,7 @@ def _fill_cost(sp, whole, versions, k, got):
         got["spell_costs_tooltip"] += 1
 
 
-SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "
+SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (3 by default): "
            "its spellbook, bags, item links and tooltips, aura texts and talent descriptions were removed, so its "
            "talents and weapon can't be read.")
 

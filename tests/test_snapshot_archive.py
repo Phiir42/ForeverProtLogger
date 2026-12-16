@@ -10,7 +10,8 @@ import snapshot_archive
 
 
 def save_text(snaps):
-    rows = ",\n".join(f'{{["id"]={i}, ["time"]={1000 + i}, ["note"]="{note}"}}' for i, note in snaps)
+    rows = ",\n".join(f'{{["id"]={i}, ["time"]={1000 + i}, ["note"]="{note}"'
+                       + (', ["slim"]=true' * (note == "slimmed")) + "}" for i, note in snaps)
     return "ForeverProtLoggerDB = {\n[\"snapshots\"]={\n" + rows + "\n},\n[\"pulls\"]={}\n}\n"
 
 
@@ -41,6 +42,12 @@ class SnapshotArchive(unittest.TestCase):
         self.assertEqual(self.ids_and_notes(), [(1, "whole"), (2, "slim"), (3, "whole"), (4, "whole")])
         self.write([(4, "whole"), (5, "whole")])
         self.assertEqual(self.ids_and_notes(), [(1, "whole"), (2, "whole"), (3, "whole"), (4, "whole"), (5, "whole")])
+
+    def test_a_snapshot_slimmed_after_it_was_archived_is_read_whole(self):
+        self.write([(1, "whole"), (2, "whole")])
+        snapshot_archive.update(self.sv)
+        self.write([(1, "slimmed"), (2, "whole"), (3, "slimmed")])     # 3 was slimmed before the PC read it
+        self.assertEqual(self.ids_and_notes(), [(1, "whole"), (2, "whole"), (3, "slimmed")])
 
     def test_load_archives_what_it_reads(self):
         self.write([(1, "whole"), (2, "whole")])

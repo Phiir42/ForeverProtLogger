@@ -146,6 +146,21 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.133 (2026-12-16)
+
+### Changed
+
+- The addon keeps the newest 3 snapshots whole instead of 20, plus every snapshot newer than the one the installed
+  gear scores were built from, up to 20: the PC archives every snapshot whole before it builds
+  (`pipeline/snapshot_archive.py`), so a slimmed copy in the save loses nothing. A saved
+  `keep_full_snapshots = 20`, the old default, becomes 3. In the mock with the 16 December save (30 snapshots) the
+  addon's Lua memory fell from 14.8 MB to 9.8 MB and the saved file from 5.0 MB to 3.0 MB.
+- `fpl_sv.load_sv` reads a snapshot the save holds slimmed from the archive when the archive holds it whole.
+
+### Removed
+
+- `snapshot-archive.json.xz` in the repository root, a test leftover.
+
 ## 0.5.132 (2026-12-16)
 
 ### Added
