@@ -316,8 +316,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
-            # Where Exorcism and Holy Wrath go when the target is Undead or Demon (live_encounters.exorcism_check,
-            # holy_wrath_check).
+            # Where Exorcism and Holy Wrath go against Undead and Demon targets (live_encounters checks).
             for field, spell in (("exorcism", EXORCISM), ("holy_wrath", HOLY_WRATH)):
                 if (checks.get(field) or {}).get("place") and spell in character.spells:
                     profiles[name][field] = checks[field]["place"]

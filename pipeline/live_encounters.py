@@ -5,9 +5,11 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-import fpl_export as fe
 import enemy_health
 import incoming_healing
+from kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
+    exorcism_rule, exorcism_spell, holy_wrath_rule, holy_wrath_spell, justice_rule, justice_spell, turn_spell,
+)
 import pull_sim_report as replay
 import rotation_cumulative as history
 
@@ -551,8 +553,7 @@ def justice_check(full, key, mana_value, seed, spell):
     return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
 
 
-# Where Holy Wrath can go: ahead of everything ("first"), before the first of Holy Strike, Consecration, Hammer of
-# Wrath and Exorcism ("early"), or last. The addon adds it, like Exorcism, only against an Undead or Demon target.
+# Where Holy Wrath can go: ahead of everything, Hammer of Justice's early place, or last. Undead and Demon targets only.
 HOLY_WRATH_PLACES = ("first", "early", "last")
 
 
@@ -611,96 +612,6 @@ def turn_check(full, key, mana_value, seed, spell):
     best = exorcism_choice(rows)
     place = None if best is None else TURN_PLACES[rows.index(best) - 1]
     return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
-
-
-def turn_spell(ch):
-    """The learned Turn Undead as a pull_sim Spell, or None without its cost, cooldown, cast time or the tooltip's
-    longest fear."""
-    import re
-    rule = (ch.spells or {}).get(ps.TURN) or {}
-    flee = re.search(r"flee for up to (\d+(?:\.\d+)?) sec", rule.get("tooltip") or "")
-    if not (flee and rule.get("mana_cost") and rule.get("cooldown") and rule.get("cast_time") and rule.get("gcd")):
-        return None
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
-                    flee_seconds=float(flee.group(1)))
-
-
-def justice_rule(ch):
-    """The learned Hammer of Justice as a pull_sim Spell with its stun. Raises ValueError when the export lacks its
-    rank's duration, cost, cooldown or global cooldown."""
-    rule = ch.spells.get(ps.JUSTICE) or {}
-    if not all(rule.get(k) for k in ("duration", "mana_cost", "cooldown", "gcd")):
-        raise ValueError("Need a learned Hammer of Justice with a duration, cost, cooldown and global cooldown.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"],
-                    stun_seconds=rule["duration"])
-
-
-def exorcism_rule(ch):
-    """The learned Exorcism as a pull_sim Spell. Raises ValueError when the export lacks its tooltip, Holy power or
-    costs at the character's level."""
-    rule = ch.spells.get(ps.EXORCISM) or {}
-    power = fe.holy_sp(ch.snap)
-    match = re.search(r"Causes (\d+) to (\d+) Holy damage to an Undead or Demon target", rule.get("tooltip") or "")
-    if (not match or power is None or rule.get("cast_time") != 0
-            or fe.level_of(ch.snap) != ch.char["LEVEL"]
-            or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
-        raise ValueError("Need the learned instant Exorcism tooltip, Holy power and cast costs at this level.")
-    # The tooltip already includes the snapshot bonus. The simulated sheet can differ.
-    low, high = (int(x) - ps.EXORCISM_COEFFICIENT * power for x in match.groups())
-    if not 0 < low <= high:
-        raise ValueError("Invalid Exorcism damage range.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], holy_range=(low, high))
-
-
-def holy_wrath_rule(ch, stun=True):
-    """The learned Holy Wrath as a pull_sim Spell with its stun (none with stun=False). Raises ValueError when the
-    export lacks its tooltip, Holy power, cast time or costs at the character's level."""
-    rule = ch.spells.get(ps.HOLY_WRATH) or {}
-    power = fe.holy_sp(ch.snap)
-    text = rule.get("tooltip") or ""
-    match = re.search(r"causing (\d+) to (\d+) Holy damage to all Undead and Demon targets", text)
-    held = re.search(r"stunning them for (\d+(?:\.\d+)?) sec", text)
-    if (not match or not held or power is None or not (rule.get("cast_time") or 0) > 0
-            or fe.level_of(ch.snap) != ch.char["LEVEL"]
-            or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
-        raise ValueError("Need the learned Holy Wrath tooltip, Holy power, cast time and costs at this level.")
-    # The tooltip already includes the snapshot's Holy power, as Exorcism's does (assumed: no cast to check yet).
-    low, high = (int(x) - ps.HOLY_WRATH_COEFFICIENT * power for x in match.groups())
-    if not 0 < low <= high:
-        raise ValueError("Invalid Holy Wrath damage range.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
-                    holy_range=(low, high), stun_seconds=float(held[1]) if stun else None)
-
-
-def holy_wrath_spell(ch, stun=True):
-    """The learned Holy Wrath as a pull_sim Spell, or None when the export lacks what holy_wrath_rule needs."""
-    if ps.HOLY_WRATH not in (ch.spells or {}):
-        return None
-    try:
-        return holy_wrath_rule(ch, stun)
-    except ValueError:
-        return None
-
-
-def justice_spell(ch):
-    """The learned Hammer of Justice as a pull_sim Spell with its stun, or None when the export lacks its rank's
-    duration, cost, cooldown or global cooldown."""
-    if ps.JUSTICE not in (ch.spells or {}):
-        return None
-    try:
-        return justice_rule(ch)
-    except ValueError:
-        return None
-
-
-def exorcism_spell(ch):
-    """The learned Exorcism as a pull_sim Spell, or None when the export lacks its tooltip, Holy power or costs."""
-    if ps.EXORCISM not in (ch.spells or {}):
-        return None
-    try:
-        return exorcism_rule(ch)
-    except ValueError:
-        return None
 
 
 RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
@@ -1071,6 +982,14 @@ def band_lines(band):
     return out
 
 
+def row_line(label, r):
+    """One measured order of a check: damage taken, lowest health and survival cost where known, mana and threat."""
+    low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
+        "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
+    return (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+            f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+
+
 def check_lines(checks):
     """Report lines for the Hammer of Wrath, Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of a band (an
     event or a boss band's checks)."""
@@ -1101,10 +1020,7 @@ def check_lines(checks):
         yield (f"Holy Wrath against Undead and Demon enemies, {wrath['pulls']} pulls with {wrath['runs']} trials "
                f"each: " + ("left out." if wrath["place"] is None else f"{wrath['place']}."))
         for label, r in zip(labels, wrath["rows"]):
-            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
-                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
-            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
-                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+            yield row_line(label, r)
     justice = checks.get("justice")
     if justice:
         labels = ("Without Hammer of Justice", "Hammer of Justice first", "Hammer of Justice early",
@@ -1112,19 +1028,13 @@ def check_lines(checks):
         yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
                + ("left out." if justice["place"] is None else f"{justice['place']}."))
         for label, r in zip(labels, justice["rows"]):
-            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
-                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
-            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
-                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+            yield row_line(label, r)
     aura = checks.get("aura")
     if aura:
         yield (f"Aura, {aura['pulls']} pulls with {aura['runs']} paired trials each, Devotion Aura adding "
                f"{aura['armor']} armor: {aura['pick']}.")
         for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
-            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
-                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
-            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
-                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+            yield row_line(label, r)
     turn = checks.get("turn")
     if turn:
         labels = ("Without Turn Undead", "Turn Undead first", "Turn Undead last",
@@ -1132,7 +1042,4 @@ def check_lines(checks):
         yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials each: "
                + ("left out." if turn["place"] is None else f"{turn['place']}."))
         for label, r in zip(labels, turn["rows"]):
-            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
-                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
-            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
-                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+            yield row_line(label, r)
