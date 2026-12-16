@@ -21,7 +21,6 @@ LONG_FUNCTIONS = {
     "forever_prot_weights_model.simulate": 127,
     "fpl_refresh.build_tables": 149,
     "item_score_report.report": 153,
-    "model_modes.evaluate_gear": 142,
     "performance_report.describe": 115,
     "replay_validation.validation_lines": 176,
     "rotation_report.describe": 153,
