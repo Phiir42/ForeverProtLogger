@@ -307,7 +307,8 @@ Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, yo
 ## Whole runs predicted in advance (`holdout_runs.py`)
 
 Predicts a recorded dungeon run from the evidence that existed before it and measures the error. The dungeon
-history, the enemy kind profiles and the projections of unrecorded dungeons are all cut at the run's session. Three
+history, the enemy kind profiles, the projections of unrecorded dungeons and the boss spells measured from the logs
+are all cut at the run's session. Three
 predictions (`every`: shapes with enemies from every weighted pull; `level`: shapes from the near levels, as the
 planner builds them; `dungeon`: the run's own dungeon, earlier pulls or its projection) and the run's own pulls are
 played with the installed advice, with the same seeds, and compared per pull-size band. The run's own pulls are
@@ -320,7 +321,8 @@ advice. The same shapes rank candidate orders and stat steps.
 ```
 
 `--template` is an export whose snapshot is whole; each run takes its sheet from its own first pull. `--zones`
-limits the run to some instances of the log, `--sv`, `--history` and `--scan` override the default inputs, `--runs`
+limits the run to some instances of the log, `--sv`, `--history` and `--scan` override the default inputs,
+`--boss-scan` the creature spell scan whose earlier logs build the projected bosses' spells, `--runs`
 sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
 macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](../validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026).
 
@@ -328,8 +330,8 @@ macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results:
 
 The background refresh compares each finished dungeon run with what the evidence before it predicted, and writes a
 short report. A run is one dungeon in one combat log with 10 or more pulls in the dungeon history, finished 30
-minutes after its last pull. For each run without a report, `holdout_runs.run_rows` cuts the history, the enemy kinds
-and the projections at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
+minutes after its last pull. For each run without a report, `holdout_runs.run_rows` cuts the history, the enemy kinds,
+the projections and the logged boss spells at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
 its earlier pulls otherwise) and the planner's near-level pulls with the installed advice, against the run's own
 pulls played the same way and again with other seeds. The log's pulls are replayed with your casts and with the
 advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core.

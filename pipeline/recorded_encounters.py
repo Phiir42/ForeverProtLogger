@@ -26,6 +26,7 @@ import simulation_residuals as sim_errors
 import ability_formulas as af
 import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
+from recorded_sheet import worn_item_procs
 from ability_formulas import ENEMY_CRIT_LEVEL, enemy_crit
 
 # The 13 exports from 8 to 13 December measured 209 with Sacrificial Sword.
@@ -108,8 +109,9 @@ def _top_level(text):
 
 def combatant_info(line):
     """One COMBATANT_INFO line as dict(time, guid, stats [Str, Agi, Sta, Int, Spi], ratings, armor, talents
-    [(node, entry, rank)], items [item id per slot]). Stats and armor are the sheet's, buffs included: they equal
-    the snapshot's UnitStat and UnitArmor at the same time on 9, 11 and 12 December (10 of 10 checked)."""
+    [(node, entry, rank)], items [item id per slot], enchants [permanent enchant id per slot, 0 for none]). Stats and
+    armor are the sheet's, buffs included: they equal the snapshot's UnitStat and UnitArmor at the same time on 9, 11
+    and 12 December (10 of 10 checked)."""
     stamp, payload = line.split("  ", 1)
     fields = _top_level(payload.strip())
     if fields[0] != "COMBATANT_INFO":
@@ -117,7 +119,8 @@ def combatant_info(line):
     return dict(time=_epoch(stamp), guid=fields[1], stats=[int(x) for x in fields[3:8]],
                 ratings=[int(x) for x in fields[8:24]], armor=int(fields[24]),
                 talents=[tuple(int(x) for x in m) for m in re.findall(r"\((\d+),(\d+),(\d+)\)", fields[26])],
-                items=[int(m) for m in re.findall(r"\((\d+),\d+,\(", fields[28])])
+                items=[int(m) for m in re.findall(r"\((\d+),\d+,\(", fields[28])],
+                enchants=[int(e.split(",")[0] or 0) for e in re.findall(r"\(\d+,\d+,\(([\d,]*)\)", fields[28])])
 
 
 def combatant_records(path, guid):
@@ -516,6 +519,11 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
     raw_speed, speed = weapon_timing(main_hand(lp["_record"]), speed, swing_gaps(trace))
     if raw_speed:
         base = replace(base, char=dict(base.char, W_SPEED=raw_speed))
+    # The template's procs only from the items and enchants the pull's COMBATANT_INFO shows worn in the same slot:
+    # the template is a later snapshot, and its Fiery Weapon or block damage belt was not worn in older logs.
+    record = lp["_record"]
+    base = replace(base, item_procs=worn_item_procs(ch.snap, base.char.get("W_SPEED") or base.char["SPEED"],
+                                                     worn=(record.get("items"), record.get("enchants"))))
     values = dict(base.values)
     talents = talent_values(ranks, template.reckoning_block)
     if m["block_value"]:

@@ -2,7 +2,8 @@
 
 For a run of one dungeon in one combat log, everything the gear scores and ability orders are built from is cut
 at the start of that run's session: the dungeon history's earlier sessions, enemy kind profiles fit on earlier
-logs only, and the projections of unrecorded dungeons built from those (upcoming_dungeons). Three predictions are
+logs only, the projections of unrecorded dungeons built from those (upcoming_dungeons), and the boss spell catalog
+with only the creature spell scan's earlier logs applied (boss_spell_model.before). Three predictions are
 made from that evidence:
 
   every     the pulls the planner weighs at the run's character level, with each shape's enemies drawn from every
@@ -54,6 +55,9 @@ def main():
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
     parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
     parser.add_argument("--scan", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/enemy-scan.json")
+    parser.add_argument("--boss-scan", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/boss-spell-scan.json",
+                        help="Creature spell scan (boss_spell_logs.scan); the projected bosses see only its logs "
+                             "from before the run. Without the file they use the installed catalog")
     parser.add_argument("--runs", type=int, default=20, help="Trials per pull and way of playing")
     parser.add_argument("--jobs", type=int, default=1, help="Worker processes (POSIX only)")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
@@ -76,9 +80,15 @@ def main():
         key = ep.session_key(args.log.name)
         zones = set(args.zones.split(",")) if args.zones else {r["zone"] for r in sessions.get(key, {}).get("rows", [])
                                                                 if r.get("zone")}
+        held = None
+        if args.boss_scan.exists():
+            import boss_spell_model
+            held = boss_spell_model.before(args.boss_scan, key, archive, boss_spell_model.caster_levels(args.scan))
+        else:
+            print(f"No {args.boss_scan}: projected bosses use the installed catalog, which has seen this run")
         rows = run_rows(args.log, zones, sessions, scan, lsr.Template(data, db, consts),
                         load_orders(args.rotation_data),
-                        args.runs, args.jobs, up.load_catalog(before=key))
+                        args.runs, args.jobs, up.load_catalog(before=key), boss_spells=held)
         args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
         print(f"{len(rows)} runs written to {args.rows[0]}")
         return

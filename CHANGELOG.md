@@ -39,6 +39,15 @@
 
 ### Fixed
 
+- Replays of pulls read from a combat log (recorded_encounters) gave every pull the item procs of the template
+  snapshot's gear: Fiery Weapon and Girdle of Extracted Answers' block damage were played in logs from before you
+  wore them. A pull now plays an item's procs only when its COMBATANT_INFO shows the item in that slot, and an
+  enchant's only when the slot held the same enchant. Replays with your casts went from 5.4% too much damage and 7.8%
+  too much threat over nine held-out runs to -2.9% and -1.1%.
+- holdout_runs.py and the after-run report predicted a dungeon's bosses with the boss spell catalog built from every
+  log, the run's own included. Each run now uses the catalog rebuilt from the logs before it
+  (boss_spell_model.before, `--boss-scan`). The log's threat in the held-out report counts every source, as the
+  simulated threat does.
 - Replays of recorded pulls set the talents to the log's COMBATANT_INFO ranks instead of the template's. Older logs
   had played with Shieldsworn's mana returns they did not have, so the simulated pulls ended 100 to 250 mana above
   the logs.

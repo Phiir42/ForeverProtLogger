@@ -120,8 +120,19 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
     jobs = jobs or max(1, min(4, (os.cpu_count() or 2) // 2))   # used only where processes can fork
     catalog = up.load_catalog(before=run["session"])
     rows = hr.run_rows(str(log), {run["zone"]}, sessions, scan, tmpl, orders, runs, jobs, catalog,
-                       sources=tuple(SOURCES))
+                       sources=tuple(SOURCES), boss_spells=held_boss_spells(run["session"], sessions, work))
     return rows[0] if rows else None
+
+
+def held_boss_spells(session, sessions, work=WORK):
+    """The boss spell catalog from the logs before the session (boss_spell_model.before), or None without a scan in
+    work (the forecast then uses the installed catalog)."""
+    import boss_spell_model
+    scan_file = work / "boss-spell-scan.json"
+    if not scan_file.exists():
+        return None
+    return boss_spell_model.before(scan_file, session, {"sessions": sessions},
+                                   boss_spell_model.caster_levels(work / "enemy-scan.json"))
 
 
 # ----- summary -----

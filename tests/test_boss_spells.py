@@ -340,6 +340,33 @@ class RefreshTest(unittest.TestCase):
         again = build.refresh({"logs": [], "npcs": {}}, {}, {}, dict(out, version="abc"))
         self.assertEqual(again["bosses"]["900"]["spells"], [bolt])
 
+    def test_held_out_catalog_sees_only_earlier_logs(self):
+        bolt = DATA["bosses"]["900"]["spells"][0]
+        base = dict(DATA, adjust={}, version="abc", bosses={
+            "900": dict(DATA["bosses"]["900"], spells=[bolt]),
+            "901": dict(name="Forever boss", level=50, dungeon="New", source="logs", classic=[], spells=[bolt])})
+        rec = dict(name="Chief", units=1, life=40.0, spells={"1": dict(
+            name="Bolt", school="0x4", success=4, start=0, first=[1.0], gaps=[9.0, 9.0, 9.0], hits=4, miss={},
+            periodic=0, hit_list=[[150, 150, 0]] * 4, uses=4, uses_me=4)})
+        scan = {"version": 2, "logs": {
+            "WoWCombatLog-120126_220936.txt": {"size": 1, "npcs": {}},
+            "WoWCombatLog-121526_194404.txt": {"size": 1, "npcs": {"900": rec, "901": rec}}}}
+        history = {"sessions": {"2026-12-01T22:09:36": {"rows": []}, "2026-12-15T19:44:04": {"rows": []}}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "scan.json"
+            path.write_text(json.dumps(scan), encoding="utf-8")
+            held = build.before(path, "2026-12-15T19:44:04", history, {}, base)
+            later = build.before(path, "2026-12-16T00:00:00", history, {}, base)
+        self.assertEqual(held["logs"], 1)
+        self.assertEqual(held["bosses"]["900"]["spells"], [bolt])
+        # A boss known only from the run's own log has no profile before it, so it keeps the template's spells.
+        self.assertNotIn("901", held["bosses"])
+        self.assertEqual(later["bosses"]["900"]["spells"][0]["measured"]["amount"], 150)
+        with bs.held_out(held):
+            self.assertIs(bs.load(), held)
+            self.assertIsNone(bs.timeline(901, 50, 30.0, 100.0, random.Random(1)))
+        self.assertIsNot(bs.load(), held)
+
     def test_load_takes_the_refreshed_copy_only_for_the_current_catalog(self):
         with tempfile.TemporaryDirectory() as folder:
             config, auto = Path(folder) / "config.json", Path(folder) / "auto.json"

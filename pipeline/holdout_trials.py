@@ -201,7 +201,9 @@ def log_row_for(orders, runs, keep):
         recorded = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
         auto = st.Auto(policies_for(orders, setup, encounter), LOW_HEALTH, SAVE_SHARE)
         advice = ps.simulate(setup, encounter, start, auto, casts=fixed, runs=runs, seed=seed)
-        logged = dict(threat=replay_validation.observed_threat(obs, setup), dealt=sum(obs["damage"].values()),
+        # Every logged source, as the simulated threat and damage count every simulated one (item procs included).
+        logged = dict(threat=replay_validation.observed_threat(obs, setup, include_other=True),
+                      dealt=sum(obs["damage"].values()),
                       taken=obs["melee"] + obs["other"], lowest=low,
                       spent=start.mana - obs["mana_end"] if obs["mana_end"] is not None else None)
         return dict(zone=zone, log=log, index=index, start=when, level=level, mobs=len(encounter.mobs),
@@ -211,8 +213,18 @@ def log_row_for(orders, runs, keep):
     return row_for
 
 
-def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources=None):
-    """Rows for each dungeon of one combat log. `sources` limits the predictions played (default: all three)."""
+def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources=None, boss_spells=None):
+    """Rows for each dungeon of one combat log. `sources` limits the predictions played (default: all three).
+    `boss_spells` is the boss spell catalog built from the logs before the run (boss_spell_model.before()); without
+    it the projections use the installed catalog, which has seen the run's own boss casts."""
+    if boss_spells is None:
+        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
+    import boss_spells as bs
+    with bs.held_out(boss_spells):
+        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
+
+
+def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources):
     import recorded_encounters as lsr
     key = ep.session_key(Path(log).name)
     kinds = kinds_before(scan, key)

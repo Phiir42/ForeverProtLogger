@@ -84,22 +84,28 @@ def recorded_creed(snapshot, when):
     return ranks.get(IRON_CREED, 0)
 
 
-def worn_item_procs(snapshot, weapon_speed):
+def worn_item_procs(snapshot, weapon_speed, worn=None):
     """ItemProc records for the procs on the worn items' tooltips (model/item_effects.py). Set bonus lines are left
     to their own rules (Krol'dok Resolve, Ogre Dominance), and lines other code reads (EQUIP_LINES stats) give no
-    proc records anyway."""
+    proc records anyway. worn, when given, is (item ids, enchant ids) by inventory slot from a COMBATANT_INFO: an item's
+    lines count only when that slot held the item, and its enchant line only when the slot held the same enchant."""
     import item_effects
     effects = []
+    items, enchants = worn or (None, None)
     for it in fpl_sv.as_list((snapshot or {}).get("equipped")):
         if not isinstance(it, dict):
             continue
+        slot = (it.get("slot") or 0) - 1
+        held = items is None or (0 <= slot < len(items) and items[slot] == it.get("item_id"))
+        # An enchant stays with its slot's enchant id: the same Fiery Weapon on an earlier sword still procs.
+        enchanted = enchants is None or (0 <= slot < len(enchants) and enchants[slot] == (it.get("enchant_id") or 0))
         for ln in fpl_sv.as_list(it.get("tooltip")):
             text = ln.get("l") if isinstance(ln, dict) else None
             if not isinstance(text, str) or "Set:" in text:
                 continue
-            if text.startswith(("Equip:", "Chance on hit")):
+            if text.startswith(("Equip:", "Chance on hit")) and held:
                 effects += item_effects.with_known_rate(item_effects.parse(text), it.get("item_id"))
-            elif text.startswith("Enchanted:"):
+            elif text.startswith("Enchanted:") and enchanted:
                 # Fiery Weapon rolls on landed swings, Holy Strike and Seal of Fury.
                 # Leave compound enchants such as Crusader to gear scoring until timed Strength is modeled.
                 enchant = item_effects.parse(text)
