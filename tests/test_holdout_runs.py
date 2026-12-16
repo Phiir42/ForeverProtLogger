@@ -16,6 +16,22 @@ def measures(seconds=30.0, threat=9000.0, dealt=3000.0, taken=1500.0, lowest=0.7
 
 
 class Evidence(unittest.TestCase):
+    def test_play_scores_advice_and_candidate_order_for_each_pack_size(self):
+        from test_pull_sim import setup
+        unit = dict(level=50, armor=None, name="Guard", first=0, focus=0, raw=100, hp=500,
+                    swing_times=[1], other=[], health_events=[(2, False, 500, 0)])
+        fight = dict(MOB_LVL=50, MOB_SPEED=2, MOB_RAW_HIT=100)
+        order = ([ps.SHIELD], False)
+        for n, band in [(1, "1 attacker"), (2, "2-4 attackers"), (5, "5+ attackers")]:
+            roster = [dict(unit, unit=i) for i in range(n)]
+            shape = dict(mobs=n, seconds=2, start=1, roster=roster)
+            orders = {band: dict(threat=order, sustain=order, survival=order)}
+            with self.subTest(n=n), unittest.mock.patch.dict(hr._JOB):
+                row, = hr.play(setup(), orders, None, 1, {band: (fight, [shape])}, {})
+                self.assertGreater(row["advice"]["seconds"], 0)
+                self.assertIn("Threat", row["orders"])
+
+
     def test_only_sessions_before_the_run_are_kept_and_they_are_copies(self):
         sessions = {"2026-12-01T10:00:00": dict(rows=[dict(enemies=[dict(id=1)])]),
                     "2026-12-05T10:00:00": dict(rows=[dict(enemies=[dict(id=2)])])}

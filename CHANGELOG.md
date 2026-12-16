@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16
+
+### Fixed
+
+- After-run reports, advice comparisons and defensive studies select the correct attacker band again.
+  Holdout forecasts and joint gear and rotation searches use the enemy health module for encounter setup.
+
+- Reports date runs by their first pull and show net mana differences in mana per pull.
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed
