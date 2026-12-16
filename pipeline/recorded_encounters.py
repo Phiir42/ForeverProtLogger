@@ -397,6 +397,24 @@ def recorded_prices(setup, trace, casts):
     return replace(setup, spells=spells)
 
 
+def with_log_talents(snap, ranks):
+    """The snapshot with its talent ranks set to the COMBATANT_INFO's (talent_ranks). The template's own ranks are
+    the build saved on the template's day, and the event simulator takes Shieldsworn, Sanctified Judgement and
+    Sacred Arbiter from them (pull_replay.with_saved_talents): replaying the 8 December Zul'Farrak log with the
+    16 December build added 4,399 mana of Shieldsworn returns over 14 pulls that the log does not have. A rank
+    that differs from the saved one drops the saved rank text, whose numbers belong to the saved rank."""
+    talents = snap.get("talents") or {}
+    nodes = talents.get("nodes")
+    if nodes is None:
+        return snap
+    for n in (nodes.values() if isinstance(nodes, dict) else nodes):
+        if isinstance(n, dict) and n.get("name"):
+            rank = ranks.get(n["name"], 0)
+            if rank != (n.get("rank") or 0):
+                n["rank"], n["desc_rank"] = rank, ""
+    return snap
+
+
 def sheet_snapshot(template, level, cast_ids, spirit_mps, casting_mps):
     """A copy of a whole snapshot for a character of this level: the spellbook keeps the ranks learned by this
     level (the highest rank cast in the log when one was) and drops spells learned later; GetManaRegen holds this
@@ -463,7 +481,7 @@ class Template:
         m = measure(others, level, dual)
         ranks = talent_ranks(record, self.names)
         spirit = record["stats"][4]
-        sheet = sheet_snapshot(self.snap, level, cast_ids, spirit_regen(spirit), 0.0)
+        sheet = with_log_talents(sheet_snapshot(self.snap, level, cast_ids, spirit_regen(spirit), 0.0), ranks)
 
         def median(key):
             return statistics.median(lp["me_at_start"][key] for lp in others if lp["me_at_start"].get(key) is not None)

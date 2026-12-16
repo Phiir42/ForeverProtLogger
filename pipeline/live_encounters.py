@@ -289,7 +289,9 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
 def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     """Choose the band's order: the best variant of the current choice in both of two independent batches, else the
     current choice. Orders tied in both batches are replayed on the recorded pulls (recorded_tiebreak) when given.
-    The pick is then checked by removing each spell in turn and confirmed with confirm runs."""
+    The pick is then checked by removing each spell in turn and confirmed with confirm runs. A choice marked held
+    (the whole-run pick, run_orders) is kept: it is measured and its removals are reported, but no variant played
+    one pull at a time replaces it, and the faults the removals find are reported as single_pull_faults."""
     spells = cases[0][1][0].spells
 
     @lru_cache(maxsize=None)
@@ -297,6 +299,8 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         return measure(cases, (order, reserve), mana_value, runs, batch*len(cases)*runs)
 
     initial = tuple(choice["priority"]), choice["reserve"]
+    if choice.get("held"):
+        return held_result(cases, initial, mana_value, runs)
     options = variants(*initial, spells)
     if choice.get("justice_place"):
         options = ((with_justice(o, choice["justice_place"]), keep) for o, keep in options)
@@ -356,6 +360,24 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     return dict(choice=best, without=without, faults=faults, original=paired(initial), agree=keys[0] == keys[1],
                 verification=verification, tiebreak=tiebreak,
                 rejected=rejected, runs=2*runs, candidates=len(candidates))
+
+
+def held_result(cases, key, mana_value, runs):
+    """compare()'s result for a held order: both trial batches pooled, each removal measured, no faults."""
+    order, reserve = key
+
+    def pooled_key(k):
+        return pooled([measure(cases, k, mana_value, runs, batch * len(cases) * runs) for batch in range(2)])
+    best = pooled_key(key)
+    without = {}
+    for name in order:
+        if name == ps.SWIFT:
+            continue
+        remaining = tuple(s for s in order if s != name and not (name == ps.JUDGE and s == ps.SWIFT))
+        without[name] = pooled_key((remaining, reserve and ps.GROUND in remaining and ps.SHIELD in remaining))
+    single = [name for name in (ps.STRIKE, ps.GROUND) if name in without and select([best, without[name]]) is not best]
+    return dict(choice=best, without=without, faults=[], single_pull_faults=single, original=best, agree=True,
+                verification=None, tiebreak=None, rejected=False, runs=2 * runs, candidates=1, held=True)
 
 
 # Speed, Sustain and Survival follow the owner's objectives of 16 December. Sustain must keep
@@ -813,13 +835,24 @@ def checked_order(cases, start, mana_value, qualifying, justice):
     return checked
 
 
-def refine(ch, sessions, cumulative, installed=None):
+def held_start(start, pick, spells):
+    """The comparison's start with the whole-run pick held (compare), or start when the pick does not fit these
+    spells. As incumbent(), the order loses Hammer of Wrath and Hammer of Justice, which the utility checks place."""
+    order = tuple(n for n in pick[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
+        return start
+    return dict(start, priority=list(order), reserve=pick[1] and ps.GROUND in order and ps.SHIELD in order,
+                installed=True, held=True)
+
+
+def refine(ch, sessions, cumulative, installed=None, held=None):
     """Only bands with verified multi-session HP and recorded geometry can replace an order: the pack bands and,
     by the owner's decision of 16 December 2026, the boss band. Every pull is played with the group healer: a
     dungeon pull of 2 or more attackers had one in most logs (docs/parser-validation.md). `installed` holds the
     orders of the table built before (installed_orders); each
     band's comparison starts from its installed order, so the shown order changes only when another one wins on
-    both trial batches and the confirmation."""
+    both trial batches and the confirmation. `held` holds the whole-run picks (carried_runs.whole_run_picks): such a
+    band plays its pick, and only the utility checks below run on it."""
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
@@ -852,6 +885,8 @@ def refine(ch, sessions, cumulative, installed=None):
 
         start = incumbent(dict(row["choice"], crusader=False) if boss else row["choice"],
                           (installed or {}).get(band), base.spells)
+        if (held or {}).get(band):
+            start = held_start(start, held[band], base.spells)
         checked = checked_order(cases, start, cumulative["mana_value"], qualifying, justice)
         if not checked["faults"] and ps.JUSTICE in checked["choice"]["priority"]:
             # The other utility checks play this same order, including the stun.
@@ -901,7 +936,7 @@ def historical_cases(ch, name, summary):
     return cases
 
 
-def rotation_orders(ch, sessions, installed=None):
+def rotation_orders(ch, sessions, installed=None, held=None):
     """Search all orders, then check the incumbent and close variants on independent trials and recorded pulls."""
     def setup(weighted, name, summary):
         finite = finite_setup(ch, weighted, name)
@@ -918,7 +953,7 @@ def rotation_orders(ch, sessions, installed=None):
         return cases[0][1][0].spells, score, summary
 
     cumulative = history.build(sessions, ch.char["LEVEL"], setup, select)
-    refine(ch, sessions, cumulative, installed)
+    refine(ch, sessions, cumulative, installed, held)
     return cumulative
 
 

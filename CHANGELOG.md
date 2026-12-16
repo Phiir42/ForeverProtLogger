@@ -4,6 +4,11 @@
 
 ### Added
 
+- pipeline/run_orders.py compares each band's installed order and its one-step variants on whole recorded runs
+  with mana and cooldowns carried between pulls, and keeps a candidate only when it wins on all runs pooled and on both
+  halves by date. The PC refresh runs it (--auto) before the item scores, and the rotation build holds a band's
+  pick when it was measured against the installed order. On 16 December it picks dropping Consecration on 2-4
+  attackers and dropping the Seal of the Crusader opener on a single boss.
 - pipeline/whole_runs.py plays whole dungeon runs with mana, cooldowns and Forbearance carried between pulls, your
   logged spends and Cannibalize between pulls, and compares the advice against the one-pull assumption (fresh
   mana and cooldowns every pull).
@@ -14,12 +19,19 @@
 
 ### Changed
 
+- The carried-run simulator adds a fitted step per gap besides the fitted rate between pulls
+  (carried_runs.fit_outside); the shared run code moved from whole_runs.py to pipeline/carried_runs.py.
+- replay_experiment.load_orders reads the threat profile's reserve_shield: the installed 2-4, 5+ and boss orders
+  keep Holy Shield's mana in game, and the replays spent it.
 - A use effect with a 5 minute or longer cooldown counts on a boss profile for the share of boss pulls it is ready
   on (item_effects.BOSS_READY, measured on nine runs: 77% at 5 min, 60% at 10 min, 40% at 20 min) instead of every
   boss pull.
 
 ### Fixed
 
+- Replays of recorded pulls set the talents to the log's COMBATANT_INFO ranks instead of the template's. Older logs
+  had played with Shieldsworn's mana returns they did not have, so the simulated pulls ended 100 to 250 mana above
+  the logs.
 - The event simulator hit with Hammer of Wrath rank 1's damage (286 to 314) while it paid the highest learned
   rank's cost. At level 52 that is rank 2 at 360 mana, 369 to 408 damage at zero spell power. The damage now comes
   from the learned rank's tooltip (pull_replay.hammer_range).
