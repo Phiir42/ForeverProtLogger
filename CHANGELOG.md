@@ -113,7 +113,7 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
-## 0.5.131 (2026-12-16)
+## 0.5.132 (2026-12-16)
 
 ### Added
 
