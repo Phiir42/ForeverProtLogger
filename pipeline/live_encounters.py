@@ -342,7 +342,7 @@ OPENING_MANA = (25, 50, 75)
 
 def plan_entry(row):
     """A measured row as an addon plan: the order with Consecration's rank limit split off as in
-    rotation_data.addon_data, and the per-pull kill time and mana the addon projects spend from."""
+    rotation_table.addon_data, and the per-pull kill time and mana the addon projects spend from."""
     order, ground_rank = [], None
     for name in row["priority"]:
         match = re.fullmatch(r"(.+) \(Rank (\d+)\)", name)
@@ -978,6 +978,14 @@ def lines(event):
     yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
     yield from check_lines(event)
     yield ""
+
+
+def band_lines(band):
+    """A cumulative band's event simulator lines for rotation_cumulative.report: its comparison and its checks."""
+    out = list(lines(band["event"])) if band.get("event") else []
+    if band.get("checks"):
+        out += [*check_lines(band["checks"]), ""]
+    return out
 
 
 def check_lines(checks):

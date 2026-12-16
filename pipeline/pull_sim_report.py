@@ -55,7 +55,8 @@ import replay_mana
 from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
 import rotation_observations as observations
-import rotation_data
+from rotation_cumulative import FURY_TUNING, history_sessions
+import rotation_table
 import rotation_theory as theory
 from shieldsworn_respec import IRON_CREED_DR
 
@@ -682,7 +683,6 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     out = []
     # Predict each pull from earlier observations in the same zone at the same enemy level.
     # Current-pull grants never enter its forecast.
-    from rotation_cumulative import FURY_TUNING
     past = defaultdict(Counter)
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
         trace = traces[saved["log"], saved["index"]]
@@ -988,7 +988,6 @@ def main():
     formulas = args.values == "formula"
     try:
         if args.validate:
-            from rotation_cumulative import history_sessions
             sessions = history_sessions(args.history, consts["character"]["guid"])
             result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides,
                               sessions=sessions, check_swings=args.swing_check, check_weapon=args.weapon_check)
@@ -998,7 +997,7 @@ def main():
             lines = advice_lines(result)
             if args.addon_data:
                 snap, _, _ = recordings.saved_character(data, db, consts)
-                table = rotation_data.addon_data(result, consts, observations.spell_rules(snap))
+                table = rotation_table.addon_data(result, consts, observations.spell_rules(snap))
                 write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
                                   "FPLRotationData = " + lua(table) + "\n")
         else:

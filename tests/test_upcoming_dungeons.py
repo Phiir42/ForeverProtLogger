@@ -159,11 +159,11 @@ class Weights(unittest.TestCase):
 
     def test_only_dungeons_in_range_count_and_share_the_projected_weight(self):
         sessions = self.sessions()
-        weights = rc.projected_weights(sessions, 52)
+        weights = up.projected_weights(sessions, 52)
         self.assertEqual(set(weights), {"projected Near Dungeon"})
         gap = abs(50.5 + rc.ABOVE - 52)
         self.assertAlmostEqual(weights["projected Near Dungeon"], up.PROJECTED_SHARE * math.exp(-gap / rc.LEVEL_SCALE))
-        self.assertEqual(set(rc.projected_weights(sessions, 61)), {"projected Far Dungeon"})
+        self.assertEqual(set(up.projected_weights(sessions, 61)), {"projected Far Dungeon"})
 
     def test_projected_rows_enter_the_weighted_pulls_at_the_characters_level(self):
         weighted = rc.weigh(self.sessions(), 52)

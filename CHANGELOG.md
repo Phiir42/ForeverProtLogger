@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: No import cycles
+
+The pull size bands (PACKS, BANDS, band_of and the level scale) moved to `pipeline/pull_bands.py`, which
+`rotation_cumulative` and `upcoming_dungeons` both import. `projected_weights` moved to `upcoming_dungeons`.
+`rotation_cumulative.report` takes the event simulator's band lines as an argument (`live_encounters.band_lines`)
+instead of importing `live_encounters`. `addon_data`, `apply_timing` and `_live_plans` moved to
+`pipeline/rotation_table.py`, so `pull_sim_report` writes the addon table without importing `rotation_data`.
+`tests/test_import_graph.py` now fails on any cycle.
+
 ## 0.5.112
 
 The addon records its own checks during play (`SelfCheck.lua`): a row per login in `FPLRotationDB.self_checks` with
@@ -9,6 +18,7 @@ and time (debugprofilestop) and the highlight check, which reads each highlighte
 counts a slot that holds another spell. Nothing is shown. `pipeline/self_checks.py` compares the rows with the
 installed addon and writes `inputs/auto/in-game-checks.md`; the refresh runs it on every build.
 workflow/IN_GAME_CHECKS.md lists what is now automatic and the four items that still need a person.
+
 ## 2026-12-16: Pack objective plans from the event simulator
 
 The Speed, Sustain and Survival plans of the 1, 2-4 and 5+ attacker sizes in RotationData.lua come from

@@ -20,6 +20,7 @@ import recordings
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
 import rotation_conditions
+import live_encounters
 import rotation_cumulative
 import rotation_observations as observations
 from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT, WISDOM
@@ -821,7 +822,7 @@ def main():
             report += rd.ground_plan_report(complete)
             report += rd.event_plan_report(complete)
             if complete["cumulative"]:
-                report += rotation_cumulative.report(complete["cumulative"])
+                report += rotation_cumulative.report(complete["cumulative"], live_encounters.band_lines)
             table = rd.addon_data(complete, c, observations.spell_rules(snap))
             rd.apply_timing(table, args.addon_data.with_name("forecast-validation.json"))
             table["enemies"] = enemies
