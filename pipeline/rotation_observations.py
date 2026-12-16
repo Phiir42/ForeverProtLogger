@@ -49,6 +49,20 @@ def _duration(text):
     return None
 
 
+# Saved Shieldsworn tooltip, spell 1328544. Alcaz had 132 Holy Strike intervals, shortest 5.994 s.
+SHIELDSWORN_CD = 4
+
+
+def replay_spells(snap):
+    """Apply Shieldsworn to the base spellbook once. The event simulator applies it in with_saved_talents."""
+    spells = spell_rules(snap)
+    if "Holy Strike" in spells and "Shieldsworn" in fpl_items.talents(snap):
+        strike = spells["Holy Strike"]
+        if strike.get("cooldown") is not None:
+            spells["Holy Strike"] = dict(strike, cooldown=max(0, strike["cooldown"] - SHIELDSWORN_CD))
+    return spells
+
+
 def spell_rules(snapshot):
     """Highest learned rank by name, including effective mana and base GCD from SavedVariables."""
     talents = fpl_items.talents(snapshot)
@@ -250,8 +264,10 @@ def _aura(e, rules):
     return record
 
 
+# Alcaz Prison at 1.15 haste, 16 December: 9 of 17 Cleanse gaps and 6 of 13 aura gaps below 1.45 s.
 HASTED_GCD = frozenset({"Consecration", "Holy Shield", "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom",
-                        "Righteous Fury", "Blessing of Kings"})
+                        "Righteous Fury", "Blessing of Kings", "Cleanse", "Devotion Aura", "Retribution Aura",
+                        "Hammer of Justice", "Divine Shield"})
 
 
 def hammer_duration(tooltip, haste):
@@ -611,7 +627,7 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
         raise ValueError("The native log for at least one selected rotation pull is missing")
     snapshots = tuple(spellbook_snapshots)
     ranks = fpl_logvalues.spell_ranks(snapshots)
-    rules = spell_rules(snapshots[-1]) if snapshots else {}
+    rules = replay_spells(snapshots[-1]) if snapshots else {}
     for session, pulls in groups.items():
         _native_timelines(files[session], pulls, consts["character"]["guid"], ranks, rules, damage_tail)
     return {key: pull.finish() for key, pull in by_key.items()}

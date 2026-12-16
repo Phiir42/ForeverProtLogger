@@ -335,9 +335,6 @@ def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
     return tried, best, timed
 
 
-SHIELDSWORN_CD = 4  # seconds off Holy Strike's cooldown
-
-
 def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
     """The rules with Shieldsworn: Holy Strike's cooldown 4 s shorter; a landed strike also deals one Holy Shield
     hit while Holy Shield is up and procs Shield Specialization, "without consuming their charges or triggering their
@@ -350,7 +347,7 @@ def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
     a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
                                  for k, v in data["ASSUMPTIONS"].items()}}
     lands = 1 - (max(0.0, a["OWN_MISS"]) + max(0.0, a["MOB_DODGE"]) + max(0.0, a["MOB_PARRY"])) / 100
-    cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
+    cooldown = max(strike.cooldown - observations.SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
     if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
         blocks = evidence["blocks_per_second"][1]
         rate = lands / cooldown     # landed strikes per second at one cast per cooldown

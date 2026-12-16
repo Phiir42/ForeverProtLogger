@@ -4,6 +4,7 @@
 
 The latest comparisons appear first. The [archive index](#archive-index) lists earlier measurements by date.
 
+- [16 December 2026](validation/2026-12-16.md)
 - [15 December 2026](validation/2026-12-15.md)
 - [14 December 2026](validation/2026-12-14.md)
 - [13 December 2026](validation/2026-12-13.md)

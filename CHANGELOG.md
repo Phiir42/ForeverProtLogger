@@ -9,6 +9,10 @@
 
 - Reports date runs by their first pull and show net mana differences in mana per pull.
 
+- The rotation comparison applies Shieldsworn to Holy Strike and Warchief's Blessing to Cleanse,
+  Devotion Aura, Retribution Aura, Hammer of Justice and Divine Shield. A group with no shared priority
+  no longer stops the cumulative build. The PC self-check reads snapshot IDs from generated Lua tables.
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed
