@@ -204,7 +204,10 @@ class Watch(unittest.TestCase):
 
     def test_restart_retries_only_failed_saves(self):
         def watch_steps(steps, outcome):
+            # code_revision runs git with a timeout; on POSIX the wait for it calls time.sleep, which would use up
+            # the mocked loop steps whenever git is slow.
             with mock.patch.object(fr.fpl_common, "load_constants", return_value={"paths": {}}), \
+                    mock.patch.object(fr, "code_revision", return_value="code"), \
                     mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
                     mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
                     mock.patch.object(fr.AfterRunJob, "start_if_due", return_value=False), \
