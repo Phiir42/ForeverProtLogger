@@ -10,6 +10,34 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Boss order on the event simulator, 16 December 2026
+
+By the owner's decision of 16 December, `live_encounters.refine` compares the Single boss order on the event
+simulator as it does the pack sizes' orders, with one added candidate: the timed search's order without Seal of the
+Crusader, played with Seal of Fury precast. Maraudon snapshot 216 (level 51): 98 boss pulls across 17 sessions,
+21.1 weighted, 8 trials per shape in each of two batches, then 40 trials per pull to confirm.
+
+| Order | Damage taken | Net threat per second | Threat per second | Mana spent |
+|---|---:|---:|---:|---:|
+| Seal of the Crusader > Judgement > Seal of Fury > Swift Judgement > Holy Shield > Holy Strike (timed search) | 5792 | 285.6 | 338.8 | 935 |
+| Judgement > Seal of Fury > Swift Judgement > Holy Shield > Holy Strike | 5631 | 337.6 | 369.7 | 556 |
+
+Both batches chose the order without Seal of the Crusader, and the confirmation kept it: 3% less damage taken, 18%
+more net threat per second and 379 less mana per boss pull. The removal check passed (every ability left in the
+order loses net threat or raises damage taken when dropped). The checks that the pack sizes already ran now run on
+the boss order too: Hammer of Wrath stays out (paired net threat change -10.4 +/- 0.7 per second), Exorcism stays
+out, Hammer of Justice stays out, Turn Undead stays out, and the aura is Retribution Aura (survival cost 1.030
+against Devotion Aura's 1.011, within the tolerance, with 14% more net threat). The Speed, Sustain and Survival
+plans follow: Seal of Fury > Holy Shield > Holy Strike at 535 mana in 40.3 s (was the timed search's order at 921
+mana). The boss opener is Seal of Fury at any mana, since the chosen order is played with Seal of Fury precast;
+it was Seal of the Crusader from 15% mana up (`seal_planner`). The pack sizes' orders and plans are unchanged.
+
+A check in `live_encounters.select` was also corrected. It kept the incumbent order whenever the incumbent missed
+the safe rows by less than the survival tolerance, even when the incumbent was also more than the tolerance behind
+on net threat; on the boss band that kept the Seal of the Crusader order (survival cost 1.028 +/- 0.005 against
+1.003 +/- 0.005, net threat 285.6 against 337.6). It now keeps the incumbent only when its net threat is within the
+tolerance of the best (`survival_only_reversal`). On this snapshot no pack band changed.
+
 ## Single boss plans on the event simulator, 16 December 2026
 
 The Single boss Speed, Sustain and Survival plans now come from `live_encounters.event_plans` as the pack sizes'

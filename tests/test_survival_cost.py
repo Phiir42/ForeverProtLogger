@@ -34,6 +34,15 @@ class Picks(unittest.TestCase):
         self.assertIs(le.select([incumbent, safer]), incumbent)
         self.assertIs(le.select([row(1.20, 100), safer]), safer)
 
+    def test_an_incumbent_behind_on_survival_and_threat_is_replaced(self):
+        # The boss order with Seal of the Crusader on Maraudon snapshot 216: survival cost 1.028 +/- 0.005 against
+        # 1.003 +/- 0.005, net threat 286 against 338. Survival alone would not clear the replay error; threat does.
+        better = row(1.003, 338, se=0.005)
+        self.assertIs(le.select([row(1.028, 286, se=0.005), better]), better)
+        # Tied on threat, the same survival gap keeps the incumbent.
+        incumbent = row(1.028, 330, se=0.005)
+        self.assertIs(le.select([incumbent, better]), incumbent)
+
     def test_a_copy_of_the_order_without_does_not_win(self):
         without, other, copy = row(1.10, 100), row(1.11, 90), row(1.10, 100)
         self.assertIsNone(le.exorcism_choice([without, other, copy]))

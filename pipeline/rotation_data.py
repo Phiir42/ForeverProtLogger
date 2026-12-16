@@ -188,6 +188,15 @@ def opening_choices(rules, seconds):
     return opening
 
 
+def event_opening(label, checks, order):
+    """The boss opener when the event simulator decided the Single boss order without Seal of the Crusader: Seal of
+    Fury at any mana, since live_encounters.refine plays that order with Seal of Fury precast. None otherwise, which
+    keeps seal_planner's opener (opening_choices)."""
+    if label == "Single boss" and checks and CRUSADER not in order:
+        return dict(seal=FURY)
+    return None
+
+
 def encounter_durations(result):
     """{profile: median pull seconds} from pulls whose policy replay had no issues, for profiles with two or more.
     Empty when the pulls were recorded at another character level."""
@@ -300,7 +309,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
     for label, band in bands.items():
         selected = live_encounters.choice(band)
         order = list(selected["priority"])
-        checks = band.get("event") or band.get("checks") or {}
+        checks = band.get("event") or {}
         tested = checks.get("hammer")
         if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
             # Last, so it never displaces a measured ability, and left out where the finite health
@@ -316,6 +325,9 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
+            opening = event_opening(label, checks, order)
+            if opening:
+                profiles[name]["opening"] = opening
             # Where Exorcism goes when the target is Undead or Demon (live_encounters.exorcism_check).
             exorcism = checks.get("exorcism")
             if exorcism and exorcism["place"] and EXORCISM in character.spells:

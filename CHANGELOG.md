@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-16: Boss order on the event simulator
+
+### Changed
+
+- `live_encounters.refine` compares the Single boss order on the event simulator, with the timed search's order
+  without Seal of the Crusader as an added candidate, and runs the Hammer of Wrath, Exorcism, Hammer of Justice,
+  Turn Undead and aura checks on the chosen order. `boss_checks` is removed. On Maraudon snapshot 216 the boss
+  order drops Seal of the Crusader (18% more net threat, 379 less mana per pull), Hammer of Wrath leaves it and
+  the boss aura is Retribution Aura (docs/parser-validation.md).
+- The boss opener is Seal of Fury at any mana when the event simulator's boss order has no Seal of the Crusader
+  (`rotation_data.event_opening`).
+
+### Fixed
+
+- `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
+  when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+
 ## 2026-12-16: Review fixes
 
 ### Changed

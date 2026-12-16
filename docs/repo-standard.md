@@ -128,9 +128,8 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
-- The boss Threat order comes from the timed search (`rotation_cumulative`), and the in-game seal table and the
-  boss opening seal from `seal_planner`, both on the rate model. On Maraudon snapshot 216 the event simulator gives
-  another boss order 23% more threat (docs/parser-validation.md).
+- The in-game seal table comes from `seal_planner` on the rate model, and so does the boss opener when the event
+  simulator's boss order keeps Seal of the Crusader.
 - Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
   grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
   Entries from 16 December on use the groups.
