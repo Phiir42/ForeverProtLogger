@@ -43,7 +43,7 @@ from replay_defense import (
     with_recorded_swings as with_recorded_swings,
 )
 from replay_validation import (
-    SAME_SESSION, compare, observed, recorded_heals, summarize, validation_lines,
+    compare, observed, recorded_heals, summarize, validation_lines,
     MEASURES as MEASURES, observed_ogre as observed_ogre, observed_threat as observed_threat,
 )
 from priority_comparison import (
@@ -54,6 +54,10 @@ from priority_comparison import (
 import replay_mana
 from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
+from recorded_sheet import (
+    IRON_CREED, historical_weapon, recorded_creed, recorded_crit, recorded_ogre, recorded_resolve, regen_sheet,
+    worn_item_procs,
+)
 import rotation_observations as observations
 from rotation_cumulative import FURY_TUNING, history_sessions
 import rotation_table
@@ -73,7 +77,6 @@ MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described
 WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
-IRON_CREED = "Iron Creed"
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
 
@@ -523,145 +526,6 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         refund_left=max(0.0, setup.values["SS_ICD"] + refund) if refund is not None else 0.0,
         creed_left=(auras.get(IRON_CREED) or {}).get("remaining") or 0.0)
     return setup, encounter, start, casts, notes
-
-
-def regen_sheet(snaps, start):
-    """(snapshot, kind) whose Spirit regeneration a replay of the pull starting at `start` (local ISO time) uses.
-    kind "before": the newest snapshot with a readable GetManaRegen taken at most SAME_SESSION seconds before
-    the pull. kind "nearest": no such snapshot, so the one closest in time on either side. (None, None) when no
-    snapshot has a time and a readable rate. The measured Spirit rate after the five-second rule matched the
-    nearest earlier snapshot's GetManaRegen within 1% (docs/parser-validation.md, "Spirit regeneration timing")."""
-    usable = [s for s in snaps if s.get("time") and rotation_conditions.spirit_income(s) is not None]
-    if not usable:
-        return None, None
-    t = fe.epoch_of(str(start))
-    earlier = [s for s in usable if t - SAME_SESSION <= s["time"] <= t]
-    if earlier:
-        return max(earlier, key=lambda s: s["time"]), "before"
-    return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
-
-
-def recorded_crit(setup, snapshot, when, pulls, sheet_buffs=()):
-    """The pull's crit chances when a crit buff was up at the pull's start and the sheet doesn't show it, or the sheet
-    shows one that was gone. Rallying Cry at combat entry takes the crit of the snapshot of the time, when that
-    snapshot has it too. Otherwise a buff of sheet_buffs (the export's removed buffs, with effects) that every
-    pull started without takes its crit_pct off CRIT and HOLY_CRIT: a world buff that ended within a run left
-    the 15 December Maraudon pulls after midnight 6% high on damage dealt (docs/parser-validation.md)."""
-    ids = [fe.pull_buff_ids(p) for p in pulls]
-    if not pulls or any(x is None for x in ids):
-        return setup
-    # Spell 22888 adds ten crit points (Forever tooltip, constants.yaml).
-    buffs = fe.as_list((snapshot or {}).get("auras"))
-    if (snapshot and 0 <= when - snapshot["time"] <= SAME_SESSION and all(22888 in x for x in ids)
-            and any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict))):
-        stats = snapshot.get("stats") or {}
-        crit = fe.saved_num(stats.get("GetCritChance"))
-        holy = fe.saved_num(fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
-        if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
-            return setup
-        return _with_crit(setup, crit, holy)
-    gone = sum(b["effects"]["crit_pct"] for b in sheet_buffs
-               if b.get("spell_id") is not None and (b.get("effects") or {}).get("crit_pct")
-               and all(b["spell_id"] not in x for x in ids))
-    if not gone:
-        return setup
-    holy = setup.char.get("HOLY_CRIT")
-    return _with_crit(setup, max(0.0, setup.char["CRIT"] - gone), None if holy is None else max(0.0, holy - gone))
-
-
-def _with_crit(setup, crit, holy):
-    char = dict(setup.char, CRIT=crit, HOLY_CRIT=holy)
-    table = ps.formula_table(char["LEVEL"], char["HIT"], crit, char.get("EXP") or 0.0)
-    return replace(setup, char=char, table=table)
-
-
-def recorded_creed(snapshot, when):
-    """A rank of zero needs a complete accounting of spent points, including on trimmed saves."""
-    if not snapshot or not 0 <= when - snapshot["time"] <= SAME_SESSION:
-        return None
-    tree = snapshot.get("talents") or {}
-    if tree.get("staged") or tree.get("unnamed") or not tree.get("points"):
-        return None
-    ranks = {}
-    for node in fe.as_list(tree.get("nodes")):
-        if not isinstance(node, dict):
-            return None
-        name, rank = node.get("name"), node.get("rank")
-        if not isinstance(name, str) or not name or name in ranks or type(rank) is not int or rank < 0:
-            return None
-        ranks[name] = rank
-    if sum(ranks.values()) != tree["points"] or ranks.get(IRON_CREED, 0) > 3:
-        return None
-    return ranks.get(IRON_CREED, 0)
-
-
-def worn_item_procs(snapshot, weapon_speed):
-    """ItemProc records for the procs on the worn items' tooltips (model/item_effects.py). Set bonus lines are left
-    to their own rules (Krol'dok Resolve, Ogre Dominance), and lines other code reads (EQUIP_LINES stats) give no
-    proc records anyway."""
-    import item_effects
-    effects = []
-    for it in fe.as_list((snapshot or {}).get("equipped")):
-        if not isinstance(it, dict):
-            continue
-        for ln in fe.as_list(it.get("tooltip")):
-            text = ln.get("l") if isinstance(ln, dict) else None
-            if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
-                effects += item_effects.parse(text)
-    return ps.item_procs(effects, weapon_speed)
-
-
-def set_pieces(snapshot, config):
-    if not snapshot or not config:
-        return 0
-    return sum(it.get("set_id") == config["set_id"] for it in fe.as_list(snapshot.get("equipped"))
-               if isinstance(it, dict))
-
-
-def recorded_ogre(snapshot, trace, config):
-    """Five-piece tooltip. An isolated refresh cannot establish the starting dose."""
-    from defense_calibration import OGRE_ICD_MS
-    if set_pieces(snapshot, config) < 5:
-        return None
-    for aura in trace["carry_in"]["auras"]:
-        if aura["name"] == "Ogre Dominance":
-            if not aura.get("charges"):
-                return None
-            return ps.Ogre(OGRE_ICD_MS / 1000, aura["charges"], -aura["t"])
-    return ps.Ogre(OGRE_ICD_MS / 1000)
-
-
-def recorded_resolve(snapshot, zone, config):
-    """Replay the four-piece bonus only on a confirmed set and a measured zone."""
-    from defense_calibration import RESOLVE_ICD_MS
-    if not config or set_pieces(snapshot, config) < config["pieces"]:
-        return None
-    # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's
-    # 14-22 range fits the other three (788 heals including crits). Krol'dok itself was mixed.
-    if zone in ("Zul'Farrak", "Blackfathom Deeps"):
-        return ps.Resolve(44, 44, RESOLVE_ICD_MS / 1000)
-    if zone in ("Wailing Caverns", "The Hinterlands", "Stranglethorn Vale"):
-        return ps.Resolve(14, 22, RESOLVE_ICD_MS / 1000)
-    return None
-
-
-def historical_weapon(setup, sheet, consts):
-    """Use the matched main hand's base speed and damage range before applying pull buffs."""
-    if not sheet:
-        return setup
-    ratings, _ = fe.ratings_table(sheet, consts)
-    weapon = fe.main_hand(sheet, consts, ratings)
-    if not weapon or not weapon.get("speed") or any(weapon.get(k) is None for k in ("min", "max")):
-        return setup
-    # UnitAttackPower's first field excludes buffs. The opening log reading
-    # replaces it in recorded_pull unless Crusader would be counted twice.
-    ap = fe.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
-    power = fe.saved_num(ap[0]) if ap else None
-    if power is None:
-        power = setup.char["AP"]
-    bonus = power * weapon["speed"] / consts["conversions"]["AP_PER_DPS"]
-    return replace(setup, char=dict(setup.char, AP=power, W_SPEED=weapon["speed"],
-                                    W_MIN=weapon["min"] + bonus, W_MAX=weapon["max"] + bonus))
 
 
 def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,

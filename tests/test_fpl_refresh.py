@@ -145,12 +145,12 @@ class Install(unittest.TestCase):
             table = game / "RotationData.lua"
             table.write_text("FPLRotationData = {}")
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\n")
-            ok, note = fr.install_tables(sv, [table])
+            ok, note = fr.table_install.install_tables(sv, [table])
             self.assertFalse(ok)
             self.assertIn("/reload", note)
             self.assertFalse((dest / "RotationData.lua").exists())
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\nRotationData.lua\n")
-            ok, note = fr.install_tables(sv, [table])
+            ok, note = fr.table_install.install_tables(sv, [table])
             self.assertTrue(ok)
             self.assertEqual((dest / "RotationData.lua").read_text(), "FPLRotationData = {}")
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["ForeverProtLogger.toc", "RotationData.lua"])
@@ -343,7 +343,7 @@ class Refresh(unittest.TestCase):
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
-                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fe, "load_constants", return_value={}),
                        mock.patch.object(fr.fe, "load_sv", return_value={}),
                        mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
@@ -352,23 +352,23 @@ class Refresh(unittest.TestCase):
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)
-            with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")):
+            with mock.patch.object(fr.table_install, "install_tables", return_value=(False, "no addon")):
                 self.assertFalse(fr.refresh("sv")[0])
             self.assertEqual((root / "auto" / (fr.slug(run) + "_performance.md")).read_text(), "built")
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
-            with mock.patch.object(fr, "install_tables", return_value=(True, "installed")) as install:
+            with mock.patch.object(fr.table_install, "install_tables", return_value=(True, "installed")) as install:
                 self.assertTrue(fr.refresh("sv")[0])
             self.assertEqual(install.call_count, 1)
             (root / "addon").mkdir()
             for name in ("ItemScoreData.lua", "RotationData.lua"):
                 (root / "addon" / name).write_text("built")
             (root / "addon" / "ForeverProtLogger.toc").write_text("Rotation.lua\n")   # a deploy cut short
-            with mock.patch.object(fr, "install_tables", return_value=(False, "run deploy.ps1")) as install:
+            with mock.patch.object(fr.table_install, "install_tables", return_value=(False, "run deploy.ps1")) as install:
                 self.assertFalse(fr.refresh("sv")[0])
             install.assert_called_once()
             (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\n")
             (root / "inputs" / "ItemScoreData.lua").write_text("stale, from before another checkout installed")
-            with mock.patch.object(fr, "install_tables") as install:
+            with mock.patch.object(fr.table_install, "install_tables") as install:
                 self.assertTrue(fr.refresh("sv")[0])
             install.assert_not_called()
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")
@@ -395,7 +395,7 @@ class Refresh(unittest.TestCase):
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
-                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fe, "load_constants", return_value={}),
                        mock.patch.object(fr.fe, "load_sv", return_value={}),
                        mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
@@ -455,7 +455,7 @@ class Refresh(unittest.TestCase):
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
-                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fe, "load_constants", return_value={}),
                        mock.patch.object(fr.fe, "load_sv", return_value={}),
                        mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
@@ -526,7 +526,7 @@ class Refresh(unittest.TestCase):
             runs = mock.patch.object(fr, "runs", return_value=[low, mid, near])
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), runs,
-                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.table_install, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fe, "load_constants", return_value={}),
                        mock.patch.object(fr.fe, "load_sv", return_value={}),
                        mock.patch.object(fr.fe, "snapshots", return_value=[snap]),

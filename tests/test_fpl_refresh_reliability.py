@@ -314,7 +314,7 @@ class RefreshFiles(unittest.TestCase):
         for name in TABLES:
             (self.inputs / name).write_text("complete")
         with mock.patch.object(fr.shutil, "copyfile", side_effect=interrupt), self.assertRaises(OSError):
-            fr.install_tables(self.sv, [self.inputs / name for name in TABLES])
+            fr.table_install.install_tables(self.sv, [self.inputs / name for name in TABLES])
         self.assert_previous(self.addon)
         self.assertEqual(set(p.name for p in self.addon.iterdir()), {*TABLES, self.toc.name})
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-16: Three long modules split
+
+### Changed
+
+- The group healer (`Healer`, `HealerState`, `draw_quantile` and the Renew and Prayer of Mending timings) moved
+  from `model/pull_rules.py` to `model/pull_healer.py`, and `EPS` to `model/pull_events.py`.
+- The recorded pull's sheet helpers (`regen_sheet`, `recorded_crit`, `recorded_creed`, `worn_item_procs`, the
+  set-bonus readers and `historical_weapon`) moved from `pull_sim_report.py` to `pipeline/recorded_sheet.py`.
+- Table installation (`addon_dir`, `toc_entries`, `publish`, `installed`, `install_tables`) moved from
+  `fpl_refresh.py` to `pipeline/table_install.py`.
+
 ## 2026-12-16: Review fixes
 
 ### Changed
