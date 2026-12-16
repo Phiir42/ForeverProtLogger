@@ -108,6 +108,10 @@ O.CONTROLS = {
         "Tints Templar's Bulwark, Lay on Hands, Divine Shield or Holy Light on your bars while your health is under the share where it pays.",
         true, function() return rotationSettings().emergency ~= false end,
         function(v) if (rotationSettings().emergency ~= false) ~= v then rotation("emergency") end end },
+    { "check", "cleanse_overlay", "Cleanse button colour",
+        "Colours your Cleanse button while you or a party member has a magic, poison or disease effect it removes: blue, green or brown.",
+        true, function() return rotationSettings().cleanse_overlay ~= false end,
+        function(v) if (rotationSettings().cleanse_overlay ~= false) ~= v then rotation("cleanse") end end },
     { header = "Logging", text = "What gets recorded for the scores on your PC." },
     { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
         function()

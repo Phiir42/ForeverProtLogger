@@ -128,6 +128,18 @@ limits of these observations.
 
 Each entry names the agent and date it was recorded; verify its open checks against the current checkout.
 
+### Cleanse button colour (Claude Code, PR 221, 16 Dec)
+
+The Cleanse cue (`Dispel.lua`) was removed in 0.5.121 at Chris's request: the client refuses addon writes to an
+AuraContainer slot and its children while auras are secret, also when `IsForbidden` returns false and out of combat,
+and its `HARMFUL|RAID` slot never showed. Chris relies on EllesmereUI's raid frames for who has the effect.
+0.5.122 adds `CleanseOverlay.lua`: per-unit containers with `HARMFUL` + `includeDispelTypes` slots, sized and coloured
+only in `initializeFrame`, over the Cleanse button. Mock-tested only. Next: after Chris's next dungeon save, read
+`FPLRotationDB.workarounds.cleanse_overlay` (`container`, `slots`, `dressed`; expect "built", 15, 15) and his report
+of the in-game check (IN_GAME_CHECKS 0.5.122). If the layer never shows or blocks clicks, turn the setting's default
+off rather than write to the slots. Never call a method on a client aura slot or anything parented to it after its
+creation callback.
+
 ### Boss seal table (Claude Code, 16 Dec)
 
 The Single boss order and its checks come from the event simulator, which opens with Seal of the Crusader once and
