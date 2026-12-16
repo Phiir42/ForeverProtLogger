@@ -357,6 +357,11 @@ class EnemyActions:
         # block or an absorb took whole)
         if amount > 0 and self.ret_on:
             self._retaliate(i, ret_roll)
+        # Thorns answers every swing that reaches you, blocked or absorbed whole included: 2,227 Thorns hits and 80
+        # misses against 2,286 such swings in the 1 December log. Its miss chance is taken as Retribution Aura's, a
+        # judgement (the log's 80 of 2,307 is 3.5%).
+        if self.thorns and self.rng_thorns.random() >= self.tables[i]["ret_miss"]:
+            self._deal(i, self.thorns, "party")
 
     def _forced_contact(self, outcome, u, avoid, block, crit, crush, now):
         """(outcome, u) for a swing a diagnostic fixed to contact: the same uniform draw restricted to the hit

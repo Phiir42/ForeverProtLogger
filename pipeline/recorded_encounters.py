@@ -554,6 +554,8 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
         attack_power=lp["me_at_start"]["ap"] - AP_OFFSET, ap_per_dps=consts["conversions"]["AP_PER_DPS"],
         white_bases=lp["outgoing_white"].get("bases") or (), swing_seconds=speed,
         behind_share=fight.get("BEHIND") or 0.0, dual_wield=dual)
+    # Retribution Aura answers the enemies' recorded melee abilities whichever casts you make.
+    encounter = replace(encounter, melee_specials=replay.melee_specials(trace, encounter))
     return recorded_prices(setup, trace, casts), encounter, start, casts
 
 

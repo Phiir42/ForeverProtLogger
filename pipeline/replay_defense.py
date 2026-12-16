@@ -144,10 +144,13 @@ def with_priest_shields(trace, encounter):
 
 
 # Judgement for identifying melee abilities: at least ten isolated direct hits and 95% responses
-# in logs before the Maraudon session. See parser validation for the held-out response counts.
+# in logs before the Maraudon session. See parser validation for the held-out response counts. Muscle Tear
+# (258 of 258 hits answered by Retribution Aura in the six logs to 16 December) and Sinister Strike (26 of 26) by
+# the same count.
 PHYSICAL_MELEE_SPECIALS = frozenset({
     "Cleave", "Strike", "Bladestorm", "Mortal Strike", "Arcing Smash", "Shield Bash", "Ravenous Claw",
-    "Wide Slash", "Crusader Strike", "Backstab", "Kick", "Trample", "Ravage", "Pummel",
+    "Wide Slash", "Crusader Strike", "Backstab", "Kick", "Trample", "Ravage", "Pummel", "Muscle Tear",
+    "Sinister Strike",
 })
 
 
@@ -157,19 +160,28 @@ SPIKE_SPECIALS = frozenset({"Strike", "Cleave", "Mortal Strike", "Trample", "Wid
                             "Sinister Strike", "Gouge", "Hamstring", "Knock Away", "Uppercut"})
 
 # Classify by recorded melee responses. Redoubt triggered on 167 of 1,397
-# isolated attempts, including 33 avoided attacks, and on none of 315 Bladestorm contacts.
-REDOUBT_SPECIALS = (PHYSICAL_MELEE_SPECIALS | SPIKE_SPECIALS | {"Holy Strike"}) - {"Bladestorm"}
+# isolated attempts, including 33 avoided attacks, and on none of 315 Bladestorm contacts. Muscle Tear is unchecked.
+REDOUBT_SPECIALS = (PHYSICAL_MELEE_SPECIALS | SPIKE_SPECIALS | {"Holy Strike"}) - {"Bladestorm", "Muscle Tear"}
+
+
+def melee_specials(trace, encounter):
+    """(second, enemy index) of the pull's isolated enemy melee abilities that dealt damage: Retribution Aura answers
+    them as it answers a swing. other_hits sums the spell damage of one instant, and a second attack can leave damage
+    when the first was absorbed whole, so instants with two hits are left out."""
+    spells = [e for e in trace.get("incoming_damage", ()) if not e["event"].startswith("SWING")]
+    counts = Counter(e["t"] for e in spells)
+    targets = {m.guid: i for i, m in enumerate(encounter.mobs) if m.guid}
+    return tuple((e["t"], targets[e["target"]]) for e in spells
+                 if e["event"] == "SPELL_DAMAGE" and counts[e["t"]] == 1 and e.get("target") in targets
+                 and ((e.get("school") == 1 and e.get("name") in PHYSICAL_MELEE_SPECIALS)
+                      or (e.get("school") == 2 and e.get("name") == "Holy Strike")))
 
 
 def validation_encounter(trace, encounter):
     """Retain the attacker for isolated melee abilities without reading the player's aura damage."""
     encounter = with_priest_shields(trace, encounter)
-    # other_hits combines all spell damage at a timestamp. A second attack can leave
-    # positive damage even if the first was fully absorbed, so skip ambiguous instants.
     spells = [e for e in trace.get("incoming_damage", ()) if not e["event"].startswith("SWING")]
-    counts = Counter(e["t"] for e in spells)
     targets = {m.guid: i for i, m in enumerate(encounter.mobs) if m.guid}
-    specials = []
     blocks = []
     attempts = []
     for e in spells:
@@ -181,11 +193,7 @@ def validation_encounter(trace, encounter):
         if (e["event"] in ("SPELL_DAMAGE", "SPELL_MISSED") and e.get("target") in targets
                 and e.get("name") != "Bladestorm" and (e.get("blocked") or e.get("miss_type") == "BLOCK")):
             blocks.append((e["t"], targets[e["target"]], e.get("name") in SPIKE_SPECIALS))
-        if e["event"] != "SPELL_DAMAGE" or counts[e["t"]] != 1 or e.get("target") not in targets:
-            continue
-        if ((e.get("school") == 1 and e.get("name") in PHYSICAL_MELEE_SPECIALS)
-                or (e.get("school") == 2 and e.get("name") == "Holy Strike")):
-            specials.append((e["t"], targets[e["target"]]))
+    specials = melee_specials(trace, encounter)
     if specials or blocks or attempts:
         return replace(encounter, melee_specials=tuple(specials), block_responses=tuple(blocks),
                        redoubt_attempts=tuple(attempts))

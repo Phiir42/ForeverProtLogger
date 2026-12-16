@@ -39,6 +39,11 @@
 
 ### Fixed
 
+- Replays of pulls read from a combat log play a group member's Thorns (the pull's logged hit for every enemy swing
+  that reaches you) and Windfury Totem's extra attacks at their logged damage, as the party source. Retribution Aura
+  answers the enemies' melee abilities there as in the mechanical replays, and Muscle Tear and Sinister Strike count
+  as melee abilities. Replays with your casts went from -1.1% threat and -2.9% damage against the log over nine
+  held-out runs to -0.1% and -0.5%.
 - Replays of pulls read from a combat log (recorded_encounters) gave every pull the item procs of the template
   snapshot's gear: Fiery Weapon and Girdle of Extracted Answers' block damage were played in logs from before you
   wore them. A pull now plays an item's procs only when its COMBATANT_INFO shows the item in that slot, and an

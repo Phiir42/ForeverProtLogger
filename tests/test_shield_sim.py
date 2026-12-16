@@ -122,6 +122,13 @@ class Shields(unittest.TestCase):
             self.assertEqual(result.damage_by_source["ret_aura"], expected)
             self.assertEqual(result.taken["other"], 45)
 
+    def test_log_replays_keep_the_melee_abilities_retribution_answers(self):
+        hits = [dict(t=1, name="Muscle Tear", school=1, event="SPELL_DAMAGE", target=MOB),
+                dict(t=2, name="Shoot", school=1, event="SPELL_DAMAGE", target=MOB),
+                dict(t=3, name="Sinister Strike", school=1, event="SPELL_MISSED", target=MOB)]
+        enc = replace(self.enc, mobs=mobs(guid=MOB, swing_times=()))
+        self.assertEqual(report.melee_specials(dict(incoming_damage=hits), enc), ((1, 0),))
+
     def test_priest_shield_pool_at_entry_and_spell_damage_before_absorbs(self):
         shield = (10899, ro.PRIEST_SHIELD, 2)
         lines = [row(1, "SPELL_AURA_APPLIED", ALLY, ME, spell=shield, suffix=("BUFF", 100)),
