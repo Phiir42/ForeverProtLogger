@@ -38,6 +38,7 @@ from ability_formulas import physical_share
 import biomes as biomes_mod
 from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
 import item_effect_rules as rules
+import item_effect_values
 import paladin_mods
 from item_products import PRODUCTS
 from procs import Proc
@@ -114,7 +115,7 @@ NO_VALUE = (
     (re.compile(r"Increases damage done by (?:Fire|Frost|Nature|Shadow|Arcane) spells", re.I), "school you don't cast"),
     (re.compile(r"(?:Silenc|stunn|Stun|Disarm|slowing movement|Fear|Sleep|Bleed|poison effect|immobiliz|Lava|Combines)",
                 re.I), "control or utility the model doesn't play"),
-    (re.compile(r"(?:Calls forth|Summons|raise a Skeleton|tracking hound)", re.I),
+    (re.compile(r"(?:Calls forth (?!Anathema|Benediction)|Summons|raise a Skeleton|tracking hound)", re.I),
      "summoned helper (damage unmeasured)"),
     (re.compile(r"^Dying ", re.I), "after death"),
     (re.compile(r"(?:Movement|mount) speed .* in [\w ]+ areas", re.I), "outdoor zones only"),
@@ -744,7 +745,7 @@ def _equivalents(effect, r):
     if kind == "threat":
         share = r["types"].get(effect["only_vs"], 0.0) if effect.get("only_vs") else 1.0
         return {"Threat (%)": effect["percent"] * share}
-    return rules.equivalents(effect, r, proc_rate, uptime)
+    return item_effect_values.equivalents(effect, r, proc_rate, uptime)
 
 
 def fear_immunity(effect, r):

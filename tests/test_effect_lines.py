@@ -127,5 +127,28 @@ class EveryLineCounted(unittest.TestCase):
         self.assertNotIn("(Proc chance", " ".join(values))     # keys are the game's text, without Wowhead's tail
 
 
+
+class ControlAndSummons(unittest.TestCase):
+    def test_silence_stops_spell_damage_and_disarm_half_of_an_armed_enemys_swings(self):
+        r = rates(n_mobs=2, boss=False, phys_dps=30.0, magic_dps=10.0)
+        silence = ie.stats_for(ie.parse("Chance on hit: Silences an enemy, preventing it from casting spells for "
+                                        "6 sec."), r)["Incoming damage (%)"]
+        disarm = ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."), r)["Incoming damage (%)"]
+        # the same uptime on one of two enemies: a quarter of the damage is spells; half of the enemies are
+        # Humanoids, which lose half their swings' damage
+        self.assertAlmostEqual(silence / disarm, 0.25 / (0.75 * 0.5 * 0.5))
+        self.assertLess(silence, 0)
+        self.assertEqual(ie.stats_for(ie.parse("Chance on hit: Disarm target's weapon for 6 sec."),
+                                      rates(n_mobs=1, boss=True)), {})
+
+    def test_a_mana_spring_totem_gives_its_mana_and_a_decoy_has_no_value_for_a_tank(self):
+        totem = ie.parse("Use: Summons a Mana Spring Totem for 24 sec, restoring 33 Mana every 2 sec to party members "
+                         "within 30 yards. (10 Min Cooldown)")
+        self.assertEqual((totem[0]["kind"], totem[0]["amount"]), ("mana", 396.0))
+        decoy = ie.parse("Use: Deceive enemies with a look-alike, causing nearby creatures to attack it for 15 sec. "
+                         "(10 Min Cooldown)")
+        self.assertEqual(decoy[0]["reason"], "pulls enemies off you (a tank doesn't use it)")
+
+
 if __name__ == "__main__":
     unittest.main()
