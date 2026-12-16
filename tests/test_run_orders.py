@@ -1,0 +1,168 @@
+"""Advice orders over whole runs (pipeline/run_orders.py) and the log talents in replayed sheets
+(recorded_encounters.with_log_talents)."""
+import json
+import tempfile
+import unittest
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import live_encounters as le
+import recorded_encounters as lsr
+import replay_experiment
+import run_orders as ro
+from test_pull_sim import setup
+from test_whole_runs import run_pull
+
+ps = ro.ps
+ORDER = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND)
+
+
+def label(key, order, reserve=False):
+    return json.dumps([key, list(order), reserve])
+
+
+def row(start, level, played, bands=None):
+    return dict(start=start, level=level, played=played, bands=bands or {"2-4 attackers": 3}, pulls=3, bosses=0,
+                zone="Test")
+
+
+def trials(survival, threat, n=6, spread=0.01):
+    return [dict(survival=survival + spread * (k % 2), threat=threat + k) for k in range(n)]
+
+
+class LogTalents(unittest.TestCase):
+    def test_ranks_come_from_the_combatant_info(self):
+        snap = {"talents": {"nodes": [dict(name="Shieldsworn", rank=1, desc_rank="by 4 sec"),
+                                      dict(name="Redoubt", rank=5, desc_rank="30%"),
+                                      dict(name="Benediction", rank=0, desc_rank="")]}}
+        out = lsr.with_log_talents(snap, Counter(Redoubt=5, Benediction=5))
+        nodes = {n["name"]: n for n in out["talents"]["nodes"]}
+        self.assertEqual((nodes["Shieldsworn"]["rank"], nodes["Shieldsworn"]["desc_rank"]), (0, ""))
+        self.assertEqual((nodes["Redoubt"]["rank"], nodes["Redoubt"]["desc_rank"]), (5, "30%"))
+        self.assertEqual(nodes["Benediction"]["rank"], 5)
+
+    def test_a_snapshot_without_talents_is_kept(self):
+        self.assertEqual(lsr.with_log_talents({"stats": {}}, Counter()), {"stats": {}})
+
+
+class Orders(unittest.TestCase):
+    def test_a_candidate_replaces_every_objective_of_its_band(self):
+        orders = {"2-4 attackers": dict(threat=(ORDER, False), speed=(ORDER, False), sustain=(ORDER, False),
+                                        survival=(ORDER, True))}
+        out = ro.with_order(orders, "2-4 attackers", ORDER[:-1], False)
+        self.assertEqual(out["2-4 attackers"]["threat"], (ORDER[:-1], False))
+        self.assertEqual(out["2-4 attackers"]["survival"], (ORDER[:-1], False))
+        self.assertEqual(orders["2-4 attackers"]["threat"], (ORDER, False))
+
+    def test_installed_order_comes_first_in_each_band(self):
+        orders = {"2-4 attackers": dict(threat=(ORDER, False))}
+        got = ro.candidates(orders, {n: None for n in ORDER})
+        self.assertEqual(got[0], ("2-4 attackers", (ORDER, False)))
+        self.assertIn(("2-4 attackers", (ORDER[:-1], False)), got)
+
+    def test_boss_pulls_play_the_boss_order(self):
+        pull = run_pull(0.0, boss="Gahz'rilla")
+        orders = {ro.BOSS: dict(threat=((ps.STRIKE,), False), speed=((ps.STRIKE,), False),
+                                sustain=((ps.STRIKE,), False), survival=((ps.STRIKE,), True)),
+                  "1 attacker": dict(threat=((ps.JUDGE,), False), speed=((ps.JUDGE,), False),
+                                     sustain=((ps.JUDGE,), False), survival=((ps.JUDGE,), True))}
+        self.assertIsInstance(ro.policy(pull, pull.setup, orders), ro.wr.Ladder)
+        out = ro.play([pull], orders, 2, 0, 0.0)
+        self.assertEqual(len(out), 2)
+        self.assertIn("survival", out[0])
+
+
+class Choice(unittest.TestCase):
+    def setUp(self):
+        self.base, self.lean = label("2-4 attackers", ORDER), label("2-4 attackers", ORDER[:-1])
+
+    def test_lower_survival_cost_on_both_halves_wins(self):
+        rows = [row(f"2026-12-0{d}", 52, {self.base: trials(5.0, 1000), self.lean: trials(4.0, 900)})
+                for d in range(1, 5)]
+        got = ro.choose(rows, 52)["2-4 attackers"]
+        self.assertEqual(got["pick"], self.lean)
+
+    def test_a_win_on_one_half_only_keeps_the_installed_order(self):
+        rows = [row(f"2026-12-0{d}", 52, {self.base: trials(5.0, 1000),
+                                          self.lean: trials(4.0 if d < 3 else 6.0, 1000)}) for d in range(1, 5)]
+        self.assertEqual(ro.choose(rows, 52)["2-4 attackers"]["pick"], self.base)
+
+    def test_more_threat_at_tied_survival_wins(self):
+        rows = [row(f"2026-12-0{d}", 52, {self.base: trials(5.0, 1000, spread=0.0),
+                                          self.lean: trials(5.0, 1100, spread=0.0)}) for d in range(1, 5)]
+        self.assertEqual(ro.choose(rows, 52)["2-4 attackers"]["pick"], self.lean)
+
+    def test_older_runs_count_less(self):
+        w = ro.weights([dict(level=52), dict(level=44)], 52)
+        self.assertAlmostEqual(w[0], 1.0)
+        self.assertLess(w[1], 0.5)
+
+
+class Held(unittest.TestCase):
+    def picks_file(self, tmp, base, pick):
+        path = Path(tmp) / "RotationData.lua"
+        path.with_name(ro.wr.RUN_ORDERS).write_text(json.dumps(dict(bands={"2-4 attackers": dict(
+            base=[list(base[0]), base[1]], pick=[list(pick[0]), pick[1]])})), encoding="utf-8")
+        return path
+
+    def test_a_pick_holds_only_while_its_base_is_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.picks_file(tmp, (ORDER, True), (ORDER[:-1], False))
+            self.assertEqual(ro.wr.whole_run_picks(path, {"2-4 attackers": (ORDER, True)}),
+                             {"2-4 attackers": (ORDER[:-1], False)})
+            self.assertEqual(ro.wr.whole_run_picks(path, {"2-4 attackers": (ORDER[:-1], False)}), {})
+            self.assertEqual(ro.wr.whole_run_picks(Path(tmp) / "none" / "RotationData.lua", {}), {})
+
+    def test_held_start_drops_the_utility_spells(self):
+        spells = {n: None for n in ORDER}
+        start = dict(priority=list(ORDER), reserve=True)
+        got = le.held_start(start, ((ps.JUSTICE,) + ORDER[:-1], False), spells)
+        self.assertEqual((got["priority"], got["reserve"], got["held"]), (list(ORDER[:-1]), False, True))
+        self.assertIs(le.held_start(start, ((ps.JUDGE, ps.STRIKE), False), spells), start)   # no Holy Shield
+
+    def test_the_threat_order_keeps_the_profile_reserve(self):
+        text = ('FPLRotationData = {["profiles"]={{["label"]="2-4 attackers",["reserve_shield"]=true,'
+                '["priority"]={"Judgement","Consecration"}}},["plans"]={["2-4 attackers"]={}}}')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "RotationData.lua"
+            path.write_text(text, encoding="utf-8")
+            orders = replay_experiment.load_orders(path)
+        self.assertEqual(orders["2-4 attackers"]["threat"], (("Judgement", "Consecration"), True))
+
+
+    def test_a_held_order_is_kept_against_better_single_pulls(self):
+        order = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE)
+        cases = [(1., (setup(), None, None))]
+
+        def measured(cases, key, price, runs, seed):
+            order, reserve = key
+            return dict(priority=order, reserve=reserve, taken=100, seconds=10, spend=0, threat=100,
+                        value=100 if ps.GROUND in order else 80, dps=10)
+
+        with patch.object(le, "measure", measured):
+            free = le.compare(cases, dict(priority=order, reserve=False), 0, lambda a, b: [measured(cases, k, 0, 1, 0)
+                                                                                         for k in (a, b)])
+            held = le.compare(cases, dict(priority=order, reserve=False, held=True), 0, None)
+        self.assertIn(ps.GROUND, free["choice"]["priority"])
+        self.assertEqual(held["choice"]["priority"], order)
+        self.assertEqual((held["faults"], held["held"]), ([], True))
+
+
+class Near(unittest.TestCase):
+    def test_low_and_over_levelled_runs_are_left_out(self):
+        def run(level, mob_level):
+            pull = run_pull(0.0)
+            pull.setup = replace(pull.setup, char=dict(pull.setup.char, LEVEL=level))
+            pull.encounter = replace(pull.encounter, mobs=tuple(replace(m, level=mob_level)
+                                                                for m in pull.encounter.mobs))
+            return [pull]
+        self.assertTrue(ro.near(run(50, 49), 52))
+        self.assertFalse(ro.near(run(38, 37), 52))
+        self.assertFalse(ro.near(run(50, 30), 52))
+
+
+if __name__ == "__main__":
+    unittest.main()

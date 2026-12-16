@@ -55,6 +55,7 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`)](tools/reports.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy-cleanse_comparisonpy)
 - [Debuffs on you and the group (`debuff_scan.py`)](tools/reports.md#debuffs-on-you-and-the-group-debuff_scanpy)
 - [Whole pulls, simulated (`pull_sim_report.py`)](tools/reports.md#whole-pulls-simulated-pull_sim_reportpy)
+- [Advice orders over whole runs (`run_orders.py`)](tools/reports.md#advice-orders-over-whole-runs-run_orderspy)
 - [Whole runs predicted in advance (`holdout_runs.py`)](tools/reports.md#whole-runs-predicted-in-advance-holdout_runspy)
 - [After each dungeon run (`after_run.py`)](tools/reports.md#after-each-dungeon-run-after_runpy)
 - [Advisor duration checks](tools/reports.md#advisor-duration-checks)

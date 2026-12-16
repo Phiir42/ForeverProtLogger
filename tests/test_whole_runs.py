@@ -47,13 +47,20 @@ class GapMana(unittest.TestCase):
     def test_outside_mana_adds_its_rate(self):
         s = setup()
         base = wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0)
-        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0, extra=2.0), base + 20.0)
+        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0, (0.0, 2.0)), base + 20.0)
+        self.assertAlmostEqual(wr.gap_mana(s, 100.0, 0.0, -math.inf, (), 10.0, (25.0, 2.0)), base + 45.0)
 
-    def test_fit_extra_is_the_rate_through_zero(self):
-        run = [run_pull(0.0), run_pull(100.0), run_pull(200.0)]
-        checks = [None, (300.0, 200.0, 20.0), (500.0, 300.0, 40.0)]
-        self.assertAlmostEqual(wr.fit_extra(run, checks), (100 * 20 + 200 * 40) / (20 ** 2 + 40 ** 2))
-        self.assertEqual(wr.fit_extra(run, [None, (100.0, 200.0, 20.0), None]), 0.0)
+    def test_fit_outside_is_a_line_with_both_parts_at_least_zero(self):
+        run = [run_pull(0.0), run_pull(100.0), run_pull(200.0), run_pull(300.0)]
+        line = [None, (230.0, 200.0, 10.0), (340.0, 300.0, 20.0), (460.0, 400.0, 40.0)]   # 20 + 1 per second
+        step, rate = wr.fit_outside(run, line)
+        self.assertAlmostEqual(step, 20.0, places=6)
+        self.assertAlmostEqual(rate, 1.0, places=6)
+        through_zero = [None, (210.0, 200.0, 20.0), (380.0, 300.0, 40.0), None]   # intercept below zero
+        step, rate = wr.fit_outside(run, through_zero)
+        self.assertEqual(step, 0.0)
+        self.assertAlmostEqual(rate, (10 * 20 + 80 * 40) / (20 ** 2 + 40 ** 2))
+        self.assertEqual(wr.fit_outside(run, [None, (100.0, 200.0, 20.0), None, None]), (0.0, 0.0))
 
 
 class Carrying(unittest.TestCase):

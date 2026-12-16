@@ -144,7 +144,10 @@ def event_band_plans(character, weighted, label, band, mana_value, reserve, mobs
         order = le.with_justice(order, place)
     spells = cases[0][1][0].spells
     order = tuple(n for n in order if n in spells)
-    keys = keys_for(order, guard, spells, place)
+    # A held band (the whole-run pick, live_encounters.refine) plays its own order in every objective, as the whole
+    # runs played it; only the Consecration rank limits are compared.
+    keys = ([(o, False) for o in limits(order, spells)] if checks.get("held")
+            else keys_for(order, guard, spells, place))
     if not keys:
         return None
     result = trial_plans(cases, keys, mana_value, reserve, fixed=finite is None,

@@ -490,6 +490,10 @@ def build_and_install(export, reference, single, stage, sv, game_sv, deploy, ref
         return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
                         "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
 
+    try:  # whole-run picks the rotation build holds; a failure or timeout keeps the earlier picks
+        generate("run_orders.py", "--auto", "--sv", sv)
+    except StepTimeout:
+        log.append("The whole-run order comparison timed out. Keeping its earlier picks.")
     scored = score_items(export)
     if not scored and export != single[0]:
         log.append("The pooled pulls did not score. Using this run alone.")
