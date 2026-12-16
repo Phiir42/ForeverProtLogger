@@ -769,11 +769,12 @@ def qualifying_cases(weighted, band, summary, fight, base):
     """Keep the recorded party damage and the level weight of every complete pull within LEVEL_GAP levels of the
     nearest (rotation_cumulative.near_levels): each case plays its own enemies, so a far lower one only dilutes
     the band, as in rotation_cumulative.summarize."""
-    pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band])
+    # Use the same pool as enemy_health.summary_for. A partial high-level pull cannot set the cutoff.
+    pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band
+                                 and enemy_health.complete(p) and enemy_health.reproducible(p)])
     return [(weight, healed(enemy_health.dynamic_case(base, fight, history.pull_shape(
             dict(pull, roster=pull["enemies"]), summary["start"]))))
-            for weight, pull in pulls
-            if enemy_health.complete(pull) and enemy_health.reproducible(pull)]
+            for weight, pull in pulls]
 
 
 BOSS_BAND = "Single boss"

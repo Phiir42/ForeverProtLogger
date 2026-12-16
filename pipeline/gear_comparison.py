@@ -300,11 +300,11 @@ def exposure(ch, weighted, band, summary, choice, runs):
                           result.taken["melee"] + result.taken["other"])
                 for j, value in enumerate(values):
                     total[j] += weight * value
-    yield f"\nAll {summary['pulls']} accepted pulls, weighted means with spell damage, {runs} paired trials each.\n"
+    yield f"\nAll {summary['complete_pulls']} accepted pulls with spell damage, {runs} paired trials each.\n"
     yield "| Added AP | Seconds | Enemy seconds | Swings | Taken |"
     yield "|---|---:|---:|---:|---:|"
     for ap, total in zip((0, step), totals):
-        yield f"| {ap} | " + " | ".join(f"{v / (summary['weight'] * runs):.3f}" for v in total) + " |"
+        yield f"| {ap} | " + " | ".join(f"{v / (summary['complete_weight'] * runs):.3f}" for v in total) + " |"
 
 
 def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=(), healer=None):
