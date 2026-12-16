@@ -8,15 +8,17 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current state, 16 December 2026
 
-Master through PR 249 (`4b0743b`) is installed on the PC. The service fast-forwards
-`C:\CharacterExport`, runs the fast tests and deploys. Use separate worktrees for changes.
-Do not pull or install manually in the service checkout. Group merges so a table build can finish.
+The PC service fast-forwards `C:\CharacterExport`, runs fast tests and deploys master.
+Use separate worktrees for changes. Do not pull or install manually in the service checkout.
+Group merges so a table build can finish. Check `inputs/auto/last-update.md` and
+`inputs/auto/last-refresh.md` for the installed revision and table generation.
 
-OpenAI Codex implemented and self-reviewed the overnight simulator and addon changes through PR 249 and
-the subsequent library and lint changes through `codex/line-length` at `39491bf`.
-The service passed 301 fast tests on the installed revision. The installed Lua, XML and three
-generated tables matched the PC copies. The manifest adds the three data files. The isolated
-suite ran 2,166 tests with seven local fixture skips. Ruff and Luacheck passed.
+OpenAI Codex implemented and self-reviewed the overnight changes through
+`codex/bleed-resist` at `50de6a7` (PR 265, addon 0.5.130). See the
+[independent review of 499b3f1](review-499b3f1.md) for findings and responses.
+The isolated suite ran 2,181 tests with seven local fixture skips. Ruff and Luacheck passed.
+The 06:24 build on master `b99e40b` installed snapshot 255 at level 52 with a six-second
+Holy Strike cooldown. Verify later builds against the PC logs and next saved client session.
 The PC archive held 200 snapshots before PR 219 merged. The addon keeps 30.
 
 See [16 December validation](../docs/validation/2026-12-16.md) for Alcaz, trinkets, Shieldsworn,
@@ -36,9 +38,12 @@ supplies some effect and weapon values, set comparisons and fallback weights.
   timing, behind attacks, threat during target changes, rank 4 Exorcism and Ogre Dominance.
 - Verify the bank scan, missing auction prices, Glimmering Mithril Insignia and an isolated Jewel
   swap when available. Treat small differences between gear sets or talents as uncertain.
-- Check the bleed classifications in `pipeline/condition_shares.py` against Forever spell data,
-  especially Rend Flesh, Muscle Tear, Tendon Rip, Grievous Garrote and Rending Whirl. Summoned
-  helpers lack measured damage and healing. Ability modifier values still use two trials per pull.
+- Check new bleed IDs against Forever spell records. Test Bloodclot Band's assumed prevention
+  rate if worn. Summoned helpers lack measured damage and healing. Ability modifier values
+  still use two trials per pull.
+- A validation excluding the Alcaz session has no prior evidence for its three dual wielders.
+  Check the next run against their native off-hand flags. Verify that Wrex keeps encounter
+  3403 and NPC 255391 even if no common order retains every utility cast.
 - The review-4 report cited in the earlier handoff was unavailable in the checkout. The recorded
   gaps were import cycles, command imports, function and file sizes, tooltip closures, Lua globals,
-  line length, changelog and handoff. Review the current revision independently.
+  line length, changelog and handoff. The independent review predates PRs 254 through 265.
