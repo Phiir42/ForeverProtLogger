@@ -51,6 +51,42 @@ class Records(unittest.TestCase):
         self.assertEqual(recs[0]["effects"][0]["chance"], 0.02)
         self.assertEqual(recs[0]["effects"][0]["stats"]["Stamina"], 21)
 
+    def test_set_thresholds_and_procs_follow_forever_item_ids(self):
+        spec = yaml.safe_load((ROOT / "config" / "candidates" / "levels_48_60.yaml").read_text(encoding="utf-8"))
+        records = pi.records(spec)
+        sets = [r for r in records if r["set_lines"]]
+        import gear_plan
+        summary = gear_plan.set_table([dict(set_name=r["set_name"], bonuses=r["set_lines"]) for r in sets])
+        self.assertEqual(sum(s.startswith("| ") for s in summary), 31)
+        self.assertTrue(any("Assumed proc rate" in s for s in summary))
+        self.assertTrue(any("control or utility" in s for s in summary))
+        self.assertEqual(len(sets), 34)
+        self.assertEqual(len({r["set_id"] for r in sets}), 8)
+        for item in sets:
+            self.assertFalse(any(t.startswith("Set bonuses") for t in item["unscored"]))
+            self.assertTrue(all(not line["active"] for line in item["set_lines"]))
+        soul = next(r for r in sets if r["item_id"] == 226989)
+        self.assertEqual(soul["set_id"], 1673)
+        for sid, n, value, trigger in ((1673, 4, 65, "attack"), (124, 3, 70, "struck")):
+            rec = next(r for r in sets if r["set_id"] == sid)
+            line = next(ln for ln in rec["set_lines"] if ln["pieces"] == n)
+            self.assertEqual(line["stats"], {})
+            effect, = line["effects"]
+            self.assertEqual(effect["trigger"], trigger)
+            self.assertEqual(effect["seconds"], 10)
+            self.assertEqual(effect["stats"], {"Spell power": value})
+        gladiator = next(r for r in sets if r["set_id"] == 1)
+        gained = bis.model_modes.set_completion(gladiator, None, {1: dict(pieces=2)})
+        self.assertEqual(gained["stats"], {"Attack power": 20.})
+        self.assertIsNone(bis.model_modes.set_completion(gladiator, None, {}))
+
+    def test_omission_reason_reaches_the_tooltip(self):
+        rec, = pi.records({"items": [dict(name="Carrot", equip_loc="INVTYPE_TRINKET",
+                                         unscored=["Increases mount speed by 3%."])]})
+        note, = bis.model_modes.unscored_caveats(rec)
+        self.assertIn("mounted only", note)
+        self.assertIn("3%", note)
+
     def test_every_candidate_list_loads(self):
         for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):
             spec = yaml.safe_load(path.read_text(encoding="utf-8"))

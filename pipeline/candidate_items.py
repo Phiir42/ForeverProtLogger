@@ -8,6 +8,7 @@ addon's stat estimate. prescore_items.py and gear_plan.py score the same records
 import re
 
 import fpl_items
+import item_catalog
 
 PLACEHOLDER_ID = 990000     # separate cache keys even when the same item is worn
 
@@ -20,9 +21,28 @@ def effect_line(text):
     return "Equip: " + text
 
 
+def set_items():
+    """Index the Forever items themselves. Several Soulforge variants share a single set ID."""
+    if not item_catalog.PATH.exists():
+        return {}
+    return {it["id"]: it for it in item_catalog.read()["items"] if it.get("set_id")}
+
+
+def attach_set(rec, item):
+    """The catalog gives each threshold explicitly. Active bonuses come from the worn items."""
+    catalog = item_catalog.read()
+    rows = [{"l": line} for line in item_catalog.set_lines(item, catalog)]
+    if not rows:
+        return
+    sid = item["set_id"]
+    bonuses = fpl_items.set_lines(item, rows)
+    rec.update(set_id=sid, set_name=catalog["sets"][str(sid)]["name"], set_lines=bonuses)
+
+
 def records(spec):
     """Item records in the export's shape, from the candidate list."""
     out = []
+    sets = set_items()
     for i, it in enumerate(spec.get("items") or [], start=1):
         stats = dict(it.get("stats") or {})
         unscored = list(it.get("unscored") or [])
@@ -37,10 +57,12 @@ def records(spec):
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]
-        effects, unread = fpl_items.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
-                                          name=it["name"])
-        rec["unscored"] = [u for u in unscored if u.startswith("Set bonuses of ")] + [
-            u for u in unscored if effect_line(u) in unread]
+        if it.get("id") in sets:
+            attach_set(rec, sets[it["id"]])
+        lines = [effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")]
+        effects, unread = fpl_items.read_effects(lines, item_id=it.get("id"), name=it["name"])
+        rec["unscored"] = [u for u in unscored if effect_line(u) in unread or
+                           (u.startswith("Set bonuses of ") and not rec["set_lines"])]
         if effects:
             rec["effects"] = effects
             procs = [e["text"] for e in effects if fpl_items.assumed_rate(e)]

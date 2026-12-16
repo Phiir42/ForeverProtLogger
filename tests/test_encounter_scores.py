@@ -106,7 +106,7 @@ class EncounterScores(unittest.TestCase):
         self.assertGreater(by_slot[12]["delta"], 0)
         self.assertIsNone(by_slot[12]["equipped"])
         self.assertEqual(by_slot[11]["where"], "bank")
-        self.assertIn("Not counted: Heal", by_slot[11]["caveats"])
+        self.assertIn("Unrecognized effect: Heal", by_slot[11]["caveats"])
 
     def test_known_set_loss_and_unknown_effects_are_kept_in_encounter_score(self):
         data = inputs_file()
@@ -165,7 +165,7 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertEqual(items["bags"], [])
         self.assertEqual(result["replacements"], {
-            3: dict(delta=0, survival=0, margin=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
+            3: dict(delta=0, survival=0, margin=0, caveats=["Lost set effect outside score", "Unrecognized effect, lost: Test effect"])
         })
 
         worn.update(pieces=4, active=[piece["text"] for piece in pieces[:2]], active_lines=pieces[:2])
@@ -175,7 +175,7 @@ class EncounterScores(unittest.TestCase):
         replacement = result["replacements"][3]
         self.assertAlmostEqual(replacement["delta"], expected["swaps"]["swap"]["value"])
         self.assertAlmostEqual(replacement["survival"], expected["swaps"]["swap"]["survival"])
-        self.assertEqual(replacement["caveats"], ["Not counted, lost: Test effect"])
+        self.assertEqual(replacement["caveats"], ["Unrecognized effect, lost: Test effect"])
 
     def test_plain_replacement_accounts_for_lost_hit_as_a_full_swap(self):
         data = inputs_file()
@@ -359,8 +359,8 @@ class WornEffects(unittest.TestCase):
                          "Underwater, lost: Swim speed increased by 33%")
         self.assertEqual(model_modes.effect_caveat("Equip: +5 Herbalism."), "Non-combat: +5 Herbalism")
         long = model_modes.effect_caveat("Equip: Chance on hit to do something rather long-winded.")
-        self.assertTrue(long.startswith("Not counted: Chance on hit") and long.endswith("…"))
-        self.assertLessEqual(len(long), len("Not counted: ") + 40)
+        self.assertTrue(long.startswith("Unrecognized effect: Chance on hit") and long.endswith("…"))
+        self.assertLessEqual(len(long), len("Unrecognized effect: ") + 40)
 
 
     def test_worn_stacking_stamina_is_in_the_baseline(self):

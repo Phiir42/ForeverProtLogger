@@ -103,6 +103,10 @@ def equip_stats(texts):
     is tripled in Forest and Grassland areas") is left to item_effects, which counts the bonus by zone."""
     got, unscored = collections.Counter(), []
     for t in texts:
+        # The full stat amount on a timed proc applies only while the buff is active.
+        if re.search(r"\bfor \d+(?:\.\d+)? sec\b", t, re.I):
+            unscored.append(t)
+            continue
         if item_effects.ZONE_BONUS.search(t):
             unscored.append(t)      # a biome bonus: model/item_effects.py reads the whole line (zone_bonus)
             continue
@@ -195,9 +199,10 @@ def _enchants(lines):
     return enchant, ench_unscored, ench_partial, ench_effects
 
 
-def _set_lines(item, lines, consts):
-    """item_record's "Set:" lines with their stats, whether the set bonus is active, and any effect they name."""
-    active_set = {c.lower() for c in consts["tooltip_colours"]["active_set"]}
+def set_lines(item, lines, consts=None):
+    """Parse set bonuses. Only a worn tooltip has colors that identify active bonuses."""
+    consts = consts or {}
+    active_set = {c.lower() for c in consts.get("tooltip_colours", {}).get("active_set", [])}
     set_lines = []
     resolve = consts.get("kroldok_resolve") or {}
     for ln in lines:
@@ -274,7 +279,7 @@ def item_record(item, consts, rp, level):
                      if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
     colours = consts["tooltip_colours"]
     red_rx = re.compile(colours["red"], re.I)
-    set_lines = _set_lines(item, lines, consts)
+    bonuses = set_lines(item, lines, consts)
     temp = [dict(name=ln["l"], left=ln["v_left"]) for ln in lines if ln.get("v_left")]   # oils and stones (the addon
                                                                                         # moves their countdown here)
     red = [ln["l"] for ln in lines if red_rx.match(ln.get("c") or "")]
@@ -289,7 +294,7 @@ def item_record(item, consts, rp, level):
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
                   enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
                   unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
-                  set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp,
+                  set_name=set_name, set_lines=bonuses, weapon=weapon, temp_enchants=temp,
                   **(dict(procs=procs) if procs else {}),
                   **(dict(effects=effects + ench_effects) if effects or ench_effects else {}))
     if len(lines) > 1:
