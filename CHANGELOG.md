@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16: Lines that hold only while a bleed or stun is on you
+
+"Increases Strength by 38 while affected by a Bleed" (Fingerbreaker Stamp) and Ironweave's "reducing damage taken
+while Stunned by 15%" now count at the share of pull time that condition is on you, per pull band. The refresh
+measures it once a day (`pipeline/condition_shares.py`, command line `condition_uptime.py`): every debuff creatures
+put on you in the combat logs, joined by time to the dungeon history's pulls, with bleeds and stuns named by effect
+name. `debuff_scan.py`'s log reading moved to `pipeline/debuff_lines.py`.
+
 ## 2026-12-16: Replay test on an anonymised Maraudon log
 
 ### Added
