@@ -270,7 +270,8 @@ item_stats_ignored:          # known, not modelled
 #   self, none                     -> kept
 #   class_buff                     -> self when you cast it, group when someone else did
 # effects are stat points before stat multipliers: sta str agi int spi all_stats armor hp mana ap sp
-# mp5 mana_per_s haste_pct hit_pct crit_pct dodge_pct parry_pct block_pct defense resist, and
+# mp5 mana_per_s haste_pct hit_pct crit_pct dodge_pct parry_pct block_pct defense resist, one stat's percent
+# (sta_pct str_pct agi_pct int_pct spi_pct), and
 # stat_mult (Blessing of Kings 1.10; the camp's Fish Bowl 1.08), which multiplies all five stats.
 # "effects: tooltip" means the values are read from the buff's own tooltip (they scale with level);
 # the export stops if it can't read them, or if the text holds numbers it doesn't read. The export always
@@ -298,6 +299,13 @@ buffs:
   17539: {name: "Greater Arcane Elixir", kind: consumable, effects: {sp: 35}}   # 1 hour
   1249520: {name: "Well Fed", kind: consumable, effects: {sp: 28}}              # Baked Salmon or Lobster Stew, 15 min
   20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}
+  # Seen from level 52 (snapshots #233-238, 2026-12-16; texts from the buffs' own tooltips):
+  1326168: {name: "Dark Inspiration", kind: group, effects: {spi_pct: 15}}      # from the party: "Spirit increased by 15%."
+  # "In a Forest or Grassland area, damage and healing done by magical spells and effects increased by an additional
+  # 16." Zone-bound; spell power it adds outside the gear is caught by the unexplained spell power check.
+  1318002: {name: "Stolen Power", kind: world, effects: {}}
+  1297774: {name: "Magical Awareness", kind: none, effects: {}}   # "Allows the acquisition of Motes of Unstable Magic."
+  1309410: {name: "Night Watchman's Torch", kind: none, effects: {}}   # a held item; ends on entering combat
   10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
   1311033: {name: "Iron Creed", kind: class_buff, effects: {}}  # Temporary damage reduction changes no sheet stat.
   1229741: {name: "Camp Benefits", kind: camp, effects: camp}

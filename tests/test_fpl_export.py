@@ -147,6 +147,22 @@ class ClassifyAuras(unittest.TestCase):
             with self.assertRaises(fpl_buffs.UnknownBuffs):
                 fpl_buffs.classify_auras(dict(auras=[aura(990001, "Well Fed", text)]), CONSTS, {})
 
+    def test_the_level_52_buffs_are_known(self):
+        snap = dict(auras=[aura(1326168, "Dark Inspiration", "Spirit increased by 15%."),
+                           aura(1318002, "Stolen Power", "In a Forest or Grassland area, damage and healing done by "
+                                "magical spells and effects increased by an additional 16."),
+                           aura(1297774, "Magical Awareness", "Allows the acquisition of Motes of Unstable Magic.",
+                                mine=True),
+                           aura(1309410, "Night Watchman's Torch", "Holding the Night Watchman's Torch. This effect "
+                                "will end if you enter combat.", mine=True)])
+        recs = fpl_buffs.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("group", {"spi_pct": 15}), ("world", {}), ("none", {}), ("none", {})])
+
+    def test_a_percent_of_one_stat_is_read_apart_from_points(self):
+        self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15%."), {"spi_pct": 15})
+        self.assertEqual(fpl_buffs.parse_effects("Spirit increased by 15."), {"spi": 15})
+
     def test_unknown_buff_stops_and_lists_it(self):
         snap = dict(auras=[aura(999999, "Mystery Buff", "Increases Strength by 12.")])
         with self.assertRaises(fpl_buffs.UnknownBuffs) as cm:
@@ -270,6 +286,13 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual(c["HP"]["source"], "snapshot-minus-buffs")
         self.assertEqual([b["name"] for b in removed], ["Power Word: Fortitude"])
         self.assertEqual(c["STR"]["value"], 150)            # untouched
+
+    def test_a_percent_spirit_buff_is_divided_out_with_kings_kept(self):
+        auras = [buff("Dark Inspiration", "group", spi_pct=15), buff("Blessing of Kings", "self", stat_mult=1.1)]
+        c, removed, kept, sp, info = self.run_bi(auras, SPI=115)
+        self.assertAlmostEqual(c["SPI"]["value"], 115 / 1.15, places=2)
+        self.assertEqual(c["STR"]["value"], 150)            # only Spirit changes
+        self.assertEqual(info["stat_mult_now"], 1.1)
 
     def test_resistance_buffs_come_off_their_school(self):
         auras = [buff("Shadow Protection", "group", resist_shadow=60), buff("Mark of the Wild", "group", resist=20)]
