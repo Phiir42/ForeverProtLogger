@@ -171,6 +171,7 @@ class HammerOfWrath(unittest.TestCase):
 
 class PlaceInTheOrder(unittest.TestCase):
     def check(self, taken, value=410.0):
+        import event_report
         import live_encounters as le
         rows = {False: dict(taken=100.0, seconds=30.0, value=400.0, spend=1000.0, threat=450.0, dps=150.0),
                 True: dict(taken=taken, seconds=30.2, value=value, spend=1100.0, threat=452.0, dps=151.0)}
@@ -184,7 +185,7 @@ class PlaceInTheOrder(unittest.TestCase):
         choice = dict(tested["without"])
         event = dict(choice=choice, original=choice, faults=[], pulls=5, sessions=2, weight=5.0, runs=8,
                      candidates=1, agree=True, rejected=False, verification=None, without={}, hammer=tested)
-        return tested, "\n".join(le.lines(event))
+        return tested, "\n".join(event_report.lines(event))
 
     def test_it_stays_out_past_the_survival_tolerance_and_last_otherwise(self):
         tested, text = self.check(102.7)

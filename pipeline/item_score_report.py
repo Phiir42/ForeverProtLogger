@@ -17,6 +17,20 @@ def report(cache, overlaps=None, inventory=None):
             f"Level {cache['level']}, snapshot #{cache['snapshot_id']}. {cache['zone']} combat at level "
             + ", ".join(map(str, cache["combat_levels"])) + ". Positive values favor the item, in Stamina equivalents.",
             "", "| Encounter | Export pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
+    rows += _profile_lines(cache, profiles, overlaps)
+    if inventory:
+        rows.extend(inventory_review.lines(cache, inventory, item_key))
+    loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
+    rows += _effect_lines(loadouts)
+    rows += _set_lines(cache, loadouts)
+    if profiles:
+        rows += _table_lines(cache, profiles)
+    return "\n".join(rows) + "\n"
+
+
+def _profile_lines(cache, profiles, overlaps):
+    """The encounter table's rows and the notes on attackers, auras, pooled inputs, enemy sources and survival."""
+    rows = []
     for p in profiles + cache.get("extra_sets", []):
         if not p.get("fight") or p.get("median_seconds") is None:
             continue
@@ -74,9 +88,12 @@ def report(cache, overlaps=None, inventory=None):
                              "bound and threat, damage and mana set the order."])
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No survival weights available for {name}. {reason}"])
-    if inventory:
-        rows.extend(inventory_review.lines(cache, inventory, item_key))
-    loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
+    return rows
+
+
+def _effect_lines(loadouts):
+    """Learned blessing effects, casting a missing blessing before combat, and learned aura effects."""
+    rows = []
     if any(p.get("blessing_effects") for p in loadouts):
         rows += ["", "## Learned blessing effects", "",
                  "Mean changes from no blessing at the same starting mana percentage. Each pull starts after "
@@ -104,6 +121,12 @@ def report(cache, overlaps=None, inventory=None):
         for p in loadouts:
             for name, effect in sorted(p.get("aura_effects", {}).items()):
                 rows.append(f"| {p['label']} | {name} | {effect['threat']:+.2f} | {effect['speed']:+.2f} | {effect['survival']:.2f} |")
+    return rows
+
+
+def _set_lines(cache, loadouts):
+    """The best gear sets per encounter and the items those sets use."""
+    rows = []
     if loadouts:
         rows += ["", "## Best gear sets", "", "Changes from equipped gear on land. Mana maximizes ending mana "
                  "while retaining at least 95% of equipped threat on average. Bank locations are from the last scan."]
@@ -121,8 +144,12 @@ def report(cache, overlaps=None, inventory=None):
         for entry in sorted(cache["loadouts"].values(), key=lambda item: item["name"]):
             for line in entry["details"]:
                 rows.append(f"| {entry['name']} | {line} |")
-    if not profiles:
-        return "\n".join(rows) + "\n"
+    return rows
+
+
+def _table_lines(cache, profiles):
+    """The aura values, the worn items' values and the gear swaps, one column per encounter."""
+    rows = []
     if all(p.get("auras") for p in profiles):
         rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
                  "model's whole value for your rank's armor, and this per-armor value only for a rank it has no value for. A resistance aura has a whole value for each number of points, which the "
@@ -162,4 +189,4 @@ def report(cache, overlaps=None, inventory=None):
                          + scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
-    return "\n".join(rows) + "\n"
+    return rows
