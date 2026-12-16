@@ -6,6 +6,7 @@ from statistics import mean, median
 
 from slpp import SLPP
 from fpl_sv import as_list
+from pull_bands import PROFILE_BANDS
 
 
 def live_data(path, guid):
@@ -348,8 +349,7 @@ def validate(records, sessions):  # noqa: C901
         if not match or counts[id(match[1])] != 1:
             continue
         key, pull = match
-        name = {"Solo": "1 attacker", "2–4": "2-4 attackers", "5+": "5+ attackers"}.get(
-            pull["profile"], pull["profile"])
+        name = PROFILE_BANDS.get(pull["profile"], pull["profile"])
         item.update(zone=pull["zone"], profile=name, enemies=len(pull["enemies"]), time=pull["start"])
         if positive(pull.get("cap")) and pull.get("mana") is not None and pull.get("end") is not None:
             for field, error in (("spend", "native_mana_error"), ("planSpend", "plan_mana_error")):

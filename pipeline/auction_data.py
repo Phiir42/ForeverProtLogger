@@ -27,6 +27,9 @@ def lua_strings(block):
         while i < n:
             c = block[i]
             if c == 0x5C:
+                if i + 1 >= n:      # a backslash ending the block: the literal is cut off
+                    i = n
+                    break
                 m = DECIMAL.match(block, i)
                 if m:
                     buf.append(int(m.group(1)) & 0xFF)

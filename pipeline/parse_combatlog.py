@@ -2,10 +2,10 @@
 """parse_combatlog.py: per-pull aggregates from WoW: Forever's advanced combat log.
 
 Reads WoWCombatLog-*.txt (COMBAT_LOG_VERSION 22, advanced logging on), splits it into
-pulls, and writes one record per pull in the Phase 2 shape (see README, "Pull records").
+pulls, and writes one record per pull (see docs/tools/capture.md).
 `--summary` prints the model's LOG inputs aggregated over the selected pulls.
 `--combatant` prints your COMBATANT_INFO (stats, ratings, armor, talents, gear) at each boss
-encounter and adds it to the written records (see README, "Boss encounter record").
+encounter and adds it to the written records.
 
     .venv\\Scripts\\python pipeline\\parse_combatlog.py <log> [--since ...] [--until ...] [--zone ...]
         [--summary] [--gap-sensitivity] [--combatant] [--out inputs\\pulls_<log>.json]

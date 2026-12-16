@@ -21,8 +21,12 @@ def write_atomic(path, content):
         Path(temp.name).unlink(missing_ok=True)
 
 
+def _key_order(key):
+    return isinstance(key, str), key
+
+
 def lua(value):
-    """A Lua literal for a string, bool, finite number, dict (keys sorted) or list."""
+    """A Lua literal for a string, bool, finite number, dict (keys sorted, numbers before strings) or list."""
     if isinstance(value, str):
         return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]),
                             value) + '"'
@@ -31,7 +35,7 @@ def lua(value):
     if isinstance(value, (int, float)) and math.isfinite(value):
         return repr(value)
     if isinstance(value, dict):
-        return "{" + ",\n".join(f"[{lua(k)}]={lua(value[k])}" for k in sorted(value)) + "}"
+        return "{" + ",\n".join(f"[{lua(k)}]={lua(value[k])}" for k in sorted(value, key=_key_order)) + "}"
     if isinstance(value, list):
         return "{" + ",\n".join(map(lua, value)) + "}"
     raise ValueError(f"Cannot encode {type(value).__name__} in a score table")
