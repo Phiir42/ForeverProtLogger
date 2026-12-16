@@ -7,7 +7,7 @@ from unittest import TestCase
 
 import checkout_paths  # noqa: F401
 import procs
-import seal_planner
+import rotation_theory
 import wisdom_calibration as wc
 from rotation_search import RotationRules, WISDOM
 
@@ -21,7 +21,7 @@ class Exposure(TestCase):
         spell = dict(spell_id=20356, melee_mana=71, judgement_mana=46, mana_cost=153)
         ch = SimpleNamespace(spells={WISDOM: spell}, weapon=dict(item_id=5), char={"SPEED": 1.2}, proc_rows=[])
         evidence = dict(swings=1 / 1.2, extra_swings=0, landing=.8, judge_landing=1)
-        model = seal_planner.with_wisdom(ch, RotationRules(1000, {}), evidence).wisdom
+        model = rotation_theory.with_wisdom(ch, RotationRules(1000, {}), evidence).wisdom
         self.assertEqual(model.seal["Melee"], .5)
         self.assertAlmostEqual(model.swings, 1 / 1.2)
 

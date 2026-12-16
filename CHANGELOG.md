@@ -33,6 +33,10 @@
 - The cumulative search plays each order on the event simulator. The 2 to 4 attacker comparison
   measures the threat gained per additional mana spent on Consecration.
 
+- The standalone seal, gear and low-mana comparisons use the same event policies as the live grid.
+  Wisdom reports separate unused returns at the mana cap. Hold checks the last five seconds even
+  between swings.
+
 - The event simulator builds the in-combat seal tables for single enemies and bosses. It checks the
   group healer's cost, net threat and damage on the cumulative enemy for each band.
 

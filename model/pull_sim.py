@@ -760,6 +760,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                       threat_by_source=dict(self.thr), damage_by_source=dict(self.dmg), taken=dict(self.taken),
                       counts=dict(self.counts), casts=list(self.casts), issues=list(self.issues),
                       mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
+                      wisdom_overflow=self.wisdom_overflow,
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
                       early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
                       low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing),

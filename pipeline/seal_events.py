@@ -7,7 +7,8 @@ import live_encounters as le
 import pull_sim as ps
 import pull_sim_report as replay
 from pull_rules import CRUSADER, FURY, WISDOM, JUDGEMENTS, SEALS
-from seal_planner import LIVE_BANDS, LIVE_SECONDS, LIVE_MANA_MARGIN
+
+from seal_grid import LIVE_BANDS, LIVE_SECONDS, LIVE_MANA_MARGIN
 
 
 class SealPolicy(ps.Priority):
@@ -46,7 +47,9 @@ class SealPolicy(ps.Priority):
             if not sim.wisdom_on_target():
                 return False
             # Hold and Late keep Wisdom until half mana or the last five seconds (RotationAdvice.lua).
-            if self.plan in ("Hold", "Late") and sim.mana < .50 * sim.max_mana and left > 5:
+            if self.plan in ("Hold", "Late") and sim.mana < .50 * sim.max_mana and left > 5 + ps.EPS:
+                # A switch at five seconds remaining can fall between swings.
+                sim.wake_at(sim.enc.max_seconds - 5)
                 return False
         return True
 

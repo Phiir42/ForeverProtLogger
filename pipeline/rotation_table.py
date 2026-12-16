@@ -7,7 +7,7 @@ import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
 import ability_formulas as af
-import seal_planner
+import seal_grid
 from pull_rules import CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUDGE, SHIELD, SWIFT, WISDOM
 
 
@@ -95,7 +95,7 @@ def addon_data(result, consts, spells):
         for variants in starts.values():
             for variant in variants.values():
                 used.update(variant["priority"])
-    grids = {label: seal_planner.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
+    grids = {label: seal_grid.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
     if grids:
         used.update(n for n in (FURY, CRUSADER, WISDOM, JUDGE, SWIFT) if n in spells)
     missing = sorted(n for n in used if n not in spells)

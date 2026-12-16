@@ -792,7 +792,7 @@ def main():
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
             import seal_planner
-            plan = seal_planner.build(data, db, consts, pairs, traces)
+            plan = seal_planner.build(data, db, consts, pairs, traces, gear_only=True)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
             write_atomic(args.report, item_score_report.report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
     except (ValueError, fpl_common.Stop, OSError) as exc:
