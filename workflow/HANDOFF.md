@@ -8,7 +8,7 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current state, 16 December 2026
 
-`master` is the working branch at addon 0.5.112: branch from it and open pull requests against it.
+`master` is the working branch at addon 0.5.113: branch from it and open pull requests against it.
 `C:\CharacterExport` tracks `origin/master`, and `pipeline/fpl_service.py` there fast-forwards it every 5
 minutes, runs the fast tests and deploys. Don't pull or deploy there by hand. Known gaps against the repository
 standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.md).

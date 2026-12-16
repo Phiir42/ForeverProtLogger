@@ -11,7 +11,7 @@ local plainNumber, plainString, settings = L.plainNumber, L.plainString, L.setti
 local judgedSeal = L.judgedSeal
 
 local JUDGEMENTS = { JUDGE, SWIFT }
-local EXORCISM = L.EXORCISM
+local EXORCISM, HOLY_WRATH = L.EXORCISM, L.HOLY_WRATH
 
 -- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
 -- client's localized name; the English names are the ones the Forever client's saves showed.
@@ -54,25 +54,36 @@ local function exorcismTarget()
 end
 -- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
 local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
-local withExorcism = setmetatable({}, { __mode = "k" })   -- priority table -> the same order with Exorcism
+-- Where live_encounters.with_holy_wrath puts Holy Wrath, after Exorcism is in: "first" ahead of everything, "early"
+-- before the first of these, "last" at the end.
+local AFTER_WRATH = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true, [EXORCISM] = true }
+local withUndead = setmetatable({}, { __mode = "k" })   -- priority table -> the same order with Exorcism, Holy Wrath
 
-local function exorcismOrder(profile, d)
-    local order, place = profile.priority, profile.exorcism
-    if not place or not d.spells[EXORCISM] then return order end
-    if not exorcismTarget() then return order end
-    local cached = withExorcism[order]
-    if cached then return cached end
-    cached = {}
-    local placed = false
-    for _, name in ipairs(order) do
-        if name == EXORCISM then return order end
-        if place == "early" and not placed and AFTER_EXORCISM[name] then
-            cached[#cached + 1], placed = EXORCISM, true
-        end
-        cached[#cached + 1] = name
+-- order with `name` added at `place`, before the first ability of `after` for "early"; order itself when it has name.
+local function insert(order, name, place, after)
+    local out, placed = {}, false
+    if place == "first" then out[1], placed = name, true end
+    for _, n in ipairs(order) do
+        if n == name then return order end
+        if place == "early" and not placed and after[n] then out[#out + 1], placed = name, true end
+        out[#out + 1] = n
     end
-    if not placed then cached[#cached + 1] = EXORCISM end
-    withExorcism[order] = cached
+    if not placed then out[#out + 1] = name end
+    return out
+end
+
+local function undeadOrder(profile, d)
+    local order = profile.priority
+    local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
+    local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
+    if not exorcism and not wrath then return order end
+    if not exorcismTarget() then return order end
+    local cached = withUndead[order]
+    if cached then return cached end
+    cached = order
+    if exorcism then cached = insert(cached, EXORCISM, exorcism, AFTER_EXORCISM) end
+    if wrath then cached = insert(cached, HOLY_WRATH, wrath, AFTER_WRATH) end
+    withUndead[order] = cached
     return cached
 end
 
@@ -840,7 +851,7 @@ function R.pick(profile, d, now)
     if not forced and pkDesired == FURY and pkSeal and pkSeal ~= FURY and pkSeal == pkDebuff and d.spells[FURY]
         and affordable(d.spells[FURY]) then return FURY end
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
-    pkPriority = pkTarget and exorcismOrder(profile, d) or profile.priority
+    pkPriority = pkTarget and undeadOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end
