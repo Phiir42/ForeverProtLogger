@@ -22,7 +22,7 @@ import recordings
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
 import rotation_conditions
-import live_encounters
+import event_report
 import rotation_cumulative
 import rotation_observations as observations
 from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT, WISDOM
@@ -212,6 +212,41 @@ def _post_payment(trace, rules, ground_by_id, refunds):
     return result
 
 
+def _cast_starts(trace, spells, hammer_time):
+    """Recorded casts as (start, name), sorted, and the observed durations of Hammer of Wrath casts by (start, name).
+    Native timestamps are CAST_SUCCESS: instant spells begin then, and a completed cast starts earlier."""
+    casts, observed_durations = [], {}
+    for cast in trace["casts"]:
+        name, end = cast["name"], cast["t"]
+        elapsed = cast.get("cast_elapsed") if name == HAMMER else None
+        nominal = hammer_time if name == HAMMER else spells.get(name, {}).get("cast_time")
+        start = max(0, end - (elapsed or nominal or 0))
+        casts.append((start, name))
+        if elapsed is not None:
+            observed_durations[start, name] = end - start
+    casts.sort(key=lambda v: v[0])
+    return casts, observed_durations
+
+
+def _strike_windows(trace, casts, conditions):
+    """Holy Strike's legal windows: from first melee contact, outside disarms (it needs a weapon; unarmed swings still
+    establish contact). None when there was no contact. An empty tuple would mean unrestricted, so a pull disarmed
+    throughout gets one zero-length window, which admits no cast."""
+    contact = [x["t"] for x in trace["melee"]] + [t for t, name in casts if name == STRIKE]
+    if not contact:
+        return None
+    start = min(contact)
+    disarms = conditions.get("disarm_windows", ())
+    armed = []
+    for left, right in disarms:
+        if start < left:
+            armed.append((start, left))
+        start = max(start, right)
+    if not disarms or disarms[-1][1] < trace["length"]:
+        armed.append((start, trace["length"] + 0.001))
+    return tuple(armed) or ((0, 0),)
+
+
 def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, history, spell_power):
     """A Pull from a native trace: actions from the saved spellbook, Consecration ranks by spell ID, and the
     replay of the recorded casts. Casts outside the core rotation keep their times as fixed casts."""
@@ -231,18 +266,8 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
                                       e["holy_shield_active"], fraction) for e in conditions["shield_refunds"]["events"]]
     previous = trace["carry_in"]["last_mana_gains"].get("Shield Specialization")
     fight["initial_refund_icd_remaining"] = max(0, 3 + previous) if previous is not None else 0
-    # Native timestamps are CAST_SUCCESS. Instant spells begin then. A completed cast starts earlier.
-    casts, observed_durations = [], {}
     hammer_time = observations.hammer_duration(spells.get(HAMMER, {}).get("cast_time"), saved.get("haste"))
-    for cast in trace["casts"]:
-        name, end = cast["name"], cast["t"]
-        elapsed = cast.get("cast_elapsed") if name == HAMMER else None
-        nominal = hammer_time if name == HAMMER else spells.get(name, {}).get("cast_time")
-        start = max(0, end - (elapsed or nominal or 0))
-        casts.append((start, name))
-        if elapsed is not None:
-            observed_durations[start, name] = end - start
-    casts.sort(key=lambda v: v[0])
+    casts, observed_durations = _cast_starts(trace, spells, hammer_time)
     fixed = [(t, n) for t, n in casts if n not in CORE]
     actions = {}
     for n in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER, WISDOM, HAMMER, *dict.fromkeys(n for _, n in fixed)):
@@ -274,21 +299,9 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
             raise ValueError(f"Missing saved mana cost for {n}")
         windows = tuple(execute) if n == HAMMER else ()
         if n == STRIKE:
-            contact = [x["t"] for x in trace["melee"]] + [t for t, name in casts if name == STRIKE]
-            if not contact:
+            windows = _strike_windows(trace, casts, conditions)
+            if windows is None:
                 continue
-            # Holy Strike requires a weapon. Unarmed swings still establish melee contact.
-            start = min(contact)
-            disarms = conditions.get("disarm_windows", ())
-            armed = []
-            for left, right in disarms:
-                if start < left:
-                    armed.append((start, left))
-                start = max(start, right)
-            if not disarms or disarms[-1][1] < trace["length"]:
-                armed.append((start, trace["length"] + 0.001))
-            # Empty legal_windows means unrestricted. A zero-length window admits no cast.
-            windows = tuple(armed) or ((0, 0),)
         actions[n] = Action(cost=rule.get("mana_cost") or 0, cooldown=rule.get("cooldown") or 0,
                             gcd=rule.get("gcd") or False, threat=threat, crusader_threat=bonus, cast_time=cast_time,
                             requires_target=n in (JUDGE, SWIFT, STRIKE, HAMMER), legal_windows=windows,
@@ -629,104 +642,7 @@ def describe(result):
         lines.append(f"| {name} | {len(rows)} | {actual/duration:.1f} | {policy/duration:.1f} | {change_text(policy, actual)} "
                      f"| {search/duration:.1f} | {change_text(search, actual)} |")
     for name, profile in result["profiles"].items():
-        rows = profile["pulls"]
-        pr = [n for n in profile["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (Rank")]
-        lines.extend(["", f"## {name}", "",
-                      "Try the first available action in this order. " + " → ".join(pr) + ".",
-                      "Use Judgement and Swift Judgement between global cooldowns when a useful seal is active. "
-                      "Refresh Fury on expiry. Holy Shield can be renewed after its active charges expire. "
-                      "Hammer of Wrath requires an eligible target and time to finish the cast."])
-        if CRUSADER in pr:
-            lines.append("Judge Crusader once on the same enemy, then switch to Fury. Melee hits can maintain the debuff.")
-        if profile["reserve"]:
-            lines.append("Only cast Consecration when enough mana remains for Holy Shield.")
-        if any(n.startswith("Consecration (Rank") for n in profile["priority"]):
-            first = next(n for n in profile["priority"] if n == GROUND or n.startswith("Consecration (Rank"))
-            lines.append(f"Start with {first} and use a lower listed rank if needed to meet the mana requirement. "
-                         "All ranks share the same cooldown and ground effect.")
-        lines.append(f"The model tested {profile['policies_tested']} priorities. "
-                     + ("The shared priority met the total prevention requirement across the profile."
-                        if profile["policy_floor"] else
-                        "No tested shared priority met the total prevention requirement. This one had the highest prevention."))
-        excluded = Counter(row["boss_exclusion"] for row in rows if row.get("boss_exclusion"))
-        if excluded:
-            lines.append("Excluded from single-boss timing and mana estimates but retained in the full replays. "
-                         + ", ".join(f"{reason} ({count})" for reason, count in sorted(excluded.items())) + ".")
-        pools = [s["projected_max_mana"] for s in profile["states"]]
-        for variant, label in (("actual", "recorded cadence"), ("policy", "shared priority")):
-            mana_pct = statistics.median(100 * row[variant]["ending_mana"] / cap for row, cap in zip(rows, pools))
-            lines.append(f"Median modeled mana remaining with the {label} was {mana_pct:.0f}%.")
-        if profile.get("spacing_trials"):
-            lines += ["", "Minimum time between priority spell starts, including off-global spells. "
-                      "These scenarios keep the selected order and fixed utility casts. Utility casts "
-                      "are exempt from spacing. Changes compare with the same priority at zero spacing. "
-                      "Mana is the median change in ending mana per pull. The prevention target is the "
-                      "total modeled damage prevented by the recorded casts.", "",
-                      "| Minimum gap | Cast change | Threat change | Prevention change | Mana change | Meets prevention target |",
-                      "|---|---:|---:|---:|---:|---|"]
-            for trial in profile["spacing_trials"]:
-                if trial.get("unavailable"):
-                    lines.append(f"| {trial['ms']} ms | Unavailable | — | — | — | — |")
-                    continue
-                count = sum(len(row["policy"]["casts"]) for row in rows)
-                threat = change_text(trial["threat"], totals(rows, "policy")["threat"]).replace("-0.0%", "0.0%")
-                prevention = trial["prevented"] - totals(rows, "policy")["prevented"]
-                lines.append(f"| {trial['ms']} ms | {trial['casts']-count:+d} | {threat} | "
-                             f"{prevention:+z.1f} | {trial['mana_delta']:+z.1f} | "
-                             f"{'Yes' if trial['meets_floor'] else 'No'} |")
-            lines.extend(spacing_comparison(profile["spacing_trials"], len(rows)))
-            lines.append("")
-        efficient = profile["mana_matched"]
-        if efficient:
-            gain = change_text(efficient["threat"], totals(rows, "actual")["threat"])
-            lines.append(f"Requiring at least the recorded ending mana and prevention on every pull gave {gain} threat "
-                         "with the best qualifying shared priority.")
-            alternate = [n for n in efficient["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (")]
-            lines.append("Mana-matched order. " + " → ".join(alternate) + ".")
-            if efficient["reserve_ending"]:
-                lines.append("This order reserved the recorded cadence's modeled ending mana while choosing casts.")
-        else:
-            lines.append("No tested shared priority retained both ending mana and prevention on every pull in this profile.")
-        held = [row for row in rows if row["holdout"] is not None]
-        if held:
-            gain = change_text(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
-            safe = sum(row["holdout"]["prevented"] >= row["actual"]["prevented"] - 1e-6 for row in held)
-            lines.append(f"Choosing the priority on the other pulls produced {gain} modeled threat on "
-                         f"{len(held)}/{len(rows)} held-out pulls combined. It matched or exceeded recorded prevention "
-                         f"on {safe}/{len(held)}. All pulls share the same encounter calibration.")
-        lines.extend(["", "| Ability | Recorded casts | Shared priority | Timed search |", "|---|---:|---:|---:|"])
-        counts = [cast_counts(rows, variant) for variant in ("actual", "policy", "search")]
-        for spell in sorted(set().union(*counts)):
-            lines.append(f"| {spell} | " + " | ".join(str(c[spell]) for c in counts) + " |")
-        lines.extend(["", "| Native pull | Length | Start mana | Recorded TPS | Priority TPS | Search TPS | "
-                      "Priority change in prevented damage | Search change in prevented damage | Search prevention floor |",
-                      "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
-        for row in rows:
-            d = row["duration"]
-            scores = [row[k]["threat"] / d for k in ("actual", "policy", "search")]
-            delta = round(row["search"]["prevented"] - row["actual"]["prevented"], 1) or 0
-            priority_delta = round(row["policy"]["prevented"] - row["actual"]["prevented"], 1) or 0
-            lines.append(f"| {row['index']} | {d:.1f} s | {row['start_mana']:.0f} | {scores[0]:.1f} | "
-                         f"{scores[1]:.1f} | {scores[2]:.1f} | {priority_delta:+.1f} | {delta:+.1f} | "
-                         f"{'met' if row['floor_met'] else 'missed'} |")
-        median = statistics.median(r["duration"] for r in rows)
-        sample = min(rows, key=lambda r: abs(r["duration"] - median))
-        lines.extend(["", f"Opening casts on pull #{sample['index']} ({sample['duration']:.1f} s).", "",
-                      "- Recorded. " + sequence(sample["actual"]["casts"]),
-                      "- Shared priority. " + sequence(sample["policy"]["casts"]),
-                      "- Timed search. " + sequence(sample["search"]["casts"])])
-        issues = [(r["index"], t, spell, reason) for r in rows for t, spell, reason in r["actual"]["issues"]]
-        if issues:
-            lines.extend(["", f"The recorded cadence exceeded a modeled constraint {len(issues)} time(s). "
-                          "Its casts were retained. The JSON lists every timestamp and discrepancy."])
-        coverage = profile["coverage"]
-        lines.append("")
-        if any(coverage["possible"]):
-            lines.append(f"Consecration hit {coverage['seen'][0]} of {coverage['possible'][0]} estimated first-four "
-                         f"target opportunities and {coverage['seen'][1]} of {coverage['possible'][1]} additional "
-                         "opportunities in observed cast windows. The comparison applies these contact rates to both sequences.")
-        else:
-            lines.append("No Consecration ticks were available to measure ground coverage. The model assumes contact with engaged targets.")
+        lines += _profile_section(name, profile)
     lines.extend(["", "## Interpretation", "",
                   f"The timed search considers new actions every {result['step']:g}s and retains up to {result['width']} "
                   "candidate states per decision. Its best sequence is a feasible result of bounded search when the "
@@ -757,6 +673,125 @@ def describe(result):
                       "It retained a feasible first-pass schedule whenever that scored better."])
     lines.extend(seal_planner.describe(result.get("seals")))
     return "\n".join(lines) + "\n"
+
+
+def _profile_section(name, profile):
+    """One encounter's section: its order and notes, spacing trials, mana-matched order, cast counts and pulls."""
+    rows = profile["pulls"]
+    lines = []
+    pr = [n for n in profile["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (Rank")]
+    lines.extend(["", f"## {name}", "",
+                  "Try the first available action in this order. " + " → ".join(pr) + ".",
+                  "Use Judgement and Swift Judgement between global cooldowns when a useful seal is active. "
+                  "Refresh Fury on expiry. Holy Shield can be renewed after its active charges expire. "
+                  "Hammer of Wrath requires an eligible target and time to finish the cast."])
+    if CRUSADER in pr:
+        lines.append("Judge Crusader once on the same enemy, then switch to Fury. Melee hits can maintain the debuff.")
+    if profile["reserve"]:
+        lines.append("Only cast Consecration when enough mana remains for Holy Shield.")
+    if any(n.startswith("Consecration (Rank") for n in profile["priority"]):
+        first = next(n for n in profile["priority"] if n == GROUND or n.startswith("Consecration (Rank"))
+        lines.append(f"Start with {first} and use a lower listed rank if needed to meet the mana requirement. "
+                     "All ranks share the same cooldown and ground effect.")
+    lines.append(f"The model tested {profile['policies_tested']} priorities. "
+                 + ("The shared priority met the total prevention requirement across the profile."
+                    if profile["policy_floor"] else
+                    "No tested shared priority met the total prevention requirement. This one had the highest prevention."))
+    excluded = Counter(row["boss_exclusion"] for row in rows if row.get("boss_exclusion"))
+    if excluded:
+        lines.append("Excluded from single-boss timing and mana estimates but retained in the full replays. "
+                     + ", ".join(f"{reason} ({count})" for reason, count in sorted(excluded.items())) + ".")
+    pools = [s["projected_max_mana"] for s in profile["states"]]
+    for variant, label in (("actual", "recorded cadence"), ("policy", "shared priority")):
+        mana_pct = statistics.median(100 * row[variant]["ending_mana"] / cap for row, cap in zip(rows, pools))
+        lines.append(f"Median modeled mana remaining with the {label} was {mana_pct:.0f}%.")
+    lines += _spacing_lines(profile, rows)
+    efficient = profile["mana_matched"]
+    if efficient:
+        gain = change_text(efficient["threat"], totals(rows, "actual")["threat"])
+        lines.append(f"Requiring at least the recorded ending mana and prevention on every pull gave {gain} threat "
+                     "with the best qualifying shared priority.")
+        alternate = [n for n in efficient["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (")]
+        lines.append("Mana-matched order. " + " → ".join(alternate) + ".")
+        if efficient["reserve_ending"]:
+            lines.append("This order reserved the recorded cadence's modeled ending mana while choosing casts.")
+    else:
+        lines.append("No tested shared priority retained both ending mana and prevention on every pull in this profile.")
+    held = [row for row in rows if row["holdout"] is not None]
+    if held:
+        gain = change_text(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
+        safe = sum(row["holdout"]["prevented"] >= row["actual"]["prevented"] - 1e-6 for row in held)
+        lines.append(f"Choosing the priority on the other pulls produced {gain} modeled threat on "
+                     f"{len(held)}/{len(rows)} held-out pulls combined. It matched or exceeded recorded prevention "
+                     f"on {safe}/{len(held)}. All pulls share the same encounter calibration.")
+    lines += _pull_tables(rows)
+    issues = [(r["index"], t, spell, reason) for r in rows for t, spell, reason in r["actual"]["issues"]]
+    if issues:
+        lines.extend(["", f"The recorded cadence exceeded a modeled constraint {len(issues)} time(s). "
+                      "Its casts were retained. The JSON lists every timestamp and discrepancy."])
+    coverage = profile["coverage"]
+    lines.append("")
+    if any(coverage["possible"]):
+        lines.append(f"Consecration hit {coverage['seen'][0]} of {coverage['possible'][0]} estimated first-four "
+                     f"target opportunities and {coverage['seen'][1]} of {coverage['possible'][1]} additional "
+                     "opportunities in observed cast windows. The comparison applies these contact rates to both sequences.")
+    else:
+        lines.append("No Consecration ticks were available to measure ground coverage. The model assumes contact with engaged targets.")
+    return lines
+
+
+def _spacing_lines(profile, rows):
+    """Minimum time between priority spell starts: casts, threat, prevention and mana against zero spacing."""
+    lines = []
+    if not profile.get("spacing_trials"):
+        return lines
+    lines += ["", "Minimum time between priority spell starts, including off-global spells. "
+              "These scenarios keep the selected order and fixed utility casts. Utility casts "
+              "are exempt from spacing. Changes compare with the same priority at zero spacing. "
+              "Mana is the median change in ending mana per pull. The prevention target is the "
+              "total modeled damage prevented by the recorded casts.", "",
+              "| Minimum gap | Cast change | Threat change | Prevention change | Mana change | Meets prevention target |",
+              "|---|---:|---:|---:|---:|---|"]
+    for trial in profile["spacing_trials"]:
+        if trial.get("unavailable"):
+            lines.append(f"| {trial['ms']} ms | Unavailable | — | — | — | — |")
+            continue
+        count = sum(len(row["policy"]["casts"]) for row in rows)
+        threat = change_text(trial["threat"], totals(rows, "policy")["threat"]).replace("-0.0%", "0.0%")
+        prevention = trial["prevented"] - totals(rows, "policy")["prevented"]
+        lines.append(f"| {trial['ms']} ms | {trial['casts']-count:+d} | {threat} | "
+                     f"{prevention:+z.1f} | {trial['mana_delta']:+z.1f} | "
+                     f"{'Yes' if trial['meets_floor'] else 'No'} |")
+    lines.extend(spacing_comparison(profile["spacing_trials"], len(rows)))
+    lines.append("")
+    return lines
+
+
+def _pull_tables(rows):
+    """Cast counts per ability, each pull's threat and prevention, and the opening casts of the median-length pull."""
+    lines = []
+    lines.extend(["", "| Ability | Recorded casts | Shared priority | Timed search |", "|---|---:|---:|---:|"])
+    counts = [cast_counts(rows, variant) for variant in ("actual", "policy", "search")]
+    for spell in sorted(set().union(*counts)):
+        lines.append(f"| {spell} | " + " | ".join(str(c[spell]) for c in counts) + " |")
+    lines.extend(["", "| Native pull | Length | Start mana | Recorded TPS | Priority TPS | Search TPS | "
+                  "Priority change in prevented damage | Search change in prevented damage | Search prevention floor |",
+                  "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    for row in rows:
+        d = row["duration"]
+        scores = [row[k]["threat"] / d for k in ("actual", "policy", "search")]
+        delta = round(row["search"]["prevented"] - row["actual"]["prevented"], 1) or 0
+        priority_delta = round(row["policy"]["prevented"] - row["actual"]["prevented"], 1) or 0
+        lines.append(f"| {row['index']} | {d:.1f} s | {row['start_mana']:.0f} | {scores[0]:.1f} | "
+                     f"{scores[1]:.1f} | {scores[2]:.1f} | {priority_delta:+.1f} | {delta:+.1f} | "
+                     f"{'met' if row['floor_met'] else 'missed'} |")
+    median = statistics.median(r["duration"] for r in rows)
+    sample = min(rows, key=lambda r: abs(r["duration"] - median))
+    lines.extend(["", f"Opening casts on pull #{sample['index']} ({sample['duration']:.1f} s).", "",
+                  "- Recorded. " + sequence(sample["actual"]["casts"]),
+                  "- Shared priority. " + sequence(sample["policy"]["casts"]),
+                  "- Timed search. " + sequence(sample["search"]["casts"])])
+    return lines
 
 
 def boss_identity(name, group):
@@ -824,7 +859,7 @@ def main():
             report += rd.ground_plan_report(complete)
             report += rd.event_plan_report(complete)
             if complete["cumulative"]:
-                report += rotation_cumulative.report(complete["cumulative"], live_encounters.band_lines)
+                report += rotation_cumulative.report(complete["cumulative"], event_report.band_lines)
             table = rd.addon_data(complete, c, observations.spell_rules(snap))
             rd.apply_timing(table, args.addon_data.with_name("forecast-validation.json"))
             table["enemies"] = enemies
