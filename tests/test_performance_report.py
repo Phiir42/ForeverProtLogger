@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 import performance_report as report
+import performance_trials as trials
 from rotation_search import Action, RotationRules, replay
 
 
@@ -126,20 +127,24 @@ class PerformanceReport(unittest.TestCase):
         self.assertEqual(report.ground_lines([{}]), [])
 
     def test_reserve_keeps_prevention_utility_and_checks_next_pull(self):
-        rules = RotationRules(100, {"Block": Action(10, prevention=20, cooldown=10),
-                                    "Utility": Action(10, searchable=False, gcd=False),
-                                    "Hit": Action(40, threat=100), "Free": Action(0, threat=10)})
-        actual = replay(rules, 3, 100, [(0, "Block"), (2, "Utility")])
-        pull = SimpleNamespace(rules=rules, duration=3, mana=100, actual=actual, fixed=[(2, "Utility")], fight={})
-        alt, issue, keep, error = report.alternatives(pull, 64)
+        from dataclasses import replace
+        from test_rank_limits import example, LOW, MID, GROUND, ps
+        sheet, enc, start = example(120, 16)
+        sheet = replace(sheet, spells={**sheet.spells, "Utility": ps.Spell(cost=10, gcd=0)})
+        case = dict(setup=sheet, encounter=enc, start=start, casts=[(2, "Utility", None)])
+        rules = RotationRules(120, {GROUND: Action(90, 8), MID: Action(55, 8, family=GROUND),
+                                    LOW: Action(30, 8, family=GROUND), "Utility": Action(10, gcd=False)})
+        actual = replay(rules, 16, 120, [(2, "Utility")])
+        pull = SimpleNamespace(rules=rules, duration=16, mana=120, actual=actual, fixed=[(2, "Utility")], fight={})
+        base, alt, issue, keep = trials.alternatives(pull, case, "2-4 attackers", 0)
         self.assertIsNone(issue)
-        self.assertIsNone(error)
         self.assertGreater(alt.threat, keep.threat)
-        self.assertEqual(keep.mana_remaining, 80)
-        self.assertEqual(keep.prevented, 20)
+        self.assertEqual(keep.mana_remaining, 110)
         self.assertIn((2, "Utility"), keep.casts)
-        self.assertGreater(keep.threat, actual.threat)
-        row = dict(saved=dict(self.saved, length=3), pull=pull, alt=alt, reserve=keep)
+        self.assertIn((2, "Utility"), alt.casts)
+        self.assertEqual(base, keep)
+        self.assertNotEqual(base.threat, actual.threat)
+        row = dict(saved=dict(self.saved, length=3), pull=pull, baseline=base, alt=alt, reserve=keep)
         nxt = dict(self.saved, index=13, start="2026-12-11T12:00:10")
         self.assertIn("7.0 s", report.reserve_lines([row, dict(saved=nxt)])[-1])
         for change in (dict(index=14), dict(log="another"), dict(start=self.saved["start"])):
@@ -168,7 +173,7 @@ class PerformanceReport(unittest.TestCase):
         self.assertEqual(losses, [(0, .5, 100, 120), (3.5, 4, 0, 0)])
         row = dict(saved=self.saved, label="Boss", damage=10, casts=Counter(), died=False, tanking=(4, 8),
                    losses=losses, mana=[], pull=None, alt=None, issue="No replay")
-        text = report.describe("Dungeon", self.data, [row], 64)
+        text = report.describe("Dungeon", self.data, [row])
         self.assertIn("| 1 | 0.000 | 0.500 | 100 | 120 | Positive threat |", text)
         self.assertIn("| 1 | 3.500 | 4.000 | 0 | 0 | Uncertain |", text)
 
@@ -228,8 +233,8 @@ class PerformanceReport(unittest.TestCase):
         casts = [(0, "Strike"), (2, "Strike")]
         pull = SimpleNamespace(rules=rules, duration=4, mana=100, casts=casts, fixed=[], fight={},
                                actual=replay(rules, 4, 100, casts))
-        _, _, keep, error = report.alternatives(pull, 64)
-        self.assertIsNone(error)
+        keep = replay(rules, 4, 100, [(0, "Hit"), (2, "Hit")])
+        self.assertTrue(trials.legal(pull, dict(casts=keep.casts, issues=[]), keep=True))
         trace = dict(mana_changes=[], mana_readings=[], carry_in=dict(last_spend=None),
                      casts=[dict(t=0, name="Strike", mana=100), dict(t=2, name="Strike", mana=90)])
         row = dict(pull=pull, reserve=keep, died=False, audit=report.mana_audit.audit(pull, trace))
@@ -263,11 +268,21 @@ class PerformanceReport(unittest.TestCase):
         casts = [(0, "Block"), (2, "Utility")]
         actual = replay(rules, 4, 100, casts)
         pull = SimpleNamespace(rules=rules, duration=4, mana=100, actual=actual, fixed=casts[1:], fight={})
-        alt, error = report.compare(pull, 64)
-        self.assertIsNone(error)
-        self.assertIn((2, "Utility"), alt.casts)
-        self.assertGreaterEqual(alt.prevented, actual.prevented)
-        self.assertGreater(alt.threat, actual.threat)
+        for order, expected in [(casts, True), (casts[:1], False), (casts[1:], False),
+                                ([(0, "Unknown"), (2, "Utility")], False),
+                                ([(0, "Block"), (1.5, "Hit"), (2, "Utility")], True)]:
+            self.assertEqual(trials.legal(pull, dict(casts=order, issues=[]), keep=False), expected)
+        self.assertFalse(trials.legal(pull, dict(casts=casts, issues=["mana short"]), keep=False))
+
+    def test_warning_in_any_event_trial_blocks_feedback(self):
+        pull = SimpleNamespace(actual=SimpleNamespace(issues=[]))
+        warning = dict(casts=[], issues=[(1, "Cleanse", "4 mana short")], threat=30, taken=20, ending_mana=0)
+        with patch.object(trials.event_replays, "play", return_value=warning):
+            base, alt, issue, reserve = trials.alternatives(pull, {}, "Boss", 0)
+        self.assertIsNone(alt)
+        self.assertIsNone(reserve)
+        self.assertIn("4 mana short", issue)
+        self.assertEqual(base.threat, 30)
 
     def test_timing_diagnostics_do_not_inflate_total(self):
         def row(gain, issues):
@@ -276,7 +291,7 @@ class PerformanceReport(unittest.TestCase):
             pull = SimpleNamespace(actual=actual, rules=SimpleNamespace(base_damage_per_second=10), duration=4)
             return dict(saved=self.saved, label="Boss", damage=10, casts=Counter(Strike=1), died=False,
                         tanking=(0, 0), mana=[], pull=pull, alt=alt, issue=None)
-        text = report.describe("Dungeon", self.data, [row(10, []), row(800, [(0, "Strike", "global cooldown")])], 64)
+        text = report.describe("Dungeon", self.data, [row(10, []), row(800, [(0, "Strike", "global cooldown")])])
         self.assertIn("+10.0%", text)
         self.assertIn("2 *", text)
         self.assertIn("Hit +1, Strike -1", text)

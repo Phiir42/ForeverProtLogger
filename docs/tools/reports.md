@@ -111,9 +111,9 @@ The mana audit compares prepayment balances on instant casts at the exported lev
 
 Trials sample Krol'dok Resolve and Stamina stacks using measured rates with 20 prior observations at 75% and 50% respectively. Resolve uses the profile's mean healing per block. Shadow Oil uses the observed bolt ratio and mean damage when a majority of the group's starts show that coating. This assumes immediate bolts. Active trinket use is excluded. The confidence intervals omit uncertainty in mechanics, fitted rates and encounter inputs.
 
-For each replay without warnings, the report compares the highest threat found with a sequence that finishes with at least the replay's modeled mana. Both keep utility casts fixed and preserve modeled damage prevention. Mana may fall below the target during combat. The search checks the final balance after regeneration and refunds. A gap requires consecutive native pull numbers in the same log. The model starts each pull independently and makes no assumption about drinking or regeneration between pulls.
+Pass a single dungeon export with `--inputs`. The report shows recorded casts, hostile damage, mana readings and target tanking samples. On each pull the simulator compares your casts with alternative orders using eight paired event trials. It checks survival first, then threat and damage. Each order retains the fixed utility spells. The example from its first trial must also pass the separate cast and payment checks and preserve damage prevention. Replay warnings exclude a pull from the combined threat estimate.
 
-Pass a single dungeon export with `--inputs`. The report shows recorded casts, hostile damage, mana readings and target tanking samples. Each pull gets its own timed search. The search preserves utility casts and requires the replay's modeled damage prevention. It can use more mana. Rows with global cooldown warnings are excluded from the combined threat estimate.
+The reserve comparison requires the recorded mean ending mana or more and checks the example's ending mana independently. The chain comparison replays the example schedules with mana carried between pulls. A gap requires consecutive native pull numbers in the same log.
 
 ```powershell
 .venv\Scripts\python pipeline\performance_report.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json

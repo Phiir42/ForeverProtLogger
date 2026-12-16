@@ -26,6 +26,7 @@
 
 ### Changed
 
+- Performance reports compare event orders on each pull and check their example casts against the payment audit.
 - Recorded rotation comparisons use paired event simulations for the shared order, individual pulls,
   held-out pulls, mana reserves and delays between casts. They include heals after the last enemy dies.
 
