@@ -1,5 +1,5 @@
 """Your side of a pulled fight in pull_sim.Pull: white swings, seal and Judgement hits, Holy Strike, Consecration
-ticks, Hammer of Wrath, Exorcism, Turn Undead, Touch of the Grave and worn item procs.
+ticks, Hammer of Wrath, Exorcism, Holy Wrath, Turn Undead, Touch of the Grave and worn item procs.
 
 Pull inherits these methods. They read and change the Pull's state and are not used on their own.
 """
@@ -8,8 +8,9 @@ from bisect import bisect_right
 
 from pull_events import _SWING, _TICK
 from pull_rules import (
-    COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT,
-    HAMMER_COEFFICIENT, HAMMER_MAX, HAMMER_MIN, HIT_SPREAD, JUSTICE_MISS, JUSTICE_SEAL, JUSTICE_SEAL_PPM, LF_SECONDS,
+    COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, HOLY_WRATH_COEFFICIENT, HOLY_WRATH_TYPES,
+    JUSTICE_MISS, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT,
+    HAMMER_COEFFICIENT, HAMMER_MAX, HAMMER_MIN, HIT_SPREAD, JUSTICE_SEAL, JUSTICE_SEAL_PPM, LF_SECONDS,
     LIGHT, LIGHT_JUDGED_CHANCE, LIGHT_SEAL_CHANCE, PARRY_FLOOR, PARRY_HASTE, WISDOM, WISDOM_JOF_CHANCE,
     WISDOM_JOF_RETURNS, WISDOM_JUDGED_CHANCE, WISDOM_SEAL_CHANCE,
 )
@@ -17,7 +18,7 @@ from pull_rules import (
 
 # Holy spell damage Consecrated Ground raises (its text: "your Holy spells").
 GROUND_SOURCES = frozenset(("seal", "judgement", "holy_strike", "consecration", "holy_shield", "hammer", "exorcism",
-                            "command", "holy_shock"))
+                            "command", "holy_shock", "holy_wrath"))
 
 
 class YourAttacks:
@@ -386,6 +387,36 @@ class YourAttacks:
         self._deal(i, amount, "exorcism")
         self._items(i, "spell")
         self._grave(i)
+
+    def holy_wrath_targets(self):
+        """Engaged Undead and Demon enemies: the ones Holy Wrath hits. Every engaged enemy is taken to be within its
+        20 yards (melee range or casting at you)."""
+        return [i for i in range(self.n) if self.state[i] == 1 and self.mobs[i].creature_type in HOLY_WRATH_TYPES]
+
+    def _holy_wrath(self, spell):
+        """Holy Wrath lands at the end of its cast on every enemy of holy_wrath_targets: Judgement's spell miss, the
+        spell crit for 1.5 times, and spell.stun_seconds of stun on each one hit (Hammer of Justice's miss rate;
+        an enemy with recorded stuns of its own keeps them). Touch of the Grave and worn spell procs roll once,
+        on the first enemy hit, as for one attack."""
+        rng = self.rng_wrath
+        first = None
+        for i in self.holy_wrath_targets():
+            if rng.random() < self.tables[i]["judge_miss"]:
+                continue
+            amount = rng.uniform(*spell.holy_range) + HOLY_WRATH_COEFFICIENT * (self.sp + self._bonus(i))
+            if rng.random() < self.spell_crit:
+                amount *= 1.5
+                self._own_crit()
+            self._deal(i, amount, "holy_wrath")
+            if (spell.stun_seconds and self.state[i] == 1 and not self.mobs[i].stuns
+                    and rng.random() >= JUSTICE_MISS):
+                self.stunned_until[i] = max(self.stunned_until[i], self.now + spell.stun_seconds)
+                self.counts["stuns"] += 1
+            if first is None:
+                first = i
+        if first is not None:
+            self._items(first, "spell")
+            self._grave(first)
 
     def _holy_shock(self, i, spell):
         """Holy Shock on enemy i: rolls Judgement's spell miss and the spell crit for 1.5 times, like Exorcism."""

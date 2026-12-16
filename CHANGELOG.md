@@ -9,6 +9,14 @@
   `fpl_buffs.classify_auras`, `fpl_fits.measure_conversions`, `fpl_items.item_record`, `fpl_sv.fill_for_replay`,
   `combat_summary.summarize` and `defense_calibration._scan_segment`. The export of Maraudon snapshot 216 and the
   defense calibration counts of the six newest logs are identical before and after.
+## 0.5.114: Holy Wrath
+
+The event simulator models Holy Wrath (`pull_sim`, `live_encounters.holy_wrath_check`): a 2 s cast that hits and
+stuns every engaged Undead and Demon enemy. The refresh checks it first, early and last in each band against
+all-Undead pulls; on Maraudon snapshot 217 it stays out of every band (docs/parser-validation.md, "Holy Wrath").
+RotationData.lua carries `holy_wrath` on a profile where the check places it, and the addon then adds it against
+Undead and Demon targets after Exorcism (`RotationAdvice.lua`).
+
 ## 2026-12-16: Fear immunity and resistance use effects (addon 0.5.113)
 
 Glimmering Mithril Insignia's "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min
