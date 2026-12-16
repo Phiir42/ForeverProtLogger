@@ -9,7 +9,7 @@ from bisect import bisect_right
 from pull_events import _SWING, _TICK
 from pull_rules import (
     COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, HOLY_WRATH_COEFFICIENT, HOLY_WRATH_TYPES,
-    JUSTICE_MISS, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT,
+    JUSTICE_MISS, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT, HAMMER,
     HAMMER_COEFFICIENT, HAMMER_MAX, HAMMER_MIN, HIT_SPREAD, JUSTICE_SEAL, JUSTICE_SEAL_PPM, LF_SECONDS,
     LIGHT, LIGHT_JUDGED_CHANCE, LIGHT_SEAL_CHANCE, PARRY_FLOOR, PARRY_HASTE, WISDOM, WISDOM_JOF_CHANCE,
     WISDOM_JOF_RETURNS, WISDOM_JUDGED_CHANCE, WISDOM_SEAL_CHANCE,
@@ -443,8 +443,10 @@ class YourAttacks:
         self.counts["hammers"] += 1
         if self.rng_out.random() < self.tables[i]["judge_miss"]:
             return
-        amount = (self.rng_out.uniform(HAMMER_MIN, HAMMER_MAX)
-                  + HAMMER_COEFFICIENT * (self.sp + self._bonus(i)))
+        # The learned rank's range from its tooltip where the spell carries one; rank 1's measured range otherwise.
+        spell = self.spells.get(HAMMER)
+        low, high = spell.holy_range if spell is not None and spell.holy_range else (HAMMER_MIN, HAMMER_MAX)
+        amount = self.rng_out.uniform(low, high) + HAMMER_COEFFICIENT * (self.sp + self._bonus(i))
         if self.rng_out.random() < self.spell_crit:
             amount *= 2
             self._own_crit()

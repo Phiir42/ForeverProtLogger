@@ -52,9 +52,22 @@ MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described
 WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
+HAMMER_TEXT = re.compile(r"strikes an enemy for (\d+) to (\d+) Holy damage")
 IRON_CREED_DR = .02  # per rank for six seconds, saved rank 3 tooltip and Alcaz physical hits
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
+
+def hammer_range(rule, power):
+    """The learned Hammer of Wrath rank's damage at zero spell power, as (low, high), or None to keep rank 1's
+    measured range. The tooltip includes the snapshot's Holy power at the measured 3/7: rank 1's 331 to 360 at 105
+    spell power (snapshot of 16 December) gives 286 to 315 against 286 to 314 in 68 logged hits, and rank 2
+    (spell 24274, learned at 52) reads 414 to 453, 369 to 408 at zero power. Without this the simulator paid rank
+    2's 360 mana for rank 1's damage."""
+    match = HAMMER_TEXT.search((rule or {}).get("tooltip") or "")
+    if not match or power is None:
+        return None
+    low, high = (int(x) - ps.HAMMER_COEFFICIENT * power for x in match.groups())
+    return (low, high) if 0 < low <= high else None
 
 def _tooltip_number(text, pattern):
     match = re.search(pattern, text or "")
@@ -148,7 +161,8 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     hammer = ch.spells.get(ps.HAMMER)
     if hammer and hammer.get("mana_cost") and hammer.get("cast_time"):
         spells[ps.HAMMER] = ps.Spell(cost=hammer["mana_cost"], cooldown=hammer.get("cooldown") or HAMMER_CD,
-                                     gcd=GCD, cast_time=hammer["cast_time"])
+                                     gcd=GCD, cast_time=hammer["cast_time"],
+                                     holy_range=hammer_range(hammer, fpl_sv.holy_sp(getattr(ch, "snap", None) or {})))
     wisdom = ch.spells.get(ps.WISDOM) or {}
     if ps.WISDOM not in spells and wisdom.get("mana_cost"):
         spells[ps.WISDOM] = ps.Spell(cost=wisdom["mana_cost"], gcd=GCD)
