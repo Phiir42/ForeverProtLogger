@@ -67,31 +67,8 @@ def linfit(points):
     return icpt, slope, se
 
 
-def summarize(pulls, consts):
-    """The model's LOG inputs over pulls: durations, starting mana, attackers, incoming melee table, block rates
-    by Holy Shield and Redoubt state, damage by school, white swings, abilities, casts and mana regeneration."""
-    names = consts["names"]
-    out = collections.OrderedDict()
-    T = sum(p["duration_s"] for p in pulls)
-    out["pulls"] = len(pulls)
-    out["combat_s"] = round(T, 1)
-    durs = [p["duration_s"] for p in pulls]
-    if durs:
-        out["pull_s_median"] = round(statistics.median(durs), 1)
-        out["pull_s_mean"] = round(statistics.mean(durs), 1)
-    sm = [p["mana"]["start"] / p["mana"]["max"] for p in pulls if p["mana"]["start"] is not None and p["mana"]["max"]]
-    fc = [p["mana"]["first_cast"] / p["mana"]["max"] for p in pulls
-          if p["mana"]["first_cast"] is not None and p["mana"]["max"]]
-    if sm:
-        out["start_mana_median_pct"] = round(100 * statistics.median(sm), 1)
-        out["start_mana_mean_pct"] = round(100 * statistics.mean(sm), 1)
-    if fc:
-        out["first_cast_mana_median_pct"] = round(100 * statistics.median(fc), 1)
-        out["first_cast_mana_mean_pct"] = round(100 * statistics.mean(fc), 1)
-    out["pulls_below_low"] = sum(1 for p in pulls if p["mana"]["min"] is not None and p["mana"]["max"]
-                                 and p["mana"]["min"] < consts["pulls"]["low_mana_frac"] * p["mana"]["max"])
-
-    # attackers
+def _attackers(pulls, out):
+    """summarize: attackers per pull, their levels and armor."""
     att = [a for p in pulls for a in p["attackers"].values()]
     lv = [a["level"] for a in att if a["level"] and a["level"] > 0]
     out["attackers_per_pull_mean"] = round(statistics.mean([p["n_attackers"] for p in pulls]), 2) if pulls else None
@@ -104,7 +81,9 @@ def summarize(pulls, consts):
     if arm:
         out["attacker_armor_median"] = statistics.median(arm)
 
-    # incoming melee table
+
+def _incoming_melee(pulls, out, T):
+    """summarize: the incoming melee table and swing sizes. Returns the swing count and the base sizes of the landed swings."""
     tot = collections.Counter()
     for p in pulls:
         for st, oc in p["incoming_melee"].items():
@@ -125,7 +104,11 @@ def summarize(pulls, consts):
     if blk:
         out["partial_block_amount_median"] = statistics.median(blk)
         out["partial_blocks"] = len(blk)
+    return n_sw, bases
 
+
+def _incoming_arc(pulls, out):
+    """summarize: block rates by Holy Shield and Redoubt state, and where the attackers stood."""
     # block rate by Holy Shield / Redoubt state: over every swing, and over the swings from attackers in front
     out["block_by_state"] = block_by_state([p["incoming_melee"] for p in pulls])
     arcs = [p.get("incoming_arc") or {} for p in pulls]
@@ -148,7 +131,9 @@ def summarize(pulls, consts):
                       behind_share_se_pct=round(se_pct(share, n_placed), 2))
     out["incoming_arc"] = placed
 
-    # specials and spells
+
+def _incoming_specials(pulls, out, n_sw, bases):
+    """summarize: enemy specials and spells by school, and their share of the damage that landed."""
     sp = collections.defaultdict(lambda: collections.Counter())
     for p in pulls:
         for k, s in p["incoming_spells"].items():
@@ -182,7 +167,9 @@ def summarize(pulls, consts):
         dict(id=k, name=n, school=sch, hits=c["hits"], dmg=c["dmg"])
         for (k, n, sch), c in sorted(sp.items(), key=lambda kv: -kv[1]["dmg"])[:8]]
 
-    # my white swings
+
+def _white_swings(pulls, out):
+    """summarize: your white swing table, glancing damage and extra attacks."""
     wo = collections.Counter()
     hits, glances = [], []
     for p in pulls:
@@ -199,7 +186,9 @@ def summarize(pulls, consts):
         ea.update(p["extra_attacks"])
     out["extra_attacks"] = dict(ea)
 
-    # abilities
+
+def _abilities(pulls, out):
+    """summarize: per ability hits, crits, misses and the spell power fit."""
     ab = {}
     for p in pulls:
         for name, a in p["abilities"].items():
@@ -234,14 +223,16 @@ def summarize(pulls, consts):
         abl[name] = row
     out["abilities"] = abl
 
-    # casts, costs and cooldown use
+
+def _casts_and_mana(pulls, consts, out, T):
+    """summarize: casts, costs and cooldown use, mana gains and regeneration."""
     cs = {}
     for p in pulls:
         for name, c in p["casts"].items():
             t = cs.setdefault(name, dict(n=0, cost=0))
             t["n"] += c["n"]
             t["cost"] += c["cost"]
-    cds = names.get("cooldowns_s", {})
+    cds = consts["names"].get("cooldowns_s", {})
     out["casts"] = {name: dict(n=c["n"], per_10s=round(10 * c["n"] / T, 2) if T else None,
                                mean_cost=round(c["cost"] / c["n"], 1) if c["n"] else None,
                                share_of_cooldowns=round(c["n"] / (T / cds[name]), 2) if name in cds and T else None)
@@ -262,4 +253,36 @@ def summarize(pulls, consts):
     out["regen_in5_per_s"] = round(rg["in5_gain"] / rg["in5_s"], 2) if rg["in5_s"] else None
     out["regen_out5_per_s"] = round(rg["out5_gain"] / rg["out5_s"], 2) if rg["out5_s"] else None
     out["regen_intervals"] = dict(in5=rg["n_in5"], out5=rg["n_out5"])
+
+
+def summarize(pulls, consts):
+    """The model's LOG inputs over pulls: durations, starting mana, attackers, incoming melee table, block rates
+    by Holy Shield and Redoubt state, damage by school, white swings, abilities, casts and mana regeneration."""
+    out = collections.OrderedDict()
+    T = sum(p["duration_s"] for p in pulls)
+    out["pulls"] = len(pulls)
+    out["combat_s"] = round(T, 1)
+    durs = [p["duration_s"] for p in pulls]
+    if durs:
+        out["pull_s_median"] = round(statistics.median(durs), 1)
+        out["pull_s_mean"] = round(statistics.mean(durs), 1)
+    sm = [p["mana"]["start"] / p["mana"]["max"] for p in pulls if p["mana"]["start"] is not None and p["mana"]["max"]]
+    fc = [p["mana"]["first_cast"] / p["mana"]["max"] for p in pulls
+          if p["mana"]["first_cast"] is not None and p["mana"]["max"]]
+    if sm:
+        out["start_mana_median_pct"] = round(100 * statistics.median(sm), 1)
+        out["start_mana_mean_pct"] = round(100 * statistics.mean(sm), 1)
+    if fc:
+        out["first_cast_mana_median_pct"] = round(100 * statistics.median(fc), 1)
+        out["first_cast_mana_mean_pct"] = round(100 * statistics.mean(fc), 1)
+    out["pulls_below_low"] = sum(1 for p in pulls if p["mana"]["min"] is not None and p["mana"]["max"]
+                                 and p["mana"]["min"] < consts["pulls"]["low_mana_frac"] * p["mana"]["max"])
+
+    _attackers(pulls, out)
+    n_sw, bases = _incoming_melee(pulls, out, T)
+    _incoming_arc(pulls, out)
+    _incoming_specials(pulls, out, n_sw, bases)
+    _white_swings(pulls, out)
+    _abilities(pulls, out)
+    _casts_and_mana(pulls, consts, out, T)
     return out

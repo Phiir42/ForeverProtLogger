@@ -226,19 +226,28 @@ def fill_for_replay(db, snaps, snap):
     if not snap.get("slim"):
         return None
     k = saved_num(snap.get("id"))
+    got = collections.Counter()
+    if not _fill_texts(db, snap, k, got):
+        return None
+    _fill_spells(db, snaps, snap, k, got)
+    snap["filled_for_replay"] = dict(got)
+    return dict(got)
+
+
+def _fill_texts(db, snap, k, got):
+    """fill_for_replay's items, auras and talents. False when an equipped item has no archived text."""
     keyed = {}
     for kind, key in (("item", lambda e: e.get("item_string")), ("aura", lambda e: e.get("spell_id")),
                       ("talent", lambda e: (e.get("entry_id"), e.get("rank")))):
         keyed[kind] = collections.defaultdict(list)
         for e in archived_texts(db, kind)[0]:
             keyed[kind][key(e)].append(e)
-    got = collections.Counter()
     for it in as_list(snap.get("equipped")):
         if not isinstance(it, dict) or it.get("tooltip"):
             continue
         entries = keyed["item"].get(it.get("item_string"))
         if not entries:
-            return None
+            return False
         pick, how = _archived_pick(entries, k)
         it["tooltip"] = _lines(pick)
         got[f"items_{how}"] += 1
@@ -253,6 +262,11 @@ def fill_for_replay(db, snaps, snap):
             pick, how = _archived_pick(entries, k)
             n["desc"], n["desc_rank"] = pick.get("desc"), pick.get("desc_rank")
             got[f"talents_{how}"] += 1
+    return True
+
+
+def _fill_spells(db, snaps, snap, k, got):
+    """fill_for_replay's spell tooltips, costs and cooldowns."""
     spells = collections.defaultdict(list)
     for e in archived_texts(db, "spell")[0]:
         spells[e.get("spell_id")].append(e)
@@ -290,26 +304,29 @@ def fill_for_replay(db, snaps, snap):
                 sp["tooltip_sp"] = sheet(pick["first"])[1]       # the spell power its numbers were read at
                 got["spell_tooltips_other_power"] += 1
         if sp.get("cost") is None:
-            same = whole.get(sp.get("spell_id"))
-            # Every archived version of a spell states the same cost and cooldown.
-            lines = sp.get("tooltip") or (_lines(_archived_pick(versions, k)[0]) if versions else [])
-            text = " ".join(f"{ln.get('l') or ''} {ln.get('r') or ''}" for ln in lines)
-            if same is not None:
-                # A spell ID is one rank, and a rank's cost and cooldown don't change with level.
-                sp.update({key: same[key] for key in ("cost", "base_cd", "passive", "tab", "type") if key in same})
-                got["spell_costs_same_rank"] += 1
-            elif text:
-                # Another rank: the cost and cooldown its tooltip states, and the global cooldown of the same spell.
-                mana = re.search(r"(\d+) Mana\b", text)
-                cd = re.search(r"([\d.]+) (sec|min) cooldown", text)
-                other = whole.get(sp.get("name")) or {}
-                gcd = as_list(other.get("base_cd"))[1:2] or [0]
-                sp["cost"] = [dict(cost=int(mana.group(1)), min_cost=int(mana.group(1)), type=0, name="MANA")] if mana else []
-                sp["base_cd"] = [round(float(cd.group(1)) * (60 if cd.group(2) == "min" else 1) * 1000) if cd else 0,
-                                 gcd[0]]
-                got["spell_costs_tooltip"] += 1
-    snap["filled_for_replay"] = dict(got)
-    return dict(got)
+            _fill_cost(sp, whole, versions, k, got)
+
+
+def _fill_cost(sp, whole, versions, k, got):
+    """A slimmed spell's cost and cooldown: from an unslimmed record of the same rank, else its tooltip's text."""
+    same = whole.get(sp.get("spell_id"))
+    # Every archived version of a spell states the same cost and cooldown.
+    lines = sp.get("tooltip") or (_lines(_archived_pick(versions, k)[0]) if versions else [])
+    text = " ".join(f"{ln.get('l') or ''} {ln.get('r') or ''}" for ln in lines)
+    if same is not None:
+        # A spell ID is one rank, and a rank's cost and cooldown don't change with level.
+        sp.update({key: same[key] for key in ("cost", "base_cd", "passive", "tab", "type") if key in same})
+        got["spell_costs_same_rank"] += 1
+    elif text:
+        # Another rank: the cost and cooldown its tooltip states, and the global cooldown of the same spell.
+        mana = re.search(r"(\d+) Mana\b", text)
+        cd = re.search(r"([\d.]+) (sec|min) cooldown", text)
+        other = whole.get(sp.get("name")) or {}
+        gcd = as_list(other.get("base_cd"))[1:2] or [0]
+        sp["cost"] = [dict(cost=int(mana.group(1)), min_cost=int(mana.group(1)), type=0, name="MANA")] if mana else []
+        sp["base_cd"] = [round(float(cd.group(1)) * (60 if cd.group(2) == "min" else 1) * 1000) if cd else 0,
+                         gcd[0]]
+        got["spell_costs_tooltip"] += 1
 
 
 SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "

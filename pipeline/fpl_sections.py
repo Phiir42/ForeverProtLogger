@@ -252,6 +252,107 @@ def reason_counts(why):
     return " (" + "; ".join(f"{k}: {v}" for k, v in sorted(why.items())) + ")" if why else ""
 
 
+def _ability_base(name, ch, n, tip, rank_note, lv, se, consts, P):
+    """An ability's damage per hit at 0 spell power: the logged hits less the coefficient x spell power when there
+    are export.fit_min_hits of them, else the tooltip's value, else None (kept from the model)."""
+    if n >= consts["export"]["fit_min_hits"] and lv.get(f"{name}|base") is not None:
+        msp = lv[f"{name}|mean_sp"]
+        base = lv[f"{name}|base"]
+        bse = se.get(f"{name}|base")
+        if bse is not None and ch.get("se"):
+            bse = math.sqrt(bse ** 2 + (msp * ch["se"]) ** 2)
+        note = f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, less the coefficient x spell power"
+        if lv.get(f"{name}|w_mean") is not None:
+            note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage at a "
+                    f"{consts['conversions']['HSTRIKE_NORM_SPEED']:g} s swing (mean {lv[f'{name}|w_mean']:.1f}) "
+                    f"is {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}; less the coefficient x spell power")
+        if lv.get(f"{name}|other_frac") is not None:
+            note += (f"; ticks on the first four targets only ({100 * lv[f'{name}|other_frac']:.0f}% of ticks were "
+                     f"the base part alone, mean {lv.get(f'{name}|other_mean') or 0:.1f})")
+        shift = tooltip_level_shift(tip, lv.get("pull_level"))
+        if shift:
+            base += shift
+            note += (f"; {shift:+.2f} for level {tip['level_now']}: the tooltip's damage at 0 spell power moves that "
+                     f"much from level {lv['pull_level']}, where the pulls were")
+        return V(rnd(base, 2), P, n=n, se=rnd(bse, 2) if bse is not None else None, note=note + rank_note)
+    if tip.get("base0") is not None:
+        return V(rnd(tip["base0"], 2), "tooltip", n=tip.get("n_sp"),
+                 note=f"only {n} hits in the logs{rank_note}: the tooltip's damage at 0 spell power")
+    return None
+
+
+def _spellbook_values(a, tal, book, lv, consts):
+    """assumption_values' cooldowns, seal duration, mana costs and Shield Specialization from the spellbook and
+    talent texts."""
+    T, S = "tooltip", "snapshot"
+    imp_j = re.search(r"cooldown of your Judgement ability by (\d+) sec", tal.get("Improved Judgement", (0, ""))[1])
+    for key, name in consts["spellbook"]["cooldowns"].items():
+        sp = book.get(name)
+        if sp and sp.get("base_cd"):
+            cd = as_list(sp["base_cd"])[0] / 1000
+            note = None
+            if name == "Judgement" and imp_j:
+                note = f"spellbook {cd:g} s minus Improved Judgement {imp_j.group(1)} s"
+                cd -= int(imp_j.group(1))
+            a[key] = V(cd, T, note=note)
+    seal = book.get("Seal of Fury")
+    m = re.search(r"for (\d+) sec", spell_text(seal)) if seal else None
+    if m:
+        a["SEAL_DUR"] = V(float(m.group(1)), T)
+    for key, name in consts["spellbook"]["costs"].items():
+        sp = book.get(name)
+        if sp:
+            logc = lv.get(f"cast|{name}|log_cost")
+            a[key] = V(mana_cost(sp), S, note=(f"{sp.get('rank') or ''} spellbook cost; the combat log shows {logc}, "
+                                                f"its cost before talent discounts").strip() if logc else sp.get("rank"))
+    ss = tal.get("Shield Specialization")
+    if ss:
+        m = re.search(r"restore (\d+)% of your maximum Mana", ss[1])
+        if m:
+            chk = lv.get("ss_refund_log")
+            a["SS_REFUND"] = V(int(m.group(1)) / 100, T, note=f"the logs show {chk:.4f} of max mana per proc" if chk else None)
+        m = re.search(r"once every (\d+(?:\.\d+)?) sec", ss[1])
+        if m:
+            a["SS_ICD"] = V(float(m.group(1)), T)
+
+
+def _text_values(a, book, lv, tips, consts, logv):
+    """assumption_values' Holy Strike, Consecration, Holy Shield and Righteous Fury values from spell texts and
+    constants.yaml, and the fixed-rate cadences from the pulls (logv)."""
+    T = "tooltip"
+    hstrike = book.get("Holy Strike")
+    m = re.search(r"(\d+)% weapon damage", spell_text(hstrike)) if hstrike else None
+    if m:
+        a["HSTRIKE_WPN"] = V(int(m.group(1)) / 100, T, note=f"{m.group(1)}% weapon damage")
+    a["HSTRIKE_NORM_SPEED"] = V(consts["conversions"]["HSTRIKE_NORM_SPEED"], "constants.yaml",
+                                note="swing time at which Holy Strike's weapon damage counts attack power; "
+                                     "HSTRIKE_BASE is what the logged hits leave after that weapon damage")
+    a["C_HSTRIKE_TARGET"] = V(consts["conversions"]["C_HSTRIKE_TARGET"], "constants.yaml",
+                              note="share of Judgement of the Crusader's value that a Holy Strike gains")
+    logv("JUDGE_CD", nd=2, note="combat seconds per Judgement of Fury (hits, crits and misses; Swift Judgement's "
+                                "included) in the pulls (the model's fixed-rate mode)")
+    logv("HSTRIKE_CD", nd=2, note="combat seconds per Holy Strike cast in the pulls (the model's fixed-rate mode)")
+    logv("CONS_UPTIME", nd=3, note=f"Consecration casts x {consts['conversions']['TICKS_PER_CONSECRATION']} ticks of "
+                                   f"1 s / combat time (the model's fixed-rate mode)")
+    cons = consts["names"]["consecration"]
+    extra_ticks = lv.get(f"{cons}|other_n", 0)
+    if extra_ticks >= consts["export"]["fit_min_hits"]:
+        logv("CONS_EXTRA_TARGET_TICK", nd=3, n=extra_ticks, src_key=f"{cons}|other_mean",
+             note="mean non-critical damage in the lower Consecration tick group, beyond the first four targets")
+    elif (tips.get(cons) or {}).get("other_tick") is not None:
+        a["CONS_EXTRA_TARGET_TICK"] = V(tips[cons]["other_tick"], T,
+                                        note=f"base tick beyond the first four targets, {extra_ticks} measured ticks")
+    hsp = book.get("Holy Shield")
+    m = re.search(r"causes (\d+)% additional threat", spell_text(hsp)) if hsp else None
+    if m:
+        a["HS_THREAT"] = V(1 + int(m.group(1)) / 100, T)
+    rf = book.get(consts["names"]["righteous_fury"])
+    m = RF_TEXT.search(spell_text(rf)) if rf else None
+    if m:
+        a["RF_ALL"] = V(int(m.group(1)) / 100, T, note="Righteous Fury: all threat")
+        a["RF_HOLY"] = V(int(m.group(2)) / 100, T, note="Righteous Fury: Holy threat, on top of RF_ALL")
+
+
 def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, model, rec, coefs, tips):
     """ASSUMPTIONS values from tooltips, the snapshot and the pulls, or kept from the model with a reason."""
     a = {}
@@ -294,29 +395,9 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
         if no_weapon:
             rank_note += (f"; {no_weapon} hits left out because their weapon damage is unknown"
                           + reason_counts(lv.get(f"{name}|no_weapon_why")))
-        if n >= ex["fit_min_hits"] and lv.get(f"{name}|base") is not None:
-            msp = lv[f"{name}|mean_sp"]
-            base = lv[f"{name}|base"]
-            bse = se.get(f"{name}|base")
-            if bse is not None and ch.get("se"):
-                bse = math.sqrt(bse ** 2 + (msp * ch["se"]) ** 2)
-            note = f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, less the coefficient x spell power"
-            if lv.get(f"{name}|w_mean") is not None:
-                note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage at a "
-                        f"{consts['conversions']['HSTRIKE_NORM_SPEED']:g} s swing (mean {lv[f'{name}|w_mean']:.1f}) "
-                        f"is {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}; less the coefficient x spell power")
-            if lv.get(f"{name}|other_frac") is not None:
-                note += (f"; ticks on the first four targets only ({100 * lv[f'{name}|other_frac']:.0f}% of ticks were "
-                         f"the base part alone, mean {lv.get(f'{name}|other_mean') or 0:.1f})")
-            shift = tooltip_level_shift(tip, lv.get("pull_level"))
-            if shift:
-                base += shift
-                note += (f"; {shift:+.2f} for level {tip['level_now']}: the tooltip's damage at 0 spell power moves that "
-                         f"much from level {lv['pull_level']}, where the pulls were")
-            a[keys["base"]] = V(rnd(base, 2), P, n=n, se=rnd(bse, 2) if bse is not None else None, note=note + rank_note)
-        elif tip.get("base0") is not None:
-            a[keys["base"]] = V(rnd(tip["base0"], 2), T, n=tip.get("n_sp"),
-                                note=f"only {n} hits in the logs{rank_note}: the tooltip's damage at 0 spell power")
+        base = _ability_base(name, ch, n, tip, rank_note, lv, se, consts, P)
+        if base is not None:
+            a[keys["base"]] = base
         else:
             keep(keys["base"], f"only {n} hits in the logs{rank_note}")
         for f in ("miss", "crit"):
@@ -324,37 +405,7 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
                 keep(keys[f], "no attempts in the logs" if f == "miss" else "no hits in the logs")
         if "crit_mult" in keys and not logv(keys["crit_mult"], nd=3, note="mean crit / mean non-crit hit; n = crits"):
             keep(keys["crit_mult"], "no crits in the logs")
-    hstrike = book.get("Holy Strike")
-    m = re.search(r"(\d+)% weapon damage", spell_text(hstrike)) if hstrike else None
-    if m:
-        a["HSTRIKE_WPN"] = V(int(m.group(1)) / 100, T, note=f"{m.group(1)}% weapon damage")
-    a["HSTRIKE_NORM_SPEED"] = V(consts["conversions"]["HSTRIKE_NORM_SPEED"], "constants.yaml",
-                                note="swing time at which Holy Strike's weapon damage counts attack power; "
-                                     "HSTRIKE_BASE is what the logged hits leave after that weapon damage")
-    a["C_HSTRIKE_TARGET"] = V(consts["conversions"]["C_HSTRIKE_TARGET"], "constants.yaml",
-                              note="share of Judgement of the Crusader's value that a Holy Strike gains")
-    logv("JUDGE_CD", nd=2, note="combat seconds per Judgement of Fury (hits, crits and misses; Swift Judgement's "
-                                "included) in the pulls (the model's fixed-rate mode)")
-    logv("HSTRIKE_CD", nd=2, note="combat seconds per Holy Strike cast in the pulls (the model's fixed-rate mode)")
-    logv("CONS_UPTIME", nd=3, note=f"Consecration casts x {consts['conversions']['TICKS_PER_CONSECRATION']} ticks of "
-                                   f"1 s / combat time (the model's fixed-rate mode)")
-    cons = consts["names"]["consecration"]
-    extra_ticks = lv.get(f"{cons}|other_n", 0)
-    if extra_ticks >= ex["fit_min_hits"]:
-        logv("CONS_EXTRA_TARGET_TICK", nd=3, n=extra_ticks, src_key=f"{cons}|other_mean",
-             note="mean non-critical damage in the lower Consecration tick group, beyond the first four targets")
-    elif (tips.get(cons) or {}).get("other_tick") is not None:
-        a["CONS_EXTRA_TARGET_TICK"] = V(tips[cons]["other_tick"], T,
-                                        note=f"base tick beyond the first four targets, {extra_ticks} measured ticks")
-    hsp = book.get("Holy Shield")
-    m = re.search(r"causes (\d+)% additional threat", spell_text(hsp)) if hsp else None
-    if m:
-        a["HS_THREAT"] = V(1 + int(m.group(1)) / 100, T)
-    rf = book.get(consts["names"]["righteous_fury"])
-    m = RF_TEXT.search(spell_text(rf)) if rf else None
-    if m:
-        a["RF_ALL"] = V(int(m.group(1)) / 100, T, note="Righteous Fury: all threat")
-        a["RF_HOLY"] = V(int(m.group(2)) / 100, T, note="Righteous Fury: Holy threat, on top of RF_ALL")
+    _text_values(a, book, lv, tips, consts, logv)
     ret = [b for b in auras if b["name"] == "Retribution Aura" and b.get("mine")]
     a["RET"] = V(bool(ret), S, note="your Retribution Aura is active" if ret else "no Retribution Aura of yours is active")
     logv("OUT5_FRAC", nd=3, note="share of pull time 5 s or more after spending mana")
@@ -379,35 +430,7 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
             continue
         a[key] = conv.get(key) or V(v, "constants.yaml", note="not measured from the snapshots (it needs two at this "
                                                                 "level with different values)")
-    imp_j = re.search(r"cooldown of your Judgement ability by (\d+) sec", tal.get("Improved Judgement", (0, ""))[1])
-    for key, name in consts["spellbook"]["cooldowns"].items():
-        sp = book.get(name)
-        if sp and sp.get("base_cd"):
-            cd = as_list(sp["base_cd"])[0] / 1000
-            note = None
-            if name == "Judgement" and imp_j:
-                note = f"spellbook {cd:g} s minus Improved Judgement {imp_j.group(1)} s"
-                cd -= int(imp_j.group(1))
-            a[key] = V(cd, T, note=note)
-    seal = book.get("Seal of Fury")
-    m = re.search(r"for (\d+) sec", spell_text(seal)) if seal else None
-    if m:
-        a["SEAL_DUR"] = V(float(m.group(1)), T)
-    for key, name in consts["spellbook"]["costs"].items():
-        sp = book.get(name)
-        if sp:
-            logc = lv.get(f"cast|{name}|log_cost")
-            a[key] = V(mana_cost(sp), S, note=(f"{sp.get('rank') or ''} spellbook cost; the combat log shows {logc}, "
-                                                f"its cost before talent discounts").strip() if logc else sp.get("rank"))
-    ss = tal.get("Shield Specialization")
-    if ss:
-        m = re.search(r"restore (\d+)% of your maximum Mana", ss[1])
-        if m:
-            chk = lv.get("ss_refund_log")
-            a["SS_REFUND"] = V(int(m.group(1)) / 100, T, note=f"the logs show {chk:.4f} of max mana per proc" if chk else None)
-        m = re.search(r"once every (\d+(?:\.\d+)?) sec", ss[1])
-        if m:
-            a["SS_ICD"] = V(float(m.group(1)), T)
+    _spellbook_values(a, tal, book, lv, consts)
     logv("MANA_SPRING", nd=3, note="mana per second from Mana Spring in the pulls")
     logv("T_PULL", nd=1, note="mean pull length, s")
     logv("PULL_INTERVAL", nd=1, note="mean time from a pull's start to the next one's in the same log, gaps capped at "
