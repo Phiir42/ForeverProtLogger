@@ -1,0 +1,56 @@
+"""The watcher's background after-run comparison (after_run.py --auto) as a child process."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
+
+
+class AfterRunJob:
+    """after_run.py --auto as a child process, started while no save waits to be built and stopped when one
+    arrives, so the comparison never delays the tables. A stopped comparison starts over at the next quiet moment."""
+
+    LOOK_S = 300              # seconds between looks for a finished run without a report
+
+    def __init__(self, work):
+        self.work, self.proc, self.looked = work, None, -self.LOOK_S
+
+    def running(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def stop(self):
+        if not self.running():
+            return
+        if os.name == "nt":       # the comparison's worker processes are the child's children
+            try:
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                               creationflags=NO_WINDOW, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        self.proc.terminate()
+        try:
+            self.proc.wait(30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        self.proc = None
+
+    def start_if_due(self, now=None):
+        now = time.monotonic() if now is None else now
+        if self.running() or now - self.looked < self.LOOK_S:
+            return False
+        self.looked = now
+        import run_predictions
+        if not run_predictions.pending(self.work):
+            return False
+        log = self.work / "after-run.log"
+        out = log.open("ab")
+        self.proc = subprocess.Popen([PY, str(ROOT / "pipeline" / "after_run.py"), "--auto"], cwd=ROOT, stdout=out,
+                                     stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
+                                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out.close()
+        return True

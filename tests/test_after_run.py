@@ -1,4 +1,4 @@
-"""The after-run report (pipeline/after_run.py), its start from the watcher (fpl_refresh.AfterRunJob) and the gear
+"""The after-run report (pipeline/after_run.py), its start from the watcher (after_run_job.AfterRunJob) and the gear
 margins it measures (weight_error_file.measured_errors)."""
 import json
 import tempfile
@@ -9,7 +9,7 @@ from pathlib import Path
 import checkout_paths  # noqa: F401
 import run_predictions as ar
 import weight_error_file
-import fpl_refresh
+import after_run_job
 import holdout_trials as hr
 
 
@@ -143,21 +143,21 @@ class WeightErrors(unittest.TestCase):
 class Watcher(unittest.TestCase):
     def test_starts_only_with_a_pending_run_and_not_twice(self):
         with tempfile.TemporaryDirectory() as d:
-            job = fpl_refresh.AfterRunJob(Path(d))
+            job = after_run_job.AfterRunJob(Path(d))
             proc = unittest.mock.Mock()
             proc.poll.return_value = None
             with unittest.mock.patch.object(ar, "pending", return_value=[]), \
-                    unittest.mock.patch.object(fpl_refresh.subprocess, "Popen", return_value=proc) as popen:
+                    unittest.mock.patch.object(after_run_job.subprocess, "Popen", return_value=proc) as popen:
                 self.assertFalse(job.start_if_due(now=1000.0))
                 popen.assert_not_called()
             with unittest.mock.patch.object(ar, "pending", return_value=[dict(zone="Alcaz Prison")]), \
-                    unittest.mock.patch.object(fpl_refresh.subprocess, "Popen", return_value=proc) as popen:
+                    unittest.mock.patch.object(after_run_job.subprocess, "Popen", return_value=proc) as popen:
                 self.assertFalse(job.start_if_due(now=1000.0 + job.LOOK_S - 1))
                 self.assertTrue(job.start_if_due(now=1000.0 + job.LOOK_S))
                 self.assertFalse(job.start_if_due(now=1000.0 + 3 * job.LOOK_S))
                 self.assertEqual(popen.call_count, 1)
                 self.assertIn("--auto", popen.call_args[0][0])
-            with unittest.mock.patch.object(fpl_refresh.subprocess, "run"):
+            with unittest.mock.patch.object(after_run_job.subprocess, "run"):
                 job.stop()
             proc.terminate.assert_called_once()
             self.assertFalse(job.running())
