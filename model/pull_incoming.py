@@ -327,7 +327,7 @@ class EnemyActions:
             if self.block_samples is not None:
                 # Record damage before block and the absorb available immediately after block.
                 self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
-            stopped = min(amount, self.block_value)
+            stopped = min(amount, self._block_value(now))
             amount -= stopped
             self.taken["blocked"] += stopped
             self._block_resources(redoubt_up, reck)
@@ -368,6 +368,12 @@ class EnemyActions:
         # block or an absorb took whole)
         if amount > 0 and self.ret_on:
             self._retaliate(i, ret_roll)
+
+    def _block_value(self, now):
+        """Damage a block stops: the block value, raised by an item's percent while Holy Shield is up."""
+        if self.setup.shield_block_pct and self.shield_charges > 0 and self.shield_end > now + EPS:
+            return self.block_value * (1 + self.setup.shield_block_pct / 100)
+        return self.block_value
 
     def _block_resources(self, redoubt_up, reck):
         if redoubt_up:

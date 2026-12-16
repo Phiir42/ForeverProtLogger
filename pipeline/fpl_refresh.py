@@ -413,6 +413,32 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
             log.append(f"Could not update enemy kinds. {exc}")
 
 
+MODIFIERS = Path(fpl_common.ABILITY_MODS)
+MODIFIERS_MAX_AGE_S = 24 * 3600
+
+
+def value_modifiers(export, sv, build, rotation, generate, log):
+    """Play the item lines that change a paladin ability on the event simulator (modifier_events.py, about 3 min)
+    when the table is missing, older than a day or from another level. Item scores read it on the next build; a
+    failure keeps the old table."""
+    try:
+        level = json.loads(Path(export).read_text(encoding="utf-8"))["CHAR"]["LEVEL"]
+        old = json.loads(MODIFIERS.read_text(encoding="utf-8")) if MODIFIERS.is_file() else {}
+    except (OSError, ValueError, KeyError):
+        return
+    if old.get("level") == level and time.time() - MODIFIERS.stat().st_mtime < MODIFIERS_MAX_AGE_S:
+        return
+    if not (build / "dungeon-history.json").is_file():
+        return
+    try:
+        ok = generate("modifier_events.py", "--inputs", export, "--sv", sv, "--history",
+                      build / "dungeon-history.json", "--rotation", rotation, "--out", MODIFIERS)
+    except StepTimeout:
+        ok = False
+    if not ok:
+        log.append("Item lines that change your abilities keep their previous simulator values.")
+
+
 def build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify, generate, log):
     """Score the items, build the rotation, advice and gear plan from export (reference: the same pulls with that
     day's sheet), then publish and install the tables. Returns (ok, log), or SKIP when a kept export fails and the
@@ -471,6 +497,7 @@ def build_and_install(export, reference, single, stage, sv, game_sv, deploy, ref
             "--harder", *PLAN_HARDER, "--report", plan, "--quiet", "--read-measurements", measurements)
     except StepTimeout:
         planned = False
+    value_modifiers(export, sv, build, rotation, generate, log)
     built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
     restore_errors = []
