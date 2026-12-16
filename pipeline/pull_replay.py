@@ -702,14 +702,12 @@ def replay_health(row, *, override=None):
     health = native.get("health") or {}
     cap, opening = health.get("max"), health.get("start")
     changes = tuple(trace.get("hp_changes", ()))
-    previous = cap
-    supported = True
-    for _, maximum in changes:
-        # One or two 15 HP increments between readings, as observed for Ogre Dominance.
-        if not previous or maximum - previous not in (15, 30):
-            supported = False
-            break
-        previous = maximum
+    # Every recorded change of the maximum is replayed (pull_sim keeps the share of health, _max_health). Besides
+    # Ogre Dominance's 15 HP steps, the Alcaz Prison pulls of 16 December 2026 change it by 300 to 345 HP when Mark
+    # of the Chosen or a party buff starts or ends. Across 32 such changes with no damage or heal between the two
+    # readings (Alcaz, Maraudon and 15 December logs), health after the change was a median 30 HP from the share kept
+    # and 276 HP from the health before it; 14 matched the share within 10 HP against 6 that kept the health.
+    supported = all(maximum and maximum > 0 for _, maximum in changes)
     age = (native.get("mana") or {}).get("start_age_s")
     setup = row["setup"]
     # The one-second freshness limit is a judgement shared with forecast_accuracy.mana_bounds.
