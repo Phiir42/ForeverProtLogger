@@ -16,7 +16,6 @@ LONG_FILES = {
 
 # Functions over FUNCTION_LIMIT: {module.function: lines when listed}.
 LONG_FUNCTIONS = {
-    "build_item_scores.build": 194,
     "forever_prot_weights_model.evaluate": 205,
     "forever_prot_weights_model.model": 369,
     "forever_prot_weights_model.simulate": 127,
