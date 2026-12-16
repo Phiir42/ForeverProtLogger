@@ -270,8 +270,6 @@ def main():
     parser.add_argument("--shieldsworn", action="store_true",
                         help="Also run each fight with the Shieldsworn talent (Forever), everything else equal")
     parser.add_argument("--boss", action="store_true", help="Describe one boss, including Crusader opener trials")
-    parser.add_argument("--step", type=float, default=0.5, help=argparse.SUPPRESS)
-    parser.add_argument("--beam-width", type=int, default=64, help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     if not 0 <= args.min_prevention <= 1:

@@ -83,9 +83,6 @@ def _profile_lines(cache, profiles, overlaps):
                              f"level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
                              f"armor, {f['N_MOBS']} alive on average, one swing per {f['MOB_SPEED']:.2f} s each."])
             rows.append("Starting mana and duration use the cumulative rotation sample. The table counts export pulls.")
-            if h.get("event_runs"):
-                rows.append(f"Survival and threat per stat follow the event simulation of these pulls "
-                            f"({h['event_runs']} paired runs per shape).")
             if h.get("simulated_blocks"):
                 rows.append(f"Block damage and Retribution Aura use {h['simulated_blocks']:,} simulated blocks.")
                 if h.get("finite_pulls"):

@@ -267,6 +267,7 @@ def spirit_income(snapshot):
         total, casting = map(fpl_sv.saved_num, rates[:2])
         if total is not None and casting is not None and total >= casting >= 0:
             return total - casting
+    return None
 
 
 def strike_windows(trace, casts, conditions):

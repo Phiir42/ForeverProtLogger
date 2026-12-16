@@ -29,8 +29,6 @@ STAT_WORDS = {
 ALL_STATS = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
 RESISTANCES = ("Fire resistance", "Nature resistance", "Frost resistance", "Shadow resistance", "Arcane resistance")
 PERCENT_STATS = {"Parry (1%)", "Dodge (1%)", "Block (1%)", "Crit (1%)", "Hit (1%)"}
-CREATURE_TYPES = ("Undead", "Demon", "Beast", "Elemental", "Dragonkin", "Giant", "Humanoid", "Mechanical",
-                  "Critter", "Plant", "Dinosaur", "Orc", "Dwarf", "Troll", "Ogre", "Murloc")
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane)"

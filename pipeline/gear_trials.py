@@ -5,7 +5,6 @@ import math
 import pull_replay as replay
 import rotation_cumulative as history
 import enemy_lifetimes as enemy_health
-import healer_observations as incoming_healing
 import live_encounters
 
 ps, rt = replay.ps, replay.theory
@@ -143,28 +142,13 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-# Paired runs per shape for the corrections the item scores take. 40 runs on the 24 shapes of a band gave the
+# Paired runs per shape for the stat weights the item scores take. 40 runs on the 24 shapes of a band gave the
 # 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
 EVENT_RUNS = 40
 # Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
 # dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
 PERCENT_STEP = 4
 
-
-
-def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_healing.GROUP_HEALER):
-    """Per point of each item stat, the event simulation's survival and threat less the rate model's on this
-    band's recorded pulls: ({stat: ln_ttd units}, {stat: % threat}) for the rate model's event_survival and
-    event_threat. The rate model here uses the sampled blocks, as the item scores do, so the corrections hold
-    only what the blocks leave out and the two add up. Event survival is how low your health falls with the
-    group healer modeled (the owner's choice of 14 December 2026: lowest health first); healer=None measures
-    melee damage taken instead."""
-    survival, threat = {}, {}
-    for name, (step, rate, event) in compare(ch, summary, choice, runs, True, percent_step=PERCENT_STEP,
-                                             healer=healer).items():
-        survival[name] = (event[0] - rate[0]) / step
-        threat[name] = (event[1] - rate[1]) / step
-    return survival, threat
 
 
 # A 10% reduction is a finite difference for the stat value of resistance. A judgement: a one-point
@@ -287,7 +271,7 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 continue
             if result:
                 weights[band] = result
-    return dict(blocks=blocks, fixes={}, weights=weights, cumulative=cumulative)
+    return dict(blocks=blocks, weights=weights, cumulative=cumulative)
 
 
 def pack_blocks(ch, sessions, searched=None):

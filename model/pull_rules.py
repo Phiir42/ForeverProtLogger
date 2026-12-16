@@ -51,7 +51,6 @@ HOLY_WRATH_TYPES = ("Undead", "Demon")
 # Seals never cast in the logs to 15 December (docs/parser-validation.md, "Seal of Light, Seal of Justice and
 # Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
 LIGHT, JUSTICE_SEAL = "Seal of Light", "Seal of Justice"
-SACRIFICE = "Blessing of Sacrifice"
 # Talents the saved build lacks, modeled from their Forever tooltips (pipeline/talent_events.py). Seal of Command:
 # 7 procs per minute (MaNGOS Zero spell_proc_event; a Wowhead /forever comment says 6, unmeasured here).
 # Repentance: incapacitates a Humanoid for up to 6 s, broken by any damage (tooltip, snapshot 206).

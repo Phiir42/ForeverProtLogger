@@ -407,7 +407,7 @@ class RotationComparison(unittest.TestCase):
                                       report.gear.fpl_sv.load_sv)
         if db is None:
             self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
-        result = report.analyze(data, db, c, None, 16, 0.5, ref)
+        result = report.analyze(data, db, c, None, ref)
         profiles = result["profiles"]
         self.assertEqual({name: len(p["pulls"]) for name, p in profiles.items()},
                          {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})

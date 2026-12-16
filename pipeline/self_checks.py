@@ -12,6 +12,7 @@ import _paths  # noqa: F401
 import argparse
 from pathlib import Path
 import fpl_common
+import table_install
 from client_checks import refresh
 
 
@@ -21,7 +22,7 @@ def main():
     parser.add_argument("--addon", type=Path, help="Installed addon folder (default: beside the save's game folder)")
     parser.add_argument("--out", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/in-game-checks.md")
     args = parser.parse_args()
-    addon = args.addon or Path(args.sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
+    addon = args.addon or table_install.addon_dir(args.sv)
     for name, result, detail in refresh(args.sv, addon, args.out):
         print(f"{result:8} {name}: {detail}")
 

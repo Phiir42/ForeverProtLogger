@@ -414,8 +414,6 @@ class _Profile:
         self.armor_share, self.holy, self.phys, self.active = arm_out, holy, phys, MA
         self.resistance_baseline = kept0
         self.steps = stat_steps(c, f, t, a)
-        self.survival_fix = f.get("event_survival") or {}
-        self.threat_fix = f.get("event_threat") or {}
 
     def fixed_budget(self, st, sr):
         """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
@@ -673,11 +671,9 @@ class _Profile:
         return ln_ttd, sum(parts.values()), parts, dmg, info
 
     def changed_sheet(self, key, change):
-        """Apply a complete swap before evaluating caps. Return its event corrections separately."""
+        """The sheet after a complete swap, applied before caps are evaluated."""
         base, STATS, stacks, T_P = self.base, self.steps, self.stacks, self.a["T_PULL"]
-        survival_fix, threat_fix = self.survival_fix, self.threat_fix
         st = dict(base)
-        fix_l = fix_t = 0.0
         for name, amount in change.items():
             if name == 'Cursed Murloc Eye':
                 st['EYE'] += amount
@@ -728,9 +724,7 @@ class _Profile:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
-            fix_l += amount * survival_fix.get(name, 0.0)
-            fix_t += amount * threat_fix.get(name, 0.0)
-        return st, fix_l, fix_t
+        return st
 
 
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
@@ -754,9 +748,6 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     if rotation_delta is not None:
         swaps_only, swaps = True, {"rotation": rotation_delta}
     L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
-    # Per point of a stat, what the event simulation adds to this model's survival (ln_ttd units) and threat (%)
-    # on the same enemy (pipeline/gear_trials.py). Empty for a fight it has not measured.
-    survival_fix, threat_fix = profile.survival_fix, profile.threat_fix
     scale = 1.0
     measure = a.get('SURVIVAL_MEASURE', 'log')
     if measure != 'log' and info0 is not None:
@@ -770,8 +761,6 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         for key, v in delta.items():
             st[key] += v * k
         L1, T1, _, _, _ = evaluate(st)
-        L1 += k * survival_fix.get(name, 0.0)
-        T1 *= 1 + k * threat_fix.get(name, 0.0) / 100
         eff[name] = (scale * (L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
     if swaps_only:
         res = {}
@@ -783,10 +772,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0,
                    info=info0, survival_scale=scale)
     for key, change in (swaps or {}).items():
-        st, fix_l, fix_t = profile.changed_sheet(key, change)
+        st = profile.changed_sheet(key, change)
         L1, T1, swap_parts, _, swap_info = evaluate(st)
-        L1 += fix_l
-        T1 *= 1 + fix_t / 100
         if rotation_delta is not None:
             return dict(parts=swap_parts, info=swap_info, sheet=st)
         res.setdefault('swaps', {})[key] = dict(

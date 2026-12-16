@@ -101,10 +101,13 @@ def last_line(result):
 def pending():
     """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date, or a str
     saying why the checkout can't be updated."""
-    upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-    if upstream.returncode != 0 or "/" not in upstream.stdout:
+    # Read the remote and its branch separately: either name may contain "/".
+    ref = git("symbolic-ref", "-q", "HEAD").stdout.strip()
+    upstream = git("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref).stdout if ref else ""
+    remote, _, merge = upstream.strip().partition("\0")
+    if not remote or not merge.startswith("refs/heads/"):
         return "the checkout's branch has no upstream branch"
-    remote, branch = upstream.stdout.strip().split("/", 1)
+    branch = merge[len("refs/heads/"):]
     fetched = git("fetch", "--quiet", remote, branch, timeout=FETCH_TIMEOUT_S)
     if fetched.returncode != 0:
         return f"fetch failed: {last_line(fetched)}"
@@ -282,7 +285,7 @@ def checkout_update(dest, state, stop_watcher, build_running=False):
         raise RefreshBusy("A build is running and no update waits.")
     if found:
         head, target = found
-        changed = git("diff", "--name-only", head, target).stdout.split()
+        changed = [name for name in git("diff", "-z", "--name-only", head, target).stdout.split("\0") if name]
         tables = touches_tables(changed)
         if build_running and tables:
             if state.get("waiting") != target:

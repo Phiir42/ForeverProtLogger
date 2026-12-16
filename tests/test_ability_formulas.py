@@ -287,7 +287,7 @@ class ShieldswornRespecTest(unittest.TestCase):
         import shieldsworn_respec as sr
         from test_talent_path import Base
         base = Base()
-        rows = sr.report(base, [1], 20, .8, .5, 8, keep_pursuit=True)
+        rows = sr.report(base, [1], 20, .8, .5, keep_pursuit=True)
         self.assertIn("Level 52", rows)
         self.assertIn("Current (no Shieldsworn)", rows)
         self.assertIn("Holy Strike", rows)

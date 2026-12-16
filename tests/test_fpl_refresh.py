@@ -1,5 +1,6 @@
 """pipeline/fpl_refresh.py: choosing the dungeon run and the rotation's reference export (no game data read)."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -341,6 +342,14 @@ class Step(unittest.TestCase):
 
 
 class Refresh(unittest.TestCase):
+    def setUp(self):
+        # refresh("sv") writes the snapshot archive beside the relative save path, so run in a scratch directory.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(tmp.name)
+        self.addCleanup(os.chdir, cwd)
+
     def test_a_failed_install_is_tried_again_and_inputs_still_updated(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

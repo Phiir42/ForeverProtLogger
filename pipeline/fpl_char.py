@@ -134,11 +134,15 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     return why
 
 
+# Inspiration, the priest buff that raises armor by 25% (config/constants.yaml buffs).
+INSPIRATION = 14893
+
+
 def inspiration_reference(snap, snaps, auras, consts, buff_info):
     """Find a consistent sheet reading without Inspiration on the same character setup."""
-    if not any(a.get("spell_id") == 14893 for a in auras):
+    if not any(a.get("spell_id") == INSPIRATION for a in auras):
         return None
-    if any(a["effects"].get("armor_pct") and a.get("spell_id") != 14893 for a in auras):
+    if any(a["effects"].get("armor_pct") and a.get("spell_id") != INSPIRATION for a in auras):
         return None
 
     def setup(s):
@@ -170,7 +174,7 @@ def inspiration_reference(snap, snaps, auras, consts, buff_info):
             buffs = classify_auras(other, consts, buff_info)
         except UnknownBuffs:
             continue
-        if any(b["effects"].get("armor_pct") or b.get("spell_id") == 14893 for b in buffs):
+        if any(b["effects"].get("armor_pct") or b.get("spell_id") == INSPIRATION for b in buffs):
             continue
         if sum(b["effects"].get("armor", 0) for b in buffs) != flat:
             continue
@@ -180,6 +184,7 @@ def inspiration_reference(snap, snaps, auras, consts, buff_info):
     if len({armor for _, _, armor in matches}) == 1:
         _, source, armor = min(matches)
         return source, armor
+    return None
 
 
 def _armor_without(armor, removed, armor_reference):

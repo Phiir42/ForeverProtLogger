@@ -26,6 +26,8 @@ jobs:
             tests/requirements-test.txt
       - run: python -m pip install -r pipeline/requirements.txt -r tests/requirements-test.txt
       - run: python -m unittest discover -s tests
+      # A test that writes into the checkout instead of its temporary directory fails the run.
+      - run: git status --porcelain --untracked-files=all; if (git status --porcelain --untracked-files=all) { exit 1 }
 
   lint:
     runs-on: ubuntu-latest
