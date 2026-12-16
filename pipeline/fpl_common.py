@@ -1,10 +1,12 @@
 """Names every part of the export shares: paths, the schema version, Stop, V and rnd."""
+import json
 import math
 import os
 
 import yaml
 
 import combatlog_lines
+import paladin_mods
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -79,3 +81,19 @@ def load_constants(path=None):
     if rows:
         consts["buffs"] = {**rows, **(consts.get("buffs") or {})}
     return consts
+
+
+ABILITY_MODS = os.path.join(REPO, "inputs", "auto", "ability-modifiers.json")
+
+
+def load_ability_mods(path=ABILITY_MODS):
+    """Give model/paladin_mods.py the event simulator's values of the item lines that change an ability
+    (pipeline/modifier_events.py's file; none when it is missing or unreadable)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            paladin_mods.load(json.load(f))
+    except (OSError, ValueError):
+        paladin_mods.load({})
+
+
+load_ability_mods()

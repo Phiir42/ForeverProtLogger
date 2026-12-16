@@ -9,6 +9,7 @@ import re
 
 import item_catalog
 import item_effects
+import paladin_mods
 
 CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
 _known = {}
@@ -42,10 +43,11 @@ def _catalog_lines(level):
     return [(line, it["id"], it["name"]) for it in item_catalog.items_near(level) for line in it.get("lines") or []]
 
 
-def _read(level):
+def _read(level, judge=True):
     """(known, reasons): [(key, effect records)] for every line the model reads, and {key: reason} for the lines it
     gives no fight value."""
-    if level not in _known:
+    slot = (level, judge, paladin_mods.loads())
+    if slot not in _known:
         known, reasons, seen = [], {}, set()
         for line, item_id, name in _candidate_lines() + _catalog_lines(level):
             key = addon_key(line)
@@ -54,18 +56,22 @@ def _read(level):
             seen.add(key)
             parsed = item_effects.parse(line)
             effects = [e for e in parsed if e["kind"] != "none"]
-            if effects:
+            why = (judge and effects and all(e["kind"] == "ability_mod" for e in effects)
+                   and paladin_mods.reason(effects))
+            if why:
+                reasons[key] = why
+            elif effects:
                 known.append((key, item_effects.with_known_rate(effects, item_id, name=name)))
             elif parsed:
                 reasons[key] = parsed[0].get("reason") or "no fight value"
-        _known[level] = (known, reasons)
-    return _known[level]
+        _known[slot] = (known, reasons)
+    return _known[slot]
 
 
-def known_lines(level=None):
+def known_lines(level=None, judge=True):
     """[(key, effect records)] for every effect line the model reads (not "no fight value") of the candidate lists
     and, given your level, of the catalog items near it."""
-    return _read(level)[0]
+    return _read(level, judge)[0]
 
 
 def line_reasons(level=None):
