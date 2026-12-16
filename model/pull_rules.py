@@ -419,6 +419,7 @@ class Setup:
     light_judged_heal: float = 0.0
     light_seconds: float = WISDOM_JUDGED_SECONDS
     justice_stun_seconds: float = 0.0  # Seal of Justice's stun (tooltip); 0 models none
+    ret_changes: tuple = ()  # (seconds, active) from the player's native Retribution Aura events
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None

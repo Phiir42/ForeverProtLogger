@@ -416,6 +416,29 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(r.damage_by_source["ret_aura"], 8 * per_hit)
         self.assertAlmostEqual(r.threat_by_source["ret_aura"], 8 * per_hit * 1.8 * 1.9)
 
+    def test_recorded_retribution_changes_gate_swings_and_specials(self):
+        s = setup(char=dict(BLOCK=-50.0, DODGE=-50.0, PARRY=-50.0, DEF=m.FIGHT["MOB_LVL"] * 5 - 125),
+                  talents=dict(REDOUBT=0.0))
+        def aura(t, event, source="tank"):
+            return dict(t=t, event=event, name="Retribution Aura", source=source, target="tank")
+        events = [aura(1, "applied", "ally"), aura(2, "applied"), aura(4, "removed")]
+        t = dict(carry_in=dict(auras=[]), aura_events=events, length=6)
+        recorded = report.recorded_retribution(s, t, "tank")
+        self.assertFalse(recorded.values["RET"])
+        specials = ((1.5, 0), (2.5, 0), (4.5, 0))
+        enc = ps.Encounter(mobs=mobs(1, swing_times=(1, 2, 3, 4)), max_seconds=6,
+                           other_hits=tuple((at, 10) for at, _ in specials), melee_specials=specials)
+        r = one(recorded, enc, ps.Start(mana=0, seal=None))
+        per_hit = s.values["RET_BASE"] + s.values["C_RET"] * s.char["SP"]
+        self.assertAlmostEqual(r.damage_by_source["ret_aura"], 3 * per_hit)
+        self.assertTrue(s.values["RET"])
+        t["aura_events"] = events[-1:]
+        self.assertTrue(report.recorded_retribution(s, t, "tank").values["RET"])
+        t["aura_events"] = []
+        self.assertIs(report.recorded_retribution(s, t, "tank"), s)
+        t["carry_in"]["auras"] = [aura(-1, "applied")]
+        self.assertTrue(report.recorded_retribution(recorded, t, "tank").values["RET"])
+
     def test_lights_fury_absorbs_a_share_of_the_latest_seal_hit(self):
         enc = ps.Encounter(mobs=mobs(4), max_seconds=60)
         for seed in range(5):

@@ -14,7 +14,7 @@ import recordings
 import enemy_observations as enemy_profiles
 import healer_observations as incoming_healing
 from replay_defense import (
-    NO_ROLL, hidden_blocks as hidden_blocks, swing_check, validation_encounter,
+    recorded_retribution, NO_ROLL, hidden_blocks as hidden_blocks, swing_check, validation_encounter,
     unblocked_absorbs as unblocked_absorbs, with_priest_shields as with_priest_shields,
     with_recorded_swings as with_recorded_swings,
 )
@@ -538,6 +538,7 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
     recorded crit, Iron Creed and the Krol'dok bonuses. Sets weapon_range, combat_exit, crit_snapshot and
     creed_rank on row."""
     encounter = replace(encounter, replay_to_end=True)
+    setup = recorded_retribution(setup, trace, consts["character"]["guid"])
     if "weapon_snapshot" in row:
         row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
     when = fpl_sv.epoch_of(saved["start"])

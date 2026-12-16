@@ -9,7 +9,7 @@ from ability_formulas import physical_share
 from pull_events import (
     _ARRIVE, _LEAVE, _MOB_SWING, _TICK, _WAKE, _CAST, _MANA, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
     _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT, _MAGIC,
+    _SPECIAL_REDOUBT, _MAGIC, _RET_CHANGE,
 )
 from pull_rules import (
     EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
@@ -84,7 +84,8 @@ class PullInit:
         self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
                             + a["BV_OFFSET"])
         self.ret_on = bool(a["RET"])
-        self.melee_specials = dict(encounter.melee_specials) if self.ret_on and encounter.melee_specials else None
+        can_retaliate = self.ret_on or setup.ret_changes
+        self.melee_specials = dict(encounter.melee_specials) if can_retaliate and encounter.melee_specials else None
         if self.melee_specials:
             # Additional aura rolls must not change the swing rolls in paired trials.
             self.rng_special_ret = _stream(seed, "special_ret")
@@ -272,6 +273,8 @@ class PullInit:
         # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
         for when, pool, end in encounter.priest_shields:
             self._push(when, _PRIEST_SHIELD, (pool, end))
+        for when, active in setup.ret_changes:
+            self._push(when, _RET_CHANGE, active)
         for when, active in setup.fury_changes:
             self._push(when, _FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:

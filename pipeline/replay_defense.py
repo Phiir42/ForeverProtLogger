@@ -16,6 +16,22 @@ NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reache
 BLOCK_WINDOW_MS = 120
 
 
+def recorded_retribution(setup, trace, me):
+    """Follow the tank's own aura in historical replays. Leave the fallback intact without native evidence."""
+    def own(e):
+        return e["name"] == "Retribution Aura" and e.get("source") == me and e.get("target") == me
+
+    carried = any(own(e) for e in trace["carry_in"]["auras"])
+    changes = tuple((e["t"], e["event"] != "removed") for e in trace["aura_events"]
+                    if own(e) and e["event"] in ("applied", "removed")
+                    and 0 <= e["t"] <= trace["length"])
+    if not carried and not changes:
+        return setup
+    # A first removal establishes activity even when the log started after application.
+    active = carried or not changes[0][1]
+    return replace(setup, values=dict(setup.values, RET=active), ret_changes=changes)
+
+
 def _possible_block(hit):
     # No block response followed any of 38 fully absorbed critical swings in the historical replays.
     return hit.get("miss_type") == "ABSORB" and not hit.get("crit")

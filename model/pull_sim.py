@@ -36,7 +36,7 @@ from pull_attacks import YourAttacks
 from pull_events import (
     _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
     _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT, _MAGIC,
+    _SPECIAL_REDOUBT, _MAGIC, _RET_CHANGE,
 )
 from pull_incoming import EnemyActions
 from pull_init import PullInit, _stream  # noqa: F401  (tests read pull_sim._stream)
@@ -91,6 +91,12 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self._init_start(start)
         self._init_tallies(start, seed)
         self._queue_events(casts, seed)
+
+    def _external_mana(self, amount):
+        """Recorded drains and gains count only the mana actually lost or restored."""
+        before = self.mana
+        self.mana = min(self.max_mana, max(0.0, self.mana + amount))
+        self.mana_gained["events"] += self.mana - before
 
     def _set_fury(self, active):
         self.mult = threat_multipliers(self.setup, active)
@@ -623,6 +629,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 self.cast(arg[0], arg[1], forced=True)
             elif kind == _PRIEST_SHIELD:
                 self.priest_pool, self.priest_end = arg
+            elif kind == _RET_CHANGE:
+                self.ret_on = arg
             elif kind == _FURY_CHANGE:
                 self._set_fury(arg)
                 if not arg:
@@ -665,9 +673,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 elif source is not None or len(arg) == 2 or arg[2] not in self.dispelled:
                     self._other_damage(arg, when)
             elif kind == _MANA:
-                before = self.mana
-                self.mana = min(self.max_mana, max(0.0, self.mana + arg))
-                self.mana_gained["events"] += self.mana - before
+                self._external_mana(arg)
             elif kind == _EXTRA:
                 if self.focus is not None:
                     self._landed(self.focus)
@@ -733,7 +739,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         elif source is None or self.state[source] == 1:
             damage = self._absorb(amount, when)
             self._take(damage, "other", when)
-            if self.died_at is None and damage > 0 and self.melee_specials and source is None and len(arg) == 2:
+            if (self.died_at is None and damage > 0 and self.ret_on and self.melee_specials
+                    and source is None and len(arg) == 2):
                 attacker = self.melee_specials.get(when)
                 if attacker is not None:
                     self._retaliate(attacker, self.rng_special_ret.random())
