@@ -89,7 +89,8 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
   and tool caches are in `.gitignore`. The addon loads `ItemScoreData.lua`, `RotationData.lua` and
   `AdviceData.lua`, which the PC builds and `deploy.ps1` or the refresh installs.
 - Game logs and SavedVariables stay on the PC. A test that needs recorded data reads a small tracked fixture in
-  `tests/fixtures/` or skips when the local file is missing.
+  `tests/fixtures/` or skips when the local file is missing. A fixture cut from a log or SavedVariables replaces
+  every player's name and GUID, as `tests/make_replay_fixture.py` does for `tests/fixtures/replay/`.
 - A fixture whose bytes matter has its line endings fixed in `.gitattributes`.
 
 ## Addon cost
@@ -145,5 +146,6 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - Five files are over 1,000 lines and 36 Python functions over 100 (the lists in `tests/test_size_limits.py`).
   Lua function length is not checked; `ItemScores.lua`'s tooltip handler is about 390 lines and
   `RotationPanel.lua`'s `R.refresh` about 250.
-- The tests that compare the parser and the simulator with recorded logs need the owner's logs and
-  SavedVariables, so CI skips them (29 tests).
+- Most tests that compare the parser and the simulator with recorded logs need the owner's logs and
+  SavedVariables, so CI skips them (29 tests). CI runs one such comparison: `tests/test_replay_fixture.py` exports
+  and replays 7 Maraudon pulls from the anonymised 10-minute fixture.
