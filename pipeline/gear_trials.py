@@ -186,6 +186,25 @@ def reduced_hits(cases, swings):
             for w, (sheet, enc, start) in cases]
 
 
+def cap_steps(cases, field):
+    """Signed percentage points on the current roster, ending where every enemy is capped."""
+    import ability_formulas as af
+    char = cases[0][1][0].char
+    levels = {mob.level for _, (_, enc, _) in cases for mob in enc.mobs}
+    entries = ("OWN_MISS", "CONS_MISS") if field == "HIT" else ("MOB_DODGE", "MOB_PARRY")
+    cap = max(af.hit_table(char["LEVEL"], level, 0)[key] for level in levels for key in entries)
+    current = char[field]
+    # Half a point resolves the 4.5% hit sheet near even-level melee cap. One and two
+    # points cover typical swaps. Wider changes interpolate to the attainable limits.
+    steps = {0., -current, cap - current}
+    for magnitude in (.5, 1., 2., PERCENT_STEP):
+        for sign in (-1, 1):
+            step = magnitude * sign
+            if 0 < current + step < cap:
+                steps.add(step)
+    return sorted(steps)
+
+
 def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0):
     """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
 
@@ -210,15 +229,28 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
         return (100 * math.log(reference["survival"] / row["survival"]) / step,
                 100 * (row["value"] / reference["value"] - 1) / step)
 
-    measured = {}
+    measured, curves = {}, {}
     for name, (delta, step) in ch.model.stat_steps(base.char, {}, base.talents, base.values).items():
-        step = PERCENT_STEP if step == 1 else step
-        trials = [(w, (changed(case, delta, step), enc, start))
-                  for w, (case, enc, start) in cases]
-        result = play(trials)
-        if result["survival"] <= 0:
-            return None
-        measured[name] = effects(result, step)
+        field = {"Hit (1%)": "HIT", "Expertise (1%)": "EXP"}.get(name)
+        steps = cap_steps(cases, field) if field else [PERCENT_STEP if step == 1 else step]
+        points = []
+        for amount in steps:
+            if not amount:
+                points.append((0., 0., 0.))
+                continue
+            trials = [(w, (changed(case, delta, amount), enc, start)) for w, (case, enc, start) in cases]
+            result = play(trials)
+            if result["survival"] <= 0:
+                return None
+            if field:
+                points.append((amount, *effects(result, 1.)))
+            else:
+                measured[name] = effects(result, amount)
+        if field:
+            curves[name] = points
+            # A gain above the last breakpoint has exactly the value at the cap.
+            _, survival, threat = next((p for p in points if p[0] >= 1.), points[-1])
+            measured[name] = survival, threat
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
@@ -229,6 +261,8 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
         measured[key] = effects(reduced, REDUCTION_STEP)
     return dict(survival={n: x / stamina for n, (x, _) in measured.items()},
                 threat={n: y / (scale * stamina) for n, (_, y) in measured.items()},
+                curves={name: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+                        for name, points in curves.items()},
                 pulls=summary["pulls"], shapes=len(cases), runs=runs, scale=scale)
 
 

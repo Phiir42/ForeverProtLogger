@@ -54,6 +54,23 @@ class Prices(unittest.TestCase):
         self.assertEqual(samples, history["samples"])
         self.assertEqual((fight["ZONE"], fight["BOSS_PROFILE"], fight["MOB_LVL"]), ("Alcaz", 0, 49))
 
+    def test_hit_cap_has_different_gain_and_loss_values(self):
+        d = inputs()
+        d["event_weights"]["curves"] = {"Hit (1%)": [[-2, -1, -3], [-1, -.5, -1], [0, 0, 0]]}
+        delta = {k: {"Hit (1%)": v} for k, v in (("up", 2), ("down", -1), ("middle", -1.5))}
+        survival = {}
+        values = model_modes.swap_values(model, d, [], delta, general=False, survival=survival)
+        self.assertEqual(values, dict(up=0, down=-2.5, middle=-4.75))
+        self.assertEqual(survival["middle"], -.75)
+
+    def test_steps_cover_both_sides_and_stop_at_the_actual_roster_cap(self):
+        sheet = setup(char=dict(LEVEL=52, HIT=5, EXP=0))
+        cases = [(1, (sheet, ps.Encounter(mobs=mobs(level=52)), ps.Start(mana=0)))]
+        steps = gear_comparison.cap_steps(cases, "HIT")
+        self.assertIn(-1, steps)
+        self.assertEqual((steps[0], steps[-1]), (-5, 0))
+        self.assertEqual(gear_comparison.cap_steps(cases, "EXP")[0], 0)
+
     def test_stat_only_item_uses_the_event_price_without_rate_calculation(self):
         d = inputs()
         survival = {}

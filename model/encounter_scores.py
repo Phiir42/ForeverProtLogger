@@ -187,6 +187,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"),
                 rows=rows, replacements=replacements,
+                curves={name: [[x, s + inputs["ASSUMPTIONS"]["LAM"] * t, s] for x, s, t in points]
+                        for name, points in inputs.get("event_weights", {}).get("curves", {}).items()},
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
                 enchants=enchant_values.values(model_module, data, inputs, pulls, errors, _item_values),
                 worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]),
@@ -317,7 +319,7 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         elif loc == "INVTYPE_SHIELD":
             notes.append("Shield block chance and Holy Shield not counted")
         hit = lose.get("Hit (1%)", 0)
-        if hit > 0 and zero_misses:
+        if hit > 0 and zero_misses and not inputs.get("event_weights", {}).get("curves"):
             notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
         notes += model_modes.unscored_caveats(worn)
         swaps[slot] = {k: -v for k, v in lose.items()}
