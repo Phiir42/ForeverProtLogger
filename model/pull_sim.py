@@ -44,7 +44,7 @@ from pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
     EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result,
-    Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
+    Priority, WISDOM as WISDOM, REPENTANCE, HOLY_SHOCK,
     HOLY_WRATH,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.
@@ -498,7 +498,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _cast_judgement(self, name, target, now, forced):
         if self.seal is not None and self.seal_end > now + EPS:
-            i = target if target is not None and self.state[target] == 1 else self._judge_target()
+            # In Alcaz 86 of 136 pack Fury Judgements matched focus, 46 matched minimum threat.
+            i = target if target is not None and self.state[target] == 1 else self.focus
             seal = self.seal
             if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
                 chance, share = self.setup.judgement_return
@@ -583,18 +584,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.swing_ver += 1                  # the swing that was due waits for the end of the cast
         self._push(self.cast_end, _FINISH, self.cast_ver)
         return True
-
-    def _judge_target(self):
-        """Judgement goes on the engaged enemy with the least of your threat (its taunt is worth most there);
-        with Seal of the Crusader or of Wisdom up it goes on the kill target."""
-        if self.seal in (CRUSADER, WISDOM):
-            return self.focus
-        best = None
-        for i in range(self.n):
-            if (self.state[i] == 1 and not (self.turned is not None and self.fleeing(i))
-                    and (best is None or self.threat[i] < self.threat[best])):
-                best = i
-        return best
 
     # ----- the run -----
     def run(self):
