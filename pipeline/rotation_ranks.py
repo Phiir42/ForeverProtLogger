@@ -7,7 +7,7 @@ import _paths  # noqa: F401  (model/ on the import path)
 import ability_formulas as af
 import fpl_items
 import fpl_sv
-from rotation_search import GROUND
+from cast_replay import GROUND
 
 
 def missing_ranks(bases, level):

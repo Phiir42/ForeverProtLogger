@@ -75,7 +75,7 @@ The first table uses combat log damage, mana readings and casts. The addon recor
 
 The Effects section lists debuffs on you and effects other players or pets placed on enemies you fought. Expand a pull to see casters, targets, spell IDs, known ranks, timing, stack changes and overlapping hits. The summary counts effect records, so refreshing an effect does not add a second record. The native log labels some beneficial spells as debuffs. Missing events can leave the start or end uncertain. See [pull records](capture.md#pull-record-schema-1) for the exported fields.
 
-The second table compares two simulations on the selected snapshot. The timed search knows when the pull ends and can spend more mana. Check ending mana and the cast changes before trying a sequence. An asterisk marks a replay that conflicts with the modeled global cooldown. These comparisons are excluded from the total threat change. The cast review explains missing comparisons and the report lists excluded export records.
+The second table compares two simulations on the selected snapshot. The event comparison can spend more mana than the recorded casts. Check ending mana and the cast changes before trying a sequence. An asterisk marks a replay that conflicts with the modeled global cooldown. These comparisons are excluded from the total threat change. The cast review explains missing comparisons and the report lists excluded export records.
 
 ### Rotation comparison
 
@@ -91,9 +91,11 @@ Run this from the repository root to compare the current gear and talents with t
 
 The addon has since slimmed snapshot #2, so the first command now stops. The reference export made before that still works: `rotation_report.py` checks a reference export against its saved snapshot, and accepts a slimmed one when the addon's text archive gives back every equipped item tooltip.
 
-The report compares the recorded cadence, a priority order shared across each profile, and a sequence optimized for each pull. Both alternatives aim to increase total threat while retaining modeled damage prevention. The shared priority uses an aggregate prevention requirement. The timed search applies the requirement to each pull. It preserves recorded utility casts and their resource costs. Its knowledge of enemy lifetimes and incoming swings makes it a retrospective comparison. A second shared-priority comparison requires each pull to retain its ending mana as well as its prevention. A holdout check chooses the primary shared priority on the other pulls when a profile has multiple samples.
-
-The search defaults to half-second decisions and up to 128 candidate states at each decision point. The optional `--refine` pass tries quarter-second decisions with 256 states and retains the better qualifying sequence. Use `--step` and `--beam-width` to set the initial resolution. The original timestamps, predicted alternatives, ending mana, constraint discrepancies and encounter assumptions are available in the local results. The [rotation guide](../model/forever-prot-rotation.md) also contains the earlier level-45 analysis.
+The [rotation report](reports.md#recorded-pulls-against-other-priorities-rotation_reportpy) runs eight
+paired event trials per order and sixteen with `--refine`. It compares the recorded sequence, the shared order,
+an order fitted to each pull, a shared order preserving ending mana, and a held-out comparison. It keeps
+utility casts and their costs. The rule checks survival before threat and damage. These comparisons use
+the recorded encounters. The addon uses cumulative orders.
 
 ### Rotation from game formulas
 
@@ -106,7 +108,11 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 `--length` and `--start-mana` set the pull (default: the export's median pull), `--mob-armor` the armor (default: the export's, or an estimate from the mob level), `--recorded` uses the sheet with its buffs, and `--set SP=120 AP=500 MOB_RAW_HIT=500` changes character and enemy values (a different AP moves the weapon's damage). `--check` compares the formula values with each export's log values and runs the search with both. `rotation_report.py --formulas` uses the same formula values for the recorded pulls. `build_item_scores.py --formulas` scores gear with them, for each encounter's enemy level.
 
-The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. In `rotation_theory.py`, `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
+The event comparison reports cast times for the first trial and average outcomes over sixteen trials.
+`--min-prevention 0.9` requires 90% of the best reduction in incoming damage compared with an idle rotation.
+`--boss` includes Crusader opener trials on one boss. `--shieldsworn` adds the talent when the character
+can learn it. Recorded enemies can supply direct spells to block. A described fight supplies only swings.
+The [respec report](talents.md#pricing-the-shieldsworn-respec-shieldsworn_respecpy) compares the point costs.
 
 `pipeline/talent_path.py --inputs <export>` orders the talent points from the saved build to level 60 with the same simulator: one point per level, each build valued against today's in Stamina equivalents, and the order chosen by the sum over the levels. `--drop "Pursuit of Justice"` adds the order with that talent's points freed, to show what keeping it costs. `pipeline/consumables.py --inputs <export>` values the consumables in [`config/consumables.yaml`](../../config/consumables.yaml) with the stat model and ranks them by value per gold per hour, at the prices of your last Auctionator scan. [PC tools](talents.md#talent-order-to-60-talent_pathpy) has the options of both. `pipeline/advice_data.py` writes the order and the consumables by group as `AdviceData.lua` for the addon ([Rotation in game](../user-guide.md#rotation-in-game)).
 

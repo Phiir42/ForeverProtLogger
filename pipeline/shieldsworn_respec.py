@@ -22,7 +22,7 @@ import argparse
 import itertools
 from pathlib import Path
 
-import rotation_theory as rt
+import rotation_character as rt
 import talent_planning as tp
 from generated import write_atomic
 import fpl_common

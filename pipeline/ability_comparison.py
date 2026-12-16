@@ -5,7 +5,7 @@ from pathlib import Path
 import gear_comparison as gc
 import build_item_scores as gear
 import pull_sim_report as replay
-import rotation_theory as rt
+import rotation_character as rt
 from generated import write_atomic
 import fpl_common
 import fpl_sv

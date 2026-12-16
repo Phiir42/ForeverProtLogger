@@ -32,7 +32,7 @@ def changed(setup, delta, step):
         c["HOLY_CRIT"] = c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
     if "SCRIT" in delta:
         c["HOLY_CRIT"] += step * delta["SCRIT"]
-    # Sheet weapon damage includes AP at the unhasted weapon speed (rotation_theory.Character).
+    # Sheet weapon damage includes AP at the unhasted weapon speed (rotation_character.Character).
     for key in ("W_MIN", "W_MAX"):
         c[key] += step * delta.get("AP", 0) * (c.get("W_SPEED") or c["SPEED"]) / 14
     return replace(setup, char=c, values=a,

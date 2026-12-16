@@ -5,7 +5,7 @@ import unittest
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 from rotation_ranks import consecration_ranks
-from rotation_search import Action, GROUND, RotationRules
+from cast_replay import Action, GROUND, RotationRules
 
 
 def snapshot(level, sp, amounts):

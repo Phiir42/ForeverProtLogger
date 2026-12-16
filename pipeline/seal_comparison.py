@@ -25,7 +25,7 @@ import model_modes
 import combatlog_lines
 import pull_sim as ps
 import rotation_cumulative
-import rotation_theory as rt
+import rotation_character as rt
 import rotation_cumulative as history
 
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")

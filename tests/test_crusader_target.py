@@ -3,7 +3,7 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import recorded_casts as rr
-from rotation_search import Action, RotationRules, optimize, replay
+from cast_replay import Action, RotationRules, replay
 
 
 DEBUFF = "Judgement of the Crusader"
@@ -90,15 +90,14 @@ class CrusaderTarget(unittest.TestCase):
                                            (5, rr.SWIFT), (6, rr.STRIKE)], **fight)
         self.assertEqual(result.threat, 12)
 
-    def test_unrecorded_judgement_ends_with_last_contact_and_search_can_reapply(self):
+    def test_unrecorded_judgement_ends_with_last_contact_and_a_later_judgement_can_reapply(self):
         fight = settings({"A": enemy(last=2), "B": enemy(first=3)})
         r = RotationRules(100, {rr.JUDGE: Action(0, cooldown=3, gcd=False),
                                 rr.STRIKE: Action(0, cooldown=1, crusader_threat=10, requires_target=True)})
         result = replay(r, 10, 100, [(.5, rr.JUDGE), (2, rr.STRIKE), (4, rr.STRIKE)], **fight)
         self.assertEqual(result.threat, 10)
-        best = optimize(r, 10, 100, step=1, beam_width=32, **fight)
-        self.assertGreaterEqual(sum(name == rr.JUDGE for _, name in best.casts), 2)
-        self.assertGreater(best.threat, 30)
+        repeated = replay(r, 10, 100, [(.5, rr.JUDGE), (2, rr.STRIKE), (3.5, rr.JUDGE), (4, rr.STRIKE)], **fight)
+        self.assertEqual(repeated.threat, 20)
 
     def test_unobserved_theory_fight_keeps_ordinary_duration_and_refresh(self):
         r = rules(crusader_debuff_duration=2)

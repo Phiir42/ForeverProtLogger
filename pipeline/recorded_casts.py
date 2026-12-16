@@ -14,10 +14,10 @@ import mana_order
 import rotation_conditions
 import rotation_observations as observations
 from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT, WISDOM
-from rotation_theory import pull_actions
+from rotation_character import pull_actions
 from rotation_ranks import consecration_ranks
 from rotation_calibration import calibrate
-from rotation_search import Action, RotationRules, replay
+from cast_replay import Action, RotationRules, replay
 
 CORE = {FURY, CRUSADER, WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT, HAMMER}
 
@@ -344,12 +344,12 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
             current_pool = observed_mana + char["MANA"] - ref_char["MANA"]
             sp = char["SP"] + (cond["spell_power"] - ref_char["SP"] if cond["spell_power"] is not None else 0)
             if formulas:  # ability values from game formulas (rotation_theory.py), not the logs' averages
-                from rotation_theory import with_formulas
+                from rotation_character import with_formulas
                 calibration = with_formulas(data, snap, char, fight.get("MOB_LVL", inputs["FIGHT"]["MOB_LVL"]))
             else:
                 calibration = data
             from pull_haste import replay_fight
-            from rotation_theory import sheet_haste
+            from rotation_character import sheet_haste
             observed = replay_fight(fight, saved, inputs, sheet_haste=sheet_haste(data, "buff_independent"))
             fields, direct, evidence = calibrate(model, calibration, observed, spells, mana=current_pool, spell_power=sp)
             fields["consecration_primary_threat_per_tick"] *= coverage["fraction"][0]

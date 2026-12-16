@@ -18,7 +18,7 @@ import recordings
 import rotation_cumulative
 import rotation_observations as observations
 from rotation_ranks import _learned, trainer_check
-import rotation_theory as rt
+import rotation_character as rt
 import seal_planner
 
 

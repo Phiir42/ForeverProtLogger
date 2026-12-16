@@ -471,7 +471,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   Forecasts with readable ending mana appear under `planMana` in the accuracy report. During the first
   second the addon saves the opening objective and estimated total spend in `duration` even if mana is hidden.
   The offline report compares this estimate and the profile baseline on the same native mana readings.
-- **Next ability.** The highlight repeats `rotation_search.run_priority`'s skips. It times seals, Holy Shield and
+- **Next ability.** The highlight repeats the event priority's eligibility checks. It times seals, Holy Shield and
   Consecration from the player's own `UNIT_SPELLCAST_SUCCEEDED` events with the durations from the export.
   Crusader and Wisdom Judgements track the last judged seal per readable target GUID. A timer without
   an ID only applies until the next target change. For one known boss NPC, the opener comparison prefers

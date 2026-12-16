@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 import forever_prot_weights_model as model
-import rotation_theory as rt
+import rotation_character as rt
+import rotation_theory as cli
 import pull_sim_report as replay
 from test_ability_formulas import spellbook
 
@@ -74,7 +75,7 @@ class TheoryHaste(unittest.TestCase):
         ch.spells = {name: self.ch.spells[name] for name in (rt.FURY, rt.STRIKE, rt.JUDGE)}
         self.assertAlmostEqual(ch.char["W_MIN"] - recorded["W_MIN"], 1.9)
         self.assertAlmostEqual(ch.char["W_MAX"] - recorded["W_MAX"], 1.9)
-        report = rt.theory(ch, None, [1], 1.4, 1, width=1)
+        report = cli.theory(ch, None, [1], 1.4, 1)
         self.assertIn("1.652 s", report)
         self.assertIn("1.304 s global cooldown", report)
         self.assertIn("Holy Strike 1", report)

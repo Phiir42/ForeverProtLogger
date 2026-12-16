@@ -26,6 +26,8 @@
 
 ### Changed
 
+- The theory report compares event priorities and shows how removing each ability changes the result.
+  The timed rate optimizer is retired. The separate payment audit replays supplied casts.
 - The event simulator applies haste once to global cooldowns, including casts before combat.
   Holy Strike keeps its 1.5 second global cooldown.
 - Shieldsworn allows direct spell blocks for six seconds after Holy Strike. The simulator

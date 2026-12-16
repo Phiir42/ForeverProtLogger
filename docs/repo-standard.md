@@ -126,17 +126,14 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 
 ## Where the repository does not meet this yet
 
-- `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
-  the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
-  by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
-  changes results and needs its own comparison on recorded runs.
+- `pull_chain.py` tests fixed cast lists and recovery gaps with the payment audit in `model/cast_replay.py`.
+  The performance and rotation reports use event simulations for their priority comparisons. The chain
+  diagnostic still estimates threat and prevention analytically when it compares recorded schedules.
 - Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
   grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
   Entries from 16 December on use the groups.
-- 29 modules with a command line are also imported by other modules (`pull_sim_report` by 17, `rotation_theory`
-  by 13), against the shared-code rule above. `tests/test_import_graph.py` lists them in
-  `SHARED_SCRIPTS`, which may only shrink; the shared functions belong in library modules that no command line
-  lives in, as `fpl_build.py` is for `fpl_export.py` and `combatlog_pulls.py` for `parse_combatlog.py`.
+- 23 modules with a command line are also imported by other modules. `tests/test_import_graph.py` lists them in
+  `SHARED_SCRIPTS`, which may only shrink. Shared functions belong in modules without a command line.
 - The analytical model still supplies weapon and item effect comparisons, set searches, and fallback weights
   for bands without usable trials. The event simulator supplies the live stat weights when those trials exist.
 - No file is over 1,000 lines. Four Python functions are over 100 lines (the list in `tests/test_size_limits.py`): the

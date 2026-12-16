@@ -9,7 +9,7 @@ import build_item_scores as gear
 import rotation_cumulative as history
 import pull_sim as ps
 import pull_sim_report as replay
-import rotation_theory as rt
+import rotation_character as rt
 import fpl_common
 import fpl_sv
 import model_modes

@@ -10,7 +10,7 @@ import forecast_accuracy as fa
 import json
 import rotation_data as rd
 import rotation_conditions as rc
-from rotation_search import Action, RotationRules, replay
+from cast_replay import Action, RotationRules, replay
 
 
 class DungeonHistory(unittest.TestCase):

@@ -7,7 +7,7 @@ import unittest
 from harness import CORE_FILES, ROTATION_FILES, Game
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-from rotation_search import Action, RotationRules, run_priority
+from test_pull_sim import mobs, setup, one, ps
 
 ROTATION = ROTATION_FILES     # Rotation.lua and its parts, in .toc order
 NAMES = ("Judgement", "Swift Judgement", "Seal of Fury", "Seal of the Crusader", "Holy Strike", "Holy Shield",
@@ -2341,15 +2341,16 @@ class RotationDisplay(Base):
         self.assertEqual(self.text("next"), "Next: Seal of Fury")     # before the pull with no seal up
 
 class RotationParity(Base):
-    """The display's picks match rotation_search.run_priority on the same rules over a fight with one target."""
+    """The display's picks match the event simulator on the same rules over a fight with one target."""
 
     def test_first_casts_match_the_model(self):
         priority = PACK[:-1]
-        actions = {n: Action(1, RULES[n]["cooldown"], RULES[n]["gcd"], threat=10, requires_target=n in
-                             ("Judgement", "Swift Judgement", "Holy Strike"), seal=n if n.startswith("Seal") else None)
-                   for n in priority}
-        rules = RotationRules(10000, actions)
-        casts = run_priority(rules, 30, 10000, priority, step=0.5, target_counts=((0, 1),)).casts
+        from dataclasses import replace
+        spells = {n: ps.Spell(cost=1, cooldown=RULES[n]["cooldown"], gcd=1.5 if RULES[n]["gcd"] else 0)
+                  for n in priority}
+        sheet = replace(setup(char=dict(MANA=10000)), spells=spells)
+        enc = ps.Encounter(mobs=mobs(swing_times=()), max_seconds=30)
+        casts = one(sheet, enc, ps.Start(mana=10000, seal=None), policy=ps.Priority(priority)).casts
         self.assertGreater(len(casts), 12)
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})

@@ -50,7 +50,7 @@ import pull_sim_report as replay
 import rotation_conditions
 import rotation_cumulative
 import rotation_observations as observations
-import rotation_theory as theory
+import rotation_character as theory
 import sim_errors
 
 import ability_formulas as af
@@ -488,7 +488,7 @@ class Template:
         self.reckoning_block = model_modes.merged(self.base.model, data, "recorded")[0]["TALENTS"]["RECK_BLOCK"]
 
     def character(self, level, record, others, cast_ids, dual):
-        """(rotation_theory.Character, measured values, talent ranks) for a pull at this level, measured on
+        """(rotation_character.Character, measured values, talent ranks) for a pull at this level, measured on
         `others`, the other pulls of its log at the level."""
         m = measure(others, level, dual)
         ranks = talent_ranks(record, self.names)

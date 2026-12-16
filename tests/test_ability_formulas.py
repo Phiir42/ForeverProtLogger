@@ -1,6 +1,5 @@
 """Tests for model/ability_formulas.py and pipeline/rotation_theory.py (no SavedVariables or logs needed)."""
 import unittest
-from dataclasses import replace
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
@@ -161,7 +160,7 @@ class LowLevelMobsTest(unittest.TestCase):
 class TheoryTest(unittest.TestCase):
     def setUp(self):
         import forever_prot_weights_model as m
-        import rotation_theory as rt
+        import rotation_character as rt
         self.rt = rt
         spells = {
             "Judgement": dict(mana_cost=65, cooldown=8.0, gcd=0.0),
@@ -204,17 +203,22 @@ class TheoryTest(unittest.TestCase):
         self.assertAlmostEqual(low.ground_primary_threat_per_tick, rules.consecration_primary_threat_per_tick * ratio)
         self.assertEqual((low.cost, low.family), (122, "Consecration"))
 
-    def test_search_tries_each_rank_in_place_of_the_highest(self):
-        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
-        orders = [names for names, _ in self.rt.rank_choices(rules)]
-        self.assertTrue(any("Consecration (Rank 1)" in n and "Consecration" not in n for n in orders))
-        tried, best, timed = self.rt.search(rules, 30, rules.max_mana, 3, width=8)
-        self.assertTrue(tried)
-        self.assertIs(best, tried[0])
-        self.assertGreaterEqual(timed.threat, tried[0][0] - 1e-6)
-        _, safe, _ = self.rt.search(rules, 30, rules.max_mana, 3, width=8, floor=1.0)
-        self.assertAlmostEqual(safe[3].prevented, max(t[3].prevented for t in tried))
-        self.assertEqual(tried[0][3].issues, ())
+    def test_search_tries_each_rank_and_honors_the_prevention_floor(self):
+        from test_rank_limits import example, LOW, GROUND
+        import rotation_theory as cli
+        sheet = example()[0]
+        _, rows, pick = cli.event_choices(sheet, self.fight, 3, 18, 1, floor=1.)
+        self.assertTrue(any(LOW in r["priority"] and GROUND not in r["priority"] for r in rows))
+        self.assertAlmostEqual(pick["taken"], min(r["taken"] for r in rows))
+
+    def test_only_boss_trials_can_open_with_crusader(self):
+        import rotation_theory as cli
+        from test_pull_sim import setup, ps
+        for boss in (False, True):
+            _, rows, _ = cli.event_choices(setup(), self.fight, 1, 15, 1, boss=boss)
+            options = [r["priority"] for r in rows if ps.CRUSADER in r["priority"]]
+            self.assertEqual(bool(options), boss)
+            self.assertTrue(all(o[:3] == (ps.CRUSADER, ps.JUDGE, ps.FURY) for o in options))
 
     def test_a_spellbook_entry_without_cost_or_cooldown_takes_the_models(self):
         # What rotation_observations.spell_rules reads from a slimmed entry: cost 0, no cooldowns.
@@ -251,24 +255,18 @@ class TheoryTest(unittest.TestCase):
         rules, _ = self.rt.rules_for(self.ch, self.data, dict(self.fight, MOB_LVL=24))
         self.assertNotIn("Swift Judgement", rules.actions)  # talent row 4: 15 points, level 25
 
-    def test_shieldsworn_strikes_sooner_and_echo_holy_shield_only_while_it_is_up(self):
-        from rotation_search import run_priority
-        rules, evidence = self.rt.rules_for(self.ch, self.data, self.fight)
-        sw = self.rt.with_shieldsworn(rules, evidence, self.data, self.ch.model)
-        strike = sw.actions["Holy Strike"]
-        self.assertEqual(strike.cooldown, 6.0)
-        self.assertGreater(strike.shield_echo_threat, 0)
-        self.assertGreaterEqual(strike.mana_gain, 0)
-        fight = dict(target_counts=[(0, 3)])
-        alone = run_priority(sw, 7, sw.max_mana, ["Holy Strike"], **fight)
-        plain = run_priority(replace(sw, actions=dict(sw.actions, **{"Holy Strike": replace(
-            strike, shield_echo_threat=0)})), 7, sw.max_mana, ["Holy Strike"], **fight)
-        self.assertAlmostEqual(alone.threat, plain.threat)  # no Holy Shield up: no echo
-        shielded = run_priority(sw, 7, sw.max_mana, ["Holy Shield", "Holy Strike"], **fight)
-        unechoed = run_priority(replace(sw, actions=dict(sw.actions, **{"Holy Strike": replace(
-            strike, shield_echo_threat=0)})), 7, sw.max_mana, ["Holy Shield", "Holy Strike"], **fight)
-        self.assertAlmostEqual(shielded.threat - unechoed.threat, strike.shield_echo_threat)
-
+    def test_shieldsworn_applies_once_and_only_echoes_while_shielded(self):
+        import rotation_theory as cli
+        from test_pull_sim import setup, mobs, one, ps
+        sheet = cli.sworn(setup())
+        self.assertIs(cli.sworn(sheet), sheet)
+        self.assertEqual(sheet.spells[ps.STRIKE].cooldown, 6)
+        enc = ps.Encounter(mobs=mobs(swing_times=()), max_seconds=7)
+        for shield in (0, 4):
+            start = ps.Start(mana=500, shield_left=shield)
+            result = one(sheet, enc, start, policy=ps.Priority((ps.STRIKE,)))
+            self.assertEqual(result.counts["strikes"], 2)
+            self.assertEqual(result.damage_by_source["holy_shield"] > 0, bool(shield))
 
 
 class ShieldswornRespecTest(unittest.TestCase):

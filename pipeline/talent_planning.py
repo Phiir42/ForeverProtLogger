@@ -5,7 +5,7 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
-import rotation_theory as rt
+import rotation_character as rt
 import talent_tree as tt
 from talent_effects import TalentEffects, sheet_char
 import event_replays

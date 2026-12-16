@@ -6,7 +6,7 @@ import event_replays
 import pull_sim_report
 import recorded_casts
 import rotation_cumulative
-import rotation_theory
+import rotation_character
 
 
 # Match the standard rotation comparison's paired trial count, a refresh time judgement.
@@ -30,8 +30,8 @@ def outcome(result):
 
 def cases(data, db, consts, paths, reference):
     """Use the same sheet, recorded conditions and utility costs as the rotation comparison."""
-    ch = rotation_theory.Character(data, db, consts)
-    original = rotation_theory.Character(reference, db, consts) if reference else None
+    ch = rotation_character.Character(data, db, consts)
+    original = rotation_character.Character(reference, db, consts) if reference else None
     _, rows = pull_sim_report.prepared_pulls(ch, data, db, consts, paths, formulas=False,
                                              regen_by_pull=True, reference=original)
     spells = recorded_casts.observations.replay_spells(ch.snap)

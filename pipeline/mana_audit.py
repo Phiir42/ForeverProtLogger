@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict, deque
 from statistics import median
 
-from rotation_search import EPSILON, GROUND, JUDGEMENTS, replay, spirit_credit
+from cast_replay import EPSILON, GROUND, JUDGEMENTS, replay, spirit_credit
 
 SPIRIT_PERIODS = (.5, 1, 2)
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401
 import performance_report as report
 import performance_trials as trials
-from rotation_search import Action, RotationRules, replay
+from cast_replay import Action, RotationRules, replay
 
 
 class PerformanceReport(unittest.TestCase):
