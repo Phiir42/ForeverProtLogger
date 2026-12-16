@@ -63,6 +63,22 @@ function Snap.archive(s)
     end
     local cap = math.max(math.floor(tonumber(DB.settings.keep_texts) or 3000), 1)
     for _, store in pairs(DB.texts) do Snap.pruneTexts(store, cap) end
+    Snap.dropArchivedTexts(s)
+end
+
+-- Texts last seen at or before the snapshot the installed gear scores were built from are on the PC
+-- (inputs/auto/save-copy/text-archive.json.xz, pipeline/snapshot_archive.py), which reads them back into each
+-- export. Measured on the 16 December 2026 save: DB.texts held 3.5 MB of Lua memory.
+function Snap.dropArchivedTexts(s)
+    local through = Snap.archivedThrough(s)
+    if not through or type(FPLGearScores) ~= "table" or FPLGearScores.texts_archived ~= true then return end
+    for _, store in pairs(DB.texts) do
+        if type(store) == "table" then
+            for key, e in pairs(store) do
+                if type(e) == "table" and (tonumber(e.last) or math.huge) <= through then store[key] = nil end
+            end
+        end
+    end
 end
 
 -- Over the cap, the texts last seen longest ago go first.

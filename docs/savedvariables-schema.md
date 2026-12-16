@@ -210,6 +210,10 @@ Four maps, `item`, `spell`, `talent` and `aura`. Each key is the thing's ID, `#`
 | `talent` | `entry_id:rank` | `entry_id`, `spell_id`, `name`, `rank`, `desc`, `desc_rank` |
 | `aura` | spell ID | `spell_id`, `name`, `rank`, `desc`, `lines` |
 
+Entries last seen at or before the snapshot the installed gear scores were built from are dropped when those scores
+carry `texts_archived = true`; the PC keeps them in `text-archive.json.xz` beside its save copy
+(`pipeline/snapshot_archive.py`) and `fpl_sv.load_sv` adds them back.
+
 Every entry also has `first` and `last` (snapshot IDs) and `first_time`, `last_time` (epoch s). `lines` are tooltip lines without the `v` lines and `v_left`.
 
 ### Buff descriptions (`buff_info`)

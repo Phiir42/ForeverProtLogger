@@ -47,12 +47,63 @@ def archived_snapshots(sv_path):
         return json.load(fh)
 
 
+# The addon's text archive (DB.texts) as the PC has read it, in this file beside the save copy: every entry any read
+# save held, with its first and last snapshot widened over all reads. The addon drops the entries the PC has read
+# (Snap.archive), so load_sv adds them back.
+TEXT_ARCHIVE_NAME = "text-archive.json.xz"
+TEXT_KINDS = ("item", "spell", "talent", "aura")
+
+
+def text_archive_path(sv_path):
+    return os.path.join(os.path.dirname(os.path.abspath(sv_path)), TEXT_ARCHIVE_NAME)
+
+
+def archived_text_store(sv_path):
+    """{kind: {key: entry}} from the text archive beside sv_path; {} without one."""
+    path = text_archive_path(sv_path)
+    if not os.path.isfile(path):
+        return {}
+    with lzma.open(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def text_store(db):
+    """{kind: {key: entry}} of db["texts"], with empty kinds as {}."""
+    texts = db.get("texts") if isinstance(db.get("texts"), dict) else {}
+    return {kind: dict(texts[kind]) if isinstance(texts.get(kind), dict) else {} for kind in TEXT_KINDS}
+
+
+def merge_texts(store, extra):
+    """store with extra's entries added; an entry in both keeps the earliest first and the latest last snapshot."""
+    for kind, entries in extra.items():
+        mine = store.setdefault(kind, {})
+        for key, e in entries.items():
+            have = mine.get(key)
+            if not isinstance(have, dict):
+                mine[key] = e
+                continue
+            have = mine[key] = dict(have)
+            if (saved_num(e.get("first")) or 0) < (saved_num(have.get("first")) or 0):
+                have["first"], have["first_time"] = e.get("first"), e.get("first_time")
+            if (saved_num(e.get("last")) or 0) > (saved_num(have.get("last")) or 0):
+                have["last"], have["last_time"] = e.get("last"), e.get("last_time")
+    return store
+
+
 def with_archive(db, sv_path):
-    """db with the archived snapshots older than its oldest snapshot put before its own. A snapshot the save still
-    holds is taken from the save, except that a snapshot the addon has slimmed is taken whole from the archive when
-    the archive holds it whole (the addon slims a snapshot once the PC has archived it, Snap.slimOld)."""
+    """db with the archived snapshots older than its oldest snapshot put before its own, and the archived texts
+    added to db["texts"]. A snapshot the save still holds is taken from the save, except that a snapshot the addon
+    has slimmed is taken whole from the archive when the archive holds it whole (the addon slims a snapshot once the
+    PC has archived it, Snap.slimOld). db["texts_capped"] records, per kind, whether the save's own store reached
+    settings.keep_texts, where the addon drops the texts seen longest ago."""
     if not isinstance(db, dict):
         return db
+    archived_texts_ = archived_text_store(sv_path)
+    if archived_texts_:
+        own_texts = text_store(db)
+        cap = saved_num((db.get("settings") or {}).get("keep_texts")) or 3000
+        db["texts_capped"] = {kind: len(own_texts[kind]) >= cap for kind in TEXT_KINDS}
+        db["texts"] = merge_texts(own_texts, archived_texts_)
     own = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
     archived = archived_snapshots(sv_path)
     if not archived:
@@ -141,11 +192,15 @@ def snapshots(db):
 
 
 def archived_texts(db, kind):
-    """The addon's text archive (DB.texts[kind]) as a list of entries, and whether pruning may have removed texts: the
-    addon drops the texts last seen longest ago once a kind holds settings.keep_texts (3000 by default)."""
+    """The addon's text archive (DB.texts[kind], with the PC's text archive added) as a list of entries, and whether
+    pruning may have removed texts: the addon drops the texts last seen longest ago once a kind holds
+    settings.keep_texts (3000 by default)."""
     store = (db.get("texts") or {}).get(kind) if isinstance(db.get("texts"), dict) else None
     entries = [e for e in (store.values() if isinstance(store, dict) else as_list(store)) if isinstance(e, dict)
                and saved_num(e.get("first")) is not None and saved_num(e.get("last")) is not None]
+    capped = db.get("texts_capped")
+    if isinstance(capped, dict):
+        return entries, bool(capped.get(kind))
     cap = saved_num((db.get("settings") or {}).get("keep_texts")) or 3000
     return entries, len(entries) >= cap
 
