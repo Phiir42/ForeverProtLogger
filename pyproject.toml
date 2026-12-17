@@ -110,7 +110,6 @@ module = [
     "pipeline.pull_chain",
     "pipeline.pull_replay",
     "pipeline.recorded_encounters",
-    "pipeline.replay_validation",
     "pipeline.rotation_cumulative",
     "pipeline.run_predictions",
     "pipeline.run_trials",
