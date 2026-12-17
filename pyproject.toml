@@ -100,7 +100,6 @@ module = [
     "pipeline.mana_order",
     "pipeline.modifier_events",
     "pipeline.parse_combatlog",
-    "pipeline.performance_report",
     "pipeline.performance_trials",
     "pipeline.prescore_items",
     "pipeline.pull_alternatives",
