@@ -61,73 +61,14 @@ def build(data, db, consts, paths=None, reference=None, forecasts=()):
     matched = recordings.match_recordings(data, consts, paths)
     recordings.saved_character(data, db, consts)
     zone, groups = recordings.encounter_groups(matched)
-    addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
-    labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
-    errors, traces, prepared = {}, {}, {}
-    reason = None
-    try:
-        for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
-                                                errors=errors, traces=traces):
-            prepared.update({(p.log, p.index): p for p in pulls})
-    except (ValueError, fpl_common.Stop) as exc:
-        reason = str(exc)
-    cases = {}
-    if prepared:
-        try:
-            cases = performance_trials.cases(data, db, consts, paths, reference)
-        except (ValueError, fpl_common.Stop) as exc:
-            reason = str(exc)
-    if not traces:
-        traces = rr.observations.extract_timelines(matched, consts, paths)
-    snapshots = fpl_sv.snapshots(db)
-    ranks = fpl_logvalues.spell_ranks(snapshots)
-    by_id = {s["id"]: s for s in snapshots if s.get("id")}
+    replays = _Replays(data, db, consts, paths, reference, matched, groups)
     rows = []
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
-        key = saved["log"], saved["index"]
-        trace = traces[key]
-        readings = trace.get("mana_readings", [])
-        sheet = by_id.get(saved.get("snapshot"), {})
-        spirit = rr.rotation_conditions.spirit_income(sheet)
-        recovery = []
-        if spirit is not None:
-            passive = fpl_sv.as_list(sheet["stats"]["GetManaRegen"])[1]
-            recovery = list(mana_audit.post_payment_windows(trace, passive, spirit))
-        hits = [hit for hit in trace["incoming_damage"] if hit["event"] in combatlog_lines.DAMAGE_EVENTS]
-        damage = sum(hit["amount"] for hit in hits)
-        casts = Counter({name: info["n"] for name, info in native["casts"].items()})
-        ground = [(c["t"], ranks.get(c.get("spell_id")) or f"Spell {c.get('spell_id', '?')}")
-                  for c in trace.get("casts", []) if c["name"] == rr.GROUND]
-        pull = prepared.get(key)
-        base = alt = reserve = None
-        issue = errors.get(key) or reason or "No encounter profile."
-        if pull and key in cases:
-            base, alt, issue, reserve = performance_trials.alternatives(
-                pull, cases[key], labels[key], len(rows) * performance_trials.RUNS)
-        elif pull and not reason:
-            issue = "No event case with starting mana and enemies."
-        compare_creed = (alt and not pull.actual.issues and not native["health"]["died"]
-                         and set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]}
-                         and fpl_items.talents(sheet).get("Iron Creed", (0,))[0] == 1)
-        losses = []
-        tanking = tanking_samples(saved, addons, losses)
-        rows.append(dict(saved=saved, label=labels.get(key, "Other"), damage=damage, casts=casts,
-                         last_spend=(trace.get("carry_in") or {}).get("last_spend"),
-                         burst=damage_window(hits), ground=ground, post_payment_windows=recovery,
-                         creed=creed_coverage(trace, hits, consts.get("character", {}).get("guid"),
-                                              consts.get("export", {}).get("imp_rf_min_base", 40),
-                                              alternative=alt.casts if compare_creed else None),
-                         successes=[(c["t"], c["name"]) for c in trace.get("casts", [])],
-                         effects=[dict(e, rank=ranks.get(e["spell_id"])) for e in native.get("effects", [])],
-                         died=native["health"]["died"], tanking=tanking, losses=losses,
-                         mana=[r["mana"] for r in readings], pull=pull, baseline=base, alt=alt, issue=issue,
-                         reserve=reserve,
-                         audit=mana_audit.audit(pull, trace) if pull and
-                         set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]} else None))
+        rows.append(replays.row(saved, native, len(rows)))
     report = describe(zone, data, rows)
-    report += forecast_accuracy.describe(groups, forecasts, traces)
-    if prepared:
-        plan = seal_planner.build(data, db, consts, matched, traces)
+    report += forecast_accuracy.describe(groups, forecasts, replays.traces)
+    if replays.prepared:
+        plan = seal_planner.build(data, db, consts, matched, replays.traces)
         report += ("\n## Simulation assumptions\n\n"
                    "The following plans compare simulated scenarios. Trial counts describe simulated fights. "
                    "A profile based on one recorded pull has no repeat observation to verify a plan.\n\n"
@@ -136,6 +77,84 @@ def build(data, db, consts, paths=None, reference=None, forecasts=()):
         report += "\n".join(seal_planner.describe(plan)) + "\n"
         report += pull_alternatives.describe(data, db, consts, paths)
     return report
+
+
+class _Replays:
+    """build's replays of the matched pulls (replay_groups), their event cases and timelines, and the snapshots
+    and spell ranks each report row reads. reason holds why the replays or cases stopped, when they did."""
+
+    def __init__(self, data, db, consts, paths, reference, matched, groups):
+        self.data, self.consts = data, consts
+        self.addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
+        self.labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
+        self.errors, self.traces, self.prepared, self.cases = {}, {}, {}, {}
+        self.reason = None
+        try:
+            for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
+                                                    errors=self.errors, traces=self.traces):
+                self.prepared.update({(p.log, p.index): p for p in pulls})
+        except (ValueError, fpl_common.Stop) as exc:
+            self.reason = str(exc)
+        if self.prepared:
+            try:
+                self.cases = performance_trials.cases(data, db, consts, paths, reference)
+            except (ValueError, fpl_common.Stop) as exc:
+                self.reason = str(exc)
+        if not self.traces:
+            self.traces = rr.observations.extract_timelines(matched, consts, paths)
+        snapshots = fpl_sv.snapshots(db)
+        self.ranks = fpl_logvalues.spell_ranks(snapshots)
+        self.by_id = {s["id"]: s for s in snapshots if s.get("id")}
+
+    def at_level(self):
+        """Whether every matched pull was recorded at the snapshot's level."""
+        return set(self.data["selection"]["pull_levels"]) == {self.data["snapshot"]["level"]}
+
+    def recovery(self, trace, sheet):
+        spirit = rr.rotation_conditions.spirit_income(sheet)
+        if spirit is None:
+            return []
+        passive = fpl_sv.as_list(sheet["stats"]["GetManaRegen"])[1]
+        return list(mana_audit.post_payment_windows(trace, passive, spirit))
+
+    def alternatives(self, key, pull, n_rows):
+        """(baseline, alternative, issue, reserve) of the pull's alternative orders, or the reason there are none."""
+        base = alt = reserve = None
+        issue = self.errors.get(key) or self.reason or "No encounter profile."
+        if pull and key in self.cases:
+            base, alt, issue, reserve = performance_trials.alternatives(
+                pull, self.cases[key], self.labels[key], n_rows * performance_trials.RUNS)
+        elif pull and not self.reason:
+            issue = "No event case with starting mana and enemies."
+        return base, alt, issue, reserve
+
+    def row(self, saved, native, n_rows):
+        key = saved["log"], saved["index"]
+        trace, consts, ranks = self.traces[key], self.consts, self.ranks
+        sheet = self.by_id.get(saved.get("snapshot"), {})
+        hits = [hit for hit in trace["incoming_damage"] if hit["event"] in combatlog_lines.DAMAGE_EVENTS]
+        damage = sum(hit["amount"] for hit in hits)
+        ground = [(c["t"], ranks.get(c.get("spell_id")) or f"Spell {c.get('spell_id', '?')}")
+                  for c in trace.get("casts", []) if c["name"] == rr.GROUND]
+        pull = self.prepared.get(key)
+        base, alt, issue, reserve = self.alternatives(key, pull, n_rows)
+        compare_creed = (alt and not pull.actual.issues and not native["health"]["died"] and self.at_level()
+                         and fpl_items.talents(sheet).get("Iron Creed", (0,))[0] == 1)
+        losses = []
+        tanking = tanking_samples(saved, self.addons, losses)
+        return dict(saved=saved, label=self.labels.get(key, "Other"), damage=damage,
+                    casts=Counter({name: info["n"] for name, info in native["casts"].items()}),
+                    last_spend=(trace.get("carry_in") or {}).get("last_spend"),
+                    burst=damage_window(hits), ground=ground, post_payment_windows=self.recovery(trace, sheet),
+                    creed=creed_coverage(trace, hits, consts.get("character", {}).get("guid"),
+                                         consts.get("export", {}).get("imp_rf_min_base", 40),
+                                         alternative=alt.casts if compare_creed else None),
+                    successes=[(c["t"], c["name"]) for c in trace.get("casts", [])],
+                    effects=[dict(e, rank=ranks.get(e["spell_id"])) for e in native.get("effects", [])],
+                    died=native["health"]["died"], tanking=tanking, losses=losses,
+                    mana=[r["mana"] for r in trace.get("mana_readings", [])], pull=pull, baseline=base, alt=alt,
+                    issue=issue, reserve=reserve,
+                    audit=mana_audit.audit(pull, trace) if pull and self.at_level() else None)
 
 
 def cast_text(counts):
@@ -320,45 +339,73 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
     windows, starts, valid = _creed_windows(events, carry, length)
     strikes_with_carry = [(carry["t"], -1), *strikes] if carry else strikes
     predicted = [(s, (round(s[0] + 6, 3), -1)) for s in strikes_with_carry]
-    covered = modeled = different = total = 0
-    groups = defaultdict(lambda: ([], []))
-    rf_changed = any(e.get("name") == "Righteous Fury" and e.get("target") == player
-                     for e in trace.get("aura_events", ()))
-    rf_up = any(e.get("name") == "Righteous Fury" and e.get("target") == player
-                for e in trace.get("carry_in", {}).get("auras", ()))
-    timing = None
+    rf_changed = _fury_on(trace.get("aura_events", ()), player)
     matched = len(starts) == len(strikes) and all(abs(t - cast[0]) <= .025 for t, cast in zip(starts, strikes))
-    if alternative is not None and valid and rf_up and not rf_changed and matched:
+    moved = None
+    if (alternative is not None and valid and _fury_on(trace.get("carry_in", {}).get("auras", ()), player)
+            and not rf_changed and matched):
         moved = [t for t, name in alternative if name == "Holy Strike"]
         if carry:
             moved.append(carry["t"])
-        timing = dict(swings=0, gained=0, lost=0, delta=0.0)
+    tally = _CreedTally(windows, predicted, moved, min_base if valid and not rf_changed else None)
     for hit in hits:
+        tally.add(hit)
+    comparisons = _creed_comparisons(tally.groups, trace)
+    return dict(strikes=len(strikes), starts=len(starts), valid=valid, total=tally.total, covered=tally.covered,
+                modeled=tally.modeled, different=tally.different, length=length, carry=bool(carry),
+                seconds=sum(b[0] - a[0] for a, b in windows), comparisons=comparisons, timing=tally.timing)
+
+
+class _CreedTally:
+    """creed_coverage's sums over the hits taken: damage inside logged (observed) and predicted Iron Creed windows,
+    clean swings grouped by target, armor and crushing with and without the aura, and with moved Holy Strike times
+    the swings the alternative schedule would cover differently. min_base None leaves the swing groups empty."""
+
+    def __init__(self, windows, predicted, moved, min_base):
+        self.windows, self.predicted, self.moved, self.min_base = windows, predicted, moved, min_base
+        self.covered = self.modeled = self.different = self.total = 0
+        self.groups = defaultdict(lambda: ([], []))
+        self.timing = dict(swings=0, gained=0, lost=0, delta=0.0) if moved is not None else None
+
+    def add(self, hit):
         point = hit["t"], hit["order"]
-        observed = any(a <= point < b for a, b in windows)
-        expected = any(a <= point < b for a, b in predicted)
-        total += hit["amount"]
-        covered += hit["amount"] if observed else 0
-        modeled += hit["amount"] if expected else 0
-        different += hit["amount"] if observed != expected else 0
-        if (valid and not rf_changed and hit.get("event") == "SWING_DAMAGE" and hit.get("target")
-                and hit.get("defender_armor") is not None and hit["amount"] > 0
-                and (hit.get("base") or 0) >= min_base and hit.get("school") == 1
-                and not any(hit.get(k) for k in ("blocked", "crit", "absorbed", "glancing", "resisted"))):
+        observed = any(a <= point < b for a, b in self.windows)
+        expected = any(a <= point < b for a, b in self.predicted)
+        self.total += hit["amount"]
+        self.covered += hit["amount"] if observed else 0
+        self.modeled += hit["amount"] if expected else 0
+        self.different += hit["amount"] if observed != expected else 0
+        if self.min_base is not None and _clean_swing(hit, self.min_base):
             key = hit["target"], hit["defender_armor"], bool(hit.get("crushing"))
-            groups[key][int(observed)].append(hit["amount"] / hit["base"])
-            if timing is not None:
-                timing["swings"] += 1
-                changed = any(t <= hit["t"] < round(t + 6, 3) for t in moved)
-                if changed != expected:
-                    # Remove the logged reduction once. Compare both schedules on that same base.
-                    amount = hit["amount"] / (.98 if observed else 1)
-                    timing["gained" if changed else "lost"] += 1
-                    timing["delta"] += amount * (-.02 if changed else .02)
-    comparisons = _creed_comparisons(groups, trace)
-    return dict(strikes=len(strikes), starts=len(starts), valid=valid, total=total, covered=covered,
-                modeled=modeled, different=different, length=length, carry=bool(carry),
-                seconds=sum(b[0] - a[0] for a, b in windows), comparisons=comparisons, timing=timing)
+            self.groups[key][int(observed)].append(hit["amount"] / hit["base"])
+            if self.timing is not None:
+                _add_timing(self.timing, self.moved, hit, observed, expected)
+
+
+def _fury_on(auras, player):
+    """Whether any of the aura rows is Righteous Fury on player."""
+    return any(e.get("name") == "Righteous Fury" and e.get("target") == player for e in auras)
+
+
+def _clean_swing(hit, min_base):
+    """A landed physical swing with a target, its defender armor and a base of at least min_base, and nothing that
+    changes its size besides armor: no block, crit, absorb, glance or resist."""
+    return (hit.get("event") == "SWING_DAMAGE" and hit.get("target")
+            and hit.get("defender_armor") is not None and hit["amount"] > 0
+            and (hit.get("base") or 0) >= min_base and hit.get("school") == 1
+            and not any(hit.get(k) for k in ("blocked", "crit", "absorbed", "glancing", "resisted")))
+
+
+def _add_timing(timing, moved, hit, observed, expected):
+    """Count a clean swing under the alternative Holy Strike times (moved): whether Iron Creed's 2% would cover it
+    there when the logged schedule did not, or the reverse, and the damage that changes."""
+    timing["swings"] += 1
+    changed = any(t <= hit["t"] < round(t + 6, 3) for t in moved)
+    if changed != expected:
+        # Remove the logged reduction once. Compare both schedules on that same base.
+        amount = hit["amount"] / (.98 if observed else 1)
+        timing["gained" if changed else "lost"] += 1
+        timing["delta"] += amount * (-.02 if changed else .02)
 
 
 def _creed_windows(events, carry, length):
