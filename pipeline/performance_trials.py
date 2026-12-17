@@ -63,7 +63,7 @@ def alternatives(pull, row, label, seed):
         return base, None, "Event replay failed. " + ", ".join(
             f"{t:.1f}s {name} ({reason})" for t, name, reason in base.issues), None
     keys = list(event_replays.candidate_keys(row["setup"].spells, label not in rotation_cumulative.PACKS))
-    ordinary = {} if pull.actual.issues else {"recorded": [actual]}
+    ordinary: dict[str | tuple, list] = {} if pull.actual.issues else {"recorded": [actual]}
     reserve = dict(ordinary)
     for key in keys:
         trial = event_replays.play(row, RUNS, seed, key)

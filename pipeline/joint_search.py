@@ -104,6 +104,21 @@ def play(cases_, label, order, reserve, runs, seed=0, delay=0):
                 example=example.casts, example_mana=cases_[len(cases_)//2][2].mana)
 
 
+def _omitted_spells(pool, best, runs, seed):
+    drops = []
+    for spell in best["order"]:
+        order = tuple(n for n in best["order"] if n != spell)
+        drops.append((spell, play(pool[best["label"]], best["label"], order,
+                                  best["reserve"] and ps.SHIELD in order and ps.GROUND in order,
+                                  runs, seed, best["delay"])))
+    # Mandatory spells have diagnostic rows but are outside the candidate set.
+    for name, omitted in drops:
+        if name in (ps.STRIKE, ps.GROUND,
+                    ps.BULWARK) and best["taken"] > omitted["taken"] * (1 + history.TAKEN_TOLERANCE):
+            raise ValueError(f"Removing {name} beats the survival threshold")
+    return drops
+
+
 def search(ch, summary, band, runs, rival, ready, seed=0):
     """Search items and orders together for one pack band: every loadout from loadouts with every candidate order
     (and Templar's Bulwark at the start, middle or end of a median pull when ready), on the same random streams.
@@ -117,6 +132,7 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
     if ready and ps.BULWARK not in base.spells:
         raise ValueError("Bulwark cost unavailable on this sheet")
     sheets, skipped = loadouts(ch, base, fight)
+    orders: list[tuple[tuple[str, ...], bool, float]]
     orders = [(tuple(names), keep, 0) for names, keep, _ in history.candidates(base.spells, False)]
     if ready:
         # Search budget judgement. Cover the start, middle or end of a median pull, without foreknowledge
@@ -130,17 +146,7 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
             for name, group in pool.items() for order, reserve, delay in orders]
     best = choose(rows)
     by_item = [choose([r for r in rows if r["label"] == name]) for name in pool]
-    drops = []
-    for spell in best["order"]:
-        order = tuple(n for n in best["order"] if n != spell)
-        drops.append((spell, play(pool[best["label"]], best["label"], order,
-                                  best["reserve"] and ps.SHIELD in order and ps.GROUND in order,
-                                  runs, seed, best["delay"])))
-    # Mandatory spells have diagnostic rows but are outside the candidate set.
-    for name, omitted in drops:
-        if name in (ps.STRIKE, ps.GROUND,
-                    ps.BULWARK) and best["taken"] > omitted["taken"] * (1 + history.TAKEN_TOLERANCE):
-            raise ValueError(f"Removing {name} beats the survival threshold")
+    drops = _omitted_spells(pool, best, runs, seed)
     return best, by_item, drops, skipped, len(rows)
 
 

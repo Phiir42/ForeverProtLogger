@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check trial records and separate gear controls, stat normalization and omitted spell comparisons.
 - Check item changes and condition shares and separate the two mana payment checks.
 - Check catalog and auction records and separate item stats, consumable prices and enhancement values.
 - Check gear report types and separate aura, worn item and location summaries.

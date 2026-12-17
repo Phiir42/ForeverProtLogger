@@ -79,7 +79,7 @@ def check_lines(checks):
                f"{hammer.get('gain_se', 0.0):.1f}), {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
     exorcism = checks.get("exorcism")
     if exorcism:
-        labels = ("Without Exorcism", "Exorcism early", "Exorcism last")
+        labels: tuple[str, ...] = ("Without Exorcism", "Exorcism early", "Exorcism last")
         yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
                f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
         for label, r in zip(labels, exorcism["rows"]):
