@@ -18,15 +18,13 @@ Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auctio
 Open, in order:
 
 1. Remove code only tests call (six functions listed in the audit), and retire `talent_path.py`, which `talent_events.py` replaced.
-2. Move the dated sections of `docs/parser-validation.md` to the archive; keep the current measurements there and
-   in the register.
-3. Finish retiring the rate model (`model/forever_prot_weights_model.py`): its `ASSUMPTIONS`, `TALENTS` and `FIGHT`
+2. Finish retiring the rate model (`model/forever_prot_weights_model.py`): its `ASSUMPTIONS`, `TALENTS` and `FIGHT`
    still hold values other modules read. Move each into the module that uses it, with its register entry, and
    compare outputs on the accuracy benchmark.
-4. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
+3. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
-5. Add the remaining game constants to the register (about 100 to 150 in all).
-6. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
+4. Add the remaining game constants to the register (about 100 to 150 in all).
+5. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 

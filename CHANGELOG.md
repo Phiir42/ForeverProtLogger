@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- `docs/parser-validation.md`'s records of 16 and 17 December moved to the archive; the page keeps the
+  index that code comments cite by section title, and says where new comparisons go. Six register entries were
+  added for the constants those records back: classic melee hit ratio, Forever boss ratio and ordinary share,
+  spawn counts, mana bars by unit class and the attacked healer.
 - Seven answered study scripts moved to the archive's `studies/` with their tests and usage: `ability_comparison.py`,
   `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`, `debuff_scan.py`, `joint_search.py` and
   `shieldsworn_respec.py`. Their answers are already in the advice; nothing in the refresh ran them.
