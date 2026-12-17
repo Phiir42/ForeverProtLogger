@@ -693,9 +693,10 @@ facts:
   value: config/dungeon_spawns.txt; ordinary share counted from LEVEL_FLOOR 3 levels below the elites' first quartile
   source: classic data
   confidence: B
-  evidence: On the 9 classic dungeons Chris ran near level, the elite shares from placements came within 0.10 of the
-    pulled ones, 6 within 0.06 (dungeon history of 7 November to 17 December 2026, 42 sessions). LEVEL_FLOOR is a
-    judgement that leaves out low entrance and city creatures.
+  evidence: On the 9 classic dungeons Chris ran, the ordinary share from placements was 0.00 to 0.11 below or equal
+    to the pulled share; 8 within 0.10 (Razorfen Downs 0.43 against 0.54 of 498 enemies) and 5 within 0.06 (dungeon
+    history of 7 November to 17 December 2026, 42 sessions). LEVEL_FLOOR is a judgement that leaves out low entrance
+    and city creatures.
   feeds: [pipeline/dungeon_spawn_build.py, pipeline/upcoming_dungeons.py, config/dungeon_spawns.txt]
   checks:
     - {at: pipeline/dungeon_spawn_build.py, expr: LEVEL_FLOOR, equals: 3}
@@ -708,8 +709,8 @@ facts:
   value: UnitClass in {2, 8}
   source: classic data
   confidence: A
-  evidence: Agreed with the combat log's power field on every logged enemy kind with a catalog entry in the dungeons
-    Chris ran (enemy-kinds.json, 17 December 2026).
+  evidence: All 485 logged enemy kinds with a power type and a classic template agree with the rule, the 62 of them
+    in the dungeon catalog included (enemy-kinds.json, 17 December 2026).
   feeds: [pipeline/dungeon_mana_build.py, config/dungeon_mana.txt]
   checks:
     - {at: pipeline/dungeon_mana_build.py, expr: "sorted(MANA_CLASSES)", equals: ["2", "8"]}
@@ -717,14 +718,14 @@ facts:
   recipe: pipeline/dungeon_mana_build.py
 
 - id: healer.attacked
-  fact: While enemies attack the group healer it starts heals on you about half as often, and attacks on the healer
-    are much more common in pulls of 13 or more attackers.
+  fact: Throughout a pull in which enemies attack the group healer, it starts heals on you about half as often, and
+    attacks on the healer are much more common in pulls of 13 or more attackers.
   value: heal chance x 0.51 when attacked; attacked in 17% of pulls of 13+ attackers, 0.62% of smaller ones;
     attacked = enemies dealt the healer 0.6 of your maximum health
   source: logs
   confidence: B
-  evidence: Heals started within a second of your health reaching 40% missing in 0.092 of 642 half-second samples on
-    12 attacked pulls against 0.180 of 6,918 on the others; attacked in 7 of 41 healed pulls of 13+ attackers and 6
+  evidence: In half-second samples with at least 40% of your health missing, a heal on you started within the next
+    second in 0.092 of 642 samples on 12 attacked pulls against 0.180 of 6,918 on the others; attacked in 7 of 41 healed pulls of 13+ attackers and 6
     of 961 smaller ones, 7 November to 17 December 2026. The 0.6 cut is the bin edge below which replayed and logged
     deaths matched (4 against 4.0); above it 5 logged deaths against 0.2 expected.
   feeds: [pipeline/healer_observations.py]

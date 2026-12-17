@@ -35,8 +35,8 @@ INSTANCE_MAPS = (33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 2
 # Maraudon they include 134 elite placements (vines, lashers).
 SKIPPED_TYPES = {"8"}
 # The ordinary share counts creatures whose highest level reaches this far below the first quartile of the elites'
-# lowest levels. A judgement that leaves out the low entrance and city creatures: with it the elite shares of the
-# 9 dungeons Chris ran near level came within 0.10 of the pulled ones, 6 of them within 0.06
+# lowest levels. A judgement that leaves out the low entrance and city creatures: with it the ordinary shares of 8
+# of the 9 dungeons Chris ran came within 0.10 of the pulled ones (Razorfen Downs 0.11), 5 of them within 0.06
 # (docs/parser-validation.md, "Spawn counts in projected dungeons").
 LEVEL_FLOOR = 3
 
