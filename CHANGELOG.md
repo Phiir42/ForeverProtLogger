@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check enemy observations and separate level selection and landed swing samples.
 - Check cumulative history records and separate health corrections, log refresh and pull sampling.
 - Check enemy lifetime and projection records and separate health corrections and damage scaling.
 - Check performance report records and separate the alternative Holy Strike timing calculation.

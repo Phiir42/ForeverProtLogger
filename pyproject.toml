@@ -83,7 +83,6 @@ module = [
     "pipeline.consumable_values",
     "pipeline.effect_coverage",
     "pipeline.enchant_catalog",
-    "pipeline.enemy_observations",
     "pipeline.event_objectives",
     "pipeline.event_replays",
     "pipeline.event_report",

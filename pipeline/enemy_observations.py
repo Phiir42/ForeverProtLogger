@@ -1,5 +1,6 @@
 """Enemy profiles by creature ID from native swings, spells and health observations."""
 import math
+import typing
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -23,7 +24,7 @@ def session_key(log_name):
 def tallies(sessions, skip=()):
     """{creature id: [swings that rolled on the hit table, misses, name]} over the history's sessions, leaving
     out the session keys in `skip` (a validation must not classify an enemy from the pulls it checks)."""
-    out = {}
+    out: dict[int, list] = {}
     for key, session in (sessions or {}).items():
         if key in skip:
             continue
@@ -294,17 +295,25 @@ def unit_rows(sessions):
     return rows
 
 
+def _player_level(first, levels_carried):
+    levels, carried = levels_carried
+    before = [lv for t, lv in levels if t <= first]
+    return before[-1] if before else levels[0][1] if levels else carried
+
+
+def _landed_hits(swings):
+    return [s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]]
+
+
 def _unit_row(key, scan, guid, npc, unit, levels_carried, events):
     """unit_rows' row for one creature: (name, first, last, death, level, hp) from the scan, your level from the
     session's readings or the carried one, and its swings at you and spells."""
     name, first, last, death, level, hp = unit
-    levels, carried = levels_carried
     own, casts = events
-    before = [lv for t, lv in levels if t <= first]
-    player = before[-1] if before else levels[0][1] if levels else carried
+    player = _player_level(first, levels_carried)
     end = death if death is not None and death >= first else last
     swings = [s for s in own if s[2] not in NO_ROLL]
-    schools = defaultdict(lambda: [0, 0])
+    schools: defaultdict[str, list[float]] = defaultdict(lambda: [0, 0])
     for spell in casts:
         schools[str(spell[4])][0] += 1
         schools[str(spell[4])][1] += spell[5]
@@ -315,7 +324,7 @@ def _unit_row(key, scan, guid, npc, unit, levels_carried, events):
         offhand=any(len(s) > 7 and s[7] for s in own),
         crushes=sum(bool(s[5]) for s in swings),
         swing_schools=sorted({s[6] for s in swings if len(s) > 6 and s[6]}),
-        landed=[s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]],
+        landed=_landed_hits(swings),
         gaps=scan["gaps"].get(guid, []), schools={k: v for k, v in schools.items()},
         spell_names=sorted({s[3] for s in casts if s[5] > 0}))
 
@@ -382,7 +391,7 @@ def _pooled_kind(rows, residuals):
     gaps = [g for row in rows for g in row["gaps"]]
     timed = [r for r in rows if r["contact"] >= MIN_CONTACT]
     contact0 = sum(r["contact"] for r in timed)
-    spell0 = defaultdict(float)
+    spell0: defaultdict[str, float] = defaultdict(float)
     for row in timed:
         for school, (_, damage) in row["schools"].items():
             spell0[school] += damage / contact0
@@ -461,7 +470,7 @@ def dual_wielders_from_rows(rows):
     misses = sum(r["misses"] for r in rows)
     if not rolls:
         return observed
-    counted = defaultdict(lambda: [0, 0])
+    counted: defaultdict[int, list[int]] = defaultdict(lambda: [0, 0])
     for row in rows:
         counted[row["npc"]][0] += row["rolls"]
         counted[row["npc"]][1] += row["misses"]
@@ -483,7 +492,7 @@ def held_out(rows):
     """Leave one session out: each unit's mean landed hit and its swings at you per second of contact, predicted
     from the other sessions by the pooled level curve and by its kind's profile. Returns the hit-weighted mean
     absolute relative error of each, and the same for the rate weighted by contact."""
-    totals = defaultdict(float)
+    totals: defaultdict[str, float] = defaultdict(float)
     for key in sorted({r["session"] for r in rows}):
         test = [r for r in rows if r["session"] == key]
         profiles = kind_profiles(rows, skip={key})
@@ -531,7 +540,9 @@ SCHOOLS = {"1": "Physical", "2": "Holy", "4": "Fire", "8": "Nature", "16": "Fros
 def swing_mix(weighted):
     """Relative damage before avoidance, armor and block. Each enemy contributes
     its attempt count times its own mean raw hit, including for avoided attempts."""
-    attempts, damage = Counter(), Counter()
+    # Fractional weights need real totals and zero for missing schools.
+    attempts = typing.cast(dict[str, float], Counter())
+    damage = typing.cast(dict[str, float], Counter())
     samples = pulls = 0
     for weight, row in weighted:
         pulls += 1
