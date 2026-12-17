@@ -43,10 +43,11 @@ def level_at(windows, starts, epoch):
 def count(paths, me, windows):
     """{(kind, gap): Counter} over the logs. Your level is the recorded pull's around each event; a log whose
     pulls all share one level gets it for its other events too, and a log with no recorded pull is left out."""
+    out: collections.defaultdict[tuple[str, int], collections.Counter[str]]
     out = collections.defaultdict(collections.Counter)
     starts = [w[0] for w in windows]
     for path in paths:
-        stats = collections.defaultdict(collections.Counter)
+        stats: dict = collections.defaultdict(collections.Counter)
         level, pending = {}, []
         for e in combatlog_lines.iter_events(str(path), stats):
             if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
@@ -85,7 +86,7 @@ def table(counts, min_n):
         x = c[k] / c["n"]
         return f"{100 * x:.1f} ± {100 * math.sqrt(x * (1 - x) / c['n']):.1f}"
     lines = ["| Gap | Attacks | Dodge % | Parry % | Miss % | Glancing % |", "|---:|---:|---:|---:|---:|---:|"]
-    melee = collections.defaultdict(collections.Counter)
+    melee: collections.defaultdict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for (kind, gap), c in counts.items():
         if kind in ("melee", "Holy Strike"):
             melee[gap].update(c)

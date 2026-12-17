@@ -1,5 +1,7 @@
 """Compute aggregate model inputs and sampling errors from parsed pulls."""
 import collections
+from collections.abc import MutableMapping
+from typing import cast
 import math
 import statistics
 
@@ -29,7 +31,7 @@ def block_by_state(counters):
     br = {}
     base_rate = None
     for st in ("none", "redoubt", "hs", "both"):
-        c = collections.Counter()
+        c: collections.Counter[str] = collections.Counter()
         for by_state in counters:
             c.update(by_state.get(st) or {})
         n = sum(c.values())
@@ -87,7 +89,7 @@ def _attackers(pulls, out):
 def _incoming_melee(pulls, out, T):
     """summarize: the incoming melee table and swing sizes. Returns the swing count and the base
     sizes of the landed swings."""
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     for p in pulls:
         for st, oc in p["incoming_melee"].items():
             tot.update(oc)
@@ -117,9 +119,9 @@ def _incoming_arc(pulls, out):
     arcs = [p.get("incoming_arc") or {} for p in pulls]
     out["block_by_state_front"] = block_by_state([a.get("front") or {} for a in arcs])
     # where the attackers stood
-    placed = {}
+    placed: dict = {}
     for side in ARCS:
-        c = collections.Counter()
+        c: collections.Counter[str] = collections.Counter()
         for a in arcs:
             for oc in (a.get(side) or {}).values():
                 c.update(oc)
@@ -135,9 +137,20 @@ def _incoming_arc(pulls, out):
     out["incoming_arc"] = placed
 
 
+def _school_totals(sp):
+    # Multi-school damage is divided equally among the schools in the mask.
+    by_school = cast(MutableMapping[str, float], collections.Counter())
+    for (_, _, sch), c in sp.items():
+        bits: list[int | None] = [b for b in range(7) if (sch or 0) >> b & 1] or [None]
+        for b in bits:
+            school = SCHOOL_NAMES.get(b, "other") if b is not None else "other"
+            by_school[school] += (c["dmg"] + c["absorbed"]) / len(bits)
+    return {k: round(v, 1) for k, v in sorted(by_school.items())}
+
+
 def _incoming_specials(pulls, out, n_sw, bases):
     """summarize: enemy specials and spells by school, and their share of the damage that landed."""
-    sp = collections.defaultdict(lambda: collections.Counter())
+    sp: collections.defaultdict[tuple, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for p in pulls:
         for k, s in p["incoming_spells"].items():
             c = sp[(k, s["name"], s["school"])]
@@ -148,12 +161,7 @@ def _incoming_specials(pulls, out, n_sw, bases):
     nonswing_landed = sum(c["dmg"] + c["absorbed"] for c in sp.values())
     nonswing_base = sum(c["base"] for c in sp.values())
     magic_landed = sum(c["dmg"] + c["absorbed"] for (k, n, sch), c in sp.items() if sch != PHYSICAL)
-    by_school = collections.Counter()      # a multi-school spell (e.g. Frostfire) is split evenly over its schools
-    for (k, n, sch), c in sp.items():
-        bits = [b for b in range(7) if (sch or 0) >> b & 1] or [None]
-        for b in bits:
-            by_school[SCHOOL_NAMES.get(b, "other")] += (c["dmg"] + c["absorbed"]) / len(bits)
-    out["nonswing_landed_by_school"] = {k: round(v, 1) for k, v in sorted(by_school.items())}
+    out["nonswing_landed_by_school"] = _school_totals(sp)
     swing_landed = sum(r[0] + r[3] for p in pulls for r in p["incoming_landed"])
     out["specials_physical_hits"] = phys_hits
     out["specials_physical_partially_blocked"] = phys_pb
@@ -173,7 +181,7 @@ def _incoming_specials(pulls, out, n_sw, bases):
 
 def _white_swings(pulls, out):
     """summarize: your white swing table, glancing damage and extra attacks."""
-    wo = collections.Counter()
+    wo: collections.Counter[str] = collections.Counter()
     hits, glances = [], []
     for p in pulls:
         wo.update(p["outgoing_white"]["outcomes"])
@@ -184,7 +192,7 @@ def _white_swings(pulls, out):
     out["white_table_pct"] = {k: round(pct(v, nw), 2) for k, v in sorted(wo.items())}
     if hits and glances:
         out["glance_dmg_ratio"] = round(statistics.mean(glances) / statistics.mean(hits), 3)
-    ea = collections.Counter()
+    ea: collections.Counter[str] = collections.Counter()
     for p in pulls:
         ea.update(p["extra_attacks"])
     out["extra_attacks"] = dict(ea)
@@ -192,7 +200,7 @@ def _white_swings(pulls, out):
 
 def _abilities(pulls, out):
     """summarize: per ability hits, crits, misses and the spell power fit."""
-    ab = {}
+    ab: dict[str, dict] = {}
     for p in pulls:
         for name, a in p["abilities"].items():
             t = ab.setdefault(name, dict(hits=0, crits=0, dmg=0, crit_dmg=0, misses=collections.Counter(),
@@ -229,7 +237,7 @@ def _abilities(pulls, out):
 
 def _casts_and_mana(pulls, consts, out, T):
     """summarize: casts, costs and cooldown use, mana gains and regeneration."""
-    cs = {}
+    cs: dict[str, dict] = {}
     for p in pulls:
         for name, c in p["casts"].items():
             t = cs.setdefault(name, dict(n=0, cost=0))
@@ -242,7 +250,7 @@ def _casts_and_mana(pulls, consts, out, T):
                     for name, c in sorted(cs.items(), key=lambda kv: -kv[1]["n"])}
 
     # mana
-    g = collections.defaultdict(lambda: [0, 0.0])
+    g: collections.defaultdict[str, list[float]] = collections.defaultdict(lambda: [0, 0.0])
     for p in pulls:
         for name, x in p["mana_gains"].items():
             g[name][0] += x["n"]
@@ -250,7 +258,7 @@ def _casts_and_mana(pulls, consts, out, T):
     out["mana_gains"] = {k: dict(n=v[0], total=round(v[1]), per_proc=round(v[1] / v[0], 1)) for k, v in g.items()}
     out5 = sum(p["out5_s"] for p in pulls)
     out["OUT5_FRAC"] = round(out5 / T, 3) if T else None
-    rg = collections.Counter()
+    rg: collections.Counter[str] = collections.Counter()
     for p in pulls:
         rg.update(p["regen"])
     out["regen_in5_per_s"] = round(rg["in5_gain"] / rg["in5_s"], 2) if rg["in5_s"] else None
