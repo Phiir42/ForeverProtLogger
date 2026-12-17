@@ -11,6 +11,9 @@
 
 ### Changed
 
+- The coverage floor is 83% (was 79%); the suite covers 84%, `fpl_build.py` 87% (the replay fixture runs the
+  export in a child process, which coverage now follows) and `fpl_service.py` 82%. New tests: every script's
+  `--help` (`tests/test_script_help.py`), the service loop, the watcher process and log trimming.
 - CI runs `mypy` over `pipeline/` and `model/`. The service and install code (`fpl_service`, `checkout_lock`,
   `table_install`, `generated`, `step_cache`, `step_trace`, `lua_data`, `snapshot_archive`, `fpl_common`) and
   `model/cast_replay.py` annotate every function, and mypy requires it of them. The service's state file and the
