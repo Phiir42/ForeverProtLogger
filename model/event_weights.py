@@ -56,6 +56,10 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
                         for k in ("survival", "threat"))
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
                 cost += s
+            elif aura := measured.get("auras", {}).get(name):
+                s, t = aura
+                value += amount * (s + inputs["ASSUMPTIONS"]["LAM"] * t)
+                cost += amount * s
             elif points := measured.get("curves", {}).get(name):
                 s, t = change_at(points, amount)
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t

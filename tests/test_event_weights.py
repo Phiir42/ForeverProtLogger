@@ -144,3 +144,30 @@ class Prices(unittest.TestCase):
         self.assertEqual((enc.mobs[0].hp, enc.mobs[0].leave, enc.mobs[0].party), (None, 42.5, None))
         self.assertEqual(enc.max_seconds, 42.5)
 
+
+
+class RetributionAura(unittest.TestCase):
+    def test_aura_is_priced_from_its_event_measurement(self):
+        d = inputs()
+        d["event_weights"]["auras"] = {"Retribution Aura": [2.0, 3.0]}
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], {"ret": {"Retribution Aura": 1}},
+                                             general=False, survival=survival)
+        self.assertAlmostEqual(values["ret"], 2.0 + 2 * 3.0)
+        self.assertAlmostEqual(survival["ret"], 2.0)
+
+    def test_measurement_switches_the_aura_against_the_sheet(self):
+        def effects(row, step):
+            return row["survival"] * step, row["value"] * step
+        for running, step in ((True, -1.0), (False, 1.0)):
+            sheet = setup()
+            sheet = replace(sheet, values=dict(sheet.values, RET=running))
+            seen = []
+
+            def play(trials):
+                seen.extend(case.values["RET"] for _, (case, _, _) in trials)
+                return dict(survival=2.0, value=5.0)
+            cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+            self.assertEqual(gear_trials.retribution_aura(cases, play, effects), (2.0 * step, 5.0 * step))
+            self.assertEqual(seen, [not running])

@@ -34,7 +34,8 @@ Open, in order:
    values up to 242,798 Stamina equivalents, so its survival term breaks down; the addon uses these only in Speed
    and Threat modes and when a profile has no event pick). Without the aura it gives 50%; weapon damage and speed
    (`:wpn`) are priced wholly by it, and on many items its part and the event part have opposite signs.
-   Order: Retribution Aura's value first (it is wrong, not only old); then move weapons, effect channels, the set search, enchants and consumables to paired event trials one at a time,
+   Order: Retribution Aura's Stamina value moved first (its per-second `aura_effects` for Speed and Threat
+   modes is still the rate model's); then move weapons, effect channels, the set search, enchants and consumables to paired event trials one at a time,
    each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
    defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in

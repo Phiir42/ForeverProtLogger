@@ -2,6 +2,11 @@
 
 ## 2026-12-17
 
+- Retribution Aura's value in the gear tables comes from the event simulator: `gear_trials.stat_weights` plays
+  each band's trials with the aura switched and stores it beside the stat weights, in the same Stamina units as
+  Devotion Aura's armor. The rate model priced it with its own Stamina weight, which falls near zero in fights where
+  little health is lost (up to 242,798 Stamina equivalents on 17 December). Measurements are remade once
+  (`event-orders-4`).
 - One definition each for `resist_mean` (`model/ability_formulas.py`), `RESOLVE_HEAL`, `IRON_CREED_THREAT` and
   `LOW_HEALTH`; `tests/test_lua_constants.py` checks that `LOW_HEALTH` and `SAVE_SHARE` (now defined once in `live_encounters`) equal the addon's values.
   `event_replays.cast_counts` and `wisdom_observations.scan_pairs`, which only tests called, are removed.
