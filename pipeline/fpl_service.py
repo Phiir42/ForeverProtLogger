@@ -2,7 +2,8 @@
 
 The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon. It runs
 `fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
-checkout's upstream branch. A commit on GitHub waits until every CI check on it passed. A fast-forward that passes
+checkout's upstream branch. A commit on GitHub waits until every check named in .github/required-checks.txt
+passed on it and no other check failed. A fast-forward that passes
 FAST_TESTS is kept; a failing one is undone and that commit is
 not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
 game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
@@ -52,13 +53,22 @@ LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their 
 FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
               "tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
               "tests.test_workarounds", "tests.test_fpl_service")
-REQUIREMENTS = ("pipeline/requirements.txt", "tests/requirements-test.txt")
+# requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
+# three installs the lock.
+LOCK = "requirements.lock"
+REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"}   # lines deploy.ps1 adds to the toc
-# An upstream commit on GitHub is taken only once every check GitHub ran on it passed (the project's rule: install
-# after CI). The public API allows 60 unauthenticated requests an hour; the service asks at most once per CHECK_S.
+# An upstream commit on GitHub is taken only once every check it must have (REQUIRED_CHECKS, read from that commit)
+# finished with success and no other check failed (the project's rule: install after CI). The anonymous API allows
+# 60 requests an hour; the service asks at most once per CHECK_S, plus one retry with a login when the repository
+# is private.
 GITHUB_REMOTE = re.compile(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$")
+REQUIRED_CHECKS = ".github/required-checks.txt"
 CI_TIMEOUT_S = 30
-CI_PASSED = {"success", "neutral", "skipped"}
+CI_PAGE = 100
+CI_MAX_PAGES = 5
+CI_PASSED = {"success", "neutral", "skipped"}   # a check outside the required list
+CI_REQUIRED_PASS = {"success"}                  # a required check that was skipped did not test the commit
 
 
 def note(message, log=None):
@@ -133,31 +143,92 @@ def pending():
     dirty = [line[3:] for line in dirty if line.strip()]
     if dirty:
         return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
-    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target)
+    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, required_checks(target))
     if ci is not None:
         return ci
     return head, target
 
 
-def ci_result(url, sha):
-    """None when commit sha may be installed: every GitHub check on it passed, or the remote isn't on GitHub (a
-    checkout without CI). Otherwise a str saying why it waits: checks running, a check failed, or none readable."""
+def required_checks(sha):
+    """The check names listed in REQUIRED_CHECKS at commit sha, or None when that commit has no list."""
+    shown = git("show", f"{sha}:{REQUIRED_CHECKS}")
+    if shown.returncode != 0:
+        return None
+    names = (line.split("#", 1)[0].strip() for line in shown.stdout.splitlines())
+    return {name for name in names if name}
+
+
+def github_token():
+    """A GitHub token for the API: FPL_GITHUB_TOKEN, else the credential git itself uses for github.com (Git
+    Credential Manager on Windows), so a private repository is read with the same login that lets `git fetch`
+    work. None when neither exists. Prompts are turned off: the service runs with nobody at the PC."""
+    token = os.environ.get("FPL_GITHUB_TOKEN")
+    if token:
+        return token
+    try:
+        filled = subprocess.run(["git", "credential", "fill"], cwd=ROOT, input="protocol=https\nhost=github.com\n\n",
+                                capture_output=True, text=True, timeout=CI_TIMEOUT_S, creationflags=NO_WINDOW,
+                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if filled.returncode != 0:
+        return None
+    fields = dict(line.partition("=")[::2] for line in filled.stdout.splitlines() if "=" in line)
+    return fields.get("password") or None
+
+
+def check_runs(owner, repo, sha, token=None):
+    """Every check run GitHub reports for commit sha (the latest run of each name), reading all pages."""
+    runs, page = [], 1
+    while True:
+        api = (f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs"
+               f"?per_page={CI_PAGE}&page={page}")
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "ForeverProtLogger-service"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=CI_TIMEOUT_S) as response:
+            found = json.load(response).get("check_runs") or []
+        runs += found
+        if len(found) < CI_PAGE or page >= CI_MAX_PAGES:
+            return runs
+        page += 1
+
+
+def read_check_runs(owner, repo, sha):
+    """check_runs without a login first (works while the repository is public, and needs no credential); on 401,
+    403 or 404, which a private repository answers to an anonymous request, again with github_token()."""
+    try:
+        return check_runs(owner, repo, sha)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (401, 403, 404):
+            raise
+        token = github_token()
+        if not token:
+            raise OSError(f"HTTP {exc.code} without a login, and no GitHub credential is stored for git") from exc
+        return check_runs(owner, repo, sha, token)
+
+
+def ci_result(url, sha, required=None):
+    """None when commit sha may be installed: every check named in required finished with success and every other
+    check GitHub ran on it passed, or the remote isn't on GitHub (a checkout without CI). Otherwise a str saying why
+    it waits: no list of required checks, checks running or not yet reported, a check failed, or none readable."""
     found = GITHUB_REMOTE.search(url)
     if not found:
         return None
-    api = f"https://api.github.com/repos/{found[1]}/{found[2]}/commits/{sha}/check-runs?per_page=100"
-    request = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json",
-                                                   "User-Agent": "ForeverProtLogger-service"})
+    if not required:
+        return f"{sha[:7]} has no {REQUIRED_CHECKS}; waiting for a commit that names its checks"
     try:
-        with urllib.request.urlopen(request, timeout=CI_TIMEOUT_S) as response:
-            runs = json.load(response).get("check_runs") or []
-    except (OSError, ValueError, urllib.error.URLError) as exc:
+        runs = read_check_runs(found[1], found[2], sha)
+    except (OSError, ValueError) as exc:
         return f"cannot read CI for {sha[:7]}: {exc}"
-    if not runs:
-        return f"no CI result for {sha[:7]} yet"
+    by_name = {run.get("name") or "?": run for run in runs}
+    missing = sorted(set(required) - set(by_name))
+    if missing:
+        return f"CI on {sha[:7]} has not reported {', '.join(missing)} yet"
     if any(run.get("status") != "completed" for run in runs):
         return f"CI still running on {sha[:7]}"
-    failed = sorted(run.get("name") or "?" for run in runs if run.get("conclusion") not in CI_PASSED)
+    failed = sorted(name for name, run in by_name.items()
+                    if run.get("conclusion") not in (CI_REQUIRED_PASS if name in required else CI_PASSED))
     if failed:
         return f"CI failed on {sha[:7]} ({', '.join(failed)}); waiting for a newer commit"
     return None
@@ -214,12 +285,9 @@ def restore_packages(before, report):
 
 
 def install_requirements(report):
-    """pip install the changed requirements. Returns (ok, the `pip freeze` lines from before)."""
+    """pip install the locked requirements, hashes checked. Returns (ok, the `pip freeze` lines from before)."""
     before = installed_packages()
-    args = [PY, "-m", "pip", "install", "--quiet"]
-    for name in REQUIREMENTS:
-        args += ["-r", name]
-    installed = run(args, TEST_TIMEOUT_S)
+    installed = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
     report.append(f"Requirements changed; pip install {'ok' if installed.returncode == 0 else 'failed'}: "
                   f"{last_line(installed)}")
     return installed.returncode == 0, before

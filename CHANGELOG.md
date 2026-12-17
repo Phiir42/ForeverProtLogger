@@ -4,6 +4,13 @@
 
 ### Changed
 
+- The PC service installs a commit only when every check named in that commit's `.github/required-checks.txt`
+  finished with success, so a commit whose jobs GitHub has only partly listed waits. It reads the checks without a
+  login first and, on 401/403/404 (a private repository), again with `FPL_GITHUB_TOKEN` or the credential git uses for
+  github.com.
+- `requirements.lock` and `requirements-dev.lock` pin every package with hashes; CI and the PC service install from
+  them. CI runs the tests on Windows and Ubuntu with Python 3.11 and 3.13, a coverage job with a floor that also
+  measures child processes, and luacheck 1.2.0 from luarocks.
 - `pipeline` and `model` are imported as packages everywhere (`from pipeline import fpl_common`) instead of bare
   module names from a path that held both folders; a script run as a file puts the checkout root on the path
   first. No module reads another module's underscore names: the event kinds are `pull_events.EV_*`, and the

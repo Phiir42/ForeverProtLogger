@@ -106,7 +106,7 @@ class Update(unittest.TestCase):
             if cmd[3] == "freeze":
                 lines = ["numpy==2.0.0"] + (["newpkg==1.0"] if state["installed"] else [])
                 return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
-            if cmd[3] == "install" and "-r" in cmd and cmd[-1].endswith("requirements-test.txt"):
+            if cmd[3] == "install" and "--require-hashes" in cmd and cmd[-1] == fs.LOCK:
                 state["installed"] = install_ok
                 return subprocess.CompletedProcess(cmd, 0 if install_ok else 1, "", "" if install_ok else "no match")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -116,7 +116,8 @@ class Update(unittest.TestCase):
         (self.dev / "pipeline").mkdir(exist_ok=True)
         (self.dev / "tests").mkdir(exist_ok=True)
         (self.dev / "tests" / "requirements-test.txt").write_text("newpkg\n", encoding="utf-8")
-        run(self.dev, "git", "add", "tests/requirements-test.txt")
+        (self.dev / fs.LOCK).write_text("newpkg==1.0 --hash=sha256:00\n", encoding="utf-8")
+        run(self.dev, "git", "add", "tests/requirements-test.txt", fs.LOCK)
         self.commit("pipeline/requirements.txt", "numpy\n")
         return self.commit("t_fast.py", fast_test)
 
@@ -267,38 +268,133 @@ class WatcherRestarts(unittest.TestCase):
 
 
 
+def http_error(code):
+    return fs.urllib.error.HTTPError("https://api.github.com/x", code, "error", {}, io.BytesIO(b"{}"))
+
+
 class CiGate(unittest.TestCase):
     URL = "https://github.com/Owner/Repo.git"
+    REQUIRED = {"unittest", "lint"}
 
-    def result(self, runs=None, error=None):
+    def result(self, runs=None, error=None, required=REQUIRED):
         body = io.BytesIO(json.dumps({"check_runs": runs or []}).encode())
         opener = mock.MagicMock(side_effect=error) if error else mock.MagicMock(return_value=body)
         with mock.patch.object(fs.urllib.request, "urlopen", opener):
-            return fs.ci_result(self.URL, "a" * 40), opener
+            return fs.ci_result(self.URL, "a" * 40, required), opener
 
     def test_a_remote_outside_github_has_no_ci_to_wait_for(self):
-        self.assertIsNone(fs.ci_result("/tmp/origin.git", "a" * 40))
+        self.assertIsNone(fs.ci_result("/tmp/origin.git", "a" * 40, None))
 
-    def test_every_check_passed(self):
+    def test_every_required_check_passed(self):
         runs = [dict(name="unittest", status="completed", conclusion="success"),
-                dict(name="lint", status="completed", conclusion="skipped")]
+                dict(name="lint", status="completed", conclusion="success"),
+                dict(name="extra", status="completed", conclusion="skipped")]
         found, opener = self.result(runs)
         self.assertIsNone(found)
-        self.assertIn("/repos/Owner/Repo/commits/" + "a" * 40, opener.call_args[0][0].full_url)
+        request = opener.call_args[0][0]
+        self.assertIn("/repos/Owner/Repo/commits/" + "a" * 40, request.full_url)
+        self.assertIsNone(request.get_header("Authorization"))
 
     def test_running_failed_missing_or_unreadable_checks_wait(self):
-        running = [dict(name="unittest", status="in_progress", conclusion=None)]
+        running = [dict(name="unittest", status="in_progress", conclusion=None),
+                   dict(name="lint", status="completed", conclusion="success")]
         failed = [dict(name="unittest", status="completed", conclusion="failure"),
                   dict(name="lint", status="completed", conclusion="success")]
         self.assertIn("still running", self.result(running)[0])
         self.assertIn("CI failed on aaaaaaa (unittest)", self.result(failed)[0])
-        self.assertIn("no CI result", self.result([])[0])
+        self.assertIn("not reported lint, unittest", self.result([])[0])
         self.assertIn("cannot read CI", self.result(error=OSError("offline"))[0])
+
+    def test_a_partial_check_list_waits_for_the_rest(self):
+        # GitHub lists a check only once its job is queued; one passed job is not the whole run.
+        runs = [dict(name="lint", status="completed", conclusion="success")]
+        self.assertEqual(self.result(runs)[0], "CI on aaaaaaa has not reported unittest yet")
+
+    def test_a_skipped_required_check_did_not_pass(self):
+        runs = [dict(name="unittest", status="completed", conclusion="skipped"),
+                dict(name="lint", status="completed", conclusion="success")]
+        self.assertIn("CI failed on aaaaaaa (unittest)", self.result(runs)[0])
+
+    def test_a_commit_without_a_required_list_waits(self):
+        runs = [dict(name="unittest", status="completed", conclusion="success")]
+        self.assertIn("has no .github/required-checks.txt", self.result(runs, required=None)[0])
 
     def test_ssh_remote_names_the_repository(self):
         self.URL = "git@github.com:Owner/Repo.git"
-        _, opener = self.result([dict(name="t", status="completed", conclusion="success")])
+        runs = [dict(name=n, status="completed", conclusion="success") for n in self.REQUIRED]
+        _, opener = self.result(runs)
         self.assertIn("/repos/Owner/Repo/", opener.call_args[0][0].full_url)
+
+    def test_private_repository_is_read_with_the_git_credential(self):
+        runs = [dict(name=n, status="completed", conclusion="success") for n in self.REQUIRED]
+        body = io.BytesIO(json.dumps({"check_runs": runs}).encode())
+        opener = mock.MagicMock(side_effect=[http_error(404), body])
+        filled = subprocess.CompletedProcess([], 0, "protocol=https\nhost=github.com\nusername=x\npassword=tok\n", "")
+        with mock.patch.object(fs.urllib.request, "urlopen", opener), \
+                mock.patch.dict(fs.os.environ, {}, clear=False), \
+                mock.patch.object(fs.subprocess, "run", return_value=filled) as run:
+            fs.os.environ.pop("FPL_GITHUB_TOKEN", None)
+            self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
+        self.assertEqual(run.call_args[0][0], ["git", "credential", "fill"])
+        self.assertEqual(run.call_args.kwargs["env"]["GCM_INTERACTIVE"], "never")
+        self.assertIsNone(opener.call_args_list[0][0][0].get_header("Authorization"))
+        self.assertEqual(opener.call_args_list[1][0][0].get_header("Authorization"), "Bearer tok")
+
+    def test_private_repository_without_a_credential_waits(self):
+        opener = mock.MagicMock(side_effect=http_error(404))
+        failed = subprocess.CompletedProcess([], 1, "", "no credential")
+        with mock.patch.object(fs.urllib.request, "urlopen", opener), \
+                mock.patch.object(fs.subprocess, "run", return_value=failed), \
+                mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": ""}):
+            found = fs.ci_result(self.URL, "a" * 40, self.REQUIRED)
+        self.assertIn("HTTP 404 without a login, and no GitHub credential", found)
+
+    def test_token_from_the_environment_comes_first(self):
+        with mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": "env"}), \
+                mock.patch.object(fs.subprocess, "run") as run:
+            self.assertEqual(fs.github_token(), "env")
+        run.assert_not_called()
+
+    def test_every_page_of_check_runs_is_read(self):
+        first = [dict(name=f"c{i}", status="completed", conclusion="success") for i in range(fs.CI_PAGE)]
+        second = [dict(name=n, status="completed", conclusion="success") for n in self.REQUIRED]
+        pages = [io.BytesIO(json.dumps({"check_runs": page}).encode()) for page in (first, second)]
+        opener = mock.MagicMock(side_effect=pages)
+        with mock.patch.object(fs.urllib.request, "urlopen", opener):
+            self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
+        self.assertIn("page=2", opener.call_args_list[1][0][0].full_url)
+
+
+class RequiredChecks(unittest.TestCase):
+    """The service's list of required checks names every job the CI workflow runs, as GitHub names it."""
+
+    def test_list_matches_the_workflow(self):
+        import yaml
+        root = Path(fs.ROOT)
+        workflow = yaml.safe_load((root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
+        names = set()
+        for job_id, job in workflow["jobs"].items():
+            matrix = (job.get("strategy") or {}).get("matrix") or {}
+            combos = [{}]
+            for key, values in matrix.items():
+                combos = [{**combo, key: value} for combo in combos for value in values]
+            for combo in combos:
+                name = job.get("name", job_id)
+                for key, value in combo.items():
+                    name = name.replace("${{ matrix.%s }}" % key, str(value))
+                self.assertNotIn("${{", name)
+                names.add(name)
+        listed = (root / fs.REQUIRED_CHECKS).read_text(encoding="utf-8").splitlines()
+        listed = {line.split("#", 1)[0].strip() for line in listed} - {""}
+        self.assertEqual(listed, names)
+
+    def test_list_is_read_from_the_commit(self):
+        shown = subprocess.CompletedProcess([], 0, "# comment\nunittest\n\nlint  # style\n", "")
+        with mock.patch.object(fs, "git", return_value=shown) as git:
+            self.assertEqual(fs.required_checks("b" * 40), {"unittest", "lint"})
+        git.assert_called_once_with("show", "b" * 40 + ":.github/required-checks.txt")
+        with mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 128, "", "")):
+            self.assertIsNone(fs.required_checks("b" * 40))
 
 
 if __name__ == "__main__":

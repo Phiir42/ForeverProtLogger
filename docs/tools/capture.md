@@ -16,7 +16,7 @@ Setup, once:
 ```powershell
 cd C:\CharacterExport
 python -m venv .venv
-.venv\Scripts\python -m pip install -r pipeline\requirements.txt
+.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
 ```
 
 Run:
