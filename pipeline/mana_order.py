@@ -94,18 +94,10 @@ def _payment(cast, gains, readings):
         if (sample.get("player_cast") or sample.get("mana_max") != cap
                 or not _number(mana) or not 0 <= mana < cap):
             return None
-        if i in after:
-            gain = after[i]
-            amount = gain.get("amount")
-            if sample.get("event") and sample["event"] not in ENERGIZES:
-                return None
-            if "spell_id" in gain and sample.get("spell_id", gain["spell_id"]) != gain["spell_id"]:
-                return None
-            if not _number(amount) or amount <= 0 or gain.get("overflow", 0) != 0:
-                return None
-            total += amount
-        elif sample.get("event") in POWER_EVENTS:
+        amount = _reading_gain(sample, after.get(i))
+        if amount is None:
             return None
+        total += amount
         debit = before + total - mana
         # The native cost may precede talent discounts. Never infer a discount
         # for replay from these readings alone.
@@ -113,6 +105,22 @@ def _payment(cast, gains, readings):
             return None
         paid = debit
     return Payment(cast["t"], order, cast["spell_id"], paid, tuple(sorted(after)))
+
+
+def _reading_gain(sample, gain):
+    """The logged mana gain a reading includes (0 when it matches no gain), or None when the reading's event or
+    spell disagrees with the gain, the gain has overflow or no positive amount, or an unmatched reading is a power
+    event."""
+    if gain is None:
+        return None if sample.get("event") in POWER_EVENTS else 0
+    amount = gain.get("amount")
+    if sample.get("event") and sample["event"] not in ENERGIZES:
+        return None
+    if "spell_id" in gain and sample.get("spell_id", gain["spell_id"]) != gain["spell_id"]:
+        return None
+    if not _number(amount) or amount <= 0 or gain.get("overflow", 0) != 0:
+        return None
+    return amount
 
 
 def measured_payments(trace):

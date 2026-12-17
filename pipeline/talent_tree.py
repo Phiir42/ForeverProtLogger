@@ -38,6 +38,26 @@ def budgets(level, saved, legacy):
     return result
 
 
+def _check_node(n):
+    """Raise ValueError unless n is a named node with integer coordinates and ranks at its place in Forever's Paladin
+    layout. Unpurchased nodes are checked too: a wrong row can make a later purchase appear legal."""
+    if (not isinstance(n, dict) or not isinstance(n.get("name"), str) or not n["name"]
+            or any(type(n.get(k)) is not int for k in ("tab", "y", "rank", "max_rank"))):
+        raise ValueError("Missing talent name, rank, rank limit or coordinates")
+    name = n["name"]
+    row, remainder = divmod(n["y"] - 2130, 600)
+    known = LAYOUT.get(name)
+    shape = (n["tab"] not in (1, 2, 3) or remainder or not 0 <= row <= 6 or not 1 <= n["max_rank"] <= 5
+             or (name in CAPS or n["rank"]) and n.get("visible", True) is not True)
+    if shape or known and _off_layout(n, row, known):
+        raise ValueError(f"Unexpected Paladin talent position or rank limit for {name}")
+
+
+def _off_layout(n, row, known):
+    """Whether node n differs from its LAYOUT entry (tab, row, rank limit, column or None)."""
+    return (n["tab"], row, n["max_rank"]) != known[:3] or known[3] is not None and n.get("x", known[3]) != known[3]
+
+
 def tree(talents):
     """The saved talent tree as {talent name: node}, after checking it against Forever's Paladin layout: point
     totals, every node's tab, row and rank limit, the six modeled talents and Holy Shield present, and a legal
@@ -49,19 +69,8 @@ def tree(talents):
     entries = fpl_sv.as_list(talents.get("nodes"))
     nodes = {}
     for n in entries:
-        if (not isinstance(n, dict) or not isinstance(n.get("name"), str) or not n["name"]
-                or any(type(n.get(k)) is not int for k in ("tab", "y", "rank", "max_rank"))):
-            raise ValueError("Missing talent name, rank, rank limit or coordinates")
-        name = n["name"]
-        # Check unpurchased nodes too. A wrong row can make a later purchase appear legal.
-        row, remainder = divmod(n["y"] - 2130, 600)
-        known = LAYOUT.get(name)
-        if (n["tab"] not in (1, 2, 3) or remainder or not 0 <= row <= 6 or not 1 <= n["max_rank"] <= 5
-                or (name in CAPS or n["rank"]) and n.get("visible", True) is not True
-                or known and (n["tab"], row, n["max_rank"]) != known[:3]
-                or known and known[3] is not None and n.get("x", known[3]) != known[3]):
-            raise ValueError(f"Unexpected Paladin talent position or rank limit for {name}")
-        nodes[name] = n
+        _check_node(n)
+        nodes[n["name"]] = n
     if (talents.get("staged") or talents.get("unnamed") or len(nodes) != len(entries)
             or not CAPS.keys() <= nodes.keys() or not nodes.get("Holy Shield", {}).get("rank")):
         raise ValueError("Use a complete applied Paladin tree with Holy Shield and all six modeled talents")

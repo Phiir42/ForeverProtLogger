@@ -59,5 +59,28 @@ class Delayed(unittest.TestCase):
         self.assertEqual(same.casts, prompt.casts)
 
 
+def advice_row(i, band, grouped):
+    """A replayed pull where the advice and your casts differ by pull."""
+    def outcome(shift):
+        return dict(lowest=0.5 + shift, taken=1000.0 - 400 * shift, threat=5000.0 + 900 * shift,
+                    dealt=4000.0 + 300 * shift, died=0.0, mana_end=800 + 100 * shift, at_risk=1.0 - shift,
+                    casts={"Holy Shield": 3 + (i % 3), "Consecration": 2})
+    advice = outcome(0.01 * (i % 5) - 0.02)
+    return dict(zone="Maraudon", start=f"2026-12-14 23:{i:02d}:00", band=band, grouped=grouped, level=50,
+                enemy_level=48 + i % 4, max_hp=3000, reaction=0.3 + 0.05 * i, recorded=outcome(0.0), advice=advice,
+                instant=dict(advice, lowest=advice["lowest"] + 0.01))
+
+
+class Report(unittest.TestCase):
+    def test_report_lists_every_section(self):
+        rows = [advice_row(i, band, i % 2 == 0) for i, band in enumerate(avp.st.BANDS * 3)]
+        text = "\n".join(avp.report(rows))
+        for heading in ("## Outcome by group", "## Outcome with the advice pressed at once",
+                        "## What decided each pull", "## Casts per pull, advice minus yours",
+                        "## Pulls where the advice did worst on health"):
+            self.assertIn(heading, text)
+        self.assertIn(f"| All pulls | {len(rows)} |", text)
+
+
 if __name__ == "__main__":
     unittest.main()

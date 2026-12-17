@@ -266,38 +266,50 @@ def restore_slimmed(db, snaps):
         if not s.get("slim") or k is None or s.get("restored"):
             continue
         got = dict(items=0, items_of=0, spells=0, spell_tooltips=0)
-        for it in as_list(s.get("equipped")):
-            if not isinstance(it, dict) or it.get("tooltip") or not it.get("item_string"):
-                continue
-            got["items_of"] += 1
-            cov = _covering(by_item.get(it["item_string"], []), k, items_pruned)
-            if len(cov) == 1:
-                it["tooltip"] = _lines(cov[0])
-                got["items"] += 1
+        _restore_items(s, k, by_item, items_pruned, got)
         if not s.get("spellbook") and by_spell:
-            ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
-            book = []
-            observed = observed_spell_ids(s)
-            for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
-                if observed is not None and sid not in observed:
-                    continue
-                cov = _covering(entries, k, spells_pruned)
-                if not cov:
-                    continue
-                name = cov[0].get("name")
-                if observed is None and name in talent_names and name not in ranked:
-                    continue
-                rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
-                if len(cov) == 1:
-                    rec["tooltip"] = _lines(cov[0])
-                    got["spell_tooltips"] += 1
-                book.append(rec)
+            book = _restored_spellbook(s, k, by_spell, spells_pruned, talent_names, got)
             if book:
                 s["spellbook"] = dict(spells=book, restored=True)
                 got["spells"] = len(book)
         s["restored"] = got
         out[s["id"]] = got
     return out
+
+
+def _restore_items(s, k, by_item, pruned, got):
+    """Give each equipped item of snapshot s (id k) the one archived tooltip that covers it; count them in got."""
+    for it in as_list(s.get("equipped")):
+        if not isinstance(it, dict) or it.get("tooltip") or not it.get("item_string"):
+            continue
+        got["items_of"] += 1
+        cov = _covering(by_item.get(it["item_string"], []), k, pruned)
+        if len(cov) == 1:
+            it["tooltip"] = _lines(cov[0])
+            got["items"] += 1
+
+
+def _restored_spellbook(s, k, by_spell, pruned, talent_names, got):
+    """The spellbook entries of snapshot s (id k) from archived spell texts covering it: only its observed spell IDs
+    when saved, otherwise every covered spell except talent spells the snapshot's ranked talents don't name."""
+    ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
+    book = []
+    observed = observed_spell_ids(s)
+    for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
+        if observed is not None and sid not in observed:
+            continue
+        cov = _covering(entries, k, pruned)
+        if not cov:
+            continue
+        name = cov[0].get("name")
+        if observed is None and name in talent_names and name not in ranked:
+            continue
+        rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
+        if len(cov) == 1:
+            rec["tooltip"] = _lines(cov[0])
+            got["spell_tooltips"] += 1
+        book.append(rec)
+    return book
 
 
 def _text_size(entry):
@@ -607,29 +619,14 @@ def select_pulls(db, snaps, snap, args, consts):
     if args.since:
         since, rule = epoch_of(args.since), f"since {args.since} (--since)"
     else:
-        ch = last_change(snaps, snap, consts)
-        if ch:
-            since = ch[0]["time"]
-            rule = f"since the last level-up or gear change: snapshot #{ch[0]['id']} {ch[0].get('date')} ({ch[1]})"
-        else:
-            since, rule = 0, f"all pulls (no level-up or gear change up to snapshot #{snap.get('id')})"
-        before = [(t, p) for t, p in pats if t <= anchor]
-        if before and before[-1][0] > since:
-            since, p = before[-1]
-            rule = f"since the last patch that changed values measured from the logs: {p['name']} ({p['date']})"
+        since, rule = _default_start(snaps, snap, consts, pats, anchor)
     until = epoch_of(args.until) if args.until else None
     if args.until:
         rule += f", until {args.until}"
     elif not args.since:
-        ends = []
-        nx = next_change(snaps, snap, consts)
-        if nx:
-            ends.append((nx[0]["time"], f"until the next one: snapshot #{nx[0]['id']} {nx[0].get('date')} ({nx[1]})"))
-        after = [(t, p) for t, p in pats if t > anchor] if newer else []
-        if after:
-            ends.append((after[0][0], f"until the next patch: {after[0][1]['name']} ({after[0][1]['date']})"))
-        if ends:
-            until, txt = min(ends, key=lambda x: x[0])
+        end = _default_end(snaps, snap, consts, pats if newer else (), anchor)
+        if end:
+            until, txt = end
             rule += ", " + txt
     instance = args.instance.lower() if args.instance else None
     sel = [p for p in pulls if p["start"] >= since
@@ -643,6 +640,35 @@ def select_pulls(db, snaps, snap, args, consts):
                 if last else " No pulls are recorded yet.")
         raise NoPulls(f"no pulls match: {rule}.{hint}")
     return sel, rule
+
+
+def _default_start(snaps, snap, consts, pats, anchor):
+    """(start time, rule text) of the default selection: the last level-up or gear change at or before the snapshot,
+    or the last patch at or before anchor that changed values measured from the logs, whichever is later."""
+    ch = last_change(snaps, snap, consts)
+    if ch:
+        since = ch[0]["time"]
+        rule = f"since the last level-up or gear change: snapshot #{ch[0]['id']} {ch[0].get('date')} ({ch[1]})"
+    else:
+        since, rule = 0, f"all pulls (no level-up or gear change up to snapshot #{snap.get('id')})"
+    before = [(t, p) for t, p in pats if t <= anchor]
+    if before and before[-1][0] > since:
+        since, p = before[-1]
+        rule = f"since the last patch that changed values measured from the logs: {p['name']} ({p['date']})"
+    return since, rule
+
+
+def _default_end(snaps, snap, consts, pats, anchor):
+    """(end time, rule text) of the default selection: the next level-up or gear change, or the next patch after
+    anchor (pats is empty for the latest snapshot), whichever comes first; None when there is neither."""
+    ends = []
+    nx = next_change(snaps, snap, consts)
+    if nx:
+        ends.append((nx[0]["time"], f"until the next one: snapshot #{nx[0]['id']} {nx[0].get('date')} ({nx[1]})"))
+    after = [(t, p) for t, p in pats if t > anchor]
+    if after:
+        ends.append((after[0][0], f"until the next patch: {after[0][1]['name']} ({after[0][1]['date']})"))
+    return min(ends, key=lambda x: x[0]) if ends else None
 
 
 def list_snapshots(db, out):
