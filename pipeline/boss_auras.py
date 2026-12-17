@@ -79,7 +79,7 @@ def school_shares(npc, level, seconds, data=None):
     boss = boss_spells.profile(npc, data)
     if not boss:
         return {}
-    totals = {}
+    totals: dict[int, float] = {}
     for spell in boss["spells"]:
         if spell.get("event") == "proc" or spell["school"] == 1:
             continue
@@ -111,7 +111,7 @@ def candidate_bosses(sessions, level, catalog):
 
 def trash_hits(sessions, fit):
     """{dungeon: median melee hit before armor of its elite non-boss enemies}, recorded or projected."""
-    hits = {}
+    hits: dict[str | None, list[float]] = {}
     for session in sessions.values():
         for row in session["rows"]:
             named = set((row.get("profile") or "").split(" + "))
