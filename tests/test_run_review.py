@@ -71,10 +71,11 @@ class Review(unittest.TestCase):
     def test_the_lines_name_the_lowest_pull_and_why(self):
         t = rr.review(run_row())
         self.assertEqual((t["zone"], t["date"], t["pulls"], t["deaths"]), ("Maraudon", "16 December", 4, 0))
-        self.assertEqual(t["lines"][0], "Lowest health 31% on pull 2 of 4 (11 attackers): enemies attacked your "
-                                        "healer, Holy Shield met 20% of the swings at you, you opened it at 20% mana.")
-        self.assertEqual(t["lines"][1], "Holy Shield met 40% of the enemy swings at you (35% on pulls of 5 or more).")
-        self.assertEqual(t["lines"][2], "Mana 93% at the first pull, 70% after the last; 1 of 4 pulls opened under 30%.")
+        self.assertEqual(t["lines"], [
+            "Lowest health 31% on pull 2 of 4 (11 attackers): enemies attacked your healer, Holy Shield was up for "
+            "20% of the swings at you, you opened it at 20% mana.",
+            "Holy Shield was up for 40% of the enemy swings at you (35% on pulls of 5 or more).",
+            "Mana 93% at the first pull, 70% after the last; 1 of 4 pulls opened under 30%."])
 
     def test_tips_name_the_casts_that_differed_and_what_they_were_worth(self):
         t = rr.review(run_row())

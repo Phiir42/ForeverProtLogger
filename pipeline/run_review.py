@@ -1,6 +1,7 @@
 """The short review of a dungeon run that the addon shows in game: where your health got lowest and what was going
-on then, how much of the enemy melee Holy Shield met, your mana over the run, and the pull sizes on which the
-advice did better than your casts, with the casts that differed and what the difference was worth in the replay.
+on then, the share of the enemy swings at you that came while Holy Shield was up, your mana over the run, and the
+pull sizes on which the advice did better than your casts, with the casts that differed and what the difference was
+worth in the replay.
 
 run_predictions.report_run builds it from the run's holdout row (holdout_trials.run_rows), whose pulls carry the
 log's values, the replay with your casts and with the advice (each with mean casts per pull) and `play`, the facts
@@ -93,7 +94,7 @@ def lowest_line(pulls):
     if play.get("healer_attacked"):
         why.append("enemies attacked your healer")
     if play.get("swings"):
-        why.append(f"Holy Shield met {_pct(play['shield_swings'] / play['swings'])} of the swings at you")
+        why.append(f"Holy Shield was up for {_pct(play['shield_swings'] / play['swings'])} of the swings at you")
     if play.get("mana_start") is not None and play.get("mana_max") and play["mana_start"] < LOW_MANA * play["mana_max"]:
         why.append(f"you opened it at {_pct(play['mana_start'] / play['mana_max'])} mana")
     return text + (": " + ", ".join(why) if why else "") + "."
@@ -105,7 +106,7 @@ def shield_line(pulls):
         return None
     packs = [p for p in pulls if p.get("band") == "5+ attackers"]
     pack = _share(packs, "shield_swings") if packs else None
-    return (f"Holy Shield met {_pct(share)} of the enemy swings at you"
+    return (f"Holy Shield was up for {_pct(share)} of the enemy swings at you"
             + (f" ({_pct(pack)} on pulls of 5 or more)" if pack is not None and len(packs) < len(pulls) else "") + ".")
 
 
@@ -153,6 +154,21 @@ def _cast_gaps(pulls):
     return sorted((g for g in gaps if abs(g[1]) >= MIN_CAST_GAP), key=lambda g: (-abs(g[1]), g[0]))
 
 
+def _effects(recorded, advice):
+    """The replay's differences, advice minus your casts, that round to something: lowest health in points, damage
+    taken and threat in percent."""
+    out = []
+    for key in ("lowest", "taken", "threat"):
+        r, a = recorded[key], advice[key]
+        if r is None or a is None:
+            continue
+        if key == "lowest" and round(100 * (a - r)):
+            out.append(f"lowest health {round(100 * (a - r)):+d} pts")
+        elif key != "lowest" and r and round(100 * (a / r - 1)):
+            out.append(f"{'damage taken' if key == 'taken' else 'threat'} {a / r - 1:+.0%}")
+    return out
+
+
 def tips(pulls):
     """Up to MAX_TIPS sentences, one per pull size where the replay with the advice did better than your casts,
     lowest health gains first, then damage taken, then threat."""
@@ -171,15 +187,7 @@ def tips(pulls):
             else "single enemies"
         where = f"On {name} ({len(group)})"
         do = " and ".join(f"{n} {abs(g):.1f} {'more' if g > 0 else 'fewer'}" for n, g in gaps)
-        effects = []
-        for key in ("lowest", "taken", "threat"):
-            r, a = recorded[key], advice[key]
-            if r is None or a is None:
-                continue
-            if key == "lowest" and round(100 * (a - r)):
-                effects.append(f"lowest health {round(100 * (a - r)):+d} pts")
-            elif key != "lowest" and r and round(100 * (a / r - 1)):
-                effects.append(f"{'damage taken' if key == 'taken' else 'threat'} {a / r - 1:+.0%}")
+        effects = _effects(recorded, advice)
         text = (f"{where}, cast {do} per pull" if do else f"{where}, follow the panel's order") \
             + (": in the replay, " + ", ".join(effects) if effects else "") + "."
         found.append(((("lowest", "taken", "threat").index(decided[0]), -decided[1]), text))

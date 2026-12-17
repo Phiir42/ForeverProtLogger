@@ -123,7 +123,9 @@ function RV.show()
     f.body:SetText(RV.text(t))
     font(f.title); font(f.body); font(f.foot)
     local h = f.body:GetStringHeight()
-    if type(h) ~= "number" or secret(h) or h <= 0 then h = 14 * (#t.lines + #(t.tips or {}) + 2) end
+    if type(h) ~= "number" or secret(h) or h <= 0 then
+        h = 14 * (#t.lines + (type(t.tips) == "table" and #t.tips or 0) + 2)
+    end
     f:SetHeight(math.ceil(h) + 3 * PAD + 32)
     f:Show()
     db().review_seen = t.id
