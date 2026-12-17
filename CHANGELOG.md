@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- `workflow/IN_GAME_CHECKS.md` is a short list of 15 checks on the current build that need Chris; the per-build
+  list up to 17 December moved to the archive. `workflow/HANDOFF.md` keeps only open work; earlier reports moved to
+  the archive.
 - Dated validation records, older changelog pages, review records, the text-change record and the December
   paladin research reference moved to the private archive repository (Phiir42/ForeverProtLogger-archive). Links
   point to a fixed commit there; code comments cite `archive validation/<date>.md`.
