@@ -6,7 +6,7 @@ was measured.
 """
 from model import paladin_mods
 
-_data = {}
+_data: dict = {}
 
 
 def load(data):

@@ -939,7 +939,7 @@ def refresh_files(scan_file, levels_file, history_file, out=None):
     tmp = out.with_name(out.name + ".tmp")
     tmp.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(out)
-    bs.load.cache_clear()
+    bs.clear_cache()
     return data
 
 

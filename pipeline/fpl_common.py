@@ -33,7 +33,7 @@ class NoPulls(RejectedRun):
     """No recorded pull matches the requested selection."""
 
 
-def V(value, source, n=None, se=None, note=None):
+def V(value: object, source: str, n: int | None = None, se: float | None = None, note: str | None = None) -> dict:
     """One exported value: the number, where it came from, its sample size and standard error."""
     d = {"value": value, "source": source}
     if n is not None:
@@ -45,7 +45,7 @@ def V(value, source, n=None, se=None, note=None):
     return d
 
 
-def rnd(x, nd=4):
+def rnd(x: object, nd: int = 4) -> object:
     """x rounded to nd places when it is a float, None for NaN or infinity; other values unchanged."""
     if isinstance(x, float):
         if math.isnan(x) or math.isinf(x):
@@ -61,7 +61,7 @@ CONSUMABLE_EFFECTS = {"Spell power": "sp", "Stamina": "sta", "Strength": "str", 
                       "MP5": "mp5"}
 
 
-def consumable_buffs(path):
+def consumable_buffs(path: str) -> dict[int, dict]:
     """{buff spell ID: buff table row} for the entries of a consumables.yaml that name their buff. An entry with an
     effect the buff table has no key for is left out, so the export still stops on its buff. {} without the file."""
     try:
@@ -78,7 +78,7 @@ def consumable_buffs(path):
     return rows
 
 
-def load_constants(path=None):
+def load_constants(path: str | None = None) -> dict:
     """constants.yaml as plain data, with the buffs of the consumables.yaml beside it added to its buff table: a
     snapshot taken with an elixir, scroll or potion up then exports with the buff taken off, where it would stop
     on an unknown buff. A row constants.yaml has for the same spell ID wins."""
@@ -93,7 +93,7 @@ def load_constants(path=None):
 ABILITY_MODS = os.path.join(REPO, "inputs", "auto", "ability-modifiers.json")
 
 
-def load_ability_mods(path=ABILITY_MODS):
+def load_ability_mods(path: str = ABILITY_MODS) -> None:
     """Give model/paladin_mods.py the event simulator's values of the item lines that change an ability
     (pipeline/modifier_events.py's file; none when it is missing or unreadable)."""
     try:
@@ -109,7 +109,7 @@ load_ability_mods()
 CONDITIONS = os.path.join(REPO, "inputs", "auto", "conditions-on-you.json")
 
 
-def load_conditions(path=CONDITIONS):
+def load_conditions(path: str = CONDITIONS) -> None:
     """Give model/conditions.py pipeline/condition_uptime.py's shares of pull time under each condition."""
     try:
         with open(path, encoding="utf-8") as f:

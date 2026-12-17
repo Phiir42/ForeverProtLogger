@@ -11,6 +11,11 @@
 
 ### Changed
 
+- CI runs `mypy` over `pipeline/` and `model/`. The service and install code (`fpl_service`, `checkout_lock`,
+  `table_install`, `generated`, `step_cache`, `step_trace`, `lua_data`, `snapshot_archive`, `fpl_common`) and
+  `model/cast_replay.py` annotate every function, and mypy requires it of them. The service's state file and the
+  step cache's entries are `TypedDict` records. `boss_spells.clear_cache()` replaces the attribute that was set on
+  `boss_spells.load`.
 - Functions that took 12 to 26 parameters take records: replayed pulls reach `row_for` functions as one
   `simulation_residuals.ReplayCase`, cast replay's fight settings are `cast_replay.Opening` and `FightEvents`,
   the refresh's build settings are `fpl_refresh.BuildTarget`, and the gear options scan is

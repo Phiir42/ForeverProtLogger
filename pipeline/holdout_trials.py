@@ -104,7 +104,7 @@ def shapes_by_band(weighted, level, every=False, every_pull=None):
 
 # ----- playing shapes -----
 
-_JOB = {}
+_JOB: dict = {}
 
 
 def _case(setup, fight, shape, healer):

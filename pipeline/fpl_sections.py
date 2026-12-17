@@ -421,7 +421,8 @@ class _Assumptions:
     with a reason."""
 
     def __init__(self, inp: AssumptionInputs):
-        self.inp, self.a = inp, {}
+        self.inp = inp
+        self.a: dict = {}
         self.P = f"pulls:n={inp.n_pulls}"
 
     def logv(self, key, nd=4, n=None, note=None, rate_scale=None, src_key=None):

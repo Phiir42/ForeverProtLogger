@@ -373,12 +373,12 @@ class RefreshTest(unittest.TestCase):
             config.write_text(json.dumps(dict(version="v1", bosses={"1": {}})), encoding="utf-8")
             auto.write_text(json.dumps(dict(base="v1", bosses={"2": {}})), encoding="utf-8")
             with mock.patch.object(bs, "CONFIG", config), mock.patch.object(bs, "AUTO", auto):
-                bs.load.cache_clear()
+                bs.clear_cache()
                 self.assertEqual(list(bs.load()["bosses"]), ["2"])
                 config.write_text(json.dumps(dict(version="v2", bosses={"1": {}})), encoding="utf-8")
-                bs.load.cache_clear()
+                bs.clear_cache()
                 self.assertEqual(list(bs.load()["bosses"]), ["1"])
-            bs.load.cache_clear()
+            bs.clear_cache()
 
 
 if __name__ == "__main__":

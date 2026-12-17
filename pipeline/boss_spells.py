@@ -90,7 +90,9 @@ def _load_default():
     return data
 
 
-load.cache_clear = _load_default.cache_clear
+def clear_cache():
+    """Forget the default catalog read by load(), so the next call reads the files again."""
+    _load_default.cache_clear()
 
 
 def load_file(path):

@@ -1,9 +1,11 @@
 """Replay supplied cast times against spell rules, mana payments and timed combat observations."""
 from bisect import bisect_right
+from collections.abc import Iterable, Iterator
 from collections import defaultdict
 from dataclasses import dataclass, fields, replace
 from math import ceil, inf, isfinite
 from operator import attrgetter
+from typing import Any
 from model.procs import Wisdom
 
 
@@ -37,7 +39,7 @@ class Action:
     ground_extra_threat_per_tick: float | None = None
     ground_crusader_threat_per_tick: float | None = None
 
-    def gcd_seconds(self, default):
+    def gcd_seconds(self, default: float) -> float:
         return default if self.gcd is True else float(self.gcd)
 
 
@@ -140,7 +142,7 @@ class _State:
 _state_args = attrgetter(*(f.name for f in fields(_State) if f.init))
 
 
-def _check_fight(rules, duration, mana_events):
+def _check_fight(rules: "RotationRules", duration: float, mana_events: Iterable[tuple]) -> None:
     """Raise ValueError for a fight _Fight can't replay."""
     if not isfinite(duration) or duration <= 0 or not isfinite(rules.max_mana) or rules.max_mana <= 0:
         raise ValueError("Positive fight duration and maximum mana are required")
@@ -151,9 +153,9 @@ def _check_fight(rules, duration, mana_events):
         raise ValueError("Use only one Wisdom income model")
 
 
-def _family_timers(families, initial_cooldowns):
+def _family_timers(families: dict[str, str], initial_cooldowns: dict[str, float] | None) -> dict[str, float]:
     """{cooldown family: seconds left} at the start, each family taking its longest member's remaining cooldown."""
-    timers = dict.fromkeys(families.values(), 0)
+    timers: dict[str, float] = {family: 0 for family in families.values()}
     for name, remaining in (initial_cooldowns or {}).items():
         family = families.get(name, name)
         if family in timers:
@@ -161,12 +163,14 @@ def _family_timers(families, initial_cooldowns):
     return timers
 
 
-def _fight_events(rules, duration, marks, shield_opportunities, crusader_refresh_times, mana_events,
-                  shield_refund_events, mana_caps):
+def _fight_events(rules: "RotationRules", duration: float, marks: Iterable[float],
+                  shield_opportunities: Iterable[tuple] | None, crusader_refresh_times: Iterable[float],
+                  mana_events: Iterable[tuple], shield_refund_events: Iterable[tuple] | None,
+                  mana_caps: Iterable[tuple[float, float]]) -> tuple[float, list[float], list[list]]:
     """(starting mana cap, event times, event values): at each time inside the fight, [Holy Shield block chance,
     Crusader refresh, mana events, shield refunds, new mana cap]. marks are times that need an event of their own
     (target count changes and blocked window bounds)."""
-    events = defaultdict(lambda: [0.0, False, [], [], None])
+    events: defaultdict[float, list] = defaultdict(lambda: [0.0, False, [], [], None])
     for t in marks:
         if 0 < t <= duration:
             events[t]
@@ -239,7 +243,7 @@ OPENING_FIELDS = {"initial_" + f.name: f.name for f in fields(Opening)}
 EVENT_FIELDS = {f.name for f in fields(FightEvents)}
 
 
-def make_fight(rules, duration, **settings):
+def make_fight(rules: "RotationRules", duration: float, **settings: Any) -> "_Fight":
     """A _Fight from replay's keyword settings: `initial_<name>` sets Opening.<name>, the rest are FightEvents
     fields. An unknown keyword raises TypeError."""
     unknown = set(settings) - set(OPENING_FIELDS) - EVENT_FIELDS
@@ -253,14 +257,14 @@ def make_fight(rules, duration, **settings):
 class _Fight:
     """One fight for the payment audit: the rules, length, starting seal, cooldowns and timers, the enemy count over
     time and Holy Shield's block opportunities. Its methods move a _State through the fight and apply casts."""
-    payments = None
-    spirit_period = None
+    payments: list | None = None
+    spirit_period: float | None = None
     # Only a recorded replay has evidence for ordering simultaneous mana events.
-    post_payment = None
-    next_instant = None
-    withheld = 0
+    post_payment: dict | None = None
+    next_instant: tuple[float, str] | None = None
+    withheld: float = 0
 
-    def __init__(self, rules, duration, opening: "Opening", events: "FightEvents"):
+    def __init__(self, rules: "RotationRules", duration: float, opening: Opening, events: FightEvents):
         o, e = opening, events
         _check_fight(rules, duration, e.mana_events)
         self.rules, self.duration = rules, duration
@@ -282,8 +286,8 @@ class _Fight:
         initial_cap, self.event_times, self.event_values = _fight_events(
             rules, duration, (*self.target_times, *(bound for window in self.blocked_windows for bound in window)),
             e.shield_opportunities, e.crusader_refresh_times, e.mana_events, e.shield_refund_events, e.mana_caps)
-        self.seal_durations = {CRUSADER: rules.crusader_seal_duration, FURY: rules.fury_duration,
-                               WISDOM: rules.wisdom_duration}
+        self.seal_durations: dict[str | None, float] = {
+            CRUSADER: rules.crusader_seal_duration, FURY: rules.fury_duration, WISDOM: rules.wisdom_duration}
         seal_remaining = o.seal_remaining
         if seal_remaining is None:
             seal_remaining = self.seal_durations.get(o.seal, rules.fury_duration)
@@ -304,21 +308,21 @@ class _Fight:
         if o.refund_icd_remaining > 0:
             self.initial.recent_refunds = ((o.refund_icd_remaining - rules.shield_refund_icd, 1.0),)
 
-    def start(self, mana):
+    def start(self, mana: float) -> _State:
         if not isfinite(mana) or mana < 0 or mana > max(self.initial.mana_cap, self.rules.max_mana) + EPSILON:
             raise ValueError("Starting mana must be between zero and maximum mana")
         state = replace(self.initial, mana=min(mana, self.initial.mana_cap))
         # Native opportunities at pull start precede the first controllable cast.
         return self.advance(state, 0, include_start=True)
 
-    def targets(self, time):
+    def targets(self, time: float) -> int:
         i = bisect_right(self.target_times, time) - 1
         return self.target_values[i] if i >= 0 else 1
 
-    def has_crusader(self, state, time):
+    def has_crusader(self, state: _State, time: float) -> bool:
         return state.crusader_end > time + EPSILON and self.targets(time) > 0
 
-    def crusader_limit(self, time, name):
+    def crusader_limit(self, time: float, name: str) -> float:
         """A new Judgement may select a different enemy after an earlier target dies."""
         if (time, name) in self.crusader_cast_limits:
             return self.crusader_cast_limits[time, name]
@@ -328,17 +332,17 @@ class _Fight:
         # recipients remain in contact. Later arrivals cannot inherit it.
         return min((end for start, end in self.crusader_windows if start <= time < end), default=time)
 
-    def active_seal(self, state, time):
+    def active_seal(self, state: _State, time: float) -> str | None:
         return state.seal if state.seal_end > time + EPSILON else None
 
-    def incapacitated(self, time):
+    def incapacitated(self, time: float) -> bool:
         return any(start <= time < end for start, end in self.blocked_windows)
 
-    def add_threat(self, state, amount, time):
+    def add_threat(self, state: _State, amount: float, time: float) -> None:
         state.threat += amount
         state.early_threat += amount * (1 - time / self.duration)
 
-    def shield_procs(self, state, count, time):
+    def shield_procs(self, state: _State, count: float, time: float) -> float:
         r = self.rules
         procs = min(state.charges, count)
         state.charges -= procs
@@ -359,7 +363,8 @@ class _Fight:
         state.mana = min(state.mana_cap, state.mana + procs * r.shield_mana_per_proc)
         return procs
 
-    def refund(self, state, time, amount, probability, *, postpone=False):
+    def refund(self, state: _State, time: float, amount: float, probability: float, *,
+               postpone: bool = False) -> None:
         """Apply a fractional return with an expected occupancy of the internal cooldown."""
         r = self.rules
         recent = tuple((t, p) for t, p in state.recent_refunds if time - t < r.shield_refund_icd - 0.025)
@@ -372,7 +377,7 @@ class _Fight:
                 state.mana = min(state.mana_cap, state.mana + amount * actual)
         state.recent_refunds = recent
 
-    def consecration_tick(self, state, time):
+    def consecration_tick(self, state: _State, time: float) -> None:
         r = self.rules
         targets = self.targets(time)
         ground = r.actions.get(state.ground_spell)
@@ -395,7 +400,7 @@ class _Fight:
         state.ticks -= 1
         state.next_tick = time + r.consecration_tick_interval if state.ticks else inf
 
-    def accumulate(self, state, start, end):
+    def accumulate(self, state: _State, start: float, end: float) -> None:
         """Add to state what accrues between start and end without a cast: passive and Seal of Fury threat, Crusader's
         prevented damage, mana from base regen, spirit, Holy Shield refunds and Wisdom, capped at the mana pool."""
         r = self.rules
@@ -424,12 +429,12 @@ class _Fight:
             recovery = (spirit_credit(end - state.spirit_start, self.spirit_period)
                         - spirit_credit(first, self.spirit_period))
         income = r.base_mana_per_second * seconds + r.spirit_mana_per_second * recovery
-        wisdom_income = 0
+        wisdom_income: float = 0
         if engaged and can_attack:
             if state.seal == WISDOM:
                 wisdom_income += r.wisdom_mana_per_second * max(0, min(end, state.seal_end) - start)
             wisdom_income += r.judged_mana_per_second * max(0, min(end, state.wisdom_end) - start)
-        shield_seconds = 0
+        shield_seconds: float = 0
         shield_end = min(state.shield_end, end)
         if engaged and can_attack and shield_end > start and state.charges > EPSILON:
             shield_seconds = shield_end - start
@@ -446,7 +451,7 @@ class _Fight:
                 income += shield_seconds * r.shield_mana_per_second
         if engaged and can_attack and r.wisdom:
             w = r.wisdom
-            def swings(until):
+            def swings(until: float) -> float:
                 active = max(0, min(end, until) - start)
                 block_time = min(active, shield_seconds)
                 return max(0, active * w.swings + block_time * w.shield_swings)
@@ -462,7 +467,7 @@ class _Fight:
             income += wisdom_income
         state.mana = min(state.mana_cap, state.mana + income)
 
-    def advance(self, state, to, *, include_start=False):
+    def advance(self, state: _State, to: float, *, include_start: bool = False) -> _State:
         """A copy of state moved forward to time to: accrues income between events (accumulate), Consecration ticks,
         cast completions and recorded fight events in order. Raises ValueError when to is before the state's time."""
         if to < state.time - EPSILON:
@@ -491,7 +496,7 @@ class _Fight:
                 return result
             start = end
 
-    def fight_event(self, result, values, end):
+    def fight_event(self, result: _State, values: list, end: float) -> None:
         """Apply one recorded fight event at time end: mana cap, Holy Shield procs, debuff refreshes, mana gains and
         Shield Specialization refunds."""
         procs, refresh, mana, refunds, cap = values
@@ -526,7 +531,7 @@ class _Fight:
                 self.refund(result, end, ref_mana,
                             used * self.rules.shield_refund_extra_per_proc)
 
-    def late_credits(self, result, end):
+    def late_credits(self, result: _State, end: float) -> tuple[tuple, tuple]:
         """(mana gain indices, refund indices) of the event at end whose credit waits for this replay's payment at
         the same time. Eligibility and refund cooldowns still use the original event time."""
         if self.post_payment:
@@ -537,7 +542,7 @@ class _Fight:
                 return self.post_payment.get(payment, ((), ()))
         return (), ()
 
-    def shield_in_play(self, result, end):
+    def shield_in_play(self, result: _State, end: float) -> bool:
         """Whether a Holy Shield block was spent within 25 ms of end, or the recorded cast matched to the current
         shield covers end. A matched cast retains its observed block even if expected charges ran out earlier."""
         if end - result.shield_spent_at <= 0.025:
@@ -545,14 +550,14 @@ class _Fight:
         return any(abs(start - (result.shield_end - self.rules.shield_duration)) <= .025
                    and start - .025 <= end <= stop + .025 for start, stop in self.observed_shield_windows)
 
-    def can_cast(self, state, name, tolerance=EPSILON):
+    def can_cast(self, state: _State, name: str, tolerance: float = EPSILON) -> bool:
         """Search stops at the first failed check. Replay collects every reason in rule order."""
         return next(self._issues(state, name, tolerance), None) is None
 
-    def problems(self, state, name, tolerance=EPSILON):
+    def problems(self, state: _State, name: str, tolerance: float = EPSILON) -> list[str]:
         return list(self._issues(state, name, tolerance))
 
-    def _issues(self, state, name, tolerance):
+    def _issues(self, state: _State, name: str, tolerance: float) -> Iterator[str]:
         a = self.rules.actions[name]
         time = state.time
         if state.ready[self.index[name]] > time + tolerance:
@@ -575,7 +580,7 @@ class _Fight:
         if name in JUDGEMENTS and self.active_seal(state, time) is None:
             yield "no active seal"
 
-    def cast(self, state, name, problems=()):
+    def cast(self, state: _State, name: str, problems: Iterable[str] = ()) -> _State:
         r = self.rules
         a = r.actions[name]
         time = state.time
@@ -595,7 +600,7 @@ class _Fight:
             self.finish_cast(result, name, time)
         return result
 
-    def finish_cast(self, result, name, time):
+    def finish_cast(self, result: _State, name: str, time: float) -> None:
         """Apply a completed cast of name at time to result: pay its mana, start the five-second spirit rule, credit
         Wisdom returns, apply its threat, prevented damage, seal, Judgement debuff, Holy
         Shield charges or ground ticks."""
@@ -647,7 +652,7 @@ class _Fight:
             result.ticks = r.consecration_ticks
             result.ground_spell = name
 
-    def result(self, state):
+    def result(self, state: _State) -> Result:
         # absorbs and Holy Shield's blocks can't prevent more than came in (low-level enemies); rules with no
         # incoming damage (base_damage_per_second 0) leave the damage unmodeled, not zero
         prevented = min(state.prevented, state.damage) if state.damage > 0 else state.prevented
@@ -656,13 +661,15 @@ class _Fight:
                       state.wisdom_mana, max(0, state.spirit_start - state.time), state.wisdom_kept)
 
 
-def spirit_credit(elapsed, period):
+def spirit_credit(elapsed: float, period: float) -> float:
     """Hypothetical seconds credited in full periods, starting just after the five-second delay."""
     return max(0, ceil((elapsed - EPSILON) / period)) * period
 
 
-def replay(rules, duration, start_mana, casts, *, tolerance=0.025, ledger=None, payments=None,
-           observed_durations=None, post_payment=None, spirit_period=None, **fight):
+def replay(rules: RotationRules, duration: float, start_mana: float, casts: Iterable[tuple[float, str]], *,
+           tolerance: float = 0.025, ledger: list | None = None, payments: list | None = None,
+           observed_durations: dict | None = None, post_payment: dict | None = None,
+           spirit_period: float | None = None, **fight: object) -> Result:
     """Replay native timestamps and report casts that disagree with the modeled rules."""
     encounter = make_fight(rules, duration, **fight)
     if spirit_period is not None:
@@ -676,7 +683,7 @@ def replay(rules, duration, start_mana, casts, *, tolerance=0.025, ledger=None, 
         encounter.post_payment = post_payment
         casts = tuple(casts)
 
-        def instant(time, name):
+        def instant(time: float, name: str) -> tuple[float, str] | None:
             if (time, name) not in post_payment or encounter.incapacitated(time):
                 return None
             action = rules.actions.get(name)

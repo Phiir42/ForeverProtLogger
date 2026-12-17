@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-def write_atomic(path, content):
+def write_atomic(path: Path, content: str) -> None:
     """Write content to path with LF line endings through a temporary file in the same folder."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False)
@@ -21,11 +21,11 @@ def write_atomic(path, content):
         Path(temp.name).unlink(missing_ok=True)
 
 
-def _key_order(key):
+def _key_order(key: str | int | float) -> tuple[bool, str | int | float]:
     return isinstance(key, str), key
 
 
-def lua(value):
+def lua(value: object) -> str:
     """A Lua literal for a string, bool, finite number, dict (keys sorted, numbers before strings) or list."""
     if isinstance(value, str):
         return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]),

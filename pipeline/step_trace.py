@@ -23,6 +23,8 @@ import stat as stat_mod
 import sys
 import sysconfig
 import threading
+from collections.abc import Callable
+from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
@@ -36,16 +38,20 @@ UNTRACED_EVENTS = {"subprocess.Popen": "started a process", "os.system": "starte
 
 
 class Trace:
-    def __init__(self, manifest):
+    def __init__(self, manifest: str):
         self.manifest = os.path.abspath(manifest)
-        self.reads, self.listed, self.checked, self.writes = {}, {}, {}, set()
-        self.untraced = None
+        # path -> [content hash, size, modification time in ns], each None for a file that was missing
+        self.reads: dict[str, list[str | int | None]] = {}
+        self.listed: dict[str, str | None] = {}         # folder -> listing_hash
+        self.checked: dict[str, str | list[int]] = {}   # path -> "missing", "dir" or [size, mtime ns]
+        self.writes: set[str] = set()
+        self.untraced: str | None = None
         self.local = threading.local()
         stdlib = {sysconfig.get_paths()[k] for k in ("stdlib", "platstdlib")}
         self.skip_prefixes = tuple(os.path.normcase(os.path.abspath(p)) + os.sep for p in stdlib)
         self.real_stat = os.stat
 
-    def path(self, value):
+    def path(self, value: Any) -> str | None:
         """The normalized absolute path for an audited path argument, or None when it isn't recorded."""
         if isinstance(value, int) or value is None:
             return None
@@ -66,7 +72,7 @@ class Trace:
             return None
         return path
 
-    def hook(self, event, args):
+    def hook(self, event: str, args: tuple) -> None:
         if getattr(self.local, "busy", False):
             return
         if event == "open":
@@ -92,7 +98,7 @@ class Trace:
         elif event in UNTRACED_EVENTS and self.untraced is None:
             self.untraced = UNTRACED_EVENTS[event]
 
-    def opened(self, value, mode, flags):
+    def opened(self, value: object, mode: str | None, flags: int) -> None:
         path = self.path(value)
         if path is None:
             return
@@ -108,14 +114,14 @@ class Trace:
         if writing:
             self.writes.add(path)
 
-    def state(self, path):
+    def state(self, path: str) -> list[str | int | None]:
         try:
             info = self.real_stat(path)
         except OSError:
             return [None, None, None]
         return [file_hash(path), info.st_size, info.st_mtime_ns]
 
-    def traced_stat(self, value, *args, **kwargs):
+    def traced_stat(self, value: Any, *args: Any, **kwargs: Any) -> os.stat_result:
         try:
             info = self.real_stat(value, *args, **kwargs)
         except OSError:
@@ -124,21 +130,21 @@ class Trace:
         self.check(value, "dir" if stat_mod.S_ISDIR(info.st_mode) else [info.st_size, info.st_mtime_ns])
         return info
 
-    def test(self, path, passes):
+    def test(self, path: Any, passes: Callable[[os.stat_result], bool]) -> bool:
         """os.path.exists, isfile and isdir through traced_stat: False for a missing or unusable path."""
         try:
             return passes(self.traced_stat(path))
         except (OSError, ValueError):
             return False
 
-    def check(self, value, state):
+    def check(self, value: object, state: str | list[int]) -> None:
         if getattr(self.local, "busy", False):
             return
         path = self.path(value)
         if path and path not in self.checked:
             self.checked[path] = state
 
-    def save(self):
+    def save(self) -> None:
         checked = {p: s for p, s in self.checked.items() if p not in self.reads and p not in self.writes}
         data = dict(reads=self.reads, listed=self.listed, checked=checked, writes=sorted(self.writes),
                     untraced=self.untraced)
@@ -147,16 +153,16 @@ class Trace:
             json.dump(data, out)
 
 
-def main():
+def main() -> None:
     manifest, script = sys.argv[1], sys.argv[2]
     sys.argv = [script, *sys.argv[3:]]
     trace = Trace(manifest)
     atexit.register(trace.save)
-    os.stat = trace.traced_stat
+    os.stat = trace.traced_stat  # type: ignore[assignment]
     # On Windows some of these call the system directly instead of os.stat; through traced_stat they are recorded.
     os.path.exists = lambda path: trace.test(path, lambda info: True)
     os.path.isfile = lambda path: trace.test(path, lambda info: stat_mod.S_ISREG(info.st_mode))
-    os.path.isdir = lambda path: trace.test(path, lambda info: stat_mod.S_ISDIR(info.st_mode))
+    os.path.isdir = lambda path: trace.test(path, lambda info: stat_mod.S_ISDIR(info.st_mode))  # type: ignore
     sys.addaudithook(trace.hook)
     runpy.run_path(script, run_name="__main__")
 
