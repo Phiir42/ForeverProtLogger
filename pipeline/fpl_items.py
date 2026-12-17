@@ -1,5 +1,7 @@
 """Talents, the spellbook and items, read from a snapshot."""
 import collections
+from collections.abc import MutableMapping
+from typing import cast
 import re
 
 from model import item_effects
@@ -27,7 +29,7 @@ def rank_no(rank):
 
 def spellbook(snap):
     """name -> the highest-rank spellbook record."""
-    out = {}
+    out: dict[str, dict] = {}
     for sp in as_list((snap.get("spellbook") or {}).get("spells")):
         if not isinstance(sp, dict) or not sp.get("name"):
             continue
@@ -100,7 +102,9 @@ def enchant_fully_read(text):
 def equip_stats(texts):
     """Model stats from Equip:/Set: lines, and the lines that aren't scored. A line with a biome bonus ("This effect
     is tripled in Forest and Grassland areas") is left to item_effects, which counts the bonus by zone."""
-    got, unscored = collections.Counter(), []
+    # Counter supplies zero for a missing stat. Rating conversions can add fractional points.
+    got = cast(MutableMapping[str, float], collections.Counter())
+    unscored = []
     for t in texts:
         # The full stat amount on a timed proc applies only while the buff is active.
         if re.search(r"\bfor \d+(?:\.\d+)? sec\b", t, re.I):
@@ -160,7 +164,8 @@ RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schoo
 
 def _stat_tokens(item, consts, rp):
     """item_record's stats from the item's stat tokens (constants.yaml item_stats), and the tokens it can't score."""
-    stats, unscored = collections.Counter(), []
+    stats = cast(MutableMapping[str, float], collections.Counter())
+    unscored = []
     mapping, ignored = consts["item_stats"], set(consts.get("item_stats_ignored") or [])
     for k, v in (item.get("stats") or {}).items():
         if not isinstance(v, (int, float)) or isinstance(v, bool):
@@ -183,7 +188,8 @@ def _stat_tokens(item, consts, rp):
 
 def _enchants(lines):
     """item_record's enchant: its stats, the lines it can't read or reads in part, and a weapon enchant's proc."""
-    enchant, ench_unscored, ench_partial = collections.Counter(), [], []
+    enchant: collections.Counter[str] = collections.Counter()
+    ench_unscored, ench_partial = [], []
     for t in (ln["l"] for ln in lines if ln["l"].startswith("Enchanted:")):
         pairs = ENCHANT_PAIR.findall(t)
         if not pairs:
@@ -242,6 +248,15 @@ def _why_not(item, consts, level, red):
     return why
 
 
+def _apply_tooltip_stats(stats, from_lines, effects):
+    for stat, v in from_lines.items():
+        stats[stat] = v                    # the tooltip's own number wins over the rating conversion
+    for e in effects:                      # a biome line's stats are its effect's, not the stat tokens'
+        if _biome_stats(e):
+            for stat, v in e["stats"].items():
+                stats[stat] = max(0.0, stats[stat] - v)
+
+
 def _line_stats(item, consts, rp, lines):
     """(stats, unscored, other lines, effects, procs, use effect) read from an item's stat tokens and tooltip."""
     stats, unscored = _stat_tokens(item, consts, rp)
@@ -257,12 +272,7 @@ def _line_stats(item, consts, rp, lines):
     procs = [e["text"] for e in effects if assumed_rate(e)]
     # Holy resistance isn't modelled: its stat token is ignored, so name the tooltip line
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
-    for stat, v in from_lines.items():
-        stats[stat] = v                    # the tooltip's own number wins over the rating conversion
-    for e in effects:                      # a biome line's stats are its effect's, not the stat tokens'
-        if _biome_stats(e):
-            for stat, v in e["stats"].items():
-                stats[stat] = max(0.0, stats[stat] - v)
+    _apply_tooltip_stats(stats, from_lines, effects)
     return stats, unscored, other, effects, procs, use
 
 
@@ -297,14 +307,32 @@ def _equip_limit(lines):
     return limit
 
 
+def _set_name(lines):
+    set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
+                     if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
+    return set_name
+
+
+def _item_extras(record, lines, use, item, consts):
+    """Optional fields for unique limits, item uses and the shield spike."""
+    limit = _equip_limit(lines)
+    if limit is not None:
+        record["equip_limit"] = limit
+    if use and (use.get("heal") or use.get("mana")):
+        record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
+    spike_id = consts["gear"].get("mithril_spike_enchant_id")
+    enchant_id = saved_num(item.get("enchant_id"))
+    if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:
+        record["mithril_spike"] = enchant_id == spike_id
+
+
 def item_record(item, consts, rp, level):
     """An item in the model's stat names, with what couldn't be scored."""
     lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
     stats, unscored, other, effects, procs, use = _line_stats(item, consts, rp, lines)
     weapon = _block_and_weapon(lines, stats)
     enchant, ench_unscored, ench_partial, ench_effects = _enchants(lines)
-    set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
-                     if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
+    set_name = _set_name(lines)
     colours = consts["tooltip_colours"]
     red_rx = re.compile(colours["red"], re.I)
     bonuses = set_lines(item, lines, consts)
@@ -325,21 +353,13 @@ def item_record(item, consts, rp, level):
                   set_name=set_name, set_lines=bonuses, weapon=weapon, temp_enchants=temp,
                   **(dict(procs=procs) if procs else {}),
                   **(dict(effects=effects + ench_effects) if effects or ench_effects else {}))
-    limit = _equip_limit(lines)
-    if limit is not None:
-        record["equip_limit"] = limit
-    if use and (use.get("heal") or use.get("mana")):
-        record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
-    spike_id = consts["gear"].get("mithril_spike_enchant_id")
-    enchant_id = saved_num(item.get("enchant_id"))
-    if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:
-        record["mithril_spike"] = enchant_id == spike_id
+    _item_extras(record, lines, use, item, consts)
     return record
 
 
 def set_bonuses(records):
     """Active set bonuses of the equipped items, counted once per set."""
-    out = {}
+    out: dict[int, dict] = {}
     for r in records:
         if not r.get("set_id"):
             continue

@@ -76,7 +76,7 @@ DURATION = re.compile(r"\d+(?:\.\d+)? ?(?:sec|min|hour|hr|day)", re.I)
 
 def parse_effects(text, spans=None):
     """Stat effects named in a buff's text. Collect spans for understood effects when requested."""
-    eff = {}
+    eff: dict[str, float] = {}
     text = text or ""
     conflicts, ends = set(), set()
     candidates = []
@@ -101,8 +101,8 @@ def parse_effects(text, spans=None):
         for m in pat.finditer(text):
             for w in re.split(r",? and |, ", m.group(1).lower()):
                 take(m, STAT_WORDS[w], int(m.group(2)))
-    for pat, key in EFFECT_PATTERNS:
-        for m in re.finditer(pat, text):
+    for pattern, key in EFFECT_PATTERNS:
+        for m in re.finditer(pattern, text):
             v = float(m.group(1))
             take(m, key, int(v) if v.is_integer() else v)
     for m in AND_STAT.finditer(text):
@@ -117,7 +117,7 @@ def parse_effects(text, spans=None):
 
 def unread_numbers(text):
     """Numbers in a buff's text that no pattern read (durations aside): a text the export only half understands."""
-    spans = []
+    spans: list[tuple[int, int]] = []
     parse_effects(text, spans)
     out = []
     for m in NUMBER.finditer(text or ""):
@@ -161,10 +161,23 @@ class UnknownBuffs(Stop):
                          "and rerun:\n" + "\n".join(rows))
 
 
+def _camp_problem(want, got, ptxt):
+    """Describe the parts of a camp tooltip that disagree with the saved effect list."""
+    missing = [k for k in want if k not in got]
+    extra = [k for k in got if k not in want]
+    left = unread_numbers(ptxt)
+    if missing or extra or left:
+        why = "; ".join(x for x in (f"couldn't read {missing} from the text" if missing else "",
+                                    f"the text also names {extra}, which camp: doesn't list" if extra else "",
+                                    f"numbers {left} in the text weren't read" if left else "") if x)
+        return why
+    return None
+
+
 def _camp_effects(a, text, rec, camp_tab, unknown):
     """classify_auras for Camp Benefits: each part's effects from its text, checked against constants.yaml camp:."""
     sid, name = a.get("spell_id"), a.get("name")
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     parts = camp_parts(text)
     for part, ptxt in parts:
         if part.lower().startswith("gained the following"):
@@ -175,13 +188,8 @@ def _camp_effects(a, text, rec, camp_tab, unknown):
             unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
                                 text=ptxt, parsed=got, why="camp part not in constants.yaml camp:"))
             continue
-        missing = [k for k in want if k not in got]
-        extra = [k for k in got if k not in want]
-        left = unread_numbers(ptxt)
-        if missing or extra or left:
-            why = "; ".join(x for x in (f"couldn't read {missing} from the text" if missing else "",
-                                        f"the text also names {extra}, which camp: doesn't list" if extra else "",
-                                        f"numbers {left} in the text weren't read" if left else "") if x)
+        why = _camp_problem(want, got, ptxt)
+        if why:
             unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
                                 text=ptxt, parsed=got, why=why))
             continue
@@ -243,6 +251,23 @@ def _weapon_buffs(snap, consts, known, unknown):
                               notes=[f"{ln['v_left']} left"] + ([ent["note"]] if ent.get("note") else []), parts=[]))
 
 
+def _aura_record(a, ent, sid, name):
+    kind = ent.get("kind")
+    if kind == "class_buff":
+        kind = "self" if a.get("mine") else "group"
+    rec = dict(spell_id=sid, name=name, rank=a.get("rank"), kind=kind, mine=a.get("mine"), source=a.get("source"),
+               effects={}, value_source="constants.yaml", notes=[], parts=[])
+    return rec
+
+
+def _unknown_aura(a, table, name, sid, text, unknown):
+    same = [k for k, e in table.items() if e.get("name") == name]
+    unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
+                        parsed=parse_effects(text),
+                        why=(f"this rank isn't in the table (have spell IDs {same})"
+                             if same else "not in the table")))
+
+
 def classify_auras(snap, consts, buff_info):
     """Every helpful aura on the snapshot with its kind and effects; raises UnknownBuffs listing unknown ones."""
     table = consts.get("buffs") or {}
@@ -251,7 +276,8 @@ def classify_auras(snap, consts, buff_info):
         for n in names:
             by_name[n] = kind
     camp_tab = consts.get("camp") or {}
-    known, unknown = [], []
+    known = []
+    unknown: list[dict] = []
     for a in as_list(snap.get("auras")):
         if not isinstance(a, dict) or (a.get("filter") or "HELPFUL") != "HELPFUL":
             continue
@@ -265,17 +291,9 @@ def classify_auras(snap, consts, buff_info):
             known.append(_named_aura(a, by_name[name], text))
             continue
         if ent is None:
-            same = [k for k, e in table.items() if e.get("name") == name]
-            unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
-                                parsed=parse_effects(text),
-                                why=(f"this rank isn't in the table (have spell IDs {same})"
-                                     if same else "not in the table")))
+            _unknown_aura(a, table, name, sid, text, unknown)
             continue
-        kind = ent.get("kind")
-        if kind == "class_buff":
-            kind = "self" if a.get("mine") else "group"
-        rec = dict(spell_id=sid, name=name, rank=a.get("rank"), kind=kind, mine=a.get("mine"), source=a.get("source"),
-                   effects={}, value_source="constants.yaml", notes=[], parts=[])
+        rec = _aura_record(a, ent, sid, name)
         eff = ent.get("effects")
         if eff == "camp":
             _camp_effects(a, text, rec, camp_tab, unknown)
