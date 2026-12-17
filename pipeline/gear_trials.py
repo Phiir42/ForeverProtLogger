@@ -282,7 +282,12 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
-    aura = retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
+    try:
+        aura = retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
+    except ValueError as error:  # a switched aura that leaves a pull unfinished keeps the gear model's value
+        if "Unfinished encounter" not in str(error):
+            raise
+        aura = None
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
