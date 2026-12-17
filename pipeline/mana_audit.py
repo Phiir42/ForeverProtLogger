@@ -1,6 +1,7 @@
 """Compare native spell and energize events with the unchanged rotation replay."""
 from collections import Counter, defaultdict, deque
 from statistics import median
+from typing import NotRequired, TypedDict
 
 from model.cast_replay import EPSILON, GROUND, JUDGEMENTS, replay, spirit_credit
 
@@ -22,10 +23,43 @@ def _mana_events(trace):
             for i in sorted(readings.keys() | gains.keys() | casts.keys())]
 
 
+class _Quiet(TypedDict):
+    seconds: float
+    samples: int
+    mana: float
+    positive_steps: Counter[float]
+    per_second: NotRequired[float | None]
+
+
+class _Balance(TypedDict):
+    pairs: int
+    total: int
+    change: float
+    costs: float
+    gains: float
+    residual: float | None
+
+
+def _sample_pair(current, previous, spent, gained, energized, last, balance, quiet):
+    """Accumulate a comparable pair, counting passive gains only inside the five-second window."""
+    delta = current["mana"] - previous["mana"]
+    balance["pairs"] += 1
+    balance["change"] += delta
+    balance["costs"] += spent
+    balance["gains"] += gained
+    if (not spent and not energized and delta >= 0 and last is not None
+            and last <= previous["t"] < current["t"] <= last + 5 + EPSILON):
+        quiet["seconds"] += current["t"] - previous["t"]
+        quiet["samples"] += 1
+        quiet["mana"] += delta
+        if delta:
+            quiet["positive_steps"][delta] += 1
+
+
 def _samples(events, costs, last):
     """Reconcile adjacent native samples, including casts without a power block."""
-    quiet = dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter())
-    balance = dict(pairs=0, total=0, change=0, costs=0, gains=0, residual=None)
+    quiet: _Quiet = dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter())
+    balance: _Balance = dict(pairs=0, total=0, change=0, costs=0, gains=0, residual=None)
     previous = None
     spent = gained = 0
     eligible, energized = True, False
@@ -42,18 +76,7 @@ def _samples(events, costs, last):
                 balance["total"] += 1
             if (previous and eligible and _uncapped(previous) and _uncapped(current)
                     and previous["mana_max"] == current["mana_max"] and previous["t"] <= current["t"]):
-                delta = current["mana"] - previous["mana"]
-                balance["pairs"] += 1
-                balance["change"] += delta
-                balance["costs"] += spent
-                balance["gains"] += gained
-                if (not spent and not energized and delta >= 0 and last is not None
-                        and last <= previous["t"] < current["t"] <= last + 5 + EPSILON):
-                    quiet["seconds"] += current["t"] - previous["t"]
-                    quiet["samples"] += 1
-                    quiet["mana"] += delta
-                    if delta:
-                        quiet["positive_steps"][delta] += 1
+                _sample_pair(current, previous, spent, gained, energized, last, balance, quiet)
             previous = current
             spent = gained = 0
             eligible, energized = True, False
@@ -116,9 +139,30 @@ def _regeneration_windows(events, costs, passive, spirit):
         logged, previous = 0, reading["t"]
 
 
+def _debit_differences(drops, controls):
+    """Difference between each debit and the median of its short-interval controls."""
+    return {order: (elapsed, len(controls[key]), median(controls[key]) - debit)
+            for order, (key, debit, elapsed) in drops.items() if controls[key]}
+
+
+def _record_debit(reading, pending, key, logged, passive, short, controls, drops):
+    """Keep waiting only when the reading shares the original timestamp."""
+    elapsed = round(reading["t"] - pending["t"], 3)
+    if not _uncapped(reading) or reading["mana_max"] != key[-1] or not 0 <= elapsed <= 5:
+        pending = None
+    elif elapsed > 0:
+        debit = pending["mana"] + logged + passive * elapsed - reading["mana"]
+        drops[pending["order"]] = (key, debit, elapsed)
+        if short:
+            controls[key].append(debit)
+        pending = None
+    return pending
+
+
 def _payment_drops(events, passive):
     """Estimate debits from the first later reading before spirit recovery can resume."""
-    drops, controls = {}, defaultdict(list)
+    drops: dict[int, tuple[tuple, float, float]] = {}
+    controls: defaultdict[tuple, list[float]] = defaultdict(list)
     pending = previous = key = None
     short = False
     logged = 0
@@ -129,15 +173,8 @@ def _payment_drops(events, passive):
             else:
                 logged += gain["amount"]
         if pending and reading:
-            elapsed = round(reading["t"] - pending["t"], 3)
-            if not _uncapped(reading) or reading["mana_max"] != key[-1] or not 0 <= elapsed <= 5:
-                pending = None
-            elif elapsed > 0:
-                debit = pending["mana"] + logged + passive * elapsed - reading["mana"]
-                drops[pending["order"]] = (key, debit, elapsed)
-                if short:
-                    controls[key].append(debit)
-                pending = None
+            assert key is not None
+            pending = _record_debit(reading, pending, key, logged, passive, short, controls, drops)
         if cast and cast.get("native_cost") != 0:
             pending = None
             if (cast.get("native_cost") or 0) <= 0:
@@ -148,8 +185,7 @@ def _payment_drops(events, passive):
                 short = previous is not None and 0 < round(reading["t"] - previous, 3) <= 5
                 pending, logged = reading, 0
             previous = cast["t"]
-    return {order: (elapsed, len(controls[key]), median(controls[key]) - debit)
-            for order, (key, debit, elapsed) in drops.items() if controls[key]}
+    return _debit_differences(drops, controls)
 
 
 def post_payment_windows(trace, passive, spirit):
@@ -222,6 +258,7 @@ class _RecoveryScan:
     def window(self, order, reading, cast):
         # Compare two positive spans under the same regeneration rule.
         age, difference, prior = self.age, self.difference, self.prior
+        assert self.anchor is not None and age is not None
         start, initial = self.right or (round(self.anchor["t"] - self.paid, 3), 0)
         pair = None
         if prior and start < prior[0] < age:
@@ -366,6 +403,18 @@ def _next_cast_lines(crossings):
     return lines
 
 
+def _comparable_action(actions, name, gap, change, native_cost, t, first, errors):
+    if gap is None or not change or change >= 0 or not native_cost:
+        return None
+    action = actions.get(name)
+    if not action or action.cast_time or action.cost <= 0:
+        return None
+    if abs(t - first) <= EPSILON and not (
+            len(errors) == 1 and errors[0][0] == name and "mana short" in errors[0][1]):
+        return None
+    return action
+
+
 def affordability(pull, rows):
     """Compare prepayment balances only until the first replay violation."""
     actions = pull.rules.actions
@@ -378,13 +427,8 @@ def affordability(pull, rows):
         # A shield cast restarts its cooldown even when its mana reading is missing.
         if check.shield and name == "Holy Shield" and change is not None and before is not None:
             check.shield_ready = t + check.shield.cooldown
-        if gap is None or not change or change >= 0 or not native_cost:
-            continue
-        action = actions.get(name)
-        if not action or action.cast_time or action.cost <= 0:
-            continue
-        if abs(t - first) <= EPSILON and not (
-                len(errors) == 1 and errors[0][0] == name and "mana short" in errors[0][1]):
+        action = _comparable_action(actions, name, gap, change, native_cost, t, first, errors)
+        if not action:
             continue
         check.paid_cast(t, name, action, actual, before)
     return dict(checked=check.checked, changed=check.changed, ground=check.ground, reserve=check.reserve,
@@ -438,14 +482,30 @@ def gap_breakdown(row, stop, total):
         if t <= stop and change is not None and change < 0:
             # Simultaneous payments cannot be joined by timestamp alone.
             gaps[t] = gap if t not in gaps else None
-    short, long = [], []
+    short: list[float] = []
+    long: list[float] = []
     for w in row.get("regen_windows", ()):
         start, end = w["start"], w["stop"]
-        if gaps.get(start) is None or gaps.get(end) is None:
+        left, right = gaps.get(start), gaps.get(end)
+        if left is None or right is None:
             continue
         bucket = long if w["outside"] > 0 else short
-        bucket.append(gaps[end] - gaps[start])
+        bucket.append(right - left)
     return len(short), sum(short), len(long), sum(long), total - sum(short) - sum(long)
+
+
+def _instant_family(actions, row, cast):
+    """Only compare an off-global Judgement with a global spell at a known cost."""
+    action = actions.get(row[2]) if row else None
+    if (not action or action.cast_time or not cast.get("mana_max") or cast.get("native_cost") is None
+            or (cast["native_cost"] == 0) != (action.cost == 0)):
+        return None
+    assert row is not None
+    family = action.family or row[2]
+    if not ((family in JUDGEMENTS and not action.gcd)
+            or (family in (GROUND, "Holy Strike", "Holy Shield") and action.gcd)):
+        return None
+    return family
 
 
 def pair_budgets(pull, trace, rows):
@@ -463,16 +523,11 @@ def pair_budgets(pull, trace, rows):
         if shield and cast["name"] == "Holy Shield":
             ready = t + shield.cooldown
         row = matched.get(cast.get("order"))
-        action = actions.get(row[2]) if row else None
-        if (not action or action.cast_time or not cast.get("mana_max") or cast.get("native_cost") is None
-                or (cast["native_cost"] == 0) != (action.cost == 0)):
+        family = _instant_family(actions, row, cast)
+        if family is None:
             previous = None
             continue
-        family = action.family or row[2]
-        if not ((family in JUDGEMENTS and not action.gcd)
-                or (family in (GROUND, "Holy Strike", "Holy Shield") and action.gcd)):
-            previous = None
-            continue
+        assert row is not None
         if previous:
             earlier, other, cap = previous
             delay = t - earlier[0]
@@ -512,6 +567,18 @@ def pair_budget_lines(entries):
     return lines
 
 
+def _common_errors(results):
+    # Every scenario must be scored on the same native events before any clamped follow-up.
+    stop = min(issue[0] for _, _, issue, _ in results if issue)
+    errors = [{(time, order, spell): abs(gap) for time, order, spell, _, _, _, gap, _ in events
+               if time <= stop and gap is not None} for _, _, _, events in results]
+    common = sorted(set.intersection(*(set(d) for d in errors)))
+    if not common:
+        return []
+    return [(period, balance, issue, len(common), sum(d[k] for k in common) / len(common))
+            for (period, balance, issue, _), d in zip(results, errors)]
+
+
 def recovery_replays(pull, comparison, trace, rows):
     """Test a recorded instant cast at the first mana failure and keep later failures visible."""
     if not pull.rules.spirit_mana_per_second or not comparison["changed"]:
@@ -522,7 +589,7 @@ def recovery_replays(pull, comparison, trace, rows):
     first = min(pull.actual.issues)
     if abs(first[0] - t) > EPSILON or first[1] != name or "mana short" not in first[2]:
         return []
-    results = [(None, before, first, rows)]
+    results: list[tuple[float | None, float | None, tuple | None, list]] = [(None, before, first, rows)]
     for period in SPIRIT_PERIODS:
         alternative, _, _, _, result = _ledger(pull, trace, period)
         issue = min(result.issues, default=None)
@@ -533,15 +600,57 @@ def recovery_replays(pull, comparison, trace, rows):
             return []
         balance = None if issue and issue[0] < t - EPSILON else balances[0]
         results.append((period, balance, issue, alternative))
-    # Every scenario must be scored on the same native events before any clamped follow-up.
-    stop = min(issue[0] for _, _, issue, _ in results if issue)
-    errors = [{(time, order, spell): abs(gap) for time, order, spell, _, _, _, gap, _ in events
-               if time <= stop and gap is not None} for _, _, _, events in results]
-    common = sorted(set.intersection(*(set(d) for d in errors)))
-    if not common:
-        return []
-    return [(period, balance, issue, len(common), sum(d[k] for k in common) / len(common))
-            for (period, balance, issue, _), d in zip(results, errors)]
+    return _common_errors(results)
+
+
+def _scenario_lines(entries):
+    lines = []
+    scenarios = [(i, row["recovery_replays"]) for i, row in entries if row.get("recovery_replays")]
+    if scenarios:
+        lines += ["", "### Would different recovery timing cover the cast?", "",
+                  "Each replay keeps the recorded cast order and times. Periodic recovery credits a full "
+                  "period immediately after the five-second delay, then repeats at that interval. "
+                  "Mean absolute error uses the same recorded balances through the earliest issue across "
+                  "all scenarios. A dash means an earlier issue invalidated the balance. These scenarios "
+                  "do not change live advice.",
+                  "", "| Pull | Original shortfall | Recovery | Mana before cast | Mean error "
+                  "(casts) | First replay issue |",
+                  "|---:|---|---|---:|---:|---|"]
+        for i, cases in scenarios:
+            t, name, _ = cases[0][2]
+            for period, balance, issue, n, error in cases:
+                mode = f"{period:g} s" if period else "Continuous"
+                mana = f"{balance:.1f}" if balance is not None else "—"
+                reason = f"{issue[0]:.3f}s {issue[1]}, {issue[2]}" if issue else "None"
+                lines.append(f"| {i} | {t:.3f}s {name} | {mode} | {mana} | {error:.2f} ({n}) | {reason} |")
+    return lines
+
+
+def _reserve_lines(samples):
+    lines = []
+    ground = sum(r["ground"] for _, r in samples)
+    if ground:
+        reserve = [(i, change) for i, r in samples for change in r["reserve"]]
+        lines += ["", f"Reserving one Holy Shield on every checked Consecration changed the highest affordable "
+                  f"rank between balances on {len(reserve)} of {ground} casts. This scenario ignores cooldowns "
+                  "and rank limits. Plain Consecration means full rank."]
+        for i, (t, actual, before) in reserve:
+            lines.append(f"- Pull {i} at {t:.3f}s. Native balance allows {actual}. Replay balance allows {before}.")
+        due = sum(r["due"] for _, r in samples)
+        timed = [(i, change) for i, r in samples for change in r["timed"]]
+        released = [(i, change) for i, r in samples for change in r["released"]]
+        lines += ["", f"Holy Shield was ready or due within five seconds on {due} of {ground} casts. "
+                  f"Reserving mana only then allowed a higher rank on {len(released)} casts at native balances. "
+                  f"Native and replay balances disagreed on {len(timed)} ranks under this rule. "
+                  "This comparison uses the opening cooldown and recorded shield casts. It excludes other "
+                  "mana reserves and profile rank limits."]
+        for i, (t, held, allowed) in released:
+            lines.append(f"- Pull {i} at {t:.3f}s. Always reserving allows {held}. Timing the reserve "
+                         f"allows {allowed}.")
+        for i, (t, actual, before) in timed:
+            lines.append(f"- Pull {i} at {t:.3f}s with the timed reserve. Native balance allows "
+                         f"{actual}. Replay balance allows {before}.")
+    return lines
 
 
 def affordability_lines(entries):
@@ -573,63 +682,27 @@ def affordability_lines(entries):
             n, short, m, long, other = gap_breakdown(audits[i], t, total)
             lines.append(f"| {i} | {t:.3f} | {total:+.1f} | {short:+.1f} ({n}) | "
                          f"{long:+.1f} ({m}) | {other:+.1f} |")
-        scenarios = [(i, row["recovery_replays"]) for i, row in entries if row.get("recovery_replays")]
-        if scenarios:
-            lines += ["", "### Would different recovery timing cover the cast?", "",
-                      "Each replay keeps the recorded cast order and times. Periodic recovery credits a full "
-                      "period immediately after the five-second delay, then repeats at that interval. "
-                      "Mean absolute error uses the same recorded balances through the earliest issue across "
-                      "all scenarios. A dash means an earlier issue invalidated the balance. These scenarios "
-                      "do not change live advice.",
-                      "", "| Pull | Original shortfall | Recovery | Mana before cast | Mean error "
-                      "(casts) | First replay issue |",
-                      "|---:|---|---|---:|---:|---|"]
-            for i, cases in scenarios:
-                t, name, _ = cases[0][2]
-                for period, balance, issue, n, error in cases:
-                    mode = f"{period:g} s" if period else "Continuous"
-                    mana = f"{balance:.1f}" if balance is not None else "—"
-                    reason = f"{issue[0]:.3f}s {issue[1]}, {issue[2]}" if issue else "None"
-                    lines.append(f"| {i} | {t:.3f}s {name} | {mode} | {mana} | {error:.2f} ({n}) | {reason} |")
-    ground = sum(r["ground"] for _, r in samples)
-    if ground:
-        reserve = [(i, change) for i, r in samples for change in r["reserve"]]
-        lines += ["", f"Reserving one Holy Shield on every checked Consecration changed the highest affordable "
-                  f"rank between balances on {len(reserve)} of {ground} casts. This scenario ignores cooldowns "
-                  "and rank limits. Plain Consecration means full rank."]
-        for i, (t, actual, before) in reserve:
-            lines.append(f"- Pull {i} at {t:.3f}s. Native balance allows {actual}. Replay balance allows {before}.")
-        due = sum(r["due"] for _, r in samples)
-        timed = [(i, change) for i, r in samples for change in r["timed"]]
-        released = [(i, change) for i, r in samples for change in r["released"]]
-        lines += ["", f"Holy Shield was ready or due within five seconds on {due} of {ground} casts. "
-                  f"Reserving mana only then allowed a higher rank on {len(released)} casts at native balances. "
-                  f"Native and replay balances disagreed on {len(timed)} ranks under this rule. "
-                  "This comparison uses the opening cooldown and recorded shield casts. It excludes other "
-                  "mana reserves and profile rank limits."]
-        for i, (t, held, allowed) in released:
-            lines.append(f"- Pull {i} at {t:.3f}s. Always reserving allows {held}. Timing the reserve "
-                         f"allows {allowed}.")
-        for i, (t, actual, before) in timed:
-            lines.append(f"- Pull {i} at {t:.3f}s with the timed reserve. Native balance allows "
-                         f"{actual}. Replay balance allows {before}.")
+        lines += _scenario_lines(entries)
+    lines += _reserve_lines(samples)
     return lines
 
 
 def _ledger(pull, trace, period=None):
     """Match payments by replay completion time and native successes by spell family."""
-    ledger, payments = [], []
+    ledger: list[tuple] = []
+    payments: list[tuple] = []
     durations = getattr(pull, "observed_durations", None) or {}
     result = replay(pull.rules, pull.duration, pull.mana, pull.casts, ledger=ledger, payments=payments,
                     observed_durations=durations, post_payment=getattr(pull, "post_payment", None),
                     spirit_period=period, **pull.fight)
-    completed = defaultdict(deque)
+    completed: defaultdict[str, deque[tuple[float, float]]] = defaultdict(deque)
     for t, name, before, _ in payments:
         completed[name].append((t, before))
-    queues = defaultdict(deque)
+    queues: defaultdict[str, deque[dict]] = defaultdict(deque)
     for cast in trace["casts"]:
         queues[cast["name"]].append(cast)
-    rows, costs, checks, free_casts = [], {}, [], []
+    rows: list[tuple] = []
+    costs, checks, free_casts = {}, [], []
     for start, name, at_start, cost in ledger:
         action = pull.rules.actions.get(name)
         key = (action.family if action else None) or name
@@ -671,7 +744,8 @@ def audit(pull, trace):
     """The mana audit of one replayed pull: each cast's payment against the recorded mana, the five-second rule
     transitions, mana-short issues, regeneration windows, affordability, pair budgets and recovery replays."""
     rows, costs, checks, free_casts, _ = _ledger(pull, trace)
-    events, gaps, transitions = [], [], []
+    events, transitions = [], []
+    gaps: list[tuple[float, str, float]] = []
     last_payment = last_native = trace["carry_in"]["last_spend"]
     for t, _, name, change, actual, before, gap, native_cost in rows:
         events.append((t, name, change, actual, before, gap))
@@ -701,6 +775,32 @@ def audit(pull, trace):
                 passive=pull.rules.base_mana_per_second, transitions=transitions,
                 first=next((x for x in gaps if abs(x[2]) >= 5), None),
                 peak=max(gaps, key=lambda x: abs(x[2]), default=None))
+
+
+def _interval_lines(entries):
+    lines = []
+    windows = [(i, w) for i, row in entries for w in row.get("regen_windows", ())]
+    if windows:
+        lines += ["", "### Regeneration between payments", "",
+                  "Native balances are measured before each payment. The residual adds back the first modeled "
+                  "cost and subtracts logged returns. It can include cost errors or unlogged gains. "
+                  "The prediction uses passive income throughout and spirit after five seconds. "
+                  "Intervals with missing payment evidence, cap changes, capped readings or overflow are excluded.", ""]
+        for outside, label in ((False, "Up to five seconds"), (True, "Over five seconds")):
+            errors = [abs(w["difference"]) for _, w in windows if (w["outside"] > 0) == outside]
+            if errors:
+                lines.append(f"- {label} — {len(errors)} intervals, mean absolute difference "
+                             f"{sum(errors)/len(errors):.1f} mana.")
+        long = [(i, w) for i, w in windows if w["outside"] > 0]
+        if long:
+            lines += ["", "| Pull | Payment times (s) | Seconds past five | Logged returns | Residual "
+                      "| Predicted | Difference |",
+                      "|---:|---:|---:|---:|---:|---:|---:|"]
+            for i, w in long:
+                lines.append(f"| {i} | {w['start']:.3f} to {w['stop']:.3f} | {w['outside']:.3f} | "
+                             f"{w['logged']:.0f} | {w['residual']:.1f} | {w['expected']:.1f} | "
+                             f"{w['difference']:+.1f} |")
+    return lines
 
 
 def describe(rows):
@@ -739,27 +839,7 @@ def describe(rows):
         lines.append(f"| {i} | {fmt(row['first'])} | {fmt(row['peak'])} | {issue} | {quiet} |")
     lines.extend(affordability_lines(entries))
     lines.extend(pair_budget_lines(entries))
-    windows = [(i, w) for i, row in entries for w in row.get("regen_windows", ())]
-    if windows:
-        lines += ["", "### Regeneration between payments", "",
-                  "Native balances are measured before each payment. The residual adds back the first modeled "
-                  "cost and subtracts logged returns. It can include cost errors or unlogged gains. "
-                  "The prediction uses passive income throughout and spirit after five seconds. "
-                  "Intervals with missing payment evidence, cap changes, capped readings or overflow are excluded.", ""]
-        for outside, label in ((False, "Up to five seconds"), (True, "Over five seconds")):
-            errors = [abs(w["difference"]) for _, w in windows if (w["outside"] > 0) == outside]
-            if errors:
-                lines.append(f"- {label} — {len(errors)} intervals, mean absolute difference "
-                             f"{sum(errors)/len(errors):.1f} mana.")
-        long = [(i, w) for i, w in windows if w["outside"] > 0]
-        if long:
-            lines += ["", "| Pull | Payment times (s) | Seconds past five | Logged returns | Residual "
-                      "| Predicted | Difference |",
-                      "|---:|---:|---:|---:|---:|---:|---:|"]
-            for i, w in long:
-                lines.append(f"| {i} | {w['start']:.3f} to {w['stop']:.3f} | {w['outside']:.3f} | "
-                             f"{w['logged']:.0f} | {w['residual']:.1f} | {w['expected']:.1f} | "
-                             f"{w['difference']:+.1f} |")
+    lines += _interval_lines(entries)
     for i, row in entries:
         lines += ["", f"<details><summary>Pull {i} mana events</summary>", "",
                   f"Modeled passive income {row['passive']:.2f} mana/s inside the five-second rule.", ""]
