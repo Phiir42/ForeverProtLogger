@@ -574,6 +574,9 @@ class Refresh(unittest.TestCase):
             for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
                 self.assertEqual(inputs(script), fr.slug(near) + "_snap21.json", script)
             self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")   # the newest run's own
+            # Auctionator's prices are read beside the game's save, not beside the build's copy of it
+            prices = ran["advice_data.py"][-1]
+            self.assertEqual(Path(str(prices[prices.index("--prices") + 1])), Path("sv").with_name("Auctionator.lua"))
             self.assertTrue(any("Passed over Blackfathom Deeps" in line and "24 levels below" in line for line in log))
             # with no closer run the newest one is used and the log says so
             levels["Zul'Farrak"] = 30
