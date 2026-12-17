@@ -60,6 +60,17 @@ class ReplayFixture(unittest.TestCase):
     def test_every_pull_is_replayed(self):
         self.assertEqual(self.result["summary"]["Modeled threat"]["pulls"], len(PULLS))
 
+    def test_validation_report_describes_the_replay(self):
+        text = "\n".join(self.result["report"])
+        for heading in ("| Modeled threat |", "Lowest health compared on", "Spirit regeneration from the snapshot"):
+            self.assertIn(heading, text)
+
+    def test_healing_report_reads_the_log(self):
+        text = self.result["healer_report"]
+        self.assertIn("Pulls with damage or healing:", text)
+        self.assertIn("| Source | Spell | Effective | Overheal |", text)
+        self.assertIn("| Lowest health in the pull |", text)
+
 
 if __name__ == "__main__":
     unittest.main()

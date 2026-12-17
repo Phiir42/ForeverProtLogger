@@ -155,53 +155,86 @@ def _payment_drops(events, passive):
 def post_payment_windows(trace, passive, spirit):
     """Measure recovery from the first later native balance, without a modeled payment."""
     events = _mana_events(trace)
-    drops = _payment_drops(events, passive)
-    paid = anchor = previous = None
-    left = right = prior = None
-    logged = 0
+    scan = _RecoveryScan(passive, spirit, _payment_drops(events, passive))
     for order, reading, cast, gain in events:
-        if anchor and gain:
-            if gain.get("amount") is None or gain.get("overflow"):
-                paid = anchor = None
-            else:
-                logged += gain["amount"]
-        if paid is not None and reading:
-            if (not _uncapped(reading) or reading["t"] < previous
-                    or anchor and reading["mana_max"] != anchor["mana_max"]):
-                paid = anchor = None
-            else:
-                previous = reading["t"]
-                if anchor:
-                    # Native timestamps have millisecond precision at the five-second boundary.
-                    age = round(previous - paid, 3)
-                    recovered = reading["mana"] - anchor["mana"] - logged
-                    prediction = passive * (previous - anchor["t"]) + spirit * max(0, age - 5)
-                    difference = recovered - prediction
-                    if age <= 5:
-                        left = (age, difference)
-                    elif right is None:
-                        right = (age, difference)
+        if scan.anchor and gain:
+            scan.gain(gain)
+        if scan.paid is not None and reading:
+            scan.reading(reading)
         if cast and cast.get("native_cost") != 0:
-            known = (cast.get("native_cost") or 0) > 0
-            if known and anchor and reading and reading["t"] > anchor["t"]:
-                # Compare two positive spans under the same regeneration rule.
-                start, initial = right or (round(anchor["t"] - paid, 3), 0)
-                pair = None
-                if prior and start < prior[0] < age:
-                    pair = (prior[0] - start, prior[1] - initial, age - prior[0], difference - prior[1])
-                yield dict(paid=paid, start=anchor["t"], stop=reading["t"], age=age,
-                           observed=recovered, prediction=prediction, difference=difference,
-                           spirit_rate=spirit, left=left, right=right, pair=pair,
-                           followup=drops.get(order) if pair and age > 5 else None, spell=cast.get("name"))
-            # Even a capped prepayment balance can be followed by an uncapped sample.
-            paid = previous = cast["t"] if known else None
-            anchor = None
-        elif paid is not None and not anchor and reading and 0 < round(reading["t"] - paid, 3) < 5:
-            anchor, logged = reading, 0
-            prior = None
-            left, right = (round(reading["t"] - paid, 3), 0), None
-        elif anchor and reading:
-            prior = (age, difference)
+            window = scan.cast(order, reading, cast)
+            if window is not None:
+                yield window
+        elif scan.paid is not None and not scan.anchor and reading and 0 < round(reading["t"] - scan.paid, 3) < 5:
+            scan.start(reading)
+        elif scan.anchor and reading:
+            scan.prior = (scan.age, scan.difference)
+
+
+class _RecoveryScan:
+    """post_payment_windows' state between mana events: the last payment's time (paid), the first reading after it
+    under five seconds (anchor), logged returns since the anchor, and the last readings each side of five seconds."""
+
+    def __init__(self, passive, spirit, drops):
+        self.passive, self.spirit, self.drops = passive, spirit, drops
+        self.paid = self.anchor = self.previous = None
+        self.left = self.right = self.prior = None
+        self.logged = 0
+        self.age = self.recovered = self.prediction = self.difference = None
+
+    def gain(self, gain):
+        if gain.get("amount") is None or gain.get("overflow"):
+            self.paid = self.anchor = None
+        else:
+            self.logged += gain["amount"]
+
+    def reading(self, reading):
+        anchor = self.anchor
+        if (not _uncapped(reading) or reading["t"] < self.previous
+                or anchor and reading["mana_max"] != anchor["mana_max"]):
+            self.paid = self.anchor = None
+            return
+        self.previous = reading["t"]
+        if not anchor:
+            return
+        # Native timestamps have millisecond precision at the five-second boundary.
+        self.age = round(self.previous - self.paid, 3)
+        self.recovered = reading["mana"] - anchor["mana"] - self.logged
+        self.prediction = self.passive * (self.previous - anchor["t"]) + self.spirit * max(0, self.age - 5)
+        self.difference = self.recovered - self.prediction
+        if self.age <= 5:
+            self.left = (self.age, self.difference)
+        elif self.right is None:
+            self.right = (self.age, self.difference)
+
+    def cast(self, order, reading, cast):
+        """The window that ends at this paid cast, or None; starts the next payment."""
+        known = (cast.get("native_cost") or 0) > 0
+        window = None
+        anchor = self.anchor
+        if known and anchor and reading and reading["t"] > anchor["t"]:
+            window = self.window(order, reading, cast)
+        # Even a capped prepayment balance can be followed by an uncapped sample.
+        self.paid = self.previous = cast["t"] if known else None
+        self.anchor = None
+        return window
+
+    def window(self, order, reading, cast):
+        # Compare two positive spans under the same regeneration rule.
+        age, difference, prior = self.age, self.difference, self.prior
+        start, initial = self.right or (round(self.anchor["t"] - self.paid, 3), 0)
+        pair = None
+        if prior and start < prior[0] < age:
+            pair = (prior[0] - start, prior[1] - initial, age - prior[0], difference - prior[1])
+        return dict(paid=self.paid, start=self.anchor["t"], stop=reading["t"], age=age,
+                    observed=self.recovered, prediction=self.prediction, difference=difference,
+                    spirit_rate=self.spirit, left=self.left, right=self.right, pair=pair,
+                    followup=self.drops.get(order) if pair and age > 5 else None, spell=cast.get("name"))
+
+    def start(self, reading):
+        self.anchor, self.logged = reading, 0
+        self.prior = None
+        self.left, self.right = (round(reading["t"] - self.paid, 3), 0), None
 
 
 def post_payment_report(rows):
@@ -223,6 +256,18 @@ def post_payment_report(rows):
             n = len(errors)
             lines.append(f"| {label} | {n} | {sum(e > 0 for e in errors)} | {sum(errors)/n:+.2f} | "
                          f"{sum(map(abs, errors))/n:.2f} |")
+    lines += _late_recovery_lines(windows)
+    crossings = [(i, w) for i, row in enumerate(rows, 1)
+                 for w in row.get("post_payment_windows", ()) if w.get("right")]
+    lines += _five_second_lines(crossings)
+    lines += _reading_pair_lines(windows)
+    lines += _next_cast_lines(crossings)
+    return lines
+
+
+def _late_recovery_lines(windows):
+    """Scenarios that add extra spirit recovery to intervals longer than five seconds."""
+    lines = []
     late = [(w["difference"], w["spirit_rate"]) for w in windows
             if w["age"] > 5 and w.get("spirit_rate", 0) > 0]
     if late:
@@ -252,8 +297,12 @@ def post_payment_report(rows):
                 changes.append(errors[-1] - abs(w["difference"]))
             lines.append(f"| {period:.2f} s | {sum(errors)/len(errors):.2f} | "
                          f"{sum(d < -EPSILON for d in changes)} | {sum(d > EPSILON for d in changes)} |")
-    crossings = [(i, w) for i, row in enumerate(rows, 1)
-                 for w in row.get("post_payment_windows", ()) if w.get("right")]
+    return lines
+
+
+def _five_second_lines(crossings):
+    """Each interval that crosses five seconds after a payment, split into before, middle and after."""
+    lines = []
     if crossings:
         lines += ["", "### Recovery around five seconds", "",
                   "Each row splits the difference in mana between observed and predicted recovery. "
@@ -270,6 +319,12 @@ def post_payment_report(rows):
             after = f"{tail:+.2f}" if tail or b < w["age"] else "—"
             lines.append(f"| {i} | {w['paid']:.3f} | {a:.3f} to {b:.3f} | {before} | "
                          f"{cumulative - early:+.2f} | {after} | {w['difference']:+.2f} |")
+    return lines
+
+
+def _reading_pair_lines(windows):
+    """Mana readings in the two spans before a paid cast, on each side of five seconds."""
+    lines = []
     pairs = [w for w in windows if w.get("pair")]
     if pairs:
         lines += ["", "### Mana readings before paid casts", "",
@@ -287,6 +342,12 @@ def post_payment_report(rows):
                 seconds, delta, tail_seconds, tail_delta = (sum(col) / len(group) for col in zip(*group))
                 lines.append(f"| {label} | {len(group)} | {seconds:.3f} | {delta:+.2f} | "
                              f"{tail_seconds:.3f} | {tail_delta:+.2f} | {sum(p[3] > EPSILON for p in group)} |")
+    return lines
+
+
+def _next_cast_lines(crossings):
+    """Mana drop of the next paid cast against the median drop of the same spell within five seconds of a payment."""
+    lines = []
     matched = [(i, w) for i, w in crossings if w.get("followup")]
     if matched:
         lines += ["", "### Mana after the next paid cast", "",
@@ -308,25 +369,15 @@ def post_payment_report(rows):
 def affordability(pull, rows):
     """Compare prepayment balances only until the first replay violation."""
     actions = pull.rules.actions
-    ranks = sorted((a.cost, name) for name, a in actions.items()
-                   if (a.family or name) == GROUND and a.cost > 0 and a.searchable)
-    shield = actions.get("Holy Shield")
     first = min((t for t, _, _ in pull.actual.issues), default=float("inf"))
     errors = [(name, reason) for t, name, reason in pull.actual.issues if t == first]
-    checked = ground = due = 0
-    changed, reserve, timed, released = [], [], [], []
-    shield_ready = (pull.fight.get("initial_cooldowns") or {}).get("Holy Shield", 0)
-
-    def best(balance, keep):
-        return next((name for cost, name in reversed(ranks)
-                     if cost + keep <= balance + EPSILON), "Skip")
-
+    check = _Affordability(actions, (pull.fight.get("initial_cooldowns") or {}).get("Holy Shield", 0))
     for t, _, name, change, actual, before, gap, native_cost in rows:
         if t > first + EPSILON:
             break
         # A shield cast restarts its cooldown even when its mana reading is missing.
-        if shield and name == "Holy Shield" and change is not None and before is not None:
-            shield_ready = t + shield.cooldown
+        if check.shield and name == "Holy Shield" and change is not None and before is not None:
+            check.shield_ready = t + check.shield.cooldown
         if gap is None or not change or change >= 0 or not native_cost:
             continue
         action = actions.get(name)
@@ -335,25 +386,49 @@ def affordability(pull, rows):
         if abs(t - first) <= EPSILON and not (
                 len(errors) == 1 and errors[0][0] == name and "mana short" in errors[0][1]):
             continue
-        checked += 1
+        check.paid_cast(t, name, action, actual, before)
+    return dict(checked=check.checked, changed=check.changed, ground=check.ground, reserve=check.reserve,
+                due=check.due, timed=check.timed, released=check.released)
+
+
+class _Affordability:
+    """affordability's counts: paid casts checked, casts whose affordability the modeled balance changed, and for
+    Consecration the rank held back for Holy Shield's cost under the recorded and the modeled balance."""
+
+    def __init__(self, actions, shield_ready):
+        self.ranks = sorted((a.cost, name) for name, a in actions.items()
+                            if (a.family or name) == GROUND and a.cost > 0 and a.searchable)
+        self.shield = actions.get("Holy Shield")
+        self.shield_ready = shield_ready
+        self.checked = self.ground = self.due = 0
+        self.changed, self.reserve, self.timed, self.released = [], [], [], []
+
+    def best(self, balance, keep):
+        return next((name for cost, name in reversed(self.ranks)
+                     if cost + keep <= balance + EPSILON), "Skip")
+
+    def paid_cast(self, t, name, action, actual, before):
+        self.checked += 1
         if (actual + EPSILON >= action.cost) != (before + EPSILON >= action.cost):
-            changed.append((t, name, action.cost, actual, before))
-        if shield and shield.cost > 0 and (action.family or name) == GROUND and ranks:
-            ground += 1
-            held = best(actual, shield.cost)
-            modeled = best(before, shield.cost)
-            if held != modeled:
-                reserve.append((t, held, modeled))
-            soon = shield_ready <= t + 5 + EPSILON
-            due += int(soon)
-            keep = shield.cost if soon else 0
-            allowed, predicted = best(actual, keep), best(before, keep)
-            if allowed != predicted:
-                timed.append((t, allowed, predicted))
-            if allowed != held:
-                released.append((t, held, allowed))
-    return dict(checked=checked, changed=changed, ground=ground, reserve=reserve,
-                due=due, timed=timed, released=released)
+            self.changed.append((t, name, action.cost, actual, before))
+        shield = self.shield
+        if shield and shield.cost > 0 and (action.family or name) == GROUND and self.ranks:
+            self.ground_cast(t, actual, before)
+
+    def ground_cast(self, t, actual, before):
+        self.ground += 1
+        held = self.best(actual, self.shield.cost)
+        modeled = self.best(before, self.shield.cost)
+        if held != modeled:
+            self.reserve.append((t, held, modeled))
+        soon = self.shield_ready <= t + 5 + EPSILON
+        self.due += int(soon)
+        keep = self.shield.cost if soon else 0
+        allowed, predicted = self.best(actual, keep), self.best(before, keep)
+        if allowed != predicted:
+            self.timed.append((t, allowed, predicted))
+        if allowed != held:
+            self.released.append((t, held, allowed))
 
 
 def gap_breakdown(row, stop, total):
