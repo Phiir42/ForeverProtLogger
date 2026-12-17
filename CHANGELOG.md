@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.138 (2026-12-17)
+
+### Added
+
+- Workarounds.lua records every read that could tell dungeon mobs apart without their hidden names: class, sex,
+  power type and maximum, family, creature type, boss and lieutenant flags, cast bars, raid marker, threat, and
+  whether Exorcism, Holy Wrath, Turn Undead and Hammer of Wrath answer range or usable on the unit. It also records
+  the player's map, map position, subzone and instance. The last 30 targets before a pull are kept per place
+  (`targets_instance`, `targets_world`), and a pull counts enemy casts started on nameplates. Nothing here changes
+  the display.
 ## 0.5.137 (2026-12-17)
 
 ### Changed

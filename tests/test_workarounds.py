@@ -127,6 +127,43 @@ class Workarounds(unittest.TestCase):
         g.fire("UNIT_POWER_UPDATE", "player", "MANA")
         self.assertEqual(self.saved()["events_world"]["power_events"], 2)
 
+    def test_identity_reads_record_hidden_and_plain_answers(self):
+        # Inside a dungeon a mob's name, GUID and kind are hidden (Blizzard 12.0 API notes). Each other read that
+        # could tell mobs apart is recorded as plain or hidden; the last 30 targets of each place are kept.
+        g = self.g
+        g.lua.execute("""
+            UnitName = function() return Mock.secret("string", "name") end
+            UnitCreatureType = function() return Mock.secret("string", "type") end
+            UnitClass = function() return "Warrior", "WARRIOR", 1 end
+            UnitPowerType = function() return 1, "RAGE" end
+            GetRaidTargetIndex = function() return 8 end
+            C_Spell.IsSpellInRange = function() return nil end
+            UnitIsBossMob = nil
+            Mock.allowEvents({ "UNIT_SPELLCAST_START" })
+        """)
+        for _ in range(32):
+            g.setTarget({})
+        saved = self.saved()
+        self.assertEqual(len(saved["targets_world"]), 30)
+        t = saved["target_world"]
+        self.assertEqual(t["name"], "secret string")
+        self.assertEqual(t["creature_type"], "secret string")
+        self.assertEqual(t["class"], "string Warrior / string WARRIOR")
+        self.assertEqual(t["power_type"], "number 1 / string RAGE")
+        self.assertEqual(t["raid_marker"], "number 8")
+        self.assertEqual(t["boss_mob"], "missing")
+        self.assertEqual(t["spells"]["Exorcism"]["range"], "nil")
+        self.assertIn("subzone", t["where"])
+        g.enter_combat()
+        g.fire("UNIT_SPELLCAST_START", "nameplate2", "Cast-1", 9053)
+        g.fire("UNIT_SPELLCAST_START", "player", "Cast-2", 20271)
+        g.advance(4)
+        g.leave_combat()
+        ev = self.saved()["events_world"]
+        self.assertEqual((ev["plate_casts"], ev["plate_cast_unit"], ev["plate_cast_spell"]),
+                         (1, "nameplate2", "number 9053"))
+        self.assertIn("where", self.saved()["combat_world"]["results"])
+
     def test_off_stops_the_checks_in_pulls(self):
         g = self.g
         g.slash("/fpl rotation workarounds off")
