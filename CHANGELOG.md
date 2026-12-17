@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.139 (2026-12-17)
+## 0.5.140 (2026-12-17)
 
 ### Changed
 
@@ -9,6 +9,11 @@
 - The PC service fetches before it takes the checkout lock, so a slow fetch never holds up a build, and reports a
   failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
 - The repository standard's addon cost table has the 17 December figures.
+
+## 0.5.139 (2026-12-17)
+
+### Changed
+
 - Before a dungeon trash pull the panel shows the seal the PC picked over all recorded trash pulls
   (`prepull_seal` in RotationData.lua, `live_encounters.prepull_check` and `prepull_pick`). On the 16 December
   history at level 52 that is Seal of the Crusader: sealed before the pull it adds 308 +/- 47 threat per pull net
