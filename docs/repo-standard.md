@@ -31,7 +31,9 @@ repository does not meet these rules yet.
   have a 100-line limit, including anonymous callbacks. `tests/test_size_limits.py` checks both limits.
 - A Python function has at most 20 branches (ruff's McCabe complexity, `C901`). Only
   `forever_prot_weights_model.simulate` carries `# noqa: C901`, for the speed of its per-swing loop; ruff's
-  `RUF100` reports the comment once a function is under the limit. Ruff's count leaves out `and` and `or`.
+  `RUF100` reports the comment once a function is under the limit. Ruff's count leaves out `and` and `or`;
+  radon's count includes them, and `tests/test_complexity.py` holds every function at 30 or less by it, with the
+  same one exception.
 - Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
   Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
   encoder) is the example. `tests/test_import_graph.py` checks both rules.

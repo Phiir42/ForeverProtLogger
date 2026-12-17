@@ -11,6 +11,11 @@
 
 ### Changed
 
+- Every function in `pipeline/` and `model/` except `forever_prot_weights_model.simulate` has a radon complexity
+  of 30 or less, counting `and` and `or`. `tests/test_complexity.py` checks it; radon is in
+  `requirements-dev.lock`. The splits keep every result: per-call hashes of the split functions over the test
+  suite match the previous master.
+- The stat-weight model's command line moved from `model/model_modes.py` to `model/weights_cli.py`.
 - The PC service installs a commit only when every check named in that commit's `.github/required-checks.txt`
   finished with success, so a commit whose jobs GitHub has only partly listed waits. It reads the checks without a
   login first and, on 401/403/404 (a private repository), again with `FPL_GITHUB_TOKEN` or the credential git uses for
