@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check log parser statistics and separate regeneration, enchant evidence and per-pull spell ranks.
 - Check mana samples and cast ledger types and separate recovery comparisons from reporting.
 - Check types in the aura and item parsers and separate tooltip and camp effect checks.
 - Check saved snapshot types and separate the pull window, spell lookup and armor comparisons.

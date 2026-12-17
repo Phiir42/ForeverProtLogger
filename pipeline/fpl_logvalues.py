@@ -21,6 +21,25 @@ def spell_ranks(snaps):
     return out
 
 
+def _spell_rank(lp, spell, rank_of, book, snap):
+    ids = ((lp.get("casts") or {}).get(spell) or {}).get("ids") or []
+    seen = {rank_of[i] for i in ids if i in rank_of}
+    unknown = sorted({i for i in ids if i not in rank_of})
+    if unknown:
+        return ("unverified", f"spell IDs not in recorded spellbooks: {', '.join(map(str, unknown))}")
+    elif len(seen) == 1:
+        return (seen.pop(), "cast in the pull")
+    elif len(seen) > 1:
+        return ("mixed: " + ", ".join(sorted(seen)), "cast in the pull")
+    elif spell in book and book[spell].get("rank"):
+        return (book[spell].get("rank"), f"snapshot #{snap['id']}")
+    elif snap and snap.get("slim"):                 # its spellbook is gone
+        return ("unverified", f"snapshot #{snap['id']}, in effect for the pull, was slimmed by the addon, "
+                              "and the text archive doesn't give back this spell")
+    else:
+        return ("unverified", "no recorded rank at the start of the pull")
+
+
 def pull_ranks(lp, snap, consts, rank_of):
     """{spell: (rank, where it was read)} for the spells whose tooltips the abilities use: from the spell IDs cast in
     the pull when they name one rank, else from the snapshot in effect."""
@@ -30,23 +49,22 @@ def pull_ranks(lp, snap, consts, rank_of):
         spell = (keys.get("tooltip") or {}).get("spell")
         if not spell or spell in out:
             continue
-        ids = ((lp.get("casts") or {}).get(spell) or {}).get("ids") or []
-        seen = {rank_of[i] for i in ids if i in rank_of}
-        unknown = sorted({i for i in ids if i not in rank_of})
-        if unknown:
-            out[spell] = ("unverified", f"spell IDs not in recorded spellbooks: {', '.join(map(str, unknown))}")
-        elif len(seen) == 1:
-            out[spell] = (seen.pop(), "cast in the pull")
-        elif len(seen) > 1:
-            out[spell] = ("mixed: " + ", ".join(sorted(seen)), "cast in the pull")
-        elif spell in book and book[spell].get("rank"):
-            out[spell] = (book[spell].get("rank"), f"snapshot #{snap['id']}")
-        elif snap and snap.get("slim"):                 # its spellbook is gone
-            out[spell] = ("unverified", f"snapshot #{snap['id']}, in effect for the pull, was slimmed by the addon, "
-                                        "and the text archive doesn't give back this spell")
-        else:
-            out[spell] = ("unverified", "no recorded rank at the start of the pull")
+        out[spell] = _spell_rank(lp, spell, rank_of, book, snap)
     return out
+
+
+def _pull_haste(lp, addon_pulls, haste_by_id, w):
+    # A missing buff list leaves the hasted swing interval unknown.
+    haste = set()
+    for pull in addon_pulls:
+        buffs = pull_buff_ids(pull)
+        multiplier = (math.prod(1 + pct / 100 for sid, pct in haste_by_id.items() if sid in buffs)
+                      if buffs is not None else None)
+        haste.add(multiplier)
+    if len(haste) == 1 and None not in haste:
+        lp["_haste"] = h = haste.pop()
+        if w and w.get("speed"):
+            lp["_speed"] = w["speed"] / h
 
 
 def prepare_pulls(pairs, snaps, consts, rp):
@@ -54,7 +72,7 @@ def prepare_pulls(pairs, snaps, consts, rp):
     rank of each ability."""
     haste_by_id = {sid: e["effects"].get("haste_pct", 0) for sid, e in (consts.get("buffs") or {}).items()
                    if isinstance(e.get("effects"), dict) and e["effects"].get("haste_pct")}
-    by_log = {}
+    by_log: dict[int, tuple[dict, list[dict]]] = {}
     for a, lp in pairs:
         if lp is not None:
             by_log.setdefault(id(lp), (lp, []))[1].append(a)
@@ -76,17 +94,7 @@ def prepare_pulls(pairs, snaps, consts, rp):
             if s["id"] not in weapons:
                 weapons[s["id"]] = main_hand(s, consts, rp)
             w = lp["_weapon"] = weapons[s["id"]]
-        # A missing buff list leaves the hasted swing interval unknown.
-        haste = set()
-        for pull in addon_pulls:
-            buffs = pull_buff_ids(pull)
-            multiplier = (math.prod(1 + pct / 100 for sid, pct in haste_by_id.items() if sid in buffs)
-                          if buffs is not None else None)
-            haste.add(multiplier)
-        if len(haste) == 1 and None not in haste:
-            lp["_haste"] = h = haste.pop()
-            if w and w.get("speed"):
-                lp["_speed"] = w["speed"] / h
+        _pull_haste(lp, addon_pulls, haste_by_id, w)
 
 
 def start_mana(lp, max_age):
@@ -128,7 +136,7 @@ def pull_spell_power(addon_pulls, log_pull):
 
 def buckets(points):
     """(sp, n, sum, sumsq) buckets of (sp, value) points."""
-    b = collections.defaultdict(lambda: [0, 0.0, 0.0])
+    b: collections.defaultdict[float, list[float]] = collections.defaultdict(lambda: [0, 0.0, 0.0])
     for sp, v in points:
         x = b[float(sp)]
         x[0] += 1
@@ -189,6 +197,28 @@ def log_values(pulls, consts, ctx):
     return out
 
 
+def _front_blocks(out, s, pulls):
+    arc = s.get("incoming_arc") or {}
+    if arc.get("placed"):
+        out["BEHIND"] = arc["behind_share_pct"] / 100
+        out["BEHIND|se"] = arc["behind_share_se_pct"] / 100
+        out["BEHIND|n"] = arc["placed"]
+    # TALENTS: block bonuses against attackers in front of you, the only ones you can block
+    br = s.get("block_by_state_front") or {}
+    for st, key in (("hs", "HS_BLOCK"), ("redoubt", "REDOUBT")):
+        if st in br and "bonus_pct" in br[st]:
+            out[key] = br[st]["bonus_pct"] / 100
+            out[key + "|se"] = br[st]["bonus_se_pct"] / 100
+            out[key + "|n"] = br[st]["n"]
+    inc: collections.Counter[str] = collections.Counter()
+    for p in pulls:
+        for oc in p["incoming_melee"].values():
+            inc.update(oc)
+    out["crits_taken"] = inc["crit"] + inc["crit_blocked"] + inc["crit_absorbed"]
+    out["crits_blocked"] = inc["crit_blocked"]
+    out["blocks"] = sum(inc[k] for k in combat_summary.BLOCK_KINDS)
+
+
 def _fight_values(out, s, pulls, ctx):
     """FIGHT values: enemy level, count, swing speed and size, schools, armor, attacks from behind; block bonuses."""
     att = [a for p in pulls for a in p["attackers"].values()]
@@ -209,30 +239,12 @@ def _fight_values(out, s, pulls, ctx):
     for sch in RES_SCHOOLS:
         out["MAG_" + sch] = by_school.get(sch.lower(), 0) / total if total else None
     out["MOB_ARMOR"] = s.get("attacker_armor_median")
-    arc = s.get("incoming_arc") or {}
-    if arc.get("placed"):
-        out["BEHIND"] = arc["behind_share_pct"] / 100
-        out["BEHIND|se"] = arc["behind_share_se_pct"] / 100
-        out["BEHIND|n"] = arc["placed"]
-    # TALENTS: block bonuses against attackers in front of you, the only ones you can block
-    br = s.get("block_by_state_front") or {}
-    for st, key in (("hs", "HS_BLOCK"), ("redoubt", "REDOUBT")):
-        if st in br and "bonus_pct" in br[st]:
-            out[key] = br[st]["bonus_pct"] / 100
-            out[key + "|se"] = br[st]["bonus_se_pct"] / 100
-            out[key + "|n"] = br[st]["n"]
-    inc = collections.Counter()
-    for p in pulls:
-        for oc in p["incoming_melee"].values():
-            inc.update(oc)
-    out["crits_taken"] = inc["crit"] + inc["crit_blocked"] + inc["crit_absorbed"]
-    out["crits_blocked"] = inc["crit_blocked"]
-    out["blocks"] = sum(inc[k] for k in combat_summary.BLOCK_KINDS)
+    _front_blocks(out, s, pulls)
 
 
 def _white_values(out, s, pulls, consts):
     """Your white swing outcomes, glancing damage and the share of expected swings that happened."""
-    wo = collections.Counter()
+    wo: collections.Counter[str] = collections.Counter()
     active_swings = 0
     expected = 0.0
     for p in pulls:
@@ -283,7 +295,8 @@ def _same_rank_pulls(out, name, keys, pulls, ctx):
     ranks_now = ctx.get("ranks_now") or {}
     # hits at another rank than the snapshot's are left out of the damage values
     spell = (keys.get("tooltip") or {}).get("spell")
-    want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
+    want, use, other = ranks_now.get(spell), [], 0
+    unverified: collections.Counter[str] = collections.Counter()
     for p in pulls:
         r = (p.get("_ranks") or {}).get(spell)
         if want and r and r[0] != want:
@@ -332,7 +345,8 @@ def _holy_strike_values(out, name, use, consts, ctx):
     """Holy Strike points with the weapon part taken off: (spell power, amount, base) per hit."""
     # take off the weapon part: the weapon's own damage plus the hit's attack power (the log's, less its
     # offset) over the strike's fixed swing time, as the model adds it back
-    per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
+    per_dps, v2, ws = consts["conversions"]["AP_PER_DPS"], [], []
+    no_weapon: collections.Counter[str] = collections.Counter()
     norm = consts["conversions"]["HSTRIKE_NORM_SPEED"]
     for p in use:
         w, off = p.get("_weapon"), p.get("_ap_offset")
@@ -392,7 +406,7 @@ def _other_damage(out, s, ab, pulls, consts, ctx, T):
     if spike and (spike.get("hits") or spike.get("crits")):
         out["SPIKE_DMG"], out["SPIKE_DMG|n"] = spike.get("mean_hit"), spike.get("hits")
         out["SPIKE_PER_BLOCK"] = (spike["hits"] + spike.get("crits", 0)) / out["blocks"] if out["blocks"] else None
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     for p in pulls:
         for name, who in (consts.get("const_dps") or {}).items():
             a = p["abilities"].get(name)

@@ -4,6 +4,7 @@ import bisect
 import collections
 import math
 import sys
+from typing import TypedDict, cast
 
 from pipeline.combatant_info import parse_combatant_info
 from pipeline.combat_summary import ARCS
@@ -52,6 +53,14 @@ def buff_state(auras, names):
 # ---------------------------------------------------------------------------
 # Pull builder
 # ---------------------------------------------------------------------------
+class _ParseStats(TypedDict):
+    events: collections.Counter[str]
+    unexpected_layout: collections.Counter[str]
+    bad_lines: int
+    header: dict | None
+    combatant_errors: list[str]
+
+
 class Parser:
     """Splits one combat log into pull records and, with combatant=True, boss encounters with your COMBATANT_INFO.
     A pull opens on a hostile exchange involving you and closes after gap_s seconds without one."""
@@ -62,8 +71,10 @@ class Parser:
         self.gap = gap_s if gap_s is not None else consts["pulls"]["gap_s"]
         self.r5 = consts["pulls"]["five_second_rule_s"]
         self.low = consts["pulls"]["low_mana_frac"]
-        self.stats = {"events": collections.Counter(), "unexpected_layout": collections.Counter(),
-                      "bad_lines": 0, "header": None, "combatant_errors": []}
+        self.stats: _ParseStats = {
+            "events": collections.Counter(), "unexpected_layout": collections.Counter(),
+            "bad_lines": 0, "header": None, "combatant_errors": [],
+        }
         self.pulls = []
         self.cur = None
         self.zone = None
@@ -216,16 +227,7 @@ class Parser:
         self.spike_wait[e.dst] = q
 
     # ----- state -----
-    def update_me(self, e):
-        """Record your state from e's advanced log fields (health, mana, attack power, armor, level) and, when nothing
-        but regen could have changed the mana since the previous reading, credit the interval to regen inside or
-        outside the five-second rule."""
-        a = e.adv
-        st = dict(t=e.t, hp=log_num(a[A_HP]), hp_max=log_num(a[A_HPMAX]), ap=log_num(a[A_AP]), sp=log_num(a[A_SP]),
-                  armor=log_num(a[A_ARMOR]), mana=log_num(a[A_POW]), mana_max=log_num(a[A_POWMAX]),
-                  adv_level=log_num(a[A_LEVEL]), ptype=log_num(a[A_PTYPE]))
-        prev = self.me_state
-        p = self.cur
+    def _regen_interval(self, prev, st, p):
         # regen interval prev -> st, only when nothing but regen could have changed mana
         if prev and not self.regen_dirty and st["ptype"] == 0 and prev["mana"] < prev["mana_max"] \
                 and st["mana"] < st["mana_max"]:
@@ -243,6 +245,19 @@ class Parser:
                     tgt[kind + "_s"] += dt_s
                     tgt[kind + "_gain"] += gain
                     tgt["n_" + kind] += 1
+
+
+    def update_me(self, e):
+        """Record your state from e's advanced log fields (health, mana, attack power, armor, level) and, when nothing
+        but regen could have changed the mana since the previous reading, credit the interval to regen inside or
+        outside the five-second rule."""
+        a = e.adv
+        st = dict(t=e.t, hp=log_num(a[A_HP]), hp_max=log_num(a[A_HPMAX]), ap=log_num(a[A_AP]), sp=log_num(a[A_SP]),
+                  armor=log_num(a[A_ARMOR]), mana=log_num(a[A_POW]), mana_max=log_num(a[A_POWMAX]),
+                  adv_level=log_num(a[A_LEVEL]), ptype=log_num(a[A_PTYPE]))
+        prev = self.me_state
+        p = self.cur
+        self._regen_interval(prev, st, p)
         self.regen_dirty = False
         self.me_state = st
         if p:
@@ -456,7 +471,7 @@ class Parser:
         if active:
             if not self.cur:
                 self.open_pull(e)
-            self.cur["t_end"] = e.t
+            cast(dict, self.cur)["t_end"] = e.t
             self.effects.exchange(e, e.dst if src_me else e.src, ev in DAMAGE_EVENTS)
         elif ev.startswith("SPELL_AURA_") or ev in ("UNIT_DIED", "PARTY_KILL"):
             self.effects.update(e)
