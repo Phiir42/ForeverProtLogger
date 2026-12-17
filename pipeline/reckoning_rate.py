@@ -43,7 +43,7 @@ def main(argv=None):
         folder = combatlog_lines.read_constants()["paths"]["combat_logs_dir"]
         paths = sorted(glob.glob(os.path.join(folder, "WoWCombatLog-*.txt")))
     since = dt.date.fromisoformat(args.since) if args.since else None
-    total = collections.defaultdict(collections.Counter)
+    total: collections.defaultdict[int | str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     print(f"{'log, rank':40s} {'blocks':>6s} {'procs':>5s} {'per block':>16s} {'crits':>5s} {'procs':>5s} "
           f"{'per crit':>16s} {'absorbed':>8s} {'other':>5s}")
     for path in paths:

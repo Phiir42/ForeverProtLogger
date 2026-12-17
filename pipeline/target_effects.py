@@ -74,12 +74,14 @@ def measure(hits, key, listed):
     hit with the aura counts once. Hits on a mob under another listed aura (listed(k) is not None) are left out of
     both sides. Returns dict(ratio, se, n_with, n_without, groups, abilities={ability: (ratio, hits)}), or None when
     no hit with the aura has at least two hits to compare against."""
+    cells: collections.defaultdict[tuple[str, int], tuple[list[float], list[float]]]
     cells = collections.defaultdict(lambda: ([], []))
     for ability, base, full, keys in hits:
         if any(k != key and listed(k) is not None for k in keys):
             continue
         cells[(ability, base)][key in keys].append(full)
-    logs, by_ability = [], collections.defaultdict(list)
+    logs = []
+    by_ability: collections.defaultdict[str, list[float]] = collections.defaultdict(list)
     n_wo = groups = 0
     for (ability, base), (without, with_) in cells.items():
         if not with_ or len(without) < 2:

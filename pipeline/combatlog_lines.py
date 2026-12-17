@@ -102,6 +102,23 @@ def npc_id(guid):
 class Ev:
     """One combat log line: seconds since the file's first line, event, base fields, spell prefix, advanced block
     and suffix fields."""
+    t: float
+    ts: dt.datetime
+    ev: str
+    row: list[str]
+    raw: str  # Only COMBATANT_INFO keeps the original line.
+    src: str
+    src_name: str
+    src_flags: str
+    dst: str
+    dst_name: str
+    dst_flags: str
+    spell_id: int | None
+    spell_name: str | None
+    school: int | None
+    adv: list[str] | None
+    sfx: list[str]
+
     __slots__ = ("t", "ts", "ev", "row", "raw", "src", "src_name", "src_flags", "dst", "dst_name", "dst_flags",
                  "spell_id", "spell_name", "school", "adv", "sfx")
 

@@ -23,7 +23,7 @@ from pipeline.debuff_lines import EVENTS, GROUP, REMOVES, TYPE_BY_DISPELLER, log
 
 def dispel_types(dispels):
     """The narrowest dispel type the logs show for each spell id."""
-    seen = defaultdict(Counter)
+    seen: defaultdict[int, Counter[str]] = defaultdict(Counter)
     for d in dispels:
         seen[d["removed_id"]][TYPE_BY_DISPELLER.get(d["spell"], "?")] += 1
     out = {}
@@ -41,6 +41,19 @@ def removable(kind, spell="Cleanse"):
     return set(kind.split("/")) <= REMOVES[spell]
 
 
+def _tick_stats(sample, mine):
+    """Duration and periodic damage on applications that ended without a dispel."""
+    gaps = [b[0] - a[0] for e in sample for a, b in zip(e["ticks"], e["ticks"][1:]) if b[0] > a[0]]
+    return dict(
+        seconds=round(statistics.mean(e["end"] - e["t"] for e in sample), 2) if sample else None,
+        damage=round(statistics.mean(sum(a for _, a in e["ticks"]) for e in sample), 1) if sample else 0.0,
+        ticks=round(statistics.mean(len(e["ticks"]) for e in sample), 2) if sample else 0.0,
+        first_tick=round(statistics.median(e["ticks"][0][0] for e in sample if e["ticks"]), 2)
+        if any(e["ticks"] for e in sample) else None,
+        interval=round(statistics.median(gaps), 2) if gaps else None,
+        sample=len(sample), sample_on_me=bool(mine))
+
+
 def summarize(scans, types):
     """One row per effect: applications on you and on the group, and for those that ran their course (ended
     without a dispel) the mean length, the mean periodic damage, the tick count and the seconds between ticks."""
@@ -53,19 +66,12 @@ def summarize(scans, types):
         whole = [e for e in effects if e["end"] is not None and not e["dispelled"]]
         mine = [e for e in whole if e["on_me"]]
         sample = mine or whole
-        gaps = [b[0] - a[0] for e in sample for a, b in zip(e["ticks"], e["ticks"][1:]) if b[0] > a[0]]
         rows.append(dict(
             spell_id=spell_id, name=name, type=types.get(spell_id), cleanse=removable(types.get(spell_id)),
             purify=removable(types.get(spell_id), "Purify"),
             on_me=sum(e["on_me"] for e in effects), on_group=sum(not e["on_me"] for e in effects),
             dispelled=sum(bool(e["dispelled"]) for e in effects),
-            seconds=round(statistics.mean(e["end"] - e["t"] for e in sample), 2) if sample else None,
-            damage=round(statistics.mean(sum(a for _, a in e["ticks"]) for e in sample), 1) if sample else 0.0,
-            ticks=round(statistics.mean(len(e["ticks"]) for e in sample), 2) if sample else 0.0,
-            first_tick=round(statistics.median(e["ticks"][0][0] for e in sample if e["ticks"]), 2)
-            if any(e["ticks"] for e in sample) else None,
-            interval=round(statistics.median(gaps), 2) if gaps else None,
-            sample=len(sample), sample_on_me=bool(mine),
+            **_tick_stats(sample, mine),
             zones=dict(Counter(e["zone"] for e in effects).most_common(3)),
             sources=dict(Counter(e["source"] for e in effects).most_common(3))))
     rows.sort(key=lambda r: -(r["on_me"] + r["on_group"]))

@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Declare the combat log event fields and check types in the proc, mana and debuff reports.
 - Check model inputs and swap results and separate per-stat calculations from gear comparisons.
 - Check gear plan and encounter score types and separate set bonuses, baseline scores and swap descriptions.
 - Check the product types for summoned items and separate tooltip triggers, outcomes and proc rates.

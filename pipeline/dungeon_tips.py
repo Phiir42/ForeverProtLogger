@@ -32,7 +32,9 @@ def exorcism_ids(path=TYPES_FILE):
 def build(sessions, lifetimes, undead_ids):
     """{zone: {"long": [names], "exorcism": [names]}} over every recorded pull; a zone with neither list is left
     out. Names are ordered by expected lifetime (long) or by how often they were fought (exorcism)."""
-    seen, bosses, undead = {}, set(), {}
+    seen: dict[str, Counter[str]] = {}
+    bosses = set()
+    undead: dict[str, Counter[str]] = {}
     for session in (sessions or {}).values():
         for row in session.get("rows", []):
             zone = row.get("zone")

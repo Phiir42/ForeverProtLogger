@@ -41,7 +41,7 @@ def measure(path, player, window=0.06):
         if first is None:
             first = e.ts
         scan.add(e)
-    by_rank = collections.defaultdict(collections.Counter)
+    by_rank: collections.defaultdict[int | str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for i, seg in enumerate(scan.segments):
         before = scan.ranks[i - 1] if i > 0 else None
         after = scan.ranks[i] if i < len(scan.ranks) else None
@@ -58,7 +58,7 @@ class _Scan:
     def __init__(self, player, window):
         self.player, self.window = player, window
         self.me = None
-        self.segments = [collections.Counter()]
+        self.segments: list[collections.Counter[str]] = [collections.Counter()]
         self.ranks = []
         self.pending = []
         self.last_block_proc = -1e9
