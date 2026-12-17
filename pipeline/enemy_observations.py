@@ -285,31 +285,39 @@ def unit_rows(sessions):
         casts = defaultdict(list)
         for spell in scan["spells"]:
             casts[spell[1]].append(spell)
-        for guid, (name, first, last, death, level, hp) in scan["units"].items():
+        for guid, unit in scan["units"].items():
             npc = guid_npc_id(guid)
-            if npc is None:
-                continue
-            before = [lv for t, lv in levels if t <= first]
-            player = before[-1] if before else levels[0][1] if levels else carried
-            end = death if death is not None and death >= first else last
-            swings = [s for s in own[guid] if s[2] not in NO_ROLL]
-            schools = defaultdict(lambda: [0, 0])
-            for spell in casts[guid]:
-                schools[str(spell[4])][0] += 1
-                schools[str(spell[4])][1] += spell[5]
-            rows.append(dict(
-                session=key, npc=npc, name=name, level=level, player=player, contact=max(0.0, end - first),
-                life=death - first if death is not None and death >= first else None, hp=hp,
-                rolls=len(swings), misses=sum(s[2] == "MISS" for s in swings), crits=sum(bool(s[4]) for s in swings),
-                offhand=any(len(s) > 7 and s[7] for s in own[guid]),
-                crushes=sum(bool(s[5]) for s in swings),
-                swing_schools=sorted({s[6] for s in swings if len(s) > 6 and s[6]}),
-                landed=[s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]],
-                gaps=scan["gaps"].get(guid, []), schools={k: v for k, v in schools.items()},
-                spell_names=sorted({s[3] for s in casts[guid] if s[5] > 0})))
+            if npc is not None:
+                rows.append(_unit_row(key, scan, guid, npc, unit, (levels, carried), (own[guid], casts[guid])))
         if levels:
             carried = levels[-1][1]
     return rows
+
+
+def _unit_row(key, scan, guid, npc, unit, levels_carried, events):
+    """unit_rows' row for one creature: (name, first, last, death, level, hp) from the scan, your level from the
+    session's readings or the carried one, and its swings at you and spells."""
+    name, first, last, death, level, hp = unit
+    levels, carried = levels_carried
+    own, casts = events
+    before = [lv for t, lv in levels if t <= first]
+    player = before[-1] if before else levels[0][1] if levels else carried
+    end = death if death is not None and death >= first else last
+    swings = [s for s in own if s[2] not in NO_ROLL]
+    schools = defaultdict(lambda: [0, 0])
+    for spell in casts:
+        schools[str(spell[4])][0] += 1
+        schools[str(spell[4])][1] += spell[5]
+    return dict(
+        session=key, npc=npc, name=name, level=level, player=player, contact=max(0.0, end - first),
+        life=death - first if death is not None and death >= first else None, hp=hp,
+        rolls=len(swings), misses=sum(s[2] == "MISS" for s in swings), crits=sum(bool(s[4]) for s in swings),
+        offhand=any(len(s) > 7 and s[7] for s in own),
+        crushes=sum(bool(s[5]) for s in swings),
+        swing_schools=sorted({s[6] for s in swings if len(s) > 6 and s[6]}),
+        landed=[s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]],
+        gaps=scan["gaps"].get(guid, []), schools={k: v for k, v in schools.items()},
+        spell_names=sorted({s[3] for s in casts if s[5] > 0}))
 
 
 def guid_npc_id(guid):

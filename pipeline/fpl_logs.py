@@ -208,20 +208,7 @@ def weapon_snapshot_evidence(snap, slot, known):
 
 def weapon_enchant_history(snaps, events, consts):
     """Build one log's main-hand enchant history in epoch time. Equal-time conflicts remain unknown."""
-    known = set(consts.get("weapon_buffs") or {})
-    slot = consts["inventory_slots"]["main_hand"]
-    by_time = collections.defaultdict(list)
-    for snap in snaps:
-        if snap.get("complete") and saved_num(snap.get("time")) is not None:
-            gear, state, expiry = weapon_snapshot_evidence(snap, slot, known)
-            if snap.get("slim"):              # a restored tooltip lacks the volatile temporary-enchant line
-                state, expiry = None, None
-            by_time[snap["time"]].append(("snapshot tooltip", gear, state, snap.get("id"), expiry))
-            if expiry is not None:
-                by_time.setdefault(expiry, [])
-    for stamp, action, item_id, enchant in events:
-        by_time[stamp].append((action, item_id, enchant, None, None))
-
+    by_time = _enchant_evidence(snaps, events, consts)
     stamps, history = [], []
     previous_gear, expires_at = None, None
     for stamp, entries in sorted(by_time.items()):
@@ -231,17 +218,7 @@ def weapon_enchant_history(snaps, events, consts):
         gear = previous_gear if not sheets else (next(iter(gears)) if len(gears) == 1 else None)
         candidates = [(state, "snapshot tooltip", sid, expiry) for g, state, sid, expiry in sheets
                       if g == gear and gear is not None and state is not None]
-        for source, item_id, enchant, _, _ in entries:
-            if source == "log start":
-                candidates.append((("unknown", None), source, None, None))
-            elif source in {"ENCHANT_APPLIED", "ENCHANT_REMOVED"} and gear and gear[0] == item_id:
-                if not gear[-1]:
-                    candidates.append((("unknown", None), "matching item in another slot", None, None))
-                elif sheets and gear != previous_gear:
-                    candidates.append((("unknown", None), "simultaneous gear observation", None, None))
-                else:
-                    state = ("active", enchant) if source == "ENCHANT_APPLIED" else ("none", None)
-                    candidates.append((state, source, None, None))
+        candidates += _event_candidates(entries, gear, previous_gear, bool(sheets))
         if not candidates and gear == previous_gear:
             if stamp != expires_at:
                 continue
@@ -262,6 +239,42 @@ def weapon_enchant_history(snaps, events, consts):
         stamps.append(stamp)
         history.append(observation)
     return stamps, history
+
+
+def _enchant_evidence(snaps, events, consts):
+    """{epoch time: [(source, gear or item ID, state or enchant, snapshot ID, expiry)]} from snapshot tooltips and
+    the log's enchant events; a tooltip's expiry time gets an entry of its own."""
+    known = set(consts.get("weapon_buffs") or {})
+    slot = consts["inventory_slots"]["main_hand"]
+    by_time = collections.defaultdict(list)
+    for snap in snaps:
+        if snap.get("complete") and saved_num(snap.get("time")) is not None:
+            gear, state, expiry = weapon_snapshot_evidence(snap, slot, known)
+            if snap.get("slim"):              # a restored tooltip lacks the volatile temporary-enchant line
+                state, expiry = None, None
+            by_time[snap["time"]].append(("snapshot tooltip", gear, state, snap.get("id"), expiry))
+            if expiry is not None:
+                by_time.setdefault(expiry, [])
+    for stamp, action, item_id, enchant in events:
+        by_time[stamp].append((action, item_id, enchant, None, None))
+    return by_time
+
+
+def _event_candidates(entries, gear, previous_gear, has_sheets):
+    """(state, source, snapshot ID, expiry) candidates from the log events at one time for the worn main hand."""
+    candidates = []
+    for source, item_id, enchant, _, _ in entries:
+        if source == "log start":
+            candidates.append((("unknown", None), source, None, None))
+        elif source in {"ENCHANT_APPLIED", "ENCHANT_REMOVED"} and gear and gear[0] == item_id:
+            if not gear[-1]:
+                candidates.append((("unknown", None), "matching item in another slot", None, None))
+            elif has_sheets and gear != previous_gear:
+                candidates.append((("unknown", None), "simultaneous gear observation", None, None))
+            else:
+                state = ("active", enchant) if source == "ENCHANT_APPLIED" else ("none", None)
+                candidates.append((state, source, None, None))
+    return candidates
 
 
 def weapon_enchant_for_pull(log_pull, addon_pulls, timeline):

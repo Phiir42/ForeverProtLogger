@@ -97,15 +97,7 @@ def scan_log(path, me, npcs):
             if not npc or len(row) < 13:
                 continue
             if event in ("SPELL_CAST_START", "SPELL_CAST_SUCCESS"):
-                s = _spell_row(npcs, npc, row)
-                s["start" if event == "SPELL_CAST_START" else "success"] += 1
-                if event == "SPELL_CAST_SUCCESS":
-                    key = (row[1], row[9])
-                    if key in last and t - last[key] < 120 and len(s["gaps"]) < 400:
-                        s["gaps"].append(round(t - last[key], 2))
-                    elif key not in last and len(s["first"]) < 200:
-                        s["first"].append(round(t - seen[row[1]][0], 2))
-                    last[key] = t
+                _cast(npcs, npc, row, event, t, seen, last)
                 continue
             if row[5].startswith(("Player-", "Pet-")) and (
                     event in ("SPELL_DAMAGE", "SPELL_MISSED", "RANGE_DAMAGE", "RANGE_MISSED")
@@ -116,27 +108,47 @@ def scan_log(path, me, npcs):
                         s = _spell_row(npcs, npc, row)
                         s["applied_me"] = s.get("applied_me", 0) + 1
                     continue
-            missed = event in ("SPELL_MISSED", "SPELL_PERIODIC_MISSED", "RANGE_MISSED")
-            if row[5] == me and missed and row[12] == "ABSORB" and len(row) >= 16:
-                # A hit absorbed whole (a priest's shield, Light's Fury) is logged as a miss with the amount absorbed
-                # and the amount before mitigation: it counts as a hit that landed into the absorb, as the absorbed
-                # part of a partly absorbed hit does.
-                s = _spell_row(npcs, npc, row)
-                base = _number(row[15]) or _number(row[14])
-                _hit(s, 0, base, _number(row[14]), event == "SPELL_PERIODIC_MISSED")
-            elif row[5] == me and event in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"):
-                s = _spell_row(npcs, npc, row)
-                _hit(s, int(row[-11]), int(row[-10]), _number(row[-5]), event == "SPELL_PERIODIC_DAMAGE")
-                s["resisted"] += _number(row[-7])
-                s["blocked"] += _number(row[-6])
-                s["crits"] += row[-4] == "1"
-                s["aoe"] += row[-1] == "AOE"
-            elif row[5] == me and missed:
-                s = _spell_row(npcs, npc, row)
-                s["miss"][row[12]] = s["miss"].get(row[12], 0) + 1
+            if row[5] == me:
+                _hit_on_me(npcs, npc, row, event)
     for first, end, npc, name in seen.values():
         rec = npcs.setdefault(npc, {"name": None, "units": 0, "life": 0.0, "spells": {}})
         rec.update(name=name, units=rec["units"] + 1, life=rec["life"] + end - first)
+
+
+def _cast(npcs, npc, row, event, t, seen, last):
+    """Count a creature's cast start or success, with the gap since that unit's last success of the spell (under
+    120 s) or, for its first, the time since the unit appeared."""
+    s = _spell_row(npcs, npc, row)
+    s["start" if event == "SPELL_CAST_START" else "success"] += 1
+    if event == "SPELL_CAST_SUCCESS":
+        key = (row[1], row[9])
+        if key in last and t - last[key] < 120 and len(s["gaps"]) < 400:
+            s["gaps"].append(round(t - last[key], 2))
+        elif key not in last and len(s["first"]) < 200:
+            s["first"].append(round(t - seen[row[1]][0], 2))
+        last[key] = t
+
+
+def _hit_on_me(npcs, npc, row, event):
+    """Count a creature spell's hit, whole absorb or miss on you."""
+    missed = event in ("SPELL_MISSED", "SPELL_PERIODIC_MISSED", "RANGE_MISSED")
+    if missed and row[12] == "ABSORB" and len(row) >= 16:
+        # A hit absorbed whole (a priest's shield, Light's Fury) is logged as a miss with the amount absorbed
+        # and the amount before mitigation: it counts as a hit that landed into the absorb, as the absorbed
+        # part of a partly absorbed hit does.
+        s = _spell_row(npcs, npc, row)
+        base = _number(row[15]) or _number(row[14])
+        _hit(s, 0, base, _number(row[14]), event == "SPELL_PERIODIC_MISSED")
+    elif event in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"):
+        s = _spell_row(npcs, npc, row)
+        _hit(s, int(row[-11]), int(row[-10]), _number(row[-5]), event == "SPELL_PERIODIC_DAMAGE")
+        s["resisted"] += _number(row[-7])
+        s["blocked"] += _number(row[-6])
+        s["crits"] += row[-4] == "1"
+        s["aoe"] += row[-1] == "AOE"
+    elif missed:
+        s = _spell_row(npcs, npc, row)
+        s["miss"][row[12]] = s["miss"].get(row[12], 0) + 1
 
 
 # Raised when the scan's layout changes, so that an older scan is rebuilt instead of read with missing counts.

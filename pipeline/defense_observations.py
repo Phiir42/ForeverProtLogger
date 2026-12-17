@@ -280,32 +280,9 @@ def _count_procs(e, me, worn, proc_ids, last_proc, counts):
     v = e.ev
     ms = round(e.t * 1000)
     if e.src == me and e.spell_id in proc_ids and v in PROC_EVENTS:
-        item = proc_ids[e.spell_id]
-        before = last_proc.get(item)
-        if before is None or ms - before > PROC_SAME_MS:
-            last_proc[item] = ms
-            counts[f"proc_{item}"] += 1
-            row = worn.get(item, {})
-            cd = row.get("cooldown")
-            if cd and before is not None:
-                counts[f"proc_{item}_spaced"] += 1
-                if ms - before < (cd - PROC_EARLY_S) * 1000:
-                    counts[f"proc_{item}_early"] += 1
-            if row.get("trigger") == "struck":
-                hit = last_proc.get("struck")
-                if hit and 0 <= ms - hit[0] <= PROC_SAME_MS:
-                    counts[f"proc_{item}_by_{hit[1]}"] += 1
-                else:
-                    last_proc[("pending", item)] = ms
+        _count_proc(proc_ids[e.spell_id], ms, worn, last_proc, counts)
         return
-    trigger = None
-    if e.src == me and e.dst != me and v in ("SWING_DAMAGE", "SPELL_DAMAGE"):
-        if v == "SWING_DAMAGE" or e.spell_name == "Holy Strike":
-            trigger = "hit"
-        elif e.spell_name and e.spell_name.startswith(PROC_SPELLS):
-            trigger = "spell"
-    elif e.dst == me and v in combatlog_lines.DAMAGE_EVENTS and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
-        trigger = "struck"
+    trigger = _trigger(e, me)
     if trigger is None or _amount(e.sfx, 0) is None:
         return
     kind = None
@@ -313,22 +290,64 @@ def _count_procs(e, me, worn, proc_ids, last_proc, counts):
         kind = STRUCK_KINDS.get(v, "spell")
         last_proc["struck"] = (ms, kind)
     for item, row in worn.items():
-        if row.get("trigger", "hit") != trigger:
-            continue
-        if kind:
-            pending = last_proc.pop(("pending", item), None)
-            if pending is not None and 0 <= ms - pending <= PROC_SAME_MS:
-                counts[f"proc_{item}_by_{kind}"] += 1
-                counts[f"proc_{item}_n"] += 1       # the hit that rolled the proc logged after it
-                counts[f"proc_{item}_n_{kind}"] += 1
-                continue
-        cd = row.get("cooldown")
-        before = last_proc.get(item)
-        if cd and before is not None and ms - before < cd * 1000:
-            continue                                # the item is cooling down: no roll
-        counts[f"proc_{item}_n"] += 1
-        if kind:
+        if row.get("trigger", "hit") == trigger:
+            _count_roll(item, row, ms, kind, last_proc, counts)
+
+
+def _count_proc(item, ms, worn, last_proc, counts):
+    """Count a proc of item at ms (procs within PROC_SAME_MS of the last count as one), whether it came early for
+    the item's cooldown, and the kind of hit that struck you when it is a struck proc."""
+    before = last_proc.get(item)
+    if before is not None and ms - before <= PROC_SAME_MS:
+        return
+    last_proc[item] = ms
+    counts[f"proc_{item}"] += 1
+    row = worn.get(item, {})
+    cd = row.get("cooldown")
+    if cd and before is not None:
+        counts[f"proc_{item}_spaced"] += 1
+        if ms - before < (cd - PROC_EARLY_S) * 1000:
+            counts[f"proc_{item}_early"] += 1
+    if row.get("trigger") == "struck":
+        hit = last_proc.get("struck")
+        if hit and 0 <= ms - hit[0] <= PROC_SAME_MS:
+            counts[f"proc_{item}_by_{hit[1]}"] += 1
+        else:
+            last_proc[("pending", item)] = ms
+
+
+def _trigger(e, me):
+    """The proc trigger event e is: "hit" (your swing or Holy Strike), "spell" (a proc spell's damage), "struck"
+    (an enemy's damage to you) or None."""
+    v = e.ev
+    if e.src == me and e.dst != me and v in ("SWING_DAMAGE", "SPELL_DAMAGE"):
+        if v == "SWING_DAMAGE" or e.spell_name == "Holy Strike":
+            return "hit"
+        if e.spell_name and e.spell_name.startswith(PROC_SPELLS):
+            return "spell"
+        return None
+    if e.dst == me and v in combatlog_lines.DAMAGE_EVENTS and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
+        return "struck"
+    return None
+
+
+def _count_roll(item, row, ms, kind, last_proc, counts):
+    """Count one roll of item at ms unless it is cooling down; a struck hit (kind) first settles a proc logged
+    before it."""
+    if kind:
+        pending = last_proc.pop(("pending", item), None)
+        if pending is not None and 0 <= ms - pending <= PROC_SAME_MS:
+            counts[f"proc_{item}_by_{kind}"] += 1
+            counts[f"proc_{item}_n"] += 1       # the hit that rolled the proc logged after it
             counts[f"proc_{item}_n_{kind}"] += 1
+            return
+    cd = row.get("cooldown")
+    before = last_proc.get(item)
+    if cd and before is not None and ms - before < cd * 1000:
+        return                                  # the item is cooling down: no roll
+    counts[f"proc_{item}_n"] += 1
+    if kind:
+        counts[f"proc_{item}_n_{kind}"] += 1
 
 
 def item_procs(items, counts):
@@ -403,37 +422,46 @@ def match_attacks(attacks, effects, counts, contacts=()):
     ogre_starts = _trigger_times(procs.get("ogre", ()), contact_ms, include_unmatched=True)
     contact_times = set(contact_ms)
 
-    for i, (_, swing, kind, hurt, ranks, pieces) in enumerate(attacks):
+    starts = dict(reck=reck_starts, refund=refund_starts, resolve=resolve_starts, ogre=ogre_starts)
+    for i, attack in enumerate(attacks):
         t = stamps[i]
         if (i and t - stamps[i-1] <= 60) or (i+1 < len(attacks) and stamps[i+1] - t <= 60):
             continue
+        _attack_trials(counts, procs, t, attack, starts, t in contact_times)
 
-        def trial(key, event):
-            times = procs.get(event, ())
-            j = bisect_left(times, t)
-            counts[key + "_n"] += 1
-            counts[key] += int(bisect_right(times, t + 60) > j)
 
-        if swing and ranks.get(105626) == 5:
-            trial("red", "red")
-        if kind in ("crit", "blocked_crit") and ranks.get(105627):
-            trial(f"reck_{ranks[105627]}_crit", "reck")
-        if kind == "block" and ranks.get(105627) and _ready(reck_starts, t, 1500):
-            trial(f"reck_{ranks[105627]}_block", "reck")
-        if kind in ("block", "blocked_crit"):
-            if ranks.get(110874) == 2 and _ready(refund_starts, t, 3000):
-                trial("refund", "refund")
-            if pieces >= 4:
-                trial("resolve", "resolve")
-                ready = _ready(resolve_starts, t, RESOLVE_ICD_MS)
-                trial("resolve_ready" if ready else "resolve_cooling", "resolve")
-        if hurt and pieces >= 5:
-            trial("stack", "stack")
-        if pieces >= 5 and t in contact_times:
-            ready = _ready(ogre_starts, t, OGRE_ICD_MS)
-            trial("ogre_ready" if ready else "ogre_cooling", "ogre")
-            if ready and not hurt:
-                trial("ogre_prevented", "ogre")
+def _trial(counts, procs, t, key, event):
+    """Count a trial under key and a match when event follows the attack at t (ms) within 60 ms."""
+    times = procs.get(event, ())
+    j = bisect_left(times, t)
+    counts[key + "_n"] += 1
+    counts[key] += int(bisect_right(times, t + 60) > j)
+
+
+def _attack_trials(counts, procs, t, attack, starts, contact):
+    """The proc trials one isolated attack at t (ms) gives: Redoubt, Reckoning on a crit or a ready block, the Shield
+    Specialization refund, Krol'dok Resolve, the stacking bonus and Ogre Dominance on first contact."""
+    _, swing, kind, hurt, ranks, pieces = attack
+    if swing and ranks.get(105626) == 5:
+        _trial(counts, procs, t, "red", "red")
+    if kind in ("crit", "blocked_crit") and ranks.get(105627):
+        _trial(counts, procs, t, f"reck_{ranks[105627]}_crit", "reck")
+    if kind == "block" and ranks.get(105627) and _ready(starts["reck"], t, 1500):
+        _trial(counts, procs, t, f"reck_{ranks[105627]}_block", "reck")
+    if kind in ("block", "blocked_crit"):
+        if ranks.get(110874) == 2 and _ready(starts["refund"], t, 3000):
+            _trial(counts, procs, t, "refund", "refund")
+        if pieces >= 4:
+            _trial(counts, procs, t, "resolve", "resolve")
+            ready = _ready(starts["resolve"], t, RESOLVE_ICD_MS)
+            _trial(counts, procs, t, "resolve_ready" if ready else "resolve_cooling", "resolve")
+    if hurt and pieces >= 5:
+        _trial(counts, procs, t, "stack", "stack")
+    if pieces >= 5 and contact:
+        ready = _ready(starts["ogre"], t, OGRE_ICD_MS)
+        _trial(counts, procs, t, "ogre_ready" if ready else "ogre_cooling", "ogre")
+        if ready and not hurt:
+            _trial(counts, procs, t, "ogre_prevented", "ogre")
 
 
 def load(guid, root=ROOT):
