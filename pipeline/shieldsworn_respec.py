@@ -62,6 +62,7 @@ def path_builds():
     no point can leave Retribution. The talent points of levels 49-51 go to Protection (30 points), and level 52's
     to Shieldsworn. (name, ranks, shieldsworn) for the current build and each way to spend those points."""
     yield "Current (no Shieldsworn)", dict(CURRENT), False
+    adds: tuple[str, ...]
     for step, adds in (("Level 49", ("IronCreed",)), ("Level 50", ("IronCreed", "IronCreed"))):
         ranks = dict(CURRENT)
         for a in adds:

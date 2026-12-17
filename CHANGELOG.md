@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check defense and talent report inputs and separate shield events, creature levels and critical strike estimates.
 - Check Wisdom calibration types and separate ground tick diagnostics and paired returns.
 - Check threat samples and separate player events, delayed readings and Righteous Fury observations.
 - Check talent planning and build types and separate the spell cost discounts from other talent effects.

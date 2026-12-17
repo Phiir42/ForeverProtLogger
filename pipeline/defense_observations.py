@@ -85,7 +85,7 @@ def _potion_amount(sid, fields):
 
 def scan(path, me, cooldowns=None):
     """Counts for one log. cooldowns: {item id: internal cooldown in seconds} of worn procs."""
-    counts = Counter()
+    counts: Counter[str] = Counter()
     events = combatlog_lines.iter_events(path, dict(bad_lines=0, events=Counter(), unexpected_layout=Counter()))
     # Logging can restart in the same file. No observations span that gap.
     for header, segment in groupby(events, key=lambda e: e.ev == "COMBAT_LOG_VERSION"):
@@ -523,7 +523,8 @@ def apply(talents, values, items, counts):
 
 
 def summarize(sessions):
-    history, rows = Counter(), []
+    history: Counter[str] = Counter()
+    rows = []
     for date, session in sorted(sessions.items()):
         c = Counter(session["counts"])
         for name in sorted(k[:-2] for k in c if k.endswith("_n")):
@@ -616,7 +617,9 @@ def refresh(cfg, root=ROOT):
     legacy = cached.get("legacy_sessions", {})
     for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         path = Path(filename)
-        stamp = "".join(fpl_logs.LOG_NAME.fullmatch(path.name).groups())
+        match = fpl_logs.LOG_NAME.fullmatch(path.name)
+        assert match is not None  # find_logs returns matching filenames.
+        stamp = "".join(match.groups())
         date = datetime.strptime(stamp, "%m%d%y%H%M%S").isoformat()
         stat = path.stat()
         fingerprint = [stat.st_size, stat.st_mtime_ns]

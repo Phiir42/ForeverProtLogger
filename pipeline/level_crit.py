@@ -40,17 +40,23 @@ def epoch(ts):
     return time.mktime(ts.timetuple()) + ts.microsecond / 1e6
 
 
+def _mob_level(e, level):
+    if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
+        try:
+            level[e.adv[combatlog_lines.A_GUID]] = int(e.adv[combatlog_lines.A_LEVEL])
+        except ValueError:
+            pass
+
+
 def read_log(path, me, kind):
     """(attacks, aura events on you, your COMBATANT_INFO rows) of one log. An attack is [epoch, enemy level or
     None, crit 0/1]; an aura event (epoch, spell ID, 1 on or 0 off); a COMBATANT_INFO row (epoch, talent points)."""
-    stats = collections.defaultdict(collections.Counter)
-    level, attacks, auras, info = {}, [], [], []
+    stats: dict = collections.defaultdict(collections.Counter)
+    level: dict[str, int] = {}
+    attacks: list[list] = []
+    auras, info = [], []
     for e in combatlog_lines.iter_events(str(path), stats):
-        if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
-            try:
-                level[e.adv[combatlog_lines.A_GUID]] = int(e.adv[combatlog_lines.A_LEVEL])
-            except ValueError:
-                pass
+        _mob_level(e, level)
         if e.ev == "COMBATANT_INFO":
             if me in e.raw:
                 try:
@@ -113,6 +119,16 @@ def sheet_bases(snaps, consts, buff_info, basis):
     return bases, effect
 
 
+def _expected_crit(base, until, effect, by_spell, t):
+    expected = base
+    for sid, (_, points) in effect.items():
+        ev = by_spell.get(sid)
+        k = bisect.bisect_right(ev, (t, 9)) - 1 if ev else -1
+        on = ev[k][1] if ev and k >= 0 else int(until.get(sid, 0) >= t)
+        expected += points * on
+    return expected
+
+
 def collect(paths, me, kind, snaps, bases, effect):
     """Rows (log, epoch, enemy level, your level, crit, expected % or None)."""
     times = [s["time"] for s in snaps]
@@ -135,12 +151,7 @@ def collect(paths, me, kind, snaps, bases, effect):
             expected = None
             if i >= 0 and t - times[i] < SAME_SESSION and snaps[i]["id"] in bases and sv.level_of(snaps[i]) == mine:
                 base, until = bases[snaps[i]["id"]]
-                expected = base
-                for sid, (_, points) in effect.items():
-                    ev = by_spell.get(sid)
-                    k = bisect.bisect_right(ev, (t, 9)) - 1 if ev else -1
-                    on = ev[k][1] if k >= 0 else int(until.get(sid, 0) >= t)
-                    expected += points * on
+                expected = _expected_crit(base, until, effect, by_spell, t)
             rows.append((Path(path).stem, t, mob, mine, crit, expected))
     return rows
 
