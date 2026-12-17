@@ -6,6 +6,11 @@
   (`tests/baseline_guard.py`). `tests/test_owner_rules.py` checks from the addon source that no Blizzard unit or aura
   frame is named or hooked, that `AuraContainer` frames hang from the addon's own frames, that there is no
   `Dispel.lua`, and that chat output comes only from slash commands and the say and debug helpers.
+- REVIEW.md defines what a review counts as a failure and how pull requests are reviewed: Codex reviews Claude's,
+  Claude reviews Codex's, and a repeat-bug audit runs every 50 pull requests. `tools/review.sh` launches the
+  reviewer's CLI on the PC in its own worktree and posts its report on the pull request. AGENTS.md states the
+  Cleanse overlay rule (own frames over the Cleanse button, never Blizzard's) and drops descriptions the linked
+  documents already give.
 - The background refresh reads auction prices from the `Auctionator.lua` beside the game's save. It read them beside
   its own copy of the save, where there is none, so the prep list named no consumable to buy.
 - Projected dungeons give an unmeasured creature its classic melee damage times 1.18 (`upcoming_dungeons.CLASSIC_HIT`;

@@ -48,8 +48,9 @@ Chris owns the project and plays the character. These rules come from his decisi
 
 Workflow:
 
-- Merge your own pull request into `master` after the `gate` check passes and you have reviewed the diff yourself.
-  Report what was merged afterwards. Don't post approval requests for merges.
+- Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and
+  the [independent review](REVIEW.md) found no failure left open. Report what was merged afterwards. Don't post
+  approval requests for merges.
 - Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
   passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
 - Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
@@ -92,8 +93,9 @@ Addon:
   `tests/measure_scenarios.py`.
 - The addon prints nothing to chat unless `/fpl debug on` is set.
 - Support EllesmereUI action bars and panels.
-- Don't add a dispel or Cleanse cue. Chris uses EllesmereUI's dispel colouring; the earlier cue tainted
-  Blizzard's `AuraContainer` frames. Never write to Blizzard aura frames.
+- Show dispellable effects only on the addon's own frames. `CleanseOverlay.lua` makes its own `AuraContainer`
+  frames over the Cleanse button and colours them by dispel type, as EllesmereUI does on its raid frames. Never
+  write to, hook or reparent Blizzard's frames: the earlier cue (`Dispel.lua`) wrote to them and tainted them.
 - Advice in combat is display only: no screen reading and no outside programs (Blizzard addon policy).
 - Check in-game behaviour with the addon's silent self-checks (`SelfCheck.lua`, read by `pipeline/self_checks.py`)
   instead of asking Chris to test by hand. Keep the short list of what needs him in
@@ -114,50 +116,30 @@ and lowest health are the survival scores.
 
 ## Starting or resuming work
 
-- Check `git status --short --branch`, `git rev-parse --short HEAD`, and
-  `git worktree list` before editing. Read the [handoff](workflow/HANDOFF.md)
-  for unfinished work and confirm its revision against your checkout.
-- When agents edit in parallel, use separate branches and worktrees and agree
-  on which files or behavior each agent owns. Preserve other agents' edits.
-- Before committing, stage the paths you changed and inspect
-  `git diff --cached`. Identify the implementing agent in the commit body.
+- Check `git status --short --branch` and `git worktree list` before editing, and read the
+  [handoff](workflow/HANDOFF.md) for unfinished work. Two agents never edit the same files at once.
+- Before committing, inspect `git diff --cached` and name the implementing agent in the commit body.
+- Keep local game logs, SavedVariables and generated `inputs/` data out of commits and review packets: the repository
+  is public. Tests use the anonymised fixtures under `tests/fixtures/`.
 
-## Review and handoff
+## Review
 
-Either agent can implement a change or review the other's work. Give an
-independent reviewer the intended behavior, scope, base and head commits, and
-checks already run. For uncommitted work, identify the base commit and share
-the exact changes, including relevant new files. Review that version. Report
-findings with file locations, checks run, and any remaining verification.
-Record who performed the review and which findings were addressed.
+Every pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex
+(GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews Codex's.
+The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
+on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure.
 
-When transferring unfinished work, record the branch, revision, relevant
-files, test results, and next action in the [handoff](workflow/HANDOFF.md).
-Link to an existing record when it already contains the details. Use tracked
-fixtures for examples and keep local game logs, SavedVariables, and generated
-`inputs/` data out of commits and review packets.
+When you hand over unfinished work, record the branch, revision, test results and next action in the
+[handoff](workflow/HANDOFF.md).
 
 ## Project checks
 
-- The [repository standard](docs/repo-standard.md) says where files go, what each
-  document is for, and what stays out of commits. Run `ruff check .` and
-  `luacheck addon` before pushing; CI runs both.
-- The [README](README.md) gives the layout and install steps, the
-  [user guide](docs/user-guide.md) the addon in game, and [PC tools](docs/pc-tools.md)
-  the scripts. The [addon design](docs/addon-design.md) describes the
-  Lua 5.1 client restrictions and SavedVariables compatibility.
-  [docs/prompt.md](docs/prompt.md) is the original project brief.
-- Follow the [test setup](tests/README.md#running) in a fresh worktree. From
-  the repository root, run `.\.venv\Scripts\python.exe -m unittest discover -s tests`
-  for changes to the addon, scripts, or model. Report any skips.
-- Distinguish mock results from observations on the Forever client. Use the
-  [client probes](docs/probe/) for API behavior and the
-  [parser validation](docs/parser-validation.md) for comparisons with recorded
-  combat data. Identify assumptions that still need an in-game check.
-- [deploy.ps1](tools/deploy.ps1) copies the addon into the installed game.
-  Use it when the task calls for deployment.
-- A change to the addon's Lua raises the version in the TOC's `## Version`,
-  the only place it is written (the addon reads it at load), and gets a
-  changelog heading with that version. `tests/test_version.py` checks that no
-  other file writes it. A change to the scripts or model alone gets a dated
-  changelog heading and keeps the version.
+- Run `ruff check .` and `luacheck addon` before pushing, and the whole suite
+  (`.\.venv\Scripts\python.exe -m unittest discover -s tests`, [setup](tests/README.md#running)) for changes to the
+  addon, scripts or model. Report any skips. CI runs all three.
+- The [repository standard](docs/repo-standard.md) says where files go and what each document is for.
+- Say whether a result comes from the mock client or from the Forever client. The Lua mock accepts calls the client
+  refuses in combat (secret values), so an addon change is unverified until a self-check or a save shows it.
+- A change to the addon's Lua raises the version in the TOC's `## Version`, the only place it is written (the addon
+  reads it at load; `tests/test_version.py`), and gets a changelog heading with that version. A change to the scripts
+  or model alone gets a dated changelog heading and keeps the version.
