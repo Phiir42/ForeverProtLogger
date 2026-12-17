@@ -1,7 +1,7 @@
 # Registers (or with -Remove, deletes) a Windows scheduled task, for the current user only, that runs
 # pipeline\fpl_service.py hidden from logon. The service keeps pipeline\fpl_refresh.py --watch running, which
 # rebuilds the gear scores, rotation orders and advice after each game save (/reload or logout) and installs them
-# for the next /reload. Every 5 minutes it also pulls new commits of this checkout's branch, runs the fast tests,
+# for the next /reload. Every minute it also pulls new commits of this checkout's branch, runs the fast tests,
 # deploys the addon when the installed copy differs, and rebuilds the tables on the new code; the next /reload loads them.
 # -NoUpdate keeps the watcher but leaves the code and the installed addon alone.
 # Running it again replaces the task and restarts it on this checkout's code.

@@ -1,9 +1,4 @@
-# The checks the PC service (pipeline/fpl_service.py) waits for on a commit before it installs it: every one
-# must finish with success. tests/test_fpl_service.py checks that this list names every job in
-# .github/workflows/tests.yml as GitHub names it.
-unittest (windows-latest, py3.11)
-unittest (windows-latest, py3.13)
-unittest (ubuntu-latest, py3.11)
-unittest (ubuntu-latest, py3.13)
-coverage
-lint
+# The check the PC service (pipeline/fpl_service.py) waits for on a commit before it installs it. The gate job
+# in .github/workflows/tests.yml passes only when every job that ran for the commit passed.
+# tests/test_fpl_service.py checks that gate needs every other job.
+gate
