@@ -1,4 +1,6 @@
-# Tools CI runs beside the tests: the linter, coverage and the complexity count. Compiled into requirements-dev.lock.
+# Tools CI runs beside the tests: the linter, the type checker, coverage and the complexity count.
+# Compiled into requirements-dev.lock.
 ruff==0.17.*
 coverage==7.*
 radon==6.*
+mypy==2.*

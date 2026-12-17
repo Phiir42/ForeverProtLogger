@@ -1,5 +1,6 @@
 """Installing generated tables into the game's addon folder: the folder beside the SavedVariables, the files the
 installed TOC loads, and a publish step that copies the files, verifies them and restores the old ones on failure."""
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
@@ -7,7 +8,10 @@ import shutil
 import tempfile
 
 
-def file_version(path):
+FileVersion = tuple[int, int, int]
+
+
+def file_version(path: str | Path) -> FileVersion | None:
     """Detect in-place writes as well as replacement files with a preserved timestamp."""
     try:
         stat = os.stat(path)
@@ -16,20 +20,20 @@ def file_version(path):
     return stat.st_mtime_ns, stat.st_size, stat.st_ino
 
 
-def drop(path):
+def drop(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError:
         pass
 
 
-def addon_dir(sv):
+def addon_dir(sv: str | Path) -> Path:
     """The installed addon beside the save file: <game>/WTF/Account/<account>/SavedVariables/<file> ->
     <game>/Interface/AddOns/ForeverProtLogger."""
     return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
 
 
-def toc_entries(sv):
+def toc_entries(sv: str | Path) -> set[str] | None:
     """Only file lines in the manifest load Lua, even if the notes mention a table by name."""
     try:
         toc = (addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
@@ -39,17 +43,17 @@ def toc_entries(sv):
 
 
 @contextmanager
-def publish(files, dest, verify, restore_errors=None):
+def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
+            restore_errors: list[str] | None = None) -> Iterator[None]:
     """Keep the old files until every destination has accepted the same build."""
-    if restore_errors is None:
-        restore_errors = []
-    retained = set()
+    errors: list[str] = [] if restore_errors is None else restore_errors
+    retained: set[Path] = set()
 
-    def discard(backup):
+    def discard(backup: Path) -> None:
         if backup not in retained:
             drop(backup)
 
-    def restore(target, backup, version):
+    def restore(target: Path, backup: Path | None, version: FileVersion | None) -> None:
         # A separate deploy.ps1 does not hold this checkout's refresh lock.
         current = file_version(target)
         if current is not None and current != version:
@@ -68,12 +72,12 @@ def publish(files, dest, verify, restore_errors=None):
             note = f"Could not restore {target}. {exc}"
             if backup is not None:
                 note += f" Previous file retained at {backup}."
-            restore_errors.append(note)
-            raise OSError("\n".join(restore_errors)) from exc
+            errors.append(note)
+            raise OSError("\n".join(errors)) from exc
 
     with tempfile.TemporaryDirectory(dir=dest,
                                      prefix=".fpl-") as folder, ExitStack() as backups, ExitStack() as rollback:
-        staged = []
+        staged: list[tuple[Path, Path, Path | None, FileVersion | None]] = []
         for src in files:
             target = dest / src.name
             previous = file_version(target)
@@ -81,7 +85,7 @@ def publish(files, dest, verify, restore_errors=None):
                 continue
             part = Path(folder) / src.name
             shutil.copyfile(src, part)
-            backup = None
+            backup: Path | None = None
             if target.exists():
                 # A failed restore must survive the removal of the staging directory.
                 backup = dest / f"{part.parent.name}-{target.name}.old"
@@ -102,12 +106,13 @@ def publish(files, dest, verify, restore_errors=None):
         rollback.pop_all()
 
 
-def installed(sv, tables):
+def installed(sv: str | Path, tables: Iterable[Path]) -> bool:
     listed = toc_entries(sv) or set()
     return all(t.name in listed and same(t, addon_dir(sv) / t.name) for t in tables)
 
 
-def install_tables(sv, tables, verify=None, restore_errors=None):
+def install_tables(sv: str | Path, tables: list[Path], verify: Callable[[], None] | None = None,
+                   restore_errors: list[str] | None = None) -> tuple[bool, str]:
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
     code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
     dest = addon_dir(sv)
@@ -119,7 +124,7 @@ def install_tables(sv, tables, verify=None, restore_errors=None):
         return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run tools/deploy.ps1 once "
                        "and /reload.")
 
-    def check_manifest():
+    def check_manifest() -> None:
         if verify:
             verify()
         if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):
@@ -129,7 +134,7 @@ def install_tables(sv, tables, verify=None, restore_errors=None):
         return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
 
 
-def same(a, b):
+def same(a: str | Path, b: str | Path) -> bool:
     """Whether two files hold the same bytes (a missing one differs)."""
     try:
         return Path(a).read_bytes() == Path(b).read_bytes()

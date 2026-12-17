@@ -27,6 +27,8 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
 
@@ -69,9 +71,19 @@ CI_PAGE = 100
 CI_MAX_PAGES = 5
 CI_PASSED = {"success", "neutral", "skipped"}   # a check outside the required list
 CI_REQUIRED_PASS = {"success"}                  # a required check that was skipped did not test the commit
+T = TypeVar("T")
+Run = subprocess.CompletedProcess[str]
 
 
-def note(message, log=None):
+class UpdateState(TypedDict, total=False):
+    """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
+    whose tests failed (not tried again), and the commit waiting for the running build."""
+    blocked: str
+    rejected: str
+    waiting: str
+
+
+def note(message: str, log: Path | None = None) -> None:
     """Append a timestamped line to service.log, keeping the newest half once it passes LOG_BYTES."""
     log = log or WORK / "service.log"
     try:
@@ -83,7 +95,7 @@ def note(message, log=None):
         pass
 
 
-def trim(path):
+def trim(path: Path) -> None:
     try:
         if path.stat().st_size > LOG_BYTES:
             data = path.read_bytes()[-LOG_BYTES // 2:]
@@ -92,8 +104,8 @@ def trim(path):
         pass
 
 
-def lower_priority():
-    if os.name == "nt":
+def lower_priority() -> None:
+    if sys.platform == "win32":
         import ctypes
         kernel = ctypes.windll.kernel32
         kernel.SetPriorityClass(kernel.GetCurrentProcess(), BELOW_NORMAL)
@@ -104,7 +116,7 @@ def lower_priority():
             pass
 
 
-def git(*args, timeout=120):
+def git(*args: str, timeout: float = 120) -> Run:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     try:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, env=env,
@@ -113,12 +125,12 @@ def git(*args, timeout=120):
         return subprocess.CompletedProcess(["git", *args], 1, "", f"git {args[0]} stopped after {timeout} s")
 
 
-def last_line(result):
+def last_line(result: Run) -> str:
     lines = (result.stdout + result.stderr).strip().splitlines()
     return lines[-1] if lines else f"exit code {result.returncode}"
 
 
-def pending():
+def pending() -> tuple[str, str] | str | None:
     """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date, or a str
     saying why the checkout can't be updated."""
     # Read the remote and its branch separately: either name may contain "/".
@@ -149,7 +161,7 @@ def pending():
     return head, target
 
 
-def required_checks(sha):
+def required_checks(sha: str) -> set[str] | None:
     """The check names listed in REQUIRED_CHECKS at commit sha, or None when that commit has no list."""
     shown = git("show", f"{sha}:{REQUIRED_CHECKS}")
     if shown.returncode != 0:
@@ -158,7 +170,7 @@ def required_checks(sha):
     return {name for name in names if name}
 
 
-def github_token():
+def github_token() -> str | None:
     """A GitHub token for the API: FPL_GITHUB_TOKEN, else the credential git itself uses for github.com (Git
     Credential Manager on Windows), so a private repository is read with the same login that lets `git fetch`
     work. None when neither exists. Prompts are turned off: the service runs with nobody at the PC."""
@@ -177,9 +189,10 @@ def github_token():
     return fields.get("password") or None
 
 
-def check_runs(owner, repo, sha, token=None):
+def check_runs(owner: str, repo: str, sha: str, token: str | None = None) -> list[dict]:
     """Every check run GitHub reports for commit sha (the latest run of each name), reading all pages."""
-    runs, page = [], 1
+    runs: list[dict] = []
+    page = 1
     while True:
         api = (f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs"
                f"?per_page={CI_PAGE}&page={page}")
@@ -194,7 +207,7 @@ def check_runs(owner, repo, sha, token=None):
         page += 1
 
 
-def read_check_runs(owner, repo, sha):
+def read_check_runs(owner: str, repo: str, sha: str) -> list[dict]:
     """check_runs without a login first (works while the repository is public, and needs no credential); on 401,
     403 or 404, which a private repository answers to an anonymous request, again with github_token()."""
     try:
@@ -208,7 +221,7 @@ def read_check_runs(owner, repo, sha):
         return check_runs(owner, repo, sha, token)
 
 
-def ci_result(url, sha, required=None):
+def ci_result(url: str, sha: str, required: set[str] | None = None) -> str | None:
     """None when commit sha may be installed: every check named in required finished with success and every other
     check GitHub ran on it passed, or the remote isn't on GitHub (a checkout without CI). Otherwise a str saying why
     it waits: no list of required checks, checks running or not yet reported, a check failed, or none readable."""
@@ -234,14 +247,14 @@ def ci_result(url, sha, required=None):
     return None
 
 
-def load_state(path=None):
+def load_state(path: Path | None = None) -> UpdateState:
     try:
         return json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
-def save_state(state, path=None):
+def save_state(state: UpdateState, path: Path | None = None) -> None:
     path = path or WORK / "update-state.json"
     try:
         tmp = path.with_suffix(".tmp")
@@ -251,7 +264,7 @@ def save_state(state, path=None):
         note(f"Cannot write {path.name}: {exc}")
 
 
-def run(cmd, timeout):
+def run(cmd: list[str], timeout: float) -> Run:
     try:
         return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
@@ -260,19 +273,19 @@ def run(cmd, timeout):
         return subprocess.CompletedProcess(cmd, 1, "", f"stopped after {timeout} s")
 
 
-def installed_packages():
+def installed_packages() -> list[str] | None:
     """The environment's packages as `pip freeze` lines, or None when pip can't list them."""
     frozen = run([PY, "-m", "pip", "freeze", "--exclude-editable"], TEST_TIMEOUT_S)
     return frozen.stdout.splitlines() if frozen.returncode == 0 else None
 
 
-def restore_packages(before, report):
+def restore_packages(before: list[str] | None, report: list[str]) -> None:
     """Put the environment back to the `pip freeze` lines before: reinstall them and remove what was added."""
     if before is None:
         report.append("Could not restore the packages: pip freeze failed before the install.")
         return
     name = re.compile(r"^([A-Za-z0-9_.-]+)")
-    kept = {name.match(line)[1].lower() for line in before if name.match(line)}
+    kept = {m[1].lower() for m in map(name.match, before) if m}
     after = installed_packages() or []
     added = sorted({m[1] for m in map(name.match, after) if m and m[1].lower() not in kept})
     if added:
@@ -284,7 +297,7 @@ def restore_packages(before, report):
                   f"Could not restore the packages: {last_line(restored)}")
 
 
-def install_requirements(report):
+def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
     """pip install the locked requirements, hashes checked. Returns (ok, the `pip freeze` lines from before)."""
     before = installed_packages()
     installed = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
@@ -293,18 +306,19 @@ def install_requirements(report):
     return installed.returncode == 0, before
 
 
-def apply_update(head, target, report, changed):
+def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> bool:
     """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failed pip install or failed
     tests move HEAD back to head and restore the packages from before. Returns True when kept."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
         return False
-    packages = ok = None
+    packages: list[str] | None = None
+    ok: bool | None = None
     if any(name in changed for name in REQUIREMENTS):
         ok, packages = install_requirements(report)
     if ok is False:
-        tail = []
+        tail: list[str] = []
     else:
         started = time.monotonic()
         tests = run([PY, "-m", "unittest", *FAST_TESTS], TEST_TIMEOUT_S)
@@ -325,21 +339,21 @@ def apply_update(head, target, report, changed):
     return False
 
 
-def saved_variables():
+def saved_variables() -> str:
     with (ROOT / "config" / "constants.yaml").open(encoding="utf-8") as f:
         return yaml.safe_load(f)["paths"]["saved_variables"]
 
 
-def addon_dest(sv):
+def addon_dest(sv: str | Path) -> Path:
     """<game>/WTF/Account/<account>/SavedVariables/<file> -> <game>/Interface/AddOns/ForeverProtLogger."""
     return Path(sv).parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
 
 
-def toc_lines(text):
+def toc_lines(text: str) -> list[str]:
     return [line.rstrip() for line in text.splitlines() if line.strip()]
 
 
-def addon_differs(dest, source=None):
+def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
     """The names of the files deploy.ps1 copies that are missing or different in dest. The installed toc is
     compared without the table lines deploy.ps1 adds."""
     source = source or ROOT / "addon" / "ForeverProtLogger"
@@ -363,14 +377,14 @@ def addon_differs(dest, source=None):
     return differ
 
 
-def deploy(dest):
+def deploy(dest: Path) -> tuple[bool, str]:
     shell = "powershell"
     result = run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"),
                   "-Destination", str(dest)], 300)
     return result.returncode == 0, last_line(result)
 
 
-def write_report(report):
+def write_report(report: list[str]) -> None:
     stamp = f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}"
     try:
         tmp = WORK / "last-update.tmp"
@@ -384,12 +398,12 @@ class UpdateWaiting(RefreshBusy):
     """An update that changes the table code waits for the running build to finish."""
 
 
-def touches_tables(changed):
+def touches_tables(changed: list[str]) -> bool:
     """True when a changed file builds the tables, or changes the packages they run on."""
     return any(name.startswith(TABLE_CODE) or name in REQUIREMENTS for name in changed)
 
 
-def update(dest, state, stop_watcher):
+def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> None:
     """One update check. Under the checkout lock (no build running) the update is applied at once. While a build
     holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
     UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
@@ -402,17 +416,18 @@ def update(dest, state, stop_watcher):
         return checkout_update(dest, state, stop_watcher, build_running=True)
 
 
-def locked(action):
+def locked(action: Callable[[], T]) -> T:
     """action() under the checkout lock; RefreshBusy when another process holds it."""
     with checkout_lock(WORK):
         return action()
 
 
-def checkout_update(dest, state, stop_watcher, build_running=False):
+def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None],
+                    build_running: bool = False) -> None:
     """The body of update. With build_running the lock is held by a build: the checkout may change only outside
     TABLE_CODE, and the watcher keeps running."""
     found = pending()
-    report = []
+    report: list[str] = []
     if isinstance(found, str):
         if state.get("blocked") != found:       # say it once, not every CHECK_S
             note(f"No update: {found}")
@@ -462,13 +477,13 @@ def checkout_update(dest, state, stop_watcher, build_running=False):
 class Watcher:
     """fpl_refresh.py --watch as a child process, restarted when it stops."""
 
-    def __init__(self):
-        self.proc = None
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen[bytes] | None = None
         self.started = 0.0
         self.quick_exits = 0
         self.wait_until = 0.0
 
-    def start(self):
+    def start(self) -> None:
         log = WORK / "watcher.log"
         trim(log)
         out = log.open("ab")
@@ -483,7 +498,7 @@ class Watcher:
         self.started = time.monotonic()
         note(f"Watcher started (process {self.proc.pid}).")
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the watcher with the scripts its build runs. On Windows the venv's python.exe starts the base
         interpreter as a child, and the build's scripts are that child's children, so the whole tree is ended."""
         if self.proc and self.proc.poll() is None:
@@ -496,7 +511,7 @@ class Watcher:
                 self.proc.kill()
         self.proc = None
 
-    def keep_running(self, now):
+    def keep_running(self, now: float) -> None:
         """Start the watcher if it isn't running. One that exits within a minute waits 1, 2, 4 ... 30 minutes."""
         if self.proc and self.proc.poll() is None:
             return
@@ -512,7 +527,7 @@ class Watcher:
             self.start()
 
 
-def kill_tree(pid):
+def kill_tree(pid: int) -> None:
     try:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
                        timeout=60)
@@ -520,7 +535,7 @@ def kill_tree(pid):
         pass
 
 
-def end_stale_watcher():
+def end_stale_watcher() -> None:
     """Stop the watcher a previous service started, if it outlived that service, with its child processes."""
     try:
         pid = int((WORK / "watcher.pid").read_text(encoding="ascii"))
@@ -538,7 +553,7 @@ def end_stale_watcher():
         pass
 
 
-def serve(update_code=True):
+def serve(update_code: bool = True) -> None:
     """Run until the process ends: every CHECK_S seconds look for new code on the upstream branch (update), and keep
     the refresh watcher running. A failed update check is logged and retried; a busy checkout is retried in two
     minutes, or in LOOP_S while an update waits for the build."""
@@ -548,7 +563,7 @@ def serve(update_code=True):
     dest = addon_dest(saved_variables())
     state = load_state()
     watcher = Watcher()
-    last_check = -CHECK_S
+    last_check: float = -CHECK_S
     while True:
         now = time.monotonic()
         if now - last_check >= CHECK_S:
@@ -566,7 +581,7 @@ def serve(update_code=True):
         time.sleep(LOOP_S)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-update", action="store_true",
                     help="keep the watcher running but don't pull, test or deploy new code")

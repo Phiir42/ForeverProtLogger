@@ -12,7 +12,7 @@ from model import item_effects
 from model import paladin_mods
 
 CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
-_known = {}
+_known: dict = {}
 
 
 def addon_key(line):

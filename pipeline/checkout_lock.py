@@ -5,10 +5,11 @@ checkout, so a code update never lands in the middle of a build. While an update
 waits for a running build to finish, fpl_service.py keeps the file update-waiting fresh in the same folder, and
 fpl_refresh.py starts no new build while it is (builds_held), so the update gets the lock when the build ends.
 """
+from collections.abc import Iterator
 from contextlib import contextmanager
 import errno
-import os
 from pathlib import Path
+import sys
 import time
 
 HOLD_FILE = "update-waiting"
@@ -20,13 +21,13 @@ class RefreshBusy(Exception):
 
 
 @contextmanager
-def checkout_lock(folder):
+def checkout_lock(folder: str | Path) -> Iterator[None]:
     """Lock byte 0 of <folder>/refresh.lock without waiting. The operating system releases it on process exit."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "refresh.lock").open("a+b") as lock:
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -40,21 +41,21 @@ def checkout_lock(folder):
         yield
 
 
-def hold_builds(folder):
+def hold_builds(folder: str | Path) -> None:
     """Ask the watcher to start no build for HOLD_S seconds; call again to extend."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / HOLD_FILE).write_text(f"{time.time():.0f}\n", encoding="ascii")
 
 
-def release_builds(folder):
+def release_builds(folder: str | Path) -> None:
     try:
         (Path(folder) / HOLD_FILE).unlink()
     except FileNotFoundError:
         pass
 
 
-def builds_held(folder):
+def builds_held(folder: str | Path) -> bool:
     """True while a code update waits for the lock and its update-waiting file is younger than HOLD_S."""
     try:
         return time.time() - (Path(folder) / HOLD_FILE).stat().st_mtime < HOLD_S

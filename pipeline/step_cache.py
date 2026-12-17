@@ -20,6 +20,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from typing import TypedDict
 from uuid import uuid4
 
 
@@ -29,9 +30,23 @@ VERSION = 1
 CACHED = {"fpl_export.py", "performance_report.py", "build_item_scores.py", "rotation_report.py", "gear_plan.py"}
 KEEP = 6                  # entries kept per script, newest first
 BUILD = "<BUILD>"
+# checked(): "missing", "dir", or a file's [size, modification time in ns]
+CheckState = str | list[int]
+Outputs = list[tuple[Path, Path]]      # (part file a step writes, final path)
 
 
-def file_hash(path):
+class Entry(TypedDict):
+    """One stored run: the files it wrote and the inputs it read, by path with the build folder as <BUILD>."""
+    version: int
+    created: float
+    stdout: str
+    writes: dict[str, str]             # path -> blob digest
+    reads: dict[str, str | None]       # path -> content digest, None for a file that was missing
+    listed: dict[str, str | None]      # folder -> listing_hash
+    checked: dict[str, CheckState]     # path -> checked()
+
+
+def file_hash(path: str | Path) -> str | None:
     """blake2b of the file's contents, or None when it can't be read."""
     digest = hashlib.blake2b(digest_size=20)
     try:
@@ -43,7 +58,7 @@ def file_hash(path):
     return digest.hexdigest()
 
 
-def listing_hash(path):
+def listing_hash(path: str | Path) -> str | None:
     try:
         names = sorted(name for name in os.listdir(path) if name != "__pycache__")
     except OSError:
@@ -52,12 +67,12 @@ def listing_hash(path):
 
 
 @functools.lru_cache(maxsize=1)
-def packages():
+def packages() -> list[str]:
     """The installed distributions and their versions: compiled modules such as numpy's are not traced."""
     return sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
 
 
-def write_bytes(path, data):
+def write_bytes(path: str | Path, data: bytes) -> None:
     """Write data to path through a .part file in the same folder."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -70,12 +85,12 @@ def write_bytes(path, data):
 
 
 class StepCache:
-    def __init__(self, folder, build):
+    def __init__(self, folder: str | Path, build: str | Path):
         self.folder = Path(folder)
         self.build = os.path.normcase(os.path.abspath(build))
         self.hashes_path = self.folder / "hashes.json"
         try:
-            self.hashes = json.loads(self.hashes_path.read_text(encoding="utf-8"))
+            self.hashes: dict[str, list] = json.loads(self.hashes_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.hashes = {}
         self.hashes_changed = False
@@ -83,7 +98,7 @@ class StepCache:
 
     # Paths
 
-    def norm(self, value):
+    def norm(self, value: object) -> str:
         """A path or argument with this build's folder written as <BUILD>."""
         text = str(value)
         path = os.path.normcase(os.path.abspath(text)) if os.path.isabs(text) else None
@@ -91,27 +106,27 @@ class StepCache:
             return BUILD + path[len(self.build):]
         return path or text
 
-    def real(self, path):
+    def real(self, path: str) -> str:
         return self.build + path[len(BUILD):] if path.startswith(BUILD) else path
 
     # Keys and entries
 
-    def key(self, script, args):
+    def key(self, script: str, args: list) -> str:
         """The entry name for a run of script with args (the final output paths, before part_outputs)."""
         named = [VERSION, sys.executable, sys.version, packages(), os.environ.get("TZ"),
                  os.environ.get("PYTHONHASHSEED"), list(time.tzname), script, [self.norm(a) for a in args]]
         return f"{script}-{hashlib.blake2b(json.dumps(named).encode('utf-8'), digest_size=16).hexdigest()}"
 
-    def entry_path(self, key):
+    def entry_path(self, key: str) -> Path:
         return self.folder / "entries" / f"{key}.json"
 
-    def blob_path(self, digest):
+    def blob_path(self, digest: str) -> Path:
         return self.folder / "blobs" / digest
 
-    def lookup(self, key):
+    def lookup(self, key: str) -> Entry | None:
         """The stored entry for key when every input it recorded is unchanged, else None."""
         try:
-            entry = json.loads(self.entry_path(key).read_text(encoding="utf-8"))
+            entry: Entry = json.loads(self.entry_path(key).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         if entry.get("version") != VERSION or not self.unchanged(entry):
@@ -120,7 +135,7 @@ class StepCache:
             return None
         return entry
 
-    def unchanged(self, entry):
+    def unchanged(self, entry: Entry) -> bool:
         for path, digest in entry["reads"].items():
             if self.content(self.real(path)) != digest:
                 return False
@@ -132,7 +147,7 @@ class StepCache:
                 return False
         return True
 
-    def content(self, path):
+    def content(self, path: str) -> str | None:
         """The file's hash, from hashes.json while its size and modification time are the ones hashed."""
         try:
             info = os.stat(path)
@@ -145,13 +160,13 @@ class StepCache:
         self.remember(path, digest, info.st_size, info.st_mtime_ns)
         return digest
 
-    def remember(self, path, digest, size, mtime_ns):
+    def remember(self, path: str, digest: str | None, size: int | None, mtime_ns: int) -> None:
         if digest is not None and size is not None:
             self.hashes[path] = [size, mtime_ns, digest]
             self.hashes_changed = True
 
     @staticmethod
-    def checked(path):
+    def checked(path: str) -> CheckState:
         try:
             info = os.stat(path)
         except OSError:
@@ -160,7 +175,7 @@ class StepCache:
 
     # Restoring and storing
 
-    def restore(self, entry, outputs):
+    def restore(self, entry: Entry, outputs: Outputs) -> None:
         """Write the entry's files back. A step output goes to its part file, which fpl_refresh.step moves into
         place as it does after a run."""
         parts = {self.norm(final): part for part, final in outputs}
@@ -169,7 +184,7 @@ class StepCache:
             target.parent.mkdir(parents=True, exist_ok=True)
             write_bytes(target, self.blob_path(digest).read_bytes())
 
-    def store(self, key, manifest, outputs, stdout):
+    def store(self, key: str, manifest: str | Path, outputs: Outputs, stdout: str) -> str | None:
         """Keep the files a successful run wrote (now at their final paths) and its recorded inputs. Returns why the
         run can't be stored, or None."""
         with self.lock:
@@ -178,7 +193,7 @@ class StepCache:
             except OSError as exc:
                 return f"could not store it ({exc})"
 
-    def _store(self, key, manifest, outputs, stdout):
+    def _store(self, key: str, manifest: str | Path, outputs: Outputs, stdout: str) -> str | None:
         try:
             trace = json.loads(Path(manifest).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -186,7 +201,7 @@ class StepCache:
         if trace.get("untraced"):
             return f"the script {trace['untraced']}"
         finals = {os.path.normcase(os.path.abspath(part)): final for part, final in outputs}
-        writes = {}
+        writes: dict[str, str] = {}
         for path in trace["writes"]:
             real = finals.get(path, path)
             if not os.path.isfile(real):
@@ -200,13 +215,13 @@ class StepCache:
         if missing:
             return f"the trace does not show it writing {', '.join(missing)}"
         written = set(trace["writes"])
-        reads = {}
+        reads: dict[str, str | None] = {}
         for path, (digest, size, mtime_ns) in trace["reads"].items():
             if path in written and digest is None:
                 continue                       # a file the script created; its absence before is not an input
             reads[self.norm(path)] = digest
             self.remember(path, digest, size, mtime_ns)
-        entry = dict(version=VERSION, created=time.time(), stdout=stdout, writes=writes, reads=reads,
+        entry = Entry(version=VERSION, created=time.time(), stdout=stdout, writes=writes, reads=reads,
                      listed={self.norm(p): h for p, h in trace["listed"].items()},
                      checked={self.norm(p): s for p, s in trace["checked"].items()})
         self.entry_path(key).parent.mkdir(parents=True, exist_ok=True)
@@ -214,13 +229,13 @@ class StepCache:
         self.prune(key.rsplit("-", 1)[0])
         return None
 
-    def prune(self, script):
+    def prune(self, script: str) -> None:
         """Keep the newest KEEP entries of script, and the blobs that some entry names."""
         entries = sorted((self.folder / "entries").glob(f"{script}-*.json"), key=lambda p: p.stat().st_mtime,
                          reverse=True)
         for old in entries[KEEP:]:
             old.unlink(missing_ok=True)
-        named = set()
+        named: set[str] = set()
         for path in (self.folder / "entries").glob("*.json"):
             try:
                 named.update(json.loads(path.read_text(encoding="utf-8"))["writes"].values())
@@ -230,11 +245,11 @@ class StepCache:
             if blob.name not in named and not blob.name.endswith(".part"):
                 blob.unlink(missing_ok=True)
 
-    def manifest_path(self):
+    def manifest_path(self) -> Path:
         self.folder.mkdir(parents=True, exist_ok=True)
         return self.folder / f"trace-{uuid4().hex}.json"
 
-    def close(self):
+    def close(self) -> None:
         if self.hashes_changed:
             known = {p: v for p, v in self.hashes.items() if os.path.exists(p)}
             try:

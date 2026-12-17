@@ -29,6 +29,7 @@ pull_incoming.EnemyActions. pull_events names the event kinds.
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
+from collections.abc import Callable, Iterable
 import heapq
 import math
 
@@ -610,7 +611,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         return True
 
     # ----- the run -----
-    def run(self):
+    def run(self) -> Result:
         """Stop at player death, encounter completion or the time limit. Return the pull's
         Result: length, threat in total and per enemy, damage taken, lowest health, mana and the per-spell counts."""
         heap = self.heap
@@ -829,7 +830,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                       by_mob=[dict(m) for m in self.by_mob], health_min=self.health_min, lowest_share=self.lowest_share)
 
 
-def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
+def simulate(setup: Setup, encounter: Encounter, start: Start, policy: Callable | None = None,
+             casts: Iterable[tuple] = (), runs: int = 200, seed: int = 0) -> list[Result]:
     """`runs` results for one setup, encounter and way of playing: a policy (called with the Pull) or replayed
     casts. Run k uses seed + k for every way of playing, so two policies meet the same enemy swing rolls and
     their difference carries less chance."""

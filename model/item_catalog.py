@@ -9,7 +9,7 @@ from pathlib import Path
 
 PATH = Path(__file__).resolve().parents[1] / "config" / "items" / "forever_items.json.gz"
 WINDOW = 10       # judgement: items 10 levels either side of yours are the ones you meet in dungeons and quests
-_cache = {}
+_cache: dict[Path | str, dict] = {}
 
 
 def read(path=PATH):

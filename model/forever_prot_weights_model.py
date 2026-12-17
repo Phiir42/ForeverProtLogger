@@ -207,7 +207,8 @@ ITEMS = {
 }
 
 # Memo tables for _stream and simulate. A set search can ask for many sheets, so each is cleared when full.
-_STREAMS, _SIMS = {}, {}
+_STREAMS: dict = {}
+_SIMS: dict = {}
 STREAMS_KEPT, SIMS_KEPT = 64, 200_000
 
 

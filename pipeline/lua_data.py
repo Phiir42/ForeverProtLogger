@@ -5,6 +5,7 @@ list; an empty table is {}; any other table is a dict, with its keyless entries 
 have every Lua 5.1 escape resolved (\\n, \\\\, \\ddd, ...). Comments (WoW writes "-- [1]" after list entries) are
 skipped."""
 import re
+from typing import Union
 
 _TOKEN = re.compile(r"""
     (?P<space>(?:\s+|--\[(?P<eq>=*)\[.*?\](?P=eq)\]|--[^\n]*)+)
@@ -21,11 +22,17 @@ _WORDS = {"true": True, "false": False, "nil": None}
 _NUMBER_WORDS = {"inf": float("inf"), "nan": float("nan")}
 
 
+# A decoded value: nil -> None, booleans, numbers, strings; a table -> a list when it has only array items,
+# otherwise a dict (an empty table -> {}).
+LuaValue = Union[None, bool, int, float, str, list, dict]
+Token = tuple[str, str]
+
+
 class LuaDataError(ValueError):
     """The text is not Lua data this reader understands."""
 
 
-def _escape_bytes(match):
+def _escape_bytes(match: re.Match[str]) -> bytes:
     decimal, hexa, other = match.groups()
     if decimal is not None:
         code = int(decimal)
@@ -41,7 +48,7 @@ def _escape_bytes(match):
     return _SIMPLE[other].encode()
 
 
-def _unescape(body):
+def _unescape(body: str) -> str:
     """body with its escapes resolved. A Lua string is bytes: \\ddd and \\xhh escapes are bytes of the UTF-8 text,
     so "\\195\\169" is one character. Bytes that are not UTF-8 are read as Latin-1, one character each."""
     if "\\" not in body:
@@ -57,14 +64,14 @@ def _unescape(body):
         return _ESCAPE.sub(lambda m: _escape_bytes(m).decode("latin-1"), body)
 
 
-def _string(token):
+def _string(token: str) -> str:
     if token.startswith("["):
         body = token[token.index("[", 1) + 1:token.rindex("]", 0, -1)]
         return body[1:] if body.startswith("\n") else body
     return _unescape(token[1:-1])
 
 
-def _number(token):
+def _number(token: str) -> int | float:
     try:
         return int(token, 16) if token.lstrip("-")[:2] in ("0x", "0X") else (
             float(token) if any(c in token for c in ".eE") else int(token))
@@ -75,11 +82,11 @@ def _number(token):
 class _Reader:
     """Reads tokens one at a time, so text after the first value is never looked at."""
 
-    def __init__(self, text):
+    def __init__(self, text: str):
         self.text, self.pos = text, 0
-        self.queue = []
+        self.queue: list[Token] = []
 
-    def _next(self):
+    def _next(self) -> Token:
         while self.pos < len(self.text):
             m = _TOKEN.match(self.text, self.pos)
             if not m:
@@ -90,19 +97,19 @@ class _Reader:
                 return kind, m[kind]
         return "end", ""
 
-    def peek(self, ahead=0):
+    def peek(self, ahead: int = 0) -> Token:
         while len(self.queue) <= ahead:
             self.queue.append(self._next())
         return self.queue[ahead]
 
-    def take(self, value=None):
+    def take(self, value: str | None = None) -> Token:
         token = self.peek()
         if token[0] == "end" or (value is not None and token[1] != value):
             raise LuaDataError(f"expected {value or 'a value'}, found {token[1] or 'the end'!r}")
         self.queue.pop(0)
         return token
 
-    def value(self):
+    def value(self) -> LuaValue:
         kind, token = self.take()
         if kind == "punct" and token == "{":
             return self.table()
@@ -116,8 +123,9 @@ class _Reader:
             return _NUMBER_WORDS[token]
         raise LuaDataError(f"unexpected {token!r}")
 
-    def table(self):
-        listed, keyed = [], {}
+    def table(self) -> list | dict:
+        listed: list = []
+        keyed: dict = {}
         while self.peek() != ("punct", "}"):
             kind, token = self.peek()
             if kind == "punct" and token == "[":
@@ -144,7 +152,7 @@ class _Reader:
         return keyed
 
 
-def _put(keyed, key, value):
+def _put(keyed: dict, key: LuaValue, value: LuaValue) -> None:
     """keyed[key] = value. Python counts True as 1 and False as 0, so a table holding both [true] and [1] cannot be
     returned as a dict; it is refused rather than losing one value. A table or nil key is refused too."""
     if key is None or isinstance(key, (dict, list)):
@@ -154,7 +162,7 @@ def _put(keyed, key, value):
     keyed[key] = value
 
 
-def decode(text):
+def decode(text: str) -> LuaValue:
     """The value of the Lua data in text, which must hold nothing else."""
     reader = _Reader(text)
     result = reader.value()
@@ -163,14 +171,14 @@ def decode(text):
     return result
 
 
-def assigned(text, name):
+def assigned(text: str, name: str) -> LuaValue:
     """The value assigned to the global name in a SavedVariables or generated file (other assignments may follow),
     or None when text assigns nothing to name."""
     m = re.search(rf"^{re.escape(name)}\s*=", text, re.M)
     return _Reader(text[m.end():]).value() if m else None
 
 
-def resolve_escapes(value):
+def resolve_escapes(value: LuaValue) -> LuaValue:
     """value with the Lua escapes left in its strings resolved. For archives written when the reader (slpp) left
     \\n, \\\\ and \\ddd in strings as written; fpl_sv applies it only to archives without the current format mark.
     A string with an escape this reader does not know is kept as it is."""

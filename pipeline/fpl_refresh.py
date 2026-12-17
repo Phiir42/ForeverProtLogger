@@ -554,7 +554,7 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
     value_modifiers(export, sv, build, rotation, generate, log)
     built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
-    restore_errors = []
+    restore_errors: list[str] = []
     with table_install.publish(built, WORK, verify, restore_errors):
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
@@ -729,7 +729,9 @@ class _RunSearch:
     def __init__(self, current, snaps, candidates, target: BuildTarget):
         self.current, self.snaps, self.candidates, self.target = current, snaps, candidates, target
         self.sv, self.generate, self.log = target.sv, target.generate, target.log
-        self.far, self.thin, self.report = [], [], None
+        self.far: list[dict] = []
+        self.thin: list[dict] = []
+        self.report: Background | None = None
 
     def stage_runs(self, stage, db):
         """The runs a stage tries, in order. The far and thin stages retry the runs passed over before them."""

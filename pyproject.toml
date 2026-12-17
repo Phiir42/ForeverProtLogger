@@ -30,3 +30,26 @@ relative_files = true
 [tool.coverage.report]
 fail_under = 79
 skip_empty = true
+
+[tool.mypy]
+# CI runs `mypy` over pipeline/ and model/. Functions without annotations are not checked inside; the modules below
+# must annotate every function, and a module joins the list once it does.
+files = ["pipeline", "model"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = [
+    "model.cast_replay",
+    "pipeline.checkout_lock",
+    "pipeline.fpl_common",
+    "pipeline.fpl_service",
+    "pipeline.generated",
+    "pipeline.lua_data",
+    "pipeline.snapshot_archive",
+    "pipeline.step_cache",
+    "pipeline.step_trace",
+    "pipeline.table_install",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true

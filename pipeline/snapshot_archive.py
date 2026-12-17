@@ -13,14 +13,14 @@ import os
 from pipeline import fpl_sv
 
 
-def load(sv):
+def load(sv: str) -> dict:
     """fpl_sv.load_sv(sv), after adding the save's snapshots to the archive beside it."""
     db = fpl_sv.load_sv(sv)
     update(sv, db)
     return db
 
 
-def update(sv, db=None):
+def update(sv: str, db: dict | None = None) -> int:
     """Add the snapshots of db (default: the save file sv) to the archive beside sv, and its texts (DB.texts) to the
     text archive beside sv. Returns the number of snapshots added."""
     db = fpl_sv.load_sv(sv) if db is None else db
@@ -41,14 +41,14 @@ def update(sv, db=None):
     return added
 
 
-def _write(path, value):
+def _write(path: str, value: object) -> None:
     partial = path + ".part"
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
         json.dump(dict(format=fpl_sv.ARCHIVE_FORMAT, value=value), fh, separators=(",", ":"))
     os.replace(partial, path)
 
 
-def _marked(path):
+def _marked(path: str) -> bool:
     """Whether the archive at path carries the current format mark (fpl_sv.read_archive)."""
     with lzma.open(path, "rt", encoding="utf-8") as fh:
         return fh.read(len('{"format":')) == '{"format":'

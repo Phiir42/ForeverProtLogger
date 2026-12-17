@@ -67,6 +67,10 @@ jobs:
           cache-dependency-path: requirements-dev.lock
       - run: python -m pip install --require-hashes -r requirements-dev.lock
       - run: ruff check .
+      # [tool.mypy] in pyproject.toml: the files, and the modules that must annotate every function. Checked as on
+      # Linux and as on Windows, since some code branches on sys.platform.
+      - run: mypy
+      - run: mypy --platform win32
       # Pinned: a newer luacheck can add warnings. luarocks builds it against the runner's Lua 5.1.
       - run: sudo apt-get update && sudo apt-get install -y lua5.1 liblua5.1-0-dev luarocks
       - run: sudo luarocks install luacheck 1.2.0-1
