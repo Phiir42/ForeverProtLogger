@@ -1,6 +1,6 @@
 """Export the replay fixture's pull and replay it on the simulator; write the export's pull, the replay summary, the
-validation report's lines and the party-healing report as JSON to the file named on the command line. tests/test_replay_fixture.py runs this in a child process with TZ
-set, because the combat log and the
+validation report's lines and the party-healing report as JSON to the file named on the command line.
+tests/test_replay_fixture.py runs this in a child process with TZ set, because the combat log and the
 SavedVariables give local clock times recorded at UTC-5."""
 import contextlib
 import gzip
