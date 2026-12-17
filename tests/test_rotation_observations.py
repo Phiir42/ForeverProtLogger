@@ -90,6 +90,29 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual((aura["charges"], aura["remaining"]), (2, 4))
         self.assertEqual([e.get("ogre_contact") for e in trace["incoming_damage"]], [True, None])
 
+    def test_full_opening_requires_a_matching_first_swing_and_no_other_hit(self):
+        damage = (50, 100, -1, 1, 0, 0, 0, 0, 0, 0)
+        swing = row(0, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage)
+
+        def found(hp=950, at=0.01, extra=(), suffix=damage):
+            landed = row(at, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(ME, health=hp), suffix=suffix)
+            saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / LOG
+                path.write_text("\n".join([swing, *extra, landed]), encoding="utf-8")
+                pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+                trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+            return trace.get("full_before_swing")
+
+        self.assertTrue(found())
+        self.assertFalse(found(hp=949))
+        self.assertFalse(found(hp=951))
+        self.assertFalse(found(at=0.026))
+        self.assertFalse(found(extra=[swing]))
+        heal = row(0.004, 'SPELL_HEAL', ALLY, ME, (1, 'Heal', 2), adv(ME, health=950), (100, 100, 0, 0, 0))
+        self.assertFalse(found(extra=[heal]))
+        self.assertFalse(found(suffix=(50, 125, *damage[2:])))
+
     def test_delayed_armor_is_unique_and_does_not_extend_combat(self):
         damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
 

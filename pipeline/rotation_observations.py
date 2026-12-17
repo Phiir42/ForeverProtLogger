@@ -378,6 +378,7 @@ class _Events(TypedDict):
     self_heals: list[dict]
     carry_in: NotRequired[dict]
     player_max_hp: NotRequired[float]
+    full_before_swing: NotRequired[bool]
     hp_changes: NotRequired[list[tuple[float, float]]]
     lowest_share: NotRequired[float]
     external_absorbs: NotRequired[dict[str, dict[str, int]]]
@@ -464,6 +465,22 @@ class _Pull:
             self.record_armor(e, me, order)
         self._activity(e, me, t, damage, source_hostile, target_hostile)
 
+    def _full_before_swing(self, e, t, hp, maximum):
+        """First reading after one hostile opening swing, with no other observed damage or heal."""
+        if e.ev != "SWING_DAMAGE_LANDED" or e.dst != e.adv[combatlog_lines.A_GUID]:
+            return False
+        if not 0 <= round(t * 1000) <= LANDED_DELAY_MS or hp <= 0:
+            return False
+        events = self.events
+        if len(events["incoming_damage"]) != 1 or events["party_heals"] or events["self_heals"]:
+            return False
+        hit = events["incoming_damage"][0]
+        matches = self.swings.get((e.src, tuple(e.sfx)))
+        # In 75 checks against fresh openings, all 75 were within one percentage point of full
+        # (parser validation, 17 December). Partial health has a larger error.
+        return (hit["t"] == 0 and not hit["killing"] and hit["amount"] > 0 and hp + hit["amount"] == maximum
+                and matches is not None and len(matches) == 1 and matches[0] is hit)
+
     def _your_health(self, e, t):
         """Your maximum health, its changes and the lowest share of it, from the event's advanced fields."""
         events = self.events
@@ -472,6 +489,8 @@ class _Pull:
             return
         if "player_max_hp" not in events:
             events["player_max_hp"] = maximum
+            if self._full_before_swing(e, t, hp, maximum):
+                events["full_before_swing"] = True
         caps = events.get("hp_changes")
         if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
             events.setdefault("hp_changes", []).append((t, maximum))

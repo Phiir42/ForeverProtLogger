@@ -838,6 +838,22 @@ def replay_health(row, *, override=None):
     return setup, start, None, reason
 
 
+def opening_swing_check(row, setup, encounter, start, runs, seed):
+    """Separate replay when the first swing implies full health. Keep the main replay and mana unchanged."""
+    trace = row["trace"]
+    cap = trace.get("player_max_hp")
+    changes = tuple(trace.get("hp_changes", ()))
+    if not trace.get("full_before_swing") or not cap or not all(v and v > 0 for _, v in changes):
+        return None
+    sheet = replace(setup, char=dict(setup.char, HP=cap), hp_changes=changes, hp_base=cap)
+    trials = ps.simulate(sheet, encounter, replace(start, health=cap), casts=row["casts"], runs=runs, seed=seed)
+    # The landed copy can arrive after the last hostile exchange (Maraudon 21, 16 December).
+    died = (row["native"].get("health") or {}).get("died") and any(
+        hit.get("killing") for hit in trace["incoming_damage"])
+    return dict(maximum=cap, log_min=0.0 if died else trace["lowest_share"],
+                simulated_min=lowest_stats([r.lowest_share for r in trials]))
+
+
 def weapon_check(setup, bounds, encounter, start, casts, runs, seed):
     """Keep casts and movement while withholding the observed sizes of the player's swings."""
     independent = replace(setup, char=dict(setup.char, **bounds))
@@ -899,6 +915,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
                                                                  and encounter.priest_shields)],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
+        if reason == "no recent opening reading" and trace.get("full_before_swing"):
+            pulls[-1]["opening_swing"] = opening_swing_check(row, setup, encounter, start, runs, seed)
         if row.get("combat_exit"):
             pulls[-1]["combat_exit"] = replay_mana.compare_exit(
                 row["combat_exit"], setup, encounter, fixed_setup, fixed_encounter, start, row["casts"], runs, seed)

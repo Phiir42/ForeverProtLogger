@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Report lowest health separately when the first landed swing shows a full start and the prior reading is stale.
 - Check the event records for each pull and separate swing matching, aura selection and cooldown conversion.
 - Declare the combat log event fields and check types in the proc, mana and debuff reports.
 - Check model inputs and swap results and separate per-stat calculations from gear comparisons.
