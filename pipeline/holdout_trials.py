@@ -16,6 +16,7 @@ from pipeline import live_encounters
 from pipeline import pull_replay as replay
 from pipeline import replay_validation
 from pipeline import rotation_cumulative as rc
+from pipeline import run_review
 from pipeline import switch_trials as st
 from pipeline import upcoming_dungeons as up
 from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
@@ -207,10 +208,14 @@ def log_row_for(orders, runs, keep):
                       dealt=sum(obs["damage"].values()),
                       taken=obs["melee"] + obs["other"], lowest=case.low,
                       spent=start.mana - obs["mana_end"] if obs["mana_end"] is not None else None)
+        # Mean casts per pull of both replays and the log's own facts feed the in-game review (run_review).
         return dict(**case.identity(), mobs=len(encounter.mobs),
                     grouped=bool(case.trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs),
-                    log_values=logged, recorded=_measures(recorded, setup, start, encounter),
-                    advice=_measures(advice, setup, start, encounter))
+                    log_values=logged,
+                    recorded=dict(_measures(recorded, setup, start, encounter),
+                                  casts=run_review.casts_per_pull(recorded)),
+                    advice=dict(_measures(advice, setup, start, encounter), casts=run_review.casts_per_pull(advice)),
+                    play=run_review.pull_play(case.trace, encounter.healer_attacked))
     return row_for
 
 

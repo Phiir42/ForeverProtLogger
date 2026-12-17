@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.146
+
+- [ ] After the first dungeon run on 0.5.146 and a /reload outside the dungeon about 35 minutes later, the run
+  review window opens once: its text fits the window, the close button and Esc close it, it can be dragged, and
+  `/fpl review` opens it again. With the panel's EllesmereUI style on, the header takes the accent and the font.
+
 ## 0.5.125 through 0.5.127
 
 - [ ] After reloading, compare the installed and loaded versions and snapshot IDs in

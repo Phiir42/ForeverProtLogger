@@ -70,7 +70,8 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
 # three installs the lock.
 LOCK = "requirements.lock"
 REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
-TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"}   # lines deploy.ps1 adds to the toc
+# The lines deploy.ps1 adds to the toc.
+TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua"}
 # An upstream commit on GitHub is taken only once every check it must have finished with success (REQUIRED_CHECKS
 # as listed in the installed commit and in the new one, so a commit can't drop a check from its own list) and no
 # other check failed (the project's rule: install after CI). The anonymous API allows 60 requests an hour; the

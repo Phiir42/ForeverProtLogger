@@ -54,6 +54,22 @@
   5th to 95th percentiles.
 - The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
 
+## 0.5.146 (2026-12-17)
+
+### Added
+
+- A review of the last dungeon run in game (`RunReview.lua`, `/fpl review`). The after-run report
+  (`pipeline/run_review.py`) writes it about 35 minutes after the run's last pull as `RunReviewData.lua`
+  (`FPLRunReview`, format 1) and installs it; the window opens once after the next /reload or login, out of combat
+  and outside an instance. It says where your health got lowest and what was going on then (enemies on the healer,
+  Holy Shield's share of the swings at you, mana when the pull opened), Holy Shield's share of the enemy swings over
+  the run, your mana at the first and last pull, and up to three pull sizes on which the replay with the advice did
+  better than your casts, with the casts that differed most and what the difference was worth. The after-run
+  report opens with the same text.
+- The after-run rows keep the mean casts per pull of both replays and the log's facts per pull (`play`).
+- `tools/deploy.ps1` installs `RunReviewData.lua` from `inputs/`, or an empty one, so the after-run report can
+  replace it in the installed addon.
+
 ## 0.5.145 (2026-12-17)
 
 ### Changed

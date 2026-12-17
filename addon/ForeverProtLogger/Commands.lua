@@ -26,6 +26,7 @@ function Cmd.help()
     print("  /fpl armor [on|off]         warn on cloth, leather and mail in tooltips (now "
         .. (DB.settings.armor_warning == false and "off" or "on") .. ")")
     print("  /fpl rotation [help]        show or hide the rotation panel")
+    print("  /fpl review                 the review of your last dungeon run")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
     print("  /fpl minimap [on|off]       show or hide the minimap button")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
@@ -266,6 +267,11 @@ function Cmd.run(msg)
         local R = ns.rotation and ns.rotation.R
         if type(R) == "table" then R.command(args[2], U.say, args[3])
         else U.say("the rotation panel (Rotation.lua) is not installed") end
+    elseif cmd == "review" then
+        local RV = ns.runReview
+        if not (RV and RV.show()) then
+            U.say("no run review installed yet: the PC writes one about 35 minutes after a dungeon run, then /reload.")
+        end
     elseif cmd == "options" or cmd == "config" then
         if type(FPLOptions) == "table" then FPLOptions.open(U.say)
         else U.say("the settings page (Options.lua) is not installed") end

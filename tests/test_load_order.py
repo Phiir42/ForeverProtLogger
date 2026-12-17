@@ -8,7 +8,7 @@ from test_options import MINIMAP_STUB, SETTINGS_STUB
 
 DATA = {
     "missing": "",
-    "empty": "FPLGearScores = {}; FPLRotationData = {}",
+    "empty": "FPLGearScores = {}; FPLRotationData = {}; FPLRunReview = {}",
     # Older formats: a score table from before worn values, profile labels and per-pull counts; a rotation
     # table from before the spellbook rules (no spells, known or level).
     "old": """
@@ -18,14 +18,14 @@ DATA = {
         FPLRotationData = { profiles = { { label = "1 attacker", min = 1, max = 1,
             priority = { "Consecration", "Holy Shield" } } } }
     """,
-    "wrong types": "FPLGearScores = 'x'; FPLRotationData = 5",
+    "wrong types": "FPLGearScores = 'x'; FPLRotationData = 5; FPLRunReview = { id = 'x', lines = { 1, {} }, tips = 3 }",
 }
 
 COMMANDS = ["/fpl", "/fpl help", "/fpl options", "/fpl rotation", "/fpl rotation", "/fpl rotation help",
             "/fpl rotation lock", "/fpl rotation lock", "/fpl rotation scale 1.2", "/fpl rotation width 300",
             "/fpl rotation width auto", "/fpl rotation rows 4", "/fpl rotation compact", "/fpl rotation compact",
             "/fpl rotation fade", "/fpl rotation eui", "/fpl rotation buttons", "/fpl rotation reads",
-            "/fpl rotation auto", "/fpl rotation reset"]
+            "/fpl rotation auto", "/fpl rotation reset", "/fpl review"]
 
 
 class LoadOrder(unittest.TestCase):
@@ -84,7 +84,7 @@ class LoadOrder(unittest.TestCase):
                 self.assertIsNotNone(g.ns.rotation.R.view, name)       # the styled panel stayed up
                 # Errors the modules catch and keep instead of raising.
                 for where in ("Mock.addon.rotation.R.error", "Mock.addon.rotation.R.glow_error",
-                              "FPLOptions.error", "FPLLauncher.error"):
+                              "FPLOptions.error", "FPLLauncher.error", "Mock.addon.runReview.failed"):
                     self.assertIsNone(g.lua.eval(where), "%s: %s" % (name, where))
 
 

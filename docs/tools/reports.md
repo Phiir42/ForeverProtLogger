@@ -345,6 +345,16 @@ in Stamina equivalents (the method of [parser validation](../validation/2026-12-
 and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
 `encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
 
+Each report opens with the review the addon shows (`pipeline/run_review.py`): the pull where your health was
+lowest, with whether enemies attacked the healer in it, the share of the swings at you that came while Holy Shield
+was up and your mana when it opened; Holy Shield's share of the enemy swings over the run; your mana at the first
+and last pull; and up to three pull sizes on which the replay with the advice beat your casts, by the owner's order
+(lowest health, then damage taken, then threat, each past `advice_trials.TOLERANCE`), naming the two casts per pull
+that differed most and what the difference was worth. For the newest run it writes `inputs\RunReviewData.lua` and
+copies it into the installed addon, which shows it once after the next /reload outside an instance
+(`/fpl review` shows it again). Rows written before the review existed have no casts or log facts, so their review
+names no casts and leaves out the Holy Shield and mana lines.
+
 The watcher starts `after_run.py --auto` while no save waits to be built, at most every 5 minutes, and stops it when
 one arrives, so the comparison never delays the tables; it starts over at the next quiet moment. Its output goes to
 `inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again.

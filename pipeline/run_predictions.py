@@ -15,6 +15,7 @@ from pipeline import fpl_sv
 from pipeline import weight_error_file
 from pipeline import holdout_trials as hr
 from pipeline import rotation_cumulative as rc
+from pipeline import run_review
 from pipeline.replay_experiment import load_orders
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,19 +194,23 @@ def _prediction_lines(row):
     return lines
 
 
-def summary(row, errors=None, previous=None):
-    """The run's Markdown summary. `errors` and `previous` are this and the earlier weight-errors.json."""
+def summary(row, errors=None, previous=None, review=None):
+    """The run's Markdown summary. `errors` and `previous` are this and the earlier weight-errors.json, `review` the
+    in-game review (run_review.review)."""
     first = min((p["start"] for p in row["pulls"] if p.get("start")), default=row["session"])
     when = dt.datetime.fromisoformat(first).strftime("%d %B %Y").lstrip("0")
     lines = [f"# {row['zone']}, {when}", "",
              f"Level {row['level']}, {len(row['pulls'])} pulls replayed from the log ({row['history_pulls']} in the "
              f"history), {'first visit' if row['first_visit'] else 'seen before'}, "
              f"{'with' if row['healer'] else 'without'} the group healer. Predicted from the "
-             f"{row['prior_sessions']} sessions before the run.", "",
-             "Forecast is the dungeon's projection (its earlier pulls when it had been run); planner is the "
-             "near-level pulls the gear scores and advice are built from. Both, and the run's own pulls (Run), are "
-             "played by the simulator with the installed advice, so their difference is the forecast's error alone. "
-             "Log is what the log recorded with your casts. Lowest health errors are in points.", ""]
+             f"{row['prior_sessions']} sessions before the run.", ""]
+    if review:
+        lines += run_review.markdown(review)
+    lines += ["## Forecast against the run", "",
+              "Forecast is the dungeon's projection (its earlier pulls when it had been run); planner is the "
+              "near-level pulls the gear scores and advice are built from. Both, and the run's own pulls (Run), are "
+              "played by the simulator with the installed advice, so their difference is the forecast's error alone. "
+              "Log is what the log recorded with your casts. Lowest health errors are in points.", ""]
     lines += _prediction_lines(row)
     lines += advice_lines(row)
     lines += margin_lines(errors, previous)
@@ -345,9 +350,29 @@ def report_run(run, consts, sessions, work=WORK, **kwargs):
         raise fpl_common.Stop(f"no replayable pull of {run['zone']} in the log")
     write_atomic(folder(work) / "rows" / f"{name}.json", json.dumps(dict(runs=kwargs.get("runs", RUNS), rows=[row])))
     errors, previous = write_weight_errors(work)
-    write_atomic(folder(work) / f"{name}.md", summary(row, errors, previous))
+    table = run_review.review(row)
+    write_atomic(folder(work) / f"{name}.md", summary(row, errors, previous, table))
     write_index(work)
+    if newest(work) == name:
+        print(install_review(table, consts, work), flush=True)
     return name
+
+
+def newest(work=WORK):
+    """The run id of the newest row file: an older run reported late doesn't replace the review shown in game."""
+    rows = sorted((folder(work) / "rows").glob("*.json"))
+    return rows[-1].stem if rows else None
+
+
+def install_review(table, consts, work=WORK):
+    """Write RunReviewData.lua into inputs/ and copy it into the installed addon. Returns a line for the log."""
+    from pipeline import table_install
+    path = run_review.write(table, work.parent)
+    sv = consts["paths"].get("saved_variables")
+    if not sv:
+        return f"Wrote {path.name}; no saved_variables path to install it beside."
+    ok, note = table_install.install_tables(sv, [path])
+    return note if ok else f"Wrote {path.name}, not installed: {note}"
 
 
 def auto(work=WORK):
