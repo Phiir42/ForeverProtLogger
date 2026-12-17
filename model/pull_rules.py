@@ -3,6 +3,7 @@
 The event loop in pull_sim owns each run. This module does not schedule events or read exports.
 """
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import math
 
@@ -401,7 +402,7 @@ class Setup:
     talents: dict
     values: dict
     spells: dict
-    table: object
+    table: Callable[[float], dict[str, float]]
     crusader_power: float = 0.0
     spirit_mps: float | None = None
     righteous_fury: bool = True

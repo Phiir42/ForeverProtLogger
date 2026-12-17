@@ -4,9 +4,11 @@ ticks, Hammer of Wrath, Exorcism, Holy Wrath, Turn Undead, Touch of the Grave an
 Pull inherits these methods. They read and change the Pull's state and are not used on their own.
 """
 import math
+from typing import cast
 from bisect import bisect_right
 
 from model.pull_events import EV_SWING, EV_TICK
+from model.pull_state import PullState
 from model.pull_rules import (
     COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, HOLY_WRATH_COEFFICIENT, HOLY_WRATH_TYPES,
     JUSTICE_MISS, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT, HAMMER,
@@ -21,14 +23,15 @@ GROUND_SOURCES = frozenset(("seal", "judgement", "holy_strike", "consecration", 
                             "command", "holy_shock", "holy_wrath"))
 
 
-class YourAttacks:
+class YourAttacks(PullState):
     # ----- damage dealt -----
     def _deal(self, i, amount, source, when=None):
         """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
         if amount <= 0 or self.state[i] != 1:
             return
         if i == self.repented:
-            self.stunned_until[i] = min(self.stunned_until[i], self.now)    # damage ends Repentance
+            stuns = cast(list[float], self.stunned_until)
+            stuns[i] = min(stuns[i], self.now)    # damage ends Repentance
             self.repented = None
         if self.veng_stacks and self.now < self.veng_end and source not in ("grave", "item", "eye", "party"):
             amount *= 1 + self.setup.vengeance[0] * self.veng_stacks
@@ -112,6 +115,7 @@ class YourAttacks:
 
     def _repent(self, i, spell):
         """Repentance lands: enemy i stops acting until flee_seconds pass or it takes damage (_deal)."""
+        assert self.stunned_until is not None
         self.stunned_until[i] = max(self.stunned_until[i], self.now + spell.flee_seconds)
         self.repented = i
         self.counts["repents"] = self.counts.get("repents", 0) + 1
@@ -228,6 +232,7 @@ class YourAttacks:
                 and not self.mobs[i].stuns
                 and self.rng_seal.random() < JUSTICE_SEAL_PPM * (self.c.get("W_SPEED") or self.speed) / 60
                 and self.rng_seal.random() >= JUSTICE_MISS):
+            assert self.stunned_until is not None
             self.stunned_until[i] = max(self.stunned_until[i], now + setup.justice_stun_seconds)
             self.counts["seal_stuns"] += 1
 
@@ -416,6 +421,7 @@ class YourAttacks:
             self._deal(i, amount, "holy_wrath")
             if (spell.stun_seconds and self.state[i] == 1 and not self.mobs[i].stuns
                     and rng.random() >= JUSTICE_MISS):
+                assert self.stunned_until is not None
                 self.stunned_until[i] = max(self.stunned_until[i], self.now + spell.stun_seconds)
                 self.counts["stuns"] += 1
             if first is None:
@@ -463,6 +469,7 @@ class YourAttacks:
             if k < len(party.times):
                 end = min(end, party.times[k])
         if end > self.now + EPS:
+            assert self.stunned_until is not None
             self.stunned_until[i] = max(self.stunned_until[i], end)
             self.turned = i
             self.counts["turns"] += 1

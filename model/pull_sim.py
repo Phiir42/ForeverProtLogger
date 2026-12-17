@@ -32,6 +32,7 @@ The module does no file reading. pipeline/pull_sim_report.py builds a Setup from
 from collections.abc import Callable, Iterable
 import heapq
 import math
+from typing import cast
 
 from model.pull_attacks import YourAttacks
 from model.pull_events import (
@@ -195,9 +196,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if name == REPENTANCE:
             return spell.flee_seconds is not None and self.turn_target(("Humanoid",)) is not None
         if name == JUSTICE:
+            stuns = cast(list[float], self.stunned_until)
             # The comparison assumes the focus is within the tooltip's ten yards at melee range.
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
-                    and now + EPS >= self.melee_from and self.stunned_until[self.focus] <= now + EPS)
+                    and now + EPS >= self.melee_from and stuns[self.focus] <= now + EPS)
         return True
 
     def fleeing_at_low_health(self, i: int) -> bool:
@@ -205,30 +207,34 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if i not in self.runners or self.state[i] != 1:
             return False
         self._group(i, self.now)
-        return 0 < self.hp[i] <= FLEE_HEALTH * self.mobs[i].hp
+        hp, maximum = self.hp[i], self.mobs[i].hp
+        assert hp is not None and maximum is not None
+        return 0 < hp <= FLEE_HEALTH * maximum
 
     def fleeing(self, i):
-        return i == self.turned and self.stunned_until[i] > self.now + EPS
+        return i == self.turned and cast(list[float], self.stunned_until)[i] > self.now + EPS
 
     def turn_target(self, types=None):
         """The engaged enemy of these creature types (default: Setup.turn_types, Turn Undead's) other than your
         target that hits hardest, when none is fleeing already. Which enemy you turn is your choice; the model
         assumes the most dangerous one. Repentance asks for Humanoids and holds one enemy at a time."""
+        # Turn Undead and Repentance both allocate control timers in _init_enemies.
+        stuns = cast(list[float], self.stunned_until)
         if types is None:
             types = self.setup.turn_types
             if self.turned is not None and self.fleeing(self.turned):
                 return None
-        elif self.repented is not None and self.stunned_until[self.repented] > self.now + EPS:
+        elif self.repented is not None and stuns[self.repented] > self.now + EPS:
             return None
         best = None
         for i in range(self.n):
             m = self.mobs[i]
             if (self.state[i] == 1 and i != self.focus and m.creature_type in types
-                    and self.stunned_until[i] <= self.now + EPS and (best is None or m.swing > self.mobs[best].swing)):
+                    and stuns[i] <= self.now + EPS and (best is None or m.swing > self.mobs[best].swing)):
                 best = i
         return best
 
-    def hammer_target(self):
+    def hammer_target(self) -> int | None:
         """Your target when Hammer of Wrath can go on it: health tracked and at or below 20%. The addon reads
         the spell's usable flag, which answers for the current target only, so an order never sends it at
         another enemy."""
@@ -236,7 +242,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if i is None or self.state[i] != 1 or self.hp[i] is None or self.mobs[i].leave is not None:
             return None
         self._group(i, self.now)
-        return i if 0 < self.hp[i] <= HAMMER_HEALTH * self.mobs[i].hp else None
+        hp, maximum = self.hp[i], self.mobs[i].hp
+        assert hp is not None and maximum is not None
+        return i if 0 < hp <= HAMMER_HEALTH * maximum else None
 
     def _mana_delay(self, price):
         """Seconds to afford price from regeneration alone, including the gain at rule expiry."""
@@ -378,6 +386,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         target died meanwhile costs nothing and starts no cooldown (assumed from Classic; the logs have no
         such case). Your swing timer starts again at the end of the cast: after 41 Hammers the next white
         swing came 1.65 s or more after the success (the swing time), not earlier."""
+        assert self.casting is not None
         name, i, _ = self.casting
         self.casting = None
         spell = self.spells[name]
@@ -568,6 +577,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         rng = self.rng_out
         if rng.random() >= JUSTICE_MISS:
             seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
+            assert self.stunned_until is not None
             self.stunned_until[i] = max(self.stunned_until[i], now + seconds)
             self.counts["stuns"] += 1
 
@@ -730,6 +740,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_special_contact(self, when, arg):
         if self.died_at is None:
+            assert self.ogre is not None
             self.ogre.contact(self.now)
 
     def _on_finish(self, when, arg):
@@ -777,6 +788,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if self.state[i] == 1 and self.focus != i:
             self.focus = i
             if self.turned == i and self.fleeing(i):
+                assert self.stunned_until is not None
                 self.stunned_until[i] = self.now
             self._set_rates()
 

@@ -43,6 +43,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = [
     "model.cast_replay",
+    "model.pull_state",
     "pipeline.advice_data",
     "pipeline.after_run_job",
     "pipeline.build_item_scores",
@@ -81,12 +82,8 @@ module = [
     "model.model_modes",
     "model.priority_trials",
     "model.procs",
-    "model.pull_attacks",
     "model.pull_healer",
-    "model.pull_incoming",
-    "model.pull_init",
     "model.pull_rules",
-    "model.pull_sim",
     "pipeline.ability_comparison",
     "pipeline.advice_trials",
     "pipeline.auction_data",
