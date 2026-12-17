@@ -20,6 +20,11 @@
 
 ### Changed
 
+- The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
+  tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
+  `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the
+  list. Moving back after a failed update reinstalls the checkout's `requirements.lock` with hashes checked in
+  place of an unhashed `pip freeze` list.
 - The coverage floor is 83% (was 79%); the suite covers 84%, `fpl_build.py` 87% (the replay fixture runs the
   export in a child process, which coverage now follows) and `fpl_service.py` 82%. New tests: every script's
   `--help` (`tests/test_script_help.py`), the service loop, the watcher process and log trimming.
