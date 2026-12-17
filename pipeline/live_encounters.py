@@ -480,7 +480,8 @@ def pooled(rows):
 
 
 # Where Exorcism can go in an order: before the first of Holy Strike, Consecration and Hammer of Wrath ("early"),
-# so the opener and Holy Shield stay ahead of it, or last. The variants exorcism_comparison.py reported.
+# so the opener and Holy Shield stay ahead of it, or last. The variants the
+# Exorcism study reported (archive studies/pipeline/exorcism_comparison.py).
 EXORCISM_PLACES = ("early", "last")
 
 

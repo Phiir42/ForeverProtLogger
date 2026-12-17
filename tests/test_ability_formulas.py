@@ -270,36 +270,5 @@ class TheoryTest(unittest.TestCase):
             self.assertEqual(result.damage_by_source["holy_shield"] > 0, bool(shield))
 
 
-class ShieldswornRespecTest(unittest.TestCase):
-    def test_every_respec_moves_four_points_and_respects_caps(self):
-        from pipeline import shieldsworn_respec as sr
-        rows = list(sr.builds())
-        self.assertEqual(rows[0][2], False)
-        total = sum(sr.CURRENT.values())
-        for name, ranks, shieldsworn in rows[1:]:
-            self.assertTrue(shieldsworn)
-            # 2 Retribution points out (plus Pursuit of Justice's 2), 3 Protection points in (plus Shieldsworn).
-            self.assertEqual(sum(ranks.values()), total + 1, name)
-            self.assertTrue(all(ranks[k] <= sr.CAPS[k] for k in sr.CAPS))
-        self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
-
-    def test_respec_build_switches_shieldsworn_at_level_52(self):
-        from pipeline import shieldsworn_respec as sr
-        from test_talent_path import Base
-        base = Base()
-        rows = sr.report(base, [1], 20, .8, .5, keep_pursuit=True)
-        self.assertIn("Level 52", rows)
-        self.assertIn("Current (no Shieldsworn)", rows)
-        self.assertIn("Holy Strike", rows)
-
-    def test_keeping_pursuit_spends_new_points_only(self):
-        from pipeline import shieldsworn_respec as sr
-        for name, ranks, shieldsworn in sr.path_builds():
-            level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
-            moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}
-            self.assertTrue(all(v >= 0 for v in moved.values()), name)  # nothing leaves Retribution
-            self.assertEqual(sum(moved.values()) + shieldsworn, level - 48, name)
-            self.assertEqual(shieldsworn, level == 52, name)
-
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""Debuffs creatures put on you and your group, read from combat log lines (shared by debuff_scan.py and
+"""Debuffs creatures put on you and your group, read from combat log lines (used by
 condition_shares.py)."""
 import csv
 from datetime import datetime

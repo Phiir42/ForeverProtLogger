@@ -114,7 +114,6 @@ The event comparison reports cast times for the first trial and average outcomes
 `--min-prevention 0.9` requires 90% of the best reduction in incoming damage compared with an idle rotation.
 `--boss` includes Crusader opener trials on one boss. `--shieldsworn` adds the talent when the character
 can learn it. Recorded enemies can supply direct spells to block. A described fight supplies only swings.
-The [respec report](talents.md#pricing-the-shieldsworn-respec-shieldsworn_respecpy) compares the point costs.
 
 `pipeline/talent_path.py --inputs <export>` orders the talent points from the saved build to level 60 with the same simulator: one point per level, each build valued against today's in Stamina equivalents, and the order chosen by the sum over the levels. `--drop "Pursuit of Justice"` adds the order with that talent's points freed, to show what keeping it costs. `pipeline/consumables.py --inputs <export>` values the consumables in [`config/consumables.yaml`](../../config/consumables.yaml) with the stat model and ranks them by value per gold per hour, at the prices of your last Auctionator scan. [PC tools](talents.md#talent-order-to-60-talent_pathpy) has the options of both. `pipeline/advice_data.py` writes the order and the consumables by group as `AdviceData.lua` for the addon ([Rotation in game](../user-guide.md#rotation-in-game)).
 

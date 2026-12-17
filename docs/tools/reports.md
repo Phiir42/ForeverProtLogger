@@ -163,67 +163,9 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` requires 90% of the largest damage reduction compared with making no casts. `--boss` describes a single boss and permits the Crusader opener. The simulator compares learned rank limits and reports the effects of omitting each ability. `--shieldsworn` adds a trial with the talent when it is available and unlearned. `--check EXPORT ...` compares formula and log values on the same event cases. `--report` writes the result and `--sv` overrides the SavedVariables path.
 
-## Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`)
-
-Both commands use the shared loader in `ability_comparison.py`. Pass the export
-with `--inputs`, override the save with `--sv` or the dungeon history with
-`--history`, choose paired trials per sample with `--runs` and the initial
-random seed with `--seed`. Use `--report` to write a file.
-
-### Exorcism
-
-Compare omitting Exorcism, using it before other direct damage spells and
-using it last. The target must be an Undead or Demon in range for this
-comparison to apply. The command reads the English tooltip and Holy power at
-the saved character level. The first table holds duration fixed. The second
-lets enemy death times change on complete pulls with reproducible killing
-blows. It includes the group healer and the recorded party's damage.
-
-```powershell
-.venv\Scripts\python pipeline\exorcism_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 40 --seed 400000 --report inputs\exorcism.md
-```
-
-### Hammer of Justice
-
-Compare one Hammer of Justice at the first melee opportunity or after the first Holy
-Shield with the same order without a stun. Each pack size uses the
-level-weighted dungeon history.
-
-```powershell
-.venv\Scripts\python pipeline\stun_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 200 --seed 400000 --report inputs\hammer-of-justice.md
-```
-
-The report separates a miss or immunity, half duration and full duration. It assumes
-an available cooldown, a target in melee range when cast and enemies that live for
-the whole sample. It cannot identify interruptions or recommend stunning a particular
-enemy. See the [stun comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#hammer-of-justice-14-december-2026).
-
-### Cleanse
-
-Compare Cleanse (or Purify) in front of the order with the order alone, for each damaging effect it removes that
-the debuff scan found on you. `--debuffs` takes the scan's output. See
-[Cleanse and Purify](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#cleanse-and-purify-15-december-2026).
-
-```powershell
-.venv\Scripts\python pipeline\cleanse_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap189.json --debuffs inputs\debuffs.json --runs 20 --seed 500000 --report inputs\cleanse.md
-```
-
-## Debuffs on you and the group (`debuff_scan.py`)
-
-Reads the combat logs for debuffs creatures put on you and your group, their periodic damage and the dispels that
-ended them, and writes one row per effect with its dispel type and whether Cleanse and Purify remove it. `--logs`
-takes log files or folders (the archive folder too), `--out` the JSON to write, `--since YYYY-MM-DD` limits the rows
-to newer logs while the dispel types still come from all of them, and `--guid` overrides the character GUID from
-constants.yaml.
-
-```powershell
-.venv\Scripts\python pipeline\debuff_scan.py --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs" --since 2026-12-06 --out inputs\debuffs.json
-```
-
-
 ## Bleeds and stuns on you per pull band (`condition_uptime.py`)
 
-Measures the share of pull time a bleed or a stun was on you, per pull band, for item lines that hold only then ("Increases Strength by 38 while affected by a Bleed", Ironweave's "reducing damage taken while Stunned by 15%"). Every debuff a creature put on you (`debuff_scan.scan`) is joined by time to the pulls of `dungeon-history.json`; the combat log carries no aura mechanic, so each condition is a list of effect names (`condition_shares.CONDITIONS`). The report lists every debuff seen on you during pulls with its seconds, so the lists can be checked. The refresh runs it once a day after the enemy kinds; `pipeline/fpl_common.py` loads the file into `model/conditions.py`, and the item scores count a conditional line at its band's share.
+Measures the share of pull time a bleed or a stun was on you, per pull band, for item lines that hold only then ("Increases Strength by 38 while affected by a Bleed", Ironweave's "reducing damage taken while Stunned by 15%"). Every debuff a creature put on you (`debuff_lines.scan`) is joined by time to the pulls of `dungeon-history.json`; the combat log carries no aura mechanic, so each condition is a list of effect names (`condition_shares.CONDITIONS`). The report lists every debuff seen on you during pulls with its seconds, so the lists can be checked. The refresh runs it once a day after the enemy kinds; `pipeline/fpl_common.py` loads the file into `model/conditions.py`, and the item scores count a conditional line at its band's share.
 
 ```powershell
 .venv\Scripts\python pipeline\condition_uptime.py --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs" --history inputs\auto\dungeon-history.json --report inputs\auto\conditions-on-you.md

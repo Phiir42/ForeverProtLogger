@@ -82,13 +82,6 @@ Priority simulations reconsider a spell at the first instant that passive mana i
 and reserve. The calculation splits the interval at the end of the five-second rule. A refund, an intervening
 cast or another event causes a new calculation. This models continuous income. The game can pay in ticks.
 
-## Comparing equipment and orders together
-
-[Joint search](../tools/gear.md#joint-equipment-and-rotation-comparison-joint_searchpy) evaluates each
-supported loadout and order with the same event simulator. It holds the encounter fixed across swaps
-and can compare a ready Bulwark with saving it. The ordinary addon tables still use the cumulative
-rotation search and the gear rate model with sampled block responses.
-
 ## Priority orders
 
 `--advise` plays the recorded pulls of each encounter group (each boss, packs of 1, 2-4 and 5+ attackers) with
