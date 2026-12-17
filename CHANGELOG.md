@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check threat samples and separate player events, delayed readings and Righteous Fury observations.
 - Check talent planning and build types and separate the spell cost discounts from other talent effects.
 - Separate prediction errors, stat changes and report rows and check types in the run comparisons.
 - Check validation totals and separate per-measure errors, swing outcomes and shield reports.

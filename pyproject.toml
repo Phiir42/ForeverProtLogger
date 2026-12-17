@@ -118,7 +118,6 @@ module = [
     "pipeline.simulation_residuals",
     "pipeline.switch_trials",
     "pipeline.talent_history",
-    "pipeline.threat_observations",
     "pipeline.upcoming_dungeons",
     "pipeline.wisdom_observations",
     "pipeline.wisdom_plan",
