@@ -124,7 +124,8 @@ and lowest health are the survival scores.
 
 Every pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex
 (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews Codex's.
-REVIEW.md says what counts as a failure and what a review reports.
+The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
+on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure.
 
 When you hand over unfinished work, record the branch, revision, test results and next action in the
 [handoff](workflow/HANDOFF.md).

@@ -8,9 +8,20 @@ other kind, given only the pull request, so it reads the code without the author
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
 | Codex | Claude Code, Opus 5.5 at medium effort |
 
-The author starts the review on Chris's PC through Remote Control, gives the reviewer the prompt below with the pull
-request's number, and posts the reviewer's report as a comment on the pull request. The author fixes every failure
-the report confirms, or answers it in a reply with the evidence that it is not one, before merging.
+The agent that opens a pull request launches its reviewer as soon as the pull request is open, with
+[tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
+through Remote Control):
+
+```
+sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
+sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
+```
+
+The script checks the pull request's head out in its own worktree (`C:\CharacterExport-review-<number>`), so the PC
+service's checkout never changes, gives the reviewer the prompt below, and posts the report as a comment on the pull
+request (the report is also kept in `inputs/review/pr-<number>.md`). A Codex review can take half an hour; run it in
+the background. After the merge, `sh tools/review.sh --cleanup <number>` removes the worktree. The author fixes every
+failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
 ## What counts as a failure
 
@@ -40,11 +51,9 @@ not hold up a merge.
 
 ## Prompt
 
-```
-Review pull request #N of Phiir42/ForeverProtLogger (base master). Read REVIEW.md and AGENTS.md first. Report
-failures as REVIEW.md defines them, each with file:line, the triggering input and the effect, then suggestions,
-then the checks you ran with their results. Do not change the branch.
-```
+`tools/review.sh` writes the prompt: the pull request's base and head commits, read REVIEW.md and AGENTS.md first,
+report failures with file:line, trigger and effect, then suggestions, then the checks run and what could not be
+checked, and change nothing.
 
 ## Repeat-bug audit
 

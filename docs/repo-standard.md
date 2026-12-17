@@ -10,7 +10,7 @@ repository does not meet these rules yet.
   scripts a person or the refresh task runs, `model/` the model and simulators, which read no local data (only
   tracked files under `config/`) and have no command line except the stat-weight model's own (`model_modes.py`,
   which the [project brief](prompt.md) asks for; `tests/test_import_graph.py` checks both), `config/`
-  data that people edit, `tools/` PowerShell for the PC, `tests/` every test and fixture, `docs/` documents.
+  data that people edit, `tools/` PowerShell and shell scripts for the PC, `tests/` every test and fixture, `docs/` documents.
 - The addon folder carries the addon's name and holds the `.toc`, the Lua files in load order and `Bindings.xml`.
   Addon projects that publish to CurseForge or Wago describe their package in `.pkgmeta` and build it with the
   [BigWigs packager](https://github.com/BigWigsMods/packager). This addon is private and installed by

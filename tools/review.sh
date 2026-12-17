@@ -1,0 +1,61 @@
+#!/bin/sh
+# Launch the independent review of one pull request on Chris's PC and post its report on the pull request.
+# Usage (Git Bash, from the checkout root):
+#   sh tools/review.sh <codex|claude> <pull request number>
+#   sh tools/review.sh --cleanup <pull request number>
+# codex: Codex CLI, GPT-6.3 Astra at medium effort, reviews a pull request Claude wrote.
+# claude: Claude Code CLI, Opus 5.5 at medium effort, reviews a pull request Codex wrote.
+# The reviewer works in its own worktree at the pull request's head (C:/CharacterExport-review-<N>), so the PC
+# service's checkout is never changed. The prompt is REVIEW.md's, the report goes to inputs/review/pr-<N>.md (ignored
+# by git), and gh posts it as a comment when gh is installed and signed in.
+# Why Codex resumes: in `codex exec` a reviewer can end its first turn with a partial report although nothing is near
+# a limit (Chris's FireRed walkthrough, 27 October 2026). Resuming the same session with a "continue" prompt makes it
+# finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
+if [ "$1" = "--cleanup" ]; then
+  REPO=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd)); WT="$REPO-review-$2"
+  git -C "$REPO" worktree remove --force "$WT" && git -C "$REPO" branch -D -q "review-pr-$2" && echo "removed $WT"
+  exit
+fi
+AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
+case "$AGENT" in codex|claude) ;; *) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
+case "$PR" in ''|*[!0-9]*) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
+REPO=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd)); WT="$REPO-review-$PR"
+OUT="$REPO/inputs/review"; mkdir -p "$OUT"; REPORT="$OUT/pr-$PR.md"; LOG="$OUT/pr-$PR.log"
+git -C "$REPO" fetch -q origin "+refs/pull/$PR/head:refs/heads/review-pr-$PR" master || exit 1
+[ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" "review-pr-$PR" || exit 1
+git -C "$WT" checkout -q --detach "review-pr-$PR"
+HEAD=$(git -C "$WT" rev-parse --short HEAD); BASE=$(git -C "$WT" merge-base HEAD origin/master | cut -c1-7)
+PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
+in the current folder (git diff $BASE...HEAD). Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md
+defines them, each with file:line, the triggering input and the effect, then suggestions, then the checks you ran with
+their results and what you could not check. Run Python with $REPO/.venv/Scripts/python.exe. Do not edit tracked files,
+commit or push. This run is unattended and has no time limit: a partial report is a failed run. Begin your final
+message with DONE, or BLOCKED: <reason> only if a file you must read or a command you must run is unavailable."
+cd "$WT" || exit 1
+if [ "$AGENT" = codex ]; then
+  MODEL=gpt-6.3-astra; EFFORT=medium
+  echo "$PROMPT" | codex exec -m $MODEL -c model_reasoning_effort="$EFFORT" -s workspace-write -C "$WT" \
+    -o "$REPORT" - > "$LOG" 2>&1
+  SID=$(grep -m1 "session id:" "$LOG" | awk '{print $3}'); ROUND=1
+  while [ $ROUND -lt "$MAX_ROUNDS" ] && [ -n "$SID" ]; do
+    case "$(head -c 10 "$REPORT" 2>/dev/null)" in DONE*|BLOCKED*) break;; esac
+    ROUND=$((ROUND + 1)); echo "round $ROUND (session $SID)" >> "$LOG"
+    # resume falls back to the configured model unless the model and effort are passed again.
+    codex exec resume "$SID" -m $MODEL -c model_reasoning_effort="$EFFORT" -c sandbox_mode="workspace-write" \
+      -o "$REPORT" "You stopped before the review was done. Continue and finish the whole review now. Begin your final message with DONE, or BLOCKED: <reason>." >> "$LOG" 2>&1
+  done
+  WHO="Codex CLI ($MODEL, $EFFORT effort, $ROUND round(s))"
+else
+  MODEL=claude-opus-5-5; EFFORT=medium
+  claude --print "$PROMPT" --model $MODEL --effort $EFFORT --permission-mode bypassPermissions \
+    --no-session-persistence --output-format text > "$REPORT" 2> "$LOG"
+  WHO="Claude Code CLI ($MODEL, $EFFORT effort)"
+fi
+[ -s "$REPORT" ] || { echo "the reviewer wrote no report; see $LOG"; exit 1; }
+{ echo "Independent review of $HEAD by $WHO, launched by tools/review.sh."; echo; cat "$REPORT"; } > "$REPORT.post"
+if command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/ForeverProtLogger --body-file "$REPORT.post"; then
+  echo "posted the review on pull request $PR"
+else
+  echo "gh did not post it; post $REPORT.post on pull request $PR"
+fi
+echo "report: $REPORT; once the pull request is merged: sh tools/review.sh --cleanup $PR"
