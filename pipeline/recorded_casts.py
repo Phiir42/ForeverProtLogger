@@ -23,7 +23,8 @@ CORE = {FURY, CRUSADER, WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT, HAMMER}
 
 def opportunities(timeline):
     """Observed engagement intervals and execute windows. No target is assumed to live past its last contact."""
-    changes, execute = Counter(), []
+    changes: Counter[float] = Counter()
+    execute = []
     end = timeline["length"]
     for enemy in timeline["targets"].values():
         start = enemy["first"]
@@ -43,7 +44,8 @@ def opportunities(timeline):
                 began = None
         if began is not None:
             execute.append((began, stop))
-    counts, active = [], 0
+    counts: list[tuple[float, int]] = []
+    active = 0
     for t, delta in sorted(changes.items()):
         active += delta
         if not counts or counts[-1][1] != active:
@@ -60,7 +62,7 @@ def ground_coverage(timelines):
     for trace in timelines:
         counts, _ = opportunities(trace)
         times = [t for t, _ in counts]
-        pulses = {}
+        pulses: dict[float, set[str]] = {}
         casts = [c["t"] for c in trace["casts"] if c["name"] == GROUND]
         carry = trace["carry_in"]["last_casts"].get(GROUND)
         if carry is not None and carry > -8:
@@ -84,8 +86,7 @@ def ground_coverage(timelines):
     return dict(seen=seen, possible=capacity, fraction=[a / b if b else 1 for a, b in zip(seen, capacity)])
 
 
-def _crusader_limits(trace, carried):
-    """Match each observed Judgement to the end of its target's debuff or lifetime."""
+def _target_windows(trace):
     windows = {}
     for guid, enemy in trace["targets"].items():
         end = enemy["death"]
@@ -94,6 +95,12 @@ def _crusader_limits(trace, carried):
             end = enemy["last"] + .001
         if enemy["first"] is not None and end is not None:
             windows[guid] = (enemy["first"], end)
+    return windows
+
+
+def _crusader_limits(trace, carried):
+    """Match each observed Judgement to the end of its target's debuff or lifetime."""
+    windows = _target_windows(trace)
 
     events = [a for a in trace.get("aura_events", ()) if a["name"] == "Judgement of the Crusader"
               and a.get("target") in windows]
@@ -132,6 +139,15 @@ def _mana_gains(trace):
     return (e for e in trace["mana_changes"] if e["name"] != "Shield Specialization" and e["amount"] > 0)
 
 
+def _opening_mana(trace):
+    mana_events = []
+    for e in _mana_gains(trace):
+        name = e["name"]
+        gate = name if name in (WISDOM, "Judgement of Wisdom") else None
+        mana_events.append((e["t"], e["amount"], gate))
+    return mana_events
+
+
 def opening(trace, conditional_block):
     """Replay settings from a pull's carry-in state, the pull's execute windows, and whether it had one target."""
     counts, execute = opportunities(trace)
@@ -143,11 +159,7 @@ def opening(trace, conditional_block):
     seal = next((name for name in auras if name.startswith("Seal of ")), None)
     shield = auras.get(SHIELD) or {}
     last_ground = carry["last_casts"].get(GROUND, -8)
-    mana_events = []
-    for e in _mana_gains(trace):
-        name = e["name"]
-        gate = name if name in (WISDOM, "Judgement of Wisdom") else None
-        mana_events.append((e["t"], e["amount"], gate))
+    mana_events = _opening_mana(trace)
     settings = dict(
         initial_seal=seal, initial_seal_remaining=(auras.get(seal) or {}).get("remaining"),
         initial_shield_remaining=shield.get("remaining") or 0, initial_shield_charges=shield.get("charges"),
@@ -184,10 +196,10 @@ def _post_payment(trace, rules, ground_by_id, refunds):
              for c in trace["casts"] if "order" in c}
     costs = {order: rules.actions[name].cost for order, name in names.items() if name in rules.actions}
     verified = mana_order.post_payment_orders(trace, costs)
-    result = {}
+    result: dict[tuple[float, str | None], tuple[set[int], set[int]]] = {}
     if verified:
         for kind, events in enumerate((_mana_gains(trace), refunds)):
-            positions = Counter()
+            positions: Counter[float] = Counter()
             for event in events:
                 t = event["t"]
                 cast_order = verified.get(event.get("order"))
@@ -260,6 +272,15 @@ def _hammer(rule, evidence, hammer_time, execute):
     return (threat, execute) if execute else None
 
 
+def _fixed_actions(actions, spells, casts, fixed):
+    # Preserve every recorded action even if the local spellbook cannot supply its rules.
+    unknown = {n for _, n in casts} - actions.keys()
+    for n in unknown:
+        actions[n] = Action(cost=spells.get(n, {}).get("mana_cost") or 0, gcd=spells.get(n, {}).get("gcd") or False,
+                            searchable=False, seal=n if n.startswith("Seal of ") else None)
+        fixed.extend((t, name) for t, name in casts if name == n and (t, name) not in fixed)
+
+
 def _actions(spells, direct, evidence, fight, execute, single, hammer_time, trace, casts, conditions, fixed):
     """The pull's actions by name: the core rotation and every fixed cast the saved spellbook has rules for."""
     actions = {}
@@ -286,12 +307,7 @@ def _actions(spells, direct, evidence, fight, execute, single, hammer_time, trac
                             gcd=rule.get("gcd") or False, threat=threat, crusader_threat=bonus, cast_time=cast_time,
                             requires_target=n in (JUDGE, SWIFT, STRIKE, HAMMER), legal_windows=windows,
                             searchable=n in CORE, seal=n if n.startswith("Seal of ") else None)
-    # Preserve every recorded action even if the local spellbook cannot supply its rules.
-    unknown = {n for _, n in casts} - actions.keys()
-    for n in unknown:
-        actions[n] = Action(cost=spells.get(n, {}).get("mana_cost") or 0, gcd=spells.get(n, {}).get("gcd") or False,
-                            searchable=False, seal=n if n.startswith("Seal of ") else None)
-        fixed.extend((t, name) for t, name in casts if name == n and (t, name) not in fixed)
+    _fixed_actions(actions, spells, casts, fixed)
     return actions
 
 
