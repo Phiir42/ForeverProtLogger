@@ -32,7 +32,7 @@ class _Audit:
 
     def __init__(self, me):
         self.me = me
-        self.counts = Counter()
+        self.counts: Counter[str] = Counter()
         self.last_hit = self.last_cast = self.last_refund = self.last_payment = None
         self.payments = defaultdict(Counter)
         self.pools = {}
@@ -50,6 +50,17 @@ class _Audit:
         if e.src != me and e.dst != me:
             return
         name = e.spell_name
+        self._shield_events(e, name)
+        mana, cap = ro.mana_reading(e, me)
+        if e.ev in ro.ENERGIZE_EVENTS and e.dst == me:
+            self.last_payment = None
+            if name == "Shield Specialization" and cap:
+                self._refund(e, cap)
+        if mana is not None:
+            self._payment(e, name, mana, cap)
+
+    def _shield_events(self, e, name):
+        me = self.me
         if e.src == me and name == "Seal of Fury" and e.ev == "SPELL_DAMAGE":
             self.last_hit = (e.t, combatlog_lines.damage_fields(e.sfx)["amount"],
                              e.adv[combatlog_lines.A_LEVEL] if e.adv and e.adv[combatlog_lines.A_GUID] == e.dst
@@ -66,13 +77,6 @@ class _Audit:
             if shield in self.pools:
                 at, remaining = self.pools[shield]
                 self.pools[shield] = at, remaining - value
-        mana, cap = ro.mana_reading(e, me)
-        if e.ev in ro.ENERGIZE_EVENTS and e.dst == me:
-            self.last_payment = None
-            if name == "Shield Specialization" and cap:
-                self._refund(e, cap)
-        if mana is not None:
-            self._payment(e, name, mana, cap)
 
     def _shield_aura(self, e, name):
         """A Light's Fury or Bulwark grant (paired with the Seal of Fury hit before it) or removal."""
@@ -111,8 +115,8 @@ class _Audit:
             counts["bulwark paired"] += 1
             counts["bulwark max HP"] += pools[BULWARK][1] == combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX])
         if self.last_cast is not None:
-            counts["shortest gap ms"] = min(counts.get("shortest gap ms", float("inf")),
-                                            round(1000*(e.t-self.last_cast)))
+            gap = round(1000*(e.t-self.last_cast))
+            counts["shortest gap ms"] = min(counts.get("shortest gap ms", gap), gap)
         self.last_cast = e.t
 
     def _refund(self, e, cap):
