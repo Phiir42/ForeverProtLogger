@@ -214,9 +214,9 @@ def _cast_starts(trace, spells, hammer_time):
     return casts, observed_durations
 
 
-def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, history, spell_power):
-    """A Pull from a native trace: actions from the saved spellbook, Consecration ranks by spell ID, and the
-    replay of the recorded casts. Casts outside the core rotation keep their times as fixed casts."""
+def _fight_inputs(trace, fields, evidence, conditions):
+    """(fight, execute windows, single target, rule fields) of a recorded pull: blocked and shield windows, mana caps
+    and Shield Specialization refunds from the recorded conditions."""
     fight, execute, single = opening(trace, evidence["conditional_block"])
     fight["blocked_windows"] = conditions["blocked_windows"]
     fight["shield_opportunities"] = [(t, prob) for t, prob in fight["shield_opportunities"]
@@ -234,36 +234,47 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
                                       fraction) for e in conditions["shield_refunds"]["events"]]
     previous = trace["carry_in"]["last_mana_gains"].get("Shield Specialization")
     fight["initial_refund_icd_remaining"] = max(0, 3 + previous) if previous is not None else 0
-    hammer_time = observations.hammer_duration(spells.get(HAMMER, {}).get("cast_time"), saved.get("haste"))
-    casts, observed_durations = _cast_starts(trace, spells, hammer_time)
-    fixed = [(t, n) for t, n in casts if n not in CORE]
+    return fight, execute, single, fields
+
+
+def _unavailable(n, rule, single, evidence, fight, execute):
+    """Whether the pull gives no use for action n: no saved rule, no Crusader power on a single target, no Wisdom
+    mana, no execute window for Hammer of Wrath."""
+    return ((n in CORE and not rule)
+            or (n == CRUSADER and (not single or not evidence["crusader_power"]))
+            or (n == WISDOM and not any(e[2] in (WISDOM, "Judgement of Wisdom") for e in fight["mana_events"]))
+            or (n == HAMMER and not execute))
+
+
+def _hammer(rule, evidence, hammer_time, execute):
+    """(threat, execute windows) of Hammer of Wrath, or None when its tooltip, cast time or windows rule it out."""
+    match = re.search(r"for (\d+) to (\d+) Holy damage", rule["tooltip"])
+    if not match or not rule["cast_time"]:
+        return None
+    # Saved tooltip damage includes the sheet's spell power. Hit and crit use Holy spell assumptions.
+    threat = statistics.mean(map(int, match.groups())) * evidence["execute_multiplier"]
+    # Charge expected white/Fury threat for the occupied cast interval.
+    threat = max(0, threat - evidence["swing_threat"] * hammer_time)
+    # The same enemy must remain eligible through completion.
+    execute = [(a, b - hammer_time + 1e-8) for a, b in execute if b - a >= hammer_time]
+    return (threat, execute) if execute else None
+
+
+def _actions(spells, direct, evidence, fight, execute, single, hammer_time, trace, casts, conditions, fixed):
+    """The pull's actions by name: the core rotation and every fixed cast the saved spellbook has rules for."""
     actions = {}
     for n in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER, WISDOM, HAMMER,
               *dict.fromkeys(n for _, n in fixed)):
         rule = spells.get(n, {})
-        if n in CORE and not rule:
-            continue
-        if n == CRUSADER and (not single or not evidence["crusader_power"]):
-            continue
-        if n == WISDOM and not any(e[2] in (WISDOM, "Judgement of Wisdom") for e in fight["mana_events"]):
-            continue
-        if n == HAMMER and not execute:
+        if _unavailable(n, rule, single, evidence, fight, execute):
             continue
         threat, bonus = direct.get(n, (0, 0))
         cast_time = 0.0
         if n == HAMMER:
-            match = re.search(r"for (\d+) to (\d+) Holy damage", rule["tooltip"])
-            if not match or not rule["cast_time"]:
+            hammer = _hammer(rule, evidence, hammer_time, execute)
+            if hammer is None:
                 continue
-            # Saved tooltip damage includes the sheet's spell power. Hit and crit use Holy spell assumptions.
-            threat = statistics.mean(map(int, match.groups())) * evidence["execute_multiplier"]
-            cast_time = hammer_time
-            # Charge expected white/Fury threat for the occupied cast interval.
-            threat = max(0, threat - evidence["swing_threat"] * cast_time)
-            # The same enemy must remain eligible through completion.
-            execute = [(a, b - cast_time + 1e-8) for a, b in execute if b - a >= cast_time]
-            if not execute:
-                continue
+            (threat, execute), cast_time = hammer, hammer_time
         if n in CORE and n not in (SWIFT,) and rule.get("mana_cost") is None:
             raise ValueError(f"Missing saved mana cost for {n}")
         windows = tuple(execute) if n == HAMMER else ()
@@ -281,6 +292,17 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
         actions[n] = Action(cost=spells.get(n, {}).get("mana_cost") or 0, gcd=spells.get(n, {}).get("gcd") or False,
                             searchable=False, seal=n if n.startswith("Seal of ") else None)
         fixed.extend((t, name) for t, name in casts if name == n and (t, name) not in fixed)
+    return actions
+
+
+def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, history, spell_power):
+    """A Pull from a native trace: actions from the saved spellbook, Consecration ranks by spell ID, and the
+    replay of the recorded casts. Casts outside the core rotation keep their times as fixed casts."""
+    fight, execute, single, fields = _fight_inputs(trace, fields, evidence, conditions)
+    hammer_time = observations.hammer_duration(spells.get(HAMMER, {}).get("cast_time"), saved.get("haste"))
+    casts, observed_durations = _cast_starts(trace, spells, hammer_time)
+    fixed = [(t, n) for t, n in casts if n not in CORE]
+    actions = _actions(spells, direct, evidence, fight, execute, single, hammer_time, trace, casts, conditions, fixed)
     rules = RotationRules(actions=actions, **fields)
     lower, ranks = consecration_ranks(snap, rules, history=history, spell_power=spell_power)
     rules = replace(rules, actions=pull_actions({**actions, **lower}, saved.get("haste"), rules.gcd))

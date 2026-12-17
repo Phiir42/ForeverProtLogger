@@ -798,13 +798,17 @@ class Priority:
         if name in self.below and (sim.health is None or sim.health >= self.below[name] * sim.max_hp):
             return False
         seal = sim.seal if sim.seal_end > now + EPS else None
+        if not self.seal_allows(sim, name, seal, now):
+            return False
+        if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
+            return False
+        return not (family == GROUND and sim.ground_ticks)
+
+    def seal_allows(self, sim, name, seal, now):
+        """Whether the active seal and the target's Crusader, Light and Wisdom debuffs allow casting name now."""
         judged = sim.crusader_on_target()
         crusade = sim.crusader_target()
-        if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
-            return False
-        # A seal kept for low health (below) stays while your health is under its line.
-        if (name in SEALS and seal in self.below and seal != name and sim.health is not None
-                and sim.health < self.below[seal] * sim.max_hp):
+        if name in SEALS and not self.seal_change_allowed(sim, name, seal, now):
             return False
         if name == FURY and seal == CRUSADER and not judged and crusade:
             return False
@@ -820,15 +824,18 @@ class Priority:
             return False
         if name == LIGHT and lit and FURY in self.order and LIGHT not in self.below:
             return False
-        if name in JUDGEMENTS and (seal == CRUSADER and (judged or not crusade)
-                                   or seal == WISDOM and sim.wisdom_on_target()
-                                   or seal == LIGHT and lit or seal == JUSTICE_SEAL or seal not in SEALS):
+        return not (name in JUDGEMENTS and (seal == CRUSADER and (judged or not crusade)
+                                            or seal == WISDOM and sim.wisdom_on_target()
+                                            or seal == LIGHT and lit or seal == JUSTICE_SEAL or seal not in SEALS))
+
+    def seal_change_allowed(self, sim, name, seal, now):
+        """Whether seal name may replace the active seal: not while the same seal has more than the refresh window
+        left or the seal is locked, and not while a seal kept for low health (below) has your health under its
+        line."""
+        if seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock:
             return False
-        if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
-            return False
-        if family == GROUND and sim.ground_ticks:
-            return False
-        return True
+        return not (seal in self.below and seal != name and sim.health is not None
+                    and sim.health < self.below[seal] * sim.max_hp)
 
     def __call__(self, sim, *, on_choice=None):
         used = set()

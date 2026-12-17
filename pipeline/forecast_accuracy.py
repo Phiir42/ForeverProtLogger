@@ -72,7 +72,6 @@ def party_threat_checks(pulls):
 def recent_readings(pulls):
     """Report lines on the addon's recent pull diagnostics: the party threat checks and, per pull, what the client
     let the rotation display read. These rows describe client access and never count as forecasts."""
-    from datetime import datetime
     lines = ["", "## Recent combat diagnostics", "",
              "The addon keeps up to 20 pulls across the account, including fights outside the forecast zone. "
              "These rows describe client access only. They never add forecast pairs. A dash means no "
@@ -91,34 +90,56 @@ def recent_readings(pulls):
              "|---|---|---|---:|---:|---:|---|---|---|---|---|---|---|---|---|---|---|"]
     casts, pairs = [], []
     for pull in reversed(pulls):
-        start = pull.get("start")
-        if not positive(start) or start > 4102444800:
-            continue
-        when = datetime.fromtimestamp(start).strftime("%m-%d %H:%M:%S")
-        for entry in as_list(pull.get("pairCasts")):
-            if (isinstance(entry, dict) and type(entry.get("at")) in (float, int) and isfinite(entry["at"])
-                    and all(isinstance(entry.get(k), str) and entry[k] for k in ("pick", "pair", "first"))
-                    and entry["first"] in (entry["pick"], entry["pair"])):
-                pairs.append((when, entry))
-        for entry in as_list(pull.get("groundCasts")):
-            if isinstance(entry, dict) and type(entry.get("at")) in (float, int) and isfinite(entry["at"]):
-                casts.append((when, entry))
-        reads = pull["reads"]
-        profile = pull.get("profile")
-        peak, last = pull.get("attackers"), pull.get("lastCount")
-        if pull.get("profileSource") == "chosen":
-            profile = f"{profile} (manual)"
-        elif not pull.get("profileSource") and peak == 0 and profile and not pull.get("boss"):
-            profile = "Count unknown (legacy)"
-        if pull.get("bossProfile") and profile:
-            profile = f"{profile} after {pull['bossProfile']}"
-        cells = [when, pull.get("instance") or "Unspecified", profile, peak,
-                 last or None, pull.get("data_snapshot")]
-        cells.extend(reads.get(k) for k in ("casting", "channel", "combat_aura", "stance_count", "stance_forms",
-                                           "advisor_mana", "usable_mana", "ground_macro", "seal_health",
-                                           "ground_button", "opening_mana"))
-        lines.append("| " + " | ".join(str("—" if v is None else v).replace("|", "/").replace("\n", " ")
-                                       for v in cells) + " |")
+        row = _diagnostic_row(pull, casts, pairs)
+        if row is not None:
+            lines.append(row)
+    return lines + _ground_hint_lines(casts) + _pair_lines(pairs)
+
+
+def _diagnostic_row(pull, casts, pairs):
+    """The pull's table row of client readings, or None for a pull without a start time; adds its Consecration
+    hints to casts and its paired hints to pairs as (local time, entry)."""
+    from datetime import datetime
+    start = pull.get("start")
+    if not positive(start) or start > 4102444800:
+        return None
+    when = datetime.fromtimestamp(start).strftime("%m-%d %H:%M:%S")
+    for entry in as_list(pull.get("pairCasts")):
+        if (isinstance(entry, dict) and type(entry.get("at")) in (float, int) and isfinite(entry["at"])
+                and all(isinstance(entry.get(k), str) and entry[k] for k in ("pick", "pair", "first"))
+                and entry["first"] in (entry["pick"], entry["pair"])):
+            pairs.append((when, entry))
+    for entry in as_list(pull.get("groundCasts")):
+        if isinstance(entry, dict) and type(entry.get("at")) in (float, int) and isfinite(entry["at"]):
+            casts.append((when, entry))
+    reads = pull["reads"]
+    profile = _profile_text(pull)
+    peak, last = pull.get("attackers"), pull.get("lastCount")
+    cells = [when, pull.get("instance") or "Unspecified", profile, peak,
+             last or None, pull.get("data_snapshot")]
+    cells.extend(reads.get(k) for k in ("casting", "channel", "combat_aura", "stance_count", "stance_forms",
+                                       "advisor_mana", "usable_mana", "ground_macro", "seal_health",
+                                       "ground_button", "opening_mana"))
+    return "| " + " | ".join(str("—" if v is None else v).replace("|", "/").replace("\n", " ")
+                             for v in cells) + " |"
+
+
+def _profile_text(pull):
+    """The pull's final profile as the addon chose it: manual, legacy count unknown, or after a boss profile."""
+    profile = pull.get("profile")
+    peak = pull.get("attackers")
+    if pull.get("profileSource") == "chosen":
+        profile = f"{profile} (manual)"
+    elif not pull.get("profileSource") and peak == 0 and profile and not pull.get("boss"):
+        profile = "Count unknown (legacy)"
+    if pull.get("bossProfile") and profile:
+        profile = f"{profile} after {pull['bossProfile']}"
+    return profile
+
+
+def _ground_hint_lines(casts):
+    """The Consecration hints before casts, as report lines."""
+    lines = []
     if casts:
         lines += ["", "### Consecration hints before casts", "",
                   "The last 12 readable successes per pull are compared with panel hints at most half a second old. "
@@ -132,6 +153,12 @@ def recent_readings(pulls):
             cells = [entry.get(k) for k in ("recommended", "key", "button", "cast")]
             fields = " | ".join(str(v or "—").replace("|", "/").replace("\n", " ") for v in cells)
             lines.append(f"| {when} | {entry['at']:.1f} | {fields} | {status} |")
+    return lines
+
+
+def _pair_lines(pairs):
+    """The paired recommendations before casts, as report lines."""
+    lines = []
     if pairs:
         lines += ["", "### Paired recommendations before casts", "",
                   "The addon keeps the last 12 pairs per pull where either spell succeeded within 500 ms "
@@ -443,6 +470,29 @@ def validation_report(result):
         lines.append(f"| {r.get('time', r['start'])} | {r.get('zone', '—')} | {r['opening'] or '—'} | "
                      f"{r.get('profile', '—')} | {r.get('enemies', '—')} | {r['predicted']:.1f} | "
                      f"{r['observed']:.1f} | {r['status']} |")
+    lines += _revised_and_mana_lines(result)
+    lines += _objective_lines(result)
+    lines += _starting_mana_lines(result)
+    lines += ["", "## Duration calibration", "",
+              "Each zone, level and profile uses only earlier log sessions to test a median actual-to-baseline "
+              "ratio limited to 0.75–1.25. A correction requires three earlier observations, eight test pulls "
+              "across at least two later sessions and at least 10% lower mean absolute error.", ""]
+    if not result["fits"]:
+        return lines + ["No eligible forecasts yet. Original estimates remain in use."]
+    lines += ["| Zone | Level | Profile | Samples | Tests | Test sessions | Original MAE (s) | Adjusted "
+              "MAE (s) | Applied |",
+              "|---|---:|---|---:|---:|---:|---:|---:|---|"]
+    for r in result["fits"]:
+        scores = f"{r['baseline']:.1f} | {r['candidate']:.1f}" if r["tests"] else "— | —"
+        action = f"{r['factor']:.3f}x" if r["applied"] else "No"
+        lines.append(f"| {r['zone']} | {r['level']} | {r['profile']} | {r['samples']} | {r['tests']} | "
+                     f"{r['sessions']} | {scores} | {action} |")
+    return lines
+
+
+def _revised_and_mana_lines(result):
+    """The error change on revised pulls and the offline mana check, as report lines."""
+    lines = []
     revised = [r for r in result["checks"] if "revised" in r]
     mana = [abs(r["native_mana_error"]) for r in result["checks"] if "native_mana_error" in r]
     if revised:
@@ -455,6 +505,12 @@ def validation_report(result):
               "payment is excluded.",
               "", (f"Mean absolute ending mana error was {mean(mana):.1f} across {len(mana)} matched pulls."
                    if mana else "No native mana pairs with a saved spend estimate yet.")]
+    return lines
+
+
+def _objective_lines(result):
+    """Opening objective mana errors on the same pulls, as report lines."""
+    lines = []
     paired = [r for r in result["checks"] if "native_mana_error" in r and "plan_mana_error" in r]
     if paired:
         lines += ["", "Opening recommendations can change during combat. These errors compare the two "
@@ -468,6 +524,12 @@ def validation_report(result):
                 errors = [r["plan_mana_error"] for r in rows]
                 lines.append(f"| {key.title()} | {len(rows)} | {baseline:.1f} | "
                              f"{mean(map(abs, errors)):.1f} | {mean(errors):+.1f} |")
+    return lines
+
+
+def _starting_mana_lines(result):
+    """The starting mana plans against the full plan, as report lines."""
+    lines = []
     comparisons = [r for r in result["checks"] if "full_mana_error" in r]
     if comparisons:
         lines += ["", "## Starting mana plans", "",
@@ -485,20 +547,6 @@ def validation_report(result):
                     full = mean(abs(r["full_mana_error"]) for r in group)
                     chosen = mean(abs(r["plan_mana_error"]) for r in group)
                     lines.append(f"| {source} | {band}% | {len(group)} | {matches} | {full:.1f} | {chosen:.1f} |")
-    lines += ["", "## Duration calibration", "",
-              "Each zone, level and profile uses only earlier log sessions to test a median actual-to-baseline "
-              "ratio limited to 0.75–1.25. A correction requires three earlier observations, eight test pulls "
-              "across at least two later sessions and at least 10% lower mean absolute error.", ""]
-    if not result["fits"]:
-        return lines + ["No eligible forecasts yet. Original estimates remain in use."]
-    lines += ["| Zone | Level | Profile | Samples | Tests | Test sessions | Original MAE (s) | Adjusted "
-              "MAE (s) | Applied |",
-              "|---|---:|---|---:|---:|---:|---:|---:|---|"]
-    for r in result["fits"]:
-        scores = f"{r['baseline']:.1f} | {r['candidate']:.1f}" if r["tests"] else "— | —"
-        action = f"{r['factor']:.3f}x" if r["applied"] else "No"
-        lines.append(f"| {r['zone']} | {r['level']} | {r['profile']} | {r['samples']} | {r['tests']} | "
-                     f"{r['sessions']} | {scores} | {action} |")
     return lines
 
 

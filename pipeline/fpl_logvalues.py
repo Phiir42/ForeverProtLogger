@@ -253,32 +253,8 @@ def _white_values(out, s, pulls, consts):
 
 def _ability_values(out, name, keys, a, pulls, consts, ctx):
     """Miss, crit and damage fit for one ability from its hits at the snapshot's rank."""
-    ranks_now = ctx.get("ranks_now") or {}
-    # hits at another rank than the snapshot's are left out of the damage values
-    spell = (keys.get("tooltip") or {}).get("spell")
-    want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
-    for p in pulls:
-        r = (p.get("_ranks") or {}).get(spell)
-        if want and r and r[0] != want:
-            k = len((p.get("_hits") or {}).get(name) or [])
-            other += k
-            if k:                          # why each hit is left out, so the reasons add up to the total
-                unverified[r[1] if r[0] == "unverified" else f"cast at {r[0]}"] += k
-        else:
-            use.append(p)
-    out[f"{name}|other_rank_hits"] = other
-    out[f"{name}|unverified_rank_why"] = dict(unverified)
-    misses = sum(a["misses"].values())
-    out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
-    if "miss" in keys:
-        out[keys["miss"]] = finite(a.get("miss_pct"))
-        out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
-    if "crit" in keys:
-        out[keys["crit"]] = finite(a.get("crit_pct"))         # the parser's rate is NaN when nothing landed
-        out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
-    if "crit_mult" in keys and a.get("crit_mult"):
-        out[keys["crit_mult"]] = a["crit_mult"]
-        out[keys["crit_mult"] + "|n"] = a["crits"]
+    use = _same_rank_pulls(out, name, keys, pulls, ctx)
+    _ability_rates(out, name, keys, a)
     pts = [h for p in use for h in ((p.get("_hits") or {}).get(name) or [])]
     out[f"{name}|hits"] = 0
     if not pts:
@@ -298,8 +274,47 @@ def _ability_values(out, name, keys, a, pulls, consts, ctx):
         out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
     elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
         vals = _holy_strike_values(out, name, use, consts, ctx)
-    if not vals:
-        return
+    if vals:
+        _damage_fit(out, name, vals)
+
+
+def _same_rank_pulls(out, name, keys, pulls, ctx):
+    """The pulls whose hits of the ability are at the snapshot's rank; counts the hits left out and why."""
+    ranks_now = ctx.get("ranks_now") or {}
+    # hits at another rank than the snapshot's are left out of the damage values
+    spell = (keys.get("tooltip") or {}).get("spell")
+    want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
+    for p in pulls:
+        r = (p.get("_ranks") or {}).get(spell)
+        if want and r and r[0] != want:
+            k = len((p.get("_hits") or {}).get(name) or [])
+            other += k
+            if k:                          # why each hit is left out, so the reasons add up to the total
+                unverified[r[1] if r[0] == "unverified" else f"cast at {r[0]}"] += k
+        else:
+            use.append(p)
+    out[f"{name}|other_rank_hits"] = other
+    out[f"{name}|unverified_rank_why"] = dict(unverified)
+    return use
+
+
+def _ability_rates(out, name, keys, a):
+    """Attempts, miss and crit rates with their counts, and the crit multiplier."""
+    misses = sum(a["misses"].values())
+    out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
+    if "miss" in keys:
+        out[keys["miss"]] = finite(a.get("miss_pct"))
+        out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
+    if "crit" in keys:
+        out[keys["crit"]] = finite(a.get("crit_pct"))         # the parser's rate is NaN when nothing landed
+        out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
+    if "crit_mult" in keys and a.get("crit_mult"):
+        out[keys["crit_mult"]] = a["crit_mult"]
+        out[keys["crit_mult"] + "|n"] = a["crits"]
+
+
+def _damage_fit(out, name, vals):
+    """Mean damage, spell power and the damage-on-spell-power fit of (spell power, amount, base) points."""
     n = len(vals)
     bk = buckets([(v[0], v[1]) for v in vals])
     msp = sum(v[0] for v in vals) / n
@@ -344,6 +359,13 @@ def _holy_strike_values(out, name, use, consts, ctx):
 def _cast_values(out, s, ab, pulls, consts, ctx):
     """Cast rates, costs, mana income, constant damage from others, absorbs and pull timing."""
     T = s.get("combat_s") or 0
+    _cast_rates(out, s, ab, consts, T)
+    _other_damage(out, s, ab, pulls, consts, ctx, T)
+    _mana_and_timing(out, s, pulls, consts, T)
+
+
+def _cast_rates(out, s, ab, consts, T):
+    """Judgement and Holy Strike cooldowns in use, Consecration uptime and logged mana costs over T combat seconds."""
     cs = s.get("casts") or {}
     jof = ab.get(consts["names"]["judgement_damage"])
     j_att = (jof["hits"] + jof["crits"] + sum(jof["misses"].values())) if jof else 0
@@ -358,6 +380,11 @@ def _cast_values(out, s, ab, pulls, consts, ctx):
     for name in ("Judgement", "Holy Strike", "Consecration", "Holy Shield", "Seal of Fury"):
         if name in cs:
             out[f"cast|{name}|log_cost"] = cs[name].get("mean_cost")
+
+
+def _other_damage(out, s, ab, pulls, consts, ctx, T):
+    """Time out of the five-second rule, Murloc share, shield spike damage, constant damage from others, and the
+    share of Seal of Fury damage absorbed."""
     out["OUT5_FRAC"] = s.get("OUT5_FRAC")
     hits = sum(p.get("eye_hits", {}).get("total", 0) for p in pulls)
     out["MURLOC_SHARE"] = sum(p.get("eye_hits", {}).get("murloc", 0) for p in pulls) / hits if hits else 0.
@@ -379,6 +406,10 @@ def _cast_values(out, s, ab, pulls, consts, ctx):
     absorbed = sum(p.get("_absorbed", 0) for p in pulls)
     out["seal_damage"], out["absorbed"] = seal, absorbed
     out["ABSORB_EFF"] = absorbed / seal if seal and ctx.get("absorbs_read") else None
+
+
+def _mana_and_timing(out, s, pulls, consts, T):
+    """Shield Specialization refund, Mana Spring income, pull length, interval and starting mana."""
     g = s.get("mana_gains") or {}
     ss = g.get(consts["names"]["shield_spec"])
     maxes = [p["mana"]["max"] for p in pulls if p["mana"]["max"]]

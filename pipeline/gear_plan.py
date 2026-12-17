@@ -288,11 +288,10 @@ def set_table(rows):
     return out
 
 
-def render(cache, rows, places, source, harder_note=""):
-    """The plan as Markdown."""
+def _intro(cache, rows, source, harder_note):
+    """The plan's title, how scores are made, and the notes and tables that apply before the place lists."""
     profiles = cache["profiles"]
     pulls = sum(p["samples"] for p in profiles)
-    has_harder = any(r["harder"] is not None for r in rows)
     mark = any(r["set_slot"] for r in rows)
     history = [p for p in profiles if p.get("enemy_history")]
     sample = ("averaged by the weight of each encounter profile" if history
@@ -335,22 +334,31 @@ def render(cache, rows, places, source, harder_note=""):
         for r in sorted(conditional, key=lambda r: (r["req_level"], -r["score"])):
             out.append(f"| {r['name']} | {r['slot']} | {r['req_level']} | {fmt(r['score'])} | "
                        f"{fmt(r['no_stacks'])} | {fmt(r['full_stacks'])} | {r['place']} |")
-    out += encounter_upgrades(rows, profiles)
-    out += ["", "## Places compared", "",
-            "Each total adds the best item per slot that beats the worn one. \"Usable now\" counts items you can "
-            f"equip at level {cache['level']} from places whose level range starts at most {NEAR} levels above you. "
-            "The expected gain per clear multiplies each of those best items by its drop chance and leaves out "
-            "quest rewards.", "",
-            "| Place | Levels | Listed | Usable now | All levels | " + ("Harder enemies | " if has_harder else "")
-            + "Expected per clear | Best items |",
-            "|---|---|---:|---:|---:|" + ("---:|" if has_harder else "") + "---:|---|"]
-    summaries = place_summaries(rows, places, cache["level"])
+    return out
+
+
+def _places_table(cache, summaries, has_harder):
+    """The table of places with their listed items and gain totals."""
+    out = ["", "## Places compared", "",
+           "Each total adds the best item per slot that beats the worn one. \"Usable now\" counts items you can "
+           f"equip at level {cache['level']} from places whose level range starts at most {NEAR} levels above you. "
+           "The expected gain per clear multiplies each of those best items by its drop chance and leaves out "
+           "quest rewards.", "",
+           "| Place | Levels | Listed | Usable now | All levels | " + ("Harder enemies | " if has_harder else "")
+           + "Expected per clear | Best items |",
+           "|---|---|---:|---:|---:|" + ("---:|" if has_harder else "") + "---:|---|"]
     for s in summaries:
         cells = [s["name"], str(s["levels"]), f"{s['listed']} of {s['scored']}", total(s["now"]), total(s["total"])]
         if has_harder:
             cells.append(total(s["harder"]))
         cells += [total(s["expected"]), ", ".join(f"{r['name']} ({fmt(r['score'])})" for r in s["top"]) or "—"]
         out.append("| " + " | ".join(cells) + " |")
+    return out
+
+
+def _place_sections(profiles, summaries, has_harder):
+    """One section per place listing each scored item."""
+    out = []
     by = " / ".join(p["label"] for p in profiles)
     for s in summaries:
         if not s["rows"]:
@@ -367,16 +375,33 @@ def render(cache, rows, places, source, harder_note=""):
                 cells.append(fmt(r["harder"]))
             cells += [r["stats"], source_text(r), "; ".join(u.rstrip(". ") for u in r["unscored"])]
             out.append("| " + " | ".join(cells) + " |")
-    out += ["", "## Upgrade order by slot", "",
-            "Each row beats every item of its slot with a lower required level. The difference between two scores "
-            "of one slot is the gain of one item over the other.", "",
-            "| Slot | From level | Item | Score | " + ("Harder enemies | " if has_harder else "") + "Where |",
-            "|---|---:|---|---:|" + ("---:|" if has_harder else "") + "---|"]
+    return out
+
+
+def _upgrade_order(rows, has_harder):
+    """The upgrade order by slot."""
+    out = ["", "## Upgrade order by slot", "",
+           "Each row beats every item of its slot with a lower required level. The difference between two scores "
+           "of one slot is the gain of one item over the other.", "",
+           "| Slot | From level | Item | Score | " + ("Harder enemies | " if has_harder else "") + "Where |",
+           "|---|---:|---|---:|" + ("---:|" if has_harder else "") + "---|"]
     for r in progression(rows):
         cells = [slot_text(r), str(r["req_level"]), r["name"], scored(r)]
         if has_harder:
             cells.append(fmt(r["harder"]))
         out.append("| " + " | ".join(cells + [f"{r['place']}: {source_text(r)}"]) + " |")
+    return out
+
+
+def render(cache, rows, places, source, harder_note=""):
+    """The plan as Markdown."""
+    has_harder = any(r["harder"] is not None for r in rows)
+    summaries = place_summaries(rows, places, cache["level"])
+    out = _intro(cache, rows, source, harder_note)
+    out += encounter_upgrades(rows, cache["profiles"])
+    out += _places_table(cache, summaries, has_harder)
+    out += _place_sections(cache["profiles"], summaries, has_harder)
+    out += _upgrade_order(rows, has_harder)
     return "\n".join(out + set_table(rows)) + "\n"
 
 

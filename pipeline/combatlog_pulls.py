@@ -611,9 +611,19 @@ class Parser:
     def collect(self, e, p, src_me, dst_me, hostile_src, hostile_dst):
         """Add event e to pull p: the attackers and their swings, incoming melee and spells, your white swings, your
         abilities with their unmitigated sizes, casts with their mana costs and mana gains."""
-        ev, names = e.ev, self.names
-        # attackers
-        if dst_me and hostile_src and (ev in DAMAGE_EVENTS or ev in MISS_EVENTS):
+        if dst_me and hostile_src:
+            self._from_enemy(e, p)
+        if src_me:
+            if hostile_dst:
+                self._at_enemy(e, p)
+            self._own_cast(e, p)
+        if dst_me:
+            self._mana_gain_or_death(e, p)
+
+    def _from_enemy(self, e, p):
+        """An enemy's swing or spell at you: its attacker record, then the incoming melee or spell."""
+        ev = e.ev
+        if ev in DAMAGE_EVENTS or ev in MISS_EVENTS:
             a = p["attackers"].setdefault(e.src, dict(name=e.src_name, npc_id=npc_id(e.src), level=None,
                                                       armor=None, swings=0, specials=0))
             info = self.unit_info.get(e.src)
@@ -623,39 +633,34 @@ class Parser:
                 a["swings"] += 1
             else:
                 a["specials"] += 1
-
-        # incoming melee
-        if dst_me and hostile_src and ev in ("SWING_DAMAGE", "SWING_MISSED"):
+        if ev in ("SWING_DAMAGE", "SWING_MISSED"):
             self._incoming_swing(e, p)
-
-        # incoming specials and spells
-        if dst_me and hostile_src and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE",
-                                             "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "RANGE_MISSED"):
+        if ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE",
+                  "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "RANGE_MISSED"):
             self._incoming_spell(e, p)
 
+    def _at_enemy(self, e, p):
+        """Your hit or miss on an enemy: creature-specific hit counts, white swings and abilities."""
+        ev, names = e.ev, self.names
         # Count landed hits by target for creature-specific item damage. Exclude
         # secondary damage from seals, retaliation, and the item itself.
-        if src_me and hostile_dst and (ev == "SWING_DAMAGE" or (
-                ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE") and
-                e.spell_name in ("Holy Strike", names["judgement_damage"], names["consecration"]))):
+        if ev == "SWING_DAMAGE" or (ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE") and
+                                    e.spell_name in ("Holy Strike", names["judgement_damage"],
+                                                     names["consecration"])):
             counts = p.setdefault("eye_hits", {"total": 0, "murloc": 0})
             counts["total"] += 1
             # Blindlight Murloc, Muckdweller, Oracle and Gelihast.
             if npc_id(e.dst) in (4818, 4819, 4820, 6243) or "murloc" in (e.dst_name or "").lower():
                 counts["murloc"] += 1
-
-        # my white swings
-        if src_me and hostile_dst and ev in ("SWING_DAMAGE", "SWING_MISSED"):
+        if ev in ("SWING_DAMAGE", "SWING_MISSED"):
             self._white_swing(e, p)
-
-        # my abilities
-        if src_me and hostile_dst and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD",
-                                             "RANGE_DAMAGE", "SPELL_MISSED", "SPELL_PERIODIC_MISSED",
-                                             "DAMAGE_SHIELD_MISSED"):
+        if ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE", "SPELL_MISSED",
+                  "SPELL_PERIODIC_MISSED", "DAMAGE_SHIELD_MISSED"):
             self._ability(e, p)
 
-        # casts and mana costs
-        if src_me and ev == "SPELL_CAST_SUCCESS":
+    def _own_cast(self, e, p):
+        """Your cast with its mana cost and the first cast's mana reading, or your extra attacks."""
+        if e.ev == "SPELL_CAST_SUCCESS":
             c = p["casts"].setdefault(e.spell_name, dict(ids=[], n=0, cost=0, times=[]))
             if e.spell_id not in c["ids"]:
                 c["ids"].append(e.spell_id)
@@ -665,17 +670,17 @@ class Parser:
                 c["cost"] += log_num(e.adv[A_COST])
                 if p["mana"]["first_cast"] is None and log_num(e.adv[A_PTYPE]) == 0:
                     p["mana"]["first_cast"] = log_num(e.adv[A_POW])
-
-        if src_me and ev == "SPELL_EXTRA_ATTACKS":
+        if e.ev == "SPELL_EXTRA_ATTACKS":
             p["extra_attacks"][e.spell_name] += log_num(e.sfx[0]) if e.sfx else 1
 
-        # mana gains
-        if dst_me and ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE") and len(e.sfx) >= 3 \
-                and log_num(e.sfx[2]) == 0:
+    @staticmethod
+    def _mana_gain_or_death(e, p):
+        """Mana you gained (power type 0), or your death."""
+        ev = e.ev
+        if ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE") and len(e.sfx) >= 3 and log_num(e.sfx[2]) == 0:
             g = p["mana_gains"].setdefault(e.spell_name, dict(n=0, amount=0.0, over=0.0, src=e.src_name))
             g["n"] += 1
             g["amount"] += float(e.sfx[0])
             g["over"] += float(e.sfx[1])
-
-        if ev == "UNIT_DIED" and dst_me:
+        if ev == "UNIT_DIED":
             p["health"]["died"] = True
