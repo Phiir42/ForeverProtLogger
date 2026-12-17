@@ -11,15 +11,17 @@
 # Why Codex resumes: in `codex exec` a reviewer can end its first turn with a partial report although nothing is near
 # a limit (Chris's FireRed walkthrough, 27 October 2026). Resuming the same session with a "continue" prompt makes it
 # finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
+USAGE="usage: sh tools/review.sh <codex|claude|--cleanup> <pull request number>"
+case "$2" in ''|*[!0-9]*) echo "$USAGE"; exit 2;; esac
 if [ "$1" = "--cleanup" ]; then
   REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
   WT="$REPO-review-$2"
-  git -C "$REPO" worktree remove --force "$WT" && git -C "$REPO" branch -D -q "review-pr-$2" && echo "removed $WT"
+  # Without --force, git refuses to remove a worktree that holds changes.
+  git -C "$REPO" worktree remove "$WT" && git -C "$REPO" branch -D -q "review-pr-$2" && echo "removed $WT"
   exit
 fi
 AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
-case "$AGENT" in codex|claude) ;; *) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
-case "$PR" in ''|*[!0-9]*) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
+case "$AGENT" in codex|claude) ;; *) echo "$USAGE"; exit 2;; esac
 # REPO is the main checkout (C:/CharacterExport) even when this script runs from a linked worktree: the .venv and the
 # reports live there.
 REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
@@ -27,7 +29,9 @@ WT="$REPO-review-$PR"
 OUT="$REPO/inputs/review"; mkdir -p "$OUT"; REPORT="$OUT/pr-$PR.md"; LOG="$OUT/pr-$PR.log"
 git -C "$REPO" fetch -q origin "+refs/pull/$PR/head:refs/heads/review-pr-$PR" master || exit 1
 [ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" "review-pr-$PR" || exit 1
-git -C "$WT" checkout -q --detach "review-pr-$PR"
+git -C "$WT" checkout -q --detach "review-pr-$PR" || { echo "could not check out pull request $PR in $WT"; exit 1; }
+[ "$(git -C "$WT" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse "review-pr-$PR")" ] || {
+  echo "$WT is not at pull request $PR's head"; exit 1; }
 HEAD=$(git -C "$WT" rev-parse --short HEAD); BASE=$(git -C "$WT" merge-base HEAD origin/master | cut -c1-7)
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
 in the current folder (git diff $BASE...HEAD). Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md
@@ -36,30 +40,34 @@ their results and what you could not check. Run Python with $REPO/.venv/Scripts/
 commit or push. This run is unattended and has no time limit: a partial report is a failed run. Begin your final
 message with DONE, or BLOCKED: <reason> only if a file you must read or a command you must run is unavailable."
 cd "$WT" || exit 1
+rm -f "$REPORT" "$REPORT.post"   # a report left from an earlier run must never be posted for this one
 if [ "$AGENT" = codex ]; then
   MODEL=gpt-6.3-astra; EFFORT=medium
   echo "$PROMPT" | codex exec -m $MODEL -c model_reasoning_effort="$EFFORT" -s workspace-write -C "$WT" \
-    -o "$REPORT" - > "$LOG" 2>&1
+    -o "$REPORT" - > "$LOG" 2>&1 || { echo "codex exec failed; see $LOG"; exit 1; }
   SID=$(grep -m1 "session id:" "$LOG" | awk '{print $3}'); ROUND=1
   while [ $ROUND -lt "$MAX_ROUNDS" ] && [ -n "$SID" ]; do
     case "$(head -c 10 "$REPORT" 2>/dev/null)" in DONE*|BLOCKED*) break;; esac
     ROUND=$((ROUND + 1)); echo "round $ROUND (session $SID)" >> "$LOG"
     # resume falls back to the configured model unless the model and effort are passed again.
     codex exec resume "$SID" -m $MODEL -c model_reasoning_effort="$EFFORT" -c sandbox_mode="workspace-write" \
-      -o "$REPORT" "You stopped before the review was done. Continue and finish the whole review now. Begin your final message with DONE, or BLOCKED: <reason>." >> "$LOG" 2>&1
+      -o "$REPORT" "You stopped before the review was done. Continue and finish the whole review now. Begin your final message with DONE, or BLOCKED: <reason>." >> "$LOG" 2>&1 \
+      || { echo "codex exec resume failed; see $LOG"; exit 1; }
   done
   WHO="Codex CLI ($MODEL, $EFFORT effort, $ROUND round(s))"
 else
   MODEL=claude-opus-5-5; EFFORT=medium
   claude --print "$PROMPT" --model $MODEL --effort $EFFORT --permission-mode bypassPermissions \
-    --no-session-persistence --output-format text > "$REPORT" 2> "$LOG"
+    --no-session-persistence --output-format text > "$REPORT" 2> "$LOG" || {
+    echo "claude failed; its output is in $REPORT and $LOG"; mv "$REPORT" "$REPORT.failed"; exit 1; }
   WHO="Claude Code CLI ($MODEL, $EFFORT effort)"
 fi
 [ -s "$REPORT" ] || { echo "the reviewer wrote no report; see $LOG"; exit 1; }
+# The prompt asks the reviewer to begin its final message with DONE or BLOCKED; anything else is an unfinished review.
+case "$(head -c 10 "$REPORT")" in DONE*|BLOCKED*) ;; *) echo "the review did not finish; see $REPORT and $LOG"; exit 1;; esac
 { echo "Independent review of $HEAD by $WHO, launched by tools/review.sh."; echo; cat "$REPORT"; } > "$REPORT.post"
-if command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/ForeverProtLogger --body-file "$REPORT.post"; then
-  echo "posted the review on pull request $PR"
-else
-  echo "gh did not post it; post $REPORT.post on pull request $PR"
+if ! { command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/ForeverProtLogger --body-file "$REPORT.post"; }
+then
+  echo "gh did not post the review; post $REPORT.post on pull request $PR"; exit 1
 fi
-echo "report: $REPORT; once the pull request is merged: sh tools/review.sh --cleanup $PR"
+echo "posted the review on pull request $PR; report: $REPORT; once the pull request is merged: sh tools/review.sh --cleanup $PR"
