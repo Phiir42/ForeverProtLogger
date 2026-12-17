@@ -135,7 +135,7 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
 2,367 KB at 0.5.68.
 
 The PC archive retains older snapshots. The addon keeps 30 and has no dedicated mana recorder.
-See the [0.5.127 mock comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-16.md#addon-work-per-minute).
+See the [0.5.127 mock comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#addon-work-per-minute).
 
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and

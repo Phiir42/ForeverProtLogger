@@ -110,7 +110,7 @@ Group merges so a table build can finish. Check `inputs/auto/last-update.md` and
 
 OpenAI Codex implemented and self-reviewed the overnight changes through
 `codex/bleed-resist` at `50de6a7` (PR 265, addon 0.5.130). See the
-[independent review of 499b3f1](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/reviews/review-499b3f1.md) for findings and responses.
+[independent review of 499b3f1](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/reviews/review-499b3f1.md) for findings and responses.
 The isolated suite ran 2,181 tests with seven local fixture skips. Ruff and Luacheck passed. On 17 December the
 full suite on master ran 2,416 tests with 28 skips on a cloud checkout without game data.
 The 06:24 build on master `b99e40b` installed snapshot 255 at level 52 with a six-second
@@ -123,7 +123,7 @@ four-piece set heal in Alcaz and the recorded Mortal Strike windows. Check the n
 build after the service finishes its current refresh.
 The PC archive held 200 snapshots before PR 219 merged. The addon keeps 30.
 
-See [16 December validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-16.md) for Alcaz, trinkets, Shieldsworn,
+See [16 December validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md) for Alcaz, trinkets, Shieldsworn,
 event comparisons and panel cost. The two clears share one recording. The level 52 build uses
 snapshot 255. The event simulator supplies live priorities, seals, boss openers and measured
 stat weights. `model/cast_replay.py` checks fixed schedules. The analytical gear model still
@@ -153,7 +153,7 @@ supplies some effect and weapon values, set comparisons and fallback weights.
 ## Open items from review 7, 17 December 2026
 
 Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
-service task runs this code since 05:01 UTC. The [review 7 report](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/reviews/review-7-2026-12-17.md) (an independent
+service task runs this code since 05:01 UTC. The [review 7 report](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/reviews/review-7-2026-12-17.md) (an independent
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 

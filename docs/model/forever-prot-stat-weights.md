@@ -108,7 +108,7 @@ Caps:
 | Exorcism rank 4 | 308–343 Holy, 212 mana, instant, 15 s cooldown, 30 yd, undead and demons only. |
 | Hammer of Wrath rank 1 | 308–337 Holy, 295 mana, 1 s cast, 6 s cooldown, 30 yd, below 20% health. |
 | Devotion Aura rank 5 | +505 armor to the party within 30 yd. |
-| Holy Shield rank 2 / Redoubt 5/5 | Both add 30% block against enemies in front of you. An enemy behind you is never dodged, parried or blocked, so over every swing the logs show less ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)). |
+| Holy Shield rank 2 / Redoubt 5/5 | Both add 30% block against enemies in front of you. An enemy behind you is never dodged, parried or blocked, so over every swing the logs show less ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)). |
 
 ## Block value: how it adds up
 
@@ -184,7 +184,7 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
   - Fully absorbed swings hiding blocks: +18% and +21% even counting all of them.
   - Diminishing returns when stacked: both up gave slightly more than the sum.
 
-  The cause, found on 11 December: these rates run over every swing, and an enemy behind you is never blocked. Over the swings from the front, with the blocks a full absorb hides counted, both bonuses are 30 points ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)).
+  The cause, found on 11 December: these rates run over every swing, and an enemy behind you is never blocked. Over the swings from the front, with the blocks a full absorb hides counted, both bonuses are 30 points ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)).
   - Scaling with level.
   - Buff windows outlasting the buff.
   - Unblockable mobs.
@@ -197,7 +197,7 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
   - Holy Shield: 90.6 + 0.059 × SP (± 0.009).
   - Retribution Aura: 12.4 + 0.056 × SP.
   - Consecration: 17.6 + 0.037 × SP per tick (Crusader bonus implies 0.042); extra targets past four take about 6.
-  - Holy Strike: the tables here used 0.43 per SP, taken from the Crusader bonus (+54 = 0.43 × 127). Measured since: 0.1875 per SP (rank 6's tooltip slope) with the weapon part's attack power over a 2.4 s swing; the +54 is the debuff's own 42.9% on Holy Strike ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-08-to-11.md#holy-strike)).
+  - Holy Strike: the tables here used 0.43 per SP, taken from the Crusader bonus (+54 = 0.43 × 127). Measured since: 0.1875 per SP (rank 6's tooltip slope) with the weapon part's attack power over a 2.4 s swing; the +54 is the debuff's own 42.9% on Holy Strike ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-08-to-11.md#holy-strike)).
   - Tooltips include spell power.
 - The 4 Dec cut reduced coefficients for Seal of Fury, Judgement of Fury and Holy Shield. 0.429 × 0.82 = 0.35 and 0.08 × 0.82 = 0.066, matching the Judgement and Holy Shield fits. Consecration (0.042) kept its Classic value.
 - Judgement of the Crusader: acts as +127 spell power against the judged target, except on Holy Strike (+42.9% of the 127), and doesn't affect Retribution Aura. Judgement of Fury doesn't remove it. Details are in the [rotation guide](forever-prot-rotation.md#judgement-of-the-crusader).
@@ -237,7 +237,7 @@ Talents in the model:
 
 The logs settled on 9 Dec that Righteous Fury's bonuses multiply: Holy threat ×1.8 × 1.9 = ×3.42. The threat samples beside the log in 31 Wailing Caverns pulls give white swings 1.805 ± 0.029 and Holy damage 3.463 ± 0.060 threat per damage with Righteous Fury up, a Holy-to-physical ratio of 1.92: multiplying predicts 1.90, adding 1.50. With it down both read 1.00. Before 9 Dec the model added them (×2.7).
 
-Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-08-to-11.md#december-tuning-in-the-archived-logs)
+Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-08-to-11.md#december-tuning-in-the-archived-logs)
 
 Still assumed:
 - 15% of incoming damage is magic.

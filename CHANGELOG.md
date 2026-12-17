@@ -544,6 +544,6 @@
 
 ## Earlier entries
 
-- [16 December through 0.5.124](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-16-through-124.md)
-- [15 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-15.md)
-- [14 December and earlier](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-08-to-14.md)
+- [16 December through 0.5.124](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-16-through-124.md)
+- [15 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-15.md)
+- [14 December and earlier](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-08-to-14.md)
