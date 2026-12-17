@@ -109,7 +109,6 @@ module = [
     "pipeline.level_crit",
     "pipeline.level_gap_outcomes",
     "pipeline.live_encounters",
-    "pipeline.mana_audit",
     "pipeline.mana_order",
     "pipeline.modifier_events",
     "pipeline.parse_combatlog",
