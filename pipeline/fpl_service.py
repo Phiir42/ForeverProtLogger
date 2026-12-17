@@ -54,7 +54,8 @@ LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their 
 # They take about 35 s; the full suite runs on GitHub for every pull request.
 FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
               "tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
-              "tests.test_workarounds", "tests.test_fpl_service")
+              "tests.test_workarounds", "tests.test_fpl_service", "tests.test_table_format", "tests.test_run_orders",
+              "tests.test_whole_runs")
 # requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
 # three installs the lock.
 LOCK = "requirements.lock"

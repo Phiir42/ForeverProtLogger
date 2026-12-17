@@ -1,6 +1,6 @@
-# Runs the unit tests, coverage and the two linters (docs/repo-standard.md). The runners have no game install,
-# SavedVariables or combat logs, so the tests that read recorded data skip here; run the full suite locally for
-# those. The PC service installs a commit only after every job named in .github/required-checks.txt passed.
+# Runs the unit tests, coverage and the lint job (ruff, mypy, luacheck; docs/repo-standard.md). The runners have
+# no game install, SavedVariables or combat logs, so the tests that read recorded data skip here; run the full
+# suite locally for those. The PC service installs a commit only after every job named in .github/required-checks.txt passed.
 name: tests
 
 on:

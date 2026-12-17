@@ -116,6 +116,42 @@ class Choice(unittest.TestCase):
         self.assertIn("| -19.98% ± 0.00 | -9.98% ± 0.00 | +0.00% ± 0.00 | +0.00 |", line)
         self.assertTrue(line.endswith("| yes |"))
 
+    def test_auto_writes_the_picks_and_skips_an_unchanged_key(self):
+        from types import SimpleNamespace
+        template = SimpleNamespace(base=SimpleNamespace(char={"LEVEL": 52}, spells={ps.JUDGE: None}))
+        sessions = {"2026-12-01": dict(rows=[dict(level=52)])}
+        with tempfile.TemporaryDirectory() as tmp:
+            work, log = Path(tmp), Path(tmp) / "WoWCombatLog-120126_200000.txt"
+            log.write_text("", encoding="utf-8")
+            (work / "dungeon-history.json").write_text("{}", encoding="utf-8")
+            played = []
+            with patch("pipeline.fpl_common.load_constants", return_value={}), \
+                    patch("pipeline.fpl_sv.load_sv", return_value={}), \
+                    patch("pipeline.run_predictions.template", return_value=(template, work / "t.json")), \
+                    patch("pipeline.run_predictions.log_for", return_value=log), \
+                    patch.object(ro.rx, "history", return_value=sessions), \
+                    patch.object(ro, "installed", return_value={"2-4 attackers": {"threat": (ORDER, False)}}), \
+                    patch.object(ro, "code_files", return_value=[]), \
+                    patch.object(ro, "play_logs", side_effect=lambda *a, **k: played.append(a) or self.full_rows()):
+                first = ro.auto(work, runs=6, workers=1, sv=work / "sv.lua")
+                second = ro.auto(work, runs=6, workers=1, sv=work / "sv.lua")
+            self.assertEqual(first, "Whole-run orders: 4 runs; new picks for 2-4 attackers.")
+            self.assertEqual(second, "Whole-run orders unchanged.")
+            self.assertEqual(len(played), 1)
+            saved = json.loads((work / ro.wr.RUN_ORDERS).read_text(encoding="utf-8"))
+            self.assertEqual((saved["level"], saved["runs"], saved["logs"]), (52, 4, [log.name]))
+            self.assertIn("## 2-4 attackers", (work / "run-orders.md").read_text(encoding="utf-8"))
+
+    def test_auto_without_near_runs(self):
+        from types import SimpleNamespace
+        template = SimpleNamespace(base=SimpleNamespace(char={"LEVEL": 52}, spells={}))
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("pipeline.fpl_common.load_constants", return_value={}), \
+                patch("pipeline.fpl_sv.load_sv", return_value={}), \
+                patch("pipeline.run_predictions.template", return_value=(template, None)), \
+                patch.object(ro.rx, "history", return_value={"old": dict(rows=[dict(level=20)])}):
+            self.assertEqual(ro.auto(Path(tmp), sv=Path(tmp) / "sv.lua"), "No near dungeon run in the history.")
+
     def test_digest_changes_with_a_log_size_and_the_extra_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, data = Path(tmp) / "WoWCombatLog.txt", Path(tmp) / "history.json"

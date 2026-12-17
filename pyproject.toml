@@ -26,9 +26,11 @@ source = ["pipeline", "model"]
 patch = ["subprocess"]
 parallel = true
 relative_files = true
+branch = true                 # an `if` whose false side never runs counts as partly covered
 
 [tool.coverage.report]
-fail_under = 83
+# Statements and branches together (branch = true); the suite covers 82.7% of both.
+fail_under = 82
 skip_empty = true
 
 [tool.mypy]

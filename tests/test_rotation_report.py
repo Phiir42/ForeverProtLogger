@@ -71,6 +71,39 @@ class RotationComparison(unittest.TestCase):
         self.assertIn("no common order", skipped[88])
         self.assertEqual(result["boss_identities"], {"Other": {"npcs": [55]}})
 
+    def test_report_lists_each_group_its_comparisons_and_pulls(self):
+        def outcome(threat, mana, lowest=0.5, issues=()):
+            return dict(threat=threat, taken=100.0, ending_mana=mana, lowest=lowest, issues=list(issues))
+        pulls = [dict(index=3, duration=20.0, actual=outcome(4000, 300, issues=[(1.5, "Judgement", "no mana")]),
+                      policy=outcome(4400, 250), search=outcome(4500, 240), matched=None, holdout=outcome(4300, 260)),
+                 dict(index=4, duration=10.0, actual=outcome(2000, 500, lowest=None), policy=outcome(2100, 450),
+                      search=outcome(2150, 440), matched=None, holdout=None)]
+        profile = dict(pulls=pulls, policies_tested=12, reserve=True,
+                       priority=["Judgement", "Consecration(Rank 4)", "Consecration(Rank 3)", "Holy Shield"],
+                       spacing_trials=[dict(ms=100, held=[None]),
+                                       dict(ms=200, held=[dict(base=dict(threat=100.0), fitted=dict(threat=110.0))])],
+                       coverage=dict(possible=[10, 6], seen=[7, 5]))
+        result = dict(zone="Maraudon", snapshot=216, level=51, runs=8, formulas=False, trainer_check=["Exorcism"],
+                      skipped_pulls=[dict(log="log", index=9, reason="no starting mana")],
+                      profiles={"2-4 attackers": profile}, seals=None)
+        text = report.describe(result)
+        self.assertIn("Maraudon, snapshot 216, level 51. Each pull uses 8 event trials per priority with the "
+                      "export's measured damage.", text)
+        self.assertIn("Check with a trainer for Exorcism.", text)
+        self.assertIn("Excluded pull 9 (no starting mana).", text)
+        self.assertIn("2 pulls, 12 orders tested. Judgement > Consecration(Rank 4) > Holy Shield", text)
+        self.assertIn("try the cheaper learned Consecration ranks", text)
+        self.assertIn("reserves Holy Shield mana", text)
+        self.assertIn("| Recorded | 2 | 200.0 | 6.7 | 400 | Unknown |", text)
+        self.assertIn("| Held out | 1 | 215.0 | 5.0 | 260 | 50.0% |", text)
+        self.assertNotIn("| Mana matched |", text)
+        self.assertIn("| 3 | 200.0 | 220.0 | 300 | 250 | 1.50s Judgement (no mana) |", text)
+        self.assertIn("| 4 | 200.0 | 210.0 | 500 | 450 | None |", text)
+        self.assertIn("At 100 ms between casts there was no eligible held-out comparison.", text)
+        self.assertIn("At 200 ms between casts, fitting for that gap changed held-out threat by +10.0% over 1 of 2",
+                      text)
+        self.assertIn("reached 12 of 16 estimated target opportunities", text)
+
     def test_excluded_boss_keeps_identity_and_cumulative_plan_without_measured_pulls(self):
         from types import SimpleNamespace
         from unittest.mock import patch
