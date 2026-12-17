@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- CI refuses an accuracy benchmark baseline that gets worse unless the change adds a reason for that score
+  (`tests/baseline_guard.py`). `tests/test_owner_rules.py` checks from the addon source that no Blizzard unit or aura
+  frame is named or hooked, that `AuraContainer` frames hang from the addon's own frames, that there is no
+  `Dispel.lua`, and that chat output comes only from slash commands and the say and debug helpers.
 - REVIEW.md defines what a review counts as a failure and how pull requests are reviewed: Codex reviews Claude's,
   Claude reviews Codex's, and a repeat-bug audit runs every 50 pull requests. `tools/review.sh` launches the
   reviewer's CLI on the PC in its own worktree and posts its report on the pull request. AGENTS.md states the
