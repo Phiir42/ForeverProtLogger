@@ -148,7 +148,7 @@ def evaluate(ctx, ranks, full=False):
 
 def shortlist(ctx, probes, keep):
     """Retain the strongest orders of each probe using the same survival checks as the full search."""
-    lists = {m: {} for m in ctx.mobs}
+    lists: dict[int, dict[tuple[tuple[str, ...], bool], None]] = {m: {} for m in ctx.mobs}
     for ranks in probes:
         for mobs in ctx.mobs:
             rows = priorities(ctx, ranks, mobs)
@@ -258,7 +258,7 @@ def search(ctx, runner, start, points, beam=6, weights=None):
     base = runner.run([ctx.saved])[0]
     if base is None:
         raise ValueError("the saved build has no priority that runs in every fight")
-    levels = [dict() for _ in range(points + 1)]
+    levels: list[dict[tuple[int, ...], dict]] = [dict() for _ in range(points + 1)]
     levels[0][ctx.key(start)] = dict(ranks=dict(start), parents=[])
 
     def add(level, ranks, parent, step):
@@ -501,7 +501,7 @@ def nearby(context_args, moves=2, legacy=16, priorities=12, jobs=1):
     if base_metrics is None:
         raise ValueError("the saved build cannot run in every fight")
     base = rates(base_metrics)
-    rows = {points: [] for points in limits}
+    rows: dict[int, list[tuple[dict[str, int], tuple[float, ...], dict]]] = {points: [] for points in limits}
     for ranks, m in zip(builds, metrics):
         if m is not None:
             rows[sum(ranks.values())].append((ranks, rates(m), m))
