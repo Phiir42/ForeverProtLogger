@@ -95,7 +95,8 @@ for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
 local function scoreProfile(profile, forBuff)
     local scores = FPLGearScores
     if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
-    local guid = UnitGUID("player")
+    local read, guid = pcall(UnitGUID, "player")
+    if not read then guid = nil end
     if not plainString(guid) or guid ~= scores.character_guid then return nil end
     for _, p in ipairs(scores.profiles) do
         if type(p) == "table" and p.label == profile.label then return p end
@@ -161,7 +162,8 @@ end
 local function advice()
     local a = FPLAdvice
     if type(a) ~= "table" then return nil end
-    local guid = UnitGUID("player")
+    local read, guid = pcall(UnitGUID, "player")
+    if not read then guid = nil end
     if not plainString(guid) or guid ~= a.character_guid then return nil end
     return a
 end
