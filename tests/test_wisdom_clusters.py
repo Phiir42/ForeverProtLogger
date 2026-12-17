@@ -140,9 +140,10 @@ class WisdomPairs(unittest.TestCase):
             path = Path(folder) / "test.txt"
             path.write_text("".join(f"12/9/2026 22:00:00.{t:03d}-5  {event}\n" for t, event in events),
                             encoding="utf-8")
-            rows = {r["effect"]: r for r in wc.scan_pairs(path, me)}
+            hits, gains, weapon = wc.read(path, me)
+            rows = {r["effect"]: r for r in wc.count_pairs(hits, gains)}
             training = wc.scan(path, me)
         self.assertEqual((rows["Seal"]["two"], rows["Judgement"]["one"]), (1, 1))
-        self.assertEqual(rows["Seal"]["weapon"], "unknown")
+        self.assertEqual(weapon, "unknown")
         self.assertEqual(sorted((r["effect"], r["n"], r["returns"]) for r in training),
                          [("Judgement", 1, 0), ("Seal", 1, 0)])

@@ -25,17 +25,12 @@ import numpy as np
 if not __package__:  # run as a file (python model/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model.ability_formulas import (  # noqa: F401  (model.armor_constant etc. for loaded copies)
-    ENEMY_CRIT_LEVEL, LOW_LEVEL_ENEMY_CRIT, armor_constant, enemy_crit, physical_share,
+    ENEMY_CRIT_LEVEL, LOW_LEVEL_ENEMY_CRIT, armor_constant, enemy_crit, physical_share, resist_mean,
 )
-
 from model.run_rejected import RunRejected
 from model.stat_changes import RES_BY_STAT, RES_SCHOOLS, RES_STAT, stat_steps  # noqa: F401 (loaded model API)
 
 
-def resist_mean(r, attacker_level):
-    """Average share of a spell's damage resisted: 0.75 x R / (5 x attacker level), at most 75%. Classic's formula
-    [C]; not yet checked on Forever. Level differences and binary spells (whole resists) keep the same average."""
-    return min(0.75, 0.75 * max(0.0, r) / (5 * max(1, attacker_level)))
 
 # ---- Character (7 Dec 2026, level 46, Krol'dok gear: Twilight Barrier, Zarmok's Plated Signet, Krol'dok Warplate
 # 3-piece).

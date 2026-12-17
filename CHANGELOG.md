@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- One definition each for `resist_mean` (`model/ability_formulas.py`), `RESOLVE_HEAL`, `IRON_CREED_THREAT` and
+  `LOW_HEALTH`; `tests/test_lua_constants.py` checks that `LOW_HEALTH` and `SAVE_SHARE` (now defined once in `live_encounters`) equal the addon's values.
+  `event_replays.cast_counts` and `wisdom_observations.scan_pairs`, which only tests called, are removed.
 - `docs/parser-validation.md`'s records of 16 and 17 December moved to the archive; the page keeps the
   index that code comments cite by section title, and says where new comparisons go. Six register entries were
   added for the constants those records back: classic melee hit ratio, Forever boss ratio and ordinary share,

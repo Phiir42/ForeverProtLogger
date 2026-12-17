@@ -12,7 +12,7 @@ aura is better by more than the band's tolerance.
 A resistance aura cuts the boss's spells of its school by the classic average resistance (resist_mean): 0.75 x R /
 (5 x the boss's level), with R your own resistance plus the aura's. The spells' measured mitigation in the logs
 (boss_spells.mitigation) was taken without a resistance aura, so the aura's factor is the ratio of the two averages.
-Forever's resistance formula is not yet checked against the logs (forever_prot_weights_model.resist_mean). The
+Forever's resistance formula is not yet checked against the logs (ability_formulas.resist_mean). The
 aura's resistance on the rest of the party is left out, as aura_check leaves out Devotion's armor on them.
 
 Hammer of Justice is placed per boss by live_encounters.justice_check on the same pulls. Boss stun immunity is not
@@ -31,6 +31,7 @@ from statistics import median
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from model.ability_formulas import resist_mean
 from pipeline import boss_spells
 from pipeline import enemy_lifetimes
 from pipeline import live_encounters as le
@@ -47,12 +48,6 @@ RUNS = le.AURA_RUNS
 # damage on you over the band's median pull. A judgement that skips simulations no aura could win: at level 52 the
 # best Devotion gain on the boss band is a few percent of damage taken.
 MIN_SHARE = 0.25
-
-
-def resist_mean(r, attacker_level):
-    """Average share of a spell resisted, classic's formula as in forever_prot_weights_model.resist_mean (a script,
-    so not imported here): 0.75 x R / (5 x attacker level), at most 75%."""
-    return min(0.75, 0.75 * max(0.0, r) / (5 * max(1, attacker_level)))
 
 
 def resistance_auras(ch):

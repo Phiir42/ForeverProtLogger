@@ -227,8 +227,3 @@ def comparison(rows, boss, runs):
                             original=slow[best], results=slow[tuned] if tuned else None))
     return dict(priority=list(best[0]), reserve=best[1], policies_tested=len(keys), pulls=pulls,
                 mana_matched=efficient, spacing_trials=spacing)
-
-
-def cast_counts(rows, variant):
-    return Counter(ps.GROUND if name.startswith(ps.GROUND + " (Rank ") else name
-                   for row in rows for _, name in row[variant]["casts"])
