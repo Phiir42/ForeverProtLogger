@@ -4,9 +4,9 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import mana_audit
-import recorded_casts as rr
-from cast_replay import Action, RotationRules, replay
+from pipeline import mana_audit
+from pipeline import recorded_casts as rr
+from model.cast_replay import Action, RotationRules, replay
 from test_mana_order import tied
 
 

@@ -9,8 +9,8 @@ import unittest
 
 
 from harness import Game
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_sv
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import fpl_sv
 SHARED = ("spellbook", "talents", "equipped", "bags")
 NO_LOG = 'ForeverProtLoggerDB = { settings = { autolog = false } }'
 

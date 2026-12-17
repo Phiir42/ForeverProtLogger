@@ -4,9 +4,9 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import performance_report as report
-import pull_chain as chain
-from cast_replay import Action, RotationRules, replay
+from pipeline import performance_report as report
+from pipeline import pull_chain as chain
+from model.cast_replay import Action, RotationRules, replay
 
 
 def pull(actions=None, casts=(), *, mana=100, duration=2, passive=0, spirit=0, **fight):

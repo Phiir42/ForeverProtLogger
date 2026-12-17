@@ -1,11 +1,11 @@
 """Tests of item lines that hold only under a condition on you (model/conditions.py, pipeline/condition_shares.py)."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import condition_shares as cs
-import conditions
-import fpl_common
-import item_effects as ie
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import condition_shares as cs
+from model import conditions
+from pipeline import fpl_common
+from model import item_effects as ie
 
 
 def effect(name, t, end, on_me=True):

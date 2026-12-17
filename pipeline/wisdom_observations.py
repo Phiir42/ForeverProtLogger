@@ -8,13 +8,12 @@ from itertools import pairwise
 from math import prod, sqrt
 from pathlib import Path
 
-import _paths  # noqa: F401
-from generated import write_atomic
-import procs
-import fpl_logs
-import fpl_sv
-import combatant_info
-import combatlog_lines
+from pipeline.generated import write_atomic
+from model import procs
+from pipeline import fpl_logs
+from pipeline import fpl_sv
+from pipeline import combatant_info
+from pipeline import combatlog_lines
 S = "Seal of Wisdom"
 J = "Judgement of Wisdom"
 HITS = {"Melee", "Holy Strike", "Windfury Totem", "Judgement of Fury", "Hammer of Wrath", "Exorcism"}

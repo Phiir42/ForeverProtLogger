@@ -3,9 +3,9 @@ coefficients."""
 
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-from rotation_ranks import consecration_ranks
-from cast_replay import Action, GROUND, RotationRules
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline.rotation_ranks import consecration_ranks
+from model.cast_replay import Action, GROUND, RotationRules
 
 
 def snapshot(level, sp, amounts):

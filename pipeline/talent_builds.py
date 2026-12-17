@@ -24,11 +24,10 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-import _paths  # noqa: F401
-import replay_experiment as rx
-import run_trials as rt
-import talent_planning as tp
-from talent_effects import TalentEffects
+from pipeline import replay_experiment as rx
+from pipeline import run_trials as rt
+from pipeline import talent_planning as tp
+from pipeline.talent_effects import TalentEffects
 
 SAVED = "saved build"
 # A --build entry "Stamina+N" adds N Stamina to the sheet instead of talent points: the unit the gear scores use.
@@ -96,7 +95,7 @@ def run_reference(effects, run):
 def log_job(args):
     """One worker: every near run of one log played with every build. Returns plain rows."""
     template_path, sv, history_path, log, rotation_data, trials, builds, level = args
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     consts, data, db = rx.load_export(Path(template_path), Path(sv) if sv else None)
     sessions = rx.history(Path(history_path), consts)
     orders = rt.installed(rotation_data)
@@ -177,9 +176,9 @@ def play_builds(template, sv, history, rotation_data, logs, builds, trials, leve
 
 def near_logs(history, consts, level, count=CHECK_LOGS):
     """The newest `count` combat logs of dungeon sessions near `level` (run_orders.auto's choice of sessions)."""
-    import run_predictions as rp
-    from pull_bands import ABOVE
-    from rotation_cumulative import LEVEL_GAP
+    from pipeline import run_predictions as rp
+    from pipeline.pull_bands import ABOVE
+    from pipeline.rotation_cumulative import LEVEL_GAP
     sessions = rx.history(Path(history), consts)
     lowest = level - rt.MAX_LEVELS_BELOW - ABOVE - LEVEL_GAP
     logs = [rp.log_for(consts, key) for key, session in sorted(sessions.items())

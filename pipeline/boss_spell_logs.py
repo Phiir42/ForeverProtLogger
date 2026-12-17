@@ -6,7 +6,6 @@ the unit landed on any player or pet, one use per USE_GAP seconds, and the uses 
 boss_spell_build.py reads the scan (inputs/auto/boss-spell-scan.json by default). A log already in the scan is
 skipped unless it has grown since.
 """
-import _paths  # noqa: F401
 import csv
 import json
 import os

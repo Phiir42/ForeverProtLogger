@@ -20,10 +20,9 @@ import random
 from pathlib import Path
 from statistics import median
 
-import _paths  # noqa: F401
-import boss_spells
-import enemy_observations
-from pull_bands import ABOVE, LEVEL_SCALE, band_of
+from pipeline import boss_spells
+from pipeline import enemy_observations
+from pipeline.pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",

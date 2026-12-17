@@ -6,10 +6,10 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import live_encounters as le
-import pull_sim as ps
-import seal_comparison as sc
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import live_encounters as le
+from model import pull_sim as ps
+from pipeline import seal_comparison as sc
 from test_pull_sim import SPELLS, mobs, one, setup
 
 SEAL_SPELLS = dict(SPELLS, **{ps.LIGHT: ps.Spell(cost=140), ps.JUSTICE_SEAL: ps.Spell(cost=138)})

@@ -4,8 +4,8 @@ import unittest
 
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
-from encounter_scores import score_profile
-import model_modes as mm
+from model.encounter_scores import score_profile
+from model import model_modes as mm
 
 
 class GearSets(unittest.TestCase):
@@ -52,7 +52,7 @@ class GearSets(unittest.TestCase):
         self.assertEqual(plan["objectives"]["survival"]["slots"], plan["slots"])
         self.assertEqual(plan["objectives"]["damage"]["slots"], [])
         self.assertEqual(sum("Gain Test" in line for line in plan["lines"]), 1)
-        import score_tables as scores
+        from pipeline import score_tables as scores
         uses = scores.selected_loadouts([dict(label="Boss", gear=plan)])
         self.assertEqual(set(uses), {scores.item_key(f"item:{i}") for i in (12, 13, 16)})
         self.assertIn("balanced", uses[scores.item_key("item:13")]["summary"])
@@ -64,7 +64,7 @@ class GearSets(unittest.TestCase):
         self.assertTrue(all(r["fallback"] == 0 and r["best"] == plan["delta"] for r in rows))
 
     def test_small_mana_changes_retain_the_sign(self):
-        import gear_sets
+        from model import gear_sets
         self.assertEqual([gear_sets.mana_change(n) for n in [0, .001, -.001, .2, -1.4, 100]],
                          ["unchanged", "up by less than 0.1", "down by less than 0.1", "+0.2", "-1.4", "+100"])
 
@@ -72,7 +72,7 @@ class GearSets(unittest.TestCase):
         from unittest.mock import patch
         for r in (self.back, self.shoulders):
             r["stats"] = {"Stamina": 20}
-        with patch("gear_sets.EXACT_LIMIT", 1):
+        with patch("model.gear_sets.EXACT_LIMIT", 1):
             plan = self.score()
         self.assertFalse(plan["exact"])
         self.assertEqual(plan["slots"], [15, 3])
@@ -86,7 +86,7 @@ class GearSets(unittest.TestCase):
 
         self.items["bank"].append(dict(self.back, name="Third cape"))
         self.data["_compare_copies"] = True
-        with patch("gear_sets.search", search):
+        with patch("model.gear_sets.search", search):
             plan = self.score()
         self.assertFalse(plan["exact"])
         row, = plan["copies"]

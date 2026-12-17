@@ -44,7 +44,7 @@ class AfterRunJob:
         if self.running() or now - self.looked < self.LOOK_S:
             return False
         self.looked = now
-        import run_predictions
+        from pipeline import run_predictions
         if not run_predictions.pending(self.work):
             return False
         log = self.work / "after-run.log"

@@ -4,8 +4,8 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import live_encounters as le
-import pull_sim as ps
+from pipeline import live_encounters as le
+from model import pull_sim as ps
 from test_pull_sim import mobs, setup
 
 

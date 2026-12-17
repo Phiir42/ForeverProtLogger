@@ -2,22 +2,22 @@
 import argparse
 from pathlib import Path
 
-import gear_trials as gc
-import score_tables as gear
-import pull_replay as replay
-import rotation_character as rt
-from generated import write_atomic
-import fpl_common
-import fpl_sv
-import model_modes
-import rotation_cumulative as history
+from pipeline import gear_trials as gc
+from pipeline import score_tables as gear
+from pipeline import pull_replay as replay
+from pipeline import rotation_character as rt
+from pipeline.generated import write_atomic
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline import rotation_cumulative as history
 
 
 def bands(ch, sessions):
     """Use the same sampled pulls, character and checked priority for every spell."""
     if not sessions:
         raise ValueError("Need the character's dungeon history.")
-    import live_encounters
+    from pipeline import live_encounters
     level = ch.char["LEVEL"]
     summaries = history.summarize(history.weigh(sessions, level), level)
     cumulative = live_encounters.rotation_orders(ch, sessions)

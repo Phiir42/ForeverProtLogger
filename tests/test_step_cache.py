@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import fpl_refresh as fr
-import step_cache
+from pipeline import fpl_refresh as fr
+from pipeline import step_cache
 
 SCRIPT = textwrap.dedent('''
     import argparse, os, sys

@@ -18,6 +18,11 @@
 - `requirements.lock` and `requirements-dev.lock` pin every package with hashes; CI and the PC service install from
   them. CI runs the tests on Windows and Ubuntu with Python 3.11 and 3.13, a coverage job with a floor that also
   measures child processes, and luacheck 1.2.0 from luarocks.
+- `pipeline` and `model` are imported as packages everywhere (`from pipeline import fpl_common`) instead of bare
+  module names from a path that held both folders; a script run as a file puts the checkout root on the path
+  first. No module reads another module's underscore names: the event kinds are `pull_events.EV_*`, and the
+  helpers other modules used are public (`pull_rules.run_stats`, `pull_init.random_stream`, `Pull.schedule`,
+  `rotation_table.live_plans` and others). `tests/test_import_graph.py` checks both.
 
 ## 2026-12-16
 

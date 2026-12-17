@@ -6,8 +6,8 @@ Pull inherits these methods. They read and change the Pull's state and are not u
 import math
 from bisect import bisect_right
 
-from pull_events import _SWING, _TICK
-from pull_rules import (
+from model.pull_events import EV_SWING, EV_TICK
+from model.pull_rules import (
     COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, HOLY_WRATH_COEFFICIENT, HOLY_WRATH_TYPES,
     JUSTICE_MISS, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT, HAMMER,
     HAMMER_COEFFICIENT, HAMMER_MAX, HAMMER_MIN, HIT_SPREAD, JUSTICE_SEAL, JUSTICE_SEAL_PPM, LF_SECONDS,
@@ -260,7 +260,7 @@ class YourAttacks:
         self.swing_ready = self.now + self.swing_period
         self.swing_ver += 1
         self.swing_waiting = False
-        self._push(self.swing_ready, _SWING, self.swing_ver)
+        self.schedule(self.swing_ready, EV_SWING, self.swing_ver)
 
     def _hasten_me(self):
         left = self.swing_ready - self.now
@@ -268,7 +268,7 @@ class YourAttacks:
         if left > floor:
             self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.swing_period)
             self.swing_ver += 1
-            self._push(self.swing_ready, _SWING, self.swing_ver)
+            self.schedule(self.swing_ready, EV_SWING, self.swing_ver)
 
     def _hasten_mob(self, i):
         m = self.mobs[i]
@@ -537,4 +537,4 @@ class YourAttacks:
             self._deal(i, amount, "consecration")
         self.ground_ticks -= 1
         if self.ground_ticks:
-            self._push(self.now + self.setup.ground_interval, _TICK, self.ground_ver)
+            self.schedule(self.now + self.setup.ground_interval, EV_TICK, self.ground_ver)

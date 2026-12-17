@@ -1,7 +1,7 @@
 """Compare permutations of the same abilities with identical mana reserves."""
 from collections import defaultdict, namedtuple
 
-import pull_sim as ps
+from model import pull_sim as ps
 
 
 # Ranking needs only these observations. Do not retain full event histories across the search.

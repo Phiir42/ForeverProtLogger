@@ -35,15 +35,17 @@ import math
 from pathlib import Path
 import re
 
-from ability_formulas import physical_share
-import biomes as biomes_mod
-import conditions
-from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
-import item_effect_rules as rules
-import item_effect_values
-import paladin_mods
-from item_products import PRODUCTS
-from procs import Proc
+from model.ability_formulas import physical_share
+from model import biomes as biomes_mod
+from model import conditions
+from model.effect_text import NUM, SCHOOL, outcomes, stat_targets, value_range
+from model.tooltip_numbers import number as _n
+from model.tooltip_numbers import seconds as _seconds
+from model import item_effect_rules as rules
+from model import item_effect_values
+from model import paladin_mods
+from model.item_products import PRODUCTS
+from model.procs import Proc
 
 # ---------------------------------------------------------------------------
 # Reading a line
@@ -306,7 +308,7 @@ def _passive(rest):
         return [dict(kind="stats", stats={"Spell power": _n(m.group(2))}, only_vs=m.group(1))]
     m = re.match(r"^\+" + NUM + r" (All Resistances|(?:Fire|Nature|Frost|Shadow|Arcane) Resistance)$", r)
     if m:
-        return [dict(kind="stats", stats={s: _n(m.group(1)) for s in _stat_targets(m.group(2))})]
+        return [dict(kind="stats", stats={s: _n(m.group(1)) for s in stat_targets(m.group(2))})]
     m = re.match(r"^Reduces the hit chance of Bleed effects against you by " + NUM + r"%$", r)
     if m:
         return [dict(kind="bleed_resist", share=_n(m.group(1)) / 100)]
@@ -362,7 +364,7 @@ def _use(rest):
                  r" for " + NUM + r" (sec|min)$", r)
     if m:
         return [dict(kind="mana", amount=_n(m.group(1))),
-                dict(kind="stats", stats={_stat_targets(m.group(3))[0]: -_n(m.group(4))},
+                dict(kind="stats", stats={stat_targets(m.group(3))[0]: -_n(m.group(4))},
                      seconds=_seconds(m.group(5), m.group(6)))]
     m = re.match(r"^Reduces the Mana cost of all spells by " + NUM + r" for " + NUM + r" sec$", r)
     if m:
@@ -372,7 +374,7 @@ def _use(rest):
         re.match(r"^Absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage for " + NUM + r" sec$", r) or \
         re.match(r"^absorbs " + NUM + r"(?: to " + NUM + r")? (\w+) damage for " + NUM + r" sec$", r)
     if m:
-        return [dict(kind="absorb", amount=_range(m.group(1), m.group(2)), school=m.group(3).capitalize(),
+        return [dict(kind="absorb", amount=value_range(m.group(1), m.group(2)), school=m.group(3).capitalize(),
                      seconds=_n(m.group(4)))]
     m = re.match(r"^A protective mana shield surrounds the caster absorbing " + NUM + r" damage\. While the shield "
                  r"holds, increases mana regeneration by " + NUM + r" every 5 sec for " + NUM + r" min$", r)
@@ -408,16 +410,16 @@ def _use(rest):
     m = re.match(r"^(?:Increases|Increase) (.+?) by " + NUM + r"(%?) for " + NUM + r" (sec|min)\w*(?: or until .*)?$",
                  r)
     if m:
-        stats = _stat_targets(m.group(1))
+        stats = stat_targets(m.group(1))
         if stats:
             return [dict(kind="stats", stats={s: _n(m.group(2)) for s in stats},
                          seconds=_seconds(m.group(4), m.group(5)))]
     # "Increases all Resistances by 10 and grants Immunity to Fear for 30 sec" (Glimmering Mithril Insignia)
     m = re.match(r"^Increases (.+?) by " + NUM + r" and grants [Ii]mmunity to [Ff]ear for "
                  + NUM + r" (sec|min)\w*$", r)
-    if m and _stat_targets(m.group(1)):
+    if m and stat_targets(m.group(1)):
         secs = _seconds(m.group(3), m.group(4))
-        return [dict(kind="stats", stats={s: _n(m.group(2)) for s in _stat_targets(m.group(1))}, seconds=secs),
+        return [dict(kind="stats", stats={s: _n(m.group(2)) for s in stat_targets(m.group(1))}, seconds=secs),
                 dict(kind="fear_immunity", seconds=secs)]
     m = re.match(r"^(?:Grants|Gives you) [Ii]mmunity to [Ff]ear for " + NUM + r" (sec|min)\w*$", r)
     if m:
@@ -425,7 +427,7 @@ def _use(rest):
     m = re.match(r"^Restores " + NUM + r"(?: to " + NUM + r")? (health|mana)$", r)
     if m:
         kind = "heal" if m.group(3) == "health" else "mana"
-        return [dict(kind=kind, amount=_range(m.group(1), m.group(2)))]
+        return [dict(kind=kind, amount=value_range(m.group(1), m.group(2)))]
     return rules.use(r)
 
 

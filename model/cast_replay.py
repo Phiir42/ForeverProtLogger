@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, fields, replace
 from math import ceil, inf, isfinite
 from operator import attrgetter
-from procs import Wisdom
+from model.procs import Wisdom
 
 
 FURY = "Seal of Fury"

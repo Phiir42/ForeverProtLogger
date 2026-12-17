@@ -3,10 +3,10 @@ own value), pipeline/enchant_catalog.py and config/enchants.yaml, and the enchan
 import unittest
 
 from test_model_modes import inputs_file, m
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enchant_catalog
-import enchants
-from encounter_scores import score_profile
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import enchant_catalog
+from model import enchants
+from model.encounter_scores import score_profile
 
 
 def item(name, location, slot=None, *, link=None, **stats):
@@ -112,7 +112,7 @@ class Values(unittest.TestCase):
 
 class TableFields(unittest.TestCase):
     def test_equipped_entries_and_profile_enchants(self):
-        import score_tables as bis
+        from pipeline import score_tables as bis
         shield = dict(SPIKED, link="|Hitem:275051:463:::::::51:1486::|h[Twilight Barrier]|h")
         out = bis.equipped_entries([shield])
         self.assertEqual(out[17]["enchant"], "463")

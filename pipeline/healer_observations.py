@@ -9,10 +9,9 @@ from itertools import count
 from pathlib import Path
 from statistics import mean, median
 
-import _paths  # noqa: F401
-import combatlog_pulls
-import combatlog_lines
-import pull_sim as ps
+from pipeline import combatlog_pulls
+from pipeline import combatlog_lines
+from model import pull_sim as ps
 
 # Seconds after a pull's last exchange in which heals still count toward it. A judgement: one Renew's 15 s of
 # ticks, which also covers a top-off heal cast after the fight.

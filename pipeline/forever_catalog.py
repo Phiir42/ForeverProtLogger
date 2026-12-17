@@ -31,8 +31,9 @@ import sys
 import urllib.request
 from pathlib import Path
 
-import _paths  # noqa: F401  (model/ on the import path)
-import item_catalog
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model import item_catalog
 
 OUT = item_catalog.PATH
 COMMIT = "bac973f933a7a1e6d1fddf366788516a19efa668"     # wowsims/forever master, read 16 December 2026

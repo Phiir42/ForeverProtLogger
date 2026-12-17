@@ -7,15 +7,14 @@ result into the table the addon loads, which rotation_report.py --addon-data wri
 import json
 import statistics
 
-import _paths  # noqa: F401  (model/ on the import path)
-import live_encounters
-import event_objectives
-import rotation_cumulative
-import seal_events
-from pull_rules import (
+from pipeline import live_encounters
+from pipeline import event_objectives
+from pipeline import rotation_cumulative
+from pipeline import seal_events
+from model.pull_rules import (
     CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUSTICE,
 )
-from rotation_table import ATTACKERS, addon_data, apply_timing, _live_plans  # noqa: F401  (rd.addon_data etc.)
+from pipeline.rotation_table import ATTACKERS, addon_data, apply_timing, live_plans  # noqa: F401  (rd.addon_data etc.)
 
 
 def enemy_history(path, guid, cap):

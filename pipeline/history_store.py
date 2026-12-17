@@ -6,15 +6,15 @@ from pathlib import Path
 from statistics import median, mean
 
 
-import fpl_logs
+from pipeline import fpl_logs
 
-import fpl_sv
-from fpl_logs import boss_names, boss_sample_exclusion
-import forecast_accuracy
-import combatlog_lines
-import rotation_observations as ro
-import threat_observations
-from generated import write_atomic
+from pipeline import fpl_sv
+from pipeline.fpl_logs import boss_names, boss_sample_exclusion
+from pipeline import forecast_accuracy
+from pipeline import combatlog_lines
+from pipeline import rotation_observations as ro
+from pipeline import threat_observations
+from pipeline.generated import write_atomic
 
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 
@@ -229,7 +229,7 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
     for check in wisdom.get("checks", []):
         totals[check["effect"]+" Wisdom / "+check["trigger"]].update(n=check["n"], pred=check["expected"],
             hits=check["hits"])
-    import defense_observations
+    from pipeline import defense_observations
     for _, key, n, expected, hits in defense_observations.summarize(defense.get("sessions", {}))[1]:
         totals[key].update(n=n, pred=expected, hits=hits)
     for key, v in sorted(totals.items()):
@@ -313,8 +313,8 @@ def refresh(cfg, db, sv, root=ROOT):
     """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
     profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
     matched to each row. Returns the rows."""
-    import defense_observations
-    import wisdom_observations
+    from pipeline import defense_observations
+    from pipeline import wisdom_observations
     guid = cfg["character"]["guid"]
     cache = root/"dungeon-history.json"
     try:

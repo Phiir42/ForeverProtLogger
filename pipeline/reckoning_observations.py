@@ -3,9 +3,9 @@ import collections
 import math
 import os
 
-import combatant_info
+from pipeline import combatant_info
 
-import combatlog_lines
+from pipeline import combatlog_lines
 LOCKOUT_S = 1.5
 RECKONING_NODE = 105627
 HIT_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "RANGE_DAMAGE")

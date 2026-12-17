@@ -1,9 +1,8 @@
 """The Markdown report of a tooltip score table from build_item_scores.build: the encounter profiles, the value of
 each worn item and the upgrade deltas, in Stamina equivalents."""
-import _paths  # noqa: F401  (model/ on the import path)
-import inventory_review
-import inventory_verdicts
-from recordings import item_key
+from pipeline import inventory_review
+from pipeline import inventory_verdicts
+from pipeline.recordings import item_key
 
 
 def scenario_totals(row, base):

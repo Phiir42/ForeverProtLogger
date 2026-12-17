@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import unittest
 
 import checkout_paths  # noqa: F401
-import live_encounters as le
-import pull_sim as ps
+from pipeline import live_encounters as le
+from model import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 
 TOOLTIP = ("Sends bolts of holy power in all directions, causing 400 to 466 Holy damage to all Undead and Demon "

@@ -1,25 +1,26 @@
 """Build the local tooltip score table from a model export, SavedVariables and its native logs."""
-import _paths  # noqa: F401
 import argparse
 from pathlib import Path
 import sys
 import yaml
-import fpl_common
-import fpl_sv
-import gear_payload
-import inventory_review
-import inventory_verdicts
-import candidate_items
-from generated import lua, write_atomic
-from recordings import item_key, match_recordings
-import model_modes
-import rotation_observations
-from score_tables import ROOT, build, gear_inputs, history_argument
-from run_rejected import EXIT_STATUS, RunRejected
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import gear_payload
+from pipeline import inventory_review
+from pipeline import inventory_verdicts
+from pipeline import candidate_items
+from pipeline.generated import lua, write_atomic
+from pipeline.recordings import item_key, match_recordings
+from model import model_modes
+from pipeline import rotation_observations
+from pipeline.score_tables import ROOT, build, gear_inputs, history_argument
+from model.run_rejected import EXIT_STATUS, RunRejected
 
 
 def main():
-    import item_score_report
+    from pipeline import item_score_report
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
     parser.add_argument("--sv", type=Path, help="Override the export's SavedVariables path")
@@ -63,7 +64,7 @@ def main():
         write_atomic(args.out,
                      "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
-            import seal_planner
+            from pipeline import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces, gear_only=True)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
             write_atomic(args.report, item_score_report.report(cache, overlaps, inventory) + "\n".join(extra) + "\n")

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import fpl_service as fs
+from pipeline import fpl_service as fs
 
 PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
 FAIL = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.fail('broken')\n"

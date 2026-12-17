@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_build
-import rotation_observations as observations
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import fpl_build
+from pipeline import rotation_observations as observations
 
 
 ME = "Player-1-123"

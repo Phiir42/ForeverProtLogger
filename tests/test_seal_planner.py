@@ -4,10 +4,10 @@ from itertools import product
 import unittest
 
 import checkout_paths  # noqa: F401
-import pull_sim as ps
-from pull_rules import FURY, WISDOM, JUDGE, SWIFT
-import seal_events as se
-import seal_planner as sp
+from model import pull_sim as ps
+from model.pull_rules import FURY, WISDOM, JUDGE, SWIFT
+from pipeline import seal_events as se
+from pipeline import seal_planner as sp
 from test_pull_sim import mobs, setup
 
 

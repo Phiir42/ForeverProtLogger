@@ -3,11 +3,10 @@ from collections import defaultdict
 from dataclasses import replace
 import re
 
-import _paths  # noqa: F401  (model/ on the import path)
-import ability_formulas as af
-import fpl_items
-import fpl_sv
-from cast_replay import GROUND
+from model import ability_formulas as af
+from pipeline import fpl_items
+from pipeline import fpl_sv
+from model.cast_replay import GROUND
 
 
 def missing_ranks(bases, level):
@@ -32,7 +31,7 @@ def trainer_check(snap, level):
     return missing_ranks(known, level)
 
 
-def _learned(snapshot):
+def learned_ranks(snapshot):
     """A rank's displayed damage is split into first-four and beyond-four totals."""
     rows = {}
     for spell in fpl_sv.as_list((snapshot.get("spellbook") or {}).get("spells")):
@@ -81,7 +80,7 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     if it reproduces the reference tooltip at the current character's spell power.
     The reference remains the current tooltip even when scaling its coefficient.
     """
-    learned = _learned(snapshot)
+    learned = learned_ranks(snapshot)
     base = rules.actions.get(GROUND)
     saved_sp, level = fpl_sv.holy_sp(snapshot), fpl_sv.level_of(snapshot)
     if (not learned or base is None or saved_sp is None or level is None
@@ -96,7 +95,7 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
         if observed_sp is None or observed_level is None:
             continue
         key = observed_level, fpl_sv.talent_key(sample)
-        for rank, row in _learned(sample).items():
+        for rank, row in learned_ranks(sample).items():
             expected = learned.get(rank)
             if expected and row["spell_id"] == expected["spell_id"] and row["seconds"] == expected["seconds"]:
                 points[rank][key][observed_sp].add(row["primary"])

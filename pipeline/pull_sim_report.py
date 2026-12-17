@@ -21,21 +21,22 @@
 The character, talents and spellbook come from the export and SavedVariables. Ability damage comes from
 ability_formulas.py (--values formula, the default) or from the export's log values (--values log).
 """
-import _paths  # noqa: F401
 import argparse
 from pathlib import Path
-import fpl_common
-import fpl_sv
-import model_modes
-from generated import lua, write_atomic
-import recordings
-from replay_validation import validation_lines
-from priority_comparison import advice_lines, description_lines
-import rotation_observations as observations
-from rotation_cumulative import history_sessions
-import rotation_table
-import rotation_character as theory
-from pull_replay import advise, describe, report_json, validate
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline.generated import lua, write_atomic
+from pipeline import recordings
+from pipeline.replay_validation import validation_lines
+from pipeline.priority_comparison import advice_lines, description_lines
+from pipeline import rotation_observations as observations
+from pipeline.rotation_cumulative import history_sessions
+from pipeline import rotation_table
+from pipeline import rotation_character as theory
+from pipeline.pull_replay import advise, describe, report_json, validate
 
 
 def main():

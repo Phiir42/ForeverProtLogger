@@ -5,10 +5,10 @@ An enchant on worn gear is valued as what you would lose by taking it off the it
 bag or bank item, or in the catalogue of config/enchants.yaml) as what it would add to your sheet. Neither is net
 of an enchant it would replace: the addon takes the difference where it compares two.
 """
-import enchants
-import item_effects
-import model_modes
-import item_lines
+from model import enchants
+from model import item_effects
+from model import model_modes
+from model import item_lines
 
 
 def without_missing_spike(data, inputs):

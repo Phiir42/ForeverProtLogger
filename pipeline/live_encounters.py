@@ -5,13 +5,13 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-import enemy_lifetimes
-import healer_observations
-from kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
+from pipeline import enemy_lifetimes
+from pipeline import healer_observations
+from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
     exorcism_rule, exorcism_spell, holy_wrath_rule, holy_wrath_spell, justice_rule, justice_spell, turn_spell,
 )
-import pull_replay as replay
-import rotation_cumulative as history
+from pipeline import pull_replay as replay
+from pipeline import rotation_cumulative as history
 
 ps, rt = replay.ps, replay.theory
 
@@ -137,7 +137,7 @@ def survival_difference_se(row, best):
     variance = weight = 0.
     for (w, values), (_, baseline) in zip(row["paired_costs"], best["paired_costs"], strict=True):
         delta = [a - b for a, b in zip(values, baseline, strict=True)]
-        variance += (w * ps._stats(delta)["se"]) ** 2
+        variance += (w * ps.run_stats(delta)["se"]) ** 2
         weight += w
     return math.sqrt(variance) / weight
 
@@ -268,7 +268,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             values = survival_costs(results, enc, sheet.char["HP"])
             if paired:
                 samples.append((weight, values))
-            c = ps._stats(values)
+            c = ps.run_stats(values)
             cost += weight * c["mean"]
             cost_var += (weight * c["se"]) ** 2
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
@@ -286,7 +286,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             tracked = False
             continue
         # Lowest health as a share of maximum, a pull's mean over its runs weighted as the pull.
-        h = ps._stats([max(0.0, r.health_min) / sheet.char["HP"] for r in results])
+        h = ps.run_stats([max(0.0, r.health_min) / sheet.char["HP"] for r in results])
         low += weight * h["mean"]
         low_var += (weight * h["se"]) ** 2
     if seconds <= 0:
@@ -788,7 +788,7 @@ BOSS_BAND = "Single boss"
 def installed_orders(path):
     """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without
     one."""
-    import lua_data
+    from pipeline import lua_data
     try:
         text = path.read_text(encoding="utf-8")
         data = lua_data.decode(text[text.index("{"):].strip())

@@ -6,7 +6,7 @@ import unittest
 
 from harness import CORE_FILES, ROTATION_FILES, Game
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from test_pull_sim import mobs, setup, one, ps
 
 ROTATION = ROTATION_FILES     # Rotation.lua and its parts, in .toc order
@@ -372,7 +372,7 @@ class RotationDisplay(Base):
     def test_the_boss_ids_are_the_catalogs(self):
         import re
         from pathlib import Path
-        import upcoming_dungeons
+        from pipeline import upcoming_dungeons
         text = (Path(__file__).resolve().parents[1] / "addon" / "ForeverProtLogger" / "RotationProfile.lua").read_text()
         block = re.search(r"local BOSS_NPCS = \{\}\nfor _, id in ipairs\(\{(.*?)\}\)", text, re.S)[1]
         ids = {int(x) for x in re.findall(r"\d+", block)}

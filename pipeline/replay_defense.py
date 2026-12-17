@@ -4,10 +4,9 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 import statistics
 
-import _paths  # noqa: F401  (model/ on the import path)
-import pull_sim as ps
-from pull_sim import SHIELD
-import rotation_observations as observations
+from model import pull_sim as ps
+from model.pull_sim import SHIELD
+from pipeline import rotation_observations as observations
 
 
 NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reached the hit table

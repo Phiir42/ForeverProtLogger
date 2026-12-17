@@ -8,15 +8,14 @@ import statistics
 import time
 import traceback
 
-import _paths  # noqa: F401
-import model_modes
-from generated import write_atomic
-import fpl_common
-import fpl_sv
-import weight_error_file
-import holdout_trials as hr
-import rotation_cumulative as rc
-from replay_experiment import load_orders
+from model import model_modes
+from pipeline.generated import write_atomic
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import weight_error_file
+from pipeline import holdout_trials as hr
+from pipeline import rotation_cumulative as rc
+from pipeline.replay_experiment import load_orders
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -84,7 +83,7 @@ def pending(work=WORK, now=None, sessions=None):
 
 def log_for(consts, session):
     """The combat log whose history session key is `session`, the current folder before the archive."""
-    import enemy_observations as ep
+    from pipeline import enemy_observations as ep
     for key in ("combat_logs_dir", "combat_log_archive"):
         d = consts["paths"].get(key)
         if d and os.path.isdir(d):
@@ -96,7 +95,7 @@ def log_for(consts, session):
 
 def template(consts, db, work=WORK):
     """A log_sheet_replays.Template from the newest export in `work` whose snapshot is still whole in the save."""
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     exports = sorted(work.glob("*_snap*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     errors = []
     for path in exports[:8]:
@@ -109,7 +108,7 @@ def template(consts, db, work=WORK):
 
 def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log=None):
     """The holdout row of one run, or None when the log has no replayable pull of it."""
-    import upcoming_dungeons as up
+    from pipeline import upcoming_dungeons as up
     log = log or log_for(consts, run["session"])
     if log is None:
         raise fpl_common.Stop(f"no combat log for the session {run['session']}")
@@ -127,7 +126,7 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
 def held_boss_spells(session, sessions, work=WORK):
     """The boss spell catalog from the logs before the session (boss_spell_model.before), or None without a scan in
     work (the forecast then uses the installed catalog)."""
-    import boss_spell_model
+    from pipeline import boss_spell_model
     scan_file = work / "boss-spell-scan.json"
     if not scan_file.exists():
         return None

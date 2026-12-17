@@ -24,7 +24,9 @@ them in a combat log, or an unusable snapshot.
 import argparse
 import sys
 
-import fpl_build
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_build
 
 
 def main(argv=None):

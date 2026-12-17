@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import auction_data as ap
-import consumable_values as cs
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import auction_data as ap
+from pipeline import consumable_values as cs
 
 
 def enc(value):
@@ -122,7 +122,7 @@ class AuctionPricesTest(unittest.TestCase):
 
 
 def model_data():
-    import forever_prot_weights_model as m
+    from model import forever_prot_weights_model as m
     char = dict(m.CHAR, LEVEL=48)
     return m, dict(CHAR=dict(buff_independent={k: dict(value=v) for k, v in char.items()}), FIGHT={}, TALENTS={},
                    ASSUMPTIONS={}, per_pull=[])

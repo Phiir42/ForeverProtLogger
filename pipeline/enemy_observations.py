@@ -3,10 +3,9 @@ import math
 from collections import Counter, defaultdict
 from datetime import datetime
 
-import _paths  # noqa: F401
-from generated import write_atomic
-from combatlog_lines import offhand_miss
-import pull_sim as ps
+from pipeline.generated import write_atomic
+from pipeline.combatlog_lines import offhand_miss
+from model import pull_sim as ps
 
 # A kind is called dual wielding, or not, when its misses are this many times likelier under one rate
 # than the other. A judgement: at the rates measured it takes about 30 swings, and it leaves a kind with
@@ -16,7 +15,7 @@ LIKELIHOOD_RATIO = 100.0
 
 def session_key(log_name):
     """The dungeon history's session key for a combat log file name, or None."""
-    import fpl_logs
+    from pipeline import fpl_logs
     match = fpl_logs.LOG_NAME.fullmatch(log_name or "")
     return datetime.strptime("".join(match.groups()), "%m%d%y%H%M%S").isoformat() if match else None
 
@@ -172,7 +171,7 @@ class _LogScan:
             self._attack(t, event, row, suffix)
 
     def _combatant(self, line):
-        import combatant_info
+        from pipeline import combatant_info
         stamp, _, rest = line.rstrip("\r\n").partition("  ")
         try:
             self.levels.append([_stamp(stamp), combatant_info.parse_combatant_info(rest)["talent_points"] + 9])
@@ -182,7 +181,7 @@ class _LogScan:
     def _note_units(self, t, event, row):
         """Record the creatures in an event with you (name, first and last time, level and max health from the
         advanced fields); returns the event's suffix fields."""
-        import combatlog_lines
+        from pipeline import combatlog_lines
         units = self.units
         for guid, name in ((row[1], row[2]), (row[5], row[6])):
             if _creature(guid):
@@ -200,7 +199,7 @@ class _LogScan:
 
     def _attack(self, t, event, row, suffix):
         """A creature's swing or damaging spell at you."""
-        import combatlog_lines
+        from pipeline import combatlog_lines
         src = row[1]
         g = lambda k: suffix[k] if k < len(suffix) else "nil"
         if event == "SWING_DAMAGE":
@@ -565,7 +564,7 @@ def load_kinds(path, guid):
 def refresh(consts, root):
     """Scan every combat log (cached in enemy-scan.json) and write enemy-kinds.json and enemy-kinds.md."""
     import json
-    import fpl_logs
+    from pipeline import fpl_logs
     guid = consts["character"]["guid"]
     sessions = scanned(fpl_logs.find_logs(consts, None, 0, 4102444800), guid, root / "enemy-scan.json")
     rows = unit_rows(sessions)

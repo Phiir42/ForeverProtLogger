@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import wisdom_observations as wc
+from pipeline import wisdom_observations as wc
 
 
 class ClusterCache(unittest.TestCase):

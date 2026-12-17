@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
-import rotation_observations as ro
+from pipeline import rotation_observations as ro
 from test_rotation_observations import LOG, ME, MOB, NULL, adv, row
 
 

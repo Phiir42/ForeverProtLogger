@@ -20,13 +20,14 @@ import statistics
 import time
 from pathlib import Path
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_common
-import pull_rules
-import fpl_sv as sv
-import combatant_info
-import combatlog_lines
-from fpl_buffs import UnknownBuffs, buff_sum, classify_auras
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from model import pull_rules
+from pipeline import fpl_sv as sv
+from pipeline import combatant_info
+from pipeline import combatlog_lines
+from pipeline.fpl_buffs import UnknownBuffs, buff_sum, classify_auras
 
 SAME_SESSION = 6 * 3600
 KINDS = ("white", "Holy Strike", "Seal of Fury", "Judgement of Fury", "Consecration", "Exorcism", "Hammer of Wrath")

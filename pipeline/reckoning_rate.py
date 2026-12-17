@@ -19,15 +19,16 @@ change, or in a log without one counts as rank "?".
 Usage: python pipeline/reckoning_rate.py [--player Phiir] [--since 2026-12-09] [LOG ...]
 Without LOG, every WoWCombatLog-*.txt in constants.yaml's combat_logs_dir.
 """
-import _paths  # noqa: F401
 import argparse
 import collections
 import datetime as dt
 import glob
 import os
 import sys
-import combatlog_lines
-from reckoning_observations import LOCKOUT_S, measure, row
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import combatlog_lines
+from pipeline.reckoning_observations import LOCKOUT_S, measure, row
 
 
 def main(argv=None):

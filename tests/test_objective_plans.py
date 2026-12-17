@@ -3,9 +3,9 @@
 import unittest
 from unittest import mock
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import live_encounters as le
-import rotation_data as rd
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import live_encounters as le
+from pipeline import rotation_data as rd
 
 
 def row(order, reserve=False, seconds=30.0, spend=1000.0, survival=0.5, se=0.01):
@@ -63,7 +63,7 @@ class EventBandPlans(unittest.TestCase):
     def test_fixed_duration_fallback_without_history(self):
         from types import SimpleNamespace
         from test_pull_sim import setup
-        import event_objectives as eo
+        from pipeline import event_objectives as eo
         ch = SimpleNamespace(char={"LEVEL": 52}, fight=dict(MOB_LVL=52, MOB_SPEED=2, MOB_RAW_HIT=160))
         with mock.patch.object(le.replay, "event_setup", return_value=setup()):
             out = eo.event_band_plans(ch, [], "2-4 attackers", None, 0., 0., 3, 20)
@@ -74,7 +74,7 @@ class EventBandPlans(unittest.TestCase):
 
     def test_full_mana_is_independent_of_recorded_start(self):
         from dataclasses import replace
-        import event_objectives as eo
+        from pipeline import event_objectives as eo
         from test_rank_limits import example, GROUND, MID, LOW
         base, enc, start = example()
         cases = [(1., (base, enc, replace(start, mana=25)))]
@@ -84,10 +84,10 @@ class EventBandPlans(unittest.TestCase):
         self.assertEqual(cases[0][1][2].mana, 25)
 
     def test_reserve_uses_the_bigger_of_next_pull_and_shield_cost(self):
-        import event_objectives as eo
+        from pipeline import event_objectives as eo
         from test_rank_limits import example, GROUND, MID, LOW
         from dataclasses import replace
-        import pull_sim as ps
+        from model import pull_sim as ps
         base, enc, start = example(100, 6)
         base = replace(base, spells={**base.spells, ps.SHIELD: ps.Spell(cost=45, cooldown=10)})
         for remaining, expected in ((5, MID), (5.01, GROUND)):

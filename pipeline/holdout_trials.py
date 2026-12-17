@@ -7,19 +7,18 @@ import statistics
 from dataclasses import replace
 from pathlib import Path
 
-import _paths  # noqa: F401
-import enemy_lifetimes as eh
-import enemy_observations as ep
-import ability_formulas as af
-import gear_trials as gc
-import healer_observations
-import live_encounters
-import pull_replay as replay
-import replay_validation
-import rotation_cumulative as rc
-import switch_trials as st
-import upcoming_dungeons as up
-from advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
+from pipeline import enemy_lifetimes as eh
+from pipeline import enemy_observations as ep
+from model import ability_formulas as af
+from pipeline import gear_trials as gc
+from pipeline import healer_observations
+from pipeline import live_encounters
+from pipeline import pull_replay as replay
+from pipeline import replay_validation
+from pipeline import rotation_cumulative as rc
+from pipeline import switch_trials as st
+from pipeline import upcoming_dungeons as up
+from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
 
 ps = replay.ps
 MEASURES = ("seconds", "threat", "dealt", "taken", "lowest", "spent", "healer")
@@ -219,13 +218,13 @@ def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, 
     it the projections use the installed catalog, which has seen the run's own boss casts."""
     if boss_spells is None:
         return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
-    import boss_spells as bs
+    from pipeline import boss_spells as bs
     with bs.held_out(boss_spells):
         return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
 
 
 def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources):
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     key = ep.session_key(Path(log).name)
     kinds = kinds_before(scan, key)
     prior = earlier(sessions, key, kinds)
@@ -267,7 +266,7 @@ def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog,
 
 
 def stat_steps(setup):
-    import stat_changes
+    from model import stat_changes
     return {name: (delta, step * STAT_SCALE)
             for name, (delta, step) in stat_changes.stat_steps(setup.char, {}, setup.talents, setup.values).items()
             if name in STATS}

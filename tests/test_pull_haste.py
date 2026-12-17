@@ -2,10 +2,10 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import forever_prot_weights_model as model
-import model_modes
-from pull_haste import replay_fight
-from rotation_calibration import calibrate
+from model import forever_prot_weights_model as model
+from model import model_modes
+from pipeline.pull_haste import replay_fight
+from model.rotation_calibration import calibrate
 
 
 class PullHaste(unittest.TestCase):

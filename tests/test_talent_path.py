@@ -4,9 +4,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import ability_formulas as af
-import talent_planning as tp
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import ability_formulas as af
+from pipeline import talent_planning as tp
 from test_ability_formulas import spellbook
 from test_talent_tree import saved_tree
 
@@ -291,7 +291,7 @@ class Base:
     which = "buff_independent"
 
     def __init__(self):
-        import forever_prot_weights_model as m
+        from model import forever_prot_weights_model as m
         self.model = m
         self.spells = {
             "Judgement": dict(mana_cost=65, cooldown=8.0, gcd=0.0),
@@ -359,7 +359,7 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual(tp.value(self.ctx, self.base, self.base), 0.0)
 
     def test_removing_learned_talents_restores_the_base_cooldown_and_removes_returns(self):
-        from talent_effects import TalentEffects
+        from pipeline.talent_effects import TalentEffects
         ctx = tp.Context(Base(), mobs=(1,), length=30, start=.6)
         ranks = {**ctx.saved, "Shieldsworn": 1, "Sanctified Judgement": 3}
         learned, enc, _ = tp.build_case(ctx, ranks, 1)
@@ -374,9 +374,9 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual(learned.spells["Holy Strike"].cooldown, 6)
 
     def test_conduit_discounts_named_cast_time_spells_but_benediction_does_not(self):
-        from talent_effects import TalentEffects
+        from pipeline.talent_effects import TalentEffects
         from dataclasses import replace
-        import pull_sim as ps
+        from model import pull_sim as ps
         sheet, enc, _ = tp.build_case(self.ctx, self.saved, 1)
         named = (ps.HOLY_WRATH, ps.EXORCISM, ps.HAMMER)
         costs = {name: ps.Spell(cost=100, cast_time=1.) for name in (*named, "Unrelated")}

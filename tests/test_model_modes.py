@@ -18,10 +18,10 @@ from unittest.mock import patch
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import forever_prot_weights_model as m
 import local_data
-import model_modes as mm
+from model import model_modes as mm
 
 
 def V(v, src="test"):
@@ -484,7 +484,7 @@ class Gear(unittest.TestCase):
 
 
     def test_summoned_weapon_counts_while_it_beats_the_main_hand(self):
-        import item_effects
+        from model import item_effects
         it = self.data["items"]
         it["slots"]["INVTYPE_TRINKET"] = [13]
         main = self.item("Weak sword", "INVTYPE_WEAPONMAINHAND", 16)
@@ -558,9 +558,9 @@ class RealInputs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            import fpl_common
-            import fpl_export
-            import fpl_sv
+            from pipeline import fpl_common
+            from pipeline import fpl_export
+            from pipeline import fpl_sv
         except ImportError as e:
             raise unittest.SkipTest(f"can't import fpl_export: {e}")
         sv = local_data.saved_variables(fpl_common.load_constants())

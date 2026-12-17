@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 import checkout_paths  # noqa: F401
-import lua_data
+from pipeline import lua_data
 
 
 class Values(unittest.TestCase):

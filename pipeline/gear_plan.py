@@ -16,13 +16,14 @@ from pathlib import Path
 
 import yaml
 
-import _paths  # noqa: F401  (model/ on the import path)
-import score_tables as bis
-import recordings
-import fpl_common
-import fpl_sv
-import model_modes
-import candidate_items
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import score_tables as bis
+from pipeline import recordings
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline import candidate_items
 
 OTHER = "Other sources"     # the place of an item whose entry names none
 LISTED = 0.5                # Stamina equivalents: an item is listed when a score is above this

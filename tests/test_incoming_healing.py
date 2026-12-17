@@ -4,9 +4,9 @@ import unittest
 import unittest.mock
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import healer_observations as ih
-import pull_sim as ps
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import healer_observations as ih
+from model import pull_sim as ps
 from test_pull_sim import SPELLS, mobs, one, setup
 
 QUIET = dict(RET=0, SPIKE_DMG=0.0)
@@ -109,8 +109,8 @@ class PullWithHealer(unittest.TestCase):
                 one(sheet, other, start)
 
     def test_party_control_is_separate_from_normal_and_fixed_swing_runs(self):
-        import replay_defense as defense
-        import replay_validation as validation
+        from pipeline import replay_defense as defense
+        from pipeline import replay_validation as validation
         sheet = setup(char=dict(HP=1000), values=QUIET)
         enc = ps.Encounter(mobs=mobs(guid="a", swing_times=()), max_seconds=5, healer=FIXED,
                            self_heals=((2, 300),))
@@ -258,30 +258,30 @@ class LowestHealthFirst(unittest.TestCase):
                     lowest=lowest, lowest_se=se)
 
     def test_a_safer_order_wins_over_more_threat(self):
-        import pull_replay as psr
+        from pipeline import pull_replay as psr
         rows = [self.r("a", 1000, 500, 0.40), self.r("b", 900, 500, 0.60)]
         self.assertEqual(psr.pick(rows)["order"], ("b",))
 
     def test_within_noise_threat_decides(self):
-        import pull_replay as psr
+        from pipeline import pull_replay as psr
         rows = [self.r("a", 1000, 500, 0.59), self.r("b", 900, 500, 0.60)]
         self.assertEqual(psr.pick(rows)["order"], ("a",))
 
     def test_the_recorded_casts_set_a_floor_and_rows_without_health_keep_the_old_rule(self):
-        import pull_replay as psr
+        from pipeline import pull_replay as psr
         rows = [self.r("a", 1000, 500, 0.50), self.r("b", 900, 500, 0.52, se=0.03)]
         self.assertEqual(psr.pick(rows, floor=0.60)["order"], ("b",))
         plain = [dict(row, lowest=None) for row in rows]
         self.assertEqual(psr.pick(plain)["order"], ("a",))
 
     def test_score_reports_the_mean_lowest_share(self):
-        import pull_replay as psr
+        from pipeline import pull_replay as psr
         s = setup(char=dict(HP=3000), values=QUIET)
         enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20, healer=FIXED)
         runs = ps.simulate(s, enc, ps.Start(mana=0, seal=None), runs=4)
-        score = psr._score([runs, runs], [3000, 3000])
+        score = psr.score_runs([runs, runs], [3000, 3000])
         self.assertAlmostEqual(score["lowest"], sum(r.health_min for r in runs) / 4 / 3000)
-        self.assertIsNone(psr._score([runs])["lowest"])
+        self.assertIsNone(psr.score_runs([runs])["lowest"])
 
 
 class LiveOrders(unittest.TestCase):
@@ -292,7 +292,7 @@ class LiveOrders(unittest.TestCase):
         return dict(taken=taken, value=value, dps=10, lowest=lowest, lowest_se=se)
 
     def test_lower_health_loses_even_with_less_damage_and_noise_leaves_the_old_rule(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         base = self.r(100, 100, 0.60)
         riskier = self.r(90, 200, 0.50)
         self.assertIs(le.select([base, riskier]), base)
@@ -303,7 +303,7 @@ class LiveOrders(unittest.TestCase):
         self.assertEqual(le.survivors([dict(base, lowest=None), riskier]), [dict(base, lowest=None), riskier])
 
     def test_measure_reports_lowest_health_with_the_healer(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         s = setup(char=dict(HP=3000), values=QUIET)
         enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20)
         case = le.healed((s, enc, ps.Start(mana=0, seal=None)))

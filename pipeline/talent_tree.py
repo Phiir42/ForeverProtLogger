@@ -3,7 +3,7 @@ check that a set of ranks is a legal build, the builds within a few moved points
 armor Toughness scales. talent_path.py values builds with it."""
 from itertools import product
 
-import fpl_sv
+from pipeline import fpl_sv
 # Tab, zero-based row, rank limit and x from docs/probe/probe-0.1.3.txt.
 # The Paladin tree linked in the report supplies rows and caps for the four unpurchased choices.
 LAYOUT = {

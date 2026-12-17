@@ -1,7 +1,7 @@
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import replay_exports as rx
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import replay_exports as rx
 
 
 class RunSheet(unittest.TestCase):

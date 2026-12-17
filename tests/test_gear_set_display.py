@@ -6,8 +6,8 @@ from test_encounter_scores import item
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file, m
 from test_score_pipeline import LIVE_CHARACTER
-from generated import lua
-from encounter_scores import score_profile
+from pipeline.generated import lua
+from model.encounter_scores import score_profile
 
 
 class GearSetDisplay(unittest.TestCase):

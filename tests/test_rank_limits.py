@@ -3,12 +3,12 @@ import unittest
 from dataclasses import replace
 
 import checkout_paths  # noqa: F401
-import event_objectives as eo
-import pull_sim as ps
+from pipeline import event_objectives as eo
+from model import pull_sim as ps
 from test_pull_sim import setup, mobs
-import rotation_data as rd
-import event_replays as er
-from pull_sim import GROUND
+from pipeline import rotation_data as rd
+from pipeline import event_replays as er
+from model.pull_sim import GROUND
 
 
 LOW = "Consecration (Rank 1)"
@@ -28,7 +28,7 @@ def plans_for(case, reserve=0):
 
 class RankLimits(unittest.TestCase):
     def test_event_plan_reports_kill_time_without_inventing_a_cast_sequence(self):
-        from live_encounters import plan_entry
+        from pipeline.live_encounters import plan_entry
         plan = plan_entry(dict(priority=[MID, LOW], seconds=29, spend=72, taken=3000, threat=2500))
         skip = dict(plan, priority=[], seconds=33)
         result = dict(encounter_plans={"Boss": dict(speed=plan)}, opening_plans={"Boss": {25: dict(speed=skip)}})
@@ -43,7 +43,7 @@ class RankLimits(unittest.TestCase):
         text = rd.ground_plan_report(dict(encounter_plans={"Boss": plans}))
         self.assertIn("| 100% | Sustain with reserve | Full | None | 0.0 | 0.0% |", text)
         self.assertIn("| 100% | Speed | Full | Full, 1 | 120.0 | 100.0% |", text)
-        self.assertNotIn("ground_casts", rd._live_plans({"Boss": plans})["Boss"]["speed"])
+        self.assertNotIn("ground_casts", rd.live_plans({"Boss": plans})["Boss"]["speed"])
 
     def test_sustain_reserve_compares_against_unrestricted_speed(self):
         baseline = plans_for(example())["plans"]

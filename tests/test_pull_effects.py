@@ -5,9 +5,9 @@ import tempfile
 import unittest
 
 from test_target_effects import ME, OTHER, MOB_A, MOB_B, MOB_C, SOF, aura, hit, died, kill, stamp
-import combatlog_lines
-import combatlog_pulls
-from performance_report import effect_lines
+from pipeline import combatlog_lines
+from pipeline import combatlog_pulls
+from pipeline.performance_report import effect_lines
 
 
 def parse(lines):

@@ -1,2 +1,1 @@
-"""Imported only for `python -m pipeline.x`, which does not put pipeline/ on the path."""
-from . import _paths  # noqa: F401
+"""The PC scripts: export, logs, tables, reports and the background service."""

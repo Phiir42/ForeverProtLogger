@@ -28,21 +28,23 @@ import threading
 import time
 from uuid import uuid4
 
-from after_run_job import AfterRunJob
-import fpl_common
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.after_run_job import AfterRunJob
+from pipeline import fpl_common
 
-import fpl_logs
+from pipeline import fpl_logs
 
-import fpl_sv
-import defense_observations
-from checkout_lock import RefreshBusy, builds_held, checkout_lock
-from generated import write_atomic
-import snapshot_archive
-import run_rejected
-from run_windows import local, runs, slug
-import step_cache
-import table_install
-from table_install import drop, file_version
+from pipeline import fpl_sv
+from pipeline import defense_observations
+from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
+from pipeline.generated import write_atomic
+from pipeline import snapshot_archive
+from model import run_rejected
+from pipeline.run_windows import local, runs, slug
+from pipeline import step_cache
+from pipeline import table_install
+from pipeline.table_install import drop, file_version
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -391,7 +393,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
     """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs,
     and the in-game self-check report (self_checks.py) against the addon installed beside game_sv. A failure is
     logged and keeps the previous files."""
-    import client_checks
+    from pipeline import client_checks
     try:
         results = client_checks.refresh(sv, table_install.addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
         failed, waiting = ([n for n, r, _ in results if r == k] for k in ("fail", "waiting"))
@@ -400,7 +402,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
     except (OSError, ValueError, IndexError, fpl_common.Stop) as exc:
         log.append(f"Could not check the in-game self-checks. {exc}")
     if consts.get("character", {}).get("guid"):
-        import wisdom_observations
+        from pipeline import wisdom_observations
         try:
             state = wisdom_observations.refresh(consts, snaps, WORK)
             log.append(f"Wisdom calibration checked {len(state['sessions'])} sessions. See wisdom-validation.md.")
@@ -411,14 +413,14 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Proc calibration incomplete. Keeping previous estimates or theory. {exc}")
     if consts.get("paths") and consts.get("character", {}).get("guid"):
-        import history_store
+        from pipeline import history_store
         verify()
         try:
             rows = history_store.refresh(consts, db, sv, WORK)
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
-        import enemy_observations
+        from pipeline import enemy_observations
         try:
             kinds = enemy_observations.refresh(consts, WORK)
             if kinds:
@@ -426,14 +428,14 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
         log.append(refresh_boss_spells(consts))
-        import condition_shares
+        from pipeline import condition_shares
         log.extend(condition_shares.refresh_log(consts, WORK))
 
 
 def refresh_boss_spells(consts):
     """Apply the logs to the boss spell catalog (boss_spell_model.refresh_from_logs()); a failure keeps the old copy."""
-    import boss_spell_model
-    import fpl_logs
+    from pipeline import boss_spell_model
+    from pipeline import fpl_logs
     try:
         logs = fpl_logs.find_logs(consts, None, 0, 4102444800)
         return boss_spell_model.refresh_from_logs(logs, consts["character"]["guid"], WORK)
@@ -858,7 +860,7 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
 
 def check_wisdom(cfg, pending, handled):
     """A quiet interval can close a log even when the game hasn't saved the character."""
-    import wisdom_observations
+    from pipeline import wisdom_observations
     signature = []
     for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         stat = Path(filename).stat()
@@ -868,7 +870,7 @@ def check_wisdom(cfg, pending, handled):
         if cfg.get("paths"):
             defense_observations.refresh(cfg, WORK)
             if cfg["paths"].get("saved_variables"):
-                import history_store
+                from pipeline import history_store
                 saved = cfg["paths"]["saved_variables"]
                 history_store.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
         handled = signature

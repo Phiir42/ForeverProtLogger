@@ -2,9 +2,9 @@
 from pathlib import Path
 import re
 
-import fpl_sv
-import lua_data
-from generated import write_atomic
+from pipeline import fpl_sv
+from pipeline import lua_data
+from pipeline.generated import write_atomic
 
 # Longest single panel refresh, in milliseconds, before the check fails: one frame at 60 frames a second, a judgement.
 # The mock measures the refresh's Lua lines, not client time (tests/measure_scenarios.py).

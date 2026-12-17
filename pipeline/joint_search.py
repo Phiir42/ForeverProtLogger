@@ -3,16 +3,18 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
-import enemy_lifetimes
-import gear_trials as gc
-import score_tables as gear
-import rotation_cumulative as history
-import pull_sim as ps
-import pull_replay as replay
-import rotation_character as rt
-import fpl_common
-import fpl_sv
-import model_modes
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import enemy_lifetimes
+from pipeline import gear_trials as gc
+from pipeline import score_tables as gear
+from pipeline import rotation_cumulative as history
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
+from pipeline import rotation_character as rt
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
 
 
 def scenario(sessions, level, band, enemy):

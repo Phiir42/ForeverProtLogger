@@ -4,8 +4,8 @@ import random
 import unittest
 
 import checkout_paths  # noqa: F401
-import boss_auras as ba
-import boss_spells as bs
+from pipeline import boss_auras as ba
+from pipeline import boss_spells as bs
 from test_boss_spells import DATA
 
 

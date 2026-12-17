@@ -3,10 +3,11 @@ pull: the command line of talent_builds.py, whose docstring says how builds are 
 import argparse
 from pathlib import Path
 
-import _paths  # noqa: F401
-import replay_experiment as rx
-import talent_builds
-from talent_builds import RUNS, SAVED, WORK, parse_build, play_builds, report
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import replay_experiment as rx
+from pipeline import talent_builds
+from pipeline.talent_builds import RUNS, SAVED, WORK, parse_build, play_builds, report
 
 
 def main():

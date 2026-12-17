@@ -17,14 +17,15 @@ The solo Speed comparison instead gives each enemy its recorded maximum health a
 Run once per export (--inputs) or per set of combat logs (--template, --logs) to write rows, then once over the
 row files for the report.
 """
-import _paths  # noqa: F401
 import argparse
 import json
-from switch_trials import experiment_row, report, unique, wisdom_rows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.switch_trials import experiment_row, report, unique, wisdom_rows
 
 
 def main():
-    import replay_experiment as rx
+    from pipeline import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     rx.add_arguments(parser, "Trials per pull and policy")
     parser.add_argument("--wisdom", action="store_true",

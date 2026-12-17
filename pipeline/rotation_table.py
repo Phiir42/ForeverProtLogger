@@ -5,10 +5,9 @@ import json
 import re
 import statistics
 
-import _paths  # noqa: F401  (model/ on the import path)
-import ability_formulas as af
-import seal_grid
-from pull_rules import CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUDGE, SHIELD, SWIFT, WISDOM
+from model import ability_formulas as af
+from pipeline import seal_grid
+from model.pull_rules import CRUSADER, EXORCISM, FURY, GROUND, HOLY_WRATH, JUDGE, SHIELD, SWIFT, WISDOM
 
 
 ATTACKERS = re.compile(r"(\d+)(?:-(\d+)|(\+))? attackers?")
@@ -30,7 +29,7 @@ def apply_timing(table, path):
                     profile["timing"] = fit["factor"]
 
 
-def _live_plans(profiles):
+def live_plans(profiles):
     """The plans without the simulated rank sequence: the addon checks what it can afford on each decision."""
     return {label: {mode: {k: v for k, v in plan.items() if k != "ground_casts"}
                     for mode, plan in variants.items()} for label, variants in profiles.items()}
@@ -137,6 +136,6 @@ def addon_data(result, consts, spells):
                 profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
                 rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
-                seal_grids=grids, plans=_live_plans(result.get("plans", {})),
-                encounter_plans=_live_plans(result.get("encounter_plans", {})),
-                opening_plans={name: _live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
+                seal_grids=grids, plans=live_plans(result.get("plans", {})),
+                encounter_plans=live_plans(result.get("encounter_plans", {})),
+                opening_plans={name: live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})

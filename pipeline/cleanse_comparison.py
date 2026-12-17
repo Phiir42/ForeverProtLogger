@@ -17,9 +17,11 @@ import statistics
 from dataclasses import replace
 from pathlib import Path
 
-import ability_comparison
-import pull_sim as ps
-import pull_replay as replay
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import ability_comparison
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
 
 CLEANSE, PURIFY = "Cleanse", "Purify"
 # Seconds into a sampled fight at which the effect lands. Debuffs from the logs land in the first seconds of a

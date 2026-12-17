@@ -1,7 +1,7 @@
 """Translate the calibrated character and encounter into expected effects per timed action."""
 import re
 
-import model_modes
+from model import model_modes
 
 
 def crusader_bonus(spells):

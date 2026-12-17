@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import pull_alternatives as pa
-import pull_sim as ps
+from pipeline import pull_alternatives as pa
+from model import pull_sim as ps
 
 
 def row(index, start, mana=500.0, log="a", died=False, skipped=False, casts=(), length=20.0):

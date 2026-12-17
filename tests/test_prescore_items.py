@@ -4,9 +4,9 @@ import unittest
 
 import yaml
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import prescore_items as pi
-import score_tables as bis
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import prescore_items as pi
+from pipeline import score_tables as bis
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,7 +55,7 @@ class Records(unittest.TestCase):
         spec = yaml.safe_load((ROOT / "config" / "candidates" / "levels_48_60.yaml").read_text(encoding="utf-8"))
         records = pi.records(spec)
         sets = [r for r in records if r["set_lines"]]
-        import gear_plan
+        from pipeline import gear_plan
         summary = gear_plan.set_table([dict(set_name=r["set_name"], bonuses=r["set_lines"]) for r in sets])
         self.assertEqual(sum(s.startswith("| ") for s in summary), 31)
         self.assertTrue(any("Assumed proc rate" in s for s in summary))
@@ -141,7 +141,7 @@ if __name__ == "__main__":
     unittest.main()
 
     def test_catalog_moves_listed_rows_out_of_the_bag_items(self):
-        import candidate_items
+        from pipeline import candidate_items
         spec = {"items": [dict(name="A", id=111, equip_loc="INVTYPE_WAIST", stats={}),
                           dict(name="B", equip_loc="INVTYPE_WAIST", stats={})]}
         recs = candidate_items.records(spec)

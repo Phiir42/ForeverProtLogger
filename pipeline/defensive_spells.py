@@ -2,8 +2,7 @@
 Shared by defensive_thresholds.py and whole_runs.py."""
 from dataclasses import replace
 
-import _paths  # noqa: F401
-import pull_replay as replay
+from pipeline import pull_replay as replay
 
 ps = replay.ps
 

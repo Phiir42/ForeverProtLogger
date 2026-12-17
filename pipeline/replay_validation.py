@@ -2,13 +2,12 @@
 from collections import Counter
 import statistics
 
-import _paths  # noqa: F401  (model/ on the import path)
-import forecast_accuracy
-import pull_sim as ps
-from pull_sim import FURY, SHIELD
-from replay_defense import NO_ROLL, hidden_blocks
-import replay_mana
-import rotation_observations as observations
+from pipeline import forecast_accuracy
+from model import pull_sim as ps
+from model.pull_sim import FURY, SHIELD
+from pipeline.replay_defense import NO_ROLL, hidden_blocks
+from pipeline import replay_mana
+from pipeline import rotation_observations as observations
 
 
 # The combat log's name for the damage of each modeled source. Anything else you deal is "other".
@@ -173,7 +172,7 @@ def compare(obs, results, setup, encounter, start):
         else:
             value = seen(obs)
         samples = [run(r) for r in results]
-        stats = ps._stats(samples)
+        stats = ps.run_stats(samples)
         # A single observed fight is one draw. Compare each simulated draw to the mean of all the others.
         if len(samples) > 1:
             stats["expected_absolute_error"] = sum(abs(x - stats["mean"]) for x in samples) / (len(samples) - 1)

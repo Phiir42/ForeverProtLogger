@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import fpl_refresh as fr
+from pipeline import fpl_refresh as fr
 
 
 TABLES = ("ItemScoreData.lua", "RotationData.lua")

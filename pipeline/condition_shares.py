@@ -5,10 +5,10 @@ from collections import defaultdict
 import json
 from pathlib import Path
 
-import debuff_lines
-import fpl_common
-from generated import write_atomic
-from pull_bands import band_of
+from pipeline import debuff_lines
+from pipeline import fpl_common
+from pipeline.generated import write_atomic
+from pipeline.pull_bands import band_of
 
 # The Forever spell records mark the spell or its periodic effect as Bleeding.
 # See docs/validation/2026-12-16.md for the observed IDs and excluded debuffs.
@@ -26,7 +26,7 @@ OUT = Path(fpl_common.CONDITIONS)
 def history_rows(path, min_level=0):
     """The dungeon history's pull rows at or above min_level, with their band."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    import rotation_cumulative as rc
+    from pipeline import rotation_cumulative as rc
     sessions = data["sessions"]
     # Any ceiling above the highest inferred character level scales every recorded weight equally.
     level = max((r.get("level") or 0 for s in sessions.values() for r in s["rows"]), default=0) + rc.ABOVE
@@ -91,7 +91,7 @@ def refresh(consts, root):
     """Measure every combat log against root's dungeon-history.json into root's conditions-on-you.json, at most once
     a day (the logs take minutes to read). Returns the data, or None when the file is fresh or there is no history."""
     import time
-    import fpl_logs
+    from pipeline import fpl_logs
     out, history = root / OUT.name, root / "dungeon-history.json"
     if not history.is_file():
         return None

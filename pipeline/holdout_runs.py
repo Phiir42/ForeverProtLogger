@@ -33,17 +33,18 @@ the predicted run would have picked the same order and ordered the stats the sam
 
 Run once per combat log (--log) to write a row file, then once over the row files (--rows) for the report.
 """
-import _paths  # noqa: F401
 import argparse
 import json
 from pathlib import Path
-import fpl_common
-import fpl_sv
-import model_modes
-import enemy_observations as ep
-import upcoming_dungeons as up
-from replay_experiment import load_orders
-from holdout_trials import report, run_rows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline import enemy_observations as ep
+from pipeline import upcoming_dungeons as up
+from pipeline.replay_experiment import load_orders
+from pipeline.holdout_trials import report, run_rows
 
 
 def main():
@@ -67,7 +68,7 @@ def main():
     if args.log:
         if not (args.template and args.rotation_data) or len(args.rows) != 1:
             parser.error("--log needs --template, --rotation-data and one --rows file")
-        import recorded_encounters as lsr
+        from pipeline import recorded_encounters as lsr
         consts = fpl_common.load_constants()
         guid = consts["character"]["guid"]
         archive = json.loads(args.history.read_text(encoding="utf-8"))
@@ -82,7 +83,7 @@ def main():
                                                                 if r.get("zone")}
         held = None
         if args.boss_scan.exists():
-            import boss_spell_model
+            from pipeline import boss_spell_model
             held = boss_spell_model.before(args.boss_scan, key, archive, boss_spell_model.caster_levels(args.scan))
         else:
             print(f"No {args.boss_scan}: projected bosses use the installed catalog, which has seen this run")

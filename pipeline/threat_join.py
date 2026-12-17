@@ -16,12 +16,13 @@ except in the unit type, map and NPC ID fields, so a marker is matched to a mob 
 pull. When the game hides the GUID, the log can identify the mob you hit most with single-target attacks while that
 target was set. The Righteous Fury check groups intervals by buff state.
 """
-import _paths  # noqa: F401
 import argparse
 import sys
-import fpl_common
-import fpl_sv
-from threat_observations import run
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline.threat_observations import run
 
 
 def main(argv=None):

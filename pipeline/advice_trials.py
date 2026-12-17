@@ -3,10 +3,9 @@ import math
 import statistics
 from collections import Counter
 
-import _paths  # noqa: F401
-import pull_alternatives as pa
-import pull_replay as replay
-import switch_trials as st
+from pipeline import pull_alternatives as pa
+from pipeline import pull_replay as replay
+from pipeline import switch_trials as st
 
 ps = replay.ps
 
@@ -43,7 +42,7 @@ class Delayed(ps.Priority):
         if sim.now + ps.EPS < due:
             if self.pushed != due:
                 self.pushed = due
-                sim._push(due, ps._WAKE, "react")
+                sim.schedule(due, ps.EV_WAKE, "react")
             return
         self.inner(sim)
 

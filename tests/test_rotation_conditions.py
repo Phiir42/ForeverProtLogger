@@ -3,8 +3,8 @@ and the mana budget read from the native log."""
 
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-from rotation_conditions import conditions
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline.rotation_conditions import conditions
 
 
 ME = "Player-1-123"
@@ -57,7 +57,7 @@ class RotationConditions(unittest.TestCase):
             self.assertEqual(result["mana_budget"]["spirit_snapshot"], source)
 
     def test_spent_shield_requires_own_application_last_charge_and_early_removal(self):
-        from rotation_conditions import _spent_shields
+        from pipeline.rotation_conditions import _spent_shields
         def shield(t, event, charges=None, source=ME):
             return aura("Holy Shield", 20927, t, event, charges=charges, duration=10, source=source)
         applied = shield(1, "applied", 4)

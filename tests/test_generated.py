@@ -2,7 +2,7 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-from generated import lua
+from pipeline.generated import lua
 
 
 class LuaLiteral(unittest.TestCase):

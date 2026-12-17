@@ -6,10 +6,10 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import build_item_scores
-import fpl_build
-import fpl_common
-import run_rejected
+from pipeline import build_item_scores
+from pipeline import fpl_build
+from pipeline import fpl_common
+from model import run_rejected
 
 
 class ExportStatus(unittest.TestCase):

@@ -33,12 +33,13 @@ import statistics
 from dataclasses import replace
 from pathlib import Path
 
-import _paths  # noqa: F401
-import defensive_spells as dt
-import replay_experiment as rx
-import switch_trials as st
-from advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
-from carried_runs import (  # noqa: F401  (wr.RunPull etc. stay readable here)
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import defensive_spells as dt
+from pipeline import replay_experiment as rx
+from pipeline import switch_trials as st
+from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
+from pipeline.carried_runs import (  # noqa: F401  (wr.RunPull etc. stay readable here)
     BAND_PROFILES, LADDER, RUN_BREAK_S, Carry, Ladder, RunPull, after, attach_between, collector, epoch, fit_outside,
     gap_check, gap_mana, opening, own_mana, ps, split_runs,
 )
@@ -167,7 +168,7 @@ def run_row(run, orders, runs, seed=0, ways=WAYS):
 
 def log_runs(template, path, sessions, orders, runs, zones=None, seed=0):
     """Row entries for every dungeon run of one combat log."""
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     history = [r for s in sessions.values() for r in s["rows"]]
     zones = zones or {r["zone"] for r in history if r.get("zone")}
     keep = []
@@ -312,7 +313,7 @@ def main():
     if args.logs:
         if not (args.template and args.rotation_data) or len(args.rows) != 1:
             parser.error("--logs needs --template, --rotation-data and one --rows file")
-        import recorded_encounters as lsr
+        from pipeline import recorded_encounters as lsr
         consts, data, db = rx.load_export(args.template, args.sv)
         sessions = rx.history(args.history, consts)
         orders = rx.load_orders(args.rotation_data)

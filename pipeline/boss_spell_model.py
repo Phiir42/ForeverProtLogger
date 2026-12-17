@@ -19,12 +19,11 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import _paths  # noqa: F401
-import boss_spell_logs
-import boss_spells as bs
-import enemy_observations
-import upcoming_dungeons
-from pull_bands import band_of
+from pipeline import boss_spell_logs
+from pipeline import boss_spells as bs
+from pipeline import enemy_observations
+from pipeline import upcoming_dungeons
+from pipeline.pull_bands import band_of
 
 # EventAI event types (creature_ai_scripts event_type): 0 a timer in combat, 2 a health threshold, 4 on aggro, 9 while
 # the victim is within a range, 11 on spawn (proc auras such as Puncture and Thrash).

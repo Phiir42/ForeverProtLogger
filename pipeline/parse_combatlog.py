@@ -20,10 +20,12 @@ import os
 import statistics
 import sys
 
-from combatant_info import attach_combatants, format_encounters
-from combat_summary import summarize
-from combatlog_lines import read_constants
-from combatlog_pulls import Parser, SCHEMA_VERSION
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.combatant_info import attach_combatants, format_encounters
+from pipeline.combat_summary import summarize
+from pipeline.combatlog_lines import read_constants
+from pipeline.combatlog_pulls import Parser, SCHEMA_VERSION
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)

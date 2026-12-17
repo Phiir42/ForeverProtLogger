@@ -22,13 +22,14 @@ import math
 from pathlib import Path
 import sys
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_common
-import gear_trials
-import item_effects
-import pull_rules
-import talent_history as te
-from generated import write_atomic
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import gear_trials
+from model import item_effects
+from model import pull_rules
+from pipeline import talent_history as te
+from pipeline.generated import write_atomic
 
 
 def parse_stats(text):

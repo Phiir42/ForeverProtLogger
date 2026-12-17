@@ -3,8 +3,8 @@ from copy import deepcopy
 import unittest
 
 import checkout_paths  # noqa: F401
-import generated
-import gear_payload
+from pipeline import generated
+from pipeline import gear_payload
 from lupa.lua51 import LuaRuntime
 
 

@@ -1,8 +1,9 @@
 """Refit Wisdom from isolated native attacks, predicting each session before including it."""
-import _paths  # noqa: F401
-import fpl_common
-import fpl_sv
-from wisdom_observations import ROOT, refresh
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline.wisdom_observations import ROOT, refresh
 
 
 if __name__ == "__main__":

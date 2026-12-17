@@ -4,7 +4,7 @@ pipeline/condition_uptime.py measures it from the combat logs per pull band; pip
 with load(). share(condition, r) is the band's share for an encounter's rates (paladin_mods.band), 0 when nothing
 was measured.
 """
-import paladin_mods
+from model import paladin_mods
 
 _data = {}
 

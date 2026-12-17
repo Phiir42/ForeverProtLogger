@@ -8,17 +8,16 @@ function (sim_errors.pull_rows or log_sheet_replays.log_rows) and writes the rep
 import json
 from pathlib import Path
 
-import _paths  # noqa: F401
-import model_modes
-import fpl_common
-import fpl_sv
+from model import model_modes
+from pipeline import fpl_common
+from pipeline import fpl_sv
 # The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 
 
 def load_orders(path):
     """{band: {objective: (order, keep Holy Shield's mana before Consecration)}} from an installed RotationData.lua."""
-    import lua_data
+    from pipeline import lua_data
     text = Path(path).read_text(encoding="utf-8")
     data = lua_data.decode(text[text.index("{"):].strip())
     out = {}
@@ -60,7 +59,7 @@ def load_export(path, sv=None):
 
 def history(path, consts):
     """The recorded sessions of this character in the dungeon history at path."""
-    import rotation_cumulative
+    from pipeline import rotation_cumulative
     return rotation_cumulative.history_sessions(path, consts["character"]["guid"])
 
 
@@ -75,9 +74,9 @@ def replay_rows(args, parser, row_for_orders):
     sessions = history(args.history, consts)
     row_for = row_for_orders(load_orders(args.rotation_data))
     if args.inputs:
-        import simulation_residuals
+        from pipeline import simulation_residuals
         return simulation_residuals.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     zones = {r["zone"] for s in sessions.values() for r in s["rows"]}
     template = lsr.Template(data, db, consts)
     rows = []

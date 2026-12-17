@@ -22,12 +22,14 @@ import argparse
 import itertools
 from pathlib import Path
 
-import rotation_character as rt
-import talent_planning as tp
-from generated import write_atomic
-import fpl_common
-import fpl_sv
-import model_modes
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import rotation_character as rt
+from pipeline import talent_planning as tp
+from pipeline.generated import write_atomic
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")

@@ -3,7 +3,7 @@ import os
 import unittest
 
 import checkout_paths  # noqa: F401
-import inventory_verdicts as iv
+from pipeline import inventory_verdicts as iv
 from harness import ADDON_DIR, Game
 
 PROFILES = [{"label": "1 attacker"}, {"label": "2-4 attackers"}, {"label": "5+ attackers"}, {"label": "Boss X"}]

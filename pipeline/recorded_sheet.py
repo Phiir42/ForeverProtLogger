@@ -3,13 +3,12 @@ regeneration applies, crit buffs the sheet does not show, the Iron Creed rank, t
 bonuses, and the weapon of the day."""
 from dataclasses import replace
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_items
-import fpl_logvalues
-import fpl_sv
-import pull_sim as ps
-from replay_validation import SAME_SESSION
-import rotation_conditions
+from pipeline import fpl_items
+from pipeline import fpl_logvalues
+from pipeline import fpl_sv
+from model import pull_sim as ps
+from pipeline.replay_validation import SAME_SESSION
+from pipeline import rotation_conditions
 
 IRON_CREED = "Iron Creed"
 
@@ -89,7 +88,7 @@ def worn_item_procs(snapshot, weapon_speed, worn=None):
     to their own rules (Krol'dok Resolve, Ogre Dominance), and lines other code reads (EQUIP_LINES stats) give no
     proc records anyway. worn, when given, is (item ids, enchant ids) by inventory slot from a COMBATANT_INFO: an item's
     lines count only when that slot held the item, and its enchant line only when the slot held the same enchant."""
-    import item_effects
+    from model import item_effects
     effects = []
     items, enchants = worn or (None, None)
     for it in fpl_sv.as_list((snapshot or {}).get("equipped")):
@@ -123,7 +122,7 @@ def set_pieces(snapshot, config):
 
 def recorded_ogre(snapshot, trace, config):
     """Five-piece tooltip. An isolated refresh cannot establish the starting dose."""
-    from defense_observations import OGRE_ICD_MS
+    from pipeline.defense_observations import OGRE_ICD_MS
     if set_pieces(snapshot, config) < 5:
         return None
     for aura in trace["carry_in"]["auras"]:
@@ -136,7 +135,7 @@ def recorded_ogre(snapshot, trace, config):
 
 def recorded_resolve(snapshot, zone, config):
     """Replay the four-piece bonus only on a confirmed set and a measured zone."""
-    from defense_observations import RESOLVE_ICD_MS
+    from pipeline.defense_observations import RESOLVE_ICD_MS
     if not config or set_pieces(snapshot, config) < config["pieces"]:
         return None
     # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's

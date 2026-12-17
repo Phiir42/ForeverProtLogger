@@ -6,20 +6,21 @@ from dataclasses import replace
 from pathlib import Path
 import re
 
-import _paths  # noqa: F401
-import ability_formulas as af
-import event_objectives
-import fpl_common
-import fpl_sv
-from generated import write_atomic
-import live_encounters as le
-import model_modes
-import pull_sim as ps
-from pull_rules import GROUND, JUDGE, SHIELD, STRIKE
-import pull_replay as replay
-import rotation_cumulative as history
-from rotation_character import Character, FIGHT_KEYS, parse_overrides, rules_for, typical_haste
-from rotation_ranks import trainer_check
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model import ability_formulas as af
+from pipeline import event_objectives
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline.generated import write_atomic
+from pipeline import live_encounters as le
+from model import model_modes
+from model import pull_sim as ps
+from model.pull_rules import GROUND, JUDGE, SHIELD, STRIKE
+from pipeline import pull_replay as replay
+from pipeline import rotation_cumulative as history
+from pipeline.rotation_character import Character, FIGHT_KEYS, parse_overrides, rules_for, typical_haste
+from pipeline.rotation_ranks import trainer_check
 
 TRIALS = 16  # paired trials per described order, a judgement for interactive reports
 

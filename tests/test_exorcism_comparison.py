@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import unittest
 
 import checkout_paths  # noqa: F401
-import exorcism_comparison as check
-import pull_sim as ps
+from pipeline import exorcism_comparison as check
+from model import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 
 

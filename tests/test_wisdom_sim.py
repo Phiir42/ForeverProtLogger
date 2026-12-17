@@ -4,9 +4,9 @@ Wisdom left as they were."""
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_sim as ps
-import pull_replay as report
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_sim as ps
+from pipeline import pull_replay as report
 from test_pull_sim import SPELLS, mobs, one, setup
 
 WISDOM_SPELLS = dict(SPELLS, **{ps.WISDOM: ps.Spell(cost=153)})
@@ -140,7 +140,7 @@ class BankPlans(unittest.TestCase):
     kept while holding."""
 
     def run_bank(self, hold=None, hold_most=None, n=1, mana=200.0):
-        import wisdom_plan
+        from pipeline import wisdom_plan
         s = replace(wisdom_setup(), char=dict(wisdom_setup().char, MANA=5000.0), seal_seconds=30.0)
         enc = ps.Encounter(mobs=mobs(n, swing=0.0, leave=60.0), max_seconds=60.0)
         policy = wisdom_plan.Bank(ps.Priority((ps.FURY, ps.JUDGE, ps.STRIKE)), 0.3, hold, hold_most)

@@ -3,11 +3,11 @@ import collections
 import math
 import re
 
-from fpl_buffs import UnknownBuffs, buff_sum, classify_auras
-from fpl_char import unread_aura_evidence
-from fpl_common import STAT_NAMES, V, rnd
-from fpl_items import main_hand, ratings_table, spell_text, spellbook, weapon_lost
-from fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, talent_key, unit_stat
+from pipeline.fpl_buffs import UnknownBuffs, buff_sum, classify_auras
+from pipeline.fpl_char import unread_aura_evidence
+from pipeline.fpl_common import STAT_NAMES, V, rnd
+from pipeline.fpl_items import main_hand, ratings_table, spell_text, spellbook, weapon_lost
+from pipeline.fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, talent_key, unit_stat
 
 
 # ---------------------------------------------------------------------------

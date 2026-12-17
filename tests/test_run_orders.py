@@ -8,12 +8,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import live_encounters as le
-import recorded_encounters as lsr
-import replay_experiment
-import run_orders as ro
-import run_trials as rt
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import live_encounters as le
+from pipeline import recorded_encounters as lsr
+from pipeline import replay_experiment
+from pipeline import run_orders as ro
+from pipeline import run_trials as rt
 from test_pull_sim import setup
 from test_whole_runs import run_pull
 

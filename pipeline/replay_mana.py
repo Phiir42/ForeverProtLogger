@@ -2,9 +2,8 @@
 from dataclasses import replace
 from statistics import mean
 
-import _paths  # noqa: F401
-import forecast_accuracy
-import pull_sim as ps
+from pipeline import forecast_accuracy
+from model import pull_sim as ps
 
 WISDOM_JUDGED = "Judgement of Wisdom"
 LAY_ON_HANDS = "Lay on Hands"

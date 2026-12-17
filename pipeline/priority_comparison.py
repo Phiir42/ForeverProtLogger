@@ -2,11 +2,10 @@
 from itertools import permutations
 import statistics
 
-import _paths  # noqa: F401  (model/ on the import path)
-import recordings
-import priority_trials
-import pull_sim as ps
-from pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
+from pipeline import recordings
+from model import priority_trials
+from model import pull_sim as ps
+from model.pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
 
 
 MODELED = (FURY, CRUSADER, ps.WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT)
@@ -44,7 +43,7 @@ def order_text(order):
     return " > ".join(n for n in order if n not in (JUDGE, SWIFT))
 
 
-def _score(runs_by_pull, max_health=None):
+def score_runs(runs_by_pull, max_health=None):
     """Totals over pulls of the mean threat, damage taken and ending mana, with the threat's and the damage's
     standard errors. With each pull's maximum health (max_health) and tracked health, also the mean over pulls
     of the lowest health as a share of maximum (lowest) and its standard error; otherwise lowest is None."""
@@ -52,14 +51,14 @@ def _score(runs_by_pull, max_health=None):
     var_threat = var_taken = 0.0
     lows, var_low = [], 0.0
     for k, results in enumerate(runs_by_pull):
-        t = ps._stats([r.threat for r in results])
-        d = ps._stats([r.taken["melee"] + r.taken["other"] for r in results])
+        t = ps.run_stats([r.threat for r in results])
+        d = ps.run_stats([r.taken["melee"] + r.taken["other"] for r in results])
         threat, taken = threat + t["mean"], taken + d["mean"]
         var_threat, var_taken = var_threat + t["se"] ** 2, var_taken + d["se"] ** 2
         mana += sum(r.mana_end for r in results) / len(results)
         low += sum(r.low_mana for r in results) / len(results)
         if max_health and results[0].health_min is not None:
-            h = ps._stats([max(0.0, r.health_min) / max_health[k] for r in results])
+            h = ps.run_stats([max(0.0, r.health_min) / max_health[k] for r in results])
             lows.append(h["mean"])
             var_low += h["se"] ** 2
     lowest = sum(lows) / len(lows) if lows and len(lows) == len(runs_by_pull) else None
@@ -102,7 +101,7 @@ def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=Non
 
     keys = list(candidates(spells, single))
     initial = play(keys, first_runs, 0)
-    tried = [(o, r, _score([row[o, r] for row in initial], health)) for o, r in keys]
+    tried = [(o, r, score_runs([row[o, r] for row in initial], health)) for o, r in keys]
     by_threat = sorted(tried, key=lambda t: -t[2]["threat"])[:keep]
     by_taken = sorted(tried, key=lambda t: t[2]["taken"])[:keep]
     by_low = sorted(tried, key=lambda t: -(t[2]["lowest"] or 0.0))[:keep]
@@ -112,7 +111,7 @@ def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=Non
     for order, reserve in sorted(chosen):
         key = order, reserve
         samples = [row[key] + extra[i][key] if extra else row[key][:runs] for i, row in enumerate(initial)]
-        rows.append(dict(order=order, reserve=reserve, **_score(samples, health)))
+        rows.append(dict(order=order, reserve=reserve, **score_runs(samples, health)))
         if recorded is not None:
             rows[-1]["threat_change_se"] = threat_change_se(samples, recorded)
     rows.sort(key=lambda r: (-r["threat"], r["order"], r["reserve"]))
@@ -162,7 +161,7 @@ def group_advice(matched, prepared, runs=30, seed=0):
             cases.append((r["setup"], r["encounter"], r["start"], fixed_casts(r)))
             recorded.append(ps.simulate(r["setup"], r["encounter"], r["start"], casts=r["casts"], runs=runs,
                                         seed=seed))
-        actual = _score(recorded, [setup.char["HP"] for setup, _, _, _ in cases])
+        actual = score_runs(recorded, [setup.char["HP"] for setup, _, _, _ in cases])
         single = all(len(enc.mobs) == 1 for _, enc, _, _ in cases)
         totals = _seed_totals(recorded)
         ranked, tested = rank(cases, single=single, runs=runs, seed=seed, recorded=totals)

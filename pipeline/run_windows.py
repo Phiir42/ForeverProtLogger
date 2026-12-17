@@ -3,7 +3,7 @@
 import datetime as dt
 import re
 
-import fpl_sv
+from pipeline import fpl_sv
 
 RUN_GAP_S = 3600          # pulls further apart than this belong to different runs
 MIN_PULLS = 5

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
-from encounter_scores import score_profile
+from model.encounter_scores import score_profile
 
 
 # These cases pin incoming damage close to what absorbs and healing cover. Touch of the Grave's heal is left out

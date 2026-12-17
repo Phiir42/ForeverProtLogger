@@ -7,9 +7,9 @@ import json
 import math
 from statistics import median
 
-from pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
-from pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
-import upcoming_dungeons
+from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
+from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
+from pipeline import upcoming_dungeons
 
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
@@ -167,7 +167,7 @@ def history_sessions(path, guid):
         return None
     if archive.get("guid") != guid or archive.get("version") != 3:
         return None
-    import enemy_observations
+    from pipeline import enemy_observations
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid)
     enemy_observations.mark(archive["sessions"], kinds=kinds)
     return archive["sessions"]
@@ -179,7 +179,7 @@ def planning_sessions(path, guid):
     sessions = history_sessions(path, guid)
     if not sessions:
         return sessions
-    import enemy_observations
+    from pipeline import enemy_observations
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid) if path else None
     return dict(sessions, **upcoming_dungeons.projected_sessions(sessions, kinds))
 

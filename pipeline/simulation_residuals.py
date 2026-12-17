@@ -2,10 +2,9 @@
 import math
 from collections import Counter, defaultdict
 
-import _paths  # noqa: F401
-import enemy_observations
-import pull_sim as ps
-import pull_replay as replay
+from pipeline import enemy_observations
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
 
 FLAG = 3.0            # |z| at which a cell is listed as a disagreement (two-sided chance 0.27% per cell)
 MIN_SWINGS = 40       # logged swings an enemy kind needs for its own row

@@ -14,10 +14,9 @@ import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-import _paths  # noqa: F401
-import defensive_spells as dt
-import pull_replay as replay
-import pull_rules
+from pipeline import defensive_spells as dt
+from pipeline import pull_replay as replay
+from model import pull_rules
 
 ps = replay.ps
 
@@ -211,7 +210,7 @@ def collector(history_rows, keep):
 
     def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
                 low=None):
-        import replay_validation
+        from pipeline import replay_validation
         spells = {**setup.spells, **setup.held_spells}
         setup = replace(setup, spells=spells)
         fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
@@ -235,7 +234,7 @@ def own_mana(path, guid):
     """(epoch seconds, mana) changes of yours in a combat log outside regeneration: each cast's cost from its
     advanced block as a negative amount, and each mana gain (Cannibalize, Wisdom, Shield Specialization) as a
     positive one."""
-    import combatlog_lines as cl
+    from pipeline import combatlog_lines as cl
     from collections import Counter
     stats = {"events": Counter(), "unexpected_layout": Counter(), "bad_lines": 0}
     out = []

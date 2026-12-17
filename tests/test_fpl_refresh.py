@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import checkout_lock
-import fpl_refresh as fr
-import run_windows
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import checkout_lock
+from pipeline import fpl_refresh as fr
+from pipeline import run_windows
 
 
 def pull(start, instance=None, logging=True, level=48):

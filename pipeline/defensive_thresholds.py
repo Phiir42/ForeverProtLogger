@@ -23,10 +23,11 @@ import math
 import statistics
 from dataclasses import replace
 
-import _paths  # noqa: F401
-import pull_replay as replay
-import switch_trials as st
-from defensive_spells import DEFENSIVE, strip
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import pull_replay as replay
+from pipeline import switch_trials as st
+from pipeline.defensive_spells import DEFENSIVE, strip
 
 ps = replay.ps
 
@@ -213,7 +214,7 @@ def report(rows):
 
 
 def main():
-    import replay_experiment as rx
+    from pipeline import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     rx.add_arguments(parser, "Trials per pull and policy")
     args = parser.parse_args()

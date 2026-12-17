@@ -17,10 +17,11 @@ import io
 import sys
 from pathlib import Path
 
-import _paths  # noqa: F401
-import fpl_build
-import fpl_sv
-import run_windows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_build
+from pipeline import fpl_sv
+from pipeline import run_windows
 
 
 def run_sheet(snaps, run):

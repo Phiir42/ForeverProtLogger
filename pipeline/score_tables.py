@@ -8,26 +8,26 @@ import re
 import statistics
 
 
-import _paths  # noqa: F401  (model/ on the import path)
-import encounter_scores
-import enchants
-import fpl_build
-import fpl_common
-import fpl_items
-import fpl_sv
-import weight_error_file
-from fpl_logs import boss_names, boss_sample_exclusion
-import biomes
-import item_effects
-import line_values
-import mana_order
-from generated import write_atomic
-from recordings import encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone, saved_character
-from rotation_cumulative import PACKS
-import model_modes
-import item_lines
-import rotation_observations
-from run_rejected import RunRejected
+from model import encounter_scores
+from model import enchants
+from pipeline import fpl_build
+from pipeline import fpl_common
+from pipeline import fpl_items
+from pipeline import fpl_sv
+from pipeline import weight_error_file
+from pipeline.fpl_logs import boss_names, boss_sample_exclusion
+from model import biomes
+from model import item_effects
+from model import line_values
+from pipeline import mana_order
+from pipeline.generated import write_atomic
+from pipeline.recordings import (encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone,
+                                 saved_character)
+from pipeline.rotation_cumulative import PACKS
+from model import model_modes
+from model import item_lines
+from pipeline import rotation_observations
+from model.run_rejected import RunRejected
 
 ROOT = Path(fpl_common.REPO)
 
@@ -332,8 +332,8 @@ def learned_auras(snap):
 
 def boss_swings(sessions, level):
     """Match the named encounter, zone and add classification across runs."""
-    import enemy_observations
-    import rotation_cumulative
+    from pipeline import enemy_observations
+    from pipeline import rotation_cumulative
     groups = collections.defaultdict(list)
     for weight, row in rotation_cumulative.weigh(sessions or {}, level):
         if rotation_cumulative.band_of(row) == "Single boss" and not row.get("projected"):
@@ -346,8 +346,8 @@ def history_enemies(sessions, level):
     """Per pack size, the enemy and attacker count that all dungeon pulls in the history give for this level
     (pipeline/rotation_cumulative.py), with the sample behind it. The export's own pulls can be two outdoor fights
     or enemies far from the level, and the scores would follow them."""
-    import ability_formulas
-    import rotation_cumulative
+    from model import ability_formulas
+    from pipeline import rotation_cumulative
     out = {}
     for band, summary in rotation_cumulative.summarize(rotation_cumulative.weigh(sessions or {}, level), level).items():
         enemy = summary["fight"]
@@ -361,7 +361,7 @@ def history_enemies(sessions, level):
 
 def selected_loadouts(profiles):
     """Index the exact item variants needed by winning sets, even without a legal single swap."""
-    import gear_sets
+    from model import gear_sets
     index = {}
     for profile in profiles:
         gear = profile.get("gear") or {}
@@ -411,7 +411,7 @@ def trinket_previews(records, consts, data):
             else:
                 continue
             previews.append(preview)
-        import defense_observations
+        from pipeline import defense_observations
         defense_observations.satchel({"bags": previews}, data.get("defense_calibration", {}))
         defense_observations.item_procs({"bags": previews}, data.get("defense_calibration", {}))
     return previews
@@ -471,7 +471,7 @@ def _scored_data(data, model, snap, fight, formulas, response):
     formulas is set (not the logs' averages), the event simulation's block response and fix when given."""
     scored = data
     if formulas:
-        from rotation_character import with_formulas
+        from pipeline.rotation_character import with_formulas
         state = model_modes.merged(model, data, "buff_independent")[0]
         scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
     if response:
@@ -726,17 +726,17 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     The refresh can pass measurements between processes in its private temporary directory.
     Verify the export and the marked history before using them, including on a fallback attempt.
     """
-    import rotation_cumulative
+    from pipeline import rotation_cumulative
     sessions = rotation_cumulative.planning_sessions(path, consts["character"]["guid"])
     if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
         return dict(sessions=sessions)
-    import gear_trials
-    import live_encounters
+    from pipeline import gear_trials
+    from pipeline import live_encounters
     # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
     # finds a better one on both trial batches (live_encounters.incumbent).
     installed = live_encounters.installed_orders(path.with_name("RotationData.lua")) if path else {}
     # The whole-run picks (run_orders.py) hold their bands' orders.
-    import carried_runs
+    from pipeline import carried_runs
     held = carried_runs.whole_run_picks(path.with_name("RotationData.lua"), installed) if path else {}
     key = measurement_key(data, consts["character"]["guid"], sessions, corrections,
                           installed, held) if read or write else None

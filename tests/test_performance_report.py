@@ -5,9 +5,9 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import performance_report as report
-import performance_trials as trials
-from cast_replay import Action, RotationRules, replay
+from pipeline import performance_report as report
+from pipeline import performance_trials as trials
+from model.cast_replay import Action, RotationRules, replay
 
 
 class PerformanceReport(unittest.TestCase):

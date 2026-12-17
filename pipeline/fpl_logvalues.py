@@ -4,10 +4,10 @@ import math
 import random
 import statistics
 
-from fpl_char import RES_SCHOOLS
-from fpl_items import main_hand, spellbook, weapon_lost
-from fpl_sv import as_list, saved_num, snapshot_at
-import combat_summary
+from pipeline.fpl_char import RES_SCHOOLS
+from pipeline.fpl_items import main_hand, spellbook, weapon_lost
+from pipeline.fpl_sv import as_list, saved_num, snapshot_at
+from pipeline import combat_summary
 # ---------------------------------------------------------------------------
 # Values from the combat logs (computed on the selected pulls and on bootstrap resamples)
 # ---------------------------------------------------------------------------

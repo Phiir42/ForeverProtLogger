@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import enemy_lifetimes
-import rotation_cumulative as rc
-import upcoming_dungeons as up
+from pipeline import enemy_lifetimes
+from pipeline import rotation_cumulative as rc
+from pipeline import upcoming_dungeons as up
 
 KINDS = dict(curve=[3.0, 0.045], hit_shift=0.0, speed=2.0, uptime=0.7, kinds={})
 

@@ -12,10 +12,10 @@ import tempfile
 
 import checkout_paths  # noqa: F401
 
-import fpl_build
-import fpl_common
-import fpl_sv
-import pull_replay
+from pipeline import fpl_build
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import pull_replay
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 LOG = "WoWCombatLog-121426_214428.txt"
 # The anonymised character of tests/make_replay_fixture.py.

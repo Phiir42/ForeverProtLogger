@@ -7,8 +7,8 @@ addon's stat estimate. prescore_items.py and gear_plan.py score the same records
 """
 import re
 
-import fpl_items
-import item_catalog
+from pipeline import fpl_items
+from model import item_catalog
 
 PLACEHOLDER_ID = 990000     # separate cache keys even when the same item is worn
 

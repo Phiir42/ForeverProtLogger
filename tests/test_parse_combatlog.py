@@ -16,13 +16,13 @@ import shutil
 import tempfile
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import parse_combatlog as pc
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import parse_combatlog as pc
 
-import combatlog_pulls
-import combat_summary
-import combatant_info
-import combatlog_lines
+from pipeline import combatlog_pulls
+from pipeline import combat_summary
+from pipeline import combatant_info
+from pipeline import combatlog_lines
 ME = "Player-6925-003DB1F8"
 OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID
 

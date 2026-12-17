@@ -1,8 +1,8 @@
 """Optimize threat per elapsed second over contiguous, independently validated pull schedules."""
 from dataclasses import dataclass
 
-from cast_replay import GROUND, replay
-from fpl_sv import epoch_of
+from model.cast_replay import GROUND, replay
+from pipeline.fpl_sv import epoch_of
 
 
 @dataclass

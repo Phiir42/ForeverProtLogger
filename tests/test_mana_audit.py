@@ -3,8 +3,8 @@ from types import SimpleNamespace
 import unittest
 
 import checkout_paths  # noqa: F401
-import mana_audit
-from cast_replay import Action, RotationRules, replay
+from pipeline import mana_audit
+from model.cast_replay import Action, RotationRules, replay
 
 
 def sample(order, t, mana, cap=100, player_cast=False, **fields):

@@ -1,9 +1,9 @@
 """Tests of pipeline/advice_vs_play.py."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import advice_trials as avp
-import pull_sim as ps
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import advice_trials as avp
+from model import pull_sim as ps
 from test_pull_sim import ALL, mobs, one, setup
 
 

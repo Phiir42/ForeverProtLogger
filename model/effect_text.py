@@ -7,10 +7,10 @@ model/item_effects.py adds the trigger, chance and cooldown.
 """
 import re
 
-from tooltip_numbers import number as _n
-from tooltip_numbers import seconds as _seconds
+from model.tooltip_numbers import number as _n
+from model.tooltip_numbers import seconds as _seconds
 
-import item_effect_rules as rules
+from model import item_effect_rules as rules
 
 # Model stat names for the words a buff or a passive line uses.
 STAT_WORDS = {
@@ -34,11 +34,11 @@ NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane)"
 
 
-def _range(a, b=None):
+def value_range(a, b=None):
     return (_n(a) + _n(b)) / 2 if b else _n(a)
 
 
-def _stat_targets(what):
+def stat_targets(what):
     """Model stats for the words of a buff ("all stats", "armor", "chance to Dodge"), or None."""
     w = what.lower().strip()
     w = re.sub(r"^(?:your|the wielder's|all party member's|all party members') ", "", w)
@@ -87,7 +87,7 @@ def _stat_buff(r):
         m = m.groups()
     if m:
         what, n, pct, dur, unit = m
-        stats = _stat_targets(what)
+        stats = stat_targets(what)
         if stats and (bool(pct) == (stats[0] in PERCENT_STATS) or stats[0] == "Block (1%)"):
             secs = _seconds(dur, unit) if dur else 0.0
             party = "party member" in what.lower()
@@ -107,10 +107,10 @@ def _mixed_stats(r):
                  r" and increases magical damage taken by up to " + NUM + r"$", r)
     if m:
         secs = _seconds(m.group(4), m.group(5))
-        stat = _stat_targets(m.group(1))[0]
+        stat = stat_targets(m.group(1))[0]
         lower = _n(m.group(8))
-        out.append(dict(kind="stats", stats={stat: _n(m.group(2)), _stat_targets(m.group(6))[0]: -lower,
-                                              _stat_targets(m.group(7))[0]: -lower}, seconds=secs))
+        out.append(dict(kind="stats", stats={stat: _n(m.group(2)), stat_targets(m.group(6))[0]: -lower,
+                                              stat_targets(m.group(7))[0]: -lower}, seconds=secs))
         out.append(dict(kind="absorb", absorb_per_hit=_n(m.group(3)), school="Physical", seconds=secs))
         out.append(dict(kind="absorb", absorb_per_hit=-_n(m.group(9)), school="Magic", seconds=secs))
         return out
@@ -127,7 +127,7 @@ def _damage(r):
                  r"(?: to " + NUM + r")? " + SCHOOL + r" damage(?: to (?:you or )?(?:your current target|them))?"
                  r"(?: and (?:slow|an additional) .*)?$", r)
     if m:
-        out.append(dict(kind="damage", amount=_range(m.group(1), m.group(2)), school=m.group(3), targets=1))
+        out.append(dict(kind="damage", amount=value_range(m.group(1), m.group(2)), school=m.group(3), targets=1))
         if "to you or your current target" in r:
             out[-1]["self_share"] = 0.5     # judgement: either target, even odds (Bolt's Charged Eyeball)
         return out
@@ -203,14 +203,14 @@ def _heal_mana(r):
                  + r")?(?: and generate \d+ Rage)?$",
                  r)
     if m:
-        return [dict(kind="heal", amount=_range(m.group(1), m.group(2)))]
+        return [dict(kind="heal", amount=value_range(m.group(1), m.group(2)))]
     m = re.match(r"^restore " + NUM + r" health and mana over " + NUM + r" sec$", r)
     if m:
         return [dict(kind="heal", amount=_n(m.group(1))), dict(kind="mana", amount=_n(m.group(1)))]
     # Mana: "restore 32 mana", "restore 48 mana to you", "energize you for 66 to 110 mana"
     m = re.match(r"^(?:restores? |energize you for )" + NUM + r"(?: to " + NUM + r")? mana(?: to you)?$", r, re.I)
     if m:
-        return [dict(kind="mana", amount=_range(m.group(1), m.group(2)))]
+        return [dict(kind="mana", amount=value_range(m.group(1), m.group(2)))]
     return None
 
 
@@ -221,7 +221,7 @@ def _defense(r):
     m = re.match(r"^Shields the wielder from (\w+) damage, absorbing " + NUM + r"(?: to " + NUM + r")? damage\. "
                  r"Lasts " + NUM + r" sec$", r)
     if m:
-        return [dict(kind="absorb", amount=_range(m.group(2), m.group(3)), school=m.group(1).capitalize(),
+        return [dict(kind="absorb", amount=value_range(m.group(2), m.group(3)), school=m.group(1).capitalize(),
                      seconds=_n(m.group(4)))]
     m = re.match(r"^gain a (?:holy )?shield,? absorbing " + NUM + r"(?: damage)? for " + NUM + r" sec$", r)
     if m:

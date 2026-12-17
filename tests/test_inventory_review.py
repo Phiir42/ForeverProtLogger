@@ -2,8 +2,8 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import score_tables as scores
-import inventory_review as review
+from pipeline import score_tables as scores
+from pipeline import inventory_review as review
 
 
 class InventoryReview(unittest.TestCase):

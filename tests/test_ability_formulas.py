@@ -2,8 +2,8 @@
 import unittest
 from types import SimpleNamespace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import ability_formulas as af
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import ability_formulas as af
 
 # Tooltips of the level-48 spellbook (snapshot #41, Holy spell power 147).
 TIPS = {
@@ -134,7 +134,7 @@ class HitTableTest(unittest.TestCase):
 
 class LowLevelMobsTest(unittest.TestCase):
     def setUp(self):
-        import forever_prot_weights_model as m
+        from model import forever_prot_weights_model as m
         self.m = m
         self.low = dict(MOB_LVL=20, MOB_RAW_HIT=69.5, MOB_SPEED=4.04, N_MOBS=2, MOB_ARMOR=791)
 
@@ -160,8 +160,8 @@ class LowLevelMobsTest(unittest.TestCase):
 
 class TheoryTest(unittest.TestCase):
     def setUp(self):
-        import forever_prot_weights_model as m
-        import rotation_character as rt
+        from model import forever_prot_weights_model as m
+        from pipeline import rotation_character as rt
         self.rt = rt
         spells = {
             "Judgement": dict(mana_cost=65, cooldown=8.0, gcd=0.0),
@@ -206,14 +206,14 @@ class TheoryTest(unittest.TestCase):
 
     def test_search_tries_each_rank_and_honors_the_prevention_floor(self):
         from test_rank_limits import example, LOW, GROUND
-        import rotation_theory as cli
+        from pipeline import rotation_theory as cli
         sheet = example()[0]
         _, rows, pick = cli.event_choices(sheet, self.fight, 3, 18, 1, floor=1.)
         self.assertTrue(any(LOW in r["priority"] and GROUND not in r["priority"] for r in rows))
         self.assertAlmostEqual(pick["taken"], min(r["taken"] for r in rows))
 
     def test_only_boss_trials_can_open_with_crusader(self):
-        import rotation_theory as cli
+        from pipeline import rotation_theory as cli
         from test_pull_sim import setup, ps
         for boss in (False, True):
             _, rows, _ = cli.event_choices(setup(), self.fight, 1, 15, 1, boss=boss)
@@ -257,7 +257,7 @@ class TheoryTest(unittest.TestCase):
         self.assertNotIn("Swift Judgement", rules.actions)  # talent row 4: 15 points, level 25
 
     def test_shieldsworn_applies_once_and_only_echoes_while_shielded(self):
-        import rotation_theory as cli
+        from pipeline import rotation_theory as cli
         from test_pull_sim import setup, mobs, one, ps
         sheet = cli.sworn(setup())
         self.assertIs(cli.sworn(sheet), sheet)
@@ -272,7 +272,7 @@ class TheoryTest(unittest.TestCase):
 
 class ShieldswornRespecTest(unittest.TestCase):
     def test_every_respec_moves_four_points_and_respects_caps(self):
-        import shieldsworn_respec as sr
+        from pipeline import shieldsworn_respec as sr
         rows = list(sr.builds())
         self.assertEqual(rows[0][2], False)
         total = sum(sr.CURRENT.values())
@@ -284,7 +284,7 @@ class ShieldswornRespecTest(unittest.TestCase):
         self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
 
     def test_respec_build_switches_shieldsworn_at_level_52(self):
-        import shieldsworn_respec as sr
+        from pipeline import shieldsworn_respec as sr
         from test_talent_path import Base
         base = Base()
         rows = sr.report(base, [1], 20, .8, .5, keep_pursuit=True)
@@ -293,7 +293,7 @@ class ShieldswornRespecTest(unittest.TestCase):
         self.assertIn("Holy Strike", rows)
 
     def test_keeping_pursuit_spends_new_points_only(self):
-        import shieldsworn_respec as sr
+        from pipeline import shieldsworn_respec as sr
         for name, ranks, shieldsworn in sr.path_builds():
             level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
             moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}

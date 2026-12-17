@@ -7,8 +7,8 @@ import unittest
 
 import checkout_paths  # noqa: F401
 
-import fpl_sv
-import snapshot_archive
+from pipeline import fpl_sv
+from pipeline import snapshot_archive
 
 
 def save_text(snaps):

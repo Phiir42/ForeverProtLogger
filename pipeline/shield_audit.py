@@ -2,11 +2,13 @@
 from collections import Counter, defaultdict
 import json
 
-import fpl_common
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
 
-import fpl_logs
-import combatlog_lines
-import rotation_observations as ro
+from pipeline import fpl_logs
+from pipeline import combatlog_lines
+from pipeline import rotation_observations as ro
 
 LF, BULWARK = "Light's Fury", "Templar's Bulwark"
 
@@ -64,7 +66,7 @@ class _Audit:
             if shield in self.pools:
                 at, remaining = self.pools[shield]
                 self.pools[shield] = at, remaining - value
-        mana, cap = ro._mana(e, me)
+        mana, cap = ro.mana_reading(e, me)
         if e.ev in ro.ENERGIZE_EVENTS and e.dst == me:
             self.last_payment = None
             if name == "Shield Specialization" and cap:
