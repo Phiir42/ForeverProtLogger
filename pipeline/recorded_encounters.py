@@ -587,7 +587,7 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
 
 def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=None):
     """sim_errors rows for one level's pulls of one log. Each pull is replayed with values measured on the others.
-    row_for replaces sim_errors.replay_row (same arguments)."""
+    row_for replaces sim_errors.replay_row (one ReplayCase)."""
     consts = template.consts
     sample = enemy_observations.replay_sample(sessions, {"per_pull": [{"log": path.name}]})
     dual = enemy_observations.dual_wielders(sample)
@@ -648,9 +648,9 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row = dict(native=lp, trace=trace, setup=setup, start=start)
         setup, start, low, _ = replay.replay_health(row)
-        rows.append((row_for or simulation_residuals.replay_row)(trace, setup, encounter, start, casts, runs, seed,
-                                                       zone=lp["zone"], low=low, log=lp["log"], index=lp["index"],
-                                                       when=lp["start"], level=level, regen="log"))
+        rows.append((row_for or simulation_residuals.replay_row)(simulation_residuals.ReplayCase(
+            trace, setup, encounter, start, casts, runs, seed, zone=lp["zone"], low=low, log=lp["log"],
+            index=lp["index"], when=lp["start"], level=level, regen="log")))
     return rows
 
 

@@ -208,20 +208,18 @@ def collector(history_rows, keep):
     """A row_for for recorded_encounters.log_rows that keeps each pull as a RunPull in `keep` and plays nothing."""
     profiles = {r["start"]: r.get("profile") for r in history_rows}
 
-    def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
-                low=None):
+    def row_for(case):
         from pipeline import replay_validation
-        spells = {**setup.spells, **setup.held_spells}
-        setup = replace(setup, spells=spells)
-        fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
-        enc, clean, fixed = dt.strip(trace, encounter, start, fixed)
-        obs = replay_validation.observed(trace, setup)
-        profile = profiles.get(when)
+        spells = {**case.setup.spells, **case.setup.held_spells}
+        setup = replace(case.setup, spells=spells)
+        enc, clean, fixed = dt.strip(case.trace, case.encounter, case.start, case.unmodeled_casts(spells))
+        obs = replay_validation.observed(case.trace, setup)
+        profile = profiles.get(case.when)
         boss = profile if profile and profile not in BAND_PROFILES else None
-        keep.append(RunPull(at=epoch(when), stamp=when, index=index, zone=zone, boss=boss, setup=setup,
-                            encounter=enc, start=clean, casts=fixed, recorded=list(casts), recorded_encounter=encounter,
-                            recorded_start=start,
-                            seconds=trace["length"], mana_start=start.mana, mana_end=obs["mana_end"]))
+        keep.append(RunPull(at=epoch(case.when), stamp=case.when, index=case.index, zone=case.zone, boss=boss,
+                            setup=setup, encounter=enc, start=clean, casts=fixed, recorded=list(case.casts),
+                            recorded_encounter=case.encounter, recorded_start=case.start,
+                            seconds=case.trace["length"], mana_start=case.start.mana, mana_end=obs["mana_end"]))
         return None
     return row_for
 

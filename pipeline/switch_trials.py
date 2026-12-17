@@ -150,19 +150,18 @@ def measures(results, max_hp, encounter=None):
 
 def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
-    def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
-                low=None):
+    def row_for(case):
         """One replayed pull's row: its identifying fields, and the measures under the Threat order switching to
         Survival at each health share, under Auto at each sustain threshold (grouped pulls) or under Threat and Speed
         with enemies dying from your damage (solo pulls)."""
-        n = len(encounter.mobs)
-        band = band_of_count(n)
+        trace, setup, encounter, start, seed = case.trace, case.setup, case.encounter, case.start, case.seed
+        band = band_of_count(len(encounter.mobs))
         spells = setup.spells
         policies = {k: priority(order, reserve, spells) for k, (order, reserve) in orders[band].items()}
         order, reserve = orders[band]["sustain"]
         ground = {n for n, spell in spells.items() if n == ps.GROUND or spell.family == ps.GROUND}
         policies["sustain_single"] = priority([n for n in order if n not in ground], reserve, spells)
-        fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
+        fixed = case.unmodeled_casts(spells)
         grouped = bool(trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs)
         usual = statistics.median_low([m.level for m in encounter.mobs])
         hp = setup.char["HP"]
@@ -170,8 +169,8 @@ def experiment_row(orders, runs):
         def play(policy, enc=encounter):
             return measures(ps.simulate(setup, enc, start, policy, casts=fixed, runs=runs, seed=seed), hp, enc)
 
-        out = dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, band=band,
-                   grouped=grouped, healer=encounter.healer is not None, regen=regen, health={}, save={})
+        out = dict(**case.identity(), enemy_level=usual, band=band,
+                   grouped=grouped, healer=encounter.healer is not None, regen=case.regen, health={}, save={})
         for share in HEALTH_LEVELS:
             test = low_health(share)
             policy = policies["threat"] if share == 0 else policies["survival"] if share == 1 else \

@@ -1,6 +1,7 @@
 """Where the pull simulator disagrees with the log, by mechanic and by group of pulls."""
 import math
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 
 from pipeline import enemy_observations
 from model import pull_sim as ps
@@ -62,10 +63,40 @@ def moments(samples):
     return mean, (sum((v - mean) ** 2 for v in samples) / (n - 1) if n > 1 else 0.0)
 
 
+@dataclass(frozen=True)
+class ReplayCase:
+    """One recorded pull ready to replay: what the simulator plays (setup, encounter, start, the recorded casts,
+    trial count and seed) and what names the pull in a row (zone, log, index, start time `when`, your level, where
+    its Spirit regeneration came from, and the log's lowest health share `low`, None when unread)."""
+    trace: dict
+    setup: ps.Setup
+    encounter: ps.Encounter
+    start: ps.Start
+    casts: list
+    runs: int
+    seed: int
+    zone: str
+    log: str
+    index: int
+    when: str
+    level: int
+    regen: str | None
+    low: float | None = None
+
+    def identity(self) -> dict:
+        """The fields every row starts with."""
+        return dict(zone=self.zone, log=self.log, index=self.index, start=self.when, level=self.level)
+
+    def unmodeled_casts(self, spells) -> list:
+        """The recorded casts a policy does not choose: spells outside replay.MODELED other than Consecration's
+        family. A replay under a policy keeps these at their recorded times."""
+        return [c for c in self.casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
+
+
 def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None, row_for=None):
     """One row per replayed pull: its group keys, {measure: [log, simulated mean, simulated variance]} and the
     same per enemy. With the dungeon history's sessions, dual wielding enemies are named from the sessions
-    other than the export's own. row_for replaces replay_row (same arguments) to compute other rows from the same
+    other than the export's own. row_for replaces replay_row (one ReplayCase) to compute other rows from the same
     replayed pulls."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
     sample = enemy_observations.replay_sample(sessions, data)
@@ -77,10 +108,10 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None, row
             continue
         saved, trace = row["saved"], row["trace"]
         setup, start, low, _ = replay.replay_health(row)
-        rows.append((row_for or replay_row)(trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
-                               zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"],
-                               index=saved["index"], when=saved["start"], level=ch.char["LEVEL"],
-                               regen=(row["regen"] or {}).get("kind")))
+        rows.append((row_for or replay_row)(ReplayCase(
+            trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
+            zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"], index=saved["index"],
+            when=saved["start"], level=ch.char["LEVEL"], regen=(row["regen"] or {}).get("kind"))))
     return rows
 
 
@@ -95,12 +126,12 @@ def lowest_health(results, low, healer):
                 rank=sum(v <= low for v in sims) / len(sims), healer=healer)
 
 
-def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, index, when, level, regen, low=None):
+def replay_row(case: ReplayCase) -> dict:
     """One replayed pull as a row: its group keys, {measure: [log, simulated mean, simulated variance]} and the
-    same per enemy. `regen` names where its Spirit regeneration came from. With the log's lowest health `low`
-    the row has `health` (lowest_health)."""
-    encounter = replay.validation_encounter(trace, encounter)
-    results = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
+    same per enemy. With the log's lowest health `case.low` the row has `health` (lowest_health)."""
+    trace, setup, start, level, when = case.trace, case.setup, case.start, case.level, case.when
+    encounter = replay.validation_encounter(trace, case.encounter)
+    results = ps.simulate(setup, encounter, start, casts=case.casts, runs=case.runs, seed=case.seed)
     compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
     measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
     logged = enemy_log(trace)
@@ -114,10 +145,11 @@ def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, 
         enemies.append(dict(npc=npc_of(mob.guid), name=mob.name, level=mob.level, swings=seen["swings"],
                             measures=cells))
     usual = Counter(m.level for m in encounter.mobs).most_common(1)[0][0]
-    return dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, enemies=enemies,
+    return dict(**case.identity(), enemy_level=usual, enemies=enemies,
                 special_blocks=len(encounter.block_responses),
-                measures=measures, regen=regen, health=lowest_health(results, low, encounter.healer is not None),
-                groups={"Run": f"{zone}, {str(when)[:10]}",
+                measures=measures, regen=case.regen,
+                health=lowest_health(results, case.low, encounter.healer is not None),
+                groups={"Run": f"{case.zone}, {str(when)[:10]}",
                         "Pack size": named(len(encounter.mobs), BANDS),
                         "Enemy level": named(level - usual, GAPS)})
 

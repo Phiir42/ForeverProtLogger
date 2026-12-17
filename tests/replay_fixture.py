@@ -1,7 +1,7 @@
 """Export the replay fixture's pull and replay it on the simulator; write the export's pull, the replay summary, the
-validation report's lines, the party-healing report and the enemy kill-time check as JSON to the file named on the
-command line. tests/test_replay_fixture.py runs this in a child process with TZ set, because the combat log and the
-SavedVariables give local clock times recorded at UTC-5."""
+validation report's lines, the party-healing report, the enemy kill-time check and the replay experiments' rows as
+JSON to the file named on the command line. tests/test_replay_fixture.py runs this in a child process with TZ set,
+because the combat log and the SavedVariables give local clock times recorded at UTC-5."""
 import contextlib
 import gzip
 import json
@@ -12,6 +12,9 @@ import tempfile
 
 import checkout_paths  # noqa: F401
 
+from pipeline import advice_trials
+from pipeline import carried_runs
+from pipeline import defensive_thresholds
 from pipeline import enemy_lifetimes
 from pipeline import fpl_build
 from pipeline import fpl_common
@@ -19,6 +22,9 @@ from pipeline import fpl_sv
 from pipeline import healer_observations
 from pipeline import pull_replay
 from pipeline import replay_validation
+from pipeline import seal_planner
+from pipeline import simulation_residuals
+from pipeline import switch_trials
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 LOG = "WoWCombatLog-121426_214428.txt"
 # The anonymised character of tests/make_replay_fixture.py.
@@ -27,6 +33,28 @@ CHARACTER = dict(name="Tank", guid="Player-0001-00000001", log_name="Tank-Realm-
 SELECTION = dict(snapshot=216, since="2026-12-14T23:48:26", until="2026-12-14T23:58:58", instance="Maraudon")
 RUNS = 20
 LIFETIME_RUNS = 4
+EXPERIMENT_RUNS = 3
+
+
+def experiment_rows(data, db, consts, log):
+    """{experiment: (row count, sorted keys of the first row)} for each row_for that replays recorded pulls, every
+    band and objective playing seal_planner.ORDER. carried_runs.collector keeps RunPulls and returns no rows, so its
+    entry counts the kept pulls."""
+    order = tuple(seal_planner.ORDER)
+    orders = {band: dict(threat=(order, False), speed=(order, False), sustain=(order, False), survival=(order, True))
+              for band in ("1 attacker", "2-4 attackers", "5+ attackers")}
+    kept = []
+    makers = dict(replay=None, advice=advice_trials.experiment_row(orders, EXPERIMENT_RUNS),
+                  defensive=defensive_thresholds.experiment_row(orders, EXPERIMENT_RUNS),
+                  switch=switch_trials.experiment_row(orders, EXPERIMENT_RUNS),
+                  collector=carried_runs.collector([], kept))
+    out = {}
+    for name, row_for in makers.items():
+        rows = simulation_residuals.pull_rows(data, db, consts, paths=[log], runs=EXPERIMENT_RUNS, row_for=row_for)
+        rows = [r for r in rows if r is not None]
+        out[name] = (len(rows), sorted(rows[0]) if rows else [])
+    out["collector"] = (len(kept), [])
+    return out
 
 
 def unpack(folder):
@@ -53,11 +81,12 @@ def main(out):
         report = replay_validation.validation_lines(result, "fixture.json")
         healer_text, _ = healer_observations.report(healer_observations.scan(log, consts))
         lifetimes = enemy_lifetimes.validate_casts(data, fpl_sv.load_sv(sv), consts, LIFETIME_RUNS, paths=[log])
+        experiments = experiment_rows(data, fpl_sv.load_sv(sv), consts, log)
     pulls = [dict(start=p["start"], length=p["length"], n_attackers=p["n_attackers"], start_mana=p["start_mana"])
              for p in data["per_pull"] if not p.get("skip")]
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(dict(pulls=pulls, summary=result["summary"], report=report, healer_report=healer_text,
-                       lifetimes=lifetimes), fh)
+                       lifetimes=lifetimes, experiments=experiments), fh)
 
 
 if __name__ == "__main__":
