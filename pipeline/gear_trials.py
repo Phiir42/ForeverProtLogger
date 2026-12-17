@@ -221,7 +221,8 @@ def weapon_curves(cases, play, effects):
             row = play([(w, (weapon_sheet(case, **{axis: amount}), enc, start)) for w, (case, enc, start) in cases])
             if row["survival"] <= 0:
                 return None
-            points.append((amount, *effects(row, 1.)))
+            survival, threat = effects(row, 1.)
+            points.append((amount, survival, threat))
         curves[axis] = sorted(points)
     return curves
 
