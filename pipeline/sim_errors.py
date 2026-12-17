@@ -12,14 +12,15 @@ effects can violate this approximation. A separate table lists discrepancies wit
 
 Run once per export to write that export's rows, then once more over the row files for the report.
 """
-import _paths  # noqa: F401
 import json
 from collections import Counter
 from pathlib import Path
-import fpl_common
-import fpl_sv
-import model_modes
-from simulation_residuals import breakdown, lines, pull_rows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline.simulation_residuals import breakdown, lines, pull_rows
 
 
 def main():
@@ -40,7 +41,7 @@ def main():
         consts = fpl_common.load_constants()
         data = model_modes.load_inputs(args.inputs)
         db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        import rotation_cumulative
+        from pipeline import rotation_cumulative
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
         rows = pull_rows(data, db, consts, runs=args.runs, sessions=sessions)
         args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")

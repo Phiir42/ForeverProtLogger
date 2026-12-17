@@ -40,14 +40,15 @@ import os
 import sys
 from pathlib import Path
 
-import _paths  # noqa: F401
-import live_encounters as le
-import replay_experiment as rx
-import switch_trials as st
-import carried_runs as wr
-from pull_bands import ABOVE, LEVEL_SCALE
-from rotation_cumulative import LEVEL_GAP
-from run_trials import (BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_runs, near, paired, play, total, verdict,
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import live_encounters as le
+from pipeline import replay_experiment as rx
+from pipeline import switch_trials as st
+from pipeline import carried_runs as wr
+from pipeline.pull_bands import ABOVE, LEVEL_SCALE
+from pipeline.rotation_cumulative import LEVEL_GAP
+from pipeline.run_trials import (BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_runs, near, paired, play, total, verdict,
                         weights)
 
 ps = wr.ps
@@ -85,7 +86,7 @@ def candidates(orders, spells):
 def log_job(args):
     """One worker: every run of one log played with every candidate. Returns plain rows."""
     template_path, sv, history_path, log, rotation_data, trials, seed, zones, fresh, level = args
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     consts, data, db = rx.load_export(Path(template_path), Path(sv) if sv else None)
     sessions = rx.history(Path(history_path), consts)
     orders = installed(rotation_data)
@@ -250,9 +251,9 @@ def auto(work=WORK, runs=RUNS, workers=None, sv=None):
     """The PC refresh's step: compare the installed orders' neighbours over the near runs in the history and write
     work/RUN_ORDERS and work/run-orders.md, unless the key of what it would read is unchanged. Returns a status
     line."""
-    import fpl_common
-    import fpl_sv
-    import run_predictions as rp
+    from pipeline import fpl_common
+    from pipeline import fpl_sv
+    from pipeline import run_predictions as rp
     consts = fpl_common.load_constants()
     sv = Path(sv or work / "save-copy" / "ForeverProtLogger.lua")
     db = fpl_sv.load_sv(sv)
@@ -280,7 +281,7 @@ def auto(work=WORK, runs=RUNS, workers=None, sv=None):
     rows = play_logs(template, sv, history, logs, rotation, runs, level=level, workers=workers)
     if not rows:
         return "No near dungeon run could be replayed."
-    from generated import write_atomic
+    from pipeline.generated import write_atomic
     write_atomic(work / "run-orders.md", report(rows, level) + "\n")
     write_atomic(target, json.dumps(dict(key=key, level=level, runs=len(rows), trials=runs,
                                          logs=[Path(log).name for log in logs], bands=picks(rows, level)),

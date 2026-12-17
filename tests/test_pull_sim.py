@@ -11,16 +11,16 @@ from types import SimpleNamespace
 import local_data
 
 ROOT = Path(__file__).resolve().parents[1]
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import ability_formulas as af
-import forever_prot_weights_model as m
-import pull_sim as ps
-import recorded_sheet
-import pull_replay as report
-import fpl_common
-import priority_comparison
-import replay_validation
-import gear_trials
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import ability_formulas as af
+from model import forever_prot_weights_model as m
+from model import pull_sim as ps
+from pipeline import recorded_sheet
+from pipeline import pull_replay as report
+from pipeline import fpl_common
+from pipeline import priority_comparison
+from pipeline import replay_validation
+from pipeline import gear_trials
 from test_ability_formulas import spellbook
 
 SPELLS = {
@@ -151,7 +151,7 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(elemental.taken["melee"], elemental.taken["raw"] + 10 * elemental.counts["crit"])
 
     def test_item_procs_roll_on_hits_and_struck_swings_without_moving_other_rolls(self):
-        import item_effects
+        from model import item_effects
         effects = (item_effects.parse("Chance on hit: Deal 112 Fire damage. Deals 3 times as much damage to "
                                       "Undead.")
                    + item_effects.parse("Equip: When struck in combat has a 5% chance of restoring 30 mana.")
@@ -1051,7 +1051,7 @@ class RecordedPull(unittest.TestCase):
 
     def test_carry_in_uses_haste_exactly_once_and_leaves_strike_alone(self):
         from datetime import datetime, timedelta
-        import rotation_observations
+        from pipeline import rotation_observations
         now = datetime(2026, 12, 16)
         for name, haste, expected in [(ps.FURY, 1.15, 1.5/1.15 - 1),
                                       (ps.STRIKE, 1.15, .5), (ps.STRIKE, None, .5)]:

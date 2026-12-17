@@ -2,9 +2,9 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import rotation_conditions as rc
-import recorded_casts as rr
-import event_replays as er
+from pipeline import rotation_conditions as rc
+from pipeline import recorded_casts as rr
+from pipeline import event_replays as er
 from test_pull_sim import mobs, setup, ps
 from test_rotation_conditions import CONSTS, HOSTILE, SNAPSHOT, aura, mana
 

@@ -29,12 +29,14 @@ import collections
 import math
 import sys
 
-import fpl_common
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
 
-import fpl_logs
+from pipeline import fpl_logs
 
-import fpl_sv
-import combatlog_lines
+from pipeline import fpl_sv
+from pipeline import combatlog_lines
 HIT_EVENTS = ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 PHYSICAL = 1
 MIN_LOG_SD = 0.01       # the least spread of log(damage / base) a set of hits is taken to have (whole-number damage)

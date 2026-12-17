@@ -22,12 +22,13 @@ import math
 import statistics
 from pathlib import Path
 
-import _paths  # noqa: F401
-import advice_trials as avp
-import pull_alternatives as pa
-import pull_replay as replay
-import switch_trials as st
-from replay_experiment import load_orders
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import advice_trials as avp
+from pipeline import pull_alternatives as pa
+from pipeline import pull_replay as replay
+from pipeline import switch_trials as st
+from pipeline.replay_experiment import load_orders
 
 ps = replay.ps
 
@@ -223,8 +224,8 @@ def report(files):
 
 
 def main():
-    import fpl_common
-    import replay_experiment as rx
+    from pipeline import fpl_common
+    from pipeline import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay")

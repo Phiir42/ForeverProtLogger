@@ -5,9 +5,10 @@ skipped unless it grew.
 """
 import argparse
 
-import _paths  # noqa: F401
-import boss_spell_logs
-import boss_spells as bs
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import boss_spell_logs
+from pipeline import boss_spells as bs
 
 
 def main(argv=None):

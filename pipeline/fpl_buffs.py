@@ -2,8 +2,8 @@
 import collections
 import re
 
-from fpl_common import Stop
-from fpl_sv import as_list, lines_of
+from pipeline.fpl_common import Stop
+from pipeline.fpl_sv import as_list, lines_of
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 import bisect
 import collections
 
-import combatlog_lines
+from pipeline import combatlog_lines
 PROC_EVENTS = ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH")
 
 

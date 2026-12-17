@@ -26,10 +26,10 @@ import json
 import re
 import sys
 
-import enchants
-from item_lines import EYE_LINE, eye_note, has_eye, movement_line, movement_stats
-import item_effects
-import event_weights
+from model import enchants
+from model.item_lines import EYE_LINE, eye_note, has_eye, movement_line, movement_stats
+from model import item_effects
+from model import event_weights
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
 SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)    # the model's single-target scenario

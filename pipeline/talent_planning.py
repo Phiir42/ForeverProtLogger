@@ -5,15 +5,15 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
-import rotation_character as rt
-import talent_tree as tt
-from talent_effects import TalentEffects, sheet_char
-import event_replays
-import live_encounters as le
-import pull_replay as replay
-import fpl_common
-import fpl_sv
-import model_modes
+from pipeline import rotation_character as rt
+from pipeline import talent_tree as tt
+from pipeline.talent_effects import TalentEffects, sheet_char
+from pipeline import event_replays
+from pipeline import live_encounters as le
+from pipeline import pull_replay as replay
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
 
 MAX_LEVEL = 60
 POINTS_PER_ROW = 5

@@ -3,8 +3,8 @@ added ability stays, and the earlier rule for rows without the group healer."""
 import unittest
 from types import SimpleNamespace as NS
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import live_encounters as le
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import live_encounters as le
 
 
 def row(survival, value, se=0.001, taken=100.0, dps=10.0):

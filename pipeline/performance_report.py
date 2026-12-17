@@ -4,23 +4,25 @@ from collections import Counter, defaultdict
 from math import isfinite
 from pathlib import Path
 
-import score_tables as gear
-import recordings
-import combatlog_lines
-import recorded_casts as rr
-import seal_planner
-import performance_trials
-import threat_observations
-import mana_audit
-import pull_chain
-import forecast_accuracy
-import pull_alternatives
-from generated import write_atomic
-import fpl_common
-import fpl_items
-import fpl_logvalues
-import fpl_sv
-import model_modes
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import score_tables as gear
+from pipeline import recordings
+from pipeline import combatlog_lines
+from pipeline import recorded_casts as rr
+from pipeline import seal_planner
+from pipeline import performance_trials
+from pipeline import threat_observations
+from pipeline import mana_audit
+from pipeline import pull_chain
+from pipeline import forecast_accuracy
+from pipeline import pull_alternatives
+from pipeline.generated import write_atomic
+from pipeline import fpl_common
+from pipeline import fpl_items
+from pipeline import fpl_logvalues
+from pipeline import fpl_sv
+from model import model_modes
 
 
 def tanking_samples(saved, addons, losses=None):

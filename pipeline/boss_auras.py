@@ -29,12 +29,13 @@ from dataclasses import replace
 from pathlib import Path
 from statistics import median
 
-import _paths  # noqa: F401
-import boss_spells
-import enemy_lifetimes
-import live_encounters as le
-import rotation_cumulative as history
-import upcoming_dungeons as up
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import boss_spells
+from pipeline import enemy_lifetimes
+from pipeline import live_encounters as le
+from pipeline import rotation_cumulative as history
+from pipeline import upcoming_dungeons as up
 
 ps = le.ps
 # 1.12 school masks of the resistance auras.
@@ -277,11 +278,11 @@ SCHOOL_NAMES = {2: "Holy", **{v: k for k, v in SCHOOLS.items()}}
 
 
 def main():
-    import enemy_observations
-    import fpl_common
-    import fpl_sv
-    import model_modes
-    import lua_data
+    from pipeline import enemy_observations
+    from pipeline import fpl_common
+    from pipeline import fpl_sv
+    from model import model_modes
+    from pipeline import lua_data
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--sv", type=Path, required=True)

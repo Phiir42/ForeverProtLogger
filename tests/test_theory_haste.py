@@ -4,10 +4,10 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import forever_prot_weights_model as model
-import rotation_character as rt
-import rotation_theory as cli
-import pull_replay as replay
+from model import forever_prot_weights_model as model
+from pipeline import rotation_character as rt
+from pipeline import rotation_theory as cli
+from pipeline import pull_replay as replay
 from test_ability_formulas import spellbook
 
 

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import checkout_paths  # noqa: F401
-import wisdom_observations as wc
+from pipeline import wisdom_observations as wc
 
 
 def melee(t, rank=20166):

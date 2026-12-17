@@ -17,12 +17,13 @@ margins in place of its constants.
 The background refresh (fpl_refresh.py --watch) starts `after_run.py --auto` while no save waits to be built and
 stops it when one arrives; the next quiet moment starts it again.
 """
-import _paths  # noqa: F401
 import argparse
 import json
 from pathlib import Path
 import sys
-from run_predictions import WORK, auto, pending, summary
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.run_predictions import WORK, auto, pending, summary
 
 
 def main():

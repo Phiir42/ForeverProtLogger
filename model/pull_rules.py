@@ -6,8 +6,8 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 import math
 
-from pull_events import EPS
-from pull_healer import (  # noqa: F401  (pull_sim re-exports the healer names)
+from model.pull_events import EPS
+from model.pull_healer import (  # noqa: F401  (pull_sim re-exports the healer names)
     HEALER_GCD, HOT_EVERY, HOT_TICKS, MEND_DELAY, Healer, HealerState, draw_quantile,
 )
 
@@ -301,7 +301,7 @@ def item_procs(effects, weapon_speed, defaults=None):
     """ItemProc records for the item_effects records the simulator plays: procs on your hits, spells, the swings
     that reach you and blocks, that deal damage, heal, return mana or give extra attacks. A proc with a rate per
     minute rolls ppm x weapon_speed / 60 per hit; one whose tooltip gives no rate takes item_effects.DEFAULTS."""
-    import item_effects
+    from model import item_effects
     d = {**item_effects.DEFAULTS, **(defaults or {})}
     fallback = dict(hit=d["hit_ppm"] * weapon_speed / 60, attack=d["attack_chance"], spell=d["spell_chance"],
                     struck=d["struck_chance"], block=d["block_chance"])
@@ -720,7 +720,7 @@ def formula_table(level, hit, crit, expertise=0.0):
     rule gives 581 and the sheet alone 493 (fit 0.051 +/- 0.007 per point); Holy Strike 77 against 76 and 65;
     Seal of Fury 460 against 445 and 376 (docs/parser-validation.md, "Crit against lower-level enemies").
     Judgement has its own term (JUDGE_CRIT); Consecration, Exorcism and Hammer of Wrath keep the sheet's."""
-    import ability_formulas as af
+    from model import ability_formulas as af
     rows = {}
 
     def table(mob_level):
@@ -891,7 +891,7 @@ class Emergency(Priority):
         self.base(sim)
 
 
-def _stats(values):
+def run_stats(values):
     n = len(values)
     mean = sum(values) / n
     var = sum((v - mean) ** 2 for v in values) / (n - 1) if n > 1 else 0.0
@@ -916,12 +916,12 @@ def summarize(results):
                   least_threat=lambda r: min(r.threat_by_mob) if r.threat_by_mob else 0.0,
                   issues=lambda r: float(len(r.issues)))
     for key, get in simple.items():
-        out[key] = _stats([get(r) for r in results])
+        out[key] = run_stats([get(r) for r in results])
     for group in ("threat_by_source", "damage_by_source", "taken", "counts", "mana_gained", "healing"):
-        out[group] = {k: _stats([getattr(r, group)[k] for r in results]) for k in getattr(r0, group)}
+        out[group] = {k: run_stats([getattr(r, group)[k] for r in results]) for k in getattr(r0, group)}
     names = sorted({name for r in results for _, name in r.casts})
-    out["casts"] = {name: _stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
+    out["casts"] = {name: run_stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
     out["died"] = sum(1 for r in results if r.died_at is not None) / len(results)
     if r0.health_min is not None:
-        out["health_min"] = _stats([r.health_min for r in results])
+        out["health_min"] = run_stats([r.health_min for r in results])
     return out

@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import re
 
-import fpl_items
-import fpl_logs
-import fpl_logvalues
-import fpl_sv
-import combatlog_lines
+from pipeline import fpl_items
+from pipeline import fpl_logs
+from pipeline import fpl_logvalues
+from pipeline import fpl_sv
+from pipeline import combatlog_lines
 PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
 RESOLVE_HEAL = 1324296     # Krol'dok Resolve's heal (config/constants.yaml)
 PRIEST_SHIELD = "Power Word: Shield"
@@ -135,7 +135,7 @@ def _adv_num(e, index):
     return None
 
 
-def _mana(e, me):
+def mana_reading(e, me):
     if e.adv and e.adv[combatlog_lines.A_GUID] == me and _adv_num(e, combatlog_lines.A_PTYPE) == 0:
         mana, maximum = _adv_num(e, combatlog_lines.A_POW), _adv_num(e, combatlog_lines.A_POWMAX)
         if mana is not None and maximum and 0 <= mana <= maximum:
@@ -144,7 +144,7 @@ def _mana(e, me):
 
 
 def _cast(e, me, ranks):
-    mana, maximum = _mana(e, me)
+    mana, maximum = mana_reading(e, me)
     return dict(name=e.spell_name, spell_id=e.spell_id, rank=ranks.get(e.spell_id),
                 target=_unit(e.dst), target_name=e.dst_name if _unit(e.dst) else None, mana=mana,
                 mana_max=maximum, native_cost=_adv_num(e, combatlog_lines.A_COST) if mana is not None else None)
@@ -669,7 +669,7 @@ class _TimelineReader:
     def _own_cast(self, order, e):
         """(your cast in e or None, the mana reading in e or None); keeps casts and the last mana reading."""
         me = self.me
-        mana, maximum = _mana(e, me)
+        mana, maximum = mana_reading(e, me)
         cast = (_cast(e, me, self.ranks) if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and e.spell_id is not None
                 else None)
         if self.pending_hammer or e.ev == "SPELL_CAST_START":

@@ -3,9 +3,10 @@
 """
 import argparse
 
-import _paths  # noqa: F401
-import boss_spells as bs
-from boss_spell_model import refresh_files, write
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import boss_spells as bs
+from pipeline.boss_spell_model import refresh_files, write
 
 
 def main(argv=None):

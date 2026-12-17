@@ -1,8 +1,8 @@
 """forever_prot_weights_model.simulate: the attack table's limits in the one-roll and two-roll tables."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import forever_prot_weights_model as m
 
 TAL = dict(HOLY_SHIELD=False, HS_BLOCK=0.0, REDOUBT=0.0, HS_INTERVAL=10.0, RECK_BLOCK=0.0, RECK_CRIT=0.0)
 

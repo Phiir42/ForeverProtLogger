@@ -59,7 +59,7 @@ expects.
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in a `docs/tools/` page under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
 | `local_data.py` | Tests use `inputs\sv-pinned\` first. The Zul'Farrak rotation comparison also checks `inputs\sv-backup\ForeverProtLogger*.lua` for one save containing both complete snapshots with matching IDs, hashes and character GUID. |
-| `checkout_paths.py` | Puts this checkout's `tests/`, `pipeline/` and `model/` first on the import path; test modules that import pipeline or model code import it first. |
+| `checkout_paths.py` | Puts this checkout's root and `tests/` first on the import path, so `pipeline` and `model` import as this checkout's packages; test modules that import pipeline or model code import it first. |
 | `measure_cost.py`, `measure_scenarios.py` | Not tests: scripts that count the addon's Lua work and allocation in the mock, run as `.venv\Scripts\python.exe tests\measure_cost.py`. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/model_default_output.txt` | What `forever_prot_weights_model.py` prints with no arguments: regenerated on purpose when a model change moves the default weights. |

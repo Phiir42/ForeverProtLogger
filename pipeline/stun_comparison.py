@@ -2,10 +2,12 @@
 from dataclasses import replace
 from statistics import mean
 
-import ability_comparison
-import pull_sim as ps
-import pull_replay as replay
-from live_encounters import justice_rule as spell_for
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import ability_comparison
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
+from pipeline.live_encounters import justice_rule as spell_for
 
 
 class OpeningStun(ps.Priority):

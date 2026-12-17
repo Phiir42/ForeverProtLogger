@@ -7,15 +7,14 @@ import json
 from math import isfinite
 from pathlib import Path
 
-import _paths  # noqa: F401  (model/ on the import path)
-from generated import write_atomic
-import fpl_logs
-import item_effects
-import combatant_info
-import combatlog_lines
-import reckoning_observations
-import redoubt_observations
-import rotation_observations as ro
+from pipeline.generated import write_atomic
+from pipeline import fpl_logs
+from model import item_effects
+from pipeline import combatant_info
+from pipeline import combatlog_lines
+from pipeline import reckoning_observations
+from pipeline import redoubt_observations
+from pipeline import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
@@ -188,7 +187,7 @@ class _Segment:
             return
         if me not in (e.src, e.dst):
             return
-        _, maximum = ro._mana(e, me)
+        _, maximum = ro.mana_reading(e, me)
         if maximum and isfinite(maximum):
             self.pool = maximum
         if self.worn and e.t <= self.known:

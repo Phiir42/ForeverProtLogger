@@ -4,9 +4,9 @@ import math
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_rules
-import whole_runs as wr
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_rules
+from pipeline import whole_runs as wr
 from test_pull_sim import SPELLS, mobs, setup
 
 ps = wr.ps

@@ -8,10 +8,10 @@ import os
 import re
 import statistics
 
-from fpl_common import Stop, rnd
-from fpl_sv import as_list, lines_of, saved_num, unit_stat
-import combatlog_pulls
-import combatlog_lines
+from pipeline.fpl_common import Stop, rnd
+from pipeline.fpl_sv import as_list, lines_of, saved_num, unit_stat
+from pipeline import combatlog_pulls
+from pipeline import combatlog_lines
 # ---------------------------------------------------------------------------
 # Combat logs
 # ---------------------------------------------------------------------------

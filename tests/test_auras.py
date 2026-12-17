@@ -2,8 +2,8 @@
 glow), Holy Strike's damage against the logs, and the armor constant."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import forever_prot_weights_model as m
 
 
 class RetributionAuraSwap(unittest.TestCase):
@@ -35,7 +35,7 @@ class HolyStrike(unittest.TestCase):
         self.assertAlmostEqual(self.per_hit(HSTRIKE_NORM_SPEED=1.9), 101.5, delta=0.1)
 
     def test_weapon_speed_changes_only_the_weapons_own_damage(self):
-        import model_modes
+        from model import model_modes
         cur, slow = dict(min=25, max=47, speed=1.9), dict(min=25, max=47, speed=2.8)
         part = m.CHAR["AP"] / 14 * 1.9          # the sheet's weapon damage is rounded; this one is exact
         c = dict(m.CHAR, W_MIN=25 + part, W_MAX=47 + part, SPEED=1.9, HOLY_CRIT=0.0)

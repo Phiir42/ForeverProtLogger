@@ -1,13 +1,14 @@
 """Compare rate and event stat changes on the cumulative rotation's melee pulls."""
-import _paths  # noqa: F401
 import argparse
 from pathlib import Path
-import rotation_cumulative as history
-import healer_observations
-import fpl_common
-import fpl_sv
-import model_modes
-from gear_trials import CONTROLS, report, rt
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import rotation_cumulative as history
+from pipeline import healer_observations
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline.gear_trials import CONTROLS, report, rt
 
 
 if __name__ == "__main__":

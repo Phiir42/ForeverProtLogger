@@ -4,14 +4,14 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
-from enemy_lifetimes import death_duration
-import live_encounters as le
-import talent_planning as tp
-from talent_effects import FULL_TREE, HOJ, TalentEffects, number
-import pull_sim as ps
-import pull_replay as replay
-import fpl_common
-import rotation_cumulative as history
+from pipeline.enemy_lifetimes import death_duration
+from pipeline import live_encounters as le
+from pipeline import talent_planning as tp
+from pipeline.talent_effects import FULL_TREE, HOJ, TalentEffects, number
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
+from pipeline import fpl_common
+from pipeline import rotation_cumulative as history
 
 RUNS = 6                 # runs per pull and build, a build time judgement (see the report's standard errors)
 STAMINA_STEP = 10        # Stamina points for the reference build

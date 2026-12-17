@@ -3,11 +3,11 @@ that pointed elsewhere would test another worktree's code."""
 import unittest
 from pathlib import Path
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import score_tables
-import encounter_scores
-import fpl_export
-import forever_prot_weights_model
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import score_tables
+from model import encounter_scores
+from pipeline import fpl_export
+from model import forever_prot_weights_model
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
-from generated import lua
-from encounter_scores import score_profile
-import gear_sets as gs
+from pipeline.generated import lua
+from model.encounter_scores import score_profile
+from model import gear_sets as gs
 
 
 def option(index, slot, **fields):

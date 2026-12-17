@@ -26,15 +26,16 @@ values (config patches). Spirit regeneration comes from the Spirit in COMBATANT_
 
 The rows have sim_errors' layout; run sim_errors.py --rows over them for the report. See docs/tools/calibration.md.
 """
-import _paths  # noqa: F401
 import argparse
 import json
 from pathlib import Path
-import model_modes
-import fpl_common
-import fpl_sv
-import rotation_cumulative
-from recorded_encounters import MIN_GROUP, Template, log_rows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model import model_modes
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import rotation_cumulative
+from pipeline.recorded_encounters import MIN_GROUP, Template, log_rows
 
 
 def main():

@@ -2,9 +2,9 @@
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_observations as ep
-import pull_sim as ps
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import enemy_observations as ep
+from model import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 
 
@@ -124,8 +124,8 @@ class KindProfiles(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from types import SimpleNamespace
-        import history_store
-        import rotation_observations
+        from pipeline import history_store
+        from pipeline import rotation_observations
 
         with TemporaryDirectory() as folder:
             path = Path(folder) / "log.txt"

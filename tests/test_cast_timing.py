@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
-import rotation_observations as ro
+from pipeline import rotation_observations as ro
 from test_rotation_observations import ALLY, LOG, ME, MOB, NULL, adv, row
 
 
@@ -31,8 +31,8 @@ def timeline(*lines):
 
 class CastTiming(unittest.TestCase):
     def test_pull_timing_drives_alternatives_but_preserves_observed_pushback(self):
-        import rotation_conditions as rc
-        import recorded_casts as rr
+        from pipeline import rotation_conditions as rc
+        from pipeline import recorded_casts as rr
         from test_rotation_conditions import CONSTS, HOSTILE, SNAPSHOT, mana
 
         spells = {rr.HAMMER: dict(cast_time=.87, mana_cost=295, gcd=1, cooldown=6,
@@ -61,7 +61,7 @@ class CastTiming(unittest.TestCase):
         self.assertEqual(spells[rr.HAMMER]["cast_time"], .87)
 
     def test_delayed_completion_changes_payment_only_in_observed_replay(self):
-        from cast_replay import Action, RotationRules, replay
+        from model.cast_replay import Action, RotationRules, replay
         spell = "Hammer of Wrath"
         rules = RotationRules(200, {spell: Action(40, cast_time=.87, cooldown=6)})
         casts = [(1, spell)]

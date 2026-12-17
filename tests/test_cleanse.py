@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import unittest
 
 import checkout_paths  # noqa: F401
-import cleanse_comparison as cc
-import debuff_scan as scan
-import pull_sim as ps
+from pipeline import cleanse_comparison as cc
+from pipeline import debuff_scan as scan
+from model import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 
 ME = "Player-6925-003DB1F8"

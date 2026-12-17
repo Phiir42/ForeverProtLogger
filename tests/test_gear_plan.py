@@ -4,10 +4,10 @@ import unittest
 
 import yaml
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import score_tables as bis
-import gear_plan as gp
-import prescore_items as pi
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import score_tables as bis
+from pipeline import gear_plan as gp
+from pipeline import prescore_items as pi
 
 ROOT = Path(__file__).resolve().parents[1]
 

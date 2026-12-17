@@ -3,8 +3,8 @@ import math
 import unittest
 
 import checkout_paths  # noqa: F401
-import rotation_cumulative as rc
-import live_encounters as le
+from pipeline import rotation_cumulative as rc
+from pipeline import live_encounters as le
 from test_pull_sim import SPELLS, setup as sheet
 
 

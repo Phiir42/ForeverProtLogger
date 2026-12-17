@@ -40,10 +40,11 @@ Talent effects on the simulator (rank text numbers as talent_path.per_rank reads
 import argparse
 from pathlib import Path
 
-import _paths  # noqa: F401
-import fpl_common
-from generated import write_atomic
-from talent_history import RUNS, Runner, orders, per_point, report
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline.generated import write_atomic
+from pipeline.talent_history import RUNS, Runner, orders, per_point, report
 
 
 def main():

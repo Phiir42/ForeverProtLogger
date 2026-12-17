@@ -2,10 +2,9 @@
 import collections
 import re
 
-import _paths  # noqa: F401  (model/ on the import path)
-import item_effects
-from fpl_common import rnd
-from fpl_sv import as_list, level_of, lines_of, saved_num
+from model import item_effects
+from pipeline.fpl_common import rnd
+from pipeline.fpl_sv import as_list, level_of, lines_of, saved_num
 
 
 # ---------------------------------------------------------------------------

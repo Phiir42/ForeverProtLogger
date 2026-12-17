@@ -2,9 +2,9 @@ import unittest
 
 import test_fpl_export
 from test_model_modes import inputs_file, m
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import item_lines
-from encounter_scores import score_profile
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import item_lines
+from model.encounter_scores import score_profile
 
 
 def item(name, location, slot=None, *, item_id=1, unscored=None, **stats):
@@ -14,7 +14,7 @@ def item(name, location, slot=None, *, item_id=1, unscored=None, **stats):
 
 class EncounterScores(unittest.TestCase):
     def test_fresh_blessings_pay_before_spending_and_share_an_absolute_balance(self):
-        from encounter_scores import blessing_effects
+        from model.encounter_scores import blessing_effects
         data = inputs_file()
         choices = {"off": (None, {}), "Kings": (1, {"Intellect": 10}), "Might": (2, {"Attack power": 83})}
         costs = {"Kings": 70, "Might": 62}
@@ -27,7 +27,7 @@ class EncounterScores(unittest.TestCase):
             self.assertTrue(all("fresh" not in row for row in rows.values()))
 
     def test_blessing_deltas_remove_kings_and_external_stats(self):
-        from score_tables import blessing_swaps
+        from pipeline.score_tables import blessing_swaps
         snap = dict(stats=dict(UnitStat=[[100, 121]] * 5), spellbook=dict(spells=[
             dict(name="Blessing of Kings", spell_id=20217, desc="Increases total stats by 10%"),
             dict(name="Blessing of Might", spell_id=19837, desc="Melee attack power by 83"),
@@ -48,7 +48,7 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(blessing_swaps(snap, data), {})
 
     def test_blessings_use_average_of_each_pulls_changes(self):
-        from encounter_scores import blessing_effects
+        from model.encounter_scores import blessing_effects
         data = inputs_file()
         choices = {"off": (None, {}), "Might": (19837, {"Attack power": 83}), "Wisdom": (19853, {"MP5": 30})}
         pulls = [(.2, 60), (1, 12)]
@@ -80,7 +80,7 @@ class EncounterScores(unittest.TestCase):
         self.assertNotAlmostEqual(row["delta"], boss["rows"][0]["delta"])
 
     def test_each_row_carries_the_margin_of_its_stat_changes(self):
-        from encounter_scores import DEFAULT_WEIGHT_ERROR, WEIGHT_ERROR, score_margin, weight_errors
+        from model.encounter_scores import DEFAULT_WEIGHT_ERROR, WEIGHT_ERROR, score_margin, weight_errors
         errors = weight_errors({"Stamina": 1.0, "Armor": 0.1, "Agility": 2.0, "Fire resistance": 0.0})
         self.assertEqual(errors, {"Armor": round(0.1 * WEIGHT_ERROR["Armor"], 4),
                                   "Agility": 2.0 * DEFAULT_WEIGHT_ERROR})
@@ -194,8 +194,8 @@ class EncounterScores(unittest.TestCase):
 class WornValues(unittest.TestCase):
     def test_unavailable_hypothetical_rank_keeps_other_aura_values(self):
         from unittest.mock import patch
-        import model_modes
-        from encounter_scores import aura_values
+        from model import model_modes
+        from model.encounter_scores import aura_values
         data = inputs_file()
         inputs = model_modes.merged(m, data, "buff_independent")[0]
         def values(model, off, pulls, swaps, general):
@@ -209,7 +209,7 @@ class WornValues(unittest.TestCase):
         self.assertEqual(scores["Retribution Aura"], 1)
 
     def test_learned_ranks_report_damage_and_prevention_independently(self):
-        from encounter_scores import aura_effects
+        from model.encounter_scores import aura_effects
         data = inputs_file()
         learned = {"Devotion Aura": (1032, "Armor", 505), "Retribution Aura": (10300, "Retribution Aura", 1)}
         effects = aura_effects(m, data, {"N_MOBS": 3}, [(.5, 30), (.8, 20)], learned)
@@ -287,9 +287,9 @@ class WornValues(unittest.TestCase):
         self.assertIsNone(auras([dict(aura[0], effects={})], 30))
 
     def test_an_aura_value_the_model_cannot_compute_leaves_the_gear_scores(self):
-        import model_modes
+        from model import model_modes
         from unittest import mock
-        from encounter_scores import aura_values
+        from model.encounter_scores import aura_values
         def fail(*args, **kwargs):
             raise m.SurvivalRateError("absorbs cover the damage")
         data = inputs_file()
@@ -349,13 +349,13 @@ class WornEffects(unittest.TestCase):
             self.assertAlmostEqual(loss["swaps"]["off"]["ln_ttd"], gain["ln_ttd"])
 
     def test_the_krol_dok_stacking_bonus_is_scored(self):
-        import model_modes
+        from model import model_modes
         line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
                          "stacking up to 20 times.", pieces=5, stats={})
         self.assertEqual(model_modes.set_line_stats(line), {"Stacking Stamina": 1.0})
 
     def test_effects_outside_the_score_name_their_situation(self):
-        import model_modes
+        from model import model_modes
         self.assertEqual(model_modes.effect_caveat("Equip: Movement speed reduced by 25%."),
                          "Land movement: Movement speed reduced by 25%")
         self.assertEqual(model_modes.effect_caveat("Equip: Swim speed increased by 33%.", lost=True),
@@ -395,7 +395,7 @@ class WornEffects(unittest.TestCase):
         self.assertGreater(with_set["value"], without["value"])        # taking the piece off breaks the bonus
 
     def test_gear_mode_puts_worn_stacking_stamina_in_the_baseline(self):
-        import model_modes
+        from model import model_modes
         data = inputs_file()
         line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
                          "stacking up to 20 times.", pieces=5, stats={}, active=True)
@@ -407,7 +407,7 @@ class WornEffects(unittest.TestCase):
         self.assertEqual(model_modes.merged(m, data, "buff_independent")[0]["ASSUMPTIONS"]["STACKING_STA"], 0.0)
 
     def test_bare_hands_have_no_holy_strike(self):
-        import model_modes
+        from model import model_modes
         bare = model_modes.weapon_char(m.CHAR, dict(min=m.CHAR["W_MIN"], max=m.CHAR["W_MAX"], speed=m.CHAR["SPEED"]),
                                        model_modes.UNARMED)
         self.assertTrue(bare["UNARMED"])
@@ -415,7 +415,7 @@ class WornEffects(unittest.TestCase):
         self.assertGreater(m.model(c=dict(bare, UNARMED=False), T_PULL=30)["dmg"]["holy_strike"], 0.0)
 
     def test_an_unarmed_run_that_fails_keeps_the_stats_only_value(self):
-        import model_modes
+        from model import model_modes
         from unittest import mock
         data = inputs_file()
         sword = item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=105, unscored=["Enchanted: Beastslaying +6"],
@@ -455,7 +455,7 @@ class WornEffects(unittest.TestCase):
         self.assertIn("Weapon damage and speed not counted", worn["caveats"])
 
     def test_a_partly_read_enchant_names_the_part_left_out(self):
-        import model_modes
+        from model import model_modes
         text = "Enchanted: +7 Stamina and Water Breathing"
         boots = item("Boots", "INVTYPE_FEET", 8, item_id=107, Stamina=15)
         boots.update(enchant_partial=[text], enchant={"Stamina": 7})
@@ -472,7 +472,7 @@ class WornEffects(unittest.TestCase):
         self.assertAlmostEqual(enchant["value"], -run["swaps"]["off"]["value"])
 
     def test_an_enchant_alone_needs_no_replacement_profile(self):
-        import model_modes
+        from model import model_modes
         cape = item("Cape", "INVTYPE_CLOAK", 15, item_id=107, Stamina=15)
         cape["enchant_partial"] = ["Enchanted: +7 Stamina and Water Breathing"]
         new = item("New cape", "INVTYPE_CLOAK", item_id=108, Stamina=17)
@@ -524,7 +524,7 @@ class Movement(unittest.TestCase):
         self.assertGreater(scenario["value"], 0)                     # worth that much more in water
 
     def test_underwater_values_come_from_one_evaluation_in_water(self):
-        import model_modes
+        from model import model_modes
         data = inputs_file()
         old = item("Old cape", "INVTYPE_CLOAK", 15, item_id=101, Stamina=10)
         cape = item("Hermit cape", "INVTYPE_CLOAK", item_id=102, Stamina=10,
@@ -540,7 +540,7 @@ class Movement(unittest.TestCase):
         self.assertGreater(both, 0)      # in water the cape is the better one
 
     def test_speed_is_measured_against_what_you_wear(self):
-        import model_modes
+        from model import model_modes
         data = inputs_file()
         cape = item("Hermit cape", "INVTYPE_CLOAK", 15, item_id=102,
                     unscored=["Equip: Movement speed reduced by 25%.", "Equip: Swim speed increased by 33%."])
@@ -555,14 +555,14 @@ class Movement(unittest.TestCase):
         self.assertAlmostEqual(run["swaps"]["off"]["threat"], same["swaps"]["x"]["threat"])
 
     def test_a_timed_speed_effect_is_not_a_lasting_bonus(self):
-        import model_modes
+        from model import model_modes
         self.assertIsNone(item_lines.movement_line("Use: Movement speed increased by 50% for 10 sec."))
         self.assertIsNone(item_lines.movement_line("Chance on hit: Run speed increased by 30% for 6 sec."))
         (note,) = model_modes.unscored_caveats(dict(unscored=["Use: Movement speed increased by 50% for 10 sec."]))
         self.assertTrue(note.startswith("Land movement: Movement speed increased by 50%"))
 
     def test_one_failed_water_evaluation_leaves_the_others(self):
-        import model_modes
+        from model import model_modes
         from unittest import mock
         data = inputs_file()
         d, _, _ = model_modes.merged(m, data, "buff_independent")
@@ -578,7 +578,7 @@ class Movement(unittest.TestCase):
         self.assertEqual(set(got), {"good"})
 
     def test_a_movement_swap_differs_in_water_when_you_wear_swim_speed(self):
-        import model_modes
+        from model import model_modes
         data = inputs_file()
         cape = item("Hermit cape", "INVTYPE_CLOAK", 15, item_id=102, unscored=["Equip: Swim speed increased by 33%."])
         data["items"].update(equipped=[cape], bags=[])
@@ -600,7 +600,7 @@ class Movement(unittest.TestCase):
         self.assertEqual(item_lines.movement_line("Enchanted: Minor Speed Increase"), {"Movement speed (%)": 4.0})
 
     def test_measured_melee_above_one_is_kept_and_mount_speed_is_labeled(self):
-        import model_modes
+        from model import model_modes
         run = m.model(T_PULL=30, MELEE_ACTIVE=1.25, swaps={"slow": {"Movement speed (%)": -25}, "z": {}})["swaps"]
         self.assertLess(run["slow"]["value"], 0)
         self.assertEqual(model_modes.effect_caveat("Equip: Mounted movement speed increased by 3%."),

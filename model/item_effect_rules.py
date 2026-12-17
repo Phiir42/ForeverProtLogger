@@ -36,9 +36,9 @@ still unread.
 """
 import re
 
-from item_exclusions import CLASS_RX, no_value as no_value
+from model.item_exclusions import CLASS_RX, no_value as no_value
 
-from item_effect_values import AP_PER_DPS, STAT_KEYS
+from model.item_effect_values import AP_PER_DPS, STAT_KEYS
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane|Holyfire|Holystorm)"

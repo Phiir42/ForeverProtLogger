@@ -41,10 +41,11 @@ add (--legacy-points), valued in the same fights.
 import argparse
 from pathlib import Path
 
-import _paths  # noqa: F401
-import fpl_common
-from generated import write_atomic
-from talent_planning import MOBS, MAX_LEVEL, STEP, nearby, orders, report
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline.generated import write_atomic
+from pipeline.talent_planning import MOBS, MAX_LEVEL, STEP, nearby, orders, report
 
 
 def main():

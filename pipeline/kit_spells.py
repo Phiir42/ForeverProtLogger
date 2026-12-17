@@ -2,8 +2,8 @@
 from the export's tooltips: Turn Undead, Hammer of Justice, Exorcism and Holy Wrath."""
 import re
 
-import fpl_sv
-import pull_sim as ps
+from pipeline import fpl_sv
+from model import pull_sim as ps
 
 
 def turn_spell(ch):

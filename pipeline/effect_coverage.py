@@ -18,13 +18,14 @@ import sys
 
 import yaml
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_items
-import item_catalog
-import item_effects
-import model_modes
-import item_lines
-import candidate_items
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_items
+from model import item_catalog
+from model import item_effects
+from model import model_modes
+from model import item_lines
+from pipeline import candidate_items
 
 RATE_LABELS = {"tooltip": "tooltip number", "wowhead": "Wowhead Forever", "measured": "wowsims/forever measured",
                "observed": "wowsims/forever fit", "client data": "Forever client data", "log": "your logs",

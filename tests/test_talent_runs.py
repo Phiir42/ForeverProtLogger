@@ -4,8 +4,8 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import talent_builds as tr
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import talent_builds as tr
 from test_pull_sim import setup
 from test_whole_runs import run_pull
 

@@ -8,13 +8,14 @@ Scarlet Monk; 3,630 swings) and one 17.8% of 101. The other 139 missed 14% or le
 The six also show two hit sizes (spread 0.33 to 0.49 of the mean against 0.08 to 0.12) and swing gaps under
 a second. Measurements are in docs/parser-validation.md.
 """
-import _paths  # noqa: F401
-from enemy_observations import refresh
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.enemy_observations import refresh
 
 
 if __name__ == "__main__":
     from pathlib import Path
-    import fpl_common
+    from pipeline import fpl_common
     result = refresh(fpl_common.load_constants(), Path(fpl_common.REPO) / "inputs" / "auto")
     print(f"{len(result['kinds'])} enemy kinds written to inputs/auto/enemy-kinds.md" if result
           else "No enemy swings found")

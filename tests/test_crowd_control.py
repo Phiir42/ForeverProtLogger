@@ -5,8 +5,8 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import live_encounters as le
-import pull_sim as ps
+from pipeline import live_encounters as le
+from model import pull_sim as ps
 from test_pull_sim import mobs, setup
 
 ORDER = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.GROUND, ps.STRIKE)
@@ -97,7 +97,7 @@ if __name__ == "__main__":
 
 class PackVariants(unittest.TestCase):
     def test_holy_strike_is_tried_ahead_of_consecration(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         ps = le.ps
         order = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.GROUND)
         spells = dict.fromkeys(order + (ps.STRIKE,))
@@ -120,7 +120,7 @@ class RecordedTiebreak(unittest.TestCase):
 
     def run_case(self, costs, values):
         from unittest.mock import patch
-        import live_encounters as le
+        from pipeline import live_encounters as le
         keys = [(k, False) for k in costs]
         with patch.object(le, "measure", self.fake(costs, values)):
             return le.recorded_tiebreak([(1.0, None)], keys, 0.0, 0)[0][0]

@@ -4,9 +4,9 @@ from itertools import product
 import math
 import re
 
-import model_modes as mm
+from model import model_modes as mm
 
-import item_lines
+from model import item_lines
 
 
 # Search sizes, a judgement on run time rather than a measurement: up to EXACT_LIMIT loadouts (and 65,536 loadout

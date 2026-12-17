@@ -4,22 +4,21 @@ from copy import copy
 from dataclasses import replace
 from math import prod
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_build
-import fpl_items
-import fpl_sv
-import model_modes
-import procs
-import recordings
-import rotation_observations as observations
-from rotation_calibration import calibrate, crusader_bonus
-from pull_rules import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
-from cast_replay import Action, DEFAULT_GCD, RotationRules
+from pipeline import fpl_build
+from pipeline import fpl_items
+from pipeline import fpl_sv
+from model import model_modes
+from model import procs
+from pipeline import recordings
+from pipeline import rotation_observations as observations
+from model.rotation_calibration import calibrate, crusader_bonus
+from model.pull_rules import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
+from model.cast_replay import Action, DEFAULT_GCD, RotationRules
 
-import ability_formulas as af
-from rotation_ranks import missing_ranks as missing_ranks
-import wisdom_observations
-from cast_replay import WISDOM
+from model import ability_formulas as af
+from pipeline.rotation_ranks import missing_ranks as missing_ranks
+from pipeline import wisdom_observations
+from model.cast_replay import WISDOM
 
 FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")
 

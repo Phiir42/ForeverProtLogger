@@ -7,10 +7,10 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-import boss_spell_logs as scan
-import boss_spell_model as build
-import boss_spells as bs
-import upcoming_dungeons as up
+from pipeline import boss_spell_logs as scan
+from pipeline import boss_spell_model as build
+from pipeline import boss_spells as bs
+from pipeline import upcoming_dungeons as up
 
 DATA = dict(
     scale=dict(levels=[40, 50], ratio=[2.0, 3.0], spells=[5, 5]),

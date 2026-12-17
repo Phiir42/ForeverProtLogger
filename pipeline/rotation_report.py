@@ -3,23 +3,24 @@ import argparse
 import json
 from pathlib import Path
 
-import _paths  # noqa: F401
-import score_tables as gear
-from event_replays import comparison, utility_timing
-import event_report
-import fpl_common
-import fpl_sv
-from fpl_logs import boss_names, boss_sample_exclusion
-from generated import lua, write_atomic
-import model_modes
-import pull_replay as replay
-import recorded_casts
-import recordings
-import rotation_cumulative
-import rotation_observations as observations
-from rotation_ranks import _learned, trainer_check
-import rotation_character as rt
-import seal_planner
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import score_tables as gear
+from pipeline.event_replays import comparison, utility_timing
+from pipeline import event_report
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline.fpl_logs import boss_names, boss_sample_exclusion
+from pipeline.generated import lua, write_atomic
+from model import model_modes
+from pipeline import pull_replay as replay
+from pipeline import recorded_casts
+from pipeline import recordings
+from pipeline import rotation_cumulative
+from pipeline import rotation_observations as observations
+from pipeline.rotation_ranks import learned_ranks, trainer_check
+from pipeline import rotation_character as rt
+from pipeline import seal_planner
 
 
 def analyze(data, db, consts, paths, reference=None, refine=False, formulas=False):
@@ -187,7 +188,7 @@ def main():
         if args.json:
             write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")
         if args.addon_data:
-            import rotation_data as rd
+            from pipeline import rotation_data as rd
             character = rt.Character(data, db, c)
             enemies = rd.enemy_history(args.addon_data.with_name("dungeon-history.json"),
                                     c["character"]["guid"], character.char["MANA"])
@@ -213,7 +214,7 @@ def main():
             rd.apply_timing(table, args.addon_data.with_name("forecast-validation.json"))
             table["enemies"] = enemies
             table["ground_ranks"] = [dict(rank=k, spell_id=v["spell_id"], cost=v["mana"])
-                                     for k, v in sorted(_learned(snap).items(), reverse=True) if v["spell_id"]]
+                                     for k, v in sorted(learned_ranks(snap).items(), reverse=True) if v["spell_id"]]
             write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
                               + lua(table) + "\n")
         write_atomic(args.report, report)

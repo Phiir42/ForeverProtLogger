@@ -3,11 +3,11 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_lifetimes
-import forever_prot_weights_model as m
-import pull_sim as ps
-import rotation_cumulative as rc
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import enemy_lifetimes
+from model import forever_prot_weights_model as m
+from model import pull_sim as ps
+from pipeline import rotation_cumulative as rc
 from test_pull_sim import mobs, one, setup
 
 QUIET = dict(RET=0, SPIKE_DMG=0.0)

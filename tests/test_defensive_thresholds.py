@@ -4,7 +4,7 @@ import re
 import unittest
 
 import checkout_paths  # noqa: F401
-import defensive_thresholds as dt
+from pipeline import defensive_thresholds as dt
 
 ps = dt.ps
 EMERGENCY = Path(__file__).resolve().parents[1] / "addon" / "ForeverProtLogger" / "Emergency.lua"

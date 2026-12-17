@@ -3,10 +3,9 @@ import math
 import statistics
 from dataclasses import replace
 
-import _paths  # noqa: F401
-import pull_replay as replay
-from replay_experiment import BANDS
-import recordings
+from pipeline import pull_replay as replay
+from pipeline.replay_experiment import BANDS
+from pipeline import recordings
 
 ps = replay.ps
 
@@ -131,8 +130,8 @@ def finite(trace, encounter):
 def measures(results, max_hp, encounter=None):
     """Means over runs of the quantities the report compares. With the encounter, survival is the mean survival
     cost in the healer's mana (live_encounters.survival_costs; None without the healer)."""
-    import live_encounters
-    from enemy_lifetimes import death_duration
+    from pipeline import live_encounters
+    from pipeline.enemy_lifetimes import death_duration
     n = len(results)
     costs = live_encounters.survival_costs(results, encounter, max_hp) if encounter is not None else None
 
@@ -196,8 +195,8 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
     Fury up and little mana left (the hidden-mana rule's case: Holy Shield or Consecration lacks mana), by the
     seconds the enemy has left. One row per (percent, seconds): Wisdom minus Fury in ending mana, threat and damage
     taken. The fight comes from the export's one-enemy pulls as seal_planner.build takes it."""
-    import rotation_character as rt
-    import seal_planner as sp
+    from pipeline import rotation_character as rt
+    from pipeline import seal_planner as sp
     matched = recordings.match_recordings(data, consts)
     singles = [(s, n) for s, n in matched if s.get("n_attackers") == 1] or matched
     ch = rt.Character(data, db, consts)

@@ -4,10 +4,10 @@ from collections import Counter
 from dataclasses import replace
 from statistics import fmean
 
-import event_objectives
-import live_encounters as le
-import pull_sim as ps
-import pull_replay as replay
+from pipeline import event_objectives
+from pipeline import live_encounters as le
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
 
 
 class ReplayPriority(ps.Priority):
@@ -127,8 +127,8 @@ def play(row, runs, seed, key=None, *, floor=0., spacing=0.):
     hp = sheet.char["HP"]
     costs = le.survival_costs(results, enc, hp)
     low = [max(0., r.health_min) / hp for r in results if r.health_min is not None]
-    life = ps._stats(low) if len(low) == runs else None
-    cost = ps._stats(costs) if costs else None
+    life = ps.run_stats(low) if len(low) == runs else None
+    cost = ps.run_stats(costs) if costs else None
     return dict(threat=fmean(r.threat for r in results), taken=fmean(r.taken["melee"] + r.taken["other"]
                                                                    for r in results),
                 damage=fmean(sum(r.damage_by_source.values()) for r in results),

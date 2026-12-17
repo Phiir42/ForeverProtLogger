@@ -16,8 +16,9 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import _paths  # noqa: F401
-from debuff_lines import EVENTS, GROUP, REMOVES, TYPE_BY_DISPELLER, log_paths, scan  # noqa: F401
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.debuff_lines import EVENTS, GROUP, REMOVES, TYPE_BY_DISPELLER, log_paths, scan  # noqa: F401
 
 
 def dispel_types(dispels):
@@ -81,7 +82,7 @@ def main():
     args = parser.parse_args()
     guid = args.guid
     if not guid:
-        import fpl_common
+        from pipeline import fpl_common
         guid = fpl_common.load_constants()["character"]["guid"]
     recent = set(log_paths(args.logs, args.since))
     scans, dispels = [], []

@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 import math
 
-from pull_events import EPS
+from model.pull_events import EPS
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on

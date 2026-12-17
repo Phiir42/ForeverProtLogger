@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import talent_tree as tt
+from pipeline import talent_tree as tt
 
 
 def saved_tree():

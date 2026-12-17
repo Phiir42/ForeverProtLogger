@@ -5,8 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from test_pull_sim import setup, mobs, ps, report
-import priority_trials as trials
-import priority_comparison as comparison
+from model import priority_trials as trials
+from pipeline import priority_comparison as comparison
 
 
 class PriorityTrials(unittest.TestCase):

@@ -2,11 +2,11 @@
 import unittest
 from unittest import mock
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import enemy_lifetimes
-import pull_rules
-import pull_sim as ps
-import rotation_cumulative as rc
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import enemy_lifetimes
+from model import pull_rules
+from model import pull_sim as ps
+from pipeline import rotation_cumulative as rc
 from test_pull_sim import mobs
 
 

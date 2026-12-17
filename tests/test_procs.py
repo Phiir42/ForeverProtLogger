@@ -5,10 +5,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import checkout_paths  # noqa: F401
-import procs
-import wisdom_observations as wc
-import fpl_refresh
-from cast_replay import Action, RotationRules, replay, WISDOM, FURY, GROUND
+from model import procs
+from pipeline import wisdom_observations as wc
+from pipeline import fpl_refresh
+from model.cast_replay import Action, RotationRules, replay, WISDOM, FURY, GROUND
 
 
 class ProcModel(TestCase):

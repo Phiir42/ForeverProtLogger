@@ -4,12 +4,12 @@ import collections
 from pathlib import Path
 import re
 
-import fpl_items
-import fpl_logs
-import fpl_logvalues
-import fpl_sv
-import combatlog_pulls
-from run_rejected import RunRejected
+from pipeline import fpl_items
+from pipeline import fpl_logs
+from pipeline import fpl_logvalues
+from pipeline import fpl_sv
+from pipeline import combatlog_pulls
+from model.run_rejected import RunRejected
 def item_key(link):
     """Match Lua's item variant key. Omit display level, specialization and instance owner."""
     if not isinstance(link, str):
@@ -48,7 +48,7 @@ def saved_character(data, db, consts):
             or snap["header"].get("guid") != consts["character"]["guid"]):
         raise ValueError("Saved character, level or snapshot does not match the model export")
     records = fpl_items.items_section(db, snap, consts, fpl_items.ratings_table(snap, consts)[0])
-    import defense_observations
+    from pipeline import defense_observations
     defense_observations.satchel(records, data.get("defense_calibration", {}))
     defense_observations.item_procs(records, data.get("defense_calibration", {}))
     if snapshot_equipment(records["equipped"]) != snapshot_equipment(data["items"]["equipped"]):

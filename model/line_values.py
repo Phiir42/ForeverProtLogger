@@ -7,9 +7,9 @@ or item channel the line gives at the encounter's rates (item_effects.equivalent
 from pathlib import Path
 import re
 
-import item_catalog
-import item_effects
-import paladin_mods
+from model import item_catalog
+from model import item_effects
+from model import paladin_mods
 
 CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
 _known = {}

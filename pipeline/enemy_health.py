@@ -1,11 +1,12 @@
 """Build finite-health encounters from native enemy HP and damage, and audit recorded kill times."""
-import _paths  # noqa: F401
 from pathlib import Path
-import fpl_common
-import fpl_sv
-import model_modes
-import rotation_cumulative as history
-from enemy_lifetimes import audit, validate_casts
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline import rotation_cumulative as history
+from pipeline.enemy_lifetimes import audit, validate_casts
 
 
 if __name__ == "__main__":

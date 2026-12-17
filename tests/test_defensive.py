@@ -4,9 +4,9 @@ Emergency policy's threshold and reaction time, and the tooltip parsing."""
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_sim as ps
-import pull_replay as report
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_sim as ps
+from pipeline import pull_replay as report
 from test_pull_sim import SPELLS, mobs, one, setup
 
 DEFENSIVE = dict(SPELLS, **{

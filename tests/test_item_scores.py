@@ -356,7 +356,7 @@ class ItemScoresTest(unittest.TestCase):
 
     def test_a_packed_catalog_shows_the_same_lines(self):
         import checkout_paths  # noqa: F401
-        import gear_payload
+        from pipeline import gear_payload
         catalog = {20222: dict(name="Listed belt", scores=[
             dict(delta=3.0, slot=6, margin=1.5, survival=-2.0, caveats=["Procs counted at their rates"]),
             dict(delta=-1.0, slot=6, margin=0.5, caveats=["Procs counted at their rates"])])}
@@ -599,7 +599,7 @@ class ItemScoresTest(unittest.TestCase):
         """Every candidate-list line model/line_values.py values counts through the profile's line_values, at that
         value, whether or not this file can read the line itself."""
         import checkout_paths  # noqa: F401
-        import line_values
+        from model import line_values
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
         keys = [key for key, _ in line_values.known_lines()]

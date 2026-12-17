@@ -2,8 +2,8 @@
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import generated
-import score_tables as scores
+from pipeline import generated
+from pipeline import score_tables as scores
 from harness import Game
 from test_model_modes import inputs_file
 from test_rotation_display import Base

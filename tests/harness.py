@@ -219,7 +219,7 @@ def parse_saved(text, name=None):
     """Parses a SavedVariables text with pipeline/lua_data.py (as the project's Python side does) and returns the
     value of the first (or the named) variable. saved_view() gives what it should return for plain data, so
     parse_saved(g.save_sv()) == saved_view(g.db()) is the round-trip check."""
-    import lua_data
+    from pipeline import lua_data
     pattern = re.compile(r"^(\w+)\s*=\s*", re.M)
     for m in pattern.finditer(text):
         if name is None or m.group(1) == name:

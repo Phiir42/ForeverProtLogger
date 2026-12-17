@@ -7,9 +7,10 @@ random suffix ("gr:...") and for pets are left out.
 
   auction_prices.py AUCTIONATOR_LUA [ITEM_ID ...]
 """
-import _paths  # noqa: F401
 import sys
-from auction_data import PriceError, gold, realm_prices
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.auction_data import PriceError, gold, realm_prices
 
 
 def main():

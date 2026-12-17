@@ -1,9 +1,9 @@
 """pipeline/sim_errors.py: grouping the replay's differences from the log, and the simulator's per-enemy record."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_sim as ps
-import simulation_residuals as se
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_sim as ps
+from pipeline import simulation_residuals as se
 from test_pull_sim import SPELLS, mobs, one, setup
 
 

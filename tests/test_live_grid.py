@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import pull_sim as ps
-import seal_events as se
+from model import pull_sim as ps
+from pipeline import seal_events as se
 from test_seal_events import character, ALL
 from test_seal_eligibility import FIGHT
 

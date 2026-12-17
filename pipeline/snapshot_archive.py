@@ -10,7 +10,7 @@ import json
 import lzma
 import os
 
-import fpl_sv
+from pipeline import fpl_sv
 
 
 def load(sv):

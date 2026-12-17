@@ -14,16 +14,17 @@ counted only past a tolerance.
 Run once per export (--inputs) or set of combat logs (--template, --logs) to write rows, then once over the row
 files for the report.
 """
-import _paths  # noqa: F401
 import argparse
 import json
-import switch_trials as st
-from replay_experiment import load_orders
-from advice_trials import chain, chain_lines, experiment_row, report
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import switch_trials as st
+from pipeline.replay_experiment import load_orders
+from pipeline.advice_trials import chain, chain_lines, experiment_row, report
 
 
 def main():
-    import replay_experiment as rx
+    from pipeline import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     rx.add_arguments(parser, "Trials per pull and way of playing")
     parser.add_argument("--chain", action="store_true",

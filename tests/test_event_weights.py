@@ -4,13 +4,13 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-import score_tables
-import encounter_scores
-import event_weights
-import forever_prot_weights_model as model
-import gear_trials
-import model_modes
-import pull_sim as ps
+from pipeline import score_tables
+from model import encounter_scores
+from model import event_weights
+from model import forever_prot_weights_model as model
+from pipeline import gear_trials
+from model import model_modes
+from model import pull_sim as ps
 from test_pull_sim import mobs, setup
 
 

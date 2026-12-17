@@ -15,13 +15,14 @@ from pathlib import Path
 
 import yaml
 
-import _paths  # noqa: F401  (model/ on the import path)
-import score_tables as bis
-from candidate_items import records
-import fpl_common
-import fpl_sv
-import item_score_report
-import model_modes
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import score_tables as bis
+from pipeline.candidate_items import records
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import item_score_report
+from model import model_modes
 
 
 def report(cache, cands, level, source):

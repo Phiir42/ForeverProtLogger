@@ -8,14 +8,14 @@ import tempfile
 import local_data
 
 ROOT = Path(__file__).resolve().parents[1]
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_rules
-import rotation_data as rd
-import recorded_casts as rr
-import rotation_report as report
-from generated import lua
-import fpl_common
-import event_replays as er
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_rules
+from pipeline import rotation_data as rd
+from pipeline import recorded_casts as rr
+from pipeline import rotation_report as report
+from pipeline.generated import lua
+from pipeline import fpl_common
+from pipeline import event_replays as er
 from test_model_modes import inputs_file, m
 
 
@@ -233,7 +233,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(result.issues, ((2.62, rr.SHIELD, "global cooldown"),))
 
     def test_objective_priorities_trade_damage_for_mana(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         plain = dict(priority=[rr.STRIKE], dps=100., spend=10., taken=0., reserve=False)
         full = dict(plain, priority=[rr.STRIKE, rr.GROUND], dps=106., spend=90.)
         plans = le.objective_choice([full, plain], fixed=True)
@@ -241,7 +241,7 @@ class RotationComparison(unittest.TestCase):
         self.assertIs(plans["sustain"], plain)
 
     def test_sustain_compares_lower_ranks_in_damage_units(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         rank = "Consecration (Rank 1)"
         full = dict(priority=[rr.GROUND, rank], dps=42., spend=80., taken=0., reserve=False, seconds=6, threat=84.)
         low = dict(full, priority=[rank], dps=40., spend=30.)

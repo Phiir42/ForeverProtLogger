@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import client_checks as sc
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import client_checks as sc
 
 INSTALLED = dict(version="0.5.112", rotation_data=216, gear_scores=216, advice=None)
 
@@ -56,7 +56,7 @@ class Checks(unittest.TestCase):
 
 class Files(unittest.TestCase):
     def test_generated_tables_use_quoted_keys(self):
-        from generated import lua
+        from pipeline.generated import lua
         with tempfile.TemporaryDirectory() as tmp:
             for key, name in sc.TABLES:
                 (Path(tmp) / name).write_text("Table = " + lua(dict(snapshot_id=249)), encoding="utf-8")

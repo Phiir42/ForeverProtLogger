@@ -18,16 +18,17 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-import _paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_common
-import fpl_sv
-import live_encounters as le
-import model_modes
-import combatlog_lines
-import pull_sim as ps
-import rotation_cumulative
-import rotation_character as rt
-import rotation_cumulative as history
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import live_encounters as le
+from model import model_modes
+from pipeline import combatlog_lines
+from model import pull_sim as ps
+from pipeline import rotation_cumulative
+from pipeline import rotation_character as rt
+from pipeline import rotation_cumulative as history
 
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 # Blessing of Sacrifice rank 3 (spell 6940, level 46, snapshot 206 tooltip): 45 damage of each hit on the target

@@ -3,8 +3,8 @@ import unittest
 from dataclasses import replace
 
 import checkout_paths  # noqa: F401
-import pull_sim as ps
-import replay_mana
+from model import pull_sim as ps
+from pipeline import replay_mana
 from test_pull_sim import mobs, one, setup
 
 

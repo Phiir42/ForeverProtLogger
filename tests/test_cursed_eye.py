@@ -2,11 +2,11 @@ import unittest
 
 from test_encounter_scores import item, score_profile
 from test_model_modes import inputs_file, m
-import item_lines
-import rotation_calibration
+from model import item_lines
+from model import rotation_calibration
 from test_parse_combatlog import LogTest, MINI_LOG
-from score_tables import encounter_inputs
-import fpl_common
+from pipeline.score_tables import encounter_inputs
+from pipeline import fpl_common
 
 
 class EyeTargets(LogTest):

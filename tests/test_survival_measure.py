@@ -1,9 +1,9 @@
 """The rate model's survival measure switch."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m
-import model_modes
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import forever_prot_weights_model as m
+from model import model_modes
 
 
 class SurvivalMeasure(unittest.TestCase):

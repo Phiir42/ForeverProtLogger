@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import holdout_trials as hr
-import live_encounters as le
-import pull_sim as ps
+from pipeline import holdout_trials as hr
+from pipeline import live_encounters as le
+from model import pull_sim as ps
 
 
 def measures(seconds=30.0, threat=9000.0, dealt=3000.0, taken=1500.0, lowest=0.7, spent=500.0):

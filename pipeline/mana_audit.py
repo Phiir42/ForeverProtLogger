@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict, deque
 from statistics import median
 
-from cast_replay import EPSILON, GROUND, JUDGEMENTS, replay, spirit_credit
+from model.cast_replay import EPSILON, GROUND, JUDGEMENTS, replay, spirit_credit
 
 SPIRIT_PERIODS = (.5, 1, 2)
 

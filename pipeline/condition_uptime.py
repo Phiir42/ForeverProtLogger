@@ -19,11 +19,12 @@ import json
 from pathlib import Path
 import sys
 
-import _paths  # noqa: F401  (model/ on the import path)
-from condition_shares import CONDITIONS, OUT, history_rows, summary
-import debuff_lines
-import fpl_common
-from generated import write_atomic
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.condition_shares import CONDITIONS, OUT, history_rows, summary
+from pipeline import debuff_lines
+from pipeline import fpl_common
+from pipeline.generated import write_atomic
 
 
 def report(data):

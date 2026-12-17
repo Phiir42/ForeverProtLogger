@@ -22,15 +22,16 @@ flasks keep it.
 
   consumables.py --inputs inputs.json [--prices Auctionator.lua] [--realm NAME] [--level N] [--report FILE]
 """
-import _paths  # noqa: F401
 import argparse
 from pathlib import Path
-from generated import write_atomic
-import auction_data
-import fpl_build
-import fpl_common
-import model_modes
-from consumable_values import load_config, report, rows
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.generated import write_atomic
+from pipeline import auction_data
+from pipeline import fpl_build
+from pipeline import fpl_common
+from model import model_modes
+from pipeline.consumable_values import load_config, report, rows
 
 
 def main():

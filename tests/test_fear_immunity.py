@@ -3,10 +3,10 @@
 the Threat (%) channel of the rate model."""
 import unittest
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m
-import effect_text
-import item_effects as ie
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import forever_prot_weights_model as m
+from model import effect_text
+from model import item_effects as ie
 
 INSIGNIA = "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min Cooldown)"
 
@@ -95,7 +95,7 @@ class LongCooldownUses(unittest.TestCase):
         self.assertEqual(ie.equivalents(fear, trash), {})
 
     def test_satchel_counts_per_boss_pull(self):
-        import model_modes as mm
+        from model import model_modes as mm
         satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
         boss = mm.use_effect_stats(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=1.0))
         self.assertEqual((round(boss["Use healing per pull"], 6), round(boss["Use mana per pull"], 6)),

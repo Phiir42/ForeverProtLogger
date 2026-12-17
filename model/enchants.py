@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-import item_effects
+from model import item_effects
 
 CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "enchants.yaml"
 ENCHANT_PREFIX = "Enchanted:"

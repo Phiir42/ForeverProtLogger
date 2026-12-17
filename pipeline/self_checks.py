@@ -8,12 +8,13 @@ The refresh runs it on every build (fpl_refresh.refresh_calibrations).
 
     python pipeline/self_checks.py --sv <ForeverProtLogger.lua> [--addon <AddOns/ForeverProtLogger>] [--out FILE]
 """
-import _paths  # noqa: F401
 import argparse
 from pathlib import Path
-import fpl_common
-import table_install
-from client_checks import refresh
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import table_install
+from pipeline.client_checks import refresh
 
 
 def main():

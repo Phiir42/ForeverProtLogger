@@ -18,8 +18,9 @@ from pathlib import Path
 
 import yaml
 
-import _paths  # noqa: F401  (model/ on the import path)
-import enchants
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model import enchants
 
 PATH = enchants.CATALOGUE
 

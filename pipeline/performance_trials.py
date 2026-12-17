@@ -2,11 +2,11 @@
 from collections import Counter
 from dataclasses import dataclass
 
-import event_replays
-import pull_replay
-import recorded_casts
-import rotation_cumulative
-import rotation_character
+from pipeline import event_replays
+from pipeline import pull_replay
+from pipeline import recorded_casts
+from pipeline import rotation_cumulative
+from pipeline import rotation_character
 
 
 # Match the standard rotation comparison's paired trial count, a refresh time judgement.

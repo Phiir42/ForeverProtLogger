@@ -19,21 +19,21 @@ import yaml
 from unittest.mock import patch
 
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_buffs
-import fpl_build
-import fpl_char
-import fpl_common
-import fpl_export
-import fpl_fits
-import fpl_items
-import fpl_logvalues
-import fpl_sections
-import fpl_sv
-import fpl_logs
-import combat_summary
-import item_effects
-import model_modes
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import fpl_buffs
+from pipeline import fpl_build
+from pipeline import fpl_char
+from pipeline import fpl_common
+from pipeline import fpl_export
+from pipeline import fpl_fits
+from pipeline import fpl_items
+from pipeline import fpl_logvalues
+from pipeline import fpl_sections
+from pipeline import fpl_sv
+from pipeline import fpl_logs
+from pipeline import combat_summary
+from model import item_effects
+from model import model_modes
 
 CONSTS = fpl_common.load_constants()
 

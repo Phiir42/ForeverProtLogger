@@ -31,7 +31,9 @@ import urllib.request
 
 import yaml
 
-from checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"

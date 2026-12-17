@@ -5,8 +5,8 @@ import tempfile
 import unittest
 
 import checkout_paths  # noqa: F401
-import mana_order as mo
-import rotation_observations as ro
+from pipeline import mana_order as mo
+from pipeline import rotation_observations as ro
 from test_rotation_observations import ALLY, LOG, ME, MOB, adv, row
 
 

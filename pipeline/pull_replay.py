@@ -6,42 +6,41 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from itertools import accumulate
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_items
-import fpl_sv
-import model_modes
-import recordings
-import enemy_observations
-import healer_observations
-from replay_defense import (
+from pipeline import fpl_items
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline import recordings
+from pipeline import enemy_observations
+from pipeline import healer_observations
+from pipeline.replay_defense import (
     recorded_retribution, NO_ROLL, hidden_blocks as hidden_blocks, swing_check, validation_encounter,
     unblocked_absorbs as unblocked_absorbs, with_priest_shields as with_priest_shields,
     with_recorded_swings as with_recorded_swings, melee_specials as melee_specials,
 )
-from replay_validation import (
+from pipeline.replay_validation import (
     compare, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
     observed_threat as observed_threat,
 )
-from priority_comparison import (
+from pipeline.priority_comparison import (
     group_advice, pick, rank,
-    MODELED as MODELED, _score as _score, candidates as candidates, fixed_casts as fixed_casts,
+    MODELED as MODELED, score_runs as score_runs, candidates as candidates, fixed_casts as fixed_casts,
     order_text as order_text, policy_for as policy_for, profile_lines as profile_lines,
 )
-import replay_mana
-from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
-import rotation_conditions
-from recorded_sheet import (
+from pipeline import replay_mana
+from pipeline.replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
+from pipeline import rotation_conditions
+from pipeline.recorded_sheet import (
     IRON_CREED, historical_strike, historical_weapon, recorded_creed, recorded_crit, recorded_ogre, recorded_resolve,
     recorded_block_value, regen_sheet, worn_item_procs,
 )
-import rotation_observations as observations
-from rotation_cumulative import FURY_TUNING
-import rotation_character as theory
+from pipeline import rotation_observations as observations
+from pipeline.rotation_cumulative import FURY_TUNING
+from pipeline import rotation_character as theory
 
 
-import ability_formulas as af
-import pull_sim as ps
-from pull_sim import CRUSADER, FURY, GROUND, SHIELD
+from model import ability_formulas as af
+from model import pull_sim as ps
+from model.pull_sim import CRUSADER, FURY, GROUND, SHIELD
 
 RET_AURA = "Retribution Aura"
 # Melee attacks a group buff makes for you. The log shows each as spell damage; it brings its own seal hit.
@@ -593,7 +592,7 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
         contacts = tuple(e["t"] for e in trace["incoming_damage"] if e.get("ogre_contact"))
         encounter = replace(encounter, special_contacts=contacts)
     if resolve:
-        wounds = rotation_conditions._aura_windows(trace, lambda a: a["spell_id"] == 16856,
+        wounds = rotation_conditions.aura_windows(trace, lambda a: a["spell_id"] == 16856,
                                                    consts["character"]["guid"])
         setup = replace(setup, resolve=replace(resolve, mortal_strike=tuple(wounds)))
         specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
@@ -784,7 +783,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             setup = replace(setup, recorded_block_value=None)
         encounter = validation_encounter(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
-        lowest = ps._stats([r.lowest_share for r in results])
+        lowest = ps.run_stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
         fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,

@@ -5,20 +5,19 @@ import math
 import random
 from collections import deque
 
-from ability_formulas import physical_share
-from pull_events import (
-    _ARRIVE, _LEAVE, _MOB_SWING, _TICK, _WAKE, _CAST, _MANA, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
-    _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT, _MAGIC, _RET_CHANGE,
+from model.ability_formulas import physical_share
+from model.pull_events import (
+    EV_ARRIVE, EV_LEAVE, EV_MOB_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_EXTRA, EV_OTHER, EV_END, EV_HEAL,
+    EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT,
+    EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
-from pull_rules import (
+from model.pull_rules import (
     EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
-    SOURCES, TURN,
-    HealerState, OgreState, Priority, gcd_scale, regen,
+    SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
 )
 
 
-def _stream(seed, name, i=0):
+def random_stream(seed, name, i=0):
     """The random stream for one kind of roll (name, and enemy i for per-enemy rolls) on run seed. Its seed is a
     hash of all three, so no two streams of one run, and no stream of two different runs, share a sequence."""
     digest = hashlib.blake2b(f"{seed}|{name}|{i}".encode(), digest_size=8).digest()
@@ -34,37 +33,37 @@ class PullInit:
         # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
         # one per enemy for its swings and what they proc, one per enemy for whether it stands behind you at a
         # swing, one for your attacks, one for timing (movement and the enemies' first swings).
-        self.rng_mob = [_stream(seed, "mob", i) for i in range(len(encounter.mobs))]
-        self.rng_behind = [_stream(seed, "behind", i) for i in range(len(encounter.mobs))]
-        self.rng_out = _stream(seed, "out")
-        self.rng_env = _stream(seed, "env")
+        self.rng_mob = [random_stream(seed, "mob", i) for i in range(len(encounter.mobs))]
+        self.rng_behind = [random_stream(seed, "behind", i) for i in range(len(encounter.mobs))]
+        self.rng_out = random_stream(seed, "out")
+        self.rng_env = random_stream(seed, "env")
         # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
-        self.rng_grave = _stream(seed, "grave")
+        self.rng_grave = random_stream(seed, "grave")
         self.spells = setup.spells
         if EXORCISM in self.spells:
-            self.rng_exorcism = _stream(seed, "exorcism")
+            self.rng_exorcism = random_stream(seed, "exorcism")
         if HOLY_SHOCK in self.spells:
-            self.rng_shock = _stream(seed, "shock")
+            self.rng_shock = random_stream(seed, "shock")
         if HOLY_WRATH in self.spells:
-            self.rng_wrath = _stream(seed, "holy_wrath")
+            self.rng_wrath = random_stream(seed, "holy_wrath")
         # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
-        self.rng_heal = _stream(seed, "heal")
+        self.rng_heal = random_stream(seed, "heal")
         # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
-        self.rng_wisdom = _stream(seed, "wisdom")
+        self.rng_wisdom = random_stream(seed, "wisdom")
         # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
-        self.rng_seal = _stream(seed, "seal")
+        self.rng_seal = random_stream(seed, "seal")
         # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
-        self.rng_talent = _stream(seed, "talent")
+        self.rng_talent = random_stream(seed, "talent")
         # Its own stream: worn item procs leave every other roll as it was without them.
         self.item_procs = setup.item_procs
         self.item_reductions = None
         if self.item_procs:
-            self.rng_items = _stream(seed, "items")
+            self.rng_items = random_stream(seed, "items")
             self.item_ready = [0.0] * len(self.item_procs)
         # Its own stream: a group member's Thorns leaves every other roll as it was without it.
         self.thorns = self.enc.thorns
         if self.thorns:
-            self.rng_thorns = _stream(seed, "thorns")
+            self.rng_thorns = random_stream(seed, "thorns")
 
     def _init_character(self, seed):
         """Your values from the sheet, talents and config that the rolls use."""
@@ -94,7 +93,7 @@ class PullInit:
         self.melee_specials = dict(encounter.melee_specials) if can_retaliate and encounter.melee_specials else None
         if self.melee_specials:
             # Additional aura rolls must not change the swing rolls in paired trials.
-            self.rng_special_ret = _stream(seed, "special_ret")
+            self.rng_special_ret = random_stream(seed, "special_ret")
         self.max_mana = c["MANA"]
         self.base_mps, self.spirit_mps = regen(setup)
         self.refund = a["SS_REFUND"] * self.max_mana
@@ -174,7 +173,7 @@ class PullInit:
         if start.ground_left > 0:
             ticks = min(setup.ground_ticks, int((start.ground_left + 1e-6) / setup.ground_interval) + 1)
             self.ground_ticks = ticks
-            self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
+            self.schedule(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), EV_TICK, self.ground_ver)
         self.refund_ready = start.refund_left
         self.creed_end = start.creed_left
         self.redoubt_end = start.redoubt_left
@@ -257,13 +256,13 @@ class PullInit:
         self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:
             # Keep offensive, defensive and healer draws paired when the set is removed.
-            self.rng_resolve = _stream(seed, "resolve")
+            self.rng_resolve = random_stream(seed, "resolve")
             self.resolve_ready = 0.0
             self.healing.update(resolve=0.0, resolve_over=0.0, resolve_procs=0)
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, c["HP"], _stream(seed, "healer"))
+        self.healer = (HealerState(encounter.healer, c["HP"], random_stream(seed, "healer"))
                        if encounter.healer is not None else None)
         if self.healer:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
@@ -277,21 +276,21 @@ class PullInit:
         self._plan_movement()
         self._queue_mobs()
         for when, amount in encounter.mana_events:
-            self._push(when, _MANA, amount)
+            self.schedule(when, EV_MANA, amount)
         if self.healer:
             # A pull that opens with health missing gets a look from the healer before the first hit.
-            self._push(0.0, _HEALER, ("free", 0.0))
+            self.schedule(0.0, EV_HEALER, ("free", 0.0))
         for when, name, target in casts:
-            self._push(when, _CAST, (name, target))
+            self.schedule(when, EV_CAST, (name, target))
         self._queue_unattributed_damage()
         self._queue_party_heals()
         self._queue_specials(seed)
         for hit in encounter.extra_hits:
             when, amount = hit if isinstance(hit, tuple) else (hit, 0.0)
-            self._push(when, _EXTRA, amount)
+            self.schedule(when, EV_EXTRA, amount)
         self._queue_policy_wakes()
         self._queue_recorded_attacks(seed)
-        self._push(encounter.max_seconds, _END, 0)
+        self.schedule(encounter.max_seconds, EV_END, 0)
 
     def _queue_state_changes(self):
         """Recorded changes of your state. A stretch without melee that starts with the pull has to be in force
@@ -299,40 +298,40 @@ class PullInit:
         timestamp (assumption)."""
         setup = self.setup
         for when, pool, end in self.enc.priest_shields:
-            self._push(when, _PRIEST_SHIELD, (pool, end))
+            self.schedule(when, EV_PRIEST_SHIELD, (pool, end))
         for when, active in setup.ret_changes:
-            self._push(when, _RET_CHANGE, active)
+            self.schedule(when, EV_RET_CHANGE, active)
         for when, active in setup.fury_changes:
-            self._push(when, _FURY_CHANGE, active)
+            self.schedule(when, EV_FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:
-            self._push(when, _MAX_HEALTH, maximum)
+            self.schedule(when, EV_MAX_HEALTH, maximum)
 
     def _queue_mobs(self):
         """Each enemy's arrival and departure, then its recorded target changes and heals."""
         mobs = self.mobs
         for i, m in enumerate(mobs):
-            self._push(m.arrive, _ARRIVE, i)
+            self.schedule(m.arrive, EV_ARRIVE, i)
             if m.leave is not None:
-                self._push(max(m.leave, m.arrive), _LEAVE, i)
+                self.schedule(max(m.leave, m.arrive), EV_LEAVE, i)
         for i, m in enumerate(mobs):
             if m.focus_at is not None:
-                self._push(m.focus_at, _TARGET, i)
+                self.schedule(m.focus_at, EV_TARGET, i)
             for when in m.retarget:
-                self._push(when, _TARGET, i)
+                self.schedule(when, EV_TARGET, i)
             for when, amount, source in m.heals:
-                self._push(when, _HEAL, (i, amount, source))
+                self.schedule(when, EV_HEAL, (i, amount, source))
 
     def _queue_unattributed_damage(self):
         """Hits on you with no recorded attacker, dispellable ticks and your recorded self-heals."""
         encounter = self.enc
         for when, amount in encounter.other_hits:
-            self._push(when, _OTHER, (None, amount))
+            self.schedule(when, EV_OTHER, (None, amount))
         self.dispelled = set()
         for k, (_, ticks) in enumerate(encounter.dispellable):
             for when, amount in ticks:
-                self._push(when, _OTHER, (None, amount, k))
+                self.schedule(when, EV_OTHER, (None, amount, k))
         for when, amount in encounter.self_heals:
-            self._push(when, _SELF_HEAL, amount)
+            self.schedule(when, EV_SELF_HEAL, amount)
 
     def _queue_party_heals(self):
         encounter = self.enc
@@ -342,29 +341,29 @@ class PullInit:
             raise ValueError("Recorded party heals cannot be combined with modeled healing")
         self.healing.update(party=0.0, party_over=0.0)
         for when, amount in encounter.party_heals:
-            self._push(when, _HEALER, ("party", amount))
+            self.schedule(when, EV_HEALER, ("party", amount))
 
     def _queue_specials(self, seed):
         """Recorded blocks of special attacks, Redoubt chances on them and contacts that feed Ogre Dominance."""
         encounter, t = self.enc, self.setup.talents
         if self.setup.resolve:
             for when in encounter.special_blocks:
-                self._push(when, _SPECIAL_BLOCK, None)
+                self.schedule(when, EV_SPECIAL_BLOCK, None)
         if encounter.block_responses:
             # Keep the swing rolls paired when validation includes a recorded special.
-            self.rng_special_block = _stream(seed, "special_block")
-            self.rng_special_reckoning = _stream(seed, "special_reckoning")
+            self.rng_special_block = random_stream(seed, "special_block")
+            self.rng_special_reckoning = random_stream(seed, "special_reckoning")
             for when, i, spike in encounter.block_responses:
-                self._push(when, _SPECIAL_BLOCK, (i, spike))
+                self.schedule(when, EV_SPECIAL_BLOCK, (i, spike))
         if encounter.redoubt_attempts and t["REDOUBT"] > 0:
             # As on a regular swing, consume a charge before refreshing the aura.
-            special_roll = _stream(seed, "special_roll")
+            special_roll = random_stream(seed, "special_roll")
             for when, i, landed in encounter.redoubt_attempts:
                 if special_roll.random() < REDOUBT_CHANCE and (landed or t.get("REDOUBT_ANY_SWING", True)):
-                    self._push(when, _SPECIAL_REDOUBT, i)
+                    self.schedule(when, EV_SPECIAL_REDOUBT, i)
         if self.ogre:
             for when in encounter.special_contacts:
-                self._push(when, _SPECIAL_CONTACT, 0)
+                self.schedule(when, EV_SPECIAL_CONTACT, 0)
 
     def _queue_policy_wakes(self):
         """Wake the policy when a cooldown or prepaid seal ends between two swings, and at its own times."""
@@ -373,10 +372,10 @@ class PullInit:
             for when in (self.gcd_ready, self.shield_end, self.forbearance_end,
                          self.seal_end - policy.refresh_window, *self.ready.values()):
                 if 0 < when < limit:
-                    self._push(when, _WAKE, "initial")
+                    self.schedule(when, EV_WAKE, "initial")
         for when in getattr(policy, "not_before", {}).values():
             if 0 < when < limit:
-                self._push(when, _WAKE, "policy")
+                self.schedule(when, EV_WAKE, "policy")
 
     def _queue_recorded_attacks(self, seed):
         """The enemies' recorded spell hits, other hits and swings. The last logged exchange defines the pull
@@ -384,13 +383,13 @@ class PullInit:
         for i, m in enumerate(self.mobs):
             if m.magic_hits:
                 # Pair spell rolls by attacker and cast, even when a different order delays or skips a hit.
-                roll = _stream(seed, "spell_block", i).random
+                roll = random_stream(seed, "spell_block", i).random
                 for when, amount in m.magic_hits:
-                    self._push(when, _MAGIC, (i, amount, (roll(), roll(), roll())))
+                    self.schedule(when, EV_MAGIC, (i, amount, (roll(), roll(), roll())))
             for when, amount in m.other_hits:
-                self._push(when, _OTHER, (i, amount))
+                self.schedule(when, EV_OTHER, (i, amount))
             for when in m.swing_times or ():
-                self._push(when, _MOB_SWING, (i, -1))
+                self.schedule(when, EV_MOB_SWING, (i, -1))
 
 
     # ----- setup helpers -----

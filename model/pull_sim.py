@@ -32,42 +32,37 @@ The module does no file reading. pipeline/pull_sim_report.py builds a Setup from
 import heapq
 import math
 
-from pull_attacks import YourAttacks
-from pull_events import (
-    _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
-    _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT, _MAGIC, _RET_CHANGE,
+from model.pull_attacks import YourAttacks
+from model.pull_events import (
+    EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
+    EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
+    EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
-from pull_incoming import EnemyActions
-from pull_init import PullInit, _stream  # noqa: F401  (tests read pull_sim._stream)
-from pull_rules import (
+from model.pull_incoming import EnemyActions
+from model.pull_init import PullInit
+from model.pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
-    BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
-    EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, threat_multipliers, Result,
-    Priority, WISDOM as WISDOM, REPENTANCE, HOLY_SHOCK,
-    HOLY_WRATH,
+    BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH, EPS, JUSTICE_MISS, JUSTICE_HALF, TURN,
+    WISDOM_JUDGED_CHANCE, threat_multipliers, Result, Priority, WISDOM as WISDOM, REPENTANCE, HOLY_SHOCK, HOLY_WRATH,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.
-from pull_rules import (
+from model.pull_rules import (
     FURY as FURY, EXORCISM_COEFFICIENT as EXORCISM_COEFFICIENT, HOLY_WRATH_COEFFICIENT as HOLY_WRATH_COEFFICIENT,
-    HAMMER_COEFFICIENT as HAMMER_COEFFICIENT,
-    HOLY_WRATH_CAST as HOLY_WRATH_CAST,
-    LAY_ON_HANDS as LAY_ON_HANDS, HOLY_LIGHT as HOLY_LIGHT,
-    FLASH as FLASH, HIT_SPREAD as HIT_SPREAD, GRAVE_HEAL_EXPONENT as GRAVE_HEAL_EXPONENT,
-    DUAL_WIELD_MISS as DUAL_WIELD_MISS, WISDOM_SEAL_CHANCE as WISDOM_SEAL_CHANCE,
-    WISDOM_JOF_CHANCE as WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS as WISDOM_JOF_RETURNS,
-    WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS, LIGHT as LIGHT, LIGHT_SEAL_CHANCE as LIGHT_SEAL_CHANCE,
-    LIGHT_JUDGED_CHANCE as LIGHT_JUDGED_CHANCE, JUSTICE_SEAL_PPM as JUSTICE_SEAL_PPM, Emergency as Emergency,
-    DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
-    REACTION as REACTION, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
-    FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
+    HAMMER_COEFFICIENT as HAMMER_COEFFICIENT, HOLY_WRATH_CAST as HOLY_WRATH_CAST, LAY_ON_HANDS as LAY_ON_HANDS,
+    HOLY_LIGHT as HOLY_LIGHT, FLASH as FLASH, HIT_SPREAD as HIT_SPREAD, GRAVE_HEAL_EXPONENT as GRAVE_HEAL_EXPONENT,
+    DUAL_WIELD_MISS as DUAL_WIELD_MISS, WISDOM_SEAL_CHANCE as WISDOM_SEAL_CHANCE, WISDOM_JOF_CHANCE as
+    WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS as WISDOM_JOF_RETURNS, WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS, LIGHT
+    as LIGHT, LIGHT_SEAL_CHANCE as LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE as LIGHT_JUDGED_CHANCE, JUSTICE_SEAL_PPM as
+    JUSTICE_SEAL_PPM, Emergency as Emergency, DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD,
+    PROTECTION as PROTECTION, REACTION as REACTION, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as
+    LF_SHARE, FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
     HOT_TICKS as HOT_TICKS, HOT_EVERY as HOT_EVERY, HEALER_GCD as HEALER_GCD, MEND_DELAY as MEND_DELAY, Spell as Spell,
     Resolve as Resolve, Ogre as Ogre, Setup as Setup, PartyDamage as PartyDamage, Mob as Mob, Healer as Healer,
-    draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table,
-    band_behind as band_behind, pull_behind as pull_behind, formula_table as formula_table, swings_lost as swings_lost,
-    move_share_for as move_share_for, item_procs as item_procs, _stats as _stats, summarize as summarize,
-    COMMAND as COMMAND, COMMAND_PPM as COMMAND_PPM, REDOUBT_BLOCKS as REDOUBT_BLOCKS, JUSTICE_SEAL as JUSTICE_SEAL,
-    SOURCES as SOURCES, gcd_scale as gcd_scale, OgreState as OgreState, HealerState as HealerState,
+    draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table, band_behind as
+    band_behind, pull_behind as pull_behind, formula_table as formula_table, swings_lost as swings_lost, move_share_for
+    as move_share_for, item_procs as item_procs, run_stats as run_stats, summarize as summarize, COMMAND as COMMAND,
+    COMMAND_PPM as COMMAND_PPM, REDOUBT_BLOCKS as REDOUBT_BLOCKS, JUSTICE_SEAL as JUSTICE_SEAL, SOURCES as SOURCES,
+    gcd_scale as gcd_scale, OgreState as OgreState, HealerState as HealerState,
 )
 
 
@@ -109,9 +104,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         enc = self.enc
         for start, end in enc.no_melee:
             if end > start:
-                self._push(start, _MOVE, 1)
+                self.schedule(start, EV_MOVE, 1)
                 if end < enc.max_seconds:        # a stretch that runs to the end of the pull never ends
-                    self._push(end, _MOVE, -1)
+                    self.schedule(end, EV_MOVE, -1)
         if enc.move_share <= 0 or enc.no_melee:
             return
         share = min(enc.move_share, 0.9)
@@ -121,18 +116,18 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         t = first + self.rng_env.expovariate(1 / gap)
         while t < enc.max_seconds:
             length = self.rng_env.expovariate(1 / enc.move_seconds)
-            self._push(t, _MOVE, 1)
-            self._push(t + length, _MOVE, -1)
+            self.schedule(t, EV_MOVE, 1)
+            self.schedule(t + length, EV_MOVE, -1)
             t += length + self.rng_env.expovariate(1 / gap)
 
-    def _push(self, when, kind, arg):
+    def schedule(self, when, kind, arg):
         self.seq += 1
         heapq.heappush(self.heap, (when, self.seq, kind, arg))
 
     def wake_at(self, when):
         """Call the policy again at `when` (inside the pull)."""
         if self.now < when < self.enc.max_seconds:
-            self._push(when, _WAKE, "policy")
+            self.schedule(when, EV_WAKE, "policy")
 
     # ----- state the policy reads -----
     def crusader_on_target(self):
@@ -251,7 +246,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         # Every earlier event runs the policy again, including a refund or another mana spend.
         when = self.now + delay
         if self.now < when < self.enc.max_seconds and (not self.heap or when < self.heap[0][0]):
-            self._push(when, _WAKE, "mana")
+            self.schedule(when, EV_WAKE, "mana")
 
     # ----- continuous quantities -----
     def rival_threat(self, i):
@@ -348,9 +343,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if party:
             when = party.lethal_time(self.hp[i] + self.party_paid[i])
             if math.isfinite(when):
-                self._push(max(self.now, when), _DIE, (i, self.ver[i]))
+                self.schedule(max(self.now, when), EV_DIE, (i, self.ver[i]))
         elif self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] > 0:
-            self._push(self.now + max(0.0, self.hp[i]) / self.rate[i], _DIE, (i, self.ver[i]))
+            self.schedule(self.now + max(0.0, self.hp[i]) / self.rate[i], EV_DIE, (i, self.ver[i]))
 
     # ----- cast results -----
 
@@ -378,7 +373,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             if spell.cooldown > 0:
                 family = spell.family or name
                 self.ready[family] = now + spell.cooldown
-                self._push(self.ready[family], _WAKE, family)
+                self.schedule(self.ready[family], EV_WAKE, family)
             if name == TURN:
                 self._turn(i, spell)
             elif name == HOLY_WRATH:
@@ -444,11 +439,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._dispel(now)
         if spell.gcd:
             self.gcd_ready = now + spell.global_cooldown(family, self.gcd_scale)
-            self._push(self.gcd_ready, _WAKE, "gcd")
+            self.schedule(self.gcd_ready, EV_WAKE, "gcd")
         cooldown = spell.cooldown
         if cooldown > 0:
             self.ready[family] = now + cooldown
-            self._push(self.ready[family], _WAKE, family)
+            self.schedule(self.ready[family], EV_WAKE, family)
 
     def _apply(self, name, spell, family, target, now, forced):
         """The effect of an instant cast of name, already paid for."""
@@ -472,7 +467,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._cast_strike(target, now)
         elif name == SHIELD:
             self.shield_end, self.shield_charges = now + self.setup.shield_seconds, self.setup.shield_charges
-            self._push(self.shield_end, _WAKE, "shield")
+            self.schedule(self.shield_end, EV_WAKE, "shield")
         elif family == GROUND:
             self._lay_ground(name, now)
 
@@ -518,8 +513,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.ground_ver += 1
         self.ground_ticks = self.setup.ground_ticks
         self.ground_spell = name
-        self._push(now + self.setup.ground_interval, _TICK, self.ground_ver)
-        self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
+        self.schedule(now + self.setup.ground_interval, EV_TICK, self.ground_ver)
+        self.schedule(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, EV_WAKE, "ground")
 
     def _cast_judgement(self, name, target, now, forced):
         if self.seal is not None and self.seal_end > now + EPS:
@@ -558,7 +553,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.immune_end, self.immune_physical = now + seconds, physical
         if blocks_attacks:
             self.no_attack_end = now + seconds
-            self._push(self.no_attack_end, _WAKE, "melee")
+            self.schedule(self.no_attack_end, EV_WAKE, "melee")
         if kept < 1:
             self.kept_end, self.kept_share = now + seconds, kept
         self.forbearance_end = now + self.setup.forbearance_seconds
@@ -570,8 +565,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if isinstance(self.policy, Priority):
             refresh = self.seal_end - self.policy.refresh_window
             if now < refresh < self.seal_end:
-                self._push(refresh, _WAKE, "seal")
-        self._push(self.seal_end, _WAKE, "seal")
+                self.schedule(refresh, EV_WAKE, "seal")
+        self.schedule(self.seal_end, EV_WAKE, "seal")
     def _start_cast(self, name, spell, target, forced):
         """Begin a cast with a cast time: Hammer of Wrath on an enemy, or a heal on yourself. Haste shortens it as
         it shortens the global cooldown (logs: Hammer 1.00 s without haste, 0.875 s at 15%). A replayed Hammer
@@ -598,7 +593,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.casts.append((now, name))
         if spell.gcd:
             self.gcd_ready = now + spell.global_cooldown(name, self.gcd_scale)
-            self._push(self.gcd_ready, _WAKE, "gcd")
+            self.schedule(self.gcd_ready, EV_WAKE, "gcd")
         self.cast_ver += 1
         self.casting = (name, i, self.cast_ver)
         self.cast_length = spell.cast_time * self.gcd_scale
@@ -607,7 +602,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         # pushback it met, so it is not set back again.
         self.cast_pushes = None if forced else 0
         self.swing_ver += 1                  # the swing that was due waits for the end of the cast
-        self._push(self.cast_end, _FINISH, self.cast_ver)
+        self.schedule(self.cast_end, EV_FINISH, self.cast_ver)
         return True
 
     # ----- the run -----
@@ -622,7 +617,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             if when > end:
                 break
             self._advance(when)
-            if self.over or kind == _END:
+            if self.over or kind == EV_END:
                 break
             if handlers[kind](self, when, arg) is _HELD:
                 continue
@@ -635,7 +630,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_mob_swing(self, when, arg):
         i, ver = arg[0], arg[1]
-        if ver == -1 and self._held(i, when, _MOB_SWING, arg):
+        if ver == -1 and self._held(i, when, EV_MOB_SWING, arg):
             return _HELD
         if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
             self._mob_swing(i)
@@ -683,7 +678,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_heal(self, when, arg):
         i, amount, source = arg[:3]
-        if source is not None and self._held(source, when, _HEAL, arg):
+        if source is not None and self._held(source, when, EV_HEAL, arg):
             return _HELD
         if self.state[i] == 1 and (source is None or self.state[source] != 2):
             self._enemy_healed(i, amount, when)
@@ -715,14 +710,14 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_magic(self, when, arg):
         source = arg[0]
-        if source is not None and self._held(source, when, _MAGIC, arg):
+        if source is not None and self._held(source, when, EV_MAGIC, arg):
             return _HELD
         self._magic_hit(*arg[:3])
         return None
 
     def _on_other(self, when, arg):
         source = arg[0]
-        if source is not None and self._held(source, when, _OTHER, arg):
+        if source is not None and self._held(source, when, EV_OTHER, arg):
             return _HELD
         if source is not None or len(arg) == 2 or arg[2] not in self.dispelled:
             self._other_damage(arg, when)
@@ -838,12 +833,12 @@ def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
 # What an event handler returns when it put the event back on the queue (Pull._held).
 _HELD = object()
 _EVENT_HANDLERS = {
-    _MOB_SWING: Pull._on_mob_swing, _SWING: Pull._on_swing, _TICK: Pull._on_tick, _ARRIVE: Pull._on_arrive,
-    _LEAVE: Pull._on_leave, _DIE: Pull._on_die, _CAST: Pull._on_cast, _PRIEST_SHIELD: Pull._on_priest_shield,
-    _RET_CHANGE: Pull._on_ret_change, _FURY_CHANGE: Pull._on_fury_change, _MAX_HEALTH: Pull._on_max_health,
-    _TARGET: Pull._on_target, _HEAL: Pull._on_heal, _HEALER: Pull._on_healer, _SELF_HEAL: Pull._on_self_heal,
-    _SPECIAL_BLOCK: Pull._on_special_block, _SPECIAL_REDOUBT: Pull._on_special_redoubt,
-    _SPECIAL_CONTACT: Pull._on_special_contact, _FINISH: Pull._on_finish, _MAGIC: Pull._on_magic,
-    _OTHER: Pull._on_other, _MANA: Pull._on_mana, _EXTRA: Pull._on_extra, _MOVE: Pull._on_move,
-    _WAKE: Pull._on_wake,
+    EV_MOB_SWING: Pull._on_mob_swing, EV_SWING: Pull._on_swing, EV_TICK: Pull._on_tick, EV_ARRIVE: Pull._on_arrive,
+    EV_LEAVE: Pull._on_leave, EV_DIE: Pull._on_die, EV_CAST: Pull._on_cast, EV_PRIEST_SHIELD: Pull._on_priest_shield,
+    EV_RET_CHANGE: Pull._on_ret_change, EV_FURY_CHANGE: Pull._on_fury_change, EV_MAX_HEALTH: Pull._on_max_health,
+    EV_TARGET: Pull._on_target, EV_HEAL: Pull._on_heal, EV_HEALER: Pull._on_healer, EV_SELF_HEAL: Pull._on_self_heal,
+    EV_SPECIAL_BLOCK: Pull._on_special_block, EV_SPECIAL_REDOUBT: Pull._on_special_redoubt,
+    EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
+    EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
+    EV_WAKE: Pull._on_wake,
 }

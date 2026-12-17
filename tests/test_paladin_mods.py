@@ -3,13 +3,13 @@ value modifier and pipeline/modifier_events.py's changes to a simulator setup.""
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_common
-import item_effects
-import line_values
-import modifier_events as me
-import paladin_mods
-import pull_sim as ps
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import fpl_common
+from model import item_effects
+from model import line_values
+from pipeline import modifier_events as me
+from model import paladin_mods
+from model import pull_sim as ps
 from test_pull_sim import mobs, one, setup
 
 TABLE = {"bands": {"1 attacker": {"stun:Hammer of Justice=0.5": 20.0, "cost:Cleanse=25": 0.0},

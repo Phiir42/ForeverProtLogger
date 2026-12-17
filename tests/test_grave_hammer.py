@@ -3,8 +3,8 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_sim as ps
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_sim as ps
 from test_pull_sim import SPELLS, mobs, one, setup
 
 HAMMER = ps.Spell(cost=295, cooldown=6.0, gcd=1.5, cast_time=1.0)
@@ -102,7 +102,7 @@ class HammerOfWrath(unittest.TestCase):
         self.assertTrue(369 + 30 <= per_hit <= 408 + 30)
 
     def test_the_learned_rank_range_comes_from_its_tooltip(self):
-        import pull_replay
+        from pipeline import pull_replay
         rank2 = dict(tooltip="Hurls a hammer that strikes an enemy for 414 to 453 Holy damage.  Only usable on "
                              "enemies that have 20% or less health.")
         self.assertEqual(pull_replay.hammer_range(rank2, 105), (369.0, 408.0))
@@ -191,8 +191,8 @@ class HammerOfWrath(unittest.TestCase):
 
 class PlaceInTheOrder(unittest.TestCase):
     def check(self, taken, value=410.0):
-        import event_report
-        import live_encounters as le
+        from pipeline import event_report
+        from pipeline import live_encounters as le
         rows = {False: dict(taken=100.0, seconds=30.0, value=400.0, spend=1000.0, threat=450.0, dps=150.0),
                 True: dict(taken=taken, seconds=30.2, value=value, spend=1100.0, threat=452.0, dps=151.0)}
 
@@ -220,7 +220,7 @@ class PlaceInTheOrder(unittest.TestCase):
         self.assertTrue(self.check(100.1, value=399.0)[0]["rejected"])
 
     def test_a_gain_within_its_paired_error_is_a_tie_that_leaves_it_out(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         seeds = []
 
         def measure(full, key, mana_value, runs, seed):
@@ -245,13 +245,13 @@ class ExorcismPlace(unittest.TestCase):
     ORDER = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.GROUND, ps.STRIKE)
 
     def test_early_is_before_the_first_optional_damage_spell(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         self.assertEqual(le.with_exorcism(self.ORDER, "early"),
                          (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.EXORCISM, ps.GROUND, ps.STRIKE))
         self.assertEqual(le.with_exorcism(self.ORDER, "last"), self.ORDER + (ps.EXORCISM,))
 
     def check(self, rows):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         seen = []
 
         def measure(full, key, *rest):
@@ -288,13 +288,13 @@ class ExorcismPlace(unittest.TestCase):
 
 class BossOrder(unittest.TestCase):
     def test_variants_try_the_order_without_the_crusader_opener(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         order = (ps.CRUSADER, ps.JUDGE, ps.FURY, ps.SHIELD)
         found = [o for o, _ in le.variants(order, False, {})]
         self.assertIn((ps.JUDGE, ps.FURY, ps.SHIELD), found)
 
     def test_opening_stun_can_reverse_an_order_change(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         sheet = setup()
         cases = [(1., (sheet, None, None))]
         start = dict(priority=[ps.JUDGE, ps.SHIELD], reserve=False)
@@ -320,7 +320,7 @@ class BossOrder(unittest.TestCase):
         self.assertNotIn(ps.JUSTICE, sheet.spells)
 
     def test_the_boss_band_is_compared_from_its_order_with_the_opener(self):
-        import live_encounters as le
+        from pipeline import live_encounters as le
         sheet = setup()
         row = dict(choice=dict(priority=[ps.CRUSADER, ps.JUDGE, ps.SHIELD], reserve=False, crusader=True), faults=[])
         cumulative = dict(bands={le.BOSS_BAND: row}, mana_value=2.0)
@@ -346,7 +346,7 @@ class BossOrder(unittest.TestCase):
         self.assertEqual(row["event"]["faults"], ["stop"])
 
     def test_the_boss_opener_is_fury_once_the_event_order_drops_the_crusader(self):
-        import rotation_data as rd
+        from pipeline import rotation_data as rd
         checks = dict(hammer=None)
         self.assertEqual(rd.event_opening("Single boss", checks, [ps.JUDGE, ps.FURY, ps.SHIELD]), dict(seal=ps.FURY))
         self.assertIsNone(rd.event_opening("Single boss", checks, [ps.CRUSADER, ps.JUDGE, ps.FURY]))

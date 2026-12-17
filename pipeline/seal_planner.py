@@ -3,16 +3,16 @@ from dataclasses import replace
 from collections import Counter
 from itertools import product
 
-import gear_trials
-import live_encounters as le
-import model_modes as mm
-import pull_sim as ps
-from pull_rules import FURY, GROUND, JUDGEMENTS, WISDOM
-import pull_replay as replay
-import recordings
-import rotation_character as rt
-import seal_events as seals
-from seal_grid import encode, history_report, LIVE_BANDS, LIVE_SECONDS  # noqa: F401
+from pipeline import gear_trials
+from pipeline import live_encounters as le
+from model import model_modes as mm
+from model import pull_sim as ps
+from model.pull_rules import FURY, GROUND, JUDGEMENTS, WISDOM
+from pipeline import pull_replay as replay
+from pipeline import recordings
+from pipeline import rotation_character as rt
+from pipeline import seal_events as seals
+from pipeline.seal_grid import encode, history_report, LIVE_BANDS, LIVE_SECONDS  # noqa: F401
 
 JOW = "Judgement of Wisdom"
 ORDER = (*JUDGEMENTS, FURY, ps.SHIELD, ps.STRIKE, GROUND)
@@ -87,7 +87,7 @@ def comparison(sheet, fight, seconds, percent, up=False, runs=2 * le.TRIALS, see
                 reason = "seal not cast"
             elif not all(seals.judged(r.casts, policy.opening, sheet.seal_seconds) for r in runs_here):
                 reason = "seal not judged"
-        cost = ps._stats(le.survival_costs(runs_here, enc, sheet.char["HP"]))
+        cost = ps.run_stats(le.survival_costs(runs_here, enc, sheet.char["HP"]))
         casts = Counter(n for r in runs_here for _, n in r.casts)
         kept = sum(r.mana_gained["wisdom_seal"] + r.mana_gained["wisdom_judged"] for r in runs_here)
         overflow = sum(r.wisdom_overflow for r in runs_here)

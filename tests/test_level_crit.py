@@ -2,7 +2,7 @@
 import random
 import unittest
 
-import level_crit
+from pipeline import level_crit
 
 
 def rows(per_point, n=20000, seed=1):

@@ -18,8 +18,8 @@ profile's band; a modifier with no simulator value yet counts nothing, and line_
 """
 import re
 
-from tooltip_numbers import number as _n
-from tooltip_numbers import seconds as _seconds
+from model.tooltip_numbers import number as _n
+from model.tooltip_numbers import seconds as _seconds
 
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SPELLS = {"Hammer of Justice": "Hammer of Justice", "Blessing of Protection": "Blessing of Protection",

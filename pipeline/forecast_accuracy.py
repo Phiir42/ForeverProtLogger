@@ -3,9 +3,9 @@ from math import isfinite
 from pathlib import Path
 from statistics import mean, median
 
-from fpl_sv import as_list
-import lua_data
-from pull_bands import PROFILE_BANDS
+from pipeline.fpl_sv import as_list
+from pipeline import lua_data
+from pipeline.pull_bands import PROFILE_BANDS
 
 
 def live_data(path, guid):

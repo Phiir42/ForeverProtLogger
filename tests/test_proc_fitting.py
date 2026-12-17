@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 import checkout_paths  # noqa: F401
-import procs
-import rotation_character
-import wisdom_observations as wc
-from cast_replay import RotationRules, WISDOM
+from model import procs
+from pipeline import rotation_character
+from pipeline import wisdom_observations as wc
+from model.cast_replay import RotationRules, WISDOM
 
 
 def row(n, hits, weapon=5, rank=20356, trigger="Melee", effect="Seal"):

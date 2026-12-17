@@ -3,9 +3,8 @@ from pathlib import Path
 
 import yaml
 
-import _paths  # noqa: F401  (model/ on the import path)
-import auction_data
-import model_modes
+from pipeline import auction_data
+from model import model_modes
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "consumables.yaml"
 KINDS = ("elixir", "flask", "food", "drink", "weapon", "scroll", "potion", "kit")

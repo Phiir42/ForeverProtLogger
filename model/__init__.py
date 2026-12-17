@@ -1,2 +1,1 @@
-"""Imported only for `python -m model.x`, which does not put model/ on the path."""
-from pipeline import _paths  # noqa: F401
+"""The game model: stat weights, the pull simulator and the formulas they use. Imports nothing from pipeline/."""

@@ -16,11 +16,11 @@ import unittest
 from unittest import mock
 
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_common
-import fpl_logs
-import combatlog_lines
-import target_effects as te
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import fpl_common
+from pipeline import fpl_logs
+from pipeline import combatlog_lines
+from pipeline import target_effects as te
 
 ME = "Player-1-0000TEST"
 OTHER = "Player-1-0000OTHR"

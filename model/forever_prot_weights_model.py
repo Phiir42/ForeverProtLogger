@@ -22,12 +22,14 @@ import math
 from functools import lru_cache
 import numpy as np
 
-from ability_formulas import (  # noqa: F401  (model.armor_constant etc. for loaded copies)
+if not __package__:  # run as a file (python model/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model.ability_formulas import (  # noqa: F401  (model.armor_constant etc. for loaded copies)
     ENEMY_CRIT_LEVEL, LOW_LEVEL_ENEMY_CRIT, armor_constant, enemy_crit, physical_share,
 )
 
-from run_rejected import RunRejected
-from stat_changes import RES_BY_STAT, RES_SCHOOLS, RES_STAT, stat_steps  # noqa: F401 (loaded model API)
+from model.run_rejected import RunRejected
+from model.stat_changes import RES_BY_STAT, RES_SCHOOLS, RES_STAT, stat_steps  # noqa: F401 (loaded model API)
 
 
 def resist_mean(r, attacker_level):
@@ -817,7 +819,7 @@ SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.
 if __name__ == '__main__':
     import sys
     if len(sys.argv) > 1:          # --inputs, --char, --per-pull, --gear: see model_modes.py
-        import model_modes
+        from model import model_modes
         sys.exit(model_modes.main(sys.argv[1:], sys.modules[__name__]))
     for label, kw in SCENARIOS:
         m = model(**kw)

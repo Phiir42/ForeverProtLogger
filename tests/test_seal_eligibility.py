@@ -3,9 +3,9 @@ from dataclasses import replace
 import unittest
 
 import checkout_paths  # noqa: F401
-import pull_sim as ps
-import seal_planner as sp
-import seal_events as se
+from model import pull_sim as ps
+from pipeline import seal_planner as sp
+from pipeline import seal_events as se
 from test_seal_planner import play, sheet
 
 FIGHT = dict(MOB_LVL=50, MOB_ARMOR=3000, MOB_RAW_HIT=300, MOB_SPEED=2)

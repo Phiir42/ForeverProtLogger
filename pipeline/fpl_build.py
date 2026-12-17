@@ -11,38 +11,38 @@ import re
 import statistics
 import sys
 
-from fpl_buffs import UnknownBuffs, classify_auras
-from fpl_char import (
+from pipeline.fpl_buffs import UnknownBuffs, classify_auras
+from pipeline.fpl_char import (
     RES_SCHOOLS, block_value_check, buff_independent, char_recorded, inspiration_reference,
     resistances_in_pulls, unread_aura_evidence,
 )
-from fpl_common import (
+from pipeline.fpl_common import (
     EXPORT_SCHEMA, MODEL_PATH, REPO, SECTIONS, STAT_NAMES, NoPulls, RejectedRun, Stop, V, load_constants, rnd,
 )
-from fpl_fits import measure_conversions, tooltip_series
-from fpl_items import items_section, main_hand, ratings_table, spell_text, spellbook, talents
-from fpl_logs import (
+from pipeline.fpl_fits import measure_conversions, tooltip_series
+from pipeline.fpl_items import items_section, main_hand, ratings_table, spell_text, spellbook, talents
+from pipeline.fpl_logs import (
     ap_offsets, boss_sheet_check, find_logs, match_pulls, parse_logs, resolve_check, scan_logs,
     target_effects_check, weapon_enchant_for_pull, weapon_enchant_history,
 )
-from fpl_logvalues import (
+from pipeline.fpl_logvalues import (
     bootstrap, combined_se, fear_values, json_safe, log_values, prepare_pulls, pull_spell_power, spell_ranks,
     start_mana,
 )
-from fpl_sections import (
+from pipeline.fpl_sections import (
     ability_checks, assumption_values, char_vs_pulls, choose_coefs, kings_value, not_filled, rf_mitigation,
     slimmed_snapshots, talent_values,
 )
-from fpl_sv import (
+from pipeline.fpl_sv import (
     as_list, earlier_snapshot_hint, holy_sp, level_of, lines_of, list_snapshots, load_sv, model_predates,
     patch_brief, patches_spanned, pick_snapshot, restore_slimmed, fill_for_replay, saved_num, select_pulls, snapshots,
     unit_stat,
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
-import combatlog_lines
-import combatlog_pulls
-import run_rejected
+from pipeline import combatlog_lines
+from pipeline import combatlog_pulls
+from model import run_rejected
 # ---------------------------------------------------------------------------
 # Model and diff
 # ---------------------------------------------------------------------------
@@ -58,7 +58,7 @@ EXPORT_SOURCES = {"snapshot": "the addon's snapshot (game API)", "tooltip": "tex
 
 def load_model(path=MODEL_PATH):
     """The weights model file at path, loaded as a module."""
-    spec = importlib.util.spec_from_file_location("forever_prot_weights_model", path)
+    spec = importlib.util.spec_from_file_location("model.forever_prot_weights_model", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -495,7 +495,7 @@ def _pull_levels(pairs, snap, out):
 def _talent_values(tal, book, lv, se, n, items, consts):
     """TALENTS from texts and pulls, with the defense calibration's counts applied (defense_calibration.apply)."""
     tal_v = talent_values(tal, book, lv, se, n)
-    import defense_observations
+    from pipeline import defense_observations
     defense = defense_observations.load(consts["character"]["guid"]).get("counts", {})
     defense_observations.apply(tal, tal_v, items, defense)
     return tal_v, defense

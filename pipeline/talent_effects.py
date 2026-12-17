@@ -2,9 +2,8 @@
 from dataclasses import replace
 import re
 
-import _paths  # noqa: F401
-import pull_sim as ps
-import talent_tree as tt
+from model import pull_sim as ps
+from pipeline import talent_tree as tt
 
 HOJ = "Improved Hammer of Justice"
 GCD = 1.5  # base global cooldown in seconds from the saved spellbook

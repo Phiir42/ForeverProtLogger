@@ -9,8 +9,8 @@ from unittest import mock
 
 import lupa
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import advice_data as ad
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import advice_data as ad
 from test_talent_path import NODES, snapshot
 
 GUID = "Player-1-0000ABCD"

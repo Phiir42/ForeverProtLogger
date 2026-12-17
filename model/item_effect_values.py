@@ -1,5 +1,5 @@
 """Model swap stats for the effect kinds model/item_effect_rules.py adds (its docstring describes each kind)."""
-import paladin_mods
+from model import paladin_mods
 
 AP_PER_DPS = 14.0       # the game: 14 attack power add 1 damage per second to a melee swing
 # A disarmed NPC that wields a weapon deals 50-70% less melee damage (Wowpedia's vanilla archive, "Disarm"); the low

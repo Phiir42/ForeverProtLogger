@@ -24,7 +24,9 @@ import sys
 import sysconfig
 import threading
 
-from step_cache import file_hash, listing_hash
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.step_cache import file_hash, listing_hash
 
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 UNTRACED_EVENTS = {"subprocess.Popen": "started a process", "os.system": "started a process",

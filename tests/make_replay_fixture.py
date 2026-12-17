@@ -18,9 +18,9 @@ import re
 
 import checkout_paths  # noqa: F401
 
-import fpl_common
-import fpl_sv
-import generated
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import generated
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 PLAYER = re.compile(r"Player-\d+-[0-9A-F]{8}")

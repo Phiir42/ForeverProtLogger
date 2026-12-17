@@ -3,14 +3,14 @@ from bisect import bisect_right
 from collections import Counter
 import math
 
-import fpl_buffs
+from pipeline import fpl_buffs
 
-import fpl_logvalues
+from pipeline import fpl_logvalues
 
-import fpl_sections
+from pipeline import fpl_sections
 
-import fpl_sv
-import rotation_observations as ro
+from pipeline import fpl_sv
+from pipeline import rotation_observations as ro
 
 
 HARD_LOCKS = {11641: "Hex", 11020: "Petrify", 11836: "Freeze Solid"}
@@ -37,7 +37,7 @@ def _spent_shields(trace, me):
                 active[key] = (start, duration, aura.get("charges"))
 
 
-def _aura_windows(trace, names, me):
+def aura_windows(trace, names, me):
     """Merged (start, stop) windows, in seconds from the pull's start, while an aura that names accepts was on you. An
     aura still up at the end closes at its expiry or the pull's end."""
     active, windows = {}, []
@@ -319,7 +319,7 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
                   expected_camp_mana=camp_amount, expected_spirit_mana=spirit_amount,
                   expected_blessing_mana=world_amount,
                   residual=None if unaccounted is None else unaccounted - camp_amount - spirit_amount - world_amount)
-    shield_windows = _aura_windows(trace, lambda a: a["name"] == SHIELD and a["source"] == me, me)
+    shield_windows = aura_windows(trace, lambda a: a["name"] == SHIELD and a["source"] == me, me)
     shield_refunds = []
     for gain in trace["mana_changes"]:
         if gain["name"] != "Shield Specialization" or gain["source"] != me:
@@ -328,9 +328,9 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
         # The last block can log the aura removal next to its mana refund.
         row["holy_shield_active"] = any(a - 0.025 <= row["t"] <= b + 0.025 for a, b in shield_windows)
         shield_refunds.append(row)
-    blocked = _aura_windows(trace, lambda a: a["spell_id"] in HARD_LOCKS and a["kind"] == "DEBUFF", me)
+    blocked = aura_windows(trace, lambda a: a["spell_id"] in HARD_LOCKS and a["kind"] == "DEBUFF", me)
     disarms = consts["names"].get("disarm_auras", ("Disarm",))
-    disarmed = _aura_windows(trace, lambda a: a["name"] in disarms and a["kind"] == "DEBUFF", me)
+    disarmed = aura_windows(trace, lambda a: a["name"] in disarms and a["kind"] == "DEBUFF", me)
     return dict(blocked_windows=blocked, disarm_windows=disarmed, shield_windows=shield_windows,
                 spent_shields=list(_spent_shields(trace, me)),
                 start_mana=start, max_mana=max_mana,

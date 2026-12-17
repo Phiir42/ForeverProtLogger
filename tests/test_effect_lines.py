@@ -5,14 +5,14 @@ import unittest
 
 import yaml
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import biomes
-import encounter_scores
-import fpl_common
-import fpl_items
-import item_catalog
-import item_effects as ie
-import line_values
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import biomes
+from model import encounter_scores
+from pipeline import fpl_common
+from pipeline import fpl_items
+from model import item_catalog
+from model import item_effects as ie
+from model import line_values
 
 CANDIDATES = Path(__file__).resolve().parents[1] / "config" / "candidates"
 JEWEL = ("Equip: Increases damage and healing done by magical spells and effects by up to 8. This effect is tripled in "

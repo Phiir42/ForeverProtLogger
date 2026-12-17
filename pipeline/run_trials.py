@@ -4,14 +4,13 @@ of runs. Shared by run_orders.py (orders) and talent_runs.py (talent builds)."""
 import math
 from pathlib import Path
 
-import _paths  # noqa: F401
-import live_encounters as le
-import replay_experiment as rx
-import switch_trials as st
-import carried_runs as wr
-from advice_trials import LOW_HEALTH, SAVE_SHARE
-from pull_bands import ABOVE, LEVEL_SCALE
-from rotation_cumulative import LEVEL_GAP
+from pipeline import live_encounters as le
+from pipeline import replay_experiment as rx
+from pipeline import switch_trials as st
+from pipeline import carried_runs as wr
+from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE
+from pipeline.pull_bands import ABOVE, LEVEL_SCALE
+from pipeline.rotation_cumulative import LEVEL_GAP
 
 ps = wr.ps
 BOSS = "Single boss"
@@ -23,7 +22,7 @@ MAX_LEVELS_BELOW = 12
 
 def installed(path):
     """{band or BOSS: {objective: (order, reserve)}} from a RotationData.lua: rx.load_orders plus the boss profile."""
-    import lua_data
+    from pipeline import lua_data
     out = rx.load_orders(path)
     text = Path(path).read_text(encoding="utf-8")
     data = lua_data.decode(text[text.index("{"):].strip())
@@ -91,7 +90,7 @@ def play(run, orders, trials, seed, outside, carried=True):
 def log_runs(template, path, sessions, zones=None):
     """[(run, outside mana (carried_runs.fit_outside))] for every dungeon run of one combat log
     (whole_runs.log_runs without playing)."""
-    import recorded_encounters as lsr
+    from pipeline import recorded_encounters as lsr
     history = [r for s in sessions.values() for r in s["rows"]]
     zones = zones or {r["zone"] for r in history if r.get("zone")}
     keep = []

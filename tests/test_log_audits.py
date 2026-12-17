@@ -6,13 +6,13 @@ import tempfile
 import unittest
 from collections import Counter
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import combatlog_lines
-import debuff_lines
-import enemy_observations
-import reckoning_observations
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import combatlog_lines
+from pipeline import debuff_lines
+from pipeline import enemy_observations
+from pipeline import reckoning_observations
 import replay_fixture
-import shield_audit
+from pipeline import shield_audit
 
 ME = replay_fixture.CHARACTER["guid"]
 

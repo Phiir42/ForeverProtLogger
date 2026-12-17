@@ -2,7 +2,7 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import wisdom_plan as wp
+from pipeline import wisdom_plan as wp
 
 
 def run_rows(reserve=.4, rate=.05):

@@ -1,6 +1,6 @@
 """Report lines for the event simulator's order comparison of a band (live_encounters.refine) and its checks."""
-import pull_sim as ps
-from live_encounters import CONFIRM_RUNS, DEVOTION, LOW_HEALTH, RETRIBUTION
+from model import pull_sim as ps
+from pipeline.live_encounters import CONFIRM_RUNS, DEVOTION, LOW_HEALTH, RETRIBUTION
 
 
 def lines(event):

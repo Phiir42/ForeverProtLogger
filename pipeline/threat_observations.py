@@ -7,14 +7,14 @@ import statistics
 import sys
 
 
-import fpl_items
+from pipeline import fpl_items
 
-import fpl_logs
+from pipeline import fpl_logs
 
-import fpl_sections
+from pipeline import fpl_sections
 
-import fpl_sv
-import combatlog_lines
+from pipeline import fpl_sv
+from pipeline import combatlog_lines
 FIELDS = ("tanking", "status", "scaled", "raw", "value")
 DAMAGE_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 MISS_EVENTS = ("SWING_MISSED", "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "DAMAGE_SHIELD_MISSED", "RANGE_MISSED")

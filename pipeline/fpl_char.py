@@ -1,9 +1,9 @@
 """CHAR as recorded and buff-independent, resistances, and the block value check."""
 import re
 
-from fpl_buffs import UnknownBuffs, classify_auras, stat_mult
-from fpl_common import STAT_NAMES, V, rnd
-from fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, unit_stat
+from pipeline.fpl_buffs import UnknownBuffs, classify_auras, stat_mult
+from pipeline.fpl_common import STAT_NAMES, V, rnd
+from pipeline.fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, unit_stat
 
 
 # ---------------------------------------------------------------------------

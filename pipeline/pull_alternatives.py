@@ -6,11 +6,10 @@
 from dataclasses import replace
 from math import isfinite
 
-import _paths  # noqa: F401  (model/ on the import path)
-import pull_sim as ps
-import pull_replay as psr
-import rotation_character as theory
-from pull_chain import recovery_gap
+from model import pull_sim as ps
+from pipeline import pull_replay as psr
+from pipeline import rotation_character as theory
+from pipeline.pull_chain import recovery_gap
 
 RUNS = 30
 # Scenario assumptions for extra recovery time. These are not measured drink rates or live advice.
@@ -37,7 +36,7 @@ def ordered(prepared):
 
 def historical_pulls(data, db, consts, sessions):
     """Prepare the recorded build and starting health for Auto and Wisdom comparisons."""
-    import enemy_observations
+    from pipeline import enemy_observations
     ch = theory.Character(data, db, consts, which="recorded")
     sample = enemy_observations.replay_sample(sessions, data)
     _, prepared = psr.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,
@@ -100,7 +99,7 @@ def play(sequence, policies=None, recorded_ends=None, runs=RUNS, seed=0):
 
 
 def _paired(values):
-    stats = ps._stats(values)
+    stats = ps.run_stats(values)
     return f"{stats['mean']:+.1f} ± {1.96 * stats['se']:.1f}"
 
 

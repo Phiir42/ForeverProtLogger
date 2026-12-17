@@ -3,9 +3,9 @@ from dataclasses import replace
 import unittest
 
 import checkout_paths  # noqa: F401
-import item_events
-import pull_sim as ps
-import recorded_sheet
+from pipeline import item_events
+from model import pull_sim as ps
+from pipeline import recorded_sheet
 from test_pull_sim import setup, mobs
 
 FORCE = "When struck in combat has a chance to reduce all damage taken by 51 for 10 sec. (30s cooldown)"

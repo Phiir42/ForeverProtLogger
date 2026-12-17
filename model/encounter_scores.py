@@ -1,12 +1,12 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
 
-import enchant_values
-import enchants
-import item_effects
-import line_values
-import model_modes
-import item_lines
-import gear_sets
+from model import enchant_values
+from model import enchants
+from model import item_effects
+from model import line_values
+from model import model_modes
+from model import item_lines
+from model import gear_sets
 
 
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)

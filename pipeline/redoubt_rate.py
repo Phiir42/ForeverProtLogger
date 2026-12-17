@@ -7,12 +7,13 @@ a proc followed or not, keeps the rates unbiased.
 
 Usage: python pipeline/redoubt_rate.py --guid Player-... LOG [LOG ...]
 """
-import _paths  # noqa: F401
 import argparse
 import collections
 import math
 import sys
-from redoubt_observations import measure
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.redoubt_observations import measure
 
 
 def main(argv=None):

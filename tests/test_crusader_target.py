@@ -2,8 +2,8 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import recorded_casts as rr
-from cast_replay import Action, RotationRules, replay
+from pipeline import recorded_casts as rr
+from model.cast_replay import Action, RotationRules, replay
 
 
 DEBUFF = "Judgement of the Crusader"

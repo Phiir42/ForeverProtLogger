@@ -4,10 +4,10 @@ import math
 import unittest
 from dataclasses import replace
 
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import pull_sim as ps
-import talent_history as te
-import talent_effects
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from model import pull_sim as ps
+from pipeline import talent_history as te
+from pipeline import talent_effects
 from test_pull_sim import SPELLS, mobs, one, setup
 
 
@@ -73,7 +73,7 @@ class SimulatorTalents(unittest.TestCase):
 
 class SavedTalents(unittest.TestCase):
     def test_saved_ranks_set_the_simulator_fields(self):
-        import pull_replay as report
+        from pipeline import pull_replay as report
         snap = {"talents": {"nodes": [
             dict(name="Shieldsworn", rank=1, desc_rank="Reduces the cooldown of your Holy Strike ability by 4 sec."),
             dict(name="Sacred Arbiter", rank=1, desc_rank="Increases the damage of your Holy Strike ability by 20%"),

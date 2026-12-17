@@ -22,15 +22,17 @@ import argparse
 import json
 from pathlib import Path
 
-import talent_planning as tp
-import auction_data
-import consumable_values as cs
-import fpl_build
-import fpl_common
-import fpl_sv
-import model_modes
-from generated import lua, write_atomic
-import recordings
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import talent_planning as tp
+from pipeline import auction_data
+from pipeline import consumable_values as cs
+from pipeline import fpl_build
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from model import model_modes
+from pipeline.generated import lua, write_atomic
+from pipeline import recordings
 
 SCHEMA = 1
 EVENT_RUNS, EVENT_BEAM = 1, 1     # talent_events settings for the refresh, a build time judgement
@@ -135,7 +137,7 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
     EVENT_RUNS runs and a beam of EVENT_BEAM to fit the refresh's step time); otherwise on talent_path's fights."""
     model = None
     if history is not None and rotation is not None:
-        import talent_history as te
+        from pipeline import talent_history as te
         try:
             ctx, _, _, level, results = te.orders((inputs, sv, history, rotation, EVENT_RUNS, 1.0), beam=EVENT_BEAM,
                                                   jobs=jobs)
@@ -155,7 +157,7 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
 def whole_run_check(args, sv, level, kept, searched):
     """talent_builds.plan_check on the refresh's export, history and orders; (None, note) when it cannot run."""
     try:
-        import talent_builds
+        from pipeline import talent_builds
         return talent_builds.plan_check(args.inputs, sv, args.history, args.rotation, kept, searched, int(level),
                                         fpl_common.load_constants(), args.jobs)
     except Exception as exc:  # any failure of the check keeps the search's order

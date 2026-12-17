@@ -16,12 +16,12 @@ from test_model_modes import inputs_file
 from test_parse_combatlog import MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
-import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import generated
-import fpl_common
-import fpl_items
-import fpl_logs
-import fpl_sv
+import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from pipeline import generated
+from pipeline import fpl_common
+from pipeline import fpl_items
+from pipeline import fpl_logs
+from pipeline import fpl_sv
 
 CONSTS = fpl_common.load_constants()
 

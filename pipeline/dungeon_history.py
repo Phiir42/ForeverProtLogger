@@ -1,8 +1,9 @@
 """Cache dungeon observations by log session and score chronological forecasts."""
-import _paths  # noqa: F401
-import fpl_common
-import fpl_sv
-from history_store import refresh
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline.history_store import refresh
 
 
 if __name__ == "__main__":

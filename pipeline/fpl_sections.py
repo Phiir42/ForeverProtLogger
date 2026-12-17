@@ -5,12 +5,12 @@ import math
 import re
 import statistics
 
-from fpl_buffs import stat_mult
-from fpl_common import V, rnd
-from fpl_fits import tooltip_level_shift
-from fpl_items import mana_cost, spell_text, weapon_lost
-from fpl_logvalues import combined_se, pull_buff_ids
-from fpl_sv import as_list, saved_num, snapshot_at
+from pipeline.fpl_buffs import stat_mult
+from pipeline.fpl_common import V, rnd
+from pipeline.fpl_fits import tooltip_level_shift
+from pipeline.fpl_items import mana_cost, spell_text, weapon_lost
+from pipeline.fpl_logvalues import combined_se, pull_buff_ids
+from pipeline.fpl_sv import as_list, saved_num, snapshot_at
 
 
 # ---------------------------------------------------------------------------

@@ -2,14 +2,14 @@
 from dataclasses import replace
 from itertools import product
 
-import ability_formulas as af
-from enemy_lifetimes import death_duration
-import live_encounters as le
-import pull_sim as ps
-import pull_replay as replay
-from pull_rules import CRUSADER, FURY, WISDOM, JUDGEMENTS, SEALS
+from model import ability_formulas as af
+from pipeline.enemy_lifetimes import death_duration
+from pipeline import live_encounters as le
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
+from model.pull_rules import CRUSADER, FURY, WISDOM, JUDGEMENTS, SEALS
 
-from seal_grid import LIVE_BANDS, LIVE_SECONDS, LIVE_MANA_MARGIN
+from pipeline.seal_grid import LIVE_BANDS, LIVE_SECONDS, LIVE_MANA_MARGIN
 
 
 class SealPolicy(ps.Priority):
@@ -71,7 +71,7 @@ def score(case, policy, mana_value, runs, seed, *, prepaid=0):
     results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed)
     if policy.opening and not all(judged(r.casts, policy.opening, sheet.seal_seconds) for r in results):
         return None
-    cost = ps._stats(le.survival_costs(results, enc, sheet.char["HP"]))
+    cost = ps.run_stats(le.survival_costs(results, enc, sheet.char["HP"]))
     spent = sum(prepaid + start.mana - r.mana_end for r in results)
     seconds = sum(death_duration(r, enc) for r in results)
     return dict(best=policy.plan, survival=cost["mean"], survival_se=cost["se"], spend=spent / runs,

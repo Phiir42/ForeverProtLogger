@@ -2,13 +2,15 @@
 from dataclasses import replace
 from statistics import fmean
 
-import ability_comparison
-import enemy_lifetimes
-import rotation_cumulative as history
-import pull_sim as ps
-import pull_replay as replay
-import live_encounters
-from live_encounters import exorcism_rule as spell_for
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import ability_comparison
+from pipeline import enemy_lifetimes
+from pipeline import rotation_cumulative as history
+from model import pull_sim as ps
+from pipeline import pull_replay as replay
+from pipeline import live_encounters
+from pipeline.live_encounters import exorcism_rule as spell_for
 
 
 def variants(order):

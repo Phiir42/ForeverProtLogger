@@ -16,8 +16,11 @@ repository does not meet these rules yet.
   [BigWigs packager](https://github.com/BigWigsMods/packager). This addon is private and installed by
   `tools/deploy.ps1`, which copies the folder, so it has no `.pkgmeta`. Add one if the addon is ever published;
   its `ignore` list would name the tests and documents.
-- Python has no install step. `pipeline/_paths.py` and `tests/checkout_paths.py` put the checkout on the import
-  path. The common advice for a Python library is a `src/` package installed into the environment
+- Python has no install step. `pipeline` and `model` are packages, and every import of checkout code names its
+  package (`from pipeline import fpl_common`, `from model.pull_sim import Pull`); a module uses no other module's
+  underscore names, and model/ imports nothing from pipeline/ (`tests/test_import_graph.py` checks all three). A
+  script run as a file (`python pipeline/x.py`) starts with `if not __package__: import _paths`, which puts the
+  checkout root first on the import path; `tests/checkout_paths.py` does the same for the tests. The common advice for a Python library is a `src/` package installed into the environment
   ([Real Python, project layout](https://realpython.com/ref/best-practices/project-layout/)). It is not followed
   here because every worktree shares one virtual environment, and an editable install would point all of them
   and the refresh task at one checkout.

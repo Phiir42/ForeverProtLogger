@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
-import step_cache
-import step_trace
+from pipeline import step_cache
+from pipeline import step_trace
 
 
 class TraceRecords(unittest.TestCase):
