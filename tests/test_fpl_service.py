@@ -62,6 +62,31 @@ class Update(unittest.TestCase):
             fs.update(self.tmp, state, lambda: stopped.append(True))
         return stopped
 
+    def test_a_failed_deploy_is_reported_once(self):
+        state = {}
+        with mock.patch.object(fs, "addon_differs", return_value=["A.lua"]), \
+                mock.patch.object(fs, "deploy", return_value=(False, "file in use")) as deploy:
+            fs.update(self.tmp, state, lambda: None)
+            fs.update(self.tmp, state, lambda: None)
+        self.assertEqual(deploy.call_count, 2)                  # tried at every check
+        log = (fs.WORK / "service.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("deploy.ps1 failed: file in use"), 1)
+        self.assertEqual(state["deploy_failed"], "file in use")
+        with mock.patch.object(fs, "addon_differs", return_value=["A.lua"]), \
+                mock.patch.object(fs, "deploy", return_value=(True, "copied")):
+            fs.update(self.tmp, state, lambda: None)
+        self.assertNotIn("deploy_failed", state)
+
+    def test_the_fetch_runs_before_the_lock(self):
+        target = self.commit("other.txt", "x\n")
+        order = []
+        real_fetch, real_locked = fs.fetch_upstream, fs.locked
+        with mock.patch.object(fs, "fetch_upstream", side_effect=lambda: order.append("fetch") or real_fetch()), \
+                mock.patch.object(fs, "locked", side_effect=lambda action: order.append("lock") or real_locked(action)):
+            self.update({})
+        self.assertEqual(order, ["fetch", "lock"])
+        self.assertEqual(self.head(), target)
+
     def test_up_to_date_does_nothing(self):
         self.assertIsNone(fs.pending())
         self.assertEqual(self.update({}), [])

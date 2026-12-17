@@ -225,8 +225,8 @@ function R.rebuild()
     if type(pc) ~= "table" or type(pc.profiles) ~= "table" or #pc.profiles == 0 or type(pc.spells) ~= "table" then
         pc = nil
     end
-    local guid = pc and select(1, pcall(UnitGUID, "player")) and UnitGUID("player")
-    if pc and plainString(guid) and guid ~= pc.guid then pc = nil end      -- another character's table
+    local read, guid = pcall(UnitGUID, "player")
+    if pc and read and plainString(guid) and guid ~= pc.guid then pc = nil end      -- another character's table
     local base = pc or DEFAULT
     -- Older exports can contain only the sizes seen in one dungeon.
     local source, sizes = {}, {}

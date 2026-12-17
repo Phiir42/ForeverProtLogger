@@ -90,13 +90,15 @@ Run = subprocess.CompletedProcess[str]
 class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
     that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
-    outside its code with its attempt count, and the commit waiting for the running build."""
+    outside its code with its attempt count, the commit waiting for the running build, and the last deploy.ps1
+    failure (reported once)."""
     blocked: str
     rejected: str
     retrying: str
     attempts: int
     retry_at: float
     waiting: str
+    deploy_failed: str
 
 
 def note(message: str, log: Path | None = None) -> None:
@@ -146,19 +148,37 @@ def last_line(result: Run) -> str:
     return lines[-1] if lines else f"exit code {result.returncode}"
 
 
-def pending() -> tuple[str, str] | str | None:
-    """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date, or a str
-    saying why the checkout can't be updated."""
+def upstream() -> tuple[str, str] | str:
+    """(remote, branch) of the checkout's upstream branch, or a str saying why there is none."""
     # Read the remote and its branch separately: either name may contain "/".
     ref = git("symbolic-ref", "-q", "HEAD").stdout.strip()
-    upstream = git("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref).stdout if ref else ""
-    remote, _, merge = upstream.strip().partition("\0")
+    listed = git("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref).stdout if ref else ""
+    remote, _, merge = listed.strip().partition("\0")
     if not remote or not merge.startswith("refs/heads/"):
         return "the checkout's branch has no upstream branch"
-    branch = merge[len("refs/heads/"):]
-    fetched = git("fetch", "--quiet", remote, branch, timeout=FETCH_TIMEOUT_S)
-    if fetched.returncode != 0:
-        return f"fetch failed: {last_line(fetched)}"
+    return remote, merge[len("refs/heads/"):]
+
+
+def fetch_upstream() -> str | None:
+    """Fetch the upstream branch; a str saying why it failed, else None. A fetch changes only the remote-tracking
+    ref, never the files a build reads, so update() runs it before taking the checkout lock."""
+    found = upstream()
+    if isinstance(found, str):
+        return found
+    fetched = git("fetch", "--quiet", *found, timeout=FETCH_TIMEOUT_S)
+    return None if fetched.returncode == 0 else f"fetch failed: {last_line(fetched)}"
+
+
+def pending(fetch: bool = True) -> tuple[str, str] | str | None:
+    """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date, or a str
+    saying why the checkout can't be updated. fetch=False uses the remote-tracking ref as last fetched."""
+    found = upstream()
+    if isinstance(found, str):
+        return found
+    remote = found[0]
+    problem = fetch_upstream() if fetch else None
+    if problem:
+        return problem
     head = git("rev-parse", "HEAD").stdout.strip()
     target = git("rev-parse", "@{u}").stdout.strip()
     if not head or not target:
@@ -431,12 +451,14 @@ def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> 
     holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
     UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
     no update is waiting."""
+    problem = fetch_upstream()          # outside the lock: a slow fetch never holds up a build
     try:
-        return locked(lambda: checkout_update(dest, state, stop_watcher))
+        return locked(lambda: checkout_update(dest, state, stop_watcher, fetched=True, fetch_error=problem))
     except UpdateWaiting:
         raise
     except RefreshBusy:
-        return checkout_update(dest, state, stop_watcher, build_running=True)
+        return checkout_update(dest, state, stop_watcher, build_running=True, fetched=True,
+                               fetch_error=problem)
 
 
 def record_outcome(state: UpdateState, target: str, outcome: str, report: list[str], tables: bool) -> None:
@@ -468,10 +490,10 @@ def locked(action: Callable[[], T]) -> T:
 
 
 def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None],
-                    build_running: bool = False) -> None:
+                    build_running: bool = False, fetched: bool = False, fetch_error: str | None = None) -> None:
     """The body of update. With build_running the lock is held by a build: the checkout may change only outside
-    TABLE_CODE, and the watcher keeps running."""
-    found = pending()
+    TABLE_CODE, and the watcher keeps running. fetched: update() already fetched, with fetch_error its failure."""
+    found = (fetch_error or pending(fetch=False)) if fetched else pending()
     report: list[str] = []
     if isinstance(found, str):
         if state.get("blocked") != found:       # say it once, not every CHECK_S
@@ -508,9 +530,15 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
     differ = addon_differs(dest)
     if differ:
         ok, tail = deploy(dest)
-        report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
-                      f"{' ...' if len(differ) > 6 else ''}): {tail}")
-        note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
+        # deploy.ps1 runs again at every check while the addon differs; the same failure is reported once.
+        if ok or state.get("deploy_failed") != tail:
+            report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
+                          f"{' ...' if len(differ) > 6 else ''}): {tail}")
+            note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
+        if ok:
+            state.pop("deploy_failed", None)
+        else:
+            state["deploy_failed"] = tail
     if report:
         write_report(report)
     save_state(state)
