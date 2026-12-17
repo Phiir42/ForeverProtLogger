@@ -99,8 +99,10 @@ local function build()
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0)
-        if not R.dirty and elapsed < (not R.pull and 1 or (R.due and elapsed >= 0.1 and GetTime() >= R.due and 0.1)
-            or PULL_INTERVAL) then return end
+        -- Seconds to wait: 1 out of combat; in a pull 0.1 once a timer end (R.due) has passed, else PULL_INTERVAL.
+        -- GetTime is read only after 0.1 s and only while a timer end is set.
+        local wait = not R.pull and 1 or (R.due and elapsed >= 0.1 and GetTime() >= R.due) and 0.1 or PULL_INTERVAL
+        if not R.dirty and elapsed < wait then return end
         elapsed, R.dirty = 0, false
         local started = R.pull and debugprofilestop and debugprofilestop()
         local ok, err = pcall(R.refresh)

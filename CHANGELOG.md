@@ -2,6 +2,16 @@
 
 ## 0.5.138 (2026-12-17)
 
+### Changed
+
+- The rotation panel's refresh wait is one expression with its rule in a comment; the mock's line counts are
+  unchanged (idle 42,242, pull 344,390 lines per minute). `R.rebuild` reads the player GUID once, inside `pcall`.
+- The PC service fetches before it takes the checkout lock, so a slow fetch never holds up a build, and reports a
+  failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
+- The repository standard's addon cost table has the 17 December figures.
+
+## 0.5.138 (2026-12-17)
+
 ### Added
 
 - Workarounds.lua records every read that could tell dungeon mobs apart without their hidden names: class, sex,

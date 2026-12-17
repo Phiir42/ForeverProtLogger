@@ -118,11 +118,11 @@ The addon runs in the game's frame loop, so its work per minute is measured, not
 `tests/measure_scenarios.py` plays six scenarios in the mock and counts the Lua lines the addon runs and the
 kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
 
-| Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | KB at 0.5.68 | KB at 0.5.69 |
-|---|---:|---:|---:|---:|
-| Idle in town | 81,014 | 77,013 | 352 | 294 |
-| Dungeon, out of combat | 88,894 | 84,899 | 566 | 504 |
-| Pull with 3 mobs | 772,611 | 405,870 | 4,588 | 2,221 |
+| Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | Lines on 17 Dec | KB at 0.5.68 | KB at 0.5.69 | KB on 17 Dec |
+|---|---:|---:|---:|---:|---:|---:|
+| Idle in town | 81,014 | 77,013 | 42,242 | 352 | 294 | 221 |
+| Dungeon, out of combat | 88,894 | 84,899 | 57,637 | 566 | 504 | 434 |
+| Pull with 3 mobs | 772,611 | 405,870 | 344,390 | 4,588 | 2,221 | 1,750 |
 
 The scenarios answer `C_Spell.IsSpellUsable` and send a power event every half second in the pull, so the advice's
 usability checks run as they do in game. Before 0.5.69 the scenarios had no
