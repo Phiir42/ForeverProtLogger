@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.137 (2026-12-17)
+
+### Changed
+
+- The tables the PC writes (`ItemScoreData.lua`, `RotationData.lua`, `AdviceData.lua`) carry a `format` number
+  (`generated.TABLE_FORMATS`, 1 for each). At load the addon sets aside a table whose number differs from its own
+  (`U.TABLE_FORMATS`) and `/fpl status` names it; a table without the field is read as format 1. The PC's
+  readers of `RotationData.lua` (`lua_data.read_table`) refuse another format the same way.
+
 ## 0.5.136 (2026-12-17)
 
 ### Changed

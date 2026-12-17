@@ -103,6 +103,10 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 - Nothing generated is committed. `inputs/` (exports, reports, the `*Data.lua` tables), virtual environments
   and tool caches are in `.gitignore`. The addon loads `ItemScoreData.lua`, `RotationData.lua` and
   `AdviceData.lua`, which the PC builds and `deploy.ps1` or the refresh installs.
+- Each of those tables has a `format` number (`TABLE_FORMATS` in `pipeline/generated.py` and in
+  `ForeverProtLogger.lua`). Raise it in both when a change to a table's layout could be misread by the other
+  side (a field renamed, removed or given another meaning); the addon then sets aside a table in another format
+  until the PC rebuilds it. Adding a field the addon can ignore needs no new number.
 - Game logs and SavedVariables stay on the PC. A test that needs recorded data reads a small tracked fixture in
   `tests/fixtures/` or skips when the local file is missing. A fixture cut from a log or SavedVariables replaces
   every player's name and GUID, as `tests/make_replay_fixture.py` does for `tests/fixtures/replay/`.

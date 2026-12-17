@@ -18,8 +18,7 @@ BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 def load_orders(path):
     """{band: {objective: (order, keep Holy Shield's mana before Consecration)}} from an installed RotationData.lua."""
     from pipeline import lua_data
-    text = Path(path).read_text(encoding="utf-8")
-    data = lua_data.decode(text[text.index("{"):].strip())
+    data = lua_data.read_table(Path(path), "FPLRotationData")
     out = {}
     for profile in data["profiles"]:
         label = profile.get("label")

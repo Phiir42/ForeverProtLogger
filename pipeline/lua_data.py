@@ -5,6 +5,7 @@ list; an empty table is {}; any other table is a dict, with its keyless entries 
 have every Lua 5.1 escape resolved (\\n, \\\\, \\ddd, ...). Comments (WoW writes "-- [1]" after list entries) are
 skipped."""
 import re
+from pathlib import Path
 from typing import Union
 
 _TOKEN = re.compile(r"""
@@ -176,6 +177,19 @@ def assigned(text: str, name: str) -> LuaValue:
     or None when text assigns nothing to name."""
     m = re.search(rf"^{re.escape(name)}\s*=", text, re.M)
     return _Reader(text[m.end():]).value() if m else None
+
+
+def read_table(path: Path, name: str) -> dict:
+    """The table a generated file (RotationData.lua, AdviceData.lua, ItemScoreData.lua) assigns to name. Raises
+    ValueError when the file has no such table, or one in a format other than generated.TABLE_FORMATS[name]
+    (a table with no format field has format 1's layout)."""
+    from pipeline.generated import TABLE_FORMATS
+    value = assigned(path.read_text(encoding="utf-8"), name)
+    if not isinstance(value, dict):
+        raise ValueError(f"{path.name} assigns no table to {name}")
+    if value.get("format", 1) != TABLE_FORMATS[name]:
+        raise ValueError(f"{path.name} has format {value.get('format')}; this code reads format {TABLE_FORMATS[name]}")
+    return value
 
 
 def resolve_escapes(value: LuaValue) -> LuaValue:

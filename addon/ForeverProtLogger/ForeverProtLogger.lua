@@ -356,6 +356,26 @@ function U.copy(v)
     return out
 end
 
+-- The layout version of each table the PC writes (TABLE_FORMATS in pipeline/generated.py; the two must match,
+-- tests/test_table_format.py). A table with another number was built for a different addon version and could be
+-- misread, so U.checkTables sets it aside once the addon's files and the tables have loaded (ADDON_LOADED), and
+-- /fpl status names it. A table with no format field predates the field and has format 1's layout.
+U.TABLE_FORMATS = { { "FPLGearScores", 1 }, { "FPLRotationData", 1 }, { "FPLAdvice", 1 } }
+U.tableIssues = {}
+
+function U.checkTables()
+    for _, entry in ipairs(U.TABLE_FORMATS) do
+        local name, want = entry[1], entry[2]
+        local t = _G[name]
+        if type(t) == "table" and t.format ~= nil and t.format ~= want then
+            U.tableIssues[#U.tableIssues + 1] = string.format("%s set aside: it has format %s and this version "
+                .. "reads format %d. The PC's next refresh or addon update fixes it; then /reload.",
+                name, tostring(t.format), want)
+            _G[name] = nil
+        end
+    end
+end
+
 function U.hash(s)
     local h1, h2 = 5381, 52711
     for i = 1, #s do

@@ -24,8 +24,7 @@ def installed(path):
     """{band or BOSS: {objective: (order, reserve)}} from a RotationData.lua: rx.load_orders plus the boss profile."""
     from pipeline import lua_data
     out = rx.load_orders(path)
-    text = Path(path).read_text(encoding="utf-8")
-    data = lua_data.decode(text[text.index("{"):].strip())
+    data = lua_data.read_table(Path(path), "FPLRotationData")
     plans = (data.get("plans") or {}).get(BOSS)
     profile = next((p for p in data["profiles"] if p.get("label") == BOSS), None)
     if profile and plans:
