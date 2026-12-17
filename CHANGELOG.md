@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check the product types for summoned items and separate tooltip triggers, outcomes and proc rates.
 - Check types in the item, proc and spell calculations and separate enchant bonuses from scoring.
 - Type the healer state and separate recorded healing, reaction time and individual replay trials.
 - Mypy checks the shared combat state and the bodies of the pull simulator and its three mixins.

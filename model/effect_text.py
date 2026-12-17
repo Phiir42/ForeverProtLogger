@@ -79,21 +79,18 @@ def _stat_buff(r):
                  r"(%?)(?: for " + NUM + r" (sec|min)\w*)?(?: or until .*)?$", r)
     if not m:
         m2 = re.match(r"^\+" + NUM + r"(%?) (.+?) for " + NUM + r" (sec|min)\w*$", r)
-        if m2:
-            m = (m2.group(3), m2.group(1), m2.group(2), m2.group(4), m2.group(5))
-        else:
-            m = None
+        if not m2:
+            return None
+        what, n, pct, dur, unit = m2.group(3), m2.group(1), m2.group(2), m2.group(4), m2.group(5)
     else:
-        m = m.groups()
-    if m:
-        what, n, pct, dur, unit = m
-        stats = stat_targets(what)
-        if stats and (bool(pct) == (stats[0] in PERCENT_STATS) or stats[0] == "Block (1%)"):
-            secs = _seconds(dur, unit) if dur else 0.0
-            party = "party member" in what.lower()
-            out.append(dict(kind="stats", stats={s: _n(n) for s in stats}, seconds=secs,
-                            **(dict(party=True) if party else {})))
-            return out
+        what, n, pct, dur, unit = m.groups()
+    stats = stat_targets(what)
+    if stats and (bool(pct) == (stats[0] in PERCENT_STATS) or stats[0] == "Block (1%)"):
+        secs = _seconds(dur, unit) if dur else 0.0
+        party = "party member" in what.lower()
+        out.append(dict(kind="stats", stats={s: _n(n) for s in stats}, seconds=secs,
+                        **(dict(party=True) if party else {})))
+        return out
     return None
 
 

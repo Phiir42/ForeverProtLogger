@@ -12,7 +12,18 @@ Add an entry when a new summoning or creating item turns up; item_effects.parse 
 as "summoned or created item not in item_products" so the coverage report lists it.
 """
 
-PRODUCTS = {
+from typing import NotRequired, TypedDict
+
+
+class Product(TypedDict):
+    lasts_s: float
+    item_id: NotRequired[int]
+    weapon: NotRequired[dict[str, float]]
+    lines: NotRequired[tuple[str, ...]]
+    effects: NotRequired[tuple[dict[str, object], ...]]
+
+
+PRODUCTS: dict[str, Product] = {
     # Signet of Expertise (8703): "Use: Summons a Hammer of Expertise. (3 Hrs Cooldown)", spell 11209, a 10 s cast.
     # Hammer of Expertise (8708), item level 50, Unique, "Duration: 1 hour", Main Hand Mace, 54 - 101 Damage,
     # Speed 2.10, no stats. Its proc, Forging Strike (spell 1317432), has no published rate.
