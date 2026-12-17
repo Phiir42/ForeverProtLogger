@@ -77,6 +77,14 @@
 
 ### Changed
 
+- The PC service undoes a fast-forward that stopped partway, and falls back to `git reset --hard` when
+  `reset --keep` can't move back after failed tests (the tracked files were clean before the update). If HEAD
+  still can't move back, the watcher starts no build and the service tries again at each check. A rejected
+  commit costs no GitHub requests, and a commit whose CI failed is asked about every 10 minutes instead of every
+  minute. Pull requests also run the complexity test, the workflow pins its actions by commit and reads with a
+  `contents: read` token, and the user guide and test notes give the 30 snapshots kept and 3 in full.
+- An update that changes only the addon or the docs runs the addon's fast tests on the PC (about 30 s); any other
+  update also runs the refresh, score pipeline and service tests (about 4 minutes while a build runs).
 - The refresh's unattended path annotates every function and mypy requires it: `fpl_refresh`,
   `after_run_job`, `run_orders`, `rotation_report`, `advice_data` and `build_item_scores`. The refresh returns a
   `Built(ok, log)` record; a run to skip is `None` and a failed export step raises `StepFailed`, in place of the

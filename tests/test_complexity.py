@@ -1,6 +1,6 @@
 """Complexity limit from docs/repo-standard.md: no function in pipeline/ or model/ above COMPLEXITY_LIMIT by radon's
 cyclomatic count, which, unlike ruff's C901, counts each `and`/`or`. radon is in requirements-dev.lock; the CI
-coverage job installs it, and the test skips where it is missing."""
+quick test job and the coverage job install it, and the test skips where it is missing."""
 import unittest
 from pathlib import Path
 
