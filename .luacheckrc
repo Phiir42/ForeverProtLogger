@@ -25,7 +25,7 @@ read_globals = {
     "C_UnitAuras", "CombatLogGetCurrentEventInfo", "CreateColor", "CreateFrame",
     "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",
     "ERR_OUT_OF_MANA", "EllesmereUI", "debugprofilestop", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
-    "FPLRunReview",
+    "FPLRunReview", "FPLServiceHealth",
     "FPLRotationData", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
     "GetBindingAction", "GetBuildInfo", "GetCursorPosition", "GetInstanceInfo",
     "GetInventoryItemID", "GetInventoryItemLink", "GetMacroBody", "GetMacroIndexByName",
