@@ -59,6 +59,10 @@
 
 ### Changed
 
+- Coverage counts branches as well as statements; the floor is 82% of both (the suite covers 82.7%). New tests
+  of the rotation comparison report, the whole-run report and the refresh's whole-run order step. The whole-run
+  report no longer fails on a run that took no damage. The PC service's fast tests include the run-order,
+  whole-run and table-format tests.
 - The PC service checks for new commits every minute (was 5) and waits 5 minutes between retries of one
   commit. CI runs a quick set on pull requests (Ubuntu Python 3.11 tests, ruff, and mypy or luacheck for the
   parts that changed, from `tools/changed_parts.py`); the Windows and Python 3.13 tests and coverage run on
