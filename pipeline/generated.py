@@ -9,6 +9,19 @@ import tempfile
 from pathlib import Path
 
 
+# The layout version of each table the PC writes for the addon. Raise a number when the addon could misread the
+# new layout (a field renamed, removed or given another meaning), and change TABLE_FORMATS in
+# addon/ForeverProtLogger/ForeverProtLogger.lua in the same commit; tests/test_table_format.py compares them.
+# A table without a format field was written before the field existed and has format 1's layout.
+TABLE_FORMATS = {"FPLGearScores": 1, "FPLRotationData": 1, "FPLAdvice": 1}
+
+
+def table_file(name: str, source: str, table: dict) -> str:
+    """The text of a generated table file: a comment naming the script that wrote it and the global name set to
+    table with its format number."""
+    return f"-- Generated locally by {source}\n{name} = " + lua({**table, "format": TABLE_FORMATS[name]}) + "\n"
+
+
 def write_atomic(path: Path, content: str) -> None:
     """Write content to path with LF line endings through a temporary file in the same folder."""
     path.parent.mkdir(parents=True, exist_ok=True)

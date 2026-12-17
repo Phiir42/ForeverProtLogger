@@ -788,11 +788,12 @@ BOSS_BAND = "Single boss"
 def installed_orders(path):
     """{band: (order, reserve)} of the pack and boss bands in a RotationData.lua the PC built before, or {} without
     one."""
+    from pathlib import Path
+
     from pipeline import lua_data
     try:
-        text = path.read_text(encoding="utf-8")
-        data = lua_data.decode(text[text.index("{"):].strip())
-    except (OSError, ValueError, AttributeError):
+        data = lua_data.read_table(Path(path), "FPLRotationData")
+    except (OSError, ValueError):
         return {}
     profiles = data.get("profiles") if isinstance(data, dict) else None
     out = {}

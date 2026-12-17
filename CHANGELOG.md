@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.137 (2026-12-17)
+
+### Changed
+
+- The tables the PC writes (`ItemScoreData.lua`, `RotationData.lua`, `AdviceData.lua`) carry a `format` number
+  (`generated.TABLE_FORMATS`, 1 for each). At load the addon sets aside a table whose number differs from its own
+  (`U.TABLE_FORMATS`) and `/fpl status` names it; a table without the field is read as format 1. The PC's
+  readers of `RotationData.lua` (`lua_data.read_table`) refuse another format the same way.
+
 ## 0.5.136 (2026-12-17)
 
 ### Changed
@@ -15,6 +24,11 @@
   renames them into place and replaces the `.toc` last, so a failed copy leaves the installed addon as it was.
   The service, the refresh and `deploy.ps1` read a `.toc`'s file list one way (`table_install.toc_files`), and
   the service finds the addon folder with `table_install.addon_dir`.
+- The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
+  tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
+  `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the
+  list. Moving back after a failed update reinstalls the checkout's `requirements.lock` with hashes checked in
+  place of an unhashed `pip freeze` list.
 - The coverage floor is 83% (was 79%); the suite covers 84%, `fpl_build.py` 87% (the replay fixture runs the
   export in a child process, which coverage now follows) and `fpl_service.py` 82%. New tests: every script's
   `--help` (`tests/test_script_help.py`), the service loop, the watcher process and log trimming.

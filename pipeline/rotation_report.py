@@ -11,7 +11,7 @@ from pipeline import event_report
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline.fpl_logs import boss_names, boss_sample_exclusion
-from pipeline.generated import lua, write_atomic
+from pipeline.generated import table_file, write_atomic
 from model import model_modes
 from pipeline import pull_replay as replay
 from pipeline import recorded_casts
@@ -215,8 +215,7 @@ def main():
             table["enemies"] = enemies
             table["ground_ranks"] = [dict(rank=k, spell_id=v["spell_id"], cost=v["mana"])
                                      for k, v in sorted(learned_ranks(snap).items(), reverse=True) if v["spell_id"]]
-            write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
-                              + lua(table) + "\n")
+            write_atomic(args.addon_data, table_file("FPLRotationData", "pipeline/rotation_report.py", table))
         write_atomic(args.report, report)
     except (ValueError, OSError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")

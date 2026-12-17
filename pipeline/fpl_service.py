@@ -61,10 +61,10 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
 LOCK = "requirements.lock"
 REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"}   # lines deploy.ps1 adds to the toc
-# An upstream commit on GitHub is taken only once every check it must have (REQUIRED_CHECKS, read from that commit)
-# finished with success and no other check failed (the project's rule: install after CI). The anonymous API allows
-# 60 requests an hour; the service asks at most once per CHECK_S, plus one retry with a login when the repository
-# is private.
+# An upstream commit on GitHub is taken only once every check it must have finished with success (REQUIRED_CHECKS
+# as listed in the installed commit and in the new one, so a commit can't drop a check from its own list) and no
+# other check failed (the project's rule: install after CI). The anonymous API allows 60 requests an hour; the
+# service asks at most once per CHECK_S, plus one retry with a login when the repository is private.
 GITHUB_REMOTE = re.compile(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$")
 REQUIRED_CHECKS = ".github/required-checks.txt"
 CI_TIMEOUT_S = 30
@@ -72,15 +72,25 @@ CI_PAGE = 100
 CI_MAX_PAGES = 5
 CI_PASSED = {"success", "neutral", "skipped"}   # a check outside the required list
 CI_REQUIRED_PASS = {"success"}                  # a required check that was skipped did not test the commit
+# A fast-forward, a pip install or a test run that stopped at its timeout can fail for reasons outside the commit
+# (a file held open by another program, the package index unreachable, a slow disk), so the service tries the same
+# commit again at the next check, up to MAX_ATTEMPTS times. Failed tests reject the commit at once. 3 is a judgement:
+# 15 minutes of retries at CHECK_S.
+MAX_ATTEMPTS = 3
+TIMED_OUT = 124                                 # returncode of run() and git() when the command hit its timeout
+KEPT, REJECTED, RETRY = "kept", "rejected", "retry"   # apply_update's outcomes
 T = TypeVar("T")
 Run = subprocess.CompletedProcess[str]
 
 
 class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
-    whose tests failed (not tried again), and the commit waiting for the running build."""
+    that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
+    outside its code with its attempt count, and the commit waiting for the running build."""
     blocked: str
     rejected: str
+    retrying: str
+    attempts: int
     waiting: str
 
 
@@ -123,7 +133,7 @@ def git(*args: str, timeout: float = 120) -> Run:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, env=env,
                               creationflags=NO_WINDOW, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(["git", *args], 1, "", f"git {args[0]} stopped after {timeout} s")
+        return subprocess.CompletedProcess(["git", *args], TIMED_OUT, "", f"git {args[0]} stopped after {timeout} s")
 
 
 def last_line(result: Run) -> str:
@@ -156,10 +166,18 @@ def pending() -> tuple[str, str] | str | None:
     dirty = [line[3:] for line in dirty if line.strip()]
     if dirty:
         return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
-    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, required_checks(target))
+    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, checks_to_pass(head, target))
     if ci is not None:
         return ci
     return head, target
+
+
+def checks_to_pass(head: str, target: str) -> set[str] | None:
+    """The checks target must pass: those listed at the installed head and at target, so a commit can't remove a
+    check from its own list. Renaming a required job takes two commits: one that adds the new name, then (once the
+    first is installed) one that removes the old. None when neither commit has a list."""
+    lists = [names for names in (required_checks(head), required_checks(target)) if names is not None]
+    return set().union(*lists) if lists else None
 
 
 def required_checks(sha: str) -> set[str] | None:
@@ -271,7 +289,7 @@ def run(cmd: list[str], timeout: float) -> Run:
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
                               timeout=timeout)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 1, "", f"stopped after {timeout} s")
+        return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"stopped after {timeout} s")
 
 
 def installed_packages() -> list[str] | None:
@@ -281,7 +299,8 @@ def installed_packages() -> list[str] | None:
 
 
 def restore_packages(before: list[str] | None, report: list[str]) -> None:
-    """Put the environment back to the `pip freeze` lines before: reinstall them and remove what was added."""
+    """Put the environment back after the checkout moved back: remove the packages the install added (`pip freeze`
+    lines before) and install the checkout's own requirements.lock again, hashes checked."""
     if before is None:
         report.append("Could not restore the packages: pip freeze failed before the install.")
         return
@@ -291,9 +310,7 @@ def restore_packages(before: list[str] | None, report: list[str]) -> None:
     added = sorted({m[1] for m in map(name.match, after) if m and m[1].lower() not in kept})
     if added:
         run([PY, "-m", "pip", "uninstall", "--yes", "--quiet", *added], TEST_TIMEOUT_S)
-    frozen = WORK / "packages-before-update.txt"
-    frozen.write_text("\n".join(before) + "\n", encoding="utf-8")
-    restored = run([PY, "-m", "pip", "install", "--quiet", "-r", str(frozen)], TEST_TIMEOUT_S)
+    restored = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
     report.append("Restored the packages from before the update" if restored.returncode == 0 else
                   f"Could not restore the packages: {last_line(restored)}")
 
@@ -307,15 +324,17 @@ def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
     return installed.returncode == 0, before
 
 
-def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> bool:
+def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> str:
     """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failed pip install or failed
-    tests move HEAD back to head and restore the packages from before. Returns True when kept."""
+    tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
+    or RETRY (the fast-forward, the pip install or the test run failed for a reason outside the tests)."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
-        return False
+        return RETRY
     packages: list[str] | None = None
     ok: bool | None = None
+    outcome = RETRY
     if any(name in changed for name in REQUIREMENTS):
         ok, packages = install_requirements(report)
     if ok is False:
@@ -330,14 +349,16 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
             if {"pipeline/fpl_service.py", "pipeline/checkout_lock.py"} & set(changed):
                 report.append("This service's own code changed. It runs the new version after the next Windows "
                               "logon or tools/install-refresh-task.ps1.")
-            return True
+            return KEPT
+        if tests.returncode != TIMED_OUT:
+            outcome = REJECTED
         report += ["", "```", *tail[-40:], "```"]
     back = git("reset", "--keep", head)
     report.append(f"Moved back to {head[:7]}" if back.returncode == 0 else
                   f"Could not move back to {head[:7]}: {last_line(back)}")
     if ok is not None:
         restore_packages(packages, report)
-    return False
+    return outcome
 
 
 def saved_variables() -> str:
@@ -413,6 +434,26 @@ def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> 
         return checkout_update(dest, state, stop_watcher, build_running=True)
 
 
+def record_outcome(state: UpdateState, target: str, outcome: str, report: list[str], tables: bool) -> None:
+    """Keep state's rejected/retrying/attempts in step with apply_update's outcome for target."""
+    attempts = state.get("attempts", 0) + 1 if state.get("retrying") == target else 1
+    state.pop("retrying", None)
+    state.pop("attempts", None)
+    if outcome == KEPT:
+        state.pop("rejected", None)
+        note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
+    elif outcome == RETRY and attempts < MAX_ATTEMPTS:
+        state["retrying"], state["attempts"] = target, attempts
+        report.append(f"Attempt {attempts} of {MAX_ATTEMPTS}; the service tries this commit again at its next check.")
+        note(f"Update to {target[:7]} failed outside its tests (attempt {attempts} of {MAX_ATTEMPTS}); "
+             "see last-update.md")
+    else:
+        state["rejected"] = target
+        if outcome == RETRY:
+            report.append(f"Failed {attempts} times; the service waits for a newer commit.")
+        note(f"Update to {target[:7]} not kept; see last-update.md")
+
+
 def locked(action: Callable[[], T]) -> T:
     """action() under the checkout lock; RefreshBusy when another process holds it."""
     with checkout_lock(WORK):
@@ -452,12 +493,7 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
         if tables:
             stop_watcher()
-        if apply_update(head, target, report, changed):
-            state.pop("rejected", None)
-            note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
-        else:
-            state["rejected"] = target
-            note(f"Update to {target[:7]} not kept; see last-update.md")
+        record_outcome(state, target, apply_update(head, target, report, changed), report, tables)
     state.pop("waiting", None)
     release_builds(WORK)
     differ = addon_differs(dest)
