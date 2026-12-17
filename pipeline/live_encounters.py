@@ -94,7 +94,7 @@ LOWEST_SHIFT = 0.7
 # cost could fall below a run that survives a long pull (on Lethtendris a resistance aura that kept you alive scored
 # worse). Survival comes first, so a death also costs DEATH_COST healer pools: a judgement set so that every run that
 # died costs more than the costliest run that survived. On 800 runs of 21 projected bosses at level 52 (snapshot 268)
-# runs that died cost 1.5 to 2.8 without it and surviving runs at most 3.3 (docs/validation/2026-12-16.md,
+# runs that died cost 1.5 to 2.8 without it and surviving runs at most 3.3 (archive validation/2026-12-16.md,
 # "Boss-specific auras and stuns").
 DEATH_COST = 2.0
 

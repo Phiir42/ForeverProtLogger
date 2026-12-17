@@ -11,7 +11,7 @@ from pipeline.generated import write_atomic
 from pipeline.pull_bands import band_of
 
 # The Forever spell records mark the spell or its periodic effect as Bleeding.
-# See docs/validation/2026-12-16.md for the observed IDs and excluded debuffs.
+# See archive validation/2026-12-16.md for the observed IDs and excluded debuffs.
 BLEEDS = {11977: "Rend", 12054: "Rend", 13443: "Rend", 13445: "Rend", 1283423: "Rend",
           1309069: "Rend Flesh", 15976: "Puncture", 1271761: "Grievous Garrote", 1280011: "Rending Whirl"}
 CONDITIONS = {

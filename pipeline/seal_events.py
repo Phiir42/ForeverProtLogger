@@ -121,7 +121,7 @@ def grid(sheet, fight, choice, boss, mana_value, runs=2 * le.TRIALS):
             stable = pick((low, enc, start), allowed, mana_value, runs, 0) == best
         if stable and best != "Fury":
             # Recheck the proposed swap against Fury. Seven of nine Crusader choices on snapshot 249
-            # reverted to Fury over 40 independent trials (docs/validation/2026-12-16.md).
+            # reverted to Fury over 40 independent trials (archive validation/2026-12-16.md).
             pair = [p for p in allowed if p.plan in ("Fury", best)]
             stable = pick((sheet, enc, start), pair, mana_value, le.CONFIRM_RUNS, 2 * runs) == best
         rows.append(dict(up=up, percent=pct, seconds=seconds, best=best, stable=stable))

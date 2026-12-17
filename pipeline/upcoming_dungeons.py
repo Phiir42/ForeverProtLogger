@@ -426,7 +426,7 @@ def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     # A boss not met in the logs takes its classic melee times CLASSIC_HIT (project_enemy). Without classic damage of
     # its own it hits as hard as the dungeon's projected elite trash times its classic melee over the trash's
     # (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's hit, against
-    # 0.34 for the recorded boss it replaces grown by level (docs/validation/2026-12-16.md, "Boss melee"). A boss of
+    # 0.34 for the recorded boss it replaces grown by level (archive validation/2026-12-16.md, "Boss melee"). A boss of
     # Forever's own takes FOREVER_BOSS_RATIO.
     trash_hit = median(proj.trash_hits) if proj.trash_hits else None
     forever = dungeon not in load_spawns()[1]

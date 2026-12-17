@@ -39,7 +39,7 @@ spell. The summaries omit the spell, timestamp and order of these checks.
 The Wisdom label is recorded before the seal affordability check.
 The world combat probe reported secret mana percent, a built curve and
 an applied mana marker. This confirms the drawing call ran. The visible
-transition still needs inspection. See the [threshold study](validation/2026-12-13.md#mana-thresholds-and-swift-judgement-13-december-2026).
+transition still needs inspection. See the [threshold study](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-13.md#mana-thresholds-and-swift-judgement-13-december-2026).
 
 ## Zul'Farrak with 0.2.0 (2026-12-09, level 47)
 

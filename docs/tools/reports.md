@@ -196,13 +196,13 @@ level-weighted dungeon history.
 The report separates a miss or immunity, half duration and full duration. It assumes
 an available cooldown, a target in melee range when cast and enemies that live for
 the whole sample. It cannot identify interruptions or recommend stunning a particular
-enemy. See the [stun comparison](../validation/2026-12-14.md#hammer-of-justice-14-december-2026).
+enemy. See the [stun comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#hammer-of-justice-14-december-2026).
 
 ### Cleanse
 
 Compare Cleanse (or Purify) in front of the order with the order alone, for each damaging effect it removes that
 the debuff scan found on you. `--debuffs` takes the scan's output. See
-[Cleanse and Purify](../validation/2026-12-15.md#cleanse-and-purify-15-december-2026).
+[Cleanse and Purify](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#cleanse-and-purify-15-december-2026).
 
 ```powershell
 .venv\Scripts\python pipeline\cleanse_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap189.json --debuffs inputs\debuffs.json --runs 20 --seed 500000 --report inputs\cleanse.md
@@ -324,7 +324,7 @@ advice. The same shapes rank candidate orders and stat steps.
 limits the run to some instances of the log, `--sv`, `--history` and `--scan` override the default inputs,
 `--boss-scan` the creature spell scan whose earlier logs build the projected bosses' spells, `--runs`
 sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
-macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](../validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026).
+macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026).
 
 ## After each dungeon run (`after_run.py`)
 
@@ -341,7 +341,7 @@ and the planner for damage taken per second, lowest health, threat per second, t
 spent on you and pull length, with each prediction's error; the largest miss; the advice against your casts; and
 the gear score margins. Each run's report is kept as `inputs\auto\after-run\<session>_<dungeon>.md` and its rows as
 `after-run\rows\<session>_<dungeon>.json`. After each run every row file is measured again for each stat's error
-in Stamina equivalents (the method of [parser validation](../validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026))
+in Stamina equivalents (the method of [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026))
 and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
 `encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
 
@@ -440,7 +440,7 @@ one row per pull to the single `--rows` file; `--runs` is trials per pull and po
 dungeon history. Without either, `--rows` takes the row files and the report goes to `--out` or the screen; a
 pull in both an addon export and a log replay keeps the export's row. `--wisdom` with `--inputs` and `--sv`
 prints seal_planner's Seal of Wisdom against Fury comparison at 2 to 8% mana instead, and writes it to the one
-`--rows` file. Results: [parser validation](../validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026).
+`--rows` file. Results: [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\switch_thresholds.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\switch-zf.json
@@ -456,7 +456,7 @@ of two or three. The recorded casts of those spells and their heals are taken ou
 healed you is also played with the healer gone. Inputs are as for `switch_thresholds.py`: `--inputs` and `--sv`, or
 `--template`, `--sv` and `--logs`, each writing one `--rows` file (`--runs` trials per pull and rule, 20;
 `--history` the dungeon history). Without either, `--rows` takes the row files and the report goes to `--out` or
-the screen. Results: [parser validation](../validation/2026-12-15.md#defensive-cooldowns-and-self-heals-15-december-2026).
+the screen. Results: [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#defensive-cooldowns-and-self-heals-15-december-2026).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\defensive_thresholds.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --sv inputs\sv-pinned\ForeverProtLogger.lua --rows inputs\replay\defense-zf.json
@@ -478,7 +478,7 @@ optionally `--zones` (comma-separated dungeons), each writing one `--rows` file 
 way (20). Without `--logs`, `--rows` takes the row files and the report goes to `--out` or the screen: opening mana
 against the log, the ways compared, and the share of boss pulls a use saved for bosses is ready on, by cooldown
 (the source of `item_effects.BOSS_READY`). Results:
-[validation](../validation/2026-12-16.md#whole-dungeon-runs).
+[validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#whole-dungeon-runs).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\whole_runs.py --template inputs\auto\Alcaz_Prison_20261216_0043_snap255.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --rotation-data inputs\auto\RotationData.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-121526_194404.txt" --rows inputs\replay\runs-alcaz.json
@@ -505,7 +505,7 @@ the installed `RotationData.lua`, the save copy (or `--sv`) and the logs of the 
 of the character, and writes `inputs\auto\run-orders.json` (the picks) and `run-orders.md` (the report). The next
 build holds each band whose installed order is a pick's base to that pick (`live_encounters.refine`). The file keeps
 a key of the code, history, logs, installed orders and the character's level and spells, and an unchanged key skips
-the comparison. Results: [validation](../validation/2026-12-16.md#advice-orders-over-whole-runs).
+the comparison. Results: [validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#advice-orders-over-whole-runs).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\run_orders.py --template inputs\auto\Alcaz_Prison_20261216_0043_snap255.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --rotation-data inputs\auto\RotationData.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-121526_194404.txt" --fresh --rows inputs\replay\orders.json
@@ -521,7 +521,7 @@ Retribution Aura, Devotion Aura and each learned resistance aura, and Hammer of 
 (`live_encounters.justice_check`), on the event simulator with the group healer. `--inputs` is the export, `--sv` the
 save, `--history` the dungeon history (its folder also holds `enemy-kinds.json`) and `--rotation` the installed
 `RotationData.lua`, whose single-boss order and aura are the baseline. The report goes to `--out` or the screen. The
-PC refresh does not run it. Results: [validation](../validation/2026-12-16.md#boss-specific-auras-and-stuns).
+PC refresh does not run it. Results: [validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#boss-specific-auras-and-stuns).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\boss_auras.py --inputs inputs\auto\Alcaz_Prison_20261216_0043_snap268.json --sv inputs\auto\save-copy\ForeverProtLogger.lua --history inputs\auto\dungeon-history.json --rotation inputs\auto\RotationData.lua --out inputs\boss-auras.md
@@ -538,7 +538,7 @@ for `switch_thresholds.py`: `--inputs` and `--sv`, or `--template`, `--sv` and `
 file (`--runs` trials per pull, 20; `--history` the dungeon history). `--chain` with `--inputs` plays the run in order instead, carrying the
 advice's mana from pull to pull as `pull_alternatives.py` does and counting the drinking it needs. Without either,
 `--rows` takes the row files and the report goes to `--out` or the screen. Results:
-[parser validation](../validation/2026-12-14.md#the-advice-against-your-casts-14-december-2026).
+[parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#the-advice-against-your-casts-14-december-2026).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\advice-zf.json
@@ -562,7 +562,7 @@ minute for all three bands.
 .\.venv\Scripts\python.exe pipeline\seal_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap206.json --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\seals.md
 ```
 
-See [Seal of Light, Seal of Justice and Blessing of Sacrifice](../validation/2026-12-15.md#seal-of-light-seal-of-justice-and-blessing-of-sacrifice-15-december-2026).
+See [Seal of Light, Seal of Justice and Blessing of Sacrifice](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#seal-of-light-seal-of-justice-and-blessing-of-sacrifice-15-december-2026).
 
 ## Banking mana with Seal of Wisdom (wisdom_plan.py)
 
@@ -581,7 +581,7 @@ row files and the report goes to `--out` or the screen. Compare files with the
 same plans and recovery settings. The report uses the common trial count
 across runs and averages threat per second over those trials. Older files
 without recovery settings can be compared separately. See the
-[paired recovery results](../validation/2026-12-15.md#wisdom-with-paired-recovery-15-december-2026).
+[paired recovery results](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#wisdom-with-paired-recovery-15-december-2026).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\wisdom_plan.py --rotation-data inputs\auto\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --reserve 0 --rows inputs\replay\wisdom-zf.json

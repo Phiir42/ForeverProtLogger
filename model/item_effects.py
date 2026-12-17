@@ -563,7 +563,7 @@ DEFAULTS = dict(
 # (cooldown seconds, share of boss pulls a use is ready on) when the use is spent on every boss pull it is ready
 # for. Measured by pipeline/whole_runs.py (boss_ready) on the 47 boss pulls of the nine runs of 1 to 16 December
 # 2026 (The Drowned City, Atal'Byzal, Uldaman twice, Krol'dok Stronghold twice, Zul'Farrak, Maraudon, Alcaz
-# Prison; a boss pulled again after a wipe counts again). docs/validation/2026-12-16.md, "Whole dungeon runs".
+# Prison; a boss pulled again after a wipe counts again). archive validation/2026-12-16.md, "Whole dungeon runs".
 BOSS_READY = ((120, 0.96), (180, 0.91), (300, 0.77), (480, 0.64), (600, 0.60), (900, 0.53), (1200, 0.40),
               (1800, 0.36))
 

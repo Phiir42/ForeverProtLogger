@@ -179,7 +179,7 @@ def fit_outside(run, checks):
     opening less gap_mana's) against the gap's seconds, on the checks where neither reading is at maximum mana, each
     part at least 0. Camp objects such as the Mana Well show in the log only as unexplained gains over time. The part
     once per gap is the log's opening reading about 25 mana above the model's after any gap (median of each of the
-    nine runs of 1 to 16 December: +13 to +33; docs/validation/2026-12-16.md); the rate alone through zero left the
+    nine runs of 1 to 16 December: +13 to +33; archive validation/2026-12-16.md); the rate alone through zero left the
     short gaps of every run that low, so a carried run fell 100 to 300 mana behind the log."""
     points = []
     for pull, check in zip(run, checks):

@@ -17,7 +17,7 @@ aura's resistance on the rest of the party is left out, as aura_check leaves out
 
 Hammer of Justice is placed per boss by live_encounters.justice_check on the same pulls. Boss stun immunity is not
 modeled. On 16 December 2026 (level 52, 61 bosses) neither check moved any boss off the band's advice beyond
-the tolerance in a way that held up (docs/validation/2026-12-16.md, "Boss-specific auras and stuns"), so the PC
+the tolerance in a way that held up (archive validation/2026-12-16.md, "Boss-specific auras and stuns"), so the PC
 refresh does not run this and the addon has no per-boss table. Run it again at a new level:
 
     python pipeline/boss_auras.py --inputs <export> --sv <ForeverProtLogger.lua> --history <dungeon-history.json>
