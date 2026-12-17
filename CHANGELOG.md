@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- `incoming_healing.py --calibration` replays every healed pull with the shipped healer and prints lowest
+  health, coverage and deaths by pull size and for an attacked healer; scanned rows record enemy damage on party
+  members (`party_hits`). ROADMAP milestone 2 measures calibration and deaths instead of the single-pull error.
 - Add ROADMAP.md, the owner's standing rules in AGENTS.md, and the CI accuracy benchmark
   (`tests/accuracy_benchmark.py`, `tests/test_accuracy_benchmark.py`, `tests/fixtures/benchmark/`).
 - `holdout_trials.run_rows(rank=False)` plays only the advice for each source.

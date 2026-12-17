@@ -37,18 +37,25 @@ Track per run: deaths, lowest health, pulls where a mob left Chris for another p
 
 ## 2. Predict survival within the healer's margin
 
-Survival comes first in the objective, and it is the least accurate prediction. On 17 December the mean absolute
-error of lowest health in replays was 8.28 points on 30 Alcaz Prison pulls and 4.07 on 11 Maraudon pulls. Across
-398 replays with the group healer, the logs showed four deaths and the model predicted 1.23. The next investigation
-is sustained gaps in the healer's healing on the tank (Alcaz pulls 101 and 102, Maraudon pull 21).
+Survival comes first in the objective. One recorded pull is one draw of the healer's timing, so a single
+pull's lowest health stays about 6.8 points from the prediction on average even when the predicted range is
+right (see [healer replays by pull size](docs/parser-validation.md#healer-replays-by-pull-size-and-attacks-on-the-healer-17-december-2026)).
+Chris chose on 17 December to measure the range and the death risk instead of the single-pull error.
+`pipeline/incoming_healing.py --report rows/*.json --calibration` prints the table.
+
+On 17 December, over 1,002 healed pulls, the log fell inside the simulated 5th to 95th percentiles on 90%,
+but logged deaths were 9 against 4.2 expected and pulls of 13 or more attackers were predicted 5.0 points
+too high. Five of the deaths came from 13 pulls in which enemies attacked the healer, which the simulator
+does not model. The next work is the healer under attack: when it happens (pull size, your threat on each
+enemy against the healer's) and what she does then (heals herself and others instead of you).
 
 Done when:
 
-- lowest-health mean absolute error is at most 5 points on Alcaz and Maraudon replays and stays within the
-  benchmark's tolerance in CI;
+- the log's lowest health falls between the simulated 5th and 95th percentiles on 85% to 95% of healed
+  pulls, in each pull size and in pulls of 13 or more attackers;
+- the mean difference between simulated and logged lowest health is within 2 points in each of those groups;
 - predicted deaths across the healer replays are within a factor of 1.5 of the logged deaths;
-- a prediction made before a new run, compared after it, has lowest-health error within 2 points of the
-  replay error.
+- the full replays of Alcaz Prison and Maraudon stay within the accuracy benchmark's tolerance in CI.
 
 ## 3. Prepare for level 60 content
 

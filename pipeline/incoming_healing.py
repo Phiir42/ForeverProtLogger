@@ -22,7 +22,8 @@ from statistics import mean
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import combatlog_lines
-from pipeline.healer_observations import LOOKBACK, SPLIT, THRESHOLD, fit, report, scan, validate, validation_table
+from pipeline.healer_observations import (LOOKBACK, SPLIT, THRESHOLD, calibration_lines, fit, report, scan,
+                                          shipped_replays, validate, validation_table)
 
 
 def main(argv=None):
@@ -33,6 +34,10 @@ def main(argv=None):
     ap.add_argument("--summary-json", help="with --report, also write the per-pull summaries here")
     ap.add_argument("--validate", action="store_true",
                     help=f"with --report, fit the healer on logs before {SPLIT} and replay the later pulls")
+    ap.add_argument("--calibration", action="store_true",
+                    help="with --report, replay every healed pull with the shipped healer and print lowest health "
+                         "and deaths by pull size (the survival target in ROADMAP.md)")
+    ap.add_argument("--since", default="", help="with --calibration, only pulls starting at or after this ISO time")
     ap.add_argument("--lookback", type=float, default=LOOKBACK, help="seconds of damage the healer looks back on")
     ap.add_argument("--threshold", choices=("start", "land"), default=THRESHOLD,
                     help="fit the healer's threshold from its cast starts or from the missing health when its "
@@ -52,6 +57,8 @@ def main(argv=None):
         print(text)
         if args.summary_json:
             Path(args.summary_json).write_text(json.dumps(pulls, default=list), encoding="utf-8")
+        if args.calibration:
+            print("\n".join(calibration_lines(shipped_replays([r for r in rows if r["start"] >= args.since]))))
         if args.validate:
             train = [r for r in rows if r["start"] < SPLIT]
             test = [r for r in rows if r["start"] >= SPLIT]

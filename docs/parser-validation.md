@@ -11,6 +11,51 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Healer replays by pull size and attacks on the healer, 17 December 2026
+
+`pipeline/incoming_healing.py --report rows/*.json --calibration --since 2026-11-01` over the 41 logs of
+7 November to 17 December 2026: 1,002 pulls with a group healer, recorded damage on you and heals from
+anyone but the healer fixed, the healer modeled by `healer_on` (the shipped fit), 200 runs per pull.
+Lowest health is read at the log's readings. Damage on the healer is the enemy damage on that player
+during the fight, as a share of your maximum health.
+
+| Pulls | Lowest health, log | Model | Model minus log | Mean abs. error | Log inside 5th to 95th | Deaths, log | Deaths, model |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 attacker (103) | 76.1 | 76.8 | +0.6 | 4.7 | 88% | 2 | 0.9 |
+| 2-4 attackers (430) | 73.0 | 72.4 | -0.5 | 6.1 | 88% | 1 | 0.4 |
+| 5+ attackers (469) | 61.4 | 60.7 | -0.7 | 8.0 | 91% | 6 | 2.9 |
+| 13+ attackers (41) | 49.1 | 54.1 | +5.0 | 13.6 | 88% | 3 | 0.3 |
+| healer attacked (13) | 27.2 | 46.3 | +19.1 | 19.8 | 69% | 5 | 0.2 |
+| healer not attacked (989) | 68.4 | 67.6 | -0.7 | 6.7 | 90% | 4 | 4.0 |
+| all (1002) | 67.9 | 67.4 | -0.5 | 6.8 | 90% | 9 | 4.2 |
+
+The replay is calibrated except where enemies attacked the healer. In those 13 pulls the healer
+healed herself and others for stretches of 10 to 20 seconds and cast few or no heals on you (Maraudon
+of 16 December pull 21: 762 on you and 6,140 on others while she took 7,121; Alcaz Prison 101 and 102:
+3,550 and 3,390 taken). Five of the nine logged deaths came from them. The 0.6 cut is a bin edge:
+the bins below it (0, under 0.1, 0.1 to 0.3, 0.3 to 0.6) had 4 deaths against 4.2 expected and mean
+differences from -1.0 to +0.5 points.
+
+Mean absolute error near 6.8 points matches the model's own spread: one recorded pull is one draw of
+the healer's timing. Three changes each moved it by less than 0.3 points and were left out.
+
+- A pause after each direct heal, drawn from an exponential distribution. With missing health of 45%
+  or more when a heal landed, the log's next heal came a median 3.7 s later (75th percentile 6.1 s,
+  167 December pulls) against 2.5 s in the model; a 2 s mean pause matched that and removed the
+  +14 point bias on pulls taking 4% of your health per second or more. Over all 1,002 pulls it raised
+  expected deaths from 4.2 to 20.0 against 9 logged. In the full replay (`pull_sim_report.py
+  --validate`, snapshot 275, 150 runs, TZ America/New_York) Alcaz Prison went from 7.96 to 9.04 points
+  and Maraudon of 16 December stayed at 3.63.
+- Narrowing the healer's threshold quantiles toward their median by 0.7 or 0.5: no change in error,
+  and the log fell outside the 5th to 95th percentiles more often.
+- Capping the threshold at its 95th, 90th, 85th or 80th percentile: error within 0.1 points.
+- Holding new heals on you while the healer took damage in the last 3 to 10 s, using the recorded
+  hits on her: either too weak on the 13 attacked pulls or it added deaths to the others (8 s and
+  5% of your health: 14.8 expected against 4 on the pulls where she was not attacked).
+
+The full replays on this setup give 7.96 points on 31 Alcaz Prison pulls and 3.63 on 13 Maraudon pulls of
+16 December (Windows Eastern time gave 8.28 and 4.07 on 30 and 11 pulls).
+
 ## Inferring a full opening from the first swing, 17 December 2026
 
 A stale pre-pull reading excludes a pull from the main lowest-health comparison. For a separate check, match
