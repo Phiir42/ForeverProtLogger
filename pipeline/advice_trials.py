@@ -3,14 +3,14 @@ import math
 import statistics
 from collections import Counter
 
+from pipeline.live_encounters import LOW_HEALTH
 from pipeline import pull_alternatives as pa
 from pipeline import pull_replay as replay
 from pipeline import switch_trials as st
 
 ps = replay.ps
 
-LOW_HEALTH = 0.5   # RotationAdvice.lua LOW_HEALTH
-SAVE_SHARE = 0.8   # RotationAdvice.lua SAVE_SHARE
+SAVE_SHARE = 0.8   # RotationAdvice.lua SAVE_SHARE (tests/test_lua_constants.py)
 RESERVE = pa.RESERVE
 # A difference smaller than these does not decide a pull: points of maximum health, then percent of the recorded
 # damage taken, threat and damage dealt.

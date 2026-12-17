@@ -19,7 +19,8 @@ from pipeline import rotation_cumulative as rc
 from pipeline import run_review
 from pipeline import switch_trials as st
 from pipeline import upcoming_dungeons as up
-from pipeline.advice_trials import LOW_HEALTH, SAVE_SHARE, policies_for
+from pipeline.advice_trials import SAVE_SHARE, policies_for
+from pipeline.live_encounters import LOW_HEALTH
 
 ps = replay.ps
 MEASURES = ("seconds", "threat", "dealt", "taken", "lowest", "spent", "healer")

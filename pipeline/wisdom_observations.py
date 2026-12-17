@@ -509,9 +509,3 @@ def count_pairs(hits, gains, window_ms=80):
             row = groups[key]
             _count_returns(row, gains.get(effect, ()), first, second, window_ms)
     return [groups[key] for key in sorted(groups)]
-
-
-def scan_pairs(path, guid, window_ms=80):
-    """count_pairs for one native log. Keep these diagnostic counts separate from calibration rows."""
-    hits, gains, weapon = read(path, guid)
-    return [dict(row, weapon=weapon) for row in count_pairs(hits, gains, window_ms)]

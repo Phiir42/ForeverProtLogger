@@ -262,3 +262,9 @@ def armor_constant(attacker_level):
     1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
     armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
     return 400 + 85 * attacker_level
+
+
+def resist_mean(r, attacker_level):
+    """Average share of a spell's damage resisted: 0.75 x R / (5 x attacker level), at most 75%. Classic's formula
+    (register resist.mean, confidence D); level differences and binary spells (whole resists) keep the same average."""
+    return min(0.75, 0.75 * max(0.0, r) / (5 * max(1, attacker_level)))

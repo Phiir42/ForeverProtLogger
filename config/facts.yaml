@@ -185,12 +185,10 @@ facts:
   source: classic data
   confidence: D
   evidence: Classic's formula. Not checked on Forever; the character has worn no resistance gear in the logs.
-  feeds: [model/forever_prot_weights_model.py, pipeline/boss_auras.py]
+  feeds: [model/ability_formulas.py, model/forever_prot_weights_model.py, pipeline/boss_auras.py]
   checks:
-    - {at: model/forever_prot_weights_model.py, expr: "resist_mean(100, 50)", equals: 0.3}
-    - {at: pipeline/boss_auras.py, expr: "resist_mean(100, 50)", equals: 0.3}
+    - {at: model/ability_formulas.py, expr: "resist_mean(100, 50)", equals: 0.3}
   refit_if: Resistance gear worn in logged pulls.
-  notes: The formula is defined twice; both copies are checked here.
 
 # ---- Block, Holy Shield, Redoubt and the shield spike ----
 

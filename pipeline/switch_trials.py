@@ -3,6 +3,7 @@ import math
 import statistics
 from dataclasses import replace
 
+from pipeline.live_encounters import LOW_HEALTH
 from pipeline import pull_replay as replay
 from pipeline.replay_experiment import BANDS
 from pipeline import recordings
@@ -14,7 +15,6 @@ HEALTH_LEVELS = (0.0, 0.2, 0.35, 0.5, 0.65, 1.0)
 # Projected party threat as a share of yours under which Sustain replaces Threat. 0 never switches.
 SAVE_LEVELS = (0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9)
 BUILD = 0.95          # RotationAdvice.lua's "Build threat" share, kept fixed while SAVE_LEVELS vary
-LOW_HEALTH = 0.50     # RotationAdvice.lua's Survival share, used for the urgent-against-survival comparison
 TREND_SECONDS = 3.0   # R.pressure projects the closing rate this far ahead
 # R.pressure compares readings at most 2 s apart. Readings under 0.5 s apart are skipped here: sim events can come
 # milliseconds apart and would make the closing rate noise, where the client's threat events are about 0.5 s apart.

@@ -539,7 +539,8 @@ def exorcism_choice(rows):
 # ("early"), last, or ahead of everything once your health is under LOW_HEALTH ("low"). It goes on your target.
 JUSTICE_PLACES = ("first", "early", "last", "low")
 # The health share under which the addon switches to its survival objective (docs/parser-validation.md, "Auto
-# objective switch thresholds"): the addon can already show a change at this line.
+# objective switch thresholds"): the addon can already show a change at this line. RotationAdvice.lua's LOW_HEALTH
+# (tests/test_lua_constants.py).
 LOW_HEALTH = 0.50
 
 

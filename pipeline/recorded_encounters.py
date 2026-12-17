@@ -78,7 +78,6 @@ REDOUBT_PER_RANK = 0.06
 RECKONING_CRIT_PER_RANK = 0.2
 SHIELD_SPEC_PER_RANK = 0.15
 IMP_RF_PER_RANK = 0.04
-IRON_CREED_THREAT = 0.1
 
 
 def _epoch(stamp):
@@ -162,7 +161,7 @@ def talent_values(ranks, reckoning_block_at_max):
                 RECK_BLOCK=reckoning_block_at_max * ranks["Reckoning"] / 5,
                 SHIELD_SPEC=1 + SHIELD_SPEC_PER_RANK * ranks["Shield Specialization"],
                 IMP_RF=IMP_RF_PER_RANK * ranks["Improved Righteous Fury"],
-                HSTRIKE_THREAT=1 + IRON_CREED_THREAT * ranks["Iron Creed"])
+                HSTRIKE_THREAT=1 + replay.IRON_CREED_THREAT * ranks["Iron Creed"])
 
 
 def spirit_regen(spirit):

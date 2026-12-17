@@ -447,9 +447,12 @@ class RotationComparison(unittest.TestCase):
         # Two Scarabs with the neutral reaction flag attacked during pull 57.
         large = profiles["5+ attackers"]["pulls"]
         self.assertIn(57, [row["index"] for row in large])
-        self.assertEqual(er.cast_counts(large, "actual")[rr.GROUND], 37)
+        def casts(rows, name):
+            return sum(1 for row in rows for _, cast in row["actual"]["casts"]
+                       if cast == name or cast.startswith(name + " (Rank "))
+        self.assertEqual(casts(large, rr.GROUND), 37)
         boss = profiles["Gahz'rilla"]["pulls"][0]
-        self.assertEqual(er.cast_counts([boss], "actual")[rr.JUDGE], 4)
+        self.assertEqual(casts([boss], rr.JUDGE), 4)
         for profile in profiles.values():
             for row in profile["pulls"]:
                 self.assertFalse(row["search"]["issues"])
