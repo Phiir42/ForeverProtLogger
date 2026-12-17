@@ -155,11 +155,13 @@ class KindProfiles(unittest.TestCase):
         self.assertEqual(scan["spells"][0][2:6], [1234, "Maul", 1, 40])
         self.assertEqual(scan["units"][WOLF][3] - scan["units"][WOLF][1], 11.0)    # death 11 s after contact
         self.assertEqual(scan["units"][WOLF][4], 30)
+        self.assertEqual(scan["units"][WOLF][6], 1)              # power type from the advanced fields: rage
         self.assertEqual(scan["gaps"][WOLF], [2.0, 2.0, 2.0, 2.0])
         rows = {r["npc"]: r for r in ep.unit_rows(again)}
         self.assertEqual(rows[1001]["rolls"], 4)                 # the immune swing rolled nothing
         self.assertEqual(rows[1001]["landed"], [100, 110])       # crits are left out of hit size
         self.assertEqual(rows[1001]["swing_schools"], [1])
+        self.assertEqual(rows[1001]["power"], 1)
         self.assertEqual(rows[1002]["schools"], {"1": [1, 40]})
 
     def test_a_kind_with_few_hits_stays_near_the_level_curve(self):

@@ -5,6 +5,10 @@
 - `incoming_healing.py --calibration` replays every healed pull with the shipped healer and prints lowest
   health, coverage and deaths by pull size and for an attacked healer; scanned rows record enemy damage on party
   members (`party_hits`). ROADMAP milestone 2 measures calibration and deaths instead of the single-pull error.
+- Addon 0.5.145: inside instances, where a target's type and GUID are hidden, Exorcism and Holy Wrath join the
+  order when Exorcism's range check answers true or false on the target (`RotationAdvice.exorcismReach`).
+- The dungeon tips list trash kinds with a mana bar ("Mana bar (casters)"). `enemy_observations` reads each
+  creature's power type from the advanced log fields (scan cache version 4) and kind profiles carry `power`.
 - Add ROADMAP.md, the owner's standing rules in AGENTS.md, and the CI accuracy benchmark
   (`tests/accuracy_benchmark.py`, `tests/test_accuracy_benchmark.py`, `tests/fixtures/benchmark/`).
 - `holdout_trials.run_rows(rank=False)` plays only the advice for each source.

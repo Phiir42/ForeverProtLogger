@@ -431,7 +431,9 @@ The 24 logs through 10 December could not settle these. Combat logging is on in 
   shows it turning true near 20% health, whether `mana_marker` says "applied", whether `seal_auras` differs
   between the seal that is up (`seal_cast`) and the others, whether `units` shows plain maximum health before
   and during a pull, and whether `power_events` and `died_events` are above zero.
-- [ ] **Mob identity reads in a dungeon (0.5.138).** In any dungeon, click several different mobs out of combat
+- [x] **Mob identity reads in a dungeon (0.5.138).** Read 17 December from Ragefire Chasm; results in
+  docs/parser-validation.md, "Mob identity reads in Ragefire Chasm". Still open: raid markers, enemy cast bars,
+  a fleeing mob, an Undead target. In any dungeon, click several different mobs out of combat
   (a boss, a caster, a melee mob, an Undead or Demon if there is one), pull a pack, then `/reload`.
   `workarounds.targets_instance` lists each clicked mob: which of `class`, `sex`, `power_type`, `power_max`,
   `family`, `creature_type`, `boss_mob`, `raid_marker` and the `spells` range and usable answers are plain, and

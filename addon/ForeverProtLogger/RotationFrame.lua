@@ -683,6 +683,9 @@ local function fillRows(st, ui, rows, notes)
     if tips and tips.exorcism and #tips.exorcism > 0 then
         notes[#notes + 1] = { "aura", "Exorcism hits: " .. table.concat(tips.exorcism, ", ") }
     end
+    if tips and tips.mana and #tips.mana > 0 then
+        notes[#notes + 1] = { "aura", "Mana bar (casters): " .. table.concat(tips.mana, ", ") }
+    end
     if st.advisor then
         ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
         if st.preview then notes[#notes + 1] = { "aura", st.preview } end

@@ -19,7 +19,7 @@ local EXORCISM_TYPES = { Undead = true, Demon = true }
 -- Inside an instance UnitCreatureType is secret in combat (Maraudon, 15 December 2026: every pull). The Undead and
 -- Demon creatures of the dungeons of levels 43 to 62 by creature ID, from config/creature_types.txt (Wowhead's WoW
 -- Forever zone pages, read 15 December 2026); tests/test_rotation_display.py keeps the two equal. A target whose
--- type and GUID are both unreadable leaves Exorcism out.
+-- type and GUID are both unreadable falls back on Exorcism's range answer (exorcismReach).
 local EXORCISM_NPCS = {}
 for _, id in ipairs({
     5267, 5270, 5271, 5711, 5712, 5713, 5714, 5715, 5716, 5717, 7272, 7276, 7286, 7786, 7796, 8317, 8318, 8324, 8477,
@@ -38,19 +38,33 @@ for _, id in ipairs({
     268864
 }) do EXORCISM_NPCS[id] = true end
 
+-- Inside an instance the GUID is secret too, but C_Spell.IsSpellInRange for Exorcism still answers: a plain true or
+-- false on a target Exorcism can hit and nil on any other. Ragefire Chasm, 17 December 2026 (workarounds.targets_instance,
+-- 30 out-of-combat target reads matched to the combat log): plain on 3 of 3 Voidwalker Minion reads (Demon), nil on
+-- the other 27 (Searing Blade cultists and enforcers, troggs, shamans, Taragaman). On 3 of those 27 Hammer of Wrath's
+-- range answer, same 30 yards, was plain, so the nil comes from the target's type, not its distance. Holy Strike's
+-- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull.
+local function exorcismReach(d)
+    local rule = d and d.spells[EXORCISM]
+    local id = type(rule) == "table" and rule.spell_id
+    if not plainNumber(id) then return false end
+    local answer = call("exorcism_range", C_Spell and C_Spell.IsSpellInRange, id, "target")
+    return answer == true or answer == false
+end
+
 local lastGUID, lastFound      -- the last GUID looked up, so each pick doesn't parse it again
-local function exorcismTarget()
+local function exorcismTarget(d)
     local kind = call("creature_type", UnitCreatureType, "target")
     if plainString(kind) then return EXORCISM_TYPES[kind] == true end
     local guid = targetGUID()
-    if not guid then return false end
+    if not guid then return exorcismReach(d) end
     note("creature_type_id", "used")
     if guid ~= lastGUID then
         local unit, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
         lastGUID = guid
         lastFound = (unit == "Creature" or unit == "Vehicle") and EXORCISM_NPCS[tonumber(id)] == true
     end
-    return lastFound
+    return lastFound or exorcismReach(d)
 end
 -- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
 local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
@@ -77,7 +91,7 @@ local function undeadOrder(profile, d)
     local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
     local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
     if not exorcism and not wrath then return order end
-    if not exorcismTarget() then return order end
+    if not exorcismTarget(d) then return order end
     local cached = withUndead[order]
     if cached then return cached end
     cached = order

@@ -9,6 +9,11 @@ so the panel shows these lists by dungeon and the player, who can see the mob, a
   (docs/parser-validation.md, "Seal of the Crusader opener").
 - exorcism: the Undead and Demons seen there (config/creature_types.txt by creature ID), which Exorcism and Holy
   Wrath can hit.
+- mana: trash kinds with a mana bar in the combat log's advanced fields (enemy_observations kind profiles,
+  "power" 0), most of them casters or healers. Inside an instance UnitPowerType stays plain on the target and on
+  nameplates (Ragefire Chasm, 17 December 2026: 30 of 30 target reads; MANA on the Searing Blade cultists and
+  Ragefire Shamans, RAGE on troggs, enforcers, Voidwalker Minions and Taragaman, as the log's fields say), so the
+  player can match the list to the mana bars on the plates in front of them.
 """
 from collections import Counter
 from pathlib import Path
@@ -16,6 +21,7 @@ from pathlib import Path
 LONG_SECONDS = 15.0
 MAX_NAMES = 5
 TRASH_PROFILES = {"Solo", "2–4", "5+"}
+MANA = 0                    # the advanced log fields' power type for mana
 TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "creature_types.txt"
 
 
@@ -30,11 +36,12 @@ def exorcism_ids(path=TYPES_FILE):
 
 
 def build(sessions, lifetimes, undead_ids):
-    """{zone: {"long": [names], "exorcism": [names]}} over every recorded pull; a zone with neither list is left
-    out. Names are ordered by expected lifetime (long) or by how often they were fought (exorcism)."""
+    """{zone: {"long": [names], "exorcism": [names], "mana": [names]}} over every recorded pull; a zone with no list
+    is left out. Names are ordered by expected lifetime (long) or by how often they were fought (exorcism, mana)."""
     seen: dict[str, Counter[str]] = {}
     bosses = set()
     undead: dict[str, Counter[str]] = {}
+    mana: dict[str, Counter[str]] = {}
     for session in (sessions or {}).values():
         for row in session.get("rows", []):
             zone = row.get("zone")
@@ -50,12 +57,15 @@ def build(sessions, lifetimes, undead_ids):
                 seen.setdefault(zone, Counter())[name] += 1
                 if enemy.get("id") in undead_ids:
                     undead.setdefault(zone, Counter())[name] += 1
+                if not boss and (enemy.get("kind") or {}).get("power") == MANA:
+                    mana.setdefault(zone, Counter())[name] += 1
     tips = {}
     for zone, names in seen.items():
         long = sorted((n for n in names if n not in bosses
                        and (lifetimes.get(n) or {}).get("seconds", 0) >= LONG_SECONDS),
                       key=lambda n: -lifetimes[n]["seconds"])[:MAX_NAMES]
         kinds = [n for n, _ in (undead.get(zone) or Counter()).most_common(MAX_NAMES)]
-        if long or kinds:
-            tips[zone] = dict(long=long, exorcism=kinds)
+        casters = [n for n, _ in (mana.get(zone) or Counter()).most_common(MAX_NAMES)]
+        if long or kinds or casters:
+            tips[zone] = dict(long=long, exorcism=kinds, mana=casters)
     return tips

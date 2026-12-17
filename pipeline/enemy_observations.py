@@ -82,6 +82,7 @@ def mark(sessions, skip=(), kinds=None):
                     profile = kinds["kinds"].get(str(enemy["id"]))
                     hit = hit_at(kinds, enemy["id"], enemy.get("level"))
                     enemy["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
+                                         power=profile.get("power") if profile else None,
                                          swing_school=profile.get("swing_school", 1) if profile else 1,
                                          uptime=profile["uptime"] if profile else kinds["uptime"])
     return ids
@@ -92,7 +93,7 @@ def mark(sessions, skip=(), kinds=None):
 # Every creature's swings and spells at the character, from every current and archived combat log, cached by file
 # size and modification time. Measurements in docs/parser-validation.md, "Enemy kinds by NPC ID".
 
-SCAN_VERSION = 3
+SCAN_VERSION = 4
 KINDS_VERSION = 1
 NO_ROLL = ("IMMUNE", "EVADE")
 GAP_RANGE = (0.3, 6.0)      # s between two swings of one creature; a longer gap is a pause, not its speed
@@ -101,8 +102,9 @@ RATE_PRIOR_SECONDS = 20.0   # judgement: a kind's swing rate at you counts the p
 SPELL_PRIOR_SECONDS = 60.0  # judgement: the same for its spell damage per second, by school
 MIN_CONTACT = 3.0           # s of contact a unit needs to count toward rates
 MIN_LANDED = 10             # landed hits a kind needs before its hit size is estimated
-# Advanced block layout: 0 unit GUID, 3 maximum health, 18 level (NPC) or item level (player).
-ADV_N, ADV_HP, ADV_LEVEL = 19, 3, 18
+# Advanced block layout: 0 unit GUID, 3 maximum health, 10 power type (0 mana, 1 rage, 3 energy), 18 level (NPC)
+# or item level (player).
+ADV_N, ADV_HP, ADV_PTYPE, ADV_LEVEL = 19, 3, 10, 18
 
 
 def _stamp(text):
@@ -122,7 +124,8 @@ def _num(value):
 def scan_log(path, me):
     """Every creature's swings and damaging spells at `me` in one combat log.
 
-    units: {guid: [name, first, last, death, level, max health]} for creatures that exchanged damage with you.
+    units: {guid: [name, first, last, death, level, max health, power type]} for creatures that exchanged damage
+    with you.
     swings: [t, guid, outcome, base, crit, crush, school, offhand]. Base precedes armor and crits.
     Only SWING_MISSED identifies the off hand. False means no observation.
     spells: [t, guid, spell id, name, school, amount, crit, miss type].
@@ -186,16 +189,18 @@ class _LogScan:
         units = self.units
         for guid, name in ((row[1], row[2]), (row[5], row[6])):
             if _creature(guid):
-                unit = units.setdefault(guid, [name, t, t, None, None, None])
+                unit = units.setdefault(guid, [name, t, t, None, None, None, None])
                 unit[2] = t
         at = 9 + (3 if event.startswith(("SPELL_", "RANGE_")) else 0)
         adv = row[at:at + ADV_N] if len(row) >= at + ADV_N and combatlog_lines.looks_like_guid(row[at]) else None
         if adv and adv[0] in units:
-            level, hp = _num(adv[ADV_LEVEL]), _num(adv[ADV_HP])
+            level, hp, power = _num(adv[ADV_LEVEL]), _num(adv[ADV_HP]), _num(adv[ADV_PTYPE])
             if level and level > 0:
                 units[adv[0]][4] = level
             if hp:
                 units[adv[0]][5] = hp
+            if power is not None and power >= 0:
+                units[adv[0]][6] = power
         return row[at + ADV_N:] if adv else row[at:]
 
     def _attack(self, t, event, row, suffix):
@@ -308,7 +313,7 @@ def _landed_hits(swings):
 def _unit_row(key, scan, guid, npc, unit, levels_carried, events):
     """unit_rows' row for one creature: (name, first, last, death, level, hp) from the scan, your level from the
     session's readings or the carried one, and its swings at you and spells."""
-    name, first, last, death, level, hp = unit
+    name, first, last, death, level, hp = unit[:6]
     own, casts = events
     player = _player_level(first, levels_carried)
     end = death if death is not None and death >= first else last
@@ -319,6 +324,7 @@ def _unit_row(key, scan, guid, npc, unit, levels_carried, events):
         schools[str(spell[4])][1] += spell[5]
     return dict(
         session=key, npc=npc, name=name, level=level, player=player, contact=max(0.0, end - first),
+        power=unit[6] if len(unit) > 6 else None,
         life=death - first if death is not None and death >= first else None, hp=hp,
         rolls=len(swings), misses=sum(s[2] == "MISS" for s in swings), crits=sum(bool(s[4]) for s in swings),
         offhand=any(len(s) > 7 and s[7] for s in own),
@@ -451,7 +457,9 @@ def _one_kind(group, res, pooled, dual):
     # One school per NPC ID across 42,508 landed swings. Mixed or missing
     # samples retain the physical assumption. See parser validation.
     masks = {s for r in group for s in r.get("swing_schools", ())}
+    powers = Counter(r["power"] for r in group if r.get("power") is not None)
     return dict(
+        power=powers.most_common(1)[0][0] if powers else None,
         swing_school=next(iter(masks)) if len(masks) == 1 else 1,
         name=group[-1]["name"], units=len(group), sessions=len({r["session"] for r in group}),
         levels=[min(levels), max(levels)] if levels else None, landed=len(res), hit_ratio=round(math.exp(ratio), 4),
