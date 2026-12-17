@@ -12,14 +12,18 @@
 # a limit (Chris's FireRed walkthrough, 27 October 2026). Resuming the same session with a "continue" prompt makes it
 # finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
 if [ "$1" = "--cleanup" ]; then
-  REPO=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd)); WT="$REPO-review-$2"
+  REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
+  WT="$REPO-review-$2"
   git -C "$REPO" worktree remove --force "$WT" && git -C "$REPO" branch -D -q "review-pr-$2" && echo "removed $WT"
   exit
 fi
 AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
 case "$AGENT" in codex|claude) ;; *) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
 case "$PR" in ''|*[!0-9]*) echo "usage: sh tools/review.sh <codex|claude> <pull request number>"; exit 2;; esac
-REPO=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd)); WT="$REPO-review-$PR"
+# REPO is the main checkout (C:/CharacterExport) even when this script runs from a linked worktree: the .venv and the
+# reports live there.
+REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
+WT="$REPO-review-$PR"
 OUT="$REPO/inputs/review"; mkdir -p "$OUT"; REPORT="$OUT/pr-$PR.md"; LOG="$OUT/pr-$PR.log"
 git -C "$REPO" fetch -q origin "+refs/pull/$PR/head:refs/heads/review-pr-$PR" master || exit 1
 [ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" "review-pr-$PR" || exit 1
