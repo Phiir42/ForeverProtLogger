@@ -55,6 +55,30 @@ supplies some effect and weapon values, set comparisons and fallback weights.
   gaps were import cycles, command imports, function and file sizes, tooltip closures, Lua globals,
   line length, changelog and handoff. The independent review predates PRs 254 through 265.
 
+## Open items from review 7, 17 December 2026
+
+Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
+service task runs this code since 05:01 UTC. The [review 7 report](review-7-2026-12-17.md) (an independent
+Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
+drift. These items remain open:
+
+- Typing: `check_untyped_defs` is off; turning it on reports about 1,230 errors. 241 of 2,551 functions are
+  annotated. Add modules to the strict list in `pyproject.toml` as they are typed, refresh path first.
+- `model/pull_sim.py` builds `Pull` from mixins (`pull_attacks.py`, `pull_incoming.py`, `pull_events.py`) that
+  share attributes on `self` without declaring them (about 650 `attr-defined` errors). Declare them on a base
+  class or protocol.
+- Complexity: 157 functions are radon grade D (21-30). `tests/test_complexity.py` now runs on pull requests.
+- The service installs and uninstalls pip packages in the `.venv` that every worktree shares.
+- `tools/deploy.ps1` is tested under pwsh 7; the service runs it with Windows PowerShell 5.1.
+- A timeout may leave grandchild processes running on Windows (`fpl_service.run` stops the child only).
+- `pipeline/healer_observations.py` names other players' GUIDs (game data, kept so the healer fit works).
+
+How installs work now: a pull request needs the `gate` check (Ubuntu Python 3.11 tests, ruff, mypy or luacheck for
+the parts changed). After a merge, master runs the Windows and Python 3.13 tests and coverage when Python changed,
+and the PC installs only after `gate` passes on master. The service checks every minute. An addon-only update runs
+`ADDON_TESTS` (about 30 s); merge to install measured 5 min 10 s for PR 329. Before merging an addon change, read
+the TOC version on master: parallel threads took 0.5.138 to 0.5.143 within minutes of each other.
+
 ## Dungeon mob identification, 17 December 2026
 
 Claude thread "Advise per mob kind, and Hammer on fleeing mobs". Everything below is merged to master; nothing is
