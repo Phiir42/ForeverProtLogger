@@ -39,6 +39,22 @@ class Build(unittest.TestCase):
         self.assertEqual(tips["Ragefire Chasm"], dict(long=[], exorcism=[], mana=["Ragefire Shaman",
                                                                                   "Searing Blade Cultist"]))
 
+    def test_enemies_without_a_profile_use_the_catalog_mana_list(self):
+        sessions = {"p": dict(rows=[
+            row("Sunken Temple", "2–4", ("Atal'ai Witch Doctor", 5259), ("Atal'ai Warrior", 5256)),
+            row("Sunken Temple", "Solo", ("Atal'ai Witch Doctor", 5259)),
+            # A logged rage bar wins over the catalog.
+            row("Sunken Temple", "Solo", ("Nightmare Wyrmkin", 5280, 1))])}
+        tips = dt.build(sessions, {}, set(), {5259, 5280})
+        self.assertEqual(tips["Sunken Temple"]["mana"], ["Atal'ai Witch Doctor"])
+        # Also under Wowhead's Forever name for the instance.
+        self.assertIs(tips["The Temple of Atal'Hakkar"], tips["Sunken Temple"])
+
+    def test_the_config_lists_casters(self):
+        ids = dt.mana_ids()
+        self.assertIn(5259, ids)          # Atal'ai Witch Doctor, classic unit class 2
+        self.assertNotIn(5256, ids)       # Atal'ai Warrior, class 1
+
     def test_the_config_lists_undead_and_demons(self):
         ids = dt.exorcism_ids()
         self.assertIn(7286, ids)          # Zul'Farrak Zombie, Undead

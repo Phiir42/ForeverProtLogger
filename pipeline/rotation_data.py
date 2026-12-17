@@ -118,7 +118,8 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                 event_plans=event_bands,
                 seal_grids=seal_events.history_grids(character, cumulative, profiles),
                 lifetimes=lifetimes, cumulative=cumulative,
-                dungeon_tips=dungeon_tips.build(sessions, lifetimes, dungeon_tips.exorcism_ids()))
+                dungeon_tips=dungeon_tips.build(sessions, lifetimes, dungeon_tips.exorcism_ids(),
+                                                 dungeon_tips.mana_ids()))
 
 
 def _band_plans(result, character, sessions, cumulative, profiles):

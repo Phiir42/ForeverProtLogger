@@ -1,0 +1,187 @@
+# Creatures of config/dungeon_npcs.txt with a mana bar (cmangos classic-db Full_DB z2815,
+# creature_template UnitClass 2 or 8), written by pipeline/dungeon_mana_build.py.
+# dungeon|creature id|name
+Blackrock Depths|8894|Anvilrage Medic
+Blackrock Depths|8895|Anvilrage Officer
+Blackrock Depths|8898|Anvilrage Marshal
+Blackrock Depths|8908|Molten War Golem
+Blackrock Depths|8909|Fireguard
+Blackrock Depths|8910|Blazing Fireguard
+Blackrock Depths|8912|Twilight's Hammer Torturer
+Blackrock Depths|8913|Twilight Emissary
+Blackrock Depths|8914|Twilight Bodyguard
+Blackrock Depths|8929|Princess Moira Bronzebeard
+Blackrock Depths|8983|Golem Lord Argelmach
+Blackrock Depths|9018|High Interrogator Gerstahn
+Blackrock Depths|9024|Pyromancer Loregrain
+Blackrock Depths|9029|Eviscerator
+Blackrock Depths|9030|Ok'thor the Breaker
+Blackrock Depths|9031|Anub'shiah
+Blackrock Depths|9034|Hate'rel
+Blackrock Depths|9036|Vile'rel
+Blackrock Depths|9038|Seeth'rel
+Blackrock Depths|9039|Doom'rel
+Blackrock Depths|9041|Warder Stilgiss
+Blackrock Depths|9056|Fineous Darkvire
+Blackrock Depths|9437|Dark Keeper Vorfalk
+Blackrock Depths|9438|Dark Keeper Bethek
+Blackrock Depths|9439|Dark Keeper Uggel
+Blackrock Depths|9441|Dark Keeper Zimrel
+Blackrock Depths|9442|Dark Keeper Ofgut
+Blackrock Depths|9443|Dark Keeper Pelver
+Blackrock Depths|9476|Watchman Doomgrip
+Blackrock Depths|16051|Snokh Blackspine
+Blackrock Depths|16052|Malgen Longspear
+Blackrock Depths|16053|Korv
+Blackrock Depths|16054|Rezznik
+Blackrock Depths|16055|Va'jashni
+Blackrock Depths|16058|Volida
+Blackrock Depths|8896|Shadowforge Peasant
+Blackrock Depths|8900|Doomforge Arcanasmith
+Blackrock Depths|8902|Shadowforge Citizen
+Blackrock Depths|8904|Shadowforge Senator
+Blackrock Depths|8915|Twilight's Hammer Ambassador
+Blackrock Depths|8916|Arena Spectator
+Blackrock Spire|9045|Scarshield Acolyte
+Blackrock Spire|9098|Scarshield Spellbinder
+Blackrock Spire|9197|Spirestone Battle Mage
+Blackrock Spire|9198|Spirestone Mystic
+Blackrock Spire|9201|Spirestone Ogre Magus
+Blackrock Spire|9217|Spirestone Lord Magus
+Blackrock Spire|9236|Shadow Hunter Vosh'gajin
+Blackrock Spire|9239|Smolderthorn Mystic
+Blackrock Spire|9240|Smolderthorn Shadow Priest
+Blackrock Spire|9257|Scarshield Warlock
+Blackrock Spire|9261|Firebrand Darkweaver
+Blackrock Spire|9262|Firebrand Invoker
+Blackrock Spire|9263|Firebrand Dreadweaver
+Blackrock Spire|9264|Firebrand Pyromancer
+Blackrock Spire|9265|Smolderthorn Shadow Hunter
+Blackrock Spire|9266|Smolderthorn Witch Doctor
+Blackrock Spire|9269|Smolderthorn Seer
+Blackrock Spire|9693|Bloodaxe Evoker
+Blackrock Spire|9717|Bloodaxe Summoner
+Blackrock Spire|9817|Blackhand Dreadweaver
+Blackrock Spire|9818|Blackhand Summoner
+Blackrock Spire|10083|Rage Talon Flamescale
+Blackrock Spire|10584|Urok Doomhowl
+Blackrock Spire|10602|Urok Ogre Magus
+Blackrock Spire|10680|Summoned Blackhand Dreadweaver
+Blackrock Spire|16080|Mor Grayhoof
+Blackrock Spire|10442|Chromatic Whelp
+Blackrock Spire|11859|Doomguard
+Dire Maul|11444|Gordok Mage-Lord
+Dire Maul|11445|Gordok Captain
+Dire Maul|11448|Gordok Warlock
+Dire Maul|11453|Wildspawn Trickster
+Dire Maul|11455|Wildspawn Felsworn
+Dire Maul|11457|Wildspawn Hellcaller
+Dire Maul|11461|Warpwood Guardian
+Dire Maul|11464|Warpwood Tangler
+Dire Maul|11466|Highborne Summoner
+Dire Maul|11470|Eldreth Sorcerer
+Dire Maul|11471|Eldreth Apparition
+Dire Maul|11473|Eldreth Spectre
+Dire Maul|11480|Arcane Aberration
+Dire Maul|11483|Mana Remnant
+Dire Maul|11484|Residual Monstrosity
+Dire Maul|11487|Magister Kalendris
+Dire Maul|11488|Illyanna Ravenoak
+Dire Maul|11492|Alzzin the Wildshaper
+Dire Maul|13197|Fel Lash
+Dire Maul|13280|Hydrospawn
+Dire Maul|14324|Cho'Rush the Observer
+Dire Maul|14327|Lethtendris
+Dire Maul|14349|Pimgib
+Dire Maul|14398|Eldreth Darter
+Dire Maul|14399|Arcane Torrent
+Dire Maul|14506|Lord Hel'nurath
+Maraudon|11793|Celebrian Dryad
+Maraudon|12224|Cavern Shambler
+Maraudon|12225|Celebras the Cursed
+Scholomance|1853|Darkmaster Gandling
+Scholomance|10432|Vectus
+Scholomance|10433|Marduk Blackpool
+Scholomance|10469|Scholomance Adept
+Scholomance|10470|Scholomance Neophyte
+Scholomance|10471|Scholomance Acolyte
+Scholomance|10472|Scholomance Occultist
+Scholomance|10476|Scholomance Necrolyte
+Scholomance|10477|Scholomance Necromancer
+Scholomance|10487|Risen Protector
+Scholomance|10491|Risen Bonewarder
+Scholomance|10498|Spectral Tutor
+Scholomance|10499|Spectral Researcher
+Scholomance|10500|Spectral Teacher
+Scholomance|10502|Lady Illucia Barov
+Scholomance|10503|Jandice Barov
+Scholomance|10505|Instructor Malicia
+Scholomance|10506|Kirtonos the Herald
+Scholomance|10508|Ras Frostwhisper
+Scholomance|11257|Scholomance Handler
+Scholomance|11582|Scholomance Dark Summoner
+Scholomance|11622|Rattlegore
+Scholomance|16118|Kormok
+Stratholme|10393|Skul
+Stratholme|10394|Black Guard Sentry
+Stratholme|10398|Thuzadin Shadowcaster
+Stratholme|10400|Thuzadin Necromancer
+Stratholme|10419|Crimson Conjuror
+Stratholme|10420|Crimson Initiate
+Stratholme|10421|Crimson Defender
+Stratholme|10422|Crimson Sorcerer
+Stratholme|10423|Crimson Priest
+Stratholme|10424|Crimson Gallant
+Stratholme|10425|Crimson Battle Mage
+Stratholme|10426|Crimson Inquisitor
+Stratholme|10436|Baroness Anastari
+Stratholme|10438|Maleki the Pallid
+Stratholme|10440|Baron Rivendare
+Stratholme|10811|Archivist Galford
+Stratholme|10812|Grand Crusader Dathrohan
+Stratholme|11032|Malor the Zealous
+Stratholme|11143|Postmaster Malown
+Stratholme|14684|Balzaphon
+Stratholme|10390|Skeletal Guardian
+Stratholme|10876|Undead Scarab
+Sunken Temple|5259|Atal'ai Witch Doctor
+Sunken Temple|5271|Atal'ai Deathwalker
+Sunken Temple|5273|Atal'ai High Priest
+Sunken Temple|5280|Nightmare Wyrmkin
+Sunken Temple|5291|Hakkari Frostwing
+Sunken Temple|5710|Jammal'an the Prophet
+Sunken Temple|5711|Ogom the Wretched
+Sunken Temple|5712|Zolo
+Sunken Temple|5715|Hukku
+Sunken Temple|5717|Mijan
+Sunken Temple|8336|Hakkari Sapper
+Sunken Temple|8438|Hakkari Bloodkeeper
+Sunken Temple|8440|Shade of Hakkar
+Sunken Temple|8497|Nightmare Suppressor
+Sunken Temple|224254|Nightmare Wyrmkin
+Sunken Temple|224258|Atal'ai High Priest
+Sunken Temple|224259|Atal'ai Deathwalker
+Sunken Temple|8656|Hukku's Voidwalker
+Sunken Temple|8657|Hukku's Succubus
+Sunken Temple|8658|Hukku's Imp
+Uldaman|4848|Shadowforge Darkcaster
+Uldaman|4853|Stonevault Geomancer
+Uldaman|4854|Grimlok
+Uldaman|6910|Revelosh
+Uldaman|7030|Shadowforge Geologist
+Uldaman|7291|Galgann Firehammer
+Uldaman|7321|Stonevault Flameweaver
+Uldaman|7012|Earthen Sculptor
+Uldaman|7397|Earthen Stonecarver
+Zul'Farrak|5648|Sandfury Shadowcaster
+Zul'Farrak|5650|Sandfury Witch Doctor
+Zul'Farrak|7246|Sandfury Shadowhunter
+Zul'Farrak|7247|Sandfury Soul Eater
+Zul'Farrak|7271|Witch Doctor Zum'rah
+Zul'Farrak|7275|Shadowpriest Sezz'ziz
+Zul'Farrak|7606|Oro Eyegouge
+Zul'Farrak|7608|Murta Grimgut
+Zul'Farrak|7789|Sandfury Cretin
+Zul'Farrak|7795|Hydromancer Velratha
+Zul'Farrak|8127|Antu'sul
+Zul'Farrak|8876|Sandfury Acolyte

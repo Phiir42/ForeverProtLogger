@@ -83,6 +83,20 @@ The accuracy benchmark's first-visit leg (the fixture's 7 Maraudon pulls of 5 or
 second), so the same prediction that moved from -5.6% to +3.2% on all 21 moved from +3.1% to +12.7% on the 7; the
 baseline was updated.
 
+## Mana bars from the classic unit class, 17 December 2026
+
+Source: the cmangos classic world database (classic-db `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`), table
+`creature_template`, column `UnitClass`; and the power type of every logged enemy kind in Chris's
+`inputs/auto/enemy-kinds.json` (12-17 16:24 local, the advanced log field read by `enemy_observations`).
+
+A classic creature of unit class 2 (paladin) or 8 (mage) has a mana bar and one of class 1 (warrior) or 4 (rogue) has
+none. Of the 485 logged kinds with a power type and a classic template, all 485 agree with that rule (mana on 0 and
+class 2 or 8, or no mana on 1 and class 1 or 4); the 62 of them in the dungeon catalog agree too. So
+`config/dungeon_mana.txt` (written by `pipeline/dungeon_mana_build.py`) lists the catalog creatures with a mana bar,
+and the dungeon tips use it for enemies without a kind profile, which covers every projected dungeon. Sunken Temple
+gets 21 such creatures, among them Atal'ai Witch Doctor, Atal'ai High Priest, Atal'ai Deathwalker, Nightmare Wyrmkin
+and Hakkari Frostwing.
+
 ## Spawn counts in projected dungeons, 17 December 2026
 
 Source: the cmangos classic world database (classic-db `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`), tables
