@@ -42,7 +42,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 - [User guide](docs/user-guide.md): gear scores in tooltips, the rotation panel, the `/fpl` commands and what the addon records.
 - [PC tools](docs/pc-tools.md): the combat log parser, the model inputs export, the reports, the background refresh and every script's options.
 
-After a dungeon run, type `/reload`. The background refresh (`tools\install-refresh-task.ps1` installs it) rebuilds the tables from the save, and the next `/reload` loads them. Every 5 minutes it also takes new commits of the checkout's branch, tests them and installs the addon; `/reload` loads the update.
+After a dungeon run, type `/reload`. The background refresh (`tools\install-refresh-task.ps1` installs it) rebuilds the tables from the save, and the next `/reload` loads them. Every minute it also takes new commits of the checkout's branch, tests them and installs the addon; `/reload` loads the update.
 
 ## Reference
 
