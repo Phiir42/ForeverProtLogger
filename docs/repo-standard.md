@@ -32,8 +32,9 @@ repository does not meet these rules yet.
 - A Python function has at most 20 branches (ruff's McCabe complexity, `C901`). Only
   `forever_prot_weights_model.simulate` carries `# noqa: C901`, for the speed of its per-swing loop; ruff's
   `RUF100` reports the comment once a function is under the limit. Ruff's count leaves out `and` and `or`;
-  radon's count includes them, and `tests/test_complexity.py` holds every function at 30 or less by it, with the
-  same one exception.
+  radon's count includes them. The pull request tests enforce a radon limit of 25. Each existing function
+  above 25 has its own maximum in `tests/test_complexity.py`. Lower that maximum when the count falls and
+  remove the entry when the count reaches 25 or less. Do not add entries or raise a maximum.
 - `mypy` checks `pipeline/` and `model/` in CI, as on Linux and as on Windows (`[tool.mypy]` in `pyproject.toml`).
   It checks function bodies by default. The first override requires complete signatures. The second lists
   modules where mypy still skips unannotated bodies. Remove a module from that list when both platforms
