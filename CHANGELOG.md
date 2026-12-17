@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Mypy checks unannotated functions in new modules and in existing modules that pass on Linux and Windows.
 - The replay report compares lowest health with variation between trials and lists pulls outside the simulated
   5th to 95th percentiles.
 - The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
