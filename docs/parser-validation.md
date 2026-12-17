@@ -68,7 +68,10 @@ is when a healer stops casting on the tank for longer than a single cast.
 
 ## How much lowest health varies within a pull, 17 December 2026
 
-Snapshot 275 exports, base 4f07be5. These historical replays use recorded casts, enemy timings, opening health,
+Snapshot 275 exports, Windows Eastern time. Leave TZ unset on this Windows host for log measurements.
+Setting TZ to America/New_York under Windows Python 3.11 shifted local conversions by five hours and
+changed the selected block snapshot on 13 of 36 Alcaz pulls. For refactor comparisons keep the same TZ
+on both sides. These historical replays use recorded casts, enemy timings, opening health,
 maximum health changes and a modeled healer. They do not predict an unseen pull. Only pulls with a modeled
 healer and a comparable opening reading count. For each of 150 trials per pull (seeds 0 to 149), compare its
 lowest health with the mean of the other 149. This estimates the typical absolute difference if a recorded
@@ -76,10 +79,10 @@ outcome followed the simulated distribution. It cannot establish how much error 
 
 | Run | Pulls | Mean absolute error | Simulated variation | Mean prediction minus log | Below 5th / above 95th |
 |---|---:|---:|---:|---:|---:|
-| Alcaz Prison | 30 | 8.35 | 6.95 | +2.24 | 3 / 0 |
+| Alcaz Prison | 30 | 8.28 | 6.92 | +2.43 | 3 / 0 |
 | Maraudon, 16 December | 11 | 4.07 | 5.52 | -2.02 | 0 / 0 |
 
-All health differences are percentage points. Alcaz pulls 102, 101 and 109 were 40.5, 36.8 and 28.1 points
+All health differences are percentage points. Alcaz pulls 102, 101 and 109 were 40.5, 36.8 and 28.2 points
 below their simulated means. Those three account for 42% of total absolute error. See the
 [healer interruptions and mana use](validation/2026-12-16.md#the-healers-recent-heals).
 
@@ -87,7 +90,7 @@ A separate check used recorded damage and outside heals on 398 pulls from the se
 at least ten healed pulls. Each fit used only earlier logs, with 40 trials per pull. Shortening the healer's
 damage lookback from three seconds to two with the other parameters fixed reduced mean absolute error at
 matched readings from 6.59 to 6.48 points. Using the reconstructed minimum after hits gave 6.79 and 6.62.
-In the full replays above the shorter lookback raised Alcaz error to 8.49 and reduced Maraudon error to 4.01.
+In the full replays above the shorter lookback raised Alcaz error to 8.47 and reduced Maraudon error to 4.01.
 It increased the mean fraction of healer mana spent in both runs. Keep three seconds. The validation report
 does not change the survival score.
 

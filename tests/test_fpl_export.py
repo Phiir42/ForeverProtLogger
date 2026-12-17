@@ -2073,7 +2073,8 @@ class RealZulFarrak(unittest.TestCase):
         old = sys.stdout
         sys.stdout = buf
         try:
-            with patch.object(fpl_sv, "load_sv", return_value=historical):
+            # build imports load_sv directly. Restrict it to the save as it stood at snapshot 9.
+            with patch.object(fpl_build, "load_sv", return_value=historical):
                 cls.code = fpl_export.main(["--snapshot", "9", "--since", "2026-12-09T02:04",
                                             "--until", "2026-12-09T02:30",
                                     "--out", out, "--bootstrap", "5"])
