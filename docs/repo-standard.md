@@ -57,10 +57,12 @@ repository does not meet these rules yet.
   `requirements.lock` pins those ranges to exact versions with hashes for every supported Python
   (`uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock`);
   CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage, radon and mypy the same way.
-- CI runs the tests on Windows and Ubuntu with Python 3.11 and 3.13, a coverage job whose floor is
-  `fail_under` in `pyproject.toml` over statements and branches (child processes the tests start are measured
-  too), and a lint job with ruff, mypy (also with `--platform win32`) and luacheck 1.2.0.
-  `.github/required-checks.txt` lists every job; the PC service installs a commit only when all of them passed.
+- CI on a pull request runs the tests on Ubuntu with Python 3.11, ruff, mypy when Python files changed, and
+  luacheck 1.2.0 when Lua changed (`tools/changed_parts.py` decides). A push to master also runs the tests on
+  Windows with Python 3.11 and 3.13 and on Ubuntu with 3.13, and a coverage job whose floor is `fail_under` in
+  `pyproject.toml` over statements and branches (child processes the tests start are measured too); a change to the addon or docs alone skips
+  them. The `gate` job passes when every job that ran passed. `.github/required-checks.txt` names only `gate`;
+  the PC service installs a commit only when it passed, so a failure in the master-only jobs blocks the install.
 - Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,
   configured in `.luacheckrc` for Lua 5.1 with the client calls the addon reads and the globals it defines. Run
   `luacheck addon` from the root. A new client call or addon global is added to `.luacheckrc` in the change that
