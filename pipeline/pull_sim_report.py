@@ -28,7 +28,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from model import model_modes
-from pipeline.generated import lua, write_atomic
+from pipeline.generated import table_file, write_atomic
 from pipeline import recordings
 from pipeline.replay_validation import validation_lines
 from pipeline.priority_comparison import advice_lines, description_lines
@@ -93,8 +93,7 @@ def main():
             if args.addon_data:
                 snap, _, _ = recordings.saved_character(data, db, consts)
                 table = rotation_table.addon_data(result, consts, observations.replay_spells(snap))
-                write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
-                                  "FPLRotationData = " + lua(table) + "\n")
+                write_atomic(Path(args.addon_data), table_file("FPLRotationData", "pipeline/pull_sim_report.py", table))
         else:
             ch = theory.Character(data, db, consts, which=args.sheet, overrides=overrides)
             result = describe(ch, args.mob_level, args.mobs, args.length, args.start_mana, args.armor, formulas,

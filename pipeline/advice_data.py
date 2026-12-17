@@ -31,7 +31,7 @@ from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from model import model_modes
-from pipeline.generated import lua, write_atomic
+from pipeline.generated import table_file, write_atomic
 from pipeline import recordings
 
 SCHEMA = 1
@@ -284,7 +284,7 @@ def main():
             notes.append(f"no consumables ({exc!r})")
     if "talents" not in table and "consumables" not in table:
         parser.exit(2, "Cannot build the advice table: " + "; ".join(notes) + "\n")
-    write_atomic(args.out, "-- Generated locally by pipeline/advice_data.py\nFPLAdvice = " + lua(table) + "\n")
+    write_atomic(args.out, table_file("FPLAdvice", "pipeline/advice_data.py", table))
     print("; ".join(notes))
     print(f"-> {args.out}")
 
