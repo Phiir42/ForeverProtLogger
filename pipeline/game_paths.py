@@ -1,0 +1,58 @@
+"""The game folders the scripts read: config/constants.yaml's `paths:` completed from `forever_root`, with an
+untracked config/local.yaml over it.
+
+The tracked file names only the default install folder. The folders under it (AddOns, Logs, the log archive) and
+the SavedVariables file are derived here, so the account folder name stays out of the repository. A PC with the
+game elsewhere, or with more than one account, writes the paths it needs to config/local.yaml:
+
+    paths:
+      forever_root: "D:/Games/World of Warcraft/_forever_"
+      saved_variables: "D:/Games/World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua"
+
+This module imports nothing from the checkout, so the service and every script can use it."""
+from pathlib import Path
+
+import yaml
+
+CONFIG = Path(__file__).resolve().parent.parent / "config"
+LOCAL = CONFIG / "local.yaml"
+SV_NAME = "ForeverProtLogger.lua"
+
+
+def local_settings(path: Path = LOCAL) -> dict:
+    """config/local.yaml as data, or {} when there is none."""
+    try:
+        with path.open(encoding="utf-8") as fh:
+            return yaml.safe_load(fh) or {}
+    except FileNotFoundError:
+        return {}
+
+
+def saved_variables_file(root: Path) -> Path:
+    """The addon's SavedVariables file under the game folder root: the most recently written one when several
+    accounts have one, or the path under an <account> placeholder folder when none exists (a script then reports
+    the missing file as before)."""
+    found = list(root.glob(f"WTF/Account/*/SavedVariables/{SV_NAME}"))
+    if not found:
+        return root / "WTF" / "Account" / "<account>" / "SavedVariables" / SV_NAME
+    return max(found, key=lambda p: p.stat().st_mtime_ns)
+
+
+def complete(consts: dict, local: dict | None = None) -> dict:
+    """consts with local.yaml's sections merged over it (one level deep) and the game paths filled in from
+    paths.forever_root where they are not set."""
+    local = local_settings() if local is None else local
+    for section, values in local.items():
+        if isinstance(values, dict) and isinstance(consts.get(section), dict):
+            consts[section] = {**consts[section], **values}
+        else:
+            consts[section] = values
+    paths = consts.get("paths")
+    if not isinstance(paths, dict) or not paths.get("forever_root"):
+        return consts
+    root = Path(paths["forever_root"])
+    paths.setdefault("addons_dir", str(root / "Interface" / "AddOns").replace("\\", "/"))
+    paths.setdefault("combat_logs_dir", str(root / "Logs").replace("\\", "/"))
+    paths.setdefault("combat_log_archive", str(root / "Logs" / "warcraftlogsarchive").replace("\\", "/"))
+    paths.setdefault("saved_variables", str(saved_variables_file(root)).replace("\\", "/"))
+    return consts

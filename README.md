@@ -37,6 +37,8 @@ inputs/                    local exports, tables and reports (generated, gitigno
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`.
 
+The PC scripts find that file under the game folder named in `config/constants.yaml` (`paths.forever_root`), taking the most recently written one when several accounts have it. With the game installed elsewhere, or to pick an account, write the paths in `config/local.yaml`, which git ignores (`pipeline/game_paths.py` lists the keys).
+
 ## Use
 
 - [User guide](docs/user-guide.md): gear scores in tooltips, the rotation panel, the `/fpl` commands and what the addon records.

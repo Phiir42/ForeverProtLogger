@@ -11,6 +11,10 @@
 
 ### Changed
 
+- `config/constants.yaml` names only the game's install folder. `pipeline/game_paths.py` derives the AddOns,
+  Logs and log archive folders and finds the SavedVariables file under `WTF/Account/*/` (the newest when several
+  accounts have one), so the account folder is no longer in the repository. An untracked `config/local.yaml`
+  overrides any setting for one PC.
 - The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
   tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
   `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the
