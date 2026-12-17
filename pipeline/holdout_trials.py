@@ -75,7 +75,8 @@ def predictions(prior, kinds, zone, level, catalog):
     elif zone in catalog:
         session = up.project(zone, catalog[zone], up.templates(prior), kinds,
                              dict(up.hp_fit(catalog, kinds),
-                                  classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs}))
+                                  classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs}),
+                             up.load_spawns()[1].get(zone))
         if session:
             out["dungeon"] = unit_weight(session["rows"], level, session["base"], behind)
     return out

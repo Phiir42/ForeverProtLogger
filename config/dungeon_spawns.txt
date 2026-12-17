@@ -1,0 +1,474 @@
+# Placements of the catalog's creatures (config/dungeon_npcs.txt) in the cmangos classic world database
+# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Two kinds of line:
+# share|dungeon|ordinary share of the dungeon's placements at level
+# spawn|dungeon|creature id|name|placements (fractions where a placement picks one of several creatures)
+share|Blackrock Depths|0.566
+spawn|Blackrock Depths|8889|Anvilrage Overseer|4
+spawn|Blackrock Depths|8890|Anvilrage Warden|35
+spawn|Blackrock Depths|8891|Anvilrage Guardsman|57
+spawn|Blackrock Depths|8892|Anvilrage Footman|55
+spawn|Blackrock Depths|8893|Anvilrage Soldier|38
+spawn|Blackrock Depths|8894|Anvilrage Medic|31
+spawn|Blackrock Depths|8895|Anvilrage Officer|20
+spawn|Blackrock Depths|8896|Shadowforge Peasant|42
+spawn|Blackrock Depths|8897|Doomforge Craftsman|24
+spawn|Blackrock Depths|8898|Anvilrage Marshal|12
+spawn|Blackrock Depths|8899|Doomforge Dragoon|16
+spawn|Blackrock Depths|8900|Doomforge Arcanasmith|29
+spawn|Blackrock Depths|8902|Shadowforge Citizen|16
+spawn|Blackrock Depths|8903|Anvilrage Captain|2
+spawn|Blackrock Depths|8904|Shadowforge Senator|40
+spawn|Blackrock Depths|8905|Warbringer Construct|12
+spawn|Blackrock Depths|8906|Ragereaver Golem|8
+spawn|Blackrock Depths|8907|Wrath Hammer Construct|8
+spawn|Blackrock Depths|8908|Molten War Golem|6
+spawn|Blackrock Depths|8909|Fireguard|11
+spawn|Blackrock Depths|8910|Blazing Fireguard|19
+spawn|Blackrock Depths|8911|Fireguard Destroyer|22.5
+spawn|Blackrock Depths|8912|Twilight's Hammer Torturer|24
+spawn|Blackrock Depths|8913|Twilight Emissary|18
+spawn|Blackrock Depths|8914|Twilight Bodyguard|5
+spawn|Blackrock Depths|8915|Twilight's Hammer Ambassador|12
+spawn|Blackrock Depths|8916|Arena Spectator|24
+spawn|Blackrock Depths|8920|Weapon Technician|26
+spawn|Blackrock Depths|8921|Bloodhound|96
+spawn|Blackrock Depths|8922|Bloodhound Mastiff|6
+spawn|Blackrock Depths|8923|Panzor the Invincible|1
+spawn|Blackrock Depths|8925|Dredge Worm|0
+spawn|Blackrock Depths|8926|Deep Stinger|0
+spawn|Blackrock Depths|8927|Dark Screecher|0
+spawn|Blackrock Depths|8928|Burrowing Thundersnout|0
+spawn|Blackrock Depths|8929|Princess Moira Bronzebeard|1
+spawn|Blackrock Depths|8932|Borer Beetle|0
+spawn|Blackrock Depths|8933|Cave Creeper|0
+spawn|Blackrock Depths|8983|Golem Lord Argelmach|1
+spawn|Blackrock Depths|9017|Lord Incendius|1
+spawn|Blackrock Depths|9018|High Interrogator Gerstahn|1
+spawn|Blackrock Depths|9022|Dughal Stormwing|1
+spawn|Blackrock Depths|9023|Marshal Windsor|1
+spawn|Blackrock Depths|9024|Pyromancer Loregrain|1
+spawn|Blackrock Depths|9025|Lord Roccor|1
+spawn|Blackrock Depths|9027|Gorosh the Dervish|0
+spawn|Blackrock Depths|9028|Grizzle|0
+spawn|Blackrock Depths|9029|Eviscerator|0
+spawn|Blackrock Depths|9030|Ok'thor the Breaker|0
+spawn|Blackrock Depths|9031|Anub'shiah|0
+spawn|Blackrock Depths|9032|Hedrum the Creeper|0
+spawn|Blackrock Depths|9033|General Angerforge|1
+spawn|Blackrock Depths|9034|Hate'rel|1
+spawn|Blackrock Depths|9035|Anger'rel|1
+spawn|Blackrock Depths|9036|Vile'rel|1
+spawn|Blackrock Depths|9037|Gloom'rel|1
+spawn|Blackrock Depths|9038|Seeth'rel|1
+spawn|Blackrock Depths|9039|Doom'rel|1
+spawn|Blackrock Depths|9040|Dope'rel|1
+spawn|Blackrock Depths|9041|Warder Stilgiss|1
+spawn|Blackrock Depths|9042|Verek|1
+spawn|Blackrock Depths|9056|Fineous Darkvire|1
+spawn|Blackrock Depths|9156|Ambassador Flamelash|1
+spawn|Blackrock Depths|9319|Houndmaster Grebmar|1
+spawn|Blackrock Depths|9398|Twilight's Hammer Executioner|0
+spawn|Blackrock Depths|9436|Spawn of Bael'Gar|0
+spawn|Blackrock Depths|9437|Dark Keeper Vorfalk|0
+spawn|Blackrock Depths|9438|Dark Keeper Bethek|0
+spawn|Blackrock Depths|9439|Dark Keeper Uggel|0
+spawn|Blackrock Depths|9441|Dark Keeper Zimrel|0
+spawn|Blackrock Depths|9442|Dark Keeper Ofgut|0
+spawn|Blackrock Depths|9443|Dark Keeper Pelver|0
+spawn|Blackrock Depths|9445|Dark Guard|0
+spawn|Blackrock Depths|9476|Watchman Doomgrip|0
+spawn|Blackrock Depths|9537|Hurley Blackbreath|0
+spawn|Blackrock Depths|9541|Blackbreath Crony|0
+spawn|Blackrock Depths|9543|Ribbly Screwspigot|1
+spawn|Blackrock Depths|10043|Ribbly's Crony|3
+spawn|Blackrock Depths|10096|High Justice Grimstone|0
+spawn|Blackrock Depths|16049|Lefty|0
+spawn|Blackrock Depths|16050|Rotfang|0
+spawn|Blackrock Depths|16051|Snokh Blackspine|0
+spawn|Blackrock Depths|16052|Malgen Longspear|0
+spawn|Blackrock Depths|16053|Korv|0
+spawn|Blackrock Depths|16054|Rezznik|0
+spawn|Blackrock Depths|16055|Va'jashni|0
+spawn|Blackrock Depths|16058|Volida|0
+spawn|Blackrock Depths|16059|Theldren|0
+spawn|Blackrock Depths|16095|Gnashjaw|0
+spawn|Blackrock Depths|222525|Anvilrage Patrol|0
+spawn|Blackrock Depths|224386|Fireguard Destroyer|22.5
+share|Blackrock Spire|0.137
+spawn|Blackrock Spire|9045|Scarshield Acolyte|14
+spawn|Blackrock Spire|9096|Rage Talon Dragonspawn|21
+spawn|Blackrock Spire|9097|Scarshield Legionnaire|48
+spawn|Blackrock Spire|9098|Scarshield Spellbinder|19
+spawn|Blackrock Spire|9196|Highlord Omokk|1
+spawn|Blackrock Spire|9197|Spirestone Battle Mage|3
+spawn|Blackrock Spire|9198|Spirestone Mystic|3
+spawn|Blackrock Spire|9199|Spirestone Enforcer|3
+spawn|Blackrock Spire|9200|Spirestone Reaver|6
+spawn|Blackrock Spire|9201|Spirestone Ogre Magus|6
+spawn|Blackrock Spire|9216|Spirestone Warlord|6
+spawn|Blackrock Spire|9217|Spirestone Lord Magus|1
+spawn|Blackrock Spire|9218|Spirestone Battle Lord|1
+spawn|Blackrock Spire|9219|Spirestone Butcher|1
+spawn|Blackrock Spire|9236|Shadow Hunter Vosh'gajin|1
+spawn|Blackrock Spire|9237|War Master Voone|1
+spawn|Blackrock Spire|9239|Smolderthorn Mystic|8
+spawn|Blackrock Spire|9240|Smolderthorn Shadow Priest|19
+spawn|Blackrock Spire|9241|Smolderthorn Headhunter|10
+spawn|Blackrock Spire|9257|Scarshield Warlock|9
+spawn|Blackrock Spire|9258|Scarshield Raider|6
+spawn|Blackrock Spire|9259|Firebrand Grunt|19
+spawn|Blackrock Spire|9260|Firebrand Legionnaire|3
+spawn|Blackrock Spire|9261|Firebrand Darkweaver|14
+spawn|Blackrock Spire|9262|Firebrand Invoker|12
+spawn|Blackrock Spire|9263|Firebrand Dreadweaver|3
+spawn|Blackrock Spire|9264|Firebrand Pyromancer|3
+spawn|Blackrock Spire|9265|Smolderthorn Shadow Hunter|6
+spawn|Blackrock Spire|9266|Smolderthorn Witch Doctor|8
+spawn|Blackrock Spire|9267|Smolderthorn Axe Thrower|9
+spawn|Blackrock Spire|9268|Smolderthorn Berserker|8
+spawn|Blackrock Spire|9269|Smolderthorn Seer|10
+spawn|Blackrock Spire|9416|Scarshield Worg|12
+spawn|Blackrock Spire|9568|Overlord Wyrmthalak|1
+spawn|Blackrock Spire|9583|Bloodaxe Veteran|13
+spawn|Blackrock Spire|9596|Bannok Grimaxe|2
+spawn|Blackrock Spire|9692|Bloodaxe Raider|7
+spawn|Blackrock Spire|9693|Bloodaxe Evoker|7
+spawn|Blackrock Spire|9696|Bloodaxe Worg|14
+spawn|Blackrock Spire|9701|Spire Scorpid|6
+spawn|Blackrock Spire|9708|Burning Imp|0
+spawn|Blackrock Spire|9716|Bloodaxe Warmonger|16
+spawn|Blackrock Spire|9717|Bloodaxe Summoner|8
+spawn|Blackrock Spire|9718|Ghok Bashguud|2
+spawn|Blackrock Spire|9736|Quartermaster Zigris|1
+spawn|Blackrock Spire|9817|Blackhand Dreadweaver|20
+spawn|Blackrock Spire|9818|Blackhand Summoner|18
+spawn|Blackrock Spire|9819|Blackhand Veteran|28
+spawn|Blackrock Spire|10083|Rage Talon Flamescale|10
+spawn|Blackrock Spire|10161|Rookery Whelp|0
+spawn|Blackrock Spire|10177|Spire Scarab|14
+spawn|Blackrock Spire|10220|Halycon|1
+spawn|Blackrock Spire|10221|Bloodaxe Worg Pup|10
+spawn|Blackrock Spire|10258|Rookery Guardian|0
+spawn|Blackrock Spire|10261|Burning Felhound|0
+spawn|Blackrock Spire|10263|Burning Felguard|0
+spawn|Blackrock Spire|10264|Solakar Flamewreath|0
+spawn|Blackrock Spire|10268|Gizrul the Slavener|0
+spawn|Blackrock Spire|10316|Blackhand Incarcerator|7
+spawn|Blackrock Spire|10317|Blackhand Elite|14
+spawn|Blackrock Spire|10318|Blackhand Assassin|9
+spawn|Blackrock Spire|10319|Blackhand Iron Guard|18
+spawn|Blackrock Spire|10339|Gyth|0
+spawn|Blackrock Spire|10366|Rage Talon Dragon Guard|8
+spawn|Blackrock Spire|10371|Rage Talon Captain|5
+spawn|Blackrock Spire|10372|Rage Talon Fire Tongue|8
+spawn|Blackrock Spire|10374|Spire Spider|7
+spawn|Blackrock Spire|10375|Spire Spiderling|12
+spawn|Blackrock Spire|10376|Crystal Fang|1
+spawn|Blackrock Spire|10442|Chromatic Whelp|0
+spawn|Blackrock Spire|10447|Chromatic Dragonspawn|0
+spawn|Blackrock Spire|10509|Jed Runewatcher|1
+spawn|Blackrock Spire|10584|Urok Doomhowl|0
+spawn|Blackrock Spire|10596|Mother Smolderweb|1
+spawn|Blackrock Spire|10601|Urok Enforcer|0
+spawn|Blackrock Spire|10602|Urok Ogre Magus|0
+spawn|Blackrock Spire|10680|Summoned Blackhand Dreadweaver|0
+spawn|Blackrock Spire|10681|Summoned Blackhand Veteran|0
+spawn|Blackrock Spire|10683|Rookery Hatcher|0
+spawn|Blackrock Spire|10742|Blackhand Dragon Handler|0
+spawn|Blackrock Spire|10762|Blackhand Thug|2
+spawn|Blackrock Spire|10814|Chromatic Elite Guard|2
+spawn|Blackrock Spire|10899|Goraluk Anvilcrack|1
+spawn|Blackrock Spire|11859|Doomguard|0
+spawn|Blackrock Spire|16066|Spectral Assassin|0
+spawn|Blackrock Spire|16080|Mor Grayhoof|0
+spawn|Blackrock Spire|230775|Rage Talon Quartermaster|0
+share|Dire Maul|0.431
+spawn|Dire Maul|11441|Gordok Brute|36.33
+spawn|Dire Maul|11444|Gordok Mage-Lord|24.83
+spawn|Dire Maul|11445|Gordok Captain|5.5
+spawn|Dire Maul|11446|Gordok Spirit|13
+spawn|Dire Maul|11448|Gordok Warlock|15
+spawn|Dire Maul|11450|Gordok Reaver|15
+spawn|Dire Maul|11451|Wildspawn Satyr|14
+spawn|Dire Maul|11452|Wildspawn Rogue|8
+spawn|Dire Maul|11453|Wildspawn Trickster|7
+spawn|Dire Maul|11454|Wildspawn Betrayer|7
+spawn|Dire Maul|11455|Wildspawn Felsworn|6
+spawn|Dire Maul|11456|Wildspawn Shadowstalker|8
+spawn|Dire Maul|11457|Wildspawn Hellcaller|4
+spawn|Dire Maul|11458|Petrified Treant|21
+spawn|Dire Maul|11459|Ironbark Protector|8
+spawn|Dire Maul|11461|Warpwood Guardian|10
+spawn|Dire Maul|11462|Warpwood Treant|13
+spawn|Dire Maul|11464|Warpwood Tangler|7
+spawn|Dire Maul|11465|Warpwood Stomper|5
+spawn|Dire Maul|11466|Highborne Summoner|18
+spawn|Dire Maul|11467|Tsu'zee|1
+spawn|Dire Maul|11469|Eldreth Seether|12
+spawn|Dire Maul|11470|Eldreth Sorcerer|20
+spawn|Dire Maul|11471|Eldreth Apparition|14
+spawn|Dire Maul|11472|Eldreth Spirit|15
+spawn|Dire Maul|11473|Eldreth Spectre|8
+spawn|Dire Maul|11475|Eldreth Phantasm|11
+spawn|Dire Maul|11480|Arcane Aberration|16
+spawn|Dire Maul|11483|Mana Remnant|24
+spawn|Dire Maul|11484|Residual Monstrosity|9
+spawn|Dire Maul|11486|Prince Tortheldrin|1
+spawn|Dire Maul|11487|Magister Kalendris|1
+spawn|Dire Maul|11488|Illyanna Ravenoak|1
+spawn|Dire Maul|11489|Tendris Warpwood|1
+spawn|Dire Maul|11490|Zevrim Thornhoof|1
+spawn|Dire Maul|11492|Alzzin the Wildshaper|1
+spawn|Dire Maul|11496|Immol'thar|1
+spawn|Dire Maul|11501|King Gordok|1
+spawn|Dire Maul|13021|Warpwood Crusher|13
+spawn|Dire Maul|13196|Phase Lasher|10
+spawn|Dire Maul|13197|Fel Lash|8.5
+spawn|Dire Maul|13280|Hydrospawn|1
+spawn|Dire Maul|13285|Death Lash|12.5
+spawn|Dire Maul|14303|Petrified Guardian|10
+spawn|Dire Maul|14308|Ferra|1
+spawn|Dire Maul|14324|Cho'Rush the Observer|1
+spawn|Dire Maul|14325|Captain Kromcrush|1
+spawn|Dire Maul|14327|Lethtendris|1
+spawn|Dire Maul|14349|Pimgib|1
+spawn|Dire Maul|14351|Gordok Bushwacker|0
+spawn|Dire Maul|14398|Eldreth Darter|9
+spawn|Dire Maul|14399|Arcane Torrent|10
+spawn|Dire Maul|14506|Lord Hel'nurath|0
+share|Maraudon|0.453
+spawn|Maraudon|11783|Theradrim Shardling|0
+spawn|Maraudon|11784|Theradrim Guardian|7
+spawn|Maraudon|11789|Deep Borer|98
+spawn|Maraudon|11790|Putridus Satyr|16
+spawn|Maraudon|11791|Putridus Trickster|22
+spawn|Maraudon|11792|Putridus Shadowstalker|7
+spawn|Maraudon|11793|Celebrian Dryad|6
+spawn|Maraudon|11794|Sister of Celebrian|12
+spawn|Maraudon|12201|Princess Theradras|1
+spawn|Maraudon|12203|Landslide|1
+spawn|Maraudon|12206|Primordial Behemoth|16
+spawn|Maraudon|12207|Thessala Hydra|11
+spawn|Maraudon|12219|Barbed Lasher|17
+spawn|Maraudon|12220|Constrictor Vine|54
+spawn|Maraudon|12221|Noxious Slime|27
+spawn|Maraudon|12222|Creeping Sludge|24
+spawn|Maraudon|12223|Cavern Lurker|7
+spawn|Maraudon|12224|Cavern Shambler|6
+spawn|Maraudon|12225|Celebras the Cursed|1
+spawn|Maraudon|12236|Lord Vyletongue|1
+spawn|Maraudon|12237|Meshlok the Harvester|1
+spawn|Maraudon|12258|Razorlash|1
+spawn|Maraudon|13141|Deeprot Stomper|12
+spawn|Maraudon|13142|Deeprot Tangler|10
+spawn|Maraudon|13282|Noxxion|1
+spawn|Maraudon|13323|Subterranean Diemetradon|31
+spawn|Maraudon|13533|Spewed Larva|0
+spawn|Maraudon|13596|Rotgrip|1
+spawn|Maraudon|13601|Tinkerer Gizlock|1
+share|Scholomance|0.339
+spawn|Scholomance|1853|Darkmaster Gandling|0
+spawn|Scholomance|10432|Vectus|1
+spawn|Scholomance|10433|Marduk Blackpool|1
+spawn|Scholomance|10469|Scholomance Adept|17
+spawn|Scholomance|10470|Scholomance Neophyte|17
+spawn|Scholomance|10471|Scholomance Acolyte|14
+spawn|Scholomance|10472|Scholomance Occultist|5
+spawn|Scholomance|10476|Scholomance Necrolyte|10
+spawn|Scholomance|10477|Scholomance Necromancer|15
+spawn|Scholomance|10478|Splintered Skeleton|5
+spawn|Scholomance|10486|Risen Warrior|2
+spawn|Scholomance|10487|Risen Protector|4
+spawn|Scholomance|10488|Risen Construct|12
+spawn|Scholomance|10489|Risen Guard|12
+spawn|Scholomance|10491|Risen Bonewarder|4
+spawn|Scholomance|10495|Diseased Ghoul|29
+spawn|Scholomance|10498|Spectral Tutor|7
+spawn|Scholomance|10499|Spectral Researcher|7
+spawn|Scholomance|10500|Spectral Teacher|3
+spawn|Scholomance|10502|Lady Illucia Barov|1
+spawn|Scholomance|10503|Jandice Barov|1
+spawn|Scholomance|10504|Lord Alexei Barov|1
+spawn|Scholomance|10505|Instructor Malicia|1
+spawn|Scholomance|10506|Kirtonos the Herald|0
+spawn|Scholomance|10507|The Ravenian|1
+spawn|Scholomance|10508|Ras Frostwhisper|1
+spawn|Scholomance|10901|Lorekeeper Polkelt|1
+spawn|Scholomance|11257|Scholomance Handler|5
+spawn|Scholomance|11261|Doctor Theolen Krastinov|1
+spawn|Scholomance|11551|Necrofiend|3
+spawn|Scholomance|11582|Scholomance Dark Summoner|6
+spawn|Scholomance|11622|Rattlegore|1
+spawn|Scholomance|14512|Corrupted Spirit|0
+spawn|Scholomance|14513|Malicious Spirit|0
+spawn|Scholomance|16118|Kormok|0
+share|Stratholme|0.273
+spawn|Stratholme|10381|Ravaged Cadaver|30
+spawn|Stratholme|10382|Mangled Cadaver|35
+spawn|Stratholme|10390|Skeletal Guardian|53
+spawn|Stratholme|10391|Skeletal Berserker|48
+spawn|Stratholme|10393|Skul|2
+spawn|Stratholme|10394|Black Guard Sentry|0
+spawn|Stratholme|10398|Thuzadin Shadowcaster|14
+spawn|Stratholme|10399|Thuzadin Acolyte|16
+spawn|Stratholme|10400|Thuzadin Necromancer|17
+spawn|Stratholme|10405|Plague Ghoul|34
+spawn|Stratholme|10406|Ghoul Ravener|17
+spawn|Stratholme|10407|Fleshflayer Ghoul|10
+spawn|Stratholme|10408|Rockwing Gargoyle|3.5
+spawn|Stratholme|10409|Rockwing Screecher|3.5
+spawn|Stratholme|10412|Crypt Crawler|7
+spawn|Stratholme|10413|Crypt Beast|6
+spawn|Stratholme|10414|Patchwork Horror|3
+spawn|Stratholme|10416|Bile Spewer|4
+spawn|Stratholme|10417|Venom Belcher|9
+spawn|Stratholme|10418|Crimson Guardsman|17.5
+spawn|Stratholme|10419|Crimson Conjuror|15.5
+spawn|Stratholme|10420|Crimson Initiate|8
+spawn|Stratholme|10421|Crimson Defender|7.5
+spawn|Stratholme|10422|Crimson Sorcerer|8
+spawn|Stratholme|10423|Crimson Priest|3.5
+spawn|Stratholme|10424|Crimson Gallant|13.5
+spawn|Stratholme|10425|Crimson Battle Mage|6.5
+spawn|Stratholme|10426|Crimson Inquisitor|5
+spawn|Stratholme|10435|Magistrate Barthilas|1
+spawn|Stratholme|10436|Baroness Anastari|1
+spawn|Stratholme|10437|Nerub'enkan|1
+spawn|Stratholme|10438|Maleki the Pallid|1
+spawn|Stratholme|10439|Ramstein the Gorger|0
+spawn|Stratholme|10440|Baron Rivendare|1
+spawn|Stratholme|10463|Shrieking Banshee|9
+spawn|Stratholme|10464|Wailing Banshee|6
+spawn|Stratholme|10516|The Unforgiven|1
+spawn|Stratholme|10808|Timmy the Cruel|0
+spawn|Stratholme|10809|Stonespine|1
+spawn|Stratholme|10811|Archivist Galford|1
+spawn|Stratholme|10812|Grand Crusader Dathrohan|1
+spawn|Stratholme|10876|Undead Scarab|0
+spawn|Stratholme|10955|Summoned Water Elemental|0
+spawn|Stratholme|10997|Cannon Master Willey|1
+spawn|Stratholme|11030|Mindless Undead|0
+spawn|Stratholme|11032|Malor the Zealous|1
+spawn|Stratholme|11043|Crimson Monk|6
+spawn|Stratholme|11054|Crimson Rifleman|0
+spawn|Stratholme|11058|Ezra Grimm|0
+spawn|Stratholme|11082|Stratholme Courier|1
+spawn|Stratholme|11120|Crimson Hammersmith|0
+spawn|Stratholme|11121|Black Guard Swordsmith|0
+spawn|Stratholme|11142|Undead Postman|0
+spawn|Stratholme|11143|Postmaster Malown|0
+spawn|Stratholme|14684|Balzaphon|1
+share|Sunken Temple|0.369
+spawn|Sunken Temple|5226|Murk Worm|17.5
+spawn|Sunken Temple|5228|Saturated Ooze|5
+spawn|Sunken Temple|5256|Atal'ai Warrior|7.07
+spawn|Sunken Temple|5259|Atal'ai Witch Doctor|27.13
+spawn|Sunken Temple|5267|Unliving Atal'ai|16.47
+spawn|Sunken Temple|5270|Atal'ai Corpse Eater|5.57
+spawn|Sunken Temple|5271|Atal'ai Deathwalker|7
+spawn|Sunken Temple|5273|Atal'ai High Priest|1.5
+spawn|Sunken Temple|5277|Nightmare Scalebane|9.5
+spawn|Sunken Temple|5280|Nightmare Wyrmkin|9.5
+spawn|Sunken Temple|5283|Nightmare Wanderer|9.5
+spawn|Sunken Temple|5291|Hakkari Frostwing|3
+spawn|Sunken Temple|5708|Spawn of Hakkar|1
+spawn|Sunken Temple|5709|Shade of Eranikus|1
+spawn|Sunken Temple|5710|Jammal'an the Prophet|1
+spawn|Sunken Temple|5711|Ogom the Wretched|1
+spawn|Sunken Temple|5712|Zolo|1
+spawn|Sunken Temple|5713|Gasher|1
+spawn|Sunken Temple|5714|Loro|1
+spawn|Sunken Temple|5715|Hukku|1
+spawn|Sunken Temple|5716|Zul'Lor|1
+spawn|Sunken Temple|5717|Mijan|1
+spawn|Sunken Temple|5719|Morphaz|1
+spawn|Sunken Temple|5720|Weaver|0
+spawn|Sunken Temple|5721|Dreamscythe|0
+spawn|Sunken Temple|5722|Hazzas|1
+spawn|Sunken Temple|8317|Atal'ai Deathwalker's Spirit|0
+spawn|Sunken Temple|8318|Atal'ai Slave|32.13
+spawn|Sunken Temple|8319|Nightmare Whelp|15
+spawn|Sunken Temple|8324|Atal'ai Skeleton|0
+spawn|Sunken Temple|8336|Hakkari Sapper|3
+spawn|Sunken Temple|8384|Deep Lurker|11.25
+spawn|Sunken Temple|8437|Hakkari Minion|0
+spawn|Sunken Temple|8438|Hakkari Bloodkeeper|0
+spawn|Sunken Temple|8440|Shade of Hakkar|0
+spawn|Sunken Temple|8497|Nightmare Suppressor|0
+spawn|Sunken Temple|8580|Atal'alarion|0
+spawn|Sunken Temple|8656|Hukku's Voidwalker|0
+spawn|Sunken Temple|8657|Hukku's Succubus|0
+spawn|Sunken Temple|8658|Hukku's Imp|0
+spawn|Sunken Temple|218606|Lumbering Dreamwalker|0
+spawn|Sunken Temple|221426|Atal'ai Ritualist|0
+spawn|Sunken Temple|224242|Saturated Ooze|5
+spawn|Sunken Temple|224243|Deep Lurker|11.25
+spawn|Sunken Temple|224250|Atal'ai Warrior|7.07
+spawn|Sunken Temple|224253|Nightmare Wanderer|9.5
+spawn|Sunken Temple|224254|Nightmare Wyrmkin|9.5
+spawn|Sunken Temple|224255|Nightmare Scalebane|9.5
+spawn|Sunken Temple|224258|Atal'ai High Priest|1.5
+spawn|Sunken Temple|224259|Atal'ai Deathwalker|7
+spawn|Sunken Temple|224260|Atal'ai Corpse Eater|5.57
+share|Uldaman|0.509
+spawn|Uldaman|2748|Archaedas|1
+spawn|Uldaman|4848|Shadowforge Darkcaster|2
+spawn|Uldaman|4849|Shadowforge Archaeologist|2
+spawn|Uldaman|4853|Stonevault Geomancer|9
+spawn|Uldaman|4854|Grimlok|1
+spawn|Uldaman|4855|Stonevault Brawler|17
+spawn|Uldaman|4857|Stone Keeper|4
+spawn|Uldaman|4860|Stone Steward|11
+spawn|Uldaman|6906|Baelog|1
+spawn|Uldaman|6907|Eric "The Swift"|1
+spawn|Uldaman|6908|Olaf|1
+spawn|Uldaman|6910|Revelosh|1
+spawn|Uldaman|7011|Earthen Rocksmasher|28
+spawn|Uldaman|7012|Earthen Sculptor|10
+spawn|Uldaman|7023|Obsidian Sentinel|1
+spawn|Uldaman|7030|Shadowforge Geologist|3
+spawn|Uldaman|7091|Shadowforge Ambusher|0
+spawn|Uldaman|7206|Ancient Stone Keeper|1
+spawn|Uldaman|7228|Ironaya|0
+spawn|Uldaman|7290|Shadowforge Sharpshooter|2
+spawn|Uldaman|7291|Galgann Firehammer|1
+spawn|Uldaman|7320|Stonevault Mauler|9
+spawn|Uldaman|7321|Stonevault Flameweaver|6
+spawn|Uldaman|7396|Earthen Stonebreaker|24
+spawn|Uldaman|7397|Earthen Stonecarver|7
+spawn|Uldaman|7405|Deadly Cleft Scorpid|10
+spawn|Uldaman|10120|Vault Warder|4
+share|Zul'Farrak|0.257
+spawn|Zul'Farrak|5648|Sandfury Shadowcaster|19.67
+spawn|Zul'Farrak|5649|Sandfury Blood Drinker|46.5
+spawn|Zul'Farrak|5650|Sandfury Witch Doctor|47
+spawn|Zul'Farrak|7246|Sandfury Shadowhunter|41.33
+spawn|Zul'Farrak|7247|Sandfury Soul Eater|3.5
+spawn|Zul'Farrak|7267|Chief Ukorz Sandscalp|1
+spawn|Zul'Farrak|7268|Sandfury Guardian|4
+spawn|Zul'Farrak|7271|Witch Doctor Zum'rah|1
+spawn|Zul'Farrak|7272|Theka the Martyr|1
+spawn|Zul'Farrak|7273|Gahz'rilla|0
+spawn|Zul'Farrak|7274|Sandfury Executioner|1
+spawn|Zul'Farrak|7275|Shadowpriest Sezz'ziz|0
+spawn|Zul'Farrak|7276|Zul'Farrak Dead Hero|0
+spawn|Zul'Farrak|7286|Zul'Farrak Zombie|0
+spawn|Zul'Farrak|7604|Sergeant Bly|1
+spawn|Zul'Farrak|7605|Raven|1
+spawn|Zul'Farrak|7606|Oro Eyegouge|1
+spawn|Zul'Farrak|7608|Murta Grimgut|1
+spawn|Zul'Farrak|7787|Sandfury Slave|0
+spawn|Zul'Farrak|7788|Sandfury Drudge|0
+spawn|Zul'Farrak|7789|Sandfury Cretin|0
+spawn|Zul'Farrak|7795|Hydromancer Velratha|1
+spawn|Zul'Farrak|7796|Nekrum Gutchewer|0
+spawn|Zul'Farrak|7797|Ruuzlu|1
+spawn|Zul'Farrak|8095|Sul'lithuz Sandcrawler|22
+spawn|Zul'Farrak|8120|Sul'lithuz Abomination|2
+spawn|Zul'Farrak|8127|Antu'sul|1
+spawn|Zul'Farrak|8156|Servant of Antu'sul|0
+spawn|Zul'Farrak|8876|Sandfury Acolyte|0
+spawn|Zul'Farrak|8877|Sandfury Zealot|0
+spawn|Zul'Farrak|10080|Sandarr Dunereaver|2
+spawn|Zul'Farrak|10081|Dustwraith|4
+spawn|Zul'Farrak|10082|Zerillis|1
