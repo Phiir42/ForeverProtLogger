@@ -47,14 +47,7 @@ class PullEffects:
             return
         if e.ev not in CHANGES or e.spell_id is None or not e.sfx:
             return
-        kind = e.sfx[0]
-        if target == self.me:
-            if kind != "DEBUFF":
-                return
-        elif not target.startswith(("Creature-", "Vehicle-")) or e.src == self.me:
-            return
-        elif not e.src.startswith(("Player-", "Pet-")) and not (
-                e.ev == "SPELL_AURA_REMOVED" and e.src in ("", "nil", "0000000000000000")):
+        if not self.tracked(e):
             return
         event = e.ev.removeprefix("SPELL_AURA_").lower()
         key = e.spell_id, e.src
@@ -79,16 +72,31 @@ class PullEffects:
             if old:
                 self.record(e.t, target, event, key)
             return
+        state = self.aura_state(e, event, key, old, unknown)
+        held[key] = state
+        self.record(e.t, target, event, key, state)
+
+    def tracked(self, e):
+        """Whether an aura change belongs to the pull: a debuff on you, or an aura from a player or pet (or a removal
+        with no source) on a creature, not your own."""
+        target = e.dst
+        if target == self.me:
+            return e.sfx[0] == "DEBUFF"
+        if not target.startswith(("Creature-", "Vehicle-")) or e.src == self.me:
+            return False
+        return e.src.startswith(("Player-", "Pet-")) or (
+            e.ev == "SPELL_AURA_REMOVED" and e.src in ("", "nil", "0000000000000000"))
+
+    def aura_state(self, e, event, key, old, unknown):
+        """The aura's state after an application, refresh or dose; a refresh without a count keeps the old one."""
         stacks = int(e.sfx[1]) if len(e.sfx) > 1 and e.sfx[1].isdigit() else None
         if event == "refresh" and stacks is None and old:
             stacks = old["stacks"]
-        state = dict(spell_id=e.spell_id, name=e.spell_name, kind=kind,
-                     source=key[1] if not unknown or old else None,
-                     source_name=old["source_name"] if unknown and old else e.src_name,
-                     target=target, target_name=e.dst_name, player=target == self.me, stacks=stacks,
-                     observed_at=e.t, origin=event)
-        held[key] = state
-        self.record(e.t, target, event, key, state)
+        return dict(spell_id=e.spell_id, name=e.spell_name, kind=e.sfx[0],
+                    source=key[1] if not unknown or old else None,
+                    source_name=old["source_name"] if unknown and old else e.src_name,
+                    target=e.dst, target_name=e.dst_name, player=e.dst == self.me, stacks=stacks,
+                    observed_at=e.t, origin=event)
 
     def finish(self, end):
         """Clip to the last hostile exchange. Events during the parser's gap still affect the next pull."""

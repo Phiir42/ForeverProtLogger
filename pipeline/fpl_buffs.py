@@ -262,23 +262,7 @@ def classify_auras(snap, consts, buff_info):
             # every food has a Well Fed of its own spell ID: the name is matched and the stats come from its text
             ent = dict(kind="consumable", effects="tooltip")
         if ent is None and name in by_name:
-            kind = by_name[name]
-            notes = []
-            eff, vs = {}, None
-            if kind == "self" and a.get("mine") and name.endswith(" Aura"):
-                # your own aura stays in the character; its stats are recorded so the aura values can take it off
-                eff = parse_effects(text)
-                vs = "tooltip" if eff else None
-            elif kind == "self" and not a.get("mine"):
-                # another paladin's aura (Devotion, Retribution, ...): taken off with whatever stats its text names
-                kind, eff = "group", parse_effects(text)
-                vs = "tooltip" if eff else None
-                notes.append(f"cast by {a.get('source') or 'someone else'}, not you")
-                left = unread_numbers(text)
-                if left:
-                    notes.append(f"numbers {left} in its text aren't stats the model uses")
-            known.append(dict(spell_id=sid, name=name, rank=a.get("rank"), kind=kind, mine=a.get("mine"),
-                              source=a.get("source"), effects=eff, value_source=vs, notes=notes, parts=[]))
+            known.append(_named_aura(a, by_name[name], text))
             continue
         if ent is None:
             same = [k for k, e in table.items() if e.get("name") == name]
@@ -296,14 +280,8 @@ def classify_auras(snap, consts, buff_info):
         if eff == "camp":
             _camp_effects(a, text, rec, camp_tab, unknown)
         elif eff == "tooltip":
-            got, left = parse_effects(text), unread_numbers(text)
-            if not got or left:
-                why = ("its values are read from the tooltip, and it has none the export can read" if not got else
-                       f"its values are read from the tooltip, and the numbers {left} in it weren't read")
-                unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
-                                    parsed=got, why=why))
+            if not _tooltip_effects(a, text, rec, unknown):
                 continue
-            rec["effects"], rec["value_source"] = got, "tooltip"
         else:
             _table_effects(a, ent, text, rec)
         known.append(rec)
@@ -311,6 +289,39 @@ def classify_auras(snap, consts, buff_info):
     if unknown:
         raise UnknownBuffs(unknown, known)
     return known
+
+
+def _named_aura(a, kind, text):
+    """The record of an aura matched by name in buffs_by_name: your own paladin aura keeps the stats its text names
+    (the aura values take it off); another paladin's aura is a group buff with whatever stats its text names."""
+    notes = []
+    eff, vs = {}, None
+    if kind == "self" and a.get("mine") and a.get("name").endswith(" Aura"):
+        eff = parse_effects(text)
+        vs = "tooltip" if eff else None
+    elif kind == "self" and not a.get("mine"):
+        kind, eff = "group", parse_effects(text)
+        vs = "tooltip" if eff else None
+        notes.append(f"cast by {a.get('source') or 'someone else'}, not you")
+        left = unread_numbers(text)
+        if left:
+            notes.append(f"numbers {left} in its text aren't stats the model uses")
+    return dict(spell_id=a.get("spell_id"), name=a.get("name"), rank=a.get("rank"), kind=kind, mine=a.get("mine"),
+                source=a.get("source"), effects=eff, value_source=vs, notes=notes, parts=[])
+
+
+def _tooltip_effects(a, text, rec, unknown):
+    """Read rec's effects from the aura's tooltip; when it names none or leaves numbers unread, add the aura to
+    unknown and return False."""
+    got, left = parse_effects(text), unread_numbers(text)
+    if not got or left:
+        why = ("its values are read from the tooltip, and it has none the export can read" if not got else
+               f"its values are read from the tooltip, and the numbers {left} in it weren't read")
+        unknown.append(dict(spell_id=a.get("spell_id"), name=a.get("name"), rank=a.get("rank"),
+                            source=a.get("source"), text=text, parsed=got, why=why))
+        return False
+    rec["effects"], rec["value_source"] = got, "tooltip"
+    return True
 
 
 def buff_sum(auras, key):

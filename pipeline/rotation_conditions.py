@@ -133,52 +133,12 @@ def _mana_evidence(trace, rules, start, five_seconds):
     changes and the mana no logged event explains."""
     readings = trace["mana_readings"]
     log_gains = trace["mana_changes"]
-    gain_orders = [e["order"] for e in log_gains]
-    regen = {k: dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter()) for k in ("inside", "outside")}
-    last_spend = trace["carry_in"]["last_spend"]
-    last_known_inside = None if last_spend is None or not readings else last_spend + five_seconds
-    out5 = 0
-    spends, unknown, changes = 0, Counter(), []
-    missing, covered = 0, 0
+    scan = _ManaScan(trace, rules, five_seconds)
     before_first = sum(e["amount"] for e in log_gains if readings and e["order"] <= readings[0]["order"])
     after_last = sum(e["amount"] for e in log_gains if readings and e["order"] > readings[-1]["order"])
     for previous, current in zip(readings, readings[1:]):
-        duration = current["t"] - previous["t"]
-        delta = current["mana"] - previous["mana"]
-        cost = _cost(previous, rules) if previous["player_cast"] else 0
-        if previous["player_cast"] and previous["native_cost"]:
-            last_spend = previous["t"]
-            last_known_inside = previous["t"] + five_seconds
-        start_outside = max(previous["t"], last_known_inside) if last_known_inside is not None else previous["t"]
-        out5 += max(0, current["t"] - start_outside)
-        if cost is None:
-            unknown[previous["name"]] += 1
-        else:
-            spends += cost
-        lo = bisect_right(gain_orders, previous["order"])
-        hi = bisect_right(gain_orders, current["order"])
-        gains = sum(e["amount"] for e in log_gains[lo:hi])
-        same_pool = previous["mana_max"] == current["mana_max"]
-        if not same_pool:
-            changes.append((current["t"], current["mana_max"]))
-        uncapped = previous["mana"] < previous["mana_max"] and current["mana"] < current["mana_max"]
-        if same_pool and uncapped and cost is not None:
-            missing += delta + cost - gains
-            covered += 1
-        if not (same_pool and uncapped and duration > 0 and delta >= 0 and cost == 0 and lo == hi):
-            continue
-        if last_spend is None or previous["t"] >= last_spend + five_seconds:
-            kind = "outside"
-        elif current["t"] <= last_spend + five_seconds:
-            kind = "inside"
-        else:
-            continue
-        item = regen[kind]
-        item["seconds"] += duration
-        item["samples"] += 1
-        item["mana"] += delta
-        if delta:
-            item["positive_steps"][delta] += 1
+        scan.step(previous, current)
+    regen = scan.regen
     for row in regen.values():
         row["per_second"] = row["mana"] / row["seconds"] if row["seconds"] else None
     gain_totals = Counter()
@@ -186,11 +146,74 @@ def _mana_evidence(trace, rules, start, five_seconds):
         gain_totals[e["name"]] += e["amount"]
     end = readings[-1]["mana"] if readings else None
     observed_gains = sum(gain_totals.values()) - before_first - after_last
-    needed = end - start + spends - observed_gains if start is not None and end is not None else None
-    budget = dict(end_mana=end, known_spend=spends, logged_gains=gain_totals, unknown_costs=unknown,
-                  pool_changes=changes, unaccounted=needed, uncapped_pair_unaccounted=missing, uncapped_pairs=covered,
-                  outside_five_seconds=out5, player_sample_span=readings[-1]["t"] - readings[0]["t"] if readings else 0)
+    needed = end - start + scan.spends - observed_gains if start is not None and end is not None else None
+    budget = dict(end_mana=end, known_spend=scan.spends, logged_gains=gain_totals, unknown_costs=scan.unknown,
+                  pool_changes=scan.changes, unaccounted=needed, uncapped_pair_unaccounted=scan.missing,
+                  uncapped_pairs=scan.covered, outside_five_seconds=scan.out5,
+                  player_sample_span=readings[-1]["t"] - readings[0]["t"] if readings else 0)
     return regen, budget
+
+
+class _ManaScan:
+    """_mana_evidence's sums over consecutive mana readings: regeneration inside and outside the five-second rule,
+    known spend, unknown costs, pool changes, and the mana logged events don't explain between uncapped readings."""
+
+    def __init__(self, trace, rules, five_seconds):
+        readings = trace["mana_readings"]
+        self.rules, self.five_seconds = rules, five_seconds
+        self.log_gains = trace["mana_changes"]
+        self.gain_orders = [e["order"] for e in self.log_gains]
+        self.regen = {k: dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter()) for k in ("inside", "outside")}
+        self.last_spend = trace["carry_in"]["last_spend"]
+        self.last_known_inside = None if self.last_spend is None or not readings else self.last_spend + five_seconds
+        self.out5 = 0
+        self.spends, self.unknown, self.changes = 0, Counter(), []
+        self.missing, self.covered = 0, 0
+
+    def step(self, previous, current):
+        five_seconds = self.five_seconds
+        duration = current["t"] - previous["t"]
+        delta = current["mana"] - previous["mana"]
+        cost = _cost(previous, self.rules) if previous["player_cast"] else 0
+        if previous["player_cast"] and previous["native_cost"]:
+            self.last_spend = previous["t"]
+            self.last_known_inside = previous["t"] + five_seconds
+        known_inside = self.last_known_inside
+        start_outside = max(previous["t"], known_inside) if known_inside is not None else previous["t"]
+        self.out5 += max(0, current["t"] - start_outside)
+        if cost is None:
+            self.unknown[previous["name"]] += 1
+        else:
+            self.spends += cost
+        lo = bisect_right(self.gain_orders, previous["order"])
+        hi = bisect_right(self.gain_orders, current["order"])
+        gains = sum(e["amount"] for e in self.log_gains[lo:hi])
+        same_pool = previous["mana_max"] == current["mana_max"]
+        if not same_pool:
+            self.changes.append((current["t"], current["mana_max"]))
+        uncapped = previous["mana"] < previous["mana_max"] and current["mana"] < current["mana_max"]
+        if same_pool and uncapped and cost is not None:
+            self.missing += delta + cost - gains
+            self.covered += 1
+        if same_pool and uncapped and duration > 0 and delta >= 0 and cost == 0 and lo == hi:
+            self.add_regen(previous, current, duration, delta)
+
+    def add_regen(self, previous, current, duration, delta):
+        """Count a gain between readings with no cast and no logged gain as regeneration inside or outside the
+        five-second rule; a pair that crosses the rule's end counts as neither."""
+        last_spend, five_seconds = self.last_spend, self.five_seconds
+        if last_spend is None or previous["t"] >= last_spend + five_seconds:
+            kind = "outside"
+        elif current["t"] <= last_spend + five_seconds:
+            kind = "inside"
+        else:
+            return
+        item = self.regen[kind]
+        item["seconds"] += duration
+        item["samples"] += 1
+        item["mana"] += delta
+        if delta:
+            item["positive_steps"][delta] += 1
 
 
 def _pull_buffs(addon_pulls, saved, buff_info, consts):

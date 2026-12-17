@@ -160,42 +160,11 @@ def report(rows):
            "(live_encounters.survival_costs), with the healer only. Deaths are per 100 pulls. Lowest "
            "health is in points of maximum. Damage taken "
            "and threat are percent of the first row's total. Uses are casts per 100 pulls.")
-    shown = (("survival", "Survival cost", 100, False),
-             ("died", "Deaths /100", 100, False), ("lowest", "Lowest health", 100, False),
-             ("taken", "Damage taken", None, True), ("threat", "Threat", None, True),
-             ("mana_end", "Mana at end", 1, False), ("at_risk", "Time at risk", 1, False))
     for scene in ("healer gone", "as recorded"):
         for band in (None,) + st.BANDS:
             subset = [r for r in rows if scene in r["scenes"] and (band is None or r["band"] == band)]
-            if not subset:
-                continue
-            yield ""
-            yield f"## {scene.capitalize()}, {band or 'all bands'}"
-            yield ""
-            yield f"{len(subset)} pulls."
-            yield ""
-            yield "| Rule | " + " | ".join(s[1] for s in shown) + " | Uses /100 |"
-            yield "| --- | " + " | ".join("---:" for _ in shown) + " | ---: |"
-            first = []
-            for measure, _, scale, relative in shown:
-                values = [r["scenes"][scene]["none"][measure] for r in subset
-                          if r["scenes"][scene]["none"].get(measure) is not None]
-                mean = statistics.mean(values) if values else None
-                first.append("" if mean is None else f"{mean:,.0f}" if relative else f"{mean * scale:.2f}")
-            yield "| none | " + " | ".join(first) + " | |"
-            for key in policy_keys()[1:]:
-                cells = []
-                for measure, _, scale, relative in shown:
-                    v, se = _diff(subset, scene, key, measure)
-                    if v is not None and relative:
-                        total = sum(r["scenes"][scene]["none"][measure] for r in subset) / len(subset)
-                        v, se, scale = (v / total, se / total, 100) if total else (None, None, 1)
-                    cells.append("" if v is None else f"{v * scale:+.2f} ± {2 * se * scale:.2f}")
-                spell = next((n for n in DEFENSIVE if key.startswith(n)), None)
-                uses = [sum(r["scenes"][scene][key].get("uses " + n, 0) for n in DEFENSIVE) for r in subset
-                        if key in r["scenes"][scene]]
-                use = f"{100 * statistics.mean(uses):.1f}" if uses and (spell or key in LADDERS) else ""
-                yield f"| {key} | " + " | ".join(cells) + f" | {use} |"
+            if subset:
+                yield from _scene_table(scene, band, subset)
     yield ""
     yield "## Cooldowns carried between pulls, as recorded"
     yield ""
@@ -211,6 +180,54 @@ def report(rows):
         c = chained(rows, "as recorded", key)
         yield (f"| {key} | " + " | ".join("" if c[m] is None else f"{100 * c[m]:+.2f}"
                                           for m in ("survival", "lowest", "died", "taken", "threat")) + " |")
+
+
+# (measure, column, scale, shown relative to the first row's total)
+SHOWN = (("survival", "Survival cost", 100, False),
+         ("died", "Deaths /100", 100, False), ("lowest", "Lowest health", 100, False),
+         ("taken", "Damage taken", None, True), ("threat", "Threat", None, True),
+         ("mana_end", "Mana at end", 1, False), ("at_risk", "Time at risk", 1, False))
+
+
+def _scene_table(scene, band, subset):
+    """The table of each rule against the order alone for one scene and band."""
+    yield ""
+    yield f"## {scene.capitalize()}, {band or 'all bands'}"
+    yield ""
+    yield f"{len(subset)} pulls."
+    yield ""
+    yield "| Rule | " + " | ".join(s[1] for s in SHOWN) + " | Uses /100 |"
+    yield "| --- | " + " | ".join("---:" for _ in SHOWN) + " | ---: |"
+    first = []
+    for measure, _, scale, relative in SHOWN:
+        values = [r["scenes"][scene]["none"][measure] for r in subset
+                  if r["scenes"][scene]["none"].get(measure) is not None]
+        mean = statistics.mean(values) if values else None
+        first.append("" if mean is None else f"{mean:,.0f}" if relative else f"{mean * scale:.2f}")
+    yield "| none | " + " | ".join(first) + " | |"
+    for key in policy_keys()[1:]:
+        yield f"| {key} | " + " | ".join(_rule_cells(subset, scene, key)) + f" | {_uses(subset, scene, key)} |"
+
+
+def _rule_cells(subset, scene, key):
+    """Each shown measure of rule key minus the order alone, ± two standard errors."""
+    cells = []
+    for measure, _, scale, relative in SHOWN:
+        v, se = _diff(subset, scene, key, measure)
+        if v is not None and relative:
+            total = sum(r["scenes"][scene]["none"][measure] for r in subset) / len(subset)
+            v, se, scale = (v / total, se / total, 100) if total else (None, None, 1)
+        cells.append("" if v is None else f"{v * scale:+.2f} ± {2 * se * scale:.2f}")
+    return cells
+
+
+def _uses(subset, scene, key):
+    """Casts of a defensive spell per 100 pulls under rule key, blank for a rule that names none."""
+    spell = next((n for n in DEFENSIVE if key.startswith(n)), None)
+    uses = [sum(r["scenes"][scene][key].get("uses " + n, 0) for n in DEFENSIVE) for r in subset
+            if key in r["scenes"][scene]]
+    return f"{100 * statistics.mean(uses):.1f}" if uses and (spell or key in LADDERS) else ""
+
 
 
 def main():

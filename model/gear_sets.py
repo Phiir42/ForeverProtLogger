@@ -146,38 +146,44 @@ def set_delta(worn, changes, data, assumptions):
         after[(o["old"] or {}).get("set_id")] -= 1
         after[o["item"].get("set_id")] += 1
     stats, notes = Counter(), []
+    records = [*(o["item"] for o in changes), *worn.values()]
     for sid in after:
-        if not sid or after[sid] == before[sid]:
-            continue
-        gain = after[sid] > before[sid]
-        low, high = sorted((before[sid], after[sid]))
-        resolve = (((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
-                   if gain else assumptions.get("KROLDOK_HEAL_PER_BLOCK"))
-        summary = sets.get(sid, {})
-        name = summary.get("name")
-        records = [*(o["item"] for o in changes), *worn.values()]
-        effects = []
-        for item in records:
-            if item.get("set_id") == sid:
-                name = item.get("set_name") or name
-                effects.extend(item.get("set_lines") or [])
-        effects.extend(summary.get("active_lines") or [])
-        if not effects or (not gain and summary.get("active") and not summary.get("active_lines")):
-            notes.append(f"{name or sid} has an unknown set threshold outside the score.")
-        for n, copies in set_effects(effects):
-            if n is None:
-                notes.append(f"{name or sid} has an unknown set threshold outside the score.")
-            elif low < n <= high:
-                # A partial record can supply the piece count while another supplies the stats.
-                values = max((mm.set_line_stats(line, resolve, assumptions) for line in copies), key=len)
-                text = max((line["text"] for line in copies), key=len)
-                if gain:
-                    stats.update(values)
-                else:
-                    stats.subtract(values)
-                notes.append(f"{'Gain' if gain else 'Lose'} {name or sid} {text}"
-                             + ("" if values else " (outside score)"))
+        if sid and after[sid] != before[sid]:
+            _set_change(sid, (before[sid], after[sid]), sets.get(sid, {}), records, (data, assumptions),
+                        (stats, notes))
     return stats, notes
+
+
+def _set_change(sid, counts, summary, records, inputs, totals):
+    """Add to totals (stats, notes) the bonuses of set sid gained or lost between counts (before, after) pieces."""
+    data, assumptions = inputs
+    stats, notes = totals
+    gain = counts[1] > counts[0]
+    low, high = sorted(counts)
+    resolve = (((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
+               if gain else assumptions.get("KROLDOK_HEAL_PER_BLOCK"))
+    name = summary.get("name")
+    effects = []
+    for item in records:
+        if item.get("set_id") == sid:
+            name = item.get("set_name") or name
+            effects.extend(item.get("set_lines") or [])
+    effects.extend(summary.get("active_lines") or [])
+    if not effects or (not gain and summary.get("active") and not summary.get("active_lines")):
+        notes.append(f"{name or sid} has an unknown set threshold outside the score.")
+    for n, copies in set_effects(effects):
+        if n is None:
+            notes.append(f"{name or sid} has an unknown set threshold outside the score.")
+        elif low < n <= high:
+            # A partial record can supply the piece count while another supplies the stats.
+            values = max((mm.set_line_stats(line, resolve, assumptions) for line in copies), key=len)
+            text = max((line["text"] for line in copies), key=len)
+            if gain:
+                stats.update(values)
+            else:
+                stats.subtract(values)
+            notes.append(f"{'Gain' if gain else 'Lose'} {name or sid} {text}"
+                         + ("" if values else " (outside score)"))
 
 
 def compare_copies(goal, plan, metrics, candidates):

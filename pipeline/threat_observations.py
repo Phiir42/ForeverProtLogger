@@ -226,21 +226,7 @@ def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_c
             continue
         t0, v0, first_reading = begin
         lo, hi = start + t0 + lag, start + t + lag
-        on, other, free = collections.OrderedDict(), collections.Counter(), collections.Counter()
-        a = bisect.bisect_right(events, lo, key=event_time)
-        b = bisect.bisect_right(events, hi, lo=a, key=event_time)
-        for e in events[a:b]:
-            if e["kind"] in ("died", "player_aura", "header"):
-                continue
-            if guid is not None and e["dst"] == guid and e["kind"] in ("damage", "miss", "aura"):
-                key = e["ability"] + (" (miss)" if e["kind"] == "miss" else "")
-                s = on.setdefault(key, dict(n=0, amount=0, school=e["school"]))
-                s["n"] += 1
-                s["amount"] += e["amount"]
-            elif e["kind"] == "cast" and e["ability"] in no_threat_casts and e["dst"] in (None, "", NO_GUID):
-                free[e["ability"] + " (cast)"] += 1
-            elif e["kind"] in ("heal", "energize") or (e["kind"] == "cast" and e["dst"] != guid):
-                other[e["ability"] + " (" + e["kind"] + ")"] += 1     # threat spread over every mob
+        on, other, free = _interval_events(events, lo, hi, guid, no_threat_casts)
         v1 = vals.get("value")
         delta = (v1 - v0) if v0 is not None and v1 is not None else None
         death = died_at.get(guid) if guid is not None else None
@@ -256,6 +242,28 @@ def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_c
                          died=death is not None and lo < death <= hi, stale=death is not None and death <= lo,
                          first=first_reading, late=late))
     return rows, spans
+
+
+def _interval_events(events, lo, hi, guid, no_threat_casts):
+    """(by ability on the target, spread threat by ability, casts measured to add no threat) of the events in
+    (lo, hi]."""
+    on, other, free = collections.OrderedDict(), collections.Counter(), collections.Counter()
+    a = bisect.bisect_right(events, lo, key=event_time)
+    b = bisect.bisect_right(events, hi, lo=a, key=event_time)
+    for e in events[a:b]:
+        kind = e["kind"]
+        if kind in ("died", "player_aura", "header"):
+            continue
+        if guid is not None and e["dst"] == guid and kind in ("damage", "miss", "aura"):
+            key = e["ability"] + (" (miss)" if kind == "miss" else "")
+            s = on.setdefault(key, dict(n=0, amount=0, school=e["school"]))
+            s["n"] += 1
+            s["amount"] += e["amount"]
+        elif kind == "cast" and e["ability"] in no_threat_casts and e["dst"] in (None, "", NO_GUID):
+            free[e["ability"] + " (cast)"] += 1
+        elif kind in ("heal", "energize") or (kind == "cast" and e["dst"] != guid):
+            other[e["ability"] + " (" + kind + ")"] += 1     # threat spread over every mob
+    return on, other, free
 
 
 def usable(row):
@@ -479,6 +487,46 @@ def print_summary(ratios, out):
         print(f"  {name:28s} {s['n']:4d} {tot:18.3f} {statistics.median(s['ratios']):8.3f} {sd:7.3f}", file=out)
 
 
+def _print_rf(all_rows, db, consts, out):
+    """Print the Righteous Fury fit of white swings and plain Holy damage with it up and down, and the excluded
+    intervals."""
+    print("\nRighteous Fury: white swings and plain Holy damage ("
+          + ", ".join(consts["threat_join"]["rf_check"]["holy"]) + "), fitted together.", file=out)
+    by_state = collections.defaultdict(list)
+    for row in all_rows:
+        by_state[row["rf_state"]].append(row)
+    tooltip = rf_tooltip(db, consts)
+    for state in ("up", "down"):
+        if state == "up" or by_state[state]:
+            print(f"  Righteous Fury {state}:", file=out)
+            for line in rf_lines(rf_fit(by_state[state], consts), tooltip, active=state == "up"):
+                print(line, file=out)
+    for state, description in (("changed", "Righteous Fury or Salvation changed"), ("salvation", "Salvation was up"),
+                               ("unknown", "starting buffs were unavailable")):
+        if by_state[state]:
+            print(f"  excluded {len(by_state[state])} interval(s) where {description}", file=out)
+
+
+def _print_lag_scan(data, tc, lag, single, options, out):
+    """Print how many threat changes have something of yours in their interval at each time shift of the scan."""
+    lo, hi, step = tc["lag_scan"]
+    n = int(round((hi - lo) / step))
+    print("\nTime shift scan: threat changes with something of yours on the target in their interval, and "
+          "intervals without a change that had nothing:", file=out)
+    scan = lag_scan(data, [round(lo + i * step, 3) for i in range(n + 1)], single, **options)
+    for r in scan:
+        a = f" ({r['changes_with_events'] / r['changes']:.0%})" if r["changes"] else ""
+        b = (f"{r['no_change_without_events']}/{r['no_change']} quiet intervals "
+             f"({r['no_change_without_events'] / r['no_change']:.0%})" if r["no_change"]
+             else "no interval without a change")
+        print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes{a}, {b}", file=out)
+    here = next((r["no_change"] for r in scan if abs(r["lag"] - lag) < 1e-9), None)
+    print("  Only an interval without a change can rule a shift out: a shift that moves later events into earlier "
+          "intervals still finds something of yours in every changed one. The addon stores a reading only when it "
+          "differs from the previous one, so such intervals are rare"
+          + (f" ({here} at {lag:+.2f} s)." if here is not None else "."), file=out)
+
+
 def write_csv(path, rows):
     """Write one CSV row per interval between two threat samples."""
     with open(path, "w", newline="", encoding="utf-8") as fh:
@@ -566,38 +614,9 @@ def run(db, consts, args, out=None, log_paths=None):
     print(f"\n{len(data)} pull(s) with samples and log lines; time shift {lag:+.2f} s (log time minus sample time)",
           file=out)
     print_summary(single_ability_ratios(all_rows), out)
-    print("\nRighteous Fury: white swings and plain Holy damage ("
-          + ", ".join(consts["threat_join"]["rf_check"]["holy"]) + "), fitted together.", file=out)
-    by_state = collections.defaultdict(list)
-    for row in all_rows:
-        by_state[row["rf_state"]].append(row)
-    tooltip = rf_tooltip(db, consts)
-    for state in ("up", "down"):
-        if state == "up" or by_state[state]:
-            print(f"  Righteous Fury {state}:", file=out)
-            for line in rf_lines(rf_fit(by_state[state], consts), tooltip, active=state == "up"):
-                print(line, file=out)
-    for state, description in (("changed", "Righteous Fury or Salvation changed"), ("salvation", "Salvation was up"),
-                               ("unknown", "starting buffs were unavailable")):
-        if by_state[state]:
-            print(f"  excluded {len(by_state[state])} interval(s) where {description}", file=out)
+    _print_rf(all_rows, db, consts, out)
     if args.lag_scan:
-        lo, hi, step = tc["lag_scan"]
-        n = int(round((hi - lo) / step))
-        print("\nTime shift scan: threat changes with something of yours on the target in their interval, and "
-              "intervals without a change that had nothing:", file=out)
-        scan = lag_scan(data, [round(lo + i * step, 3) for i in range(n + 1)], single, **options)
-        for r in scan:
-            a = f" ({r['changes_with_events'] / r['changes']:.0%})" if r["changes"] else ""
-            b = (f"{r['no_change_without_events']}/{r['no_change']} quiet intervals "
-                 f"({r['no_change_without_events'] / r['no_change']:.0%})" if r["no_change"]
-                 else "no interval without a change")
-            print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes{a}, {b}", file=out)
-        here = next((r["no_change"] for r in scan if abs(r["lag"] - lag) < 1e-9), None)
-        print("  Only an interval without a change can rule a shift out: a shift that moves later events into earlier "
-              "intervals still finds something of yours in every changed one. The addon stores a reading only when it "
-              "differs from the previous one, so such intervals are rare"
-              + (f" ({here} at {lag:+.2f} s)." if here is not None else "."), file=out)
+        _print_lag_scan(data, tc, lag, single, options, out)
     if args.csv:
         write_csv(args.csv, all_rows)
         print(f"wrote {args.csv}", file=out)

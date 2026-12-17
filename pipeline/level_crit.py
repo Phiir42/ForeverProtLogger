@@ -162,18 +162,30 @@ def within_logs(rows):
     return (100 * sxy / sxx, 100 * math.sqrt(var) / sxx) if sxx else (None, None)
 
 
+def _pct(c, n):
+    """c of n as a percent ± one binomial standard error."""
+    p = c / n
+    return f"{100 * p:.1f} ± {100 * math.sqrt(p * (1 - p) / n):.1f}"
+
+
 def report(rows, per_point):
     """Lines on how the enemies' crit chance on you changes with the level gap: the slope within each log for all gaps
     and for enemies at or below your level, and the fit against the sheet's crit chance."""
-    def pct(c, n):
-        p = c / n
-        return f"{100 * p:.1f} ± {100 * math.sqrt(p * (1 - p) / n):.1f}"
     known = [r for r in rows if r[3]]
     lines = [f"{len(rows)} attacks, {len(known)} with your level known."]
     for label, sel in (("all gaps", known), ("enemy at or below your level", [r for r in known if r[3] >= r[2]])):
         k, se = within_logs(sel)
         if k is not None:
             lines.append(f"Within each log, {label}: {k:+.4f} ± {se:.4f} crit points per skill point")
+    lines += _sheet_fit(known, per_point)
+    lines += _gap_table(known, per_point)
+    lines += _log_table(known)
+    return "\n".join(lines)
+
+
+def _sheet_fit(known, per_point):
+    """The fit of crits against the sheet crit chance plus a per-point rule."""
+    lines = []
     sheet = [r for r in known if r[5] is not None]
     if sheet:
         den = sum((5 * (r[3] - r[2])) ** 2 for r in sheet)
@@ -184,6 +196,12 @@ def report(rows, per_point):
                      f"the sheet "
                      f"+ {per_point} per point "
                      f"{sum(r[5] / 100 + per_point / 100 * 5 * (r[3] - r[2]) for r in sheet):.1f}")
+    return lines
+
+
+def _gap_table(known, per_point):
+    """Crit rate by level gap against the sheet."""
+    lines = []
     lines += ["", "| Gap (your level − enemy's) | Attacks | Crit % | With a sheet | Crits | Sheet | Sheet + rule |",
               "|---|---:|---:|---:|---:|---:|---:|"]
     for lo, hi, label in ((-99, -1, "enemy higher"), (0, 0, "0"), (1, 2, "1–2"), (3, 5, "3–5"), (6, 10, "6–10"),
@@ -194,7 +212,13 @@ def report(rows, per_point):
         s = [r for r in q if r[5] is not None]
         tail = (f"{len(s)} | {sum(r[4] for r in s)} | {sum(r[5] for r in s) / 100:.1f} | "
                 f"{sum(r[5] / 100 + per_point / 100 * 5 * (r[3] - r[2]) for r in s):.1f}") if s else " | | | "
-        lines.append(f"| {label} | {len(q)} | {pct(sum(r[4] for r in q), len(q))} | {tail} |")
+        lines.append(f"| {label} | {len(q)} | {_pct(sum(r[4] for r in q), len(q))} | {tail} |")
+    return lines
+
+
+def _log_table(known):
+    """Crit rate per log and your level, for groups of at least 100 attacks."""
+    lines = []
     lines += ["", "| Log | Your level | Attacks | Enemy level (median) | Crit % |", "|---|---:|---:|---:|---:|"]
     groups = collections.defaultdict(list)
     for r in known:
@@ -202,8 +226,8 @@ def report(rows, per_point):
     for (log, mine), q in sorted(groups.items()):
         if len(q) >= 100:
             lines.append(f"| {log} | {mine} | {len(q)} | {statistics.median(r[2] for r in q):.0f} | "
-                         f"{pct(sum(r[4] for r in q), len(q))} |")
-    return "\n".join(lines)
+                         f"{_pct(sum(r[4] for r in q), len(q))} |")
+    return lines
 
 
 def main():

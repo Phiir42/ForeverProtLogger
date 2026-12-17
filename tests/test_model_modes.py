@@ -22,6 +22,7 @@ import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import forever_prot_weights_model as m
 import local_data
 from model import model_modes as mm
+from model import weights_cli
 
 
 def V(v, src="test"):
@@ -235,7 +236,7 @@ class Gear(unittest.TestCase):
 
     def gear(self):
         buf = io.StringIO()
-        rows = mm.gear(m, self.data, self.d, None, buf)
+        rows = weights_cli.gear(m, self.data, self.d, None, buf)
         return rows, buf.getvalue()
 
     def test_ring_against_the_weaker_ring(self):
@@ -518,7 +519,7 @@ class SkippedPulls(unittest.TestCase):
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(data, f)
             buf = io.StringIO()
-            mm.main(["--inputs", p, "--per-pull"], m, out=buf)
+            weights_cli.main(["--inputs", p, "--per-pull"], m, out=buf)
         self.assertIn("pulls left out (2): a pull of 10.0 s: no start mana or length in the inputs; #18: shorter "
                       "than 5 s", buf.getvalue())
         self.assertIn("2 pulls, 2 left out); CHAR recorded", buf.getvalue())
@@ -528,7 +529,7 @@ class SkippedPulls(unittest.TestCase):
 class Cli(unittest.TestCase):
     def test_needs_inputs(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            mm.main(["--per-pull"], m, out=io.StringIO())
+            weights_cli.main(["--per-pull"], m, out=io.StringIO())
 
     def test_runs_on_a_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -536,7 +537,7 @@ class Cli(unittest.TestCase):
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(inputs_file(selection={"pull_levels": [45]}), f)
             buf = io.StringIO()
-            self.assertEqual(mm.main(["--inputs", p, "--per-pull"], m, out=buf), 0)
+            self.assertEqual(weights_cli.main(["--inputs", p, "--per-pull"], m, out=buf), 0)
             text = buf.getvalue()
             self.assertIn("(averaged over 2 pulls)", text)
             self.assertIn("5-mob pull", text)
@@ -579,14 +580,14 @@ class RealInputs(unittest.TestCase):
 
     def test_gear(self):
         buf = io.StringIO()
-        mm.main(["--inputs", self.path, "--gear"], m, out=buf)
+        weights_cli.main(["--inputs", self.path, "--gear"], m, out=buf)
         text = buf.getvalue()
         self.assertIn("General-purpose weights", text)
         self.assertIn("Upgrades (", text)
 
     def test_per_pull_buff_independent(self):
         buf = io.StringIO()
-        mm.main(["--inputs", self.path, "--char", "buff-independent", "--per-pull"], m, out=buf)
+        weights_cli.main(["--inputs", self.path, "--char", "buff-independent", "--per-pull"], m, out=buf)
         self.assertIn("averaged over 17 pulls", buf.getvalue())
         self.assertIn("pulls left out (2): #18: the log has only 0.023 s of it", buf.getvalue())
         self.assertIn("#19: not in the logs", buf.getvalue())

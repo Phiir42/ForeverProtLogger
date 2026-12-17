@@ -57,5 +57,32 @@ class Policies(unittest.TestCase):
         self.assertEqual(set(dt.SHARES), set(dt.COOLDOWNS))
 
 
+def report_row(i, band):
+    """A replayed pull with every policy measured in both scenes; values differ by pull and policy."""
+    def measured(k):
+        return dict(survival=0.1 + 0.01 * i + 0.002 * k, died=0.01 * (i % 2), lowest=0.4 + 0.03 * i - 0.001 * k,
+                    taken=1000.0 + 50 * i - 3 * k, threat=5000.0 + 80 * i + 7 * k, mana_end=900 - 20 * i,
+                    at_risk=1.5 + 0.1 * i, seconds=30.0 + i, **{"uses " + n: 0.2 * (k % 3) for n in dt.DEFENSIVE})
+    scenes = {scene: {key: measured(k) for k, key in enumerate(dt.policy_keys())}
+              for scene in ("healer gone", "as recorded")}
+    return dict(log=f"log{i % 2}", start=f"2026-12-14T23:{i:02d}:00", band=band, level=50, enemy_level=48 + i % 4,
+                scenes=scenes)
+
+
+class Report(unittest.TestCase):
+    def test_report_has_a_table_per_scene_and_band_and_the_carried_cooldowns(self):
+        rows = [report_row(i, band) for i, band in enumerate(ps_bands() * 2)]
+        text = "\n".join(dt.report(rows))
+        self.assertIn("## Healer gone, all bands", text)
+        self.assertIn("## As recorded, all bands", text)
+        self.assertIn("## Cooldowns carried between pulls, as recorded", text)
+        rule = dt.policy_keys()[1]
+        self.assertRegex(text, rf"\| {re.escape(rule)} \| [+-]\d")
+
+
+def ps_bands():
+    return list(dt.st.BANDS)
+
+
 if __name__ == "__main__":
     unittest.main()

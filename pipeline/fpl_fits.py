@@ -254,16 +254,7 @@ def tooltip_series(snaps, snap, consts):
         tv_now = tooltip_value(cur, tip) if cur and not cur.get("tooltip_inferred") else None
         if not tv_now:
             continue
-        groups = collections.defaultdict(lambda: collections.defaultdict(set))   # (level, talents) -> sp -> values
-        for s in snaps:
-            if not (s.get("complete") and s.get("stats")):
-                continue
-            rec = spellbook(s).get(tip["spell"])
-            if not rec or rec.get("rank") != cur.get("rank") or rec.get("tooltip_inferred"):
-                continue
-            tv, sp = tooltip_value(rec, tip), holy_sp(s)
-            if tv is not None and sp is not None:
-                groups[(level_of(s), talent_key(s))][sp].add(round(tv[0], 4))
+        groups = _tooltip_groups(snaps, tip, cur)
         e = dict(spell=tip["spell"], rank=cur.get("rank"), value_now=tv_now[0], sp_now=holy_sp(snap), level_now=lvl_now,
                  other_tick=tv_now[2], rounding_sd=round(tv_now[1], 4),
                  points=[dict(level=g[0], talents_as_now=g[1] == tal_now, sp=sp, values=sorted(v))
@@ -271,39 +262,58 @@ def tooltip_series(snaps, snap, consts):
                          for sp, v in sorted(d.items())])
         if any(len(v) > 1 for d in groups.values() for v in d.values()):
             e["note"] = "tooltips disagree at the same level, talents and spell power"
-            out[name] = e
-            continue
-        sxx = sxy = 0.0
-        used, n_sp = [], 0
-        for g, d in groups.items():
-            if len(d) < 2:
-                continue
-            xs = sorted(d)
-            ys = [next(iter(d[x])) for x in xs]
-            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-            sxx += sum((x - mx) ** 2 for x in xs)
-            sxy += sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-            used.append((g, xs, ys, mx, my))
-            n_sp += len(xs)
-        if sxx > 0:
-            b = sxy / sxx
-            se = tv_now[1] / math.sqrt(sxx)               # from the tooltips' rounding
-            dof = n_sp - len(used) - 1
-            if dof > 0:
-                rss = sum((y - my - b * (x - mx)) ** 2 for g, xs, ys, mx, my in used for x, y in zip(xs, ys))
-                se = max(se, math.sqrt(rss / dof / sxx))
-            by_level = collections.defaultdict(list)
-            for (lvl, _), d in groups.items():
-                by_level[lvl] += [next(iter(v)) - b * x for x, v in d.items()]
-            b0 = {lvl: sum(v) / len(v) for lvl, v in by_level.items()}
-            lv_used = sorted({g[0] for g, *_ in used}, key=lambda x: x or 0)
-            e.update(coef=b, coef_se=se, n_sp=n_sp, base0=b0.get(lvl_now), base0_by_level=dict(sorted(b0.items())),
-                     scope=("level " if len(lv_used) == 1 else "levels ") + ", ".join(str(x) for x in lv_used)
-                     + (" (each talent set apart)" if len(used) > len(lv_used) else ""))
         else:
-            e["scope"] = "no level and talent set has two spell powers"
+            e.update(_coefficient_fit(groups, tv_now[1], lvl_now))
         out[name] = e
     return out
+
+
+def _tooltip_groups(snaps, tip, cur):
+    """{(level, talent key): {spell power: tooltip values}} of complete snapshots with the current rank."""
+    groups = collections.defaultdict(lambda: collections.defaultdict(set))
+    for s in snaps:
+        if not (s.get("complete") and s.get("stats")):
+            continue
+        rec = spellbook(s).get(tip["spell"])
+        if not rec or rec.get("rank") != cur.get("rank") or rec.get("tooltip_inferred"):
+            continue
+        tv, sp = tooltip_value(rec, tip), holy_sp(s)
+        if tv is not None and sp is not None:
+            groups[(level_of(s), talent_key(s))][sp].add(round(tv[0], 4))
+    return groups
+
+
+def _coefficient_fit(groups, rounding_sd, lvl_now):
+    """The spell power coefficient fitted within each level and talent set, its error (at least the tooltips'
+    rounding), and the damage at 0 spell power by level; or the scope note when no group has two spell powers."""
+    sxx = sxy = 0.0
+    used, n_sp = [], 0
+    for g, d in groups.items():
+        if len(d) < 2:
+            continue
+        xs = sorted(d)
+        ys = [next(iter(d[x])) for x in xs]
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        sxx += sum((x - mx) ** 2 for x in xs)
+        sxy += sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+        used.append((g, xs, ys, mx, my))
+        n_sp += len(xs)
+    if sxx <= 0:
+        return dict(scope="no level and talent set has two spell powers")
+    b = sxy / sxx
+    se = rounding_sd / math.sqrt(sxx)               # from the tooltips' rounding
+    dof = n_sp - len(used) - 1
+    if dof > 0:
+        rss = sum((y - my - b * (x - mx)) ** 2 for g, xs, ys, mx, my in used for x, y in zip(xs, ys))
+        se = max(se, math.sqrt(rss / dof / sxx))
+    by_level = collections.defaultdict(list)
+    for (lvl, _), d in groups.items():
+        by_level[lvl] += [next(iter(v)) - b * x for x, v in d.items()]
+    b0 = {lvl: sum(v) / len(v) for lvl, v in by_level.items()}
+    lv_used = sorted({g[0] for g, *_ in used}, key=lambda x: x or 0)
+    return dict(coef=b, coef_se=se, n_sp=n_sp, base0=b0.get(lvl_now), base0_by_level=dict(sorted(b0.items())),
+                scope=("level " if len(lv_used) == 1 else "levels ") + ", ".join(str(x) for x in lv_used)
+                + (" (each talent set apart)" if len(used) > len(lv_used) else ""))
 
 
 def tooltip_level_shift(tip, pull_level):

@@ -818,9 +818,9 @@ SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.
 
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) > 1:          # --inputs, --char, --per-pull, --gear: see model_modes.py
-        from model import model_modes
-        sys.exit(model_modes.main(sys.argv[1:], sys.modules[__name__]))
+    if len(sys.argv) > 1:          # --inputs, --char, --per-pull, --gear: see weights_cli.py
+        from model import weights_cli
+        sys.exit(weights_cli.main(sys.argv[1:], sys.modules[__name__]))
     for label, kw in SCENARIOS:
         m = model(**kw)
         print(label, {k: round(float(v), 2) for k, v in m['weights'].items()})

@@ -216,6 +216,24 @@ def report(rows):
     yield (f"{len(rows)} recorded pulls, each replayed with your casts and with the Auto objective's order, same "
            "dice. Cells are advice minus your casts, mean per pull ± two standard errors across pulls. Damage taken, "
            "threat and damage dealt are percent of your casts' total; lowest health is points of maximum health.")
+    yield from _outcome_tables(rows)
+    yield from _deciding_tables(rows)
+    yield ""
+    yield "## Pulls where the advice did worst on health"
+    yield ""
+    yield "| Zone | Start | Pack | Grouped | Your lowest | Advice lowest | Taken % | Threat % |"
+    yield "| --- | --- | --- | --- | ---: | ---: | ---: | ---: |"
+    tracked = [r for r in rows if r["recorded"]["lowest"] is not None and r["advice"]["lowest"] is not None]
+    for r in sorted(tracked, key=lambda r: r["advice"]["lowest"] - r["recorded"]["lowest"])[:15]:
+        a, y = r["advice"], r["recorded"]
+        yield (f"| {r['zone']} | {str(r['start'])[:16]} | {r['band']} | {'yes' if r['grouped'] else 'no'} | "
+               f"{100 * y['lowest']:.0f}% | {100 * a['lowest']:.0f}% | "
+               f"{100 * (a['taken'] - y['taken']) / max(y['taken'], 1):+.1f} | "
+               f"{100 * (a['threat'] - y['threat']) / max(y['threat'], 1):+.1f} |")
+
+
+def _outcome_tables(rows):
+    """The outcome tables by group, with the advice pressed after your median wait and at once."""
     yield ""
     yield "## Outcome by group"
     yield ""
@@ -243,6 +261,10 @@ def report(rows):
         cells = [_cell(*_paired(subset, key, rel), scale, digits) for key, _, rel, scale, digits in SHOWN]
         yield (f"| {label} | {len(subset)} | {tally['helped']} | {tally['hurt']} | {tally['same']} | "
                + " | ".join(cells) + " |")
+
+
+def _deciding_tables(rows):
+    """What decided each pull, and casts per pull against yours."""
     yield ""
     yield "## What decided each pull"
     yield ""
@@ -268,15 +290,3 @@ def report(rows):
             adv = statistics.mean(r["advice"]["casts"].get(n, 0) for r in subset)
             cells.append(f"{yours:.1f} → {adv:.1f}")
         yield f"| {label} | " + " | ".join(cells) + " |"
-    yield ""
-    yield "## Pulls where the advice did worst on health"
-    yield ""
-    yield "| Zone | Start | Pack | Grouped | Your lowest | Advice lowest | Taken % | Threat % |"
-    yield "| --- | --- | --- | --- | ---: | ---: | ---: | ---: |"
-    tracked = [r for r in rows if r["recorded"]["lowest"] is not None and r["advice"]["lowest"] is not None]
-    for r in sorted(tracked, key=lambda r: r["advice"]["lowest"] - r["recorded"]["lowest"])[:15]:
-        a, y = r["advice"], r["recorded"]
-        yield (f"| {r['zone']} | {str(r['start'])[:16]} | {r['band']} | {'yes' if r['grouped'] else 'no'} | "
-               f"{100 * y['lowest']:.0f}% | {100 * a['lowest']:.0f}% | "
-               f"{100 * (a['taken'] - y['taken']) / max(y['taken'], 1):+.1f} | "
-               f"{100 * (a['threat'] - y['threat']) / max(y['threat'], 1):+.1f} |")

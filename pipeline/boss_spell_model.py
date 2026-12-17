@@ -352,59 +352,76 @@ def script_casts(text, script):
     and after the cast, and AddCombatAction(ACTION, first) with ResetCombatAction(action, repeat) after the cast.
     Casts outside a timer (on aggro, at a health threshold) are left out."""
     enum = {name: int(value) for name, value in re.findall(r"\b(SPELL_\w+)\s*=\s*(\d+)", text)}
-    m = re.search(r'Name\s*=\s*"%s";\s*\w+->GetAI\s*=\s*&(\w+);' % re.escape(script), text)
-    if not m:
+    body = _script_body(text, script)
+    if body is None:
         return []
-    m = re.search(r"\b%s\s*\([^)]*\)\s*\{[^}]*?new\s+(\w+)\s*\(" % re.escape(m.group(1)), text)
-    if not m:
-        return []
-    start = re.search(r"struct\s+%s\b" % re.escape(m.group(1)), text)
-    if not start:
-        return []
-    end = text.find("\n};", start.end())
-    body = text[start.start():end if end > 0 else len(text)]
     out = []
     for cast in re.finditer(r"DoCastSpellIfCan\(\s*([^,]+?),\s*(SPELL_\w+)", body):
         target, name = cast.group(1).strip(), cast.group(2)
         if name not in enum:
             continue
         before = body[:cast.start()]
-        timer = list(re.finditer(r"if\s*\(\s*(m_ui\w+Timer)\s*<=?\s*u?i?[dD]iff\s*\)", before))
-        action = list(re.finditer(r"case\s+(\w+)\s*:", before))
-        first = repeat = None
-        if timer and (not action or timer[-1].start() > action[-1].start()) and cast.start() - timer[-1].end() < 400:
-            var = timer[-1].group(1)
-            init = re.search(r"\b%s\s*=\s*([^;]+);" % var, body)
-            after = re.search(r"\b%s\s*=\s*([^;]+);" % var, body[cast.end():])
-            first = init and _millis(init.group(1))
-            repeat = after and _millis(after.group(1))
-        elif action and cast.start() - action[-1].end() < 400:
-            act = action[-1].group(1)
-            add = re.search(r"AddCombatAction\(\s*%s\s*,\s*([^;]+)\);" % act, body)
-            if add:
-                args = [a.strip() for a in re.split(r",(?![^(]*\))", add.group(1))]
-                if len(args) == 2 and _millis(args[0]) and _millis(args[1]):
-                    first = (_millis(args[0])[0], _millis(args[1])[0])
-                elif args and args[0] not in ("true", "false"):
-                    first = _millis(args[0])
-            after = re.search(r"ResetCombatAction\(\s*\w+\s*,\s*([^;]+)\);", body[cast.end():])
-            repeat = after and _millis(after.group(1))
+        first, repeat = _cast_timers(body, before, cast)
         if not first:
             continue
-        near = before[-300:]
-        pick = re.findall(r"SelectAttackingTarget\(\s*ATTACKING_TARGET_(\w+)\s*,\s*(\d+)", near)
-        if target in ("m_creature", "nullptr"):
-            who = "self"
-        elif "GetVictim" in target or (pick and pick[-1][0] == "TOPAGGRO"):
-            who = "victim"
-        elif pick and pick[-1][0] == "RANDOM":
-            who = "not tank" if pick[-1][1] != "0" else "random"
-        else:
-            who = "random"
         if all(enum[name] != c[0] for c in out):
             # A spell cast from two places (Dathrohan's Mind Blast in both forms) keeps its first timer.
-            out.append((enum[name], first, repeat, who))
+            out.append((enum[name], first, repeat, _cast_target(target, before[-300:])))
     return out
+
+
+def _script_body(text, script):
+    """The source of the AI struct registered as `script`, or None when the registration can't be followed."""
+    m = re.search(r'Name\s*=\s*"%s";\s*\w+->GetAI\s*=\s*&(\w+);' % re.escape(script), text)
+    if not m:
+        return None
+    m = re.search(r"\b%s\s*\([^)]*\)\s*\{[^}]*?new\s+(\w+)\s*\(" % re.escape(m.group(1)), text)
+    if not m:
+        return None
+    start = re.search(r"struct\s+%s\b" % re.escape(m.group(1)), text)
+    if not start:
+        return None
+    end = text.find("\n};", start.end())
+    return text[start.start():end if end > 0 else len(text)]
+
+
+def _cast_timers(body, before, cast):
+    """(first, repeat) in ms ranges of a cast: from the m_ui...Timer within 400 characters before it, or from the
+    combat action case it sits in."""
+    timer = list(re.finditer(r"if\s*\(\s*(m_ui\w+Timer)\s*<=?\s*u?i?[dD]iff\s*\)", before))
+    action = list(re.finditer(r"case\s+(\w+)\s*:", before))
+    first = repeat = None
+    if timer and (not action or timer[-1].start() > action[-1].start()) and cast.start() - timer[-1].end() < 400:
+        var = timer[-1].group(1)
+        init = re.search(r"\b%s\s*=\s*([^;]+);" % var, body)
+        after = re.search(r"\b%s\s*=\s*([^;]+);" % var, body[cast.end():])
+        first = init and _millis(init.group(1))
+        repeat = after and _millis(after.group(1))
+    elif action and cast.start() - action[-1].end() < 400:
+        act = action[-1].group(1)
+        add = re.search(r"AddCombatAction\(\s*%s\s*,\s*([^;]+)\);" % act, body)
+        if add:
+            args = [a.strip() for a in re.split(r",(?![^(]*\))", add.group(1))]
+            if len(args) == 2 and _millis(args[0]) and _millis(args[1]):
+                first = (_millis(args[0])[0], _millis(args[1])[0])
+            elif args and args[0] not in ("true", "false"):
+                first = _millis(args[0])
+        after = re.search(r"ResetCombatAction\(\s*\w+\s*,\s*([^;]+)\);", body[cast.end():])
+        repeat = after and _millis(after.group(1))
+    return first, repeat
+
+
+def _cast_target(target, near):
+    """Who a cast hits: "self", "victim", "not tank" or "random", from its target expression and the target
+    selection in the 300 characters before it."""
+    pick = re.findall(r"SelectAttackingTarget\(\s*ATTACKING_TARGET_(\w+)\s*,\s*(\d+)", near)
+    if target in ("m_creature", "nullptr"):
+        return "self"
+    if "GetVictim" in target or (pick and pick[-1][0] == "TOPAGGRO"):
+        return "victim"
+    if pick and pick[-1][0] == "RANDOM":
+        return "not tank" if pick[-1][1] != "0" else "random"
+    return "random"
 
 
 def script_files(root):

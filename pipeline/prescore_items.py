@@ -72,14 +72,7 @@ def enhancements(cache, spec, equipped=()):
         filled = [s for s in slots if s in worn and (worn[s].get("item_level") or 0) >= low] if slots else None
         n = len(filled) if slots else e.get("count", 1)
         net = {k: n * v for k, v in e["stats"].items()}
-        lost = []
-        for slot in filled or []:
-            for k, v in (worn[slot].get("enchant") or {}).items():
-                net[k] = net.get(k, 0) - v
-            unread = [t for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
-            lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)" for t in unread]
-            if not unread and not worn[slot].get("enchant") and bis.enchant_id(worn[slot].get("link")):
-                lost.append(f"replaces an enchant on {worn[slot].get('name')} the export couldn't read (not counted)")
+        lost = _replaced_enchants(worn, filled or [], net)
         cells = []
         for p in cache["profiles"]:
             w = p["weights"]
@@ -88,6 +81,20 @@ def enhancements(cache, spec, equipped=()):
         note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
         rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
     return rows
+
+
+def _replaced_enchants(worn, slots, net):
+    """Take the stats of the enchants an enchant replaces on the worn items in slots off net; return notes on
+    replaced enchants the export couldn't read."""
+    lost = []
+    for slot in slots:
+        for k, v in (worn[slot].get("enchant") or {}).items():
+            net[k] = net.get(k, 0) - v
+        unread = [t for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
+        lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)" for t in unread]
+        if not unread and not worn[slot].get("enchant") and bis.enchant_id(worn[slot].get("link")):
+            lost.append(f"replaces an enchant on {worn[slot].get('name')} the export couldn't read (not counted)")
+    return lost
 
 
 def enhancement_table(cache, rows):

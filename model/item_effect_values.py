@@ -26,52 +26,65 @@ def equivalents(effect, r, proc_rate, uptime):
             return {}
         up = 1.0 if effect["trigger"] == "equip" else uptime(effect, r)
         return {"Extra attack chance": effect["percent"] / 100 * up} if up > 0 else {}
-    if kind == "spell_taken":
-        rate = proc_rate(effect, r)
-        if rate <= 0:
-            return {}
-        covered = min(1.0, (effect.get("targets") or 1) / max(1.0, r.get("n_mobs") or 1))
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        return {"Threat (%)": effect["percent"] * SPELL_THREAT_SHARE * covered * up}
     if kind == "ability_mod":
         return paladin_mods.equivalents(effect, r)
-    if kind == "melee_immune":
-        rate = proc_rate(effect, r)
-        phys = r.get("phys_dps") or 0.0
-        share = phys / (phys + (r.get("magic_dps") or 0.0)) if phys else 0.0
-        return {"Incoming damage (%)": -100 * share * (1 - pow(2.718281828,
-            -rate * effect["seconds"]))} if rate > 0 else {}
-    if kind == "enemy_stun":
-        rate = proc_rate(effect, r)
-        if rate <= 0 or r.get("boss") or not r.get("n_mobs"):
-            return {}
-        covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
-        if effect.get("only_vs"):
-            covered *= r["types"].get(effect["only_vs"], 0.0)
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        return {"Incoming damage (%)": -100 * covered * up}
-    if kind in ("enemy_silence", "enemy_disarm"):
-        rate = proc_rate(effect, r)
-        if rate <= 0 or r.get("boss") or not r.get("n_mobs"):
-            return {}
-        phys, magic = r.get("phys_dps") or 0.0, r.get("magic_dps") or 0.0
-        if phys + magic <= 0:
-            return {}
-        covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        if kind == "enemy_silence":
-            share = magic / (phys + magic)
-        else:
-            armed = r["types"].get("Humanoid", 0.0) if r.get("types") else 0.5
-            share = DISARM_CUT * armed * phys / (phys + magic)
-        return {"Incoming damage (%)": -100 * covered * up * share}
-    if kind == "enemy_ap":
-        rate = proc_rate(effect, r)
-        if rate <= 0 or not r.get("phys_dps") or not r.get("n_mobs"):
-            return {}
-        per_mob = r["phys_dps"] / r["n_mobs"]
-        share = min(1.0, (effect["amount"] / AP_PER_DPS) / max(1e-9, per_mob))
-        covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
-        up = 1 - pow(2.718281828, -rate * effect["seconds"])
-        return {"Incoming damage (%)": -100 * share * covered * up}
-    return {}
+    by_rate = _BY_RATE.get(kind)
+    if by_rate is None:
+        return {}
+    rate = proc_rate(effect, r)
+    return by_rate(effect, r, rate) if rate > 0 else {}
+
+
+def _uptime(rate, seconds):
+    """The share of time an effect lasting seconds is up when it starts rate times a second (Poisson)."""
+    return 1 - pow(2.718281828, -rate * seconds)
+
+
+def _spell_taken(effect, r, rate):
+    covered = min(1.0, (effect.get("targets") or 1) / max(1.0, r.get("n_mobs") or 1))
+    return {"Threat (%)": effect["percent"] * SPELL_THREAT_SHARE * covered * _uptime(rate, effect["seconds"])}
+
+
+def _melee_immune(effect, r, rate):
+    phys = r.get("phys_dps") or 0.0
+    share = phys / (phys + (r.get("magic_dps") or 0.0)) if phys else 0.0
+    return {"Incoming damage (%)": -100 * share * _uptime(rate, effect["seconds"])}
+
+
+def _enemy_stun(effect, r, rate):
+    if r.get("boss") or not r.get("n_mobs"):
+        return {}
+    covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
+    if effect.get("only_vs"):
+        covered *= r["types"].get(effect["only_vs"], 0.0)
+    return {"Incoming damage (%)": -100 * covered * _uptime(rate, effect["seconds"])}
+
+
+def _enemy_silence_disarm(effect, r, rate):
+    if r.get("boss") or not r.get("n_mobs"):
+        return {}
+    phys, magic = r.get("phys_dps") or 0.0, r.get("magic_dps") or 0.0
+    if phys + magic <= 0:
+        return {}
+    covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
+    up = _uptime(rate, effect["seconds"])
+    if effect["kind"] == "enemy_silence":
+        share = magic / (phys + magic)
+    else:
+        armed = r["types"].get("Humanoid", 0.0) if r.get("types") else 0.5
+        share = DISARM_CUT * armed * phys / (phys + magic)
+    return {"Incoming damage (%)": -100 * covered * up * share}
+
+
+def _enemy_ap(effect, r, rate):
+    if not r.get("phys_dps") or not r.get("n_mobs"):
+        return {}
+    per_mob = r["phys_dps"] / r["n_mobs"]
+    share = min(1.0, (effect["amount"] / AP_PER_DPS) / max(1e-9, per_mob))
+    covered = min(1.0, (effect.get("targets") or 1) / r["n_mobs"])
+    return {"Incoming damage (%)": -100 * share * covered * _uptime(rate, effect["seconds"])}
+
+
+# Swap stats of the kinds valued from their proc or use rate, given a positive rate.
+_BY_RATE = dict(spell_taken=_spell_taken, melee_immune=_melee_immune, enemy_stun=_enemy_stun,
+                enemy_silence=_enemy_silence_disarm, enemy_disarm=_enemy_silence_disarm, enemy_ap=_enemy_ap)

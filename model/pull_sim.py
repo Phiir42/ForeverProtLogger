@@ -164,6 +164,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return False
         if check_mana and self.mana + EPS < spell.cost:
             return False
+        return self.target_allows(name, spell, now)
+
+    def target_allows(self, name, spell, now):
+        """Whether the target, your movement and the spell's own condition allow casting name now."""
         if name in JUDGEMENTS:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
