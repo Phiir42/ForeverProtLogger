@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.142 (2026-12-17)
+
+### Added
+
+- Workarounds.lua samples, once a second in a pull, whether Holy Strike's range answer on the target changes
+  (`events_<place>.reach`). A target that falls under 20% health (Hammer of Wrath turns usable) and then leaves
+  melee range is most likely fleeing; this shows whether that range answer is readable in combat.
+
 ## 0.5.141 (2026-12-17)
 
 ### Added
