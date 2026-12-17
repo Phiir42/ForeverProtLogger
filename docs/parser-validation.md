@@ -11,6 +11,40 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Seal of the Crusader before the pull, 17 December 2026
+
+During the 16 December Maraudon run the panel never showed Seal of the Crusader. Three things kept it out. Inside
+a dungeon `R.canCrusade` looked up the target's lifetime by name, which the game hides there (every target GUID
+and name in the run's 18 pull records was secret; only party members read plain). The in-combat seal plan needs
+a time-to-death estimate from the target's health, which is secret in combat everywhere. And the order search
+only tried Crusader cast in combat, at the cost of a global cooldown and the reseal of Fury.
+
+`live_encounters.prepull_check` plays each band's installed order on its qualifying pulls twice: starting with
+Seal of Fury up, and starting with Seal of the Crusader up, so the first Judgement puts Crusader's debuff on the
+target and the order seals Fury again in combat. Eight seed blocks of four runs each, threat net of mana at 2.14
+threat per mana (0.53 carried times Consecration's return on 2-4 attackers), Maraudon export at snapshot 272
+(level 52), history of 16 December:
+
+| Band | Pulls | Net threat per pull | Survival cost change |
+|---|---|---|---|
+| 1 attacker | 10 | +655 +/- 62 | -0.004 +/- 0.002 |
+| 2-4 attackers | 37 | +773 +/- 37 | -0.013 +/- 0.004 |
+| 5+ attackers | 34 | -281 +/- 96 | -0.004 +/- 0.004 |
+| Pooled trash (`prepull_pick`) | 81 | +308 +/- 47 | -0.008 +/- 0.001 |
+| Single boss | 13 | +1,377 +/- 192 | -0.051 +/- 0.010 |
+
+Split at the median pull date (15 December 00:48), both halves pick Crusader for trash: +266 +/- 63 on 40 pulls
+and +321 +/- 74 on 41. The same Crusader cast in combat instead (the order search's opener) loses on single
+targets at every lifetime: -673 net threat per pull below 10 s, -585 at 10-15 s and -138 +/- 140 at 15-20 s on 91
+single pulls of all levels; sealed before the pull those bins were -90, +57 and +314 +/- 95.
+
+The addon cannot know a dungeon pull's size before it starts, so `prepull_pick` pools the trash bands by their
+pull weights and RotationData's `prepull_seal` names Crusader only when the pooled gain is more than two standard
+errors above zero and the survival cost does not rise by more than two. The boss band's check alone sets the boss
+profile's opening seal (`rotation_data.event_opening`). The simulator does not charge either seal's cost before
+the pull, so the panel keeps an active Fury rather than paying for a second seal (144 mana, about 310 threat at
+the price above, more than the pooled trash gain).
+
 ## Boss order on the event simulator, 16 December 2026
 
 By the owner's decision of 16 December, `live_encounters.refine` compares the Single boss order on the event

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.139 (2026-12-17)
+
+### Changed
+
+- Before a dungeon trash pull the panel shows the seal the PC picked over all recorded trash pulls
+  (`prepull_seal` in RotationData.lua, `live_encounters.prepull_check` and `prepull_pick`). On the 16 December
+  history at level 52 that is Seal of the Crusader: sealed before the pull it adds 308 +/- 47 threat per pull net
+  of mana, and the boss band's own check (+1,377 +/- 192) makes it the boss opening seal. Inside a dungeon the
+  target's name is hidden, so the lifetime-by-name rule could never show Crusader there; it still decides outside
+  dungeons. Measurements: docs/parser-validation.md, "Seal of the Crusader before the pull".
+
 ## 0.5.138 (2026-12-17)
 
 ### Added
