@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17
+
+- The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
+
 ## 0.5.144 (2026-12-17)
 
 ### Changed

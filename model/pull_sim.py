@@ -40,7 +40,7 @@ from model.pull_events import (
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
 from model.pull_incoming import EnemyActions
-from model.pull_init import PullInit
+from model.pull_init import FLEE_HEALTH, PullInit
 from model.pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH, EPS, JUSTICE_MISS, JUSTICE_HALF, TURN,
@@ -195,6 +195,13 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
                     and now + EPS >= self.melee_from and self.stunned_until[self.focus] <= now + EPS)
         return True
+
+    def fleeing_at_low_health(self, i: int) -> bool:
+        """Assume a runner resumes attacking if healed above the threshold."""
+        if i not in self.runners or self.state[i] != 1:
+            return False
+        self._group(i, self.now)
+        return 0 < self.hp[i] <= FLEE_HEALTH * self.mobs[i].hp
 
     def fleeing(self, i):
         return i == self.turned and self.stunned_until[i] > self.now + EPS
@@ -638,7 +645,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if ver == -1 and self._held(i, when, EV_MOB_SWING, arg):
             return _HELD
         if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
-            self._mob_swing(i)
+            # Recorded swings (version -1) already account for flight.
+            if ver != -1 and self.runners and self.fleeing_at_low_health(i):
+                self._next_mob_swing(i, when + self.mobs[i].speed)
+            else:
+                self._mob_swing(i)
         return None
 
     def _on_swing(self, when, arg):

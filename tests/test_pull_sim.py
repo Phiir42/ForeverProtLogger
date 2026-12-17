@@ -55,6 +55,38 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_flight_uses_current_health_and_only_suppresses_generated_swings(self):
+        enemy = mobs(name="Scarlet Soldier", hp=1000, leave=None)
+        sheet = setup()
+        enc = ps.Encounter(mobs=enemy, group_dps=100)
+        pull = ps.Pull(sheet, enc, ps.Start(mana=1000))
+        pull.runners = {0}
+        pull.swing_waiting = False
+        pull._arrive(0)
+        pull.now = 9
+        pull._on_mob_swing(pull.now, (0, pull.swing_no[0]))
+        self.assertEqual(pull.counts["swings_in"], 0)
+        self.assertTrue(pull.fleeing_at_low_health(0))
+        pull.hp[0] += 1
+        pull._on_mob_swing(pull.now, (0, pull.swing_no[0]))
+        self.assertEqual(pull.counts["swings_in"], 1)
+        pull.hp[0] = 50
+        pull.mobs = (replace(enemy[0], swing_times=(9,)),)
+        pull._on_mob_swing(pull.now, (0, -1))
+        self.assertEqual(pull.counts["swings_in"], 2)
+
+    def test_flight_is_paired_and_excludes_bosses_and_unmeasured_kinds(self):
+        mob = mobs(name="Redridge Prisoner", hp=1000, leave=None)[0]
+        enc = ps.Encounter(mobs=(mob, replace(mob, boss=True), replace(mob, name="Unknown"),
+                                 replace(mob, leave=10)))
+        sheet = setup()
+        start = ps.Start(mana=1000)
+        draws = [ps.Pull(sheet, enc, start, seed=i).runners for i in range(40)]
+        self.assertIn({0}, draws)
+        self.assertIn(set(), draws)
+        self.assertEqual(draws, [ps.Pull(sheet, enc, start, seed=i).runners for i in range(40)])
+        self.assertTrue(all(s <= {0} for s in draws))
+
     def test_judgement_uses_focus_unless_replay_names_another_enemy(self):
         enc = ps.Encounter(mobs=mobs(2, swing_times=()), max_seconds=2, no_melee=((0, 2),))
         start = ps.Start(mana=1000, seal=ps.FURY)
