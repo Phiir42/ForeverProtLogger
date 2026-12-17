@@ -3,9 +3,12 @@
 ## 2026-12-17
 
 - REVIEW.md defines what a review counts as a failure and how pull requests are reviewed: Codex reviews Claude's,
-  Claude reviews Codex's, and a repeat-bug audit runs every 50 pull requests. `tools/review.sh` launches
-  the reviewer's CLI on the PC in its own worktree and posts its report on the pull request. AGENTS.md states the Cleanse overlay
-  rule (own frames over the Cleanse button, never Blizzard's) and drops descriptions the linked documents already give.
+  Claude reviews Codex's, and a repeat-bug audit runs every 50 pull requests. `tools/review.sh` launches the
+  reviewer's CLI on the PC in its own worktree and posts its report on the pull request. AGENTS.md states the
+  Cleanse overlay rule (own frames over the Cleanse button, never Blizzard's) and drops descriptions the linked
+  documents already give.
+- The background refresh reads auction prices from the `Auctionator.lua` beside the game's save. It read them beside
+  its own copy of the save, where there is none, so the prep list named no consumable to buy.
 - Projected dungeons give an unmeasured creature its classic melee damage times 1.18 (`upcoming_dungeons.CLASSIC_HIT`;
   `melee` lines of `config/dungeon_spawns.txt`, left out for creatures whose classic swing time is a generated one),
   give a boss of Forever's own dungeons 2.1 times the dungeon's trash hit (`FOREVER_BOSS_RATIO`), and aim a Forever
