@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.141 (2026-12-17)
+
+### Added
+
+- Written tips per dungeon (`pipeline/dungeon_tips.py`, RotationData `dungeon_tips`). Between pulls inside a
+  dungeon the panel's notes list the trash that lives 15 seconds or more alone there ("Open Crusader + Judgement
+  on: ...") and the Undead and Demons seen there ("Exorcism hits: ..."), up to five names each. The game hides each
+  mob's name inside a dungeon, so the live glows cannot apply these per mob; the player, who can see it, does.
+## 0.5.140 (2026-12-17)
+
+### Added
+
+- When the PC's pre-pull seal differs by pull size (`prepull_bands` in RotationData.lua, one
+  `live_encounters.prepull_pick` per size), a dungeon target out of combat makes both Seal of the Crusader and Seal
+  of Fury glow, each labelled on its button with the sizes it is for (on the 16 December history: Crusader "1-4",
+  Fury "5+"). The Next line names both. A seal already up does not glow again. The pack's size is unknown to the
+  addon until the pull starts, so the player, who can see the pack, picks.
+
 ## 0.5.139 (2026-12-17)
 
 ### Changed
@@ -45,6 +63,10 @@
   `after_run_job`, `run_orders`, `rotation_report`, `advice_data` and `build_item_scores`. The refresh returns a
   `Built(ok, log)` record; a run to skip is `None` and a failed export step raises `StepFailed`, in place of the
   `SKIP` object and tuple-or-sentinel results.
+- Coverage counts branches as well as statements; the floor is 82% of both (the suite covers 82.7%). New tests
+  of the rotation comparison report, the whole-run report and the refresh's whole-run order step. The whole-run
+  report no longer fails on a run that took no damage. The PC service's fast tests include the run-order,
+  whole-run and table-format tests.
 - The PC service checks for new commits every minute (was 5) and waits 5 minutes between retries of one
   commit. CI runs a quick set on pull requests (Ubuntu Python 3.11 tests, ruff, and mypy or luacheck for the
   parts that changed, from `tools/changed_parts.py`); the Windows and Python 3.13 tests and coverage run on

@@ -795,6 +795,38 @@ class RotationDisplay(Base):
                       and g.ns.rotation.R.glows[g.G["ActionButton%d" % i]].IsShown(
                           g.ns.rotation.R.glows[g.G["ActionButton%d" % i]]))
 
+    def test_dungeon_pull_sizes_with_different_seals_glow_both_with_their_sizes(self):
+        # The PC gave 1 and 2-4 attackers Crusader before the pull and 5+ Fury (RotationData prepull_bands). Inside a
+        # dungeon the pack's size is unknown until it is pulled, so both seals glow, each labelled with its sizes.
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"""
+            TestSlots[1] = {self.ids['Seal of the Crusader']}
+            TestSlots[2] = {self.ids['Seal of Fury']}
+            TestSlots[3] = {self.ids['Judgement']}
+            local d = FPLRotationData
+            d.prepull_seal = "Seal of the Crusader"
+            d.prepull_bands = {{["1 attacker"]="Seal of the Crusader", ["2-4 attackers"]="Seal of the Crusader",
+                                ["5+ attackers"]="Seal of Fury"}}
+            Mock.addon.rotation.R.rebuild()
+            UnitName = function() return Mock.secret("string", "target") end
+        """)
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertEqual(self.glowing(), [1, 2])
+        R = g.ns.rotation.R
+        labels = [R.glows[g.G["ActionButton%d" % i]].modifier for i in (1, 2)]
+        self.assertEqual([m.GetText(m) for m in labels], ["1-4", "5+"])
+        self.assertIn("Fury 5+", self.text("next"))
+        # With Fury already up, only Crusader still glows beside the Judgement.
+        self.cast("Seal of Fury")
+        self.assertNotIn(2, self.glowing())
+        self.assertIn(1, self.glowing())
+        # Outside a dungeon nothing is split.
+        g.lua.execute("Mock.leaveInstance()")
+        self.assertNotIn(2, self.glowing())
+        self.assertEqual(g.errors, [])
+
     def test_hammer_of_wrath_stays_in_the_profiles_that_selected_it(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""

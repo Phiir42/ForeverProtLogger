@@ -676,6 +676,13 @@ local function fillRows(st, ui, rows, notes)
     if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
     if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
     if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
+    local tips = st.tips
+    if tips and tips.long and #tips.long > 0 then
+        notes[#notes + 1] = { "aura", "Open Crusader + Judgement on: " .. table.concat(tips.long, ", ") }
+    end
+    if tips and tips.exorcism and #tips.exorcism > 0 then
+        notes[#notes + 1] = { "aura", "Exorcism hits: " .. table.concat(tips.exorcism, ", ") }
+    end
     if st.advisor then
         ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
         if st.preview then notes[#notes + 1] = { "aura", st.preview } end

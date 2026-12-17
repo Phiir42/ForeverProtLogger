@@ -291,6 +291,7 @@ function R.rebuild()
         snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
         ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
         zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes, prepull_seal = base.prepull_seal,
+        prepull_bands = base.prepull_bands, dungeon_tips = base.dungeon_tips,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     if R.cleanseOverlay and R.cleanseOverlay.started then pcall(R.cleanseOverlay.refresh) end

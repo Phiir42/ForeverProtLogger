@@ -480,7 +480,9 @@ function R.glow(names)
                 if ranks then
                     local target = top or R.d.spells[GROUND].spell_id
                     want[button] = ranks[target]
-                elseif not top or (R.bar_ids or {})[button] == top then want[button] = true end
+                elseif not top or (R.bar_ids or {})[button] == top then
+                    want[button] = R.glowLabels and R.glowLabels[name] or true
+                end
                 if name == GROUND and want[button] then
                     ground = "matched"
                     if type(want[button]) == "string" then
