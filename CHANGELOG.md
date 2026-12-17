@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.144 (2026-12-17)
+
+### Changed
+
+- The damage meter reader and the gear and advice table checks read the player GUID inside `pcall`, like the
+  rest of the addon's `UnitGUID` calls.
+
 ## 0.5.143 (2026-12-17)
 
 ### Changed

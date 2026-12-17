@@ -180,7 +180,9 @@ function Pulls.meter(p)
         or type(enums.DamageMeterSessionType) ~= "table" or type(enums.DamageMeterType) ~= "table" then return end
     local current = enums.DamageMeterSessionType.Current
     if current == nil or Snap.inCombat() then return end
-    local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
+    local me = UnitName("player")
+    local read, guid = pcall(UnitGUID, "player")
+    if not read then guid = nil end
     local out = {}
     local want = tonumber(p.duration)
     for key, meter in pairs(Pulls.METERS) do
