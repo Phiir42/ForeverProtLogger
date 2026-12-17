@@ -600,24 +600,17 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     errors_table = encounter_scores.error_table(weight_error_file.measured_errors())
     snap, records, talents = saved_character(data, db, consts)
     records, data = _scored_items(data, records, consts, extra_bags, inventory)
-    preview_scores = {}
     zone, groups, mixed_labels, traces = _groups(data, consts, paths, recordings)
     resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
     if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
         raise RunRejected("Krol'dok healing calibration belongs to a different zone")
-    model = fpl_build.load_model()
-    equipped = equipped_entries(records["equipped"])
-    profiles, items, omitted, sets, enchant_info = [], {}, {}, [], {}
-    learned = learned_auras(snap)
-    blessings = blessing_swaps(snap, data)
+    tables = _ProfileTables(data, snap, records, zone, errors_table, formulas, adjust_fight, inventory)
     book = fpl_items.spellbook(snap)
     costs_by_log = confirmed_costs(traces, book) if mixed_labels else {}
-    blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0 for name in blessings
-                      if name != "off"}
-    detailed_levels = _kit_levels(snap)
+    tables.blessing_costs = {name: fpl_sv.saved_num(fpl_items.mana_cost(book[name])) or 0
+                             for name in tables.blessings if name != "off"}
     enemies = history_enemies(sessions, fpl_sv.level_of(snap))
     boss_mixes = boss_swings(sessions, fpl_sv.level_of(snap))
-    review_samples = {}
     for label, group in _complete_groups(groups, enemies):
         activity, windows = attacker_activity(group, traces, costs_by_log) if label in mixed_labels else (None, {})
         if activity and overlaps is not None:
@@ -625,65 +618,95 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         history = enemies.get(label)
         fight, fallback, samples = _profile_fight(label, group, consts, boss_mixes, activity,
                                                   history, adjust_fight, zone)
-        response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
-        band = label if label in PACKS else "Single boss"
-        measured = (event_weights or {}).get(band) if not adjust_fight else None
-        scored = _scored_data(data, model, snap, fight, formulas, response if history else None)
-        if measured:
-            scored = dict(scored, _event_weights=measured)
         if label == "5+ attackers":
             windows = {n: spans for n, spans in windows.items() if n >= 5}
-        phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
-        effects = encounter_scores.aura_effects(model, scored, fight, samples, learned)
-        choices = encounter_scores.blessing_effects(model, scored, fight, samples, blessings, blessing_costs)
-        if inventory is not None:
-            scored = dict(scored, _compare_copies=True)
-            review_samples[label] = (history["pulls"] if history else len(group), len(samples) or 1)
-        try:
-            result, fight, floored = _score_with_floor(model, scored, fight, samples, errors_table)
-        except model.SurvivalRateError as exc:
-            omitted[label] = str(exc)
-            plan = encounter_scores.score_profile(model, scored, fight, samples, sets_only=True)
-            sets.append(dict(label=label, samples=len(group), gear=plan, aura_effects=effects, blessing_effects=choices,
-                             add_auras=phases,
-                             fight=fight, median_seconds=statistics.median(length for _, length in samples),
-                             pulls=[p["index"] for p, _ in group]))
-            continue
-        lengths = [length for _, length in samples]
-        # Unobserved schools need an explicit zero for the tooltip's worn and candidate stats.
-        weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
-        profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights,
-                             replacements=result["replacements"],
-                             **_survival_weights(model, result),
-                             weight_errors=encounter_scores.weight_errors(result["weights"], errors_table),
-                             weapon_error=errors_table["Attack power"],
-                             add_auras=phases, aura_effects=effects, blessing_effects=choices,
-                             fight=fight, fallback=fallback,
-                             median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
-        if history:
-            profiles[-1]["enemy_history"] = _enemy_history(history, count, dynamic)
-        if measured:
-            if result.get("curves"):
-                profiles[-1]["stat_curves"] = result["curves"]
-            profiles[-1]["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
-        if floored:
-            profiles[-1]["survival_floor"] = model.FLOOR_SHARE
-        _result_extras(profiles[-1], result)
-        profiles[-1]["kits"] = kit_values(records["equipped"], weights, detailed_levels)
-        add_enchants(profiles[-1], result.get("enchants") or {}, enchant_info)
-        _record_scores(result, len(profiles), equipped, items, preview_scores)
+        tables.score(label, group, (fight, fallback, samples), windows, history,
+                     (block_samples or {}).get(label, (None, 0)), event_weights)
+    profiles, sets = tables.profiles, tables.sets
     if not profiles and not sets:
         raise RunRejected("No encounter has an inventory comparison")
-    extra = _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview_scores, enchant_info)
+    extra = _extras(db, snap, consts, profiles, sets, inventory, tables.review_samples, tables.preview_scores,
+                    tables.enchant_info)
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
                 snapshot_id=snap["id"],
                 zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
-                equipped=equipped, talents=talents, profiles=profiles, items=items, omitted=omitted, extra_sets=sets,
+                equipped=tables.equipped, talents=talents, profiles=profiles, items=tables.items,
+                omitted=tables.omitted, extra_sets=sets,
                 slots=records["slots"], item_stats={k: v
                                                     for k, v in consts["item_stats"].items() if isinstance(v, str)},
                 # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
                 item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
                                   if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
+
+
+class _ProfileTables:
+    """build's scored profiles: per encounter profile the gear comparison, stat weights, aura and blessing values,
+    and the item scores; profiles the survival model can't rate keep only their set plans."""
+
+    def __init__(self, data, snap, records, zone, errors_table, formulas, adjust_fight, inventory):
+        self.data, self.snap, self.records, self.zone = data, snap, records, zone
+        self.errors_table, self.formulas, self.adjust_fight, self.inventory = (errors_table, formulas, adjust_fight,
+                                                                               inventory)
+        self.model = fpl_build.load_model()
+        self.equipped = equipped_entries(records["equipped"])
+        self.profiles, self.items, self.omitted, self.sets, self.enchant_info = [], {}, {}, [], {}
+        self.review_samples, self.preview_scores = {}, {}
+        self.learned = learned_auras(snap)
+        self.blessings = blessing_swaps(snap, data)
+        self.blessing_costs = {}
+        self.detailed_levels = _kit_levels(snap)
+
+    def score(self, label, group, profile_fight, windows, history, block_sample, event_weights):
+        """Score one encounter profile and add its row (or its set plans when the survival model can't rate it)."""
+        fight, fallback, samples = profile_fight
+        model = self.model
+        response, count, *dynamic = block_sample
+        band = label if label in PACKS else "Single boss"
+        measured = (event_weights or {}).get(band) if not self.adjust_fight else None
+        scored = _scored_data(self.data, model, self.snap, fight, self.formulas, response if history else None)
+        if measured:
+            scored = dict(scored, _event_weights=measured)
+        phases = add_aura_scores(model, scored, fight, windows, self.learned) if windows else {}
+        effects = encounter_scores.aura_effects(model, scored, fight, samples, self.learned)
+        choices = encounter_scores.blessing_effects(model, scored, fight, samples, self.blessings,
+                                                    self.blessing_costs)
+        if self.inventory is not None:
+            scored = dict(scored, _compare_copies=True)
+            self.review_samples[label] = (history["pulls"] if history else len(group), len(samples) or 1)
+        try:
+            result, fight, floored = _score_with_floor(model, scored, fight, samples, self.errors_table)
+        except model.SurvivalRateError as exc:
+            self.omitted[label] = str(exc)
+            plan = encounter_scores.score_profile(model, scored, fight, samples, sets_only=True)
+            self.sets.append(dict(label=label, samples=len(group), gear=plan, aura_effects=effects,
+                                  blessing_effects=choices, add_auras=phases, fight=fight,
+                                  median_seconds=statistics.median(length for _, length in samples),
+                                  pulls=[p["index"] for p, _ in group]))
+            return
+        lengths = [length for _, length in samples]
+        # Unobserved schools need an explicit zero for the tooltip's worn and candidate stats.
+        weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
+        profile = dict(label=label, gear=result["gear"], samples=len(group), weights=weights,
+                       replacements=result["replacements"],
+                       **_survival_weights(model, result),
+                       weight_errors=encounter_scores.weight_errors(result["weights"], self.errors_table),
+                       weapon_error=self.errors_table["Attack power"],
+                       add_auras=phases, aura_effects=effects, blessing_effects=choices,
+                       fight=fight, fallback=fallback,
+                       median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group])
+        self.profiles.append(profile)
+        if history:
+            profile["enemy_history"] = _enemy_history(history, count, dynamic)
+        if measured:
+            if result.get("curves"):
+                profile["stat_curves"] = result["curves"]
+            profile["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
+        if floored:
+            profile["survival_floor"] = model.FLOOR_SHARE
+        _result_extras(profile, result)
+        profile["kits"] = kit_values(self.records["equipped"], weights, self.detailed_levels)
+        add_enchants(profile, result.get("enchants") or {}, self.enchant_info)
+        _record_scores(result, len(self.profiles), self.equipped, self.items, self.preview_scores)
 
 
 def history_argument(parser):

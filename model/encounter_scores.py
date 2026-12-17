@@ -317,22 +317,7 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
     as a change from a baseline without it."""
     items = data.get("items") or {}
     inputs = without_missing_spike(data, inputs)
-    a = inputs["ASSUMPTIONS"]
-    zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
-    sets = {s["set_id"]: s for s in items.get("sets") or []}
-    resolve = a.get("KROLDOK_HEAL_PER_BLOCK")
-    swaps, caveats, chars, swim_keys = {}, {}, {}, {}
-    for worn in map(enchants.base_item, items.get("equipped") or []):
-        slot = worn.get("slot")
-        if slot is None or slot in SKIPPED_SLOTS:
-            continue
-        lose, notes, char, swim, situational = _worn_loss(worn, data, inputs, sets, resolve, zero_misses)
-        if situational:
-            swim_keys[slot] = swim
-        if char is not None:
-            chars[slot] = char
-        swaps[slot] = {k: -v for k, v in lose.items()}
-        caveats[slot] = notes
+    swaps, caveats, chars, swim_keys = _worn_swaps(data, inputs, items)
     if not swaps:
         return {}
     worn_items = [w for w in items.get("equipped") or [] if w.get("slot") in swaps]
@@ -368,7 +353,35 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
         for slot, value in values.items():
             if slot in out:
                 out[slot].setdefault("scenarios", []).append(dict(label=label, value=-value - out[slot]["value"]))
-    # in water: the same removal with the swim speed, against your speed in water
+    _add_water_values(model_module, data, inputs, pulls, out, (swaps, chars, swim_keys))
+    return out
+
+
+def _worn_swaps(data, inputs, items):
+    """(removal by slot, caveats by slot, bare-hands character by slot, swim speed keys by slot) of each worn item,
+    without its enchant."""
+    a = inputs["ASSUMPTIONS"]
+    zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
+    sets = {s["set_id"]: s for s in items.get("sets") or []}
+    resolve = a.get("KROLDOK_HEAL_PER_BLOCK")
+    swaps, caveats, chars, swim_keys = {}, {}, {}, {}
+    for worn in map(enchants.base_item, items.get("equipped") or []):
+        slot = worn.get("slot")
+        if slot is None or slot in SKIPPED_SLOTS:
+            continue
+        lose, notes, char, swim, situational = _worn_loss(worn, data, inputs, sets, resolve, zero_misses)
+        if situational:
+            swim_keys[slot] = swim
+        if char is not None:
+            chars[slot] = char
+        swaps[slot] = {k: -v for k, v in lose.items()}
+        caveats[slot] = notes
+    return swaps, caveats, chars, swim_keys
+
+
+def _add_water_values(model_module, data, inputs, pulls, out, removal):
+    """In water: the same removal with the swim speed, against your speed in water, as a scenario row."""
+    swaps, chars, swim_keys = removal
     water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
     water = {s: v for s, v in water.items() if s in out and model_modes.differs_in_water(v, data)}
     vals_w = model_modes.water_values(model_module, inputs, data, pulls, water, chars, general=False)
@@ -378,7 +391,6 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
     for slot, value in vals_w.items():
         out[slot].setdefault("scenarios", []).append(dict(
             label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
-    return out
 
 
 def blessing_effects(model_module, data, fight, pulls, choices, costs=None):

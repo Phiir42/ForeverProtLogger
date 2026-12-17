@@ -262,84 +262,109 @@ def completed_trials(row, enc, trace, stages, runs):
 def validate_casts(data, db, cfg, runs, sessions=None):
     """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error.
     Dual wielding enemies are named from the history's other sessions."""
-    from pipeline.history_store import health_record
     from pipeline import enemy_observations
     ch = replay.theory.Character(data, db, cfg, which="recorded")
     skip = {enemy_observations.session_key(p["log"]) for p in data.get("per_pull", ())}
     _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"],
                                         dual_wield=enemy_observations.dual_wielders(sessions, skip))
-    errors, duration, taken = [], [], []
-    exact = excluded = skipped = 0
-    threat = []
-    conditional, conditional_errors, conditional_last = [], [], []
-    omitted, omitted_errors, omitted_last = [], [], []
-    generated = {name: [0.0, 0.0, 0, 0.0] for name in (ps.GRAVE, ps.HAMMER)}
-    stages = {k: [] for k in ("average", "side", "armor", "base", "switches")}
+    check = _CastValidation(ch, runs)
     for row in prepared:
-        if "skipped" in row:
-            continue
+        if "skipped" not in row:
+            check.pull(row)
+    if not check.errors:
+        raise ValueError("No complete kill records in the matched export")
+    return check.summary(len(prepared))
+
+
+class _KillVariant:
+    """Damage taken and kill time errors of one comparison case over the pulls."""
+
+    def __init__(self):
+        self.taken, self.errors, self.last = [], [], []
+
+    def add(self, samples, mobs):
+        self.taken.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
+        self.last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
+        deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
+        self.errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
+
+
+class _CastValidation:
+    """validate_casts' sums over the pulls: kill time and damage errors per stage, generated Touch of the Grave
+    and Hammer of Wrath damage, threat, and the cases without and with the recorded Grave and Hammer hits."""
+
+    def __init__(self, ch, runs):
+        self.ch, self.runs = ch, runs
+        self.errors, self.duration, self.taken, self.threat = [], [], [], []
+        self.exact = self.excluded = self.skipped = 0
+        self.conditional, self.omitted = _KillVariant(), _KillVariant()
+        self.generated = {name: [0.0, 0.0, 0, 0.0] for name in (ps.GRAVE, ps.HAMMER)}
+        self.stages = {k: [] for k in ("average", "side", "armor", "base", "switches")}
+
+    def pull(self, row):
+        from pipeline.history_store import health_record
         trace, template = row["trace"], row["encounter"]
         units = [health_record(trace, m.guid, trace["targets"][m.guid]) for m in template.mobs]
         if not units or any(map(exclusion, units)):
-            continue
+            return
         # Preserve recorded target indices, movement, hit sizes, auras and cast times. Use the
         # export's enemy swing interval only if an attacker survives beyond its recorded kill.
         index = {unit["unit"]: i for i, unit in enumerate(units)}
-        mobs = tuple(finite(replace(m, speed=ch.fight["MOB_SPEED"]), u, index) for m, u in zip(template.mobs, units))
+        mobs = tuple(finite(replace(m, speed=self.ch.fight["MOB_SPEED"]), u, index)
+                     for m, u in zip(template.mobs, units))
         enc = replace(template, mobs=mobs, other_hits=(), max_seconds=limit_for(mobs))
         actual = sum(h["amount"] for h in trace["incoming_damage"] if not h.get("miss_type"))
-        batches, failed = completed_trials(row, enc, trace, stages, runs)
-        excluded += failed
+        batches, failed = completed_trials(row, enc, trace, self.stages, self.runs)
+        self.excluded += failed
         if not batches:
-            skipped += 1
-            continue
-        exact += reproducible(dict(enemies=units))
-        for results, measures in zip(batches[:-2], stages.values(), strict=True):
+            self.skipped += 1
+            return
+        self.exact += reproducible(dict(enemies=units))
+        for results, measures in zip(batches[:-2], self.stages.values(), strict=True):
             measures.append(mean(r.taken["melee"] + r.taken["other"] for r in results) - actual)
         obs = replay.observed(trace, row["setup"])
-        threat.append((replay.observed_threat(obs, row["setup"], include_other=True), mean(r.threat for r in results)))
+        self.threat.append((replay.observed_threat(obs, row["setup"], include_other=True),
+                            mean(r.threat for r in results)))
         times = [[] for _ in mobs]
         for result in results:
             for t, i, _ in result.deaths:
                 times[i].append(t)
-        errors.extend(mean(sample) - m.party.end for sample, m in zip(times, mobs))
-        duration.append(mean(r.seconds for r in results) - max(m.party.end for m in mobs))
-        taken.append((actual, mean(r.taken["melee"] + r.taken["other"] for r in results)))
+        self.errors.extend(mean(sample) - m.party.end for sample, m in zip(times, mobs))
+        self.duration.append(mean(r.seconds for r in results) - max(m.party.end for m in mobs))
+        self.taken.append((actual, mean(r.taken["melee"] + r.taken["other"] for r in results)))
+        self.add_generated(trace, results)
+        self.omitted.add(batches[-2], mobs)
+        self.conditional.add(batches[-1], mobs)
+
+    def add_generated(self, trace, results):
         for name, key, count in ((ps.GRAVE, "grave", "grave"), (ps.HAMMER, "hammer", "hammers")):
             hits = [h for h in trace["damage"] if h.get("name") == name and not h.get("miss_type")]
-            totals = generated[name]
+            totals = self.generated[name]
             totals[0] += sum(h["amount"] for h in hits)
             totals[1] += mean(r.damage_by_source[key] for r in results)
             totals[2] += len(hits)
             totals[3] += mean(r.counts[count] for r in results)
-        samples = batches[-2]
-        omitted.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
-        omitted_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
-        deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
-        omitted_errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
-        samples = batches[-1]
-        conditional.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
-        conditional_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
-        deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
-        conditional_errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
-    if not errors:
-        raise ValueError("No complete kill records in the matched export")
-    return dict(matched=len(prepared), complete=len(duration), reproduced=exact, enemies=len(errors), runs=runs,
-                seed_groups_with_deaths=excluded, pulls_without_survivors=skipped,
-                generated={name: dict(damage_observed=v[0], damage_simulated=v[1], hits_observed=v[2],
-                                      hits_simulated=v[3]) for name, v in generated.items()},
-                without_grave_and_hammer=dict(taken=sum(omitted), kill_bias_s=mean(omitted_errors),
-                                              kill_mae_s=mean(map(abs, omitted_errors)),
-                                              last_kill_mae_s=mean(map(abs, omitted_last))),
-                with_recorded_grave_and_hammer=dict(taken=sum(conditional),
-                                                     kill_mae_s=mean(map(abs, conditional_errors)),
-                                                     last_kill_mae_s=mean(map(abs, conditional_last))),
-                damage_stages={k: dict(error=sum(v), mae=mean(map(abs, v))) for k, v in stages.items()},
-                threat_error=sum(abs(x-y) for x, y in threat) / sum(x for x, y in threat) if any(x
-                    for x, y in threat) else None,
-                kill_bias_s=mean(errors), kill_mae_s=mean(map(abs, errors)), last_kill_mae_s=mean(map(abs, duration)),
-                taken_observed=sum(x for x, y in taken), taken_predicted=sum(y for x, y in taken),
-                taken_mae=mean(abs(x - y) for x, y in taken))
+
+    def summary(self, matched):
+        errors, threat, taken = self.errors, self.threat, self.taken
+        omitted, conditional = self.omitted, self.conditional
+        return dict(matched=matched, complete=len(self.duration), reproduced=self.exact, enemies=len(errors),
+                    runs=self.runs, seed_groups_with_deaths=self.excluded, pulls_without_survivors=self.skipped,
+                    generated={name: dict(damage_observed=v[0], damage_simulated=v[1], hits_observed=v[2],
+                                          hits_simulated=v[3]) for name, v in self.generated.items()},
+                    without_grave_and_hammer=dict(taken=sum(omitted.taken), kill_bias_s=mean(omitted.errors),
+                                                  kill_mae_s=mean(map(abs, omitted.errors)),
+                                                  last_kill_mae_s=mean(map(abs, omitted.last))),
+                    with_recorded_grave_and_hammer=dict(taken=sum(conditional.taken),
+                                                        kill_mae_s=mean(map(abs, conditional.errors)),
+                                                        last_kill_mae_s=mean(map(abs, conditional.last))),
+                    damage_stages={k: dict(error=sum(v), mae=mean(map(abs, v))) for k, v in self.stages.items()},
+                    threat_error=(sum(abs(x-y) for x, y in threat) / sum(x for x, y in threat)
+                                  if any(x for x, y in threat) else None),
+                    kill_bias_s=mean(errors), kill_mae_s=mean(map(abs, errors)),
+                    last_kill_mae_s=mean(map(abs, self.duration)),
+                    taken_observed=sum(x for x, y in taken), taken_predicted=sum(y for x, y in taken),
+                    taken_mae=mean(abs(x - y) for x, y in taken))
 
 
 def calibrated(setup, summary):

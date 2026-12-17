@@ -429,50 +429,7 @@ class _Fight:
             if tick_time <= end + EPSILON:
                 self.consecration_tick(result, end)
             if event_time <= end:
-                procs, refresh, mana, refunds, cap = self.event_values[index]
-                if cap is not None:
-                    result.mana_cap = cap
-                    result.mana = min(result.mana, cap)
-                shield_active = end < result.shield_end and result.charges > EPSILON and not self.incapacitated(end)
-                used = self.shield_procs(result, procs, end) if procs and shield_active else 0.0
-                if refresh and self.has_crusader(result, end):
-                    result.crusader_end = min(result.crusader_limit, end + self.rules.crusader_debuff_duration)
-                if refresh and end < result.wisdom_end:
-                    result.wisdom_end = end + self.rules.wisdom_debuff_duration
-                # Eligibility and refund cooldowns still use the original event time.
-                # Defer the credit only if this replay will pay at that same time.
-                late_gains, late_refunds = (), ()
-                if self.post_payment:
-                    payment = self.next_instant
-                    if result.pending is not None and result.completes_at <= end + EPSILON:
-                        payment = (end, result.pending)
-                    if payment and payment[0] == end:
-                        late_gains, late_refunds = self.post_payment.get(payment, ((), ()))
-                for i, (amount, requires) in enumerate(mana):
-                    eligible = (not requires or requires == self.active_seal(result, end)
-                                or requires == "Judgement of Wisdom" and end < result.wisdom_end)
-                    if eligible:
-                        if i in late_gains:
-                            self.withheld += amount
-                        else:
-                            result.mana = min(result.mana_cap, max(0, result.mana + amount))
-                for i, (amount, observed_shield, base_fraction) in enumerate(refunds):
-                    recent_shield = end - result.shield_spent_at <= 0.025
-                    # A matched cast retains its observed block even if expected charges ran out earlier.
-                    same_cast = observed_shield and any(
-                        abs(start - (result.shield_end - self.rules.shield_duration)) <= .025
-                        and start - .025 <= end <= stop + .025 for start, stop in self.observed_shield_windows)
-                    fraction = base_fraction if observed_shield and not (shield_active
-                        or recent_shield or same_cast) else 1
-                    self.refund(result, end, amount, fraction, postpone=i in late_refunds)
-                if self.timed_refunds and used and self.rules.shield_refund_mana:
-                    # Expected charges can outlast a recorded shield. A moved cast gets its own opportunities.
-                    cast_at = result.shield_end - self.rules.shield_duration
-                    exhausted = any(abs(a - cast_at) <= .025 and end >= b for a, b in self.spent_shields)
-                    if not exhausted and not any(a <= end < b for a, b in self.observed_shield_windows):
-                        ref_mana = self.rules.shield_refund_mana * result.mana_cap / self.rules.max_mana
-                        self.refund(result, end, ref_mana,
-                                    used * self.rules.shield_refund_extra_per_proc)
+                self.fight_event(result, self.event_values[index], end)
                 index += 1
             # Match _fits when floating-point addition puts completion just past a deadline.
             if result.pending is not None and result.completes_at <= end + EPSILON:
@@ -482,6 +439,60 @@ class _Fight:
                 result.time = to
                 return result
             start = end
+
+    def fight_event(self, result, values, end):
+        """Apply one recorded fight event at time end: mana cap, Holy Shield procs, debuff refreshes, mana gains and
+        Shield Specialization refunds."""
+        procs, refresh, mana, refunds, cap = values
+        if cap is not None:
+            result.mana_cap = cap
+            result.mana = min(result.mana, cap)
+        shield_active = end < result.shield_end and result.charges > EPSILON and not self.incapacitated(end)
+        used = self.shield_procs(result, procs, end) if procs and shield_active else 0.0
+        if refresh and self.has_crusader(result, end):
+            result.crusader_end = min(result.crusader_limit, end + self.rules.crusader_debuff_duration)
+        if refresh and end < result.wisdom_end:
+            result.wisdom_end = end + self.rules.wisdom_debuff_duration
+        late_gains, late_refunds = self.late_credits(result, end)
+        for i, (amount, requires) in enumerate(mana):
+            eligible = (not requires or requires == self.active_seal(result, end)
+                        or requires == "Judgement of Wisdom" and end < result.wisdom_end)
+            if eligible:
+                if i in late_gains:
+                    self.withheld += amount
+                else:
+                    result.mana = min(result.mana_cap, max(0, result.mana + amount))
+        for i, (amount, observed_shield, base_fraction) in enumerate(refunds):
+            fraction = (base_fraction if observed_shield and not (shield_active or self.shield_in_play(result, end))
+                        else 1)
+            self.refund(result, end, amount, fraction, postpone=i in late_refunds)
+        if self.timed_refunds and used and self.rules.shield_refund_mana:
+            # Expected charges can outlast a recorded shield. A moved cast gets its own opportunities.
+            cast_at = result.shield_end - self.rules.shield_duration
+            exhausted = any(abs(a - cast_at) <= .025 and end >= b for a, b in self.spent_shields)
+            if not exhausted and not any(a <= end < b for a, b in self.observed_shield_windows):
+                ref_mana = self.rules.shield_refund_mana * result.mana_cap / self.rules.max_mana
+                self.refund(result, end, ref_mana,
+                            used * self.rules.shield_refund_extra_per_proc)
+
+    def late_credits(self, result, end):
+        """(mana gain indices, refund indices) of the event at end whose credit waits for this replay's payment at
+        the same time. Eligibility and refund cooldowns still use the original event time."""
+        if self.post_payment:
+            payment = self.next_instant
+            if result.pending is not None and result.completes_at <= end + EPSILON:
+                payment = (end, result.pending)
+            if payment and payment[0] == end:
+                return self.post_payment.get(payment, ((), ()))
+        return (), ()
+
+    def shield_in_play(self, result, end):
+        """Whether a Holy Shield block was spent within 25 ms of end, or the recorded cast matched to the current
+        shield covers end. A matched cast retains its observed block even if expected charges ran out earlier."""
+        if end - result.shield_spent_at <= 0.025:
+            return True
+        return any(abs(start - (result.shield_end - self.rules.shield_duration)) <= .025
+                   and start - .025 <= end <= stop + .025 for start, stop in self.observed_shield_windows)
 
     def can_cast(self, state, name, tolerance=EPSILON):
         """Search stops at the first failed check. Replay collects every reason in rule order."""

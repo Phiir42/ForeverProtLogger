@@ -568,10 +568,9 @@ def uses_per_pull(cooldown, interval, boss, defaults=None):
 SEAL_ROLLS = 0.85
 
 
-def rates(inputs, defaults=None):
-    """The event rates the effects of one encounter's inputs (CHAR, FIGHT, TALENTS, ASSUMPTIONS) roll on."""
-    c, f, a = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}, inputs.get("ASSUMPTIONS") or {}
-    d = {**DEFAULTS, **(defaults or {})}
+def _attack_rates(c, a):
+    """(landing hits a second, harmful spells a second, white swings a second, landing share, weapon speed) from
+    the CHAR and ASSUMPTIONS inputs."""
     speed = c.get("SPEED") or 2.0
     landing = max(0.0, 1 - ((a.get("OWN_MISS") or 0) + (a.get("MOB_DODGE") or 0) + (a.get("MOB_PARRY") or 0)) / 100)
     white = (a.get("MELEE_ACTIVE") or 0.87) / speed
@@ -579,6 +578,12 @@ def rates(inputs, defaults=None):
     hits = (white * (1 + SEAL_ROLLS) + strike) * landing
     # Harmful spells you cast: Judgement on cooldown and Consecration at its measured uptime (8 s per cast).
     spells = 1 / (a.get("JUDGE_CD_TRUE") or 8.0) + (a.get("CONS_UPTIME") or 0.46) / 8
+    return hits, spells, white, landing, speed
+
+
+def _struck_rates(c, f):
+    """(enemy swings that strike you a second, landed hit size, magic damage a second, magic hits a second) from the
+    CHAR and FIGHT inputs."""
     # struck: enemy swings that reach you per second, less misses, dodges and parries (a swing from behind can only
     # miss). Blocks and crits count. Whether Forever's "when struck" procs also roll on dodged or parried swings is
     # unmeasured, so this is the lower of the two readings.
@@ -594,6 +599,15 @@ def rates(inputs, defaults=None):
     # Magic hits on you a second: the non-swing damage in hits the size of a raw swing (a judgement; spells are
     # not counted by number in the exports).
     magic_hits = magic_dps / raw if raw else 0.0
+    return struck, landed_hit, magic_dps, magic_hits
+
+
+def rates(inputs, defaults=None):
+    """The event rates the effects of one encounter's inputs (CHAR, FIGHT, TALENTS, ASSUMPTIONS) roll on."""
+    c, f, a = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}, inputs.get("ASSUMPTIONS") or {}
+    d = {**DEFAULTS, **(defaults or {})}
+    hits, spells, white, landing, speed = _attack_rates(c, a)
+    struck, landed_hit, magic_dps, magic_hits = _struck_rates(c, f)
     return dict(hits=hits, spells=spells, attacks=hits + spells, struck=struck, blocks=struck * 0.3,
                 swings=white * landing, weapon_speed=c.get("W_SPEED") or speed,
                 magic_hits=magic_hits, landed_hit=landed_hit, phys_dps=struck * landed_hit, magic_dps=magic_dps,
