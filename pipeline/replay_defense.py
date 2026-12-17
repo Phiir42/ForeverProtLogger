@@ -3,6 +3,7 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import replace
 import statistics
+from typing import cast
 
 from model import pull_sim as ps
 from model.pull_sim import SHIELD
@@ -66,11 +67,7 @@ def _charge_blocks(trace, hidden):
             hidden.add(i)
 
 
-def hidden_blocks(trace):
-    """Indices of absorbed melee swings with a subsequent block response from the player."""
-    targets = {e["target"] for e in trace["incoming"] if _possible_block(e)}
-    if not targets:
-        return set()
+def _block_times(trace, targets):
     candidates = defaultdict(list)
     for i, hit in _block_candidates(trace):
         if hit.get("target") in targets and (i is not None or hit.get("miss_type") != "ABSORB"):
@@ -81,7 +78,17 @@ def hidden_blocks(trace):
     for target, hits in candidates.items():
         hits.sort(key=lambda pair: (pair[0]["t"], pair[0].get("order", 0)))
         times[target] = [round(hit["t"] * 1000) for hit, _ in hits]
-    used, hidden = set(), set()
+    return candidates, times
+
+
+def hidden_blocks(trace):
+    """Indices of absorbed melee swings with a subsequent block response from the player."""
+    targets = {e["target"] for e in trace["incoming"] if _possible_block(e)}
+    if not targets:
+        return set()
+    candidates, times = _block_times(trace, targets)
+    used = set()
+    hidden: set[int] = set()
     for answer in trace["damage"]:
         if answer["name"] not in (SHIELD, "Mithril Shield Spike"):
             continue
@@ -132,7 +139,7 @@ def with_priest_shields(trace, encounter):
         return encounter
     # Melee uses raw swings. Spell hits arrive after external absorbs, so restore those
     # amounts before spending the simulated pool. A missing opening grant stays unknown.
-    hits = Counter()
+    hits: Counter[float] = Counter()
     for t, amount in encounter.other_hits:
         hits[t] += amount
     for t, amount in trace.get("priest_spell_absorbs", ()):
@@ -268,7 +275,8 @@ def _healing_check(trace, setup, fixed, start, casts, runs, seed, results):
     encounter = replace(fixed, healer=None, heal_per_second=0.0, party_heals=heals)
     controlled = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
     return dict(party=dict(events=len(heals), gross=sum(amount for _, amount in heals),
-                           lowest=statistics.mean(r.lowest_share for r in controlled),
+                           # The validation setup always tracks health.
+                           lowest=statistics.mean(cast(float, r.lowest_share) for r in controlled),
                            self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0)
                                                         for r in controlled)),
                 lowest=statistics.mean(r.lowest_share for r in results))
