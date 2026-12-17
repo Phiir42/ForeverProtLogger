@@ -487,6 +487,20 @@ def _health_outliers(done):
     return lines
 
 
+def _opening_swing_lines(done):
+    extra = [p for p in done if p.get("opening_swing")]
+    if not extra:
+        return []
+    lines = ["", "Separate checks where the first landed swing implies full opening health. "
+             "These pulls lack a recent opening reading and stay out of the error above."]
+    for p in extra:
+        h = p["opening_swing"]
+        lines.append(f"- {p['log']} pull {p['index']}, starting at {h['maximum']} HP. "
+                     f"Lowest recorded {100 * h['log_min']:.1f}%, "
+                     f"simulated mean {100 * h['simulated_min']['mean']:.1f}%.")
+    return lines
+
+
 def _ogre_and_health_lines(done):
     """Ogre Dominance stack-seconds and lowest health against the log."""
     lines = []
@@ -510,6 +524,7 @@ def _ogre_and_health_lines(done):
             lines.extend(_health_outliers(done))
         for reason, n in sorted(Counter(h["exclusion"] for h in health if h["exclusion"]).items()):
             lines.append(f"- {reason} ({n} pulls)")
+    lines.extend(_opening_swing_lines(done))
     return lines
 
 

@@ -905,6 +905,25 @@ class RecordedPull(unittest.TestCase):
         impossible = one(setup(char=dict(DODGE=100)), enc)
         self.assertIn("contact despite full avoidance", str(impossible.issues))
 
+    def test_opening_swing_is_a_separate_health_check(self):
+        sheet = setup(char=dict(HP=4000))
+        start = ps.Start(mana=100, health=3600)
+        encounter = ps.Encounter(mobs=mobs(1), max_seconds=1)
+        trace = dict(player_max_hp=3000, lowest_share=0.25, full_before_swing=True)
+        row = dict(trace=trace, native=dict(health=dict(died=True)), casts=[])
+        trace["incoming_damage"] = [dict(killing=False)]
+        check = report.opening_swing_check(row, sheet, encounter, start, 2, 0)
+        self.assertEqual((check["maximum"], check["log_min"]), (3000, 0.25))
+        self.assertEqual((sheet.char["HP"], start.health), (4000, 3600))
+        for change in (dict(full_before_swing=False), dict(hp_changes=[(1, 0)])):
+            invalid = dict(row, trace=dict(trace, **change))
+            self.assertIsNone(report.opening_swing_check(invalid, sheet, encounter, start, 2, 0))
+        trace["incoming_damage"][0]["killing"] = True
+        self.assertEqual(report.opening_swing_check(row, sheet, encounter, start, 2, 0)["log_min"], 0)
+        lines = replay_validation._opening_swing_lines([dict(index=7, log="run", opening_swing=check)])
+        self.assertIn("pull 7", lines[-1])
+        self.assertIn("25.0%", lines[-1])
+
     def test_replay_health_needs_a_recent_opening_and_stable_cap(self):
         native = dict(health=dict(max=3000, start=2700, min=0), mana=dict(start_age_s=1))
         row = dict(native=native, trace=dict(player_max_hp=3000, lowest_share=0), setup=setup(char=dict(HP=4000)),

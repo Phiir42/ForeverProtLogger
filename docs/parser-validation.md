@@ -11,6 +11,61 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Inferring a full opening from the first swing, 17 December 2026
+
+A stale pre-pull reading excludes a pull from the main lowest-health comparison. For a separate check, match
+the first hostile swing at time zero with the first player health reading on its landed copy. Require the
+same source and damage suffix within 25 ms (LANDED_DELAY_MS), no other intervening hit or heal, no killing
+blow, and positive damage plus remaining HP exactly equal to maximum HP.
+
+Across 41 local logs, 129 opening swings had a matched copy, a feasible reconstructed opening and a known
+opening at most one second old. Of 75 inferred full starts, 74 matched exactly and one differed by 9 of
+2,762 HP. Across all 129, three differed by at least one percentage point. Only use full starts in this check.
+
+Snapshot 275 historical builds, modeled healer, recorded casts and timings, 150 trials per pull from seed zero.
+These are the four extra checks outside the main sample. A native death with a killing hit counts as zero
+even when the landed copy falls just after the last hostile event.
+
+| Pull | Opening HP | Lowest recorded | Mean simulated |
+|---|---:|---:|---:|
+| Alcaz Prison 79 | 5,722 | 64.0% | 69.9% |
+| Maraudon 18 | 5,842 | 89.4% | 89.6% |
+| Maraudon 19 | 5,842 | 83.0% | 80.6% |
+| Maraudon 21 | 5,842 | 0.0% | 52.9% |
+
+The previous reading on Maraudon 21 was 32.326 seconds old. The first swing dealt 42 and its landed copy
+showed 5,800 of 5,842 HP. The separate check exposes a large error missing from the main sample.
+It changes neither the original comparison nor any recommendation.
+
+## Deaths in healer replays, 17 December 2026
+
+Use the seven logs and 398 pulls below with 200 trials per pull. Fit on earlier logs only. Keep incoming
+damage and other sources of healing fixed. Use the row index in each log times 200 as the first seed.
+The matched readings occur after damage with a health reading and after heals from anyone except the modeled
+healer. Most white swings have no reading on the damage line. The separate landed copy can show a lower value.
+
+| Outcome | Logged pulls | Sum of replay probabilities |
+|---|---:|---:|
+| Matched minimum below 50% | 53 | 60.2 |
+| Matched minimum below 25% | 9 | 8.5 |
+| Health reached zero, including between readings | 4 | 1.23 |
+
+The four pulls with zero health in the native parser also reached zero in the reconstruction after hits.
+The Drowned City 71 reached zero in 147 of 200 trials, Alcaz 101 and 102 in four each and Maraudon 21 in
+none. These few deaths do not support a universal correction. In Maraudon 21 the lowest matched reading
+was about 4%, against a simulated mean of 56%. A swing at 36.555 s had 65 overkill. Its landed copy showed
+zero health and UNIT_DIED followed at 36.593 s. By the lowest matched reading the healer had restored 6,140
+health to others and 762 to the tank.
+
+The healer restored more health to others than to the tank by the first matched minimum in 102 pulls.
+Those include three of the 12 pulls where the model overestimated the minimum by more than 20 points.
+An experimental replay delayed new healer decisions during logged mana-costing casts away from the tank,
+except Prayer of Mending. Use the last matching cast start within CAST_MATCH_S through success, or one
+healer global cooldown from success when no start matched. Leave casts in progress alone. This used
+information unavailable to a prediction. It raised matched mean absolute error from 6.53 to 6.59 points,
+and the expected count reaching zero from 1.23 to 1.41. Keep the current decisions. The remaining question
+is when a healer stops casting on the tank for longer than a single cast.
+
 ## How much lowest health varies within a pull, 17 December 2026
 
 Snapshot 275 exports, base 4f07be5. These historical replays use recorded casts, enemy timings, opening health,
