@@ -266,6 +266,81 @@ class WatcherRestarts(unittest.TestCase):
             w.keep_running(5)
         start.assert_not_called()
 
+    def test_start_runs_the_watcher_and_stop_ends_it(self):
+        # A stand-in fpl_refresh.py that runs until it is stopped; the pid file and service.log record it.
+        with tempfile.TemporaryDirectory() as folder:
+            root, work = Path(folder) / "pc", Path(folder) / "pc" / "inputs" / "auto"
+            (root / "pipeline").mkdir(parents=True)
+            work.mkdir(parents=True)
+            (root / "pipeline" / "fpl_refresh.py").write_text("import time\nprint('watching', flush=True)\n"
+                                                              "time.sleep(60)\n", encoding="utf-8")
+            with mock.patch.object(fs, "ROOT", root), mock.patch.object(fs, "WORK", work), \
+                    mock.patch.object(fs, "PY", sys.executable):
+                w = fs.Watcher()
+                w.start()
+                pid = w.proc.pid
+                self.assertEqual((work / "watcher.pid").read_text(encoding="ascii"), str(pid))
+                self.assertIsNone(w.proc.poll())
+                proc = w.proc
+                w.stop()
+                self.assertIsNone(w.proc)
+                self.assertIsNotNone(proc.poll())
+                self.assertIn(f"Watcher started (process {pid}).", (work / "service.log").read_text(encoding="utf-8"))
+
+
+class ServiceLoop(unittest.TestCase):
+    def serve_once(self, update):
+        """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
+        notes, kept = [], []
+
+        class Stop(Exception):
+            pass
+
+        def sleep(_seconds):
+            raise Stop
+
+        with mock.patch.object(fs, "lower_priority"), mock.patch.object(fs, "end_stale_watcher"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
+                mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
+                mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)):
+            with self.assertRaises(Stop):
+                fs.serve()
+        return notes, kept
+
+    def test_a_failed_update_check_is_logged_and_the_watcher_kept_running(self):
+        notes, kept = self.serve_once(mock.Mock(side_effect=RuntimeError("network down")))
+        self.assertIn("Update check failed (RuntimeError): network down", notes)
+        self.assertEqual(len(kept), 1)
+
+    def test_an_update_check_runs_before_the_watcher_starts(self):
+        order = []
+        update = mock.Mock(side_effect=lambda dest, state, stop: order.append(("update", dest)))
+        notes, kept = self.serve_once(update)
+        self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger"))])
+        self.assertEqual(notes, ["Service started."])
+        self.assertEqual(len(kept), 1)
+
+
+class Logs(unittest.TestCase):
+    def test_a_long_log_keeps_its_newest_half_from_a_line_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "service.log"
+            line = b"x" * 99 + b"\n"
+            log.write_bytes(line * (fs.LOG_BYTES // 100 + 10))
+            fs.trim(log)
+            data = log.read_bytes()
+            self.assertLessEqual(len(data), fs.LOG_BYTES // 2)
+            self.assertTrue(data.startswith(b"x") and data.endswith(b"\n"))
+            self.assertEqual(len(data) % 100, 0)
+
+    def test_a_short_log_is_left_as_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "service.log"
+            log.write_bytes(b"one\n")
+            fs.trim(log)
+            self.assertEqual(log.read_bytes(), b"one\n")
+
 
 
 def http_error(code):

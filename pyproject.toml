@@ -28,7 +28,7 @@ parallel = true
 relative_files = true
 
 [tool.coverage.report]
-fail_under = 79
+fail_under = 83
 skip_empty = true
 
 [tool.mypy]
