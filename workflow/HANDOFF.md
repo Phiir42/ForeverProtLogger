@@ -17,7 +17,7 @@ Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auctio
 
 Open, in order:
 
-1. Move the answered study scripts and their tests to the archive, and remove code only tests call.
+1. Remove code only tests call (six functions listed in the audit), and retire `talent_path.py`, which `talent_events.py` replaced.
 2. Move the dated sections of `docs/parser-validation.md` to the archive; keep the current measurements there and
    in the register.
 3. Finish retiring the rate model (`model/forever_prot_weights_model.py`): its `ASSUMPTIONS`, `TALENTS` and `FIGHT`

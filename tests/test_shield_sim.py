@@ -1,4 +1,4 @@
-"""Event and report contracts for absorb shields and the joint gear search."""
+"""Event and report contracts for absorb shields."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
-from pipeline import joint_search as search
 from model import pull_init
 from model import pull_sim as ps
 from pipeline import pull_replay as report
@@ -257,16 +256,3 @@ class Shields(unittest.TestCase):
         old = dict(start="2026-12-01", lf=dict(n=10, damage=100, shield=50))
         new = dict(start="2026-12-06", lf=dict(n=2, damage=90, shield=78))
         self.assertEqual(history.fury_ratio([(1, old), (.5, new)]), dict(grants=2, share=78/90))
-
-
-class Joint(unittest.TestCase):
-    def test_survival_then_risk_then_threat_then_damage(self):
-        top = dict(taken=100, risk=.02, rival=90, threat=150, damage=48)
-        other = [dict(top, taken=103, risk=0), dict(top, risk=.05, threat=200),
-                 dict(top, threat=146, damage=100), dict(top, threat=151, damage=46)]
-        self.assertEqual(search.choose([top, *other]), top)
-
-    def test_same_session_cannot_supply_a_named_scenario(self):
-        row_ = dict(profile="Solo", level=45, seconds=30, enemies=[dict(name="A", life=20)])
-        with self.assertRaisesRegex(ValueError, "two sessions"):
-            search.scenario({"only": dict(rows=[row_] * 25)}, 47, "1 attacker", "A")

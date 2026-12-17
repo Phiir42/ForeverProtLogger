@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- Seven answered study scripts moved to the archive's `studies/` with their tests and usage: `ability_comparison.py`,
+  `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`, `debuff_scan.py`, `joint_search.py` and
+  `shieldsworn_respec.py`. Their answers are already in the advice; nothing in the refresh ran them.
 - `workflow/IN_GAME_CHECKS.md` is a short list of 15 checks on the current build that need Chris; the per-build
   list up to 17 December moved to the archive. `workflow/HANDOFF.md` keeps only open work; earlier reports moved to
   the archive.

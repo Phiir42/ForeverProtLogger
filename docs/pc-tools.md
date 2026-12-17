@@ -25,7 +25,6 @@ Tooltip scores, unowned items, effect coverage, the upgrade plan and the gear co
 - [Upgrade plan by dungeon (`gear_plan.py`)](tools/gear.md#upgrade-plan-by-dungeon-gear_planpy)
 - [Complete inventory sets](tools/gear.md#complete-inventory-sets)
 - [Gear comparison (gear_comparison.py)](tools/gear.md#gear-comparison-gear_comparisonpy)
-- [Joint equipment and rotation comparison (joint_search.py)](tools/gear.md#joint-equipment-and-rotation-comparison-joint_searchpy)
 
 ## [Calibrations, history and enemies](tools/calibration.md)
 
@@ -52,8 +51,6 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Post-dungeon performance (`performance_report.py`)](tools/reports.md#post-dungeon-performance-performance_reportpy)
 - [Recorded pulls against other priorities (`rotation_report.py`)](tools/reports.md#recorded-pulls-against-other-priorities-rotation_reportpy)
 - [A made-up fight (`rotation_theory.py`)](tools/reports.md#a-made-up-fight-rotation_theorypy)
-- [Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`)](tools/reports.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy-cleanse_comparisonpy)
-- [Debuffs on you and the group (`debuff_scan.py`)](tools/reports.md#debuffs-on-you-and-the-group-debuff_scanpy)
 - [Whole pulls, simulated (`pull_sim_report.py`)](tools/reports.md#whole-pulls-simulated-pull_sim_reportpy)
 - [Advice orders over whole runs (`run_orders.py`)](tools/reports.md#advice-orders-over-whole-runs-run_orderspy)
 - [Whole runs predicted in advance (`holdout_runs.py`)](tools/reports.md#whole-runs-predicted-in-advance-holdout_runspy)
@@ -71,9 +68,8 @@ The after-run reports, the rotation comparisons and the simulator studies.
 
 ## [Talents and consumables](tools/talents.md)
 
-The talent order, the Shieldsworn respec price, consumables by value per gold and the in-game advice table.
+The talent order, consumables by value per gold and the in-game advice table.
 
-- [Pricing the Shieldsworn respec (`shieldsworn_respec.py`)](tools/talents.md#pricing-the-shieldsworn-respec-shieldsworn_respecpy)
 - [Talent order to 60 (`talent_path.py`)](tools/talents.md#talent-order-to-60-talent_pathpy)
 - [Talent order on the event simulator (`talent_events.py`)](tools/talents.md#talent-order-on-the-event-simulator-talent_eventspy)
 - [Talent builds over whole runs (`talent_runs.py`)](tools/talents.md#talent-builds-over-whole-runs-talent_runspy)
