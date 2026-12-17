@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import re
 import statistics
-
+from typing import TypedDict
 
 from model import encounter_scores
 from model import enchants
@@ -89,10 +89,45 @@ def interval_mana(trace, start, fallback, costs=None):
     return fallback
 
 
+def _aura_window(native, encounters, encounter, bosses, stop):
+    """Count the whole pack, or just the time the one identified boss was active."""
+    first, last = 0, 0 if encounters else stop
+    if len(bosses) == 1 and encounter is not None and encounter.get("t_end") is not None:
+        first, last = bosses[0]
+        if encounter.get("t_start") is not None:
+            first = max(first, encounter["t_start"] - native["t_start"])
+        last = min(last, encounter["t_end"] - native["t_start"])
+    return first, last
+
+
+class _Overlap:
+    """Total time with multiple attackers, and the portion usable for aura comparisons."""
+
+    def __init__(self):
+        self.peak = 0
+        self.multi = 0
+        self.windows: collections.defaultdict[int, list[tuple[float, float, int]]] = collections.defaultdict(list)
+
+    def add(self, changes, bounds, trace, saved, costs):
+        first, last = bounds
+        count = 0
+        edges = sorted(changes)
+        for a, b in zip(edges, edges[1:]):
+            count += changes[a]
+            self.peak = max(self.peak, count)
+            if count > 1:
+                self.multi += b - a
+            a, b = max(a, first), min(b, last)
+            if count > 1 and b > a:
+                swings = sum(a <= event["t"] < b for event in trace["incoming"])
+                mana = interval_mana(trace, a, saved["start_mana"], costs)
+                self.windows[count].append((mana, b - a, swings))
+
+
 def attacker_activity(group, traces, costs_by_log=None):
     """Measure overlap and restrict boss aura samples to the boss encounter."""
-    exposure = duration = peak = multi = 0
-    windows = collections.defaultdict(list)
+    exposure = duration = 0
+    overlap = _Overlap()
     for saved, native in group:
         trace = traces.get((saved.get("log"), saved.get("index")))
         costs = (costs_by_log or {}).get(saved.get("log"))
@@ -118,27 +153,12 @@ def attacker_activity(group, traces, costs_by_log=None):
             if encounter and target["name"] in boss_names(encounter["name"]):
                 bosses.append((start, end))
         duration += stop
-        first, last = 0, 0 if encounters else stop
-        if len(bosses) == 1 and encounter.get("t_end") is not None:
-            first, last = bosses[0]
-            if encounter.get("t_start") is not None:
-                first = max(first, encounter["t_start"] - native["t_start"])
-            last = min(last, encounter["t_end"] - native["t_start"])
-        count = 0
-        edges = sorted(changes)
-        for a, b in zip(edges, edges[1:]):
-            count += changes[a]
-            peak = max(peak, count)
-            if count > 1:
-                multi += b - a
-            a, b = max(a, first), min(b, last)
-            if count > 1 and b > a:
-                swings = sum(a <= event["t"] < b for event in trace["incoming"])
-                mana = interval_mana(trace, a, saved["start_mana"], costs)
-                windows[count].append((mana, b - a, swings))
+        bounds = _aura_window(native, encounters, encounter, bosses, stop)
+        overlap.add(changes, bounds, trace, saved, costs)
     if not duration:
         return None, {}
-    return dict(mean=exposure / duration, peak=peak, multi_seconds=multi, seconds=duration), windows
+    activity = dict(mean=exposure / duration, peak=overlap.peak, multi_seconds=overlap.multi, seconds=duration)
+    return activity, overlap.windows
 
 
 def apply_overlap(fight, activity):
@@ -162,7 +182,8 @@ def add_aura_scores(model, scored, fight, windows, learned):
         inputs = encounter_scores.encounter_inputs(model, scored, scenario)
         # Equal weight per pull is appropriate for whole fights. Within a count,
         # one short transition should contribute only its share of elapsed time.
-        effects, values = {}, None
+        effects: dict[str, dict] = {}
+        values = None
         for mana, duration, _ in spans:
             sample = [(mana, duration)]
             weight = duration / seconds
@@ -190,12 +211,38 @@ def check_resistances(data):
         raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
 
 
+class _ArmorKit(TypedDict):
+    enchant: int
+    slots: tuple[int, ...]
+    item_level: int
+    stats: dict[str, int]
+
+
 # Mystic Thick Armor Kit (item 252462, enchant 8489): +5 spell power and +32 armor on chest, legs, hands or feet of
 # item level 25 or more. The addon's prep list names each slot without it; its value comes from here.
-KIT = dict(enchant=8489, slots=(5, 7, 10, 8), item_level=25, stats={"Spell power": 5, "Armor": 32})
+KIT: _ArmorKit = dict(enchant=8489, slots=(5, 7, 10, 8), item_level=25, stats={"Spell power": 5, "Armor": 32})
 
 
 enchant_id = enchants.enchant_id
+
+
+def _kit_delta(r, levels, slot, weights):
+    """Net stats after replacing the current enchant, if the whole change can be scored."""
+    level = fpl_sv.saved_num(levels.get(slot, r.get("item_level")))
+    if level is None or not math.isfinite(level) or level < KIT["item_level"]:
+        return None
+    if any(t.startswith("Enchanted:") for t in r.get("unscored") or []):
+        return None
+    if enchant_id(r.get("link")) and not r.get("enchant"):     # an enchant whose stats the export didn't read
+        return None
+    if r.get("enchant_partial"):          # an enchant with a part the export can't value, such as run speed
+        return None
+    net = dict(KIT["stats"])
+    for k, v in (r.get("enchant") or {}).items():
+        net[k] = net.get(k, 0) - v
+    if any(v and k not in weights for k, v in net.items()):
+        return None
+    return net
 
 
 def kit_values(equipped, weights, detailed_levels=None):
@@ -209,19 +256,8 @@ def kit_values(equipped, weights, detailed_levels=None):
         r = worn.get(slot)
         if not r or enchant_id(r.get("link")) == KIT["enchant"]:
             continue
-        level = fpl_sv.saved_num(levels.get(slot, r.get("item_level")))
-        if level is None or not math.isfinite(level) or level < KIT["item_level"]:
-            continue
-        if any(t.startswith("Enchanted:") for t in r.get("unscored") or []):
-            continue
-        if enchant_id(r.get("link")) and not r.get("enchant"):     # an enchant whose stats the export didn't read
-            continue
-        if r.get("enchant_partial"):          # an enchant with a part the export can't value, such as run speed
-            continue
-        net = dict(KIT["stats"])
-        for k, v in (r.get("enchant") or {}).items():
-            net[k] = net.get(k, 0) - v
-        if any(v and k not in weights for k, v in net.items()):
+        net = _kit_delta(r, levels, slot, weights)
+        if net is None:
             continue
         out[slot] = dict(value=sum(v * weights.get(k, 0) for k, v in net.items()), enchant=enchant_id(r.get("link")))
     return out
@@ -252,37 +288,7 @@ def add_enchants(profile, scored, info):
         info.setdefault(key, {k: e[k] for k in ("name", "slots", "slot", "item") if e.get(k) is not None})
 
 
-def blessing_swaps(snap, data):
-    """Stat changes from the exported self buffs to each learned blessing and to none."""
-    buffs = data.get("buffs") or {}
-    mult = (buffs.get("summary") or {}).get("stat_mult_now")
-    if not mult or mult <= 0:
-        return {}
-    names = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
-    base = {}
-    removed = [b.get("effects") or {} for b in buffs.get("removed", [])]
-    for i, (key, name) in enumerate(zip(("str", "agi", "sta", "int", "spi"), names)):
-        now = fpl_sv.unit_stat(snap.get("stats") or {}, i)
-        if now is None:
-            return {}
-        base[name] = now / mult - sum(e.get(key, 0) + e.get("all_stats", 0) for e in removed)
-        if base[name] <= 0:
-            return {}
-    off = {}
-    for buff in buffs.get("kept", []):
-        name = buff["name"].removeprefix("Greater ")
-        effects = buff.get("effects") or {}
-        if name == "Blessing of Kings":
-            if not effects.get("stat_mult"):
-                return {}
-            off.update({k: v * (1 - effects["stat_mult"]) for k, v in base.items()})
-        elif name in ("Blessing of Might", "Blessing of Wisdom"):
-            key, stat = ("ap", "Attack power") if name.endswith("Might") else ("mp5", "MP5")
-            if not effects.get(key):
-                return {}
-            off[stat] = -effects[key]
-        elif effects.get("stat_mult"):
-            return {}
+def _learned_blessings(snap, base, off):
     swaps = {"off": (None, off)}
     book = fpl_items.spellbook(snap)
     for name, pattern in (("Blessing of Kings", r"stats by (\d+)%"),
@@ -304,6 +310,47 @@ def blessing_swaps(snap, data):
             change[stat] = change.get(stat, 0) + points
         swaps[name] = spell["spell_id"], change
     return swaps if len(swaps) > 1 else {}
+
+
+def _unbuffed_stats(snap, buffs, mult):
+    names = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
+    base = {}
+    removed = [b.get("effects") or {} for b in buffs.get("removed", [])]
+    for i, (key, name) in enumerate(zip(("str", "agi", "sta", "int", "spi"), names)):
+        now = fpl_sv.unit_stat(snap.get("stats") or {}, i)
+        if now is None:
+            return {}
+        base[name] = now / mult - sum(e.get(key, 0) + e.get("all_stats", 0) for e in removed)
+        if base[name] <= 0:
+            return {}
+    return base
+
+
+def blessing_swaps(snap, data):
+    """Stat changes from the exported self buffs to each learned blessing and to none."""
+    buffs = data.get("buffs") or {}
+    mult = (buffs.get("summary") or {}).get("stat_mult_now")
+    if not mult or mult <= 0:
+        return {}
+    base = _unbuffed_stats(snap, buffs, mult)
+    if not base:
+        return {}
+    off = {}
+    for buff in buffs.get("kept", []):
+        name = buff["name"].removeprefix("Greater ")
+        effects = buff.get("effects") or {}
+        if name == "Blessing of Kings":
+            if not effects.get("stat_mult"):
+                return {}
+            off.update({k: v * (1 - effects["stat_mult"]) for k, v in base.items()})
+        elif name in ("Blessing of Might", "Blessing of Wisdom"):
+            key, stat = ("ap", "Attack power") if name.endswith("Might") else ("mp5", "MP5")
+            if not effects.get(key):
+                return {}
+            off[stat] = -effects[key]
+        elif effects.get("stat_mult"):
+            return {}
+    return _learned_blessings(snap, base, off)
 
 
 def learned_auras(snap):
@@ -362,7 +409,7 @@ def history_enemies(sessions, level):
 def selected_loadouts(profiles):
     """Index the exact item variants needed by winning sets, even without a legal single swap."""
     from model import gear_sets
-    index = {}
+    index: dict[str, dict] = {}
     for profile in profiles:
         gear = profile.get("gear") or {}
         for goal, pieces in gear.pop("selected", {}).items():
@@ -586,6 +633,26 @@ def _groups(data, consts, paths, recordings):
     return zone, groups, mixed_labels, traces
 
 
+def _score_table(tables, db, consts, talents):
+    snap, inventory, zone = tables.snap, tables.inventory, tables.zone
+    data, records = tables.data, tables.records
+    profiles, sets = tables.profiles, tables.sets
+    if not profiles and not sets:
+        raise RunRejected("No encounter has an inventory comparison")
+    extra = _extras(db, snap, consts, profiles, sets, inventory, tables.review_samples, tables.preview_scores,
+                    tables.enchant_info)
+    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
+                snapshot_id=snap["id"],
+                zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
+                equipped=tables.equipped, talents=talents, profiles=profiles, items=tables.items,
+                omitted=tables.omitted, extra_sets=sets,
+                slots=records["slots"], item_stats={k: v
+                                                    for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
+                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
+                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
           recordings=None, sessions=None, block_samples=None, event_weights=None, inventory=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
@@ -622,21 +689,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         tables.score(label, group, (fight, fallback, samples), windows, history,
                      (block_samples or {}).get(label, (None, 0)), event_weights)
-    profiles, sets = tables.profiles, tables.sets
-    if not profiles and not sets:
-        raise RunRejected("No encounter has an inventory comparison")
-    extra = _extras(db, snap, consts, profiles, sets, inventory, tables.review_samples, tables.preview_scores,
-                    tables.enchant_info)
-    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap),
-                snapshot_id=snap["id"],
-                zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
-                equipped=tables.equipped, talents=talents, profiles=profiles, items=tables.items,
-                omitted=tables.omitted, extra_sets=sets,
-                slots=records["slots"], item_stats={k: v
-                                                    for k, v in consts["item_stats"].items() if isinstance(v, str)},
-                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
-                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
-                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
+    return _score_table(tables, db, consts, talents)
 
 
 class _ProfileTables:
@@ -655,6 +708,14 @@ class _ProfileTables:
         self.blessings = blessing_swaps(snap, data)
         self.blessing_costs = {}
         self.detailed_levels = _kit_levels(snap)
+
+    def _weight_details(self, profile, measured, result, floored):
+        if measured:
+            if result.get("curves"):
+                profile["stat_curves"] = result["curves"]
+            profile["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
+        if floored:
+            profile["survival_floor"] = self.model.FLOOR_SHARE
 
     def score(self, label, group, profile_fight, windows, history, block_sample, event_weights):
         """Score one encounter profile and add its row (or its set plans when the survival model can't rate it)."""
@@ -697,12 +758,7 @@ class _ProfileTables:
         self.profiles.append(profile)
         if history:
             profile["enemy_history"] = _enemy_history(history, count, dynamic)
-        if measured:
-            if result.get("curves"):
-                profile["stat_curves"] = result["curves"]
-            profile["stat_sample"] = {k: measured[k] for k in ("pulls", "shapes", "runs")}
-        if floored:
-            profile["survival_floor"] = model.FLOOR_SHARE
+        self._weight_details(profile, measured, result, floored)
         _result_extras(profile, result)
         profile["kits"] = kit_values(self.records["equipped"], weights, self.detailed_levels)
         add_enchants(profile, result.get("enchants") or {}, self.enchant_info)
