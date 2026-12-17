@@ -81,12 +81,12 @@ def cbor(data, i=0):
             out.append(v)
         return out, i
     if major == 5:
-        out = {}
+        mapping = {}
         for _ in range(n):
             k, i = cbor(data, i)
             v, i = cbor(data, i)
-            out[k] = v
-        return out, i
+            mapping[k] = v
+        return mapping, i
     return cbor(data, i)    # a tag: its content
 
 
@@ -94,13 +94,17 @@ def date_of(day):
     return (DAY_ZERO + datetime.timedelta(days=day)).isoformat()
 
 
+def _days(value: object) -> dict[str, int]:
+    return value if isinstance(value, dict) else {}
+
+
 def entry(raw):
     """dict(price, day, date, low7, available) for one item's record, prices in copper; None without a price."""
     if not isinstance(raw, dict) or not raw.get("m"):
         return None
-    high = raw.get("h") if isinstance(raw.get("h"), dict) else {}
-    low = raw.get("l") if isinstance(raw.get("l"), dict) else {}
-    seen = raw.get("a") if isinstance(raw.get("a"), dict) else {}
+    high = _days(raw.get("h"))
+    low = _days(raw.get("l"))
+    seen = _days(raw.get("a"))
     lows = {int(d): low.get(d, v) for d, v in high.items()}     # l is stored only where it differs from h
     days = sorted(lows)
     last = days[-1] if days else None

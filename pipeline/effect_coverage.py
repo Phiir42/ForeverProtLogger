@@ -88,7 +88,7 @@ def candidate_rows(spec):
 def catalog_rows(catalog):
     """One row per distinct effect line or set bonus of the catalog, naming the first item that has it and how many
     more do. Lines on unlisted items (in the game files but not obtainable) count under their own source."""
-    seen = {}
+    seen: dict[tuple[str, str], list[tuple[str, int | None]]] = {}
     for src, items in (("Forever database", catalog["items"]), ("Forever unlisted", catalog["unlisted"])):
         for it in items:
             for line in it.get("lines") or []:
@@ -96,7 +96,7 @@ def catalog_rows(catalog):
     for s in catalog["sets"].values():
         for n, text in s["bonuses"]:
             seen.setdefault(("Forever sets", f"({n}) Set: {text}"), []).append((s["name"], None))
-    out = []
+    out: list[tuple[str, ...]] = []
     for (src, line), names in seen.items():
         effects = item_effects.with_known_rate(item_effects.parse(line), names[0][1], name=names[0][0])
         who = names[0][0] + (f" (+{len(names) - 1} more)" if len(names) > 1 else "")
