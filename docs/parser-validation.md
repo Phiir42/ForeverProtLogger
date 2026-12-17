@@ -11,6 +11,28 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Hammer of Wrath during flight, 17 December 2026
+
+The simulator samples the six named rates in [the position study](validation/2026-12-15.md#cast-pushback-and-fleeing-enemies-15-december-2026)
+once per enemy and trial. It skips generated swings at 10% health or less until healed above that threshold.
+Recorded swing times already include flight. Bosses, unknown kinds and fixed departures are excluded.
+
+None of the six kinds appeared in the nearest-level sample. The wider history had 27 complete reproducible
+pulls with 90 matching enemies. These are simulated escapes, not individually confirmed runners. Snapshot 275,
+level 52, recorded party damage, level weights, modeled healer, installed orders without Hammer versus Hammer
+last only on a fleeing focus, 2.09 threat per unspent mana. Each of 12 paired blocks used 20 trials per pull,
+starting at seed 8,000,000 with stride 2,000. Errors are standard errors across blocks.
+
+| Pulls | Change in lowest health (points) | Net TPS change | Net TPS change if melee lost |
+|---|---:|---:|---:|
+| 10 with 2 to 4 attackers | -0.007 ± 0.002 | -0.25 ± 0.23 | +1.81 ± 0.32 |
+| 15 with 5 or more | -0.100 ± 0.021 | -3.79 ± 0.27 | -2.52 ± 0.31 |
+| 2 with a boss and adds | -0.109 ± 0.041 | -2.57 ± 0.53 | -2.49 ± 0.61 |
+
+The last column assumes every fleeing target escapes white attacks and Holy Strike immediately. Only the
+small packs gained net threat under that assumption. The actual time out of reach and the availability of
+a plain range signal still need a dungeon save. No live change.
+
 ## Seal of the Crusader before the pull, 17 December 2026
 
 During the 16 December Maraudon run the panel never showed Seal of the Crusader. Three things kept it out. Inside

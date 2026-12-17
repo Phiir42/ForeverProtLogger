@@ -17,6 +17,20 @@ from model.pull_rules import (
 )
 
 
+# Native positions, 15 December validation, "Cast pushback and fleeing enemies".
+# Use only the six kinds with repeated escapes above 20% of observations.
+# The 10% health cutoff is the upper end of the measured median interval.
+FLEE_HEALTH = 0.10
+FLEE_RATES = {
+    "Redridge Prisoner": 10 / 35,
+    "Saltscale Muckdweller": 8 / 28,
+    "Vilebranch Scalper": 6 / 21,
+    "Shadowhide Bully": 5 / 21,
+    "Saltseer Murderer": 7 / 30,
+    "Scarlet Soldier": 7 / 33,
+}
+
+
 def random_stream(seed, name, i=0):
     """The random stream for one kind of roll (name, and enemy i for per-enemy rolls) on run seed. Its seed is a
     hash of all three, so no two streams of one run, and no stream of two different runs, share a sequence."""
@@ -35,6 +49,9 @@ class PullInit:
         # swing, one for your attacks, one for timing (movement and the enemies' first swings).
         self.rng_mob = [random_stream(seed, "mob", i) for i in range(len(encounter.mobs))]
         self.rng_behind = [random_stream(seed, "behind", i) for i in range(len(encounter.mobs))]
+        self.runners = {i for i, m in enumerate(encounter.mobs)
+                        if m.name in FLEE_RATES and m.hp and m.leave is None and not m.boss
+                        and random_stream(seed, "flee", i).random() < FLEE_RATES[m.name]}
         self.rng_out = random_stream(seed, "out")
         self.rng_env = random_stream(seed, "env")
         # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
