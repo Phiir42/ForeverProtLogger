@@ -35,8 +35,9 @@ repository does not meet these rules yet.
   radon's count includes them, and `tests/test_complexity.py` holds every function at 30 or less by it, with the
   same one exception.
 - `mypy` checks `pipeline/` and `model/` in CI, as on Linux and as on Windows (`[tool.mypy]` in `pyproject.toml`).
-  The modules listed there annotate every function; a module joins the list once it does, and new code in a listed
-  module is annotated. A record passed between functions is a dataclass or a `TypedDict`, not a bare dict.
+  It checks function bodies by default. The first override requires complete signatures. The second lists
+  modules where mypy still skips unannotated bodies. Remove a module from that list when both platforms
+  pass. Use a dataclass or a `TypedDict` for a record passed between functions.
 - Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
   Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
   encoder) is the example. `tests/test_import_graph.py` checks both rules.
