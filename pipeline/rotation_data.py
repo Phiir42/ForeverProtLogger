@@ -30,7 +30,7 @@ def enemy_history(path, guid, cap):
         return {}
     if archive.get("guid") != guid or archive.get("version") != 3:
         return {}
-    groups = {}
+    groups: dict[tuple[str, int], list[dict]] = {}
     for session in archive["sessions"].values():
         for row in session["rows"]:
             if len(row["enemies"]) != 1 or not row["cap"] or abs(row["cap"] - cap) > .15 * cap:
@@ -38,7 +38,7 @@ def enemy_history(path, guid, cap):
             mob = row["enemies"][0]
             if mob["life"] and mob["life"] > 0:
                 groups.setdefault((row["zone"], mob["id"]), []).append(row)
-    history = {}
+    history: dict[str, dict[int, dict]] = {}
     for (zone, npc), rows in groups.items():
         if len(rows) < 3:
             continue

@@ -1,5 +1,6 @@
 """Recover the starting state and fixed encounter conditions for a rotation comparison."""
 from bisect import bisect_right
+from typing import NotRequired, TypedDict
 from collections import Counter
 import math
 
@@ -71,7 +72,7 @@ def aura_windows(trace, names, me):
         stop = min(expires, trace["length"])
         if stop > start:
             windows.append((start, stop))
-    merged = []
+    merged: list[tuple[float, float]] = []
     for start, stop in sorted(windows):
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(stop, merged[-1][1]))
@@ -141,7 +142,7 @@ def _mana_evidence(trace, rules, start, five_seconds):
     regen = scan.regen
     for row in regen.values():
         row["per_second"] = row["mana"] / row["seconds"] if row["seconds"] else None
-    gain_totals = Counter()
+    gain_totals: Counter[str] = Counter()
     for e in log_gains:
         gain_totals[e["name"]] += e["amount"]
     end = readings[-1]["mana"] if readings else None
@@ -154,6 +155,14 @@ def _mana_evidence(trace, rules, start, five_seconds):
     return regen, budget
 
 
+class _Regen(TypedDict):
+    seconds: float
+    samples: int
+    mana: float
+    positive_steps: Counter[float]
+    per_second: NotRequired[float | None]
+
+
 class _ManaScan:
     """_mana_evidence's sums over consecutive mana readings: regeneration inside and outside the five-second rule,
     known spend, unknown costs, pool changes, and the mana logged events don't explain between uncapped readings."""
@@ -163,11 +172,15 @@ class _ManaScan:
         self.rules, self.five_seconds = rules, five_seconds
         self.log_gains = trace["mana_changes"]
         self.gain_orders = [e["order"] for e in self.log_gains]
-        self.regen = {k: dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter()) for k in ("inside", "outside")}
+        self.regen: dict[str, _Regen] = {
+            k: dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter()) for k in ("inside", "outside")
+        }
         self.last_spend = trace["carry_in"]["last_spend"]
         self.last_known_inside = None if self.last_spend is None or not readings else self.last_spend + five_seconds
         self.out5 = 0
-        self.spends, self.unknown, self.changes = 0, Counter(), []
+        self.spends = 0
+        self.unknown: Counter[str] = Counter()
+        self.changes = []
         self.missing, self.covered = 0, 0
 
     def step(self, previous, current):

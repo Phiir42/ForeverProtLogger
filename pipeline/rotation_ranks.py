@@ -22,7 +22,7 @@ def missing_ranks(bases, level):
 
 def trainer_check(snap, level):
     """A missing or unreadable tooltip does not establish that a rank is missing."""
-    known = {}
+    known: dict[str, set[int]] = {}
     for spell in fpl_sv.as_list((snap.get("spellbook") or {}).get("spells")):
         if isinstance(spell, dict) and spell.get("name") in af.RANK_LEVELS:
             rank = fpl_items.rank_no(spell.get("rank"))
@@ -91,7 +91,8 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     maximum = max(learned)
     points = _rank_points(history, learned)
 
-    evidence, estimates = {}, {}
+    evidence: dict[str, dict] = {}
+    estimates = {}
     for rank, row in sorted(learned.items(), reverse=True):
         name = GROUND if rank == maximum else f"{GROUND} (Rank {rank})"
         coeff = _coefficient(row["primary"], saved_sp, level, points[rank], ticks)
@@ -122,6 +123,7 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
 def _rank_points(history, learned):
     """{rank: {(level, talent key): {spell power: primary tooltip damages}}} from the snapshots in history whose rank
     has the same spell ID and duration as the learned one."""
+    points: defaultdict[int, defaultdict[tuple, defaultdict[float, set[float]]]]
     points = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
     for sample in history:
         observed_sp, observed_level = fpl_sv.holy_sp(sample), fpl_sv.level_of(sample)

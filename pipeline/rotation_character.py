@@ -78,7 +78,7 @@ class Character:
         # config const_dps marks the racial's damage as the character's own.
         self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
         self.proc_rows = wisdom_observations.load(consts["character"]["guid"]).get("history", [])
-        self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
+        self.weapon: dict = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
         self.model = fpl_build.load_model()
         self.coefficients = coefficients(data)
         self.bases = af.rank_bases(all_ranks(self.snap), fpl_sv.holy_sp(self.snap), self.coefficients)

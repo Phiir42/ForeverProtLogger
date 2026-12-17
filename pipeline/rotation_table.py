@@ -35,6 +35,23 @@ def live_plans(profiles):
                     for mode, plan in variants.items()} for label, variants in profiles.items()}
 
 
+def _profile_kind(entry, name, profile, used):
+    """Set the pack size bounds or the boss identifiers and opening seal."""
+    match = ATTACKERS.fullmatch(name)
+    if match:
+        low = int(match[1])
+        entry.update(kind="pack", min=low, max=int(match[2]) if match[2] else (99 if match[3] else low))
+    else:
+        entry.update(kind="boss")
+        if profile.get("opening"):
+            entry["opening"] = profile["opening"]
+            used.add(profile["opening"]["seal"])
+            used.update(profile["opening"].get("by_mana", {}).values())
+        for key in ("encounters", "npcs", "aliases"):
+            if profile.get(key):
+                entry[key] = profile[key]
+
+
 def _profile_entry(name, profile, used):
     """One profile's display entry; adds the spells it names to used."""
     order = []
@@ -67,19 +84,7 @@ def _profile_entry(name, profile, used):
     if samples:
         entry["seconds"] = statistics.median(p["duration"] for p in samples)
         entry["spend"] = statistics.median(p["start_mana"]-p["policy"]["ending_mana"] for p in samples)
-    match = ATTACKERS.fullmatch(name)
-    if match:
-        low = int(match[1])
-        entry.update(kind="pack", min=low, max=int(match[2]) if match[2] else (99 if match[3] else low))
-    else:
-        entry.update(kind="boss")
-        if profile.get("opening"):
-            entry["opening"] = profile["opening"]
-            used.add(profile["opening"]["seal"])
-            used.update(profile["opening"].get("by_mana", {}).values())
-        for key in ("encounters", "npcs", "aliases"):
-            if profile.get(key):
-                entry[key] = profile[key]
+    _profile_kind(entry, name, profile, used)
     return entry
 
 
@@ -123,7 +128,7 @@ def addon_data(result, consts, spells):
     for label, band in (result.get("cumulative") or {}).get("bands", {}).items():
         if band.get("faults"):
             raise ValueError(f"Rotation consistency check failed for {label}. " + ". ".join(band["faults"]))
-    used = set()
+    used: set[str] = set()
     profiles = [_profile_entry(name, profile, used) for name, profile in result["profiles"].items()]
     _plan_spells(result, used)
     grids = {label: seal_grid.encode(plan) for label, plan in result.get("seal_grids", {}).items()}

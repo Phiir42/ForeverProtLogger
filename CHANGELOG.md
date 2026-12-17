@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check types in rotation inputs and separate formula comparisons and profile selection.
 - Check the score table inputs and separate attacker overlap, armor kits, blessings and profile details.
 - Check run window, kept export and character snapshot fields in the refresh.
 - Report lowest health separately when the first landed swing shows a full start and the prior reading is stale.
