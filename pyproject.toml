@@ -119,7 +119,6 @@ module = [
     "pipeline.switch_trials",
     "pipeline.talent_history",
     "pipeline.upcoming_dungeons",
-    "pipeline.wisdom_observations",
     "pipeline.wisdom_plan",
 ]
 check_untyped_defs = false
