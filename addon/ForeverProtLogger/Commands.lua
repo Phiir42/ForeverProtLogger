@@ -39,6 +39,7 @@ function Cmd.status()
         print("  |cffff6060not saving this session:|r the SavedVariables file is from a newer version of FPL.")
     end
     for _, issue in ipairs(U.tableIssues) do print("  |cffff6060" .. issue .. "|r") end
+    for _, issue in ipairs(U.serviceHealth()) do print("  |cffff6060" .. issue .. "|r") end
     local s = DB.snapshots[#DB.snapshots]
     print(string.format("  snapshots: %d stored%s", #DB.snapshots,
         s and string.format(", last #%s %s (%s)%s", tostring(s.id), tostring(s.date), tostring(s.reason),

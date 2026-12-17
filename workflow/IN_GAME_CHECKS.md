@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.147
+
+- [ ] After a /reload, the minimap button's icon has its normal colour and its tooltip shows no red line while
+  `inputs\auto\last-update.md` and `last-refresh.md` show no failure. `ServiceHealthData.lua` is in the installed
+  addon folder and its `.toc`.
+
 ## 0.5.146
 
 - [ ] After the first dungeon run on 0.5.146 and a /reload outside the dungeon about 35 minutes later, the run

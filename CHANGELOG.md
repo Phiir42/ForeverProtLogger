@@ -67,6 +67,25 @@
   5th to 95th percentiles.
 - The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
 
+## 0.5.147 (2026-12-17)
+
+### Added
+
+- The minimap button turns red, and its tooltip and `/fpl status` name the problem, when the PC's last code update
+  or table build failed, the tables haven't been built from a save for an hour, or the PC service hasn't run for
+  30 minutes (`U.serviceHealth`, `FPLServiceHealth` format 1 from `ServiceHealthData.lua`, written by
+  `pipeline/service_health.py`). Nothing prints in chat.
+
+### Changed
+
+- The PC service restarts itself on new service code: the scheduled task's process supervises `fpl_service.py
+  --child` and starts it again after an update to `SERVICE_CODE`, or a minute after it stops for another reason.
+  On 17 December a service running code older than its checkout ran `deploy.ps1` every idle minute from 11:38 to
+  13:41, because it compared the `.toc` without `RunReviewData.lua`; a deploy that leaves the addon different now
+  counts as failed.
+- Renames of generated files and table rollbacks are tried again for up to 3.1 s on a Windows access or sharing
+  error (`generated.replace`).
+
 ## 0.5.146 (2026-12-17)
 
 ### Added

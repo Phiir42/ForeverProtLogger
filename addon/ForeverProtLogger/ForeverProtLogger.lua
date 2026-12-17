@@ -360,10 +360,12 @@ end
 -- tests/test_table_format.py). A table with another number was built for a different addon version and could be
 -- misread, so U.checkTables sets it aside once the addon's files and the tables have loaded (ADDON_LOADED), and
 -- /fpl status names it. A table with no format field predates the field and has format 1's layout.
-U.TABLE_FORMATS = { { "FPLGearScores", 1 }, { "FPLRotationData", 1 }, { "FPLAdvice", 1 }, { "FPLRunReview", 1 } }
+U.TABLE_FORMATS = { { "FPLGearScores", 1 }, { "FPLRotationData", 1 }, { "FPLAdvice", 1 }, { "FPLRunReview", 1 },
+    { "FPLServiceHealth", 1 } }
 U.tableIssues = {}
 
 function U.checkTables()
+    U.loadedAt = time()
     for _, entry in ipairs(U.TABLE_FORMATS) do
         local name, want = entry[1], entry[2]
         local t = _G[name]
@@ -374,6 +376,42 @@ function U.checkTables()
             _G[name] = nil
         end
     end
+end
+
+-- The PC service's health (FPLServiceHealth, written by pipeline/service_health.py and read at each /reload): one
+-- line per problem, empty when the last code update and table build worked, the tables are built from the latest
+-- save, and the service ran recently. The minimap button's tooltip and /fpl status show the lines; nothing prints
+-- on its own. The advice and scores stay in use either way: these lines only say they may be old.
+-- The service writes a heartbeat every 10 minutes (HEARTBEAT_S); three missed beats at login mean it stopped.
+U.SERVICE_SILENT_S = 1800
+
+local function clock(t)
+    return type(t) == "number" and date("%b %d %H:%M", t) or "an unknown time"
+end
+
+function U.serviceHealth()
+    local h = FPLServiceHealth
+    if type(h) ~= "table" then return {} end
+    local lines = {}
+    local function failed(part, what)
+        local p = h[part]
+        if type(p) == "table" and p.ok == false then
+            lines[#lines + 1] = string.format("%s failed on the PC (%s): %s", what, clock(p.at), tostring(p.note or ""))
+        end
+    end
+    failed("update", "Code update")
+    failed("build", "Table build")
+    local service = type(h.service) == "table" and h.service or nil
+    if service and type(service.stale_save) == "number" then
+        lines[#lines + 1] = "Tables not yet built from the game's save of " .. clock(service.stale_save)
+            .. ": advice may be out of date."
+    end
+    local seen = service and service.at
+    local loaded = U.loadedAt or time()
+    if type(seen) == "number" and loaded - seen > U.SERVICE_SILENT_S then
+        lines[#lines + 1] = "The PC service last ran " .. clock(seen) .. ": tables and code are not being updated."
+    end
+    return lines
 end
 
 function U.hash(s)

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import fpl_refresh as fr
+from pipeline import fpl_refresh as fr, generated
 
 
 TABLES = ("ItemScoreData.lua", "RotationData.lua")
@@ -38,6 +38,8 @@ class RefreshFiles(unittest.TestCase):
         self.run_info = dict(instance="ZF", since=1765000000, until=1765003000, level=48, pulls=9)
         snap = dict(id=21, complete=True, time=1764999999, level=48)
         self.enterContext(mock.patch.multiple(fr, ROOT=self.root, WORK=self.work, STEP_CACHE=False))
+        # A refused rename is tried again (generated.replace); these tests refuse for good, so skip the waits.
+        self.enterContext(mock.patch.object(generated, "REPLACE_WAITS_S", (0, 0)))
         self.enterContext(mock.patch.object(fr, "runs", return_value=[self.run_info]))
         self.enterContext(mock.patch.object(fr.fpl_common, "load_constants", return_value={}))
         self.enterContext(mock.patch.multiple(fr.fpl_sv, load_sv=mock.Mock(return_value={}),
@@ -340,6 +342,40 @@ class RefreshFiles(unittest.TestCase):
         self.assertEqual(self.check(failures), (fr.mtime_of(self.sv), fr.NO_FAILURES))
         for name in TABLES:
             self.assertEqual((self.addon / name).read_text(), "complete")
+
+    def test_a_briefly_refused_rollback_restores_the_previous_table(self):
+        # Windows error 5 on the rollback's rename, seen once in a reproduction on 17 December 2026: the file was
+        # free again a moment later. The retried rename puts the previous table back and keeps no backup.
+        replace = os.replace
+        refused = {"second": True, "restore": 1}
+
+        def locked(src, dest):
+            if Path(dest) == self.addon / TABLES[1]:
+                raise PermissionError("second table in use")
+            if Path(dest) == self.addon / TABLES[0] and Path(src).suffix == ".old" and refused["restore"]:
+                refused["restore"] -= 1
+                raise PermissionError(13, "Access is denied")
+            return replace(src, dest)
+
+        with mock.patch.object(fr.os, "replace", side_effect=locked):
+            seen, failures = self.check()
+        self.assertEqual(failures, (fr.mtime_of(self.sv), 1))
+        self.assert_previous(self.addon)
+        self.assertEqual(list(self.addon.rglob("*.old")), [])
+
+    def test_a_build_reports_its_outcome_to_the_game(self):
+        self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
+        health = json.loads((self.work / "health-build.json").read_text(encoding="utf-8"))
+        self.assertIs(health["ok"], True)
+        self.sv.write_text("second save")
+        failing = mock.Mock(returncode=1, stdout="", stderr="boom")
+        with mock.patch.object(fr.subprocess, "run", return_value=failing):
+            failures = fr.NO_FAILURES
+            for _ in range(fr.RETRIES + 1):
+                seen, failures = self.check(failures)
+        health = json.loads((self.work / "health-build.json").read_text(encoding="utf-8"))
+        self.assertIs(health["ok"], False)
+        self.assertIn("last-refresh.md", health["note"])
 
     def test_locked_rollback_keeps_and_reports_the_previous_table(self):
         replace = os.replace
