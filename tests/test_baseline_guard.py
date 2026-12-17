@@ -1,4 +1,6 @@
 """tests/baseline_guard.py: a baseline score may get worse only with a reason written beside it."""
+import contextlib
+import io
 import unittest
 
 import baseline_guard as bg
@@ -31,6 +33,22 @@ class BaselineGuard(unittest.TestCase):
         new = {"scores": {"level: lowest health": -0.08, "replay: damage dealt bias": 0.01},
                "worse_because": {"level: lowest health": "boss pull added"}}
         self.assertEqual(bg.unexplained(old, new), ["level: lowest health"])
+
+    def test_reason_must_be_new_text(self):
+        worse = {"level: lowest health": -0.08, "replay: damage dealt bias": 0.01}
+        for value in (False, [], {}, 3):
+            with self.subTest(value=value):
+                new = {"scores": worse, "worse_because": {"level: lowest health": value}}
+                self.assertEqual(bg.unexplained(self.old, new), ["level: lowest health"])
+        old = dict(self.old, worse_because={"level: lowest health": "boss pull added"})
+        new = {"scores": worse, "worse_because": {"level: lowest health": "boss pull added  "}}
+        self.assertEqual(bg.unexplained(old, new), ["level: lowest health"])
+
+    def test_unreadable_base_fails_and_first_push_passes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bg.main(["0" * 40]), 0)
+            self.assertEqual(bg.main(["1" * 40]), 1)
+            self.assertEqual(bg.main(["HEAD"]), 0)
 
 
 if __name__ == "__main__":

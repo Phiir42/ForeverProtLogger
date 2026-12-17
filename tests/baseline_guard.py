@@ -19,25 +19,42 @@ PATH = "tests/fixtures/benchmark/baseline.json"
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def reason(table, name):
+    """The stripped reason for name in a worse_because table, or "" when it is missing or not text."""
+    value = (table or {}).get(name)
+    return value.strip() if isinstance(value, str) else ""
+
+
 def unexplained(old, new):
     """[score] that got worse from baseline old to new and has no new reason in new["worse_because"]. A reason the old
     baseline already had explains an earlier change, not this one."""
-    reasons, earlier = new.get("worse_because") or {}, old.get("worse_because") or {}
     rows = ab.compare(new["scores"], old)
     return [name for name, _, _, _, worse in rows
-            if worse and (not str(reasons.get(name, "")).strip() or reasons.get(name) == earlier.get(name))]
+            if worse and (not reason(new.get("worse_because"), name)
+                          or reason(new.get("worse_because"), name) == reason(old.get("worse_because"), name))]
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
 def main(argv):
     if len(argv) != 1:
         sys.exit(__doc__)
-    shown = subprocess.run(["git", "show", f"{argv[0]}:{PATH}"], cwd=ROOT, capture_output=True, text=True)
+    base = argv[0]
+    if set(base) == {"0"}:          # the first push of a branch has no earlier commit to compare with
+        print("No base commit; nothing to compare.")
+        return 0
+    if git("cat-file", "-e", f"{base}^{{commit}}").returncode:
+        print(f"Base commit {base} is not in this checkout; cannot check the baseline.")
+        return 1
+    shown = git("show", f"{base}:{PATH}")
     if shown.returncode:
-        print(f"No baseline at {argv[0]}; nothing to compare.")
+        print(f"No baseline at {base[:7]}; nothing to compare.")
         return 0
     bad = unexplained(json.loads(shown.stdout), json.loads((ROOT / PATH).read_text(encoding="utf-8")))
     for name in bad:
-        print(f"{name}: worse than at {argv[0][:7]} with no reason in worse_because")
+        print(f"{name}: worse than at {base[:7]} with no reason in worse_because")
     return 1 if bad else 0
 
 
