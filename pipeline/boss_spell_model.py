@@ -17,7 +17,9 @@ import random
 import re
 import statistics
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast as type_cast
 
 from pipeline import boss_spell_logs
 from pipeline import boss_spells as bs
@@ -78,7 +80,8 @@ def sql_rows(text, table):
 
 
 def columns(text, table):
-    body = re.search(r"CREATE TABLE `%s` \((.*?)\) ENGINE" % table, text, re.S).group(1)
+    match = re.search(r"CREATE TABLE `%s` \((.*?)\) ENGINE" % table, text, re.S)
+    body = type_cast(re.Match[str], match).group(1)
     return re.findall(r"^\s+`(\w+)`", body, re.M)
 
 
@@ -205,7 +208,7 @@ def adjustments(obs, data):
 
 def mitigation(scan, levels, low=40):
     """Measured share landing and chance avoided by category, for creatures of level `low` and up."""
-    sums = {k: Counter() for k in ("magic", "physical", "periodic")}
+    sums: dict[str, Counter[str]] = {k: Counter() for k in ("magic", "physical", "periodic")}
     for npc, rec in scan["npcs"].items():
         if (levels.get(npc) or 0) < low:
             continue
@@ -255,7 +258,7 @@ def proc_entries(spells, sid):
     """Damage that an aura cast on spawn adds to the boss's swings (Puncture, poison procs), as a timer at the proc
     chance per SWING."""
     row = spells.get(sid)
-    out = []
+    out: list[dict] = []
     if not row:
         return out
     chance = int(row["ProcChance"]) / 100
@@ -355,7 +358,7 @@ def script_casts(text, script):
     body = _script_body(text, script)
     if body is None:
         return []
-    out = []
+    out: list[tuple] = []
     for cast in re.finditer(r"DoCastSpellIfCan\(\s*([^,]+?),\s*(SPELL_\w+)", body):
         target, name = cast.group(1).strip(), cast.group(2)
         if name not in enum:
@@ -552,11 +555,17 @@ TANK_PRIOR = 2
 RATE_CAP = 1.5
 
 
-def cast_rate(bosses, tables, spells, scan, levels, history, data, adjust, scripts=None):
-    """The share of their database timer casts that recorded bosses get off, one rate for every spell: the spell
-    damage the bosses of level RATE_LEVEL and up dealt to you in the dungeon history over what their timers give
-    without their own logs. (rate, bosses compared)."""
-    seen = defaultdict(lambda: [0.0, 0.0, [], [], 0])  # seconds, damage, levels, raw hits, pulls
+@dataclass
+class _BossSample:
+    seconds: float = 0.0
+    damage: float = 0.0
+    levels: list[int] = field(default_factory=list)
+    raws: list[float] = field(default_factory=list)
+    pulls: int = 0
+
+
+def _boss_samples(history):
+    seen: defaultdict[int, _BossSample] = defaultdict(_BossSample)
     for session in history.get("sessions", {}).values():
         for row in session["rows"]:
             names = set((row.get("profile") or "").split(" + "))
@@ -564,14 +573,24 @@ def cast_rate(bosses, tables, spells, scan, levels, history, data, adjust, scrip
                 if e["name"] not in names or not e.get("level"):
                     continue
                 s = seen[e["id"]]
-                s[0] += e.get("life") or row.get("seconds") or 0.0
-                s[1] += sum(a for _, a in e.get("magic", ())) + sum(a for _, a in e.get("other", ()))
-                s[2].append(e["level"])
-                s[3] += [e["raw"]] if e.get("raw") else []
-                s[4] += 1
+                s.seconds += e.get("life") or row.get("seconds") or 0.0
+                s.damage += sum(a for _, a in e.get("magic", ())) + sum(a for _, a in e.get("other", ()))
+                s.levels.append(e["level"])
+                s.raws += [e["raw"]] if e.get("raw") else []
+                s.pulls += 1
+    return seen
+
+
+def cast_rate(bosses, tables, spells, scan, levels, history, data, adjust, scripts=None):
+    """The share of their database timer casts that recorded bosses get off, one rate for every spell: the spell
+    damage the bosses of level RATE_LEVEL and up dealt to you in the dungeon history over what their timers give
+    without their own logs. (rate, bosses compared)."""
+    seen = _boss_samples(history)
     logged = predicted = 0.0
     count = 0
-    for npc, (seconds, damage, lv, raws, pulls) in seen.items():
+    for npc, sample in seen.items():
+        seconds, damage, pulls = sample.seconds, sample.damage, sample.pulls
+        lv, raws = sample.levels, sample.raws
         level = statistics.median(lv)
         if level < RATE_LEVEL or seconds <= 0 or npc not in bosses:
             continue
@@ -700,6 +719,19 @@ def triggered(logged):
 UNSEEN_CASTS = 2.0
 
 
+def _unseen_spells(out, seen, rec):
+    units = max(rec["units"], 1)
+    for spell in out:
+        if id(spell) in seen or spell.get("event") == "hp" or not spell.get("repeat"):
+            continue
+        expect = bs.expected_casts(spell, rec["life"] / units) * units * spell.get("chance", 1.0)
+        if expect >= UNSEEN_CASTS:
+            # Timers that should have fired this often in the recorded pulls and never did: the boss does not cast
+            # the spell on Forever, or not in a way the log shows.
+            spell["rate"] = 0.0
+            spell["source"] = spell.get("source", "cmangos") + ", not in logs"
+
+
 def with_logs(classic, rec, level, lookup):
     """The boss's spells with what the logs recorded of each (measured()); spells the classic data does not give the
     boss are added from the logs, with the 1.12 damage parts lookup(spell id) gives."""
@@ -721,16 +753,7 @@ def with_logs(classic, rec, level, lookup):
         if s["hits"] or s["miss"] or s["success"] or s["start"] or s.get("uses"):
             measured(spell, s, level, rec["life"], rec["units"])
             seen.add(id(spell))
-    units = max(rec["units"], 1)
-    for spell in out:
-        if id(spell) in seen or spell.get("event") == "hp" or not spell.get("repeat"):
-            continue
-        expect = bs.expected_casts(spell, rec["life"] / units) * units * spell.get("chance", 1.0)
-        if expect >= UNSEEN_CASTS:
-            # Timers that should have fired this often in the recorded pulls and never did: the boss does not cast
-            # the spell on Forever, or not in a way the log shows.
-            spell["rate"] = 0.0
-            spell["source"] = spell.get("source", "cmangos") + ", not in logs"
+    _unseen_spells(out, seen, rec)
     for spell in out:
         spell["parts"] = [p for p in spell["parts"] if p["base"] or spell.get("measured") or p.get("measured")]
     return [s for s in out if s["parts"]]
@@ -793,12 +816,9 @@ MELEE_RANGE = (0.6, 4.0)
 # "Boss melee").
 
 
-def melee_check(template, history):
-    """Each recorded boss's logged melee hit over the median hit of the elite trash recorded in the same dungeon
-    within 3 levels (3 kinds or more, 3 pulls each), against the classic ratio. (rows, adjust): rows are (name,
-    level, logged ratio, classic ratio); adjust is the median logged over classic ratio of bosses of MELEE_LEVEL and
-    up."""
-    boss, trash = defaultdict(list), defaultdict(lambda: defaultdict(list))
+def _melee_samples(history):
+    boss: defaultdict[tuple[str | None, int], list[tuple[float, int]]] = defaultdict(list)
+    trash: defaultdict[str | None, defaultdict[int, list[tuple[float, int]]]] = defaultdict(lambda: defaultdict(list))
     for session in history.get("sessions", {}).values():
         for row in session["rows"]:
             named = set(row["profile"].split(" + ")) if row.get("profile") and band_of(row) == "Single boss" else set()
@@ -806,6 +826,15 @@ def melee_check(template, history):
                 if e.get("raw") and e.get("level"):
                     (boss[(row.get("zone"), e["id"])] if e["name"] in named else trash[row.get("zone")][e["id"]]
                      ).append((e["raw"], e["level"]))
+    return boss, trash
+
+
+def melee_check(template, history):
+    """Each recorded boss's logged melee hit over the median hit of the elite trash recorded in the same dungeon
+    within 3 levels (3 kinds or more, 3 pulls each), against the classic ratio. (rows, adjust): rows are (name,
+    level, logged ratio, classic ratio); adjust is the median logged over classic ratio of bosses of MELEE_LEVEL and
+    up."""
+    boss, trash = _melee_samples(history)
     rows = []
     for (zone, npc), seen in sorted(boss.items(), key=str):
         if npc not in template:

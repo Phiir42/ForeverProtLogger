@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check boss spell and aura observations and separate measured melee and cast samples.
 - Check enemy observations and separate level selection and landed swing samples.
 - Check cumulative history records and separate health corrections, log refresh and pull sampling.
 - Check enemy lifetime and projection records and separate health corrections and damage scaling.

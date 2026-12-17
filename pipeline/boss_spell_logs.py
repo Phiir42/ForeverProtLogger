@@ -77,7 +77,9 @@ def scan_log(path, me, npcs):
     """Add one log's creature spells on the player (me, a GUID) to npcs. Advanced combat logging puts the hit
     amount 11 fields from the end of a damage line, then the amount before mitigation, overkill, school, resisted,
     blocked, absorbed and the critical flag; the last field is ST or AOE."""
-    seen, last, uses = {}, {}, {}
+    seen: dict[str, list] = {}
+    last: dict[tuple[str, str], float] = {}
+    uses: dict[tuple[str, str], list] = {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             if "Creature-" not in line:
@@ -171,7 +173,7 @@ def scan(logs, me, out):
         name, size = os.path.basename(log).removeprefix("Archive-"), os.path.getsize(log)
         if data["logs"].get(name, {}).get("size") == size:
             continue
-        npcs = {}
+        npcs: dict[str, dict] = {}
         scan_log(log, me, npcs)
         data["logs"][name] = {"size": size, "npcs": npcs}
         changed = True
@@ -188,7 +190,7 @@ def merged(data):
     (one "npcs" for all its logs) is returned as it is."""
     if "npcs" in data:
         return data
-    npcs = {}
+    npcs: dict[str, dict] = {}
     for log in data["logs"].values():
         for npc, rec in log["npcs"].items():
             into = npcs.setdefault(npc, {"name": rec["name"], "units": 0, "life": 0.0, "spells": {}})
