@@ -25,6 +25,8 @@ from pipeline import enemy_observations
 from pipeline.pull_bands import ABOVE, LEVEL_SCALE, band_of
 
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
+# How often each catalog creature is placed in its dungeon, and the dungeon's ordinary share (dungeon_spawn_build.py).
+SPAWNS = CATALOG.with_name("dungeon_spawns.txt")
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",
          1584: "Blackrock Depths", 2017: "Stratholme", 2057: "Scholomance", 2100: "Maraudon", 2557: "Dire Maul",
          16554: "Blackmaw Hold", 16620: "Alcaz Prison"}
@@ -59,7 +61,7 @@ ORDINARY_HIT = 0.64
 ORDINARY_HP = 0.40
 # The share of a dungeon's pulled enemies that are ordinary, against the share of its listed non-boss creature kinds
 # that are: Zul'Farrak 0.32 against 0.25, Uldaman 0.50 against 0.375 (14 December 2026). Two dungeons, so a
-# judgement as much as a measurement.
+# judgement as much as a measurement. Used only for a dungeon without classic placements (Alcaz Prison, Blackmaw Hold).
 KIND_TO_PULL = 1.3
 
 
@@ -80,9 +82,27 @@ def measurements(path, before):
     return out
 
 
+def load_spawns(path=SPAWNS):
+    """({dungeon: {creature id: placements}}, {dungeon: ordinary share}) from config/dungeon_spawns.txt."""
+    counts: dict[str, dict[int, float]] = {}
+    shares: dict[str, float] = {}
+    if not Path(path).exists():
+        return counts, shares
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("share|"):
+            _, dungeon, share = line.split("|")
+            shares[dungeon] = float(share)
+        elif line.startswith("spawn|"):
+            _, dungeon, npc, _, n = line.split("|")
+            counts.setdefault(dungeon, {})[int(npc)] = float(n)
+    return counts, shares
+
+
 def load_catalog(path=CATALOG, *, before=None):
-    """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range."""
+    """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range. Each
+    creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
+    spawns, _ = load_spawns(Path(path).with_name(SPAWNS.name))
     out: dict[str, list[dict]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
@@ -94,6 +114,8 @@ def load_catalog(path=CATALOG, *, before=None):
         out.setdefault(dungeon, []).append(dict(
             id=int(npc), name=name, level=round((int(low) + int(high)) / 2), elite=int(cls) >= 1,
             boss=boss == "1" or name in BOSS_NAMES, hp=int(hp) if hp else None))
+        if dungeon in spawns:
+            out[dungeon][-1]["spawns"] = spawns[dungeon].get(int(npc), 0.0)
         pairs = observed.get((int(zone), int(npc)))
         if pairs:
             creature = out[dungeon][-1]
@@ -327,16 +349,19 @@ def _scale_pulls(rows, out):
                       other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None)
 
 
-def project(dungeon, creatures, rows, kinds, fit):
+def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     """One projected session for a dungeon from the template rows. Elite trash becomes the dungeon's elite trash and
     ordinary enemies (adds, totems, critters) its ordinary creatures, each drawn at random with a seed fixed by
-    dungeon, session and pull; each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary
-    creature for the dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level."""
+    dungeon, session and pull, in proportion to its placements in the dungeon where they are known (equally
+    otherwise); each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary creature for the
+    dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level. `ordinary_share` is
+    the dungeon's share of ordinary placements (load_spawns), which sets the projected mix (mix)."""
     boss_list = bosses(creatures)
     trash = [c for c in creatures if c["elite"] and not c["boss"] and c not in boss_list]
     if not trash:
         return None
-    proj = _Projection(dungeon, boss_list, trash, [c for c in creatures if not c["elite"]], rows, kinds, fit)
+    proj = _Projection(dungeon, boss_list, trash, [c for c in creatures if not c["elite"]], rows, kinds, fit,
+                       ordinary_share)
     for key, row in rows:
         proj.pull(key, row)
     out = proj.out
@@ -359,11 +384,12 @@ class _Projection:
     """project's pulls in order: the creature drawn for each template enemy, the bosses in turn, and the bosses and
     elite trash hits the boss melee step reads afterwards."""
 
-    def __init__(self, dungeon, boss_list, trash, ordinary, rows, kinds, fit):
+    def __init__(self, dungeon, boss_list, trash, ordinary, rows, kinds, fit, ordinary_share=None):
         self.dungeon, self.boss_list, self.trash, self.ordinary = dungeon, boss_list, trash, ordinary
         self.kinds, self.fit = kinds, fit
         self.typical = median(c["level"] for c in trash)
-        self.convert = mix(rows, ordinary, trash, fit)
+        self.convert = mix(rows, ordinary, trash, fit, ordinary_share)
+        self.weights = {id(group): placement_weights(group) for group in (trash, ordinary)}
         self.out, self.boss_turn, self.bosses_seen, self.trash_hits = [], 0, [], []
 
     def pull(self, key, row):
@@ -400,24 +426,38 @@ class _Projection:
             return boss, (1.0, 1.0)
         low = non_elite(e, self.fit)
         if rng.random() < chance[low]:
-            return (rng.choice(trash), (1 / ORDINARY_HIT, 1 / ORDINARY_HP)) if low else \
-                (rng.choice(ordinary), (ORDINARY_HIT, ORDINARY_HP))
+            return (self.draw(trash, rng), (1 / ORDINARY_HIT, 1 / ORDINARY_HP)) if low else \
+                (self.draw(ordinary, rng), (ORDINARY_HIT, ORDINARY_HP))
         if not low:
-            return rng.choice(trash), (1.0, 1.0)
+            return self.draw(trash, rng), (1.0, 1.0)
         if ordinary:
-            return rng.choice(ordinary), (1.0, 1.0)
+            return self.draw(ordinary, rng), (1.0, 1.0)
         return dict(id=e["id"], name=e["name"], level=self.typical, elite=False, boss=False, hp=None), (1.0, 1.0)
 
+    def draw(self, group, rng):
+        weights = self.weights[id(group)]
+        return rng.choices(group, weights=weights)[0] if weights else rng.choice(group)
 
-def mix(rows, ordinary, trash, fit):
+
+def placement_weights(group):
+    """Each creature's placements in its dungeon, or None to draw equally: when the dungeon has no classic placements
+    or none of the group's creatures is placed (Zul'Farrak's ordinary creatures are all summoned or event creatures).
+    A creature with no placement of its own is a summon or an event creature, which the template's own adds stand
+    for."""
+    weights = [c.get("spawns") or 0.0 for c in group]
+    return weights if group and sum(weights) > 0 else None
+
+
+def mix(rows, ordinary, trash, fit, ordinary_share=None):
     """{band: {False: chance an elite becomes ordinary, True: chance an ordinary enemy becomes elite}}, so that the
-    projected pulls have the dungeon's expected ordinary share: its listed share of ordinary kinds times KIND_TO_PULL,
-    or the templates' own share when that is larger.
+    projected pulls have the dungeon's expected ordinary share: its share of ordinary placements when known
+    (ordinary_share, which can also lower the templates' share), else its listed share of ordinary kinds times
+    KIND_TO_PULL, or the templates' own share when that is larger.
     Each band's odds of an ordinary enemy are multiplied by one common factor, so big packs keep more of the ordinary
     adds than small pulls, as in the logs (Uldaman 0.61 of enemies in 5+ pulls against 0.16 in 2-4, Zul'Farrak 0.36
-    against 0.21). Without ordinary creatures in the catalog the recorded mix stays, since the list then says nothing
-    about the dungeon's."""
-    if not ordinary:
+    against 0.21). Without ordinary creatures in the catalog the templates' ordinary share can only fall (to the
+    placements' share) or stays, since an elite has no ordinary creature to become."""
+    if not ordinary and ordinary_share is None:
         return {}
     counts: dict[str, list[int]] = {}
     for _, r in rows:
@@ -431,13 +471,21 @@ def mix(rows, ordinary, trash, fit):
     total = sum(n for _, n in counts.values())
     if not total:
         return {}
-    want = min(1.0, KIND_TO_PULL * len(ordinary) / (len(ordinary) + len(trash)))
-    # The catalog lists only ordinary creatures with 1,000 health or more, so the listed share is a floor: a
-    # dungeon whose listing falls short of the templates' own share keeps the templates' mix. Maraudon lists 2
-    # ordinary kinds against 18 elite (target 0.13) and pulled 0.41 ordinary (docs/parser-validation.md,
-    # "Maraudon against its projection").
-    if want <= sum(low for low, _ in counts.values()) / total:
-        return {}
+    current = sum(low for low, _ in counts.values()) / total
+    if ordinary_share is not None:
+        # Placements count every creature at level, so the share can move the mix either way. Without an ordinary
+        # creature to draw, an elite cannot become ordinary, so the mix can only lose ordinary enemies.
+        want = ordinary_share if ordinary else min(ordinary_share, current)
+        if abs(want - current) < 1e-9 or not trash:
+            return {}
+    else:
+        want = min(1.0, KIND_TO_PULL * len(ordinary) / (len(ordinary) + len(trash)))
+        # The catalog lists only ordinary creatures with 1,000 health or more, so the listed share is a floor: a
+        # dungeon whose listing falls short of the templates' own share keeps the templates' mix. Maraudon lists 2
+        # ordinary kinds against 18 elite (target 0.13) and pulled 0.41 ordinary (docs/parser-validation.md,
+        # "Maraudon against its projection").
+        if want <= current:
+            return {}
 
     def shifted(p, k):
         return 1.0 if p >= 1 else k * p / (1 - p + k * p)
@@ -479,11 +527,12 @@ def projected_sessions(sessions, kinds, catalog=None):
         return {}
     fit: dict = dict(hp_fit(catalog, kinds), classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs})
     seen = recorded_zones(sessions)
+    _, shares = load_spawns()
     out = {}
     for dungeon, creatures in sorted(catalog.items()):
         if dungeon in seen:
             continue
-        session = project(dungeon, creatures, rows, kinds, fit)
+        session = project(dungeon, creatures, rows, kinds, fit, shares.get(dungeon))
         if session:
             session["health_fit"] = dict(ratio=round(fit["ratio"], 3), pairs=fit["pairs"])
             out[f"projected {dungeon}"] = session

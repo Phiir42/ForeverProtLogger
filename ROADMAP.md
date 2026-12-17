@@ -63,6 +63,13 @@ Chris is level 52. The dungeons from here to 60 are mostly first visits, which t
 projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
 on 5+, because projections pick trash uniformly where the real dungeons have mostly elites.
 
+Since 17 December projections draw trash by the classic placements and take the dungeon's ordinary share from them
+([spawn counts](docs/parser-validation.md#spawn-counts-in-projected-dungeons-17-december-2026)). Held out on the
+Uldaman, Zul'Farrak and Maraudon first visits, 5+ pulls are within 3% of the log, but 2-4 pulls are still 25% low
+and single bosses 25% low. The 2-4 error comes from Uldaman, predicted before any catalog creature had a measured
+health to tell elites from ordinary template enemies, and from how a dungeon spreads its ordinary creatures between
+small and large pulls, which neither the placements nor the templates predict well.
+
 Done when:
 
 - projected dungeons draw their trash from spawn counts, and first-visit damage taken per second is within 15%

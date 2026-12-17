@@ -11,6 +11,73 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Spawn counts in projected dungeons, 17 December 2026
+
+Source: the cmangos classic world database (classic-db `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`), tables
+`creature`, `creature_spawn_entry`, `spawn_group_spawn`, `spawn_group_entry` and `creature_template`, read by
+`pipeline/dungeon_spawn_build.py` into `config/dungeon_spawns.txt`. Compared with Chris's dungeon history of
+7 November to 17 December 2026 (`inputs/auto/dungeon-history.json`, 42 sessions).
+
+Which creature is pulled. Mean log-likelihood per pulled catalog creature (elite trash and listed ordinary
+creatures) of the recorded enemies under an equal draw and under a draw by placements (half a placement added to
+each creature):
+
+| Dungeon | Catalog enemies pulled | Equal draw | By placements |
+|---|---:|---:|---:|
+| Zul'Farrak | 65 | -2.94 | -1.58 |
+| Uldaman | 143 | -2.77 | -2.42 |
+| Maraudon | 389 | -3.00 | -3.36 |
+
+Maraudon is worse by placements because of Theradrim Shardlings (63 pulled, summoned by Theradrim Guardians, never
+placed) and Spewed Larva; the projection draws template adds from placed ordinary creatures, so a summoned add
+becomes a Deep Borer.
+
+Share of ordinary enemies. The share of ordinary creatures among a dungeon's placements, critters and creatures
+below the first quartile of its elites' lowest levels less 3 left out (`dungeon_spawn_build.ordinary_share`),
+against the ordinary share of the enemies Chris pulled there (by the creatures' classic rank, bosses left out):
+
+| Dungeon | Placements | Pulled | Enemies pulled |
+|---|---:|---:|---:|
+| Zul'Farrak | 0.26 | 0.33 | 98 |
+| Uldaman | 0.51 | 0.51 | 297 |
+| Maraudon | 0.45 | 0.45 | 554 |
+| Scarlet Monastery | 0.13 | 0.11 | 530 |
+| Razorfen Downs | 0.43 | 0.54 | 498 |
+| Gnomeregan | 0.40 | 0.46 | 447 |
+| The Deadmines | 0.38 | 0.40 | 182 |
+| Razorfen Kraul | 0.01 | 0.08 | 205 |
+| Blackfathom Deeps | 0.00 | 0.10 | 213 |
+
+The catalog rule it replaces (listed ordinary kinds times 1.3, never below the templates' share) gave Maraudon 0.13
+and so kept the templates' mix.
+
+How the share is spread over pull sizes. Left out one dungeon at a time, with the pooled band shares of the other
+eight as templates and the dungeon's own pulled share as the target, the mean error of the 2-4 and 5+ band shares
+(weighted by enemies) was 0.038 for `mix`'s common odds factor, 0.083 for converting only in 5+ pulls, and 0.108 to
+0.19 for band shares read from spawn packs (placements within 10 to 20 yards joined into packs). `mix` keeps the odds
+factor. Its largest miss is Maraudon's 2-4 pulls: 0.22 predicted against 0.07 pulled.
+
+Held-out first visits (`pipeline/holdout_runs.py`, 20 runs per pull, template export Alcaz Prison snapshot 280,
+the installed RotationData.lua of 17 December, `TZ=America/New_York`, `PYTHONHASHSEED=0`). Damage taken per second
+of the dungeon prediction against the log, before and after:
+
+| Run | 2-4 attackers | 5+ attackers | Single boss |
+|---|---|---|---|
+| Uldaman, 5 December (11, 24, 8 log pulls) | -42% / -40% | -7% / -1% | -25% / -25% |
+| Zul'Farrak, 8 December (4, 9, 1 log pulls) | -22% / -21% | +23% / +24% | +69% / +62% |
+| Maraudon, 14 December (29, 36, 8 log pulls) | -18% / -26% | +1% / -5% | -23% / -25% |
+
+Over the runs with 5 or more replayable pulls in a band (the report's summary, which counts Krol'dok Stronghold's
+second visit in the 2-4 and 5+ rows through its earlier pulls), the dungeon prediction against the log moved from
+-21.2% to -24.9% on 2-4 pulls, from -2.0% (mean absolute 2.5%) to -2.7% (2.7%) on 5+ and from -25.3% to -24.6% on
+single bosses; against the run's own pulls played with the same advice, from -14.4% to -18.6% on 2-4 and from a mean
+absolute 6.4% to 5.7% on 5+. The accuracy benchmark's Maraudon first-visit leg moved from +10.0% to +3.1% in damage
+taken and from -7.3 to -5.7 points in lowest health.
+
+Uldaman's 2-4 error comes from the templates: before 5 December no catalog creature had a measured health, so
+`non_elite` treated every template enemy as elite and ordinary-sized hits took elite places (projected 2-4 hit
+before armor 161 against 243 in the log). With elites measured in later dungeons that no longer happens.
+
 ## The healer under attack, 17 December 2026
 
 Measured on the scanned rows of 7 November to 17 December 2026 (`pipeline/incoming_healing.py` rows with

@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- Projected dungeons draw their trash in proportion to each creature's placements in the classic world database
+  (`config/dungeon_spawns.txt`, written by `pipeline/dungeon_spawn_build.py`), and their share of ordinary enemies
+  follows the dungeon's share of ordinary placements in either direction (`upcoming_dungeons.load_spawns`,
+  `placement_weights`, `mix(ordinary_share=)`). Held-out first visits use the same share.
 - The simulated group healer can be under attack (`Healer.attacked_share`, `Healer.attacked_chance`,
   `Encounter.healer_attacked`): replays read enemy damage on the healer from the log (`party_hits` in the
   trace), other runs draw it by the number of enemies.

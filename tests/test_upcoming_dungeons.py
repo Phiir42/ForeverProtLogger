@@ -174,6 +174,36 @@ class Projection(unittest.TestCase):
         out = up.mix(rows, many[1:], many[:1], fit)
         self.assertGreater(out["2-4 attackers"][False], 0.0)
 
+    def test_placements_set_the_draw_and_the_mix(self):
+        fit = dict(self.fit, elite=(45, 7000), classes={})
+        add = dict(enemy(name="Peon", hp=2500, party=500), id=9)
+        rows = [("s1", row(enemies=[enemy(), add], t0=k)) for k in range(4)]
+        brute, shaman = (dict(c, spawns=n) for c, n in zip(CATALOG["Near Dungeon"][:2], (30, 0)))
+        imp = dict(id=104, name="Imp", level=49, elite=False, boss=False, hp=2000, spawns=5)
+        # A creature with no placement of its own is never drawn while another one is placed.
+        self.assertEqual(up.placement_weights([brute, shaman]), [30, 0])
+        self.assertIsNone(up.placement_weights([dict(shaman)]))
+        out = up.project("Near Dungeon", [brute, shaman, imp], rows, KINDS, fit, ordinary_share=0.5)
+        self.assertEqual({e["name"] for r in out["rows"] for e in r["enemies"]}, {"Brute", "Imp"})
+        # The placements' ordinary share moves the templates' 0.5 either way, unlike the listed share.
+        lower = up.mix(rows, [imp], [brute], fit, ordinary_share=0.1)
+        self.assertGreater(lower["2-4 attackers"][True], 0.0)
+        self.assertEqual(lower["2-4 attackers"][False], 0.0)
+        self.assertGreater(up.mix(rows, [imp], [brute], fit, ordinary_share=0.9)["2-4 attackers"][False], 0.0)
+        self.assertEqual(up.mix(rows, [imp], [brute], fit, ordinary_share=0.5), {})
+        # With no ordinary creature to draw, an elite can't become ordinary.
+        self.assertEqual(up.mix(rows, [], [brute], fit, ordinary_share=0.9), {})
+        self.assertGreater(up.mix(rows, [], [brute], fit, ordinary_share=0.1)["2-4 attackers"][True], 0.0)
+
+    def test_spawn_file_reaches_the_catalog(self):
+        spawns, shares = up.load_spawns()
+        self.assertAlmostEqual(shares["Uldaman"], 0.509)
+        catalog = up.load_catalog()
+        uldaman = {c["name"]: c["spawns"] for c in catalog["Uldaman"]}
+        self.assertEqual(uldaman["Earthen Rocksmasher"], 28)
+        self.assertTrue(all("spawns" not in c for c in catalog["Alcaz Prison"]))
+        self.assertEqual(set(spawns), set(shares))
+
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}
         out = up.projected_sessions(sessions, KINDS, CATALOG)
