@@ -83,7 +83,6 @@ module = [
     "pipeline.consumable_values",
     "pipeline.effect_coverage",
     "pipeline.enchant_catalog",
-    "pipeline.enemy_lifetimes",
     "pipeline.enemy_observations",
     "pipeline.event_objectives",
     "pipeline.event_replays",
@@ -113,7 +112,6 @@ module = [
     "pipeline.simulation_residuals",
     "pipeline.switch_trials",
     "pipeline.talent_history",
-    "pipeline.upcoming_dungeons",
     "pipeline.wisdom_plan",
 ]
 check_untyped_defs = false

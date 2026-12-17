@@ -160,11 +160,22 @@ def reproducible(row):
     return all(replay_death(e) == e["health_events"][-1][0] for e in row["enemies"])
 
 
+def _before_corrections(e, hits, batches, points):
+    displayed = list(hits)
+    for i, gap in e["corrections"]:
+        t, mine, amount, over = displayed[i]
+        displayed[i] = (t, mine, amount - gap, over)
+        batches += 1
+        points += gap
+    before = crossing(dict(e, health_events=displayed), 1)
+    return before, batches, points
+
+
 def audit(rows):
     """Check the recorded enemy health against your damage on every pull: whether replaying the damage kills each
     enemy when the log says it died, the health corrections that changed that, and how many swings a 10% faster kill
     would have saved. Raises ValueError when the scheduled death and the direct damage sum disagree."""
-    skipped = Counter()
+    skipped: Counter[str] = Counter()
     errors, saved, relative = [], [], []
     later = swings = kills = 0
     sides = Counter(s for r in rows for e in r["enemies"] for s in e.get("sides", ()))
@@ -186,13 +197,7 @@ def audit(rows):
             relative.append(abs((effective - healed) / e["hp"] - 1))
             predicted = crossing(e, 1)
             if e.get("corrections"):
-                displayed = list(hits)
-                for i, gap in e["corrections"]:
-                    t, mine, amount, over = displayed[i]
-                    displayed[i] = (t, mine, amount - gap, over)
-                    batches += 1
-                    points += gap
-                before = crossing(dict(e, health_events=displayed), 1)
+                before, batches, points = _before_corrections(e, hits, batches, points)
                 recovered += before != when and predicted == when
                 lost += before == when and predicted != when
             if predicted != replay_death(e):
@@ -300,7 +305,7 @@ class _CastValidation:
         self.exact = self.excluded = self.skipped = 0
         self.conditional, self.omitted = _KillVariant(), _KillVariant()
         self.generated = {name: [0.0, 0.0, 0, 0.0] for name in (ps.GRAVE, ps.HAMMER)}
-        self.stages = {k: [] for k in ("average", "side", "armor", "base", "switches")}
+        self.stages: dict[str, list[float]] = {k: [] for k in ("average", "side", "armor", "base", "switches")}
 
     def pull(self, row):
         from pipeline.history_store import health_record
@@ -326,7 +331,7 @@ class _CastValidation:
         obs = replay.observed(trace, row["setup"])
         self.threat.append((replay.observed_threat(obs, row["setup"], include_other=True),
                             mean(r.threat for r in results)))
-        times = [[] for _ in mobs]
+        times: list[list[float]] = [[] for _ in mobs]
         for result in results:
             for t, i, _ in result.deaths:
                 times[i].append(t)

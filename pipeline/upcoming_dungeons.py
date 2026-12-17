@@ -65,7 +65,7 @@ KIND_TO_PULL = 1.3
 
 def measurements(path, before):
     """Observed (NPC, level, maximum health) counts available before a held-out session, or all counts for live use."""
-    out = {}
+    out: dict[tuple[int, int], dict[tuple[int, int, int], int]] = {}
     if not path.exists():
         return out
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -83,7 +83,7 @@ def measurements(path, before):
 def load_catalog(path=CATALOG, *, before=None):
     """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
-    out = {}
+    out: dict[str, list[dict]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
             continue
@@ -317,6 +317,16 @@ def bosses(creatures):
     return out
 
 
+def _scale_pulls(rows, out):
+    for k, (_, row) in enumerate(rows):
+        enemies = out[k]["enemies"]
+        levels = [e["level"] for e in enemies] or [row["level"]]
+        raws = [e["raw"] for e in enemies if e.get("raw")]
+        grow = (median(raws) / row["raw"]) if raws and row.get("raw") else 1.0
+        out[k].update(level=median(levels), raw=row["raw"] * grow if row.get("raw") else None,
+                      other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None)
+
+
 def project(dungeon, creatures, rows, kinds, fit):
     """One projected session for a dungeon from the template rows. Elite trash becomes the dungeon's elite trash and
     ordinary enemies (adds, totems, critters) its ordinary creatures, each drawn at random with a seed fixed by
@@ -338,13 +348,7 @@ def project(dungeon, creatures, rows, kinds, fit):
         ratio = boss_spells.melee_ratio(creature["id"])
         if trash_hit and ratio and not measured_kind(kinds, creature["id"]):
             out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio)
-    for k, (key, row) in enumerate(rows):
-        enemies = out[k]["enemies"]
-        levels = [e["level"] for e in enemies] or [row["level"]]
-        raws = [e["raw"] for e in enemies if e.get("raw")]
-        grow = (median(raws) / row["raw"]) if raws and row.get("raw") else 1.0
-        out[k].update(level=median(levels), raw=row["raw"] * grow if row.get("raw") else None,
-                      other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None)
+    _scale_pulls(rows, out)
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
     # catalog leaves out creatures under level 40 and under 1,000 health, such as wards and totems.
     base = min(c["level"] for c in creatures)
@@ -415,15 +419,15 @@ def mix(rows, ordinary, trash, fit):
     about the dungeon's."""
     if not ordinary:
         return {}
-    counts = {}
+    counts: dict[str, list[int]] = {}
     for _, r in rows:
         band = rc_band(r)
         for e in r["enemies"]:
             if band == "Single boss" and e["name"] in r["profile"].split(" + "):
                 continue
-            n = counts.setdefault(band, [0, 0])
-            n[0] += non_elite(e, fit)
-            n[1] += 1
+            pair = counts.setdefault(band, [0, 0])
+            pair[0] += non_elite(e, fit)
+            pair[1] += 1
     total = sum(n for _, n in counts.values())
     if not total:
         return {}
@@ -473,7 +477,7 @@ def projected_sessions(sessions, kinds, catalog=None):
     rows = templates(sessions)
     if not rows:
         return {}
-    fit = dict(hp_fit(catalog, kinds), classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs})
+    fit: dict = dict(hp_fit(catalog, kinds), classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs})
     seen = recorded_zones(sessions)
     out = {}
     for dungeon, creatures in sorted(catalog.items()):

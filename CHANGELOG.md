@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check enemy lifetime and projection records and separate health corrections and damage scaling.
 - Check performance report records and separate the alternative Holy Strike timing calculation.
 - Check defense and talent report inputs and separate shield events, creature levels and critical strike estimates.
 - Check Wisdom calibration types and separate ground tick diagnostics and paired returns.
