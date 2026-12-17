@@ -27,12 +27,24 @@ def resistances_in_pulls(snaps, in_effect):
     """Pull-weighted mean resistance per school over the snapshots in effect at the pulls: the resistance the
     logged magic damage already passed."""
     by_id = {s.get("id"): s for s in snaps}
-    sums, weights = {}, {}
+    sums: dict[str, float] = {}
+    weights: dict[str, float] = {}
     for sid, k in in_effect.items():
         for sch, r in snapshot_resistances(by_id.get(sid) or {}).items():
             sums[sch] = sums.get(sch, 0) + r * k
             weights[sch] = weights.get(sch, 0) + k
     return {sch: sums[sch] / weights[sch] for sch in sums}
+
+
+def _recorded_hit(st, c, S):
+    """Combine the hit modifier with the item rating when both are readable."""
+    hit = saved_num(st.get("GetHitModifier")) or 0
+    hr = [r.get("bonus") for r in as_list(st.get("ratings")) if isinstance(r, dict) and r.get("name") == "CR_HIT_MELEE"]
+    if hr and hr[0] is not None and saved_num(hr[0]) is None:
+        c["HIT"] = V(None, S, note=f"GetHitModifier {hit} + hit from items, which the addon recorded as {hr[0]!r}")
+    else:
+        item_hit = (hr[0] or 0) if hr else 0
+        c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
 
 
 def char_recorded(snap, auras):
@@ -52,13 +64,7 @@ def char_recorded(snap, auras):
     c["PARRY"] = V(rnd(saved_num(st.get("GetParryChance"))), S)
     c["BLOCK"] = V(rnd(saved_num(st.get("GetBlockChance"))), S)
     c["STR"] = V(unit_stat(st, 0), S)
-    hit = saved_num(st.get("GetHitModifier")) or 0
-    hr = [r.get("bonus") for r in as_list(st.get("ratings")) if isinstance(r, dict) and r.get("name") == "CR_HIT_MELEE"]
-    if hr and hr[0] is not None and saved_num(hr[0]) is None:
-        c["HIT"] = V(None, S, note=f"GetHitModifier {hit} + hit from items, which the addon recorded as {hr[0]!r}")
-    else:
-        item_hit = (hr[0] or 0) if hr else 0
-        c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
+    _recorded_hit(st, c, S)
     c["CRIT"] = V(rnd(saved_num(st.get("GetCritChance"))), S)
     c["HOLY_CRIT"] = V(rnd(saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))), S,
                        note="Holy school critical strike chance, including Intellect and active buffs")
@@ -105,6 +111,17 @@ def shows_in_stats(buff):
     return bool(keys)
 
 
+def _changing_buffs(other, consts, buff_info, carried):
+    """Stat-changing buffs other than the oils and stones already on the weapon."""
+    try:
+        listed = classify_auras(other, consts, buff_info)
+    except UnknownBuffs as e:
+        listed = e.known                 # its known buffs still change its stats
+    changing = sorted({b["name"] for b in listed if shows_in_stats(b)
+                       and not (b["spell_id"] is None and b["name"] in carried)})
+    return changing
+
+
 def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     """Why a snapshot that lists no helpful aura probably had buffs it didn't read, or []. The addon keeps only the
     auras it could read and records no failure, so an empty list can mean either. Evidence: an attack speed faster than
@@ -121,12 +138,7 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     for other in sorted(snaps, key=lambda o: abs((o.get("time") or 0) - (snap.get("time") or 0))):
         if other is snap or not other.get("complete") or not other.get("stats") or level_of(other) != level_of(snap):
             continue
-        try:
-            listed = classify_auras(other, consts, buff_info)
-        except UnknownBuffs as e:
-            listed = e.known                 # its known buffs still change its stats
-        changing = sorted({b["name"] for b in listed if shows_in_stats(b)
-                           and not (b["spell_id"] is None and b["name"] in carried)})
+        changing = _changing_buffs(other, consts, buff_info, carried)
         if changing and {k: v["value"] for k, v in char_recorded(other, []).items()} == mine:
             why.append(f"its recorded stats are the same as snapshot #{other['id']}'s, which listed "
                        f"{', '.join(changing)}")
@@ -136,6 +148,29 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
 
 # Inspiration, the priest buff that raises armor by 25% (config/constants.yaml buffs).
 INSPIRATION = 14893
+
+
+def _matching_armor(snap, snaps, consts, buff_info, setup, key, flat):
+    """Armor at matching snapshots with the same flat bonuses and no percentage increase."""
+    matches = []
+    for other in snaps:
+        if other is snap or not other.get("id") or not other.get("time"):
+            continue
+        distance = abs(other["time"] - snap["time"])
+        if distance > 3600 or setup(other) != key or not helpful_auras(other):
+            continue
+        try:
+            buffs = classify_auras(other, consts, buff_info)
+        except UnknownBuffs:
+            continue
+        if any(b["effects"].get("armor_pct") or b.get("spell_id") == INSPIRATION for b in buffs):
+            continue
+        if sum(b["effects"].get("armor", 0) for b in buffs) != flat:
+            continue
+        armor = saved_num(lua_array_value(other["stats"].get("UnitArmor"), 2))
+        if armor and armor > 0:
+            matches.append((distance, other["id"], armor))
+    return matches
 
 
 def inspiration_reference(snap, snaps, auras, consts, buff_info):
@@ -163,24 +198,7 @@ def inspiration_reference(snap, snaps, auras, consts, buff_info):
     if key is None:
         return None
     flat = sum(a["effects"].get("armor", 0) for a in auras)
-    matches = []
-    for other in snaps:
-        if other is snap or not other.get("id") or not other.get("time"):
-            continue
-        distance = abs(other["time"] - snap["time"])
-        if distance > 3600 or setup(other) != key or not helpful_auras(other):
-            continue
-        try:
-            buffs = classify_auras(other, consts, buff_info)
-        except UnknownBuffs:
-            continue
-        if any(b["effects"].get("armor_pct") or b.get("spell_id") == INSPIRATION for b in buffs):
-            continue
-        if sum(b["effects"].get("armor", 0) for b in buffs) != flat:
-            continue
-        armor = saved_num(lua_array_value(other["stats"].get("UnitArmor"), 2))
-        if armor and armor > 0:
-            matches.append((distance, other["id"], armor))
+    matches = _matching_armor(snap, snaps, consts, buff_info, setup, key, flat)
     if len({armor for _, _, armor in matches}) == 1:
         _, source, armor = min(matches)
         return source, armor

@@ -349,7 +349,7 @@ def fill_for_replay(db, snaps, snap):
     if not snap.get("slim"):
         return None
     k = saved_num(snap.get("id"))
-    got = collections.Counter()
+    got: collections.Counter[str] = collections.Counter()
     if not _fill_texts(db, snap, k, got):
         return None
     _fill_spells(db, snaps, snap, k, got)
@@ -359,7 +359,7 @@ def fill_for_replay(db, snaps, snap):
 
 def _fill_texts(db, snap, k, got):
     """fill_for_replay's items, auras and talents. False when an equipped item has no archived text."""
-    keyed = {}
+    keyed: dict[str, collections.defaultdict[object, list[dict]]] = {}
     for kind, key in (("item", lambda e: e.get("item_string")), ("aura", lambda e: e.get("spell_id")),
                       ("talent", lambda e: (e.get("entry_id"), e.get("rank")))):
         keyed[kind] = collections.defaultdict(list)
@@ -380,12 +380,24 @@ def _fill_texts(db, snap, k, got):
             a["tooltip"], a["desc"] = _lines(pick), pick.get("desc")
             got[f"auras_{how}"] += 1
     for n in as_list((snap.get("talents") or {}).get("nodes")):
-        entries = isinstance(n, dict) and keyed["talent"].get((n.get("entry_id"), n.get("rank")))
-        if entries and not (n.get("desc_rank") or n.get("desc")):
-            pick, how = _archived_pick(entries, k)
+        talent_entries = isinstance(n, dict) and keyed["talent"].get((n.get("entry_id"), n.get("rank")))
+        if talent_entries and not (n.get("desc_rank") or n.get("desc")):
+            pick, how = _archived_pick(talent_entries, k)
             n["desc"], n["desc_rank"] = pick.get("desc"), pick.get("desc_rank")
             got[f"talents_{how}"] += 1
     return True
+
+
+def _whole_spells(snaps):
+    """First unslimmed entry for each spell ID and name."""
+    whole: dict[int | str | None, dict] = {}
+    for s in snaps:
+        if not s.get("slim"):
+            for sp in as_list((s.get("spellbook") or {}).get("spells")):
+                if isinstance(sp, dict) and sp.get("spell_id") is not None:
+                    whole.setdefault(sp["spell_id"], sp)
+                    whole.setdefault(sp.get("name"), sp)
+    return whole
 
 
 def _fill_spells(db, snaps, snap, k, got):
@@ -393,13 +405,7 @@ def _fill_spells(db, snaps, snap, k, got):
     spells = collections.defaultdict(list)
     for e in archived_texts(db, "spell")[0]:
         spells[e.get("spell_id")].append(e)
-    whole = {}
-    for s in snaps:
-        if not s.get("slim"):
-            for sp in as_list((s.get("spellbook") or {}).get("spells")):
-                if isinstance(sp, dict) and sp.get("spell_id") is not None:
-                    whole.setdefault(sp["spell_id"], sp)
-                    whole.setdefault(sp.get("name"), sp)
+    whole = _whole_spells(snaps)
     by_id = {saved_num(s.get("id")): s for s in snaps}
 
     def sheet(i):
@@ -606,12 +612,8 @@ def pull_in_instance(pull, instance):
     return instance in (name, (pull.get("zone") or "").lower())
 
 
-def select_pulls(db, snaps, snap, args, consts):
-    """The addon's pulls chosen by the flags, and a description of the rule. By default: the pulls between the last
-    level-up or gear change at or before the snapshot and the next one after it (if a later snapshot shows one). A
-    patch in constants.yaml that changed values measured from the logs is a change too: for the latest snapshot the
-    pulls start after the last such patch so far, for an older one they stay between the patches around it."""
-    pulls = recorded_pulls(db)
+def _selection_window(snaps, snap, args, consts):
+    """Apply explicit flags and the default level, gear and patch boundaries."""
     pats = keyed_patches(consts)
     snap_t = snap.get("time", 0)
     newer = any(s.get("complete") and s.get("time", 0) > snap_t for s in snaps)
@@ -628,6 +630,16 @@ def select_pulls(db, snaps, snap, args, consts):
         if end:
             until, txt = end
             rule += ", " + txt
+    return since, until, rule
+
+
+def select_pulls(db, snaps, snap, args, consts):
+    """The addon's pulls chosen by the flags, and a description of the rule. By default: the pulls between the last
+    level-up or gear change at or before the snapshot and the next one after it (if a later snapshot shows one). A
+    patch in constants.yaml that changed values measured from the logs is a change too: for the latest snapshot the
+    pulls start after the last such patch so far, for an older one they stay between the patches around it."""
+    pulls = recorded_pulls(db)
+    since, until, rule = _selection_window(snaps, snap, args, consts)
     instance = args.instance.lower() if args.instance else None
     sel = [p for p in pulls if p["start"] >= since
            and (until is None or p["start"] < until or (args.until and p["start"] == until))
@@ -678,7 +690,8 @@ def list_snapshots(db, out):
     if not snaps:
         print("No snapshots are recorded.", file=out)
         return
-    total, logging = collections.Counter(), collections.Counter()
+    total: collections.Counter[int | None] = collections.Counter()
+    logging: collections.Counter[int | None] = collections.Counter()
     for p in recorded_pulls(db):
         snap = snapshot_at(snaps, p["start"])
         sid = snap["id"] if snap is not None else None

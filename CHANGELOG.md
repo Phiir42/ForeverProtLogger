@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check saved snapshot types and separate the pull window, spell lookup and armor comparisons.
 - Check types in rotation inputs and separate formula comparisons and profile selection.
 - Check the score table inputs and separate attacker overlap, armor kits, blessings and profile details.
 - Check run window, kept export and character snapshot fields in the refresh.
