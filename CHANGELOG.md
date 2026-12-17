@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- Add ROADMAP.md, the owner's standing rules in AGENTS.md, and the CI accuracy benchmark
+  (`tests/accuracy_benchmark.py`, `tests/test_accuracy_benchmark.py`, `tests/fixtures/benchmark/`).
+- `holdout_trials.run_rows(rank=False)` plays only the advice for each source.
+- `ability_comparison.bands` calls `enemy_lifetimes.calibrated`; it called a missing `gear_trials.calibrated`.
 - Check replay inputs and separate opening Consecration, minimum health and cast issues.
 - Check trial records and separate gear controls, stat normalization and omitted spell comparisons.
 - Check item changes and condition shares and separate the two mana payment checks.

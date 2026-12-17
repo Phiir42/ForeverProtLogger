@@ -1,0 +1,25 @@
+{
+ "prior_sessions": 34,
+ "pulls": 8,
+ "scores": {
+  "dungeon: damage dealt per second": 0.23186,
+  "dungeon: damage taken per second": 0.1004,
+  "dungeon: lowest health": -0.07312,
+  "dungeon: threat per second": 0.26158,
+  "level: damage dealt per second": 0.24829,
+  "level: damage taken per second": 0.27874,
+  "level: lowest health": -0.09267,
+  "level: threat per second": 0.27286,
+  "own pulls: damage dealt per second": 0.2238,
+  "own pulls: damage taken per second": -0.08328,
+  "own pulls: lowest health": 0.00159,
+  "own pulls: threat per second": 0.24244,
+  "replay: damage dealt bias": -0.00378,
+  "replay: lowest health bias": -0.04908,
+  "replay: lowest health mean absolute error": 0.05232,
+  "replay: mana at the end bias": -0.06813,
+  "replay: melee damage taken bias": -0.06042,
+  "replay: modeled threat bias": -0.00108,
+  "replay: threat error per pull": 0.07642
+ }
+}
