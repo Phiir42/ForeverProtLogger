@@ -59,8 +59,9 @@ def measure(rows, effects):
                         if e["on_me"] and (_bleed(e) if c == "bleed" else e["name"] in names)]
                     for c, names in CONDITIONS.items()}
     every = [(e["t"], e["end"] if e["end"] is not None else e["t"], e["name"]) for e in effects if e["on_me"]]
-    seconds, under = defaultdict(float), defaultdict(lambda: defaultdict(float))
-    name_seconds = defaultdict(float)
+    seconds: defaultdict[str, float] = defaultdict(float)
+    under: defaultdict[str, defaultdict[str, float]] = defaultdict(lambda: defaultdict(float))
+    name_seconds: defaultdict[str, float] = defaultdict(float)
     for r in rows:
         t0, t1 = r["t0"], r["t1"]
         weight = r.get("weight", 1.0)
@@ -117,7 +118,7 @@ def summary(rows, effects):
     # Use only logged health loss from verified periodic effects. A Garrote opening hit is separate.
     ticks = [(e["t"] + delay, damage) for e in effects if e["on_me"] and e.get("spell_id") in BLEEDS
              for delay, damage in e.get("ticks", ()) if damage > 0]
-    totals = defaultdict(float)
+    totals: defaultdict[str, float] = defaultdict(float)
     for r in rows:
         cost = sum(damage for t, damage in ticks if r["t0"] <= t <= r["t1"])
         totals[r["band"]] += r.get("weight", 1.) * cost

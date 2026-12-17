@@ -43,7 +43,7 @@ def parse_stats(text):
 
 def sheet_delta(steps, stats):
     """The sheet change (stat_steps keys) of an item's stat changes."""
-    delta = defaultdict(float)
+    delta: defaultdict[str, float] = defaultdict(float)
     for name, amount in stats.items():
         if name not in steps:
             raise ValueError(f"no stat step for {name!r}; known: {', '.join(sorted(steps))}")
@@ -71,7 +71,8 @@ def procs_of(lines, speed, item_id=None):
 
 class ItemEvents(te.Events):
     """talent_events.Events with one item swap applied to every pull when swap is set."""
-    swap = None     # (stats {name: change}, procs added, proc names removed)
+    added_procs: tuple[pull_rules.ItemProc, ...]
+    swap: tuple[dict[str, float], tuple[pull_rules.ItemProc, ...], tuple[str, ...]] | None = None
 
     def build_case(self, sheet, enc, ranks, stamina=0.0):
         sheet, enc = super().build_case(sheet, enc, ranks, stamina)

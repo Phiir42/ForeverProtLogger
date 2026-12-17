@@ -28,13 +28,26 @@ def _ordered(row):
     return type(row.get("order")) is int and row["order"] >= 0 and _number(row.get("t"))
 
 
+def _untied(cast, sample, tied, orders, max_gap):
+    """The next mana reading follows a cast with no intervening spend or gain."""
+    if not cast.get("player_cast") or not _ordered(cast) or not _ordered(sample) or not cast.get("spell_id"):
+        return False
+    if cast["t"] in tied or sample.get("player_cast") or sample.get("event") in POWER_EVENTS:
+        return False
+    if not cast["t"] <= sample["t"] <= cast["t"] + max_gap + 1e-8 or sample["order"] <= cast["order"]:
+        return False
+    if bisect_right(orders, cast["order"]) != bisect_right(orders, sample["order"]):
+        return False
+    return True
+
+
 def untied_costs(traces, max_gap=0.1):
     """Count independent mana drops by (spell ID, native cost) for archive checks.
 
     The same ID can have different costs at different levels. Exclude successes
     sharing a timestamp with a gain, even if the next reading preceded the gain.
     """
-    counts = defaultdict(Counter)
+    counts: defaultdict[tuple[int, float], Counter[float]] = defaultdict(Counter)
     for trace in traces:
         gains = trace.get("mana_changes", ())
         casts = trace.get("casts", ())
@@ -44,13 +57,7 @@ def untied_costs(traces, max_gap=0.1):
         orders = sorted([c["order"] for c in casts] + [g["order"] for g in gains])
         readings = trace.get("mana_readings", ())
         for cast, sample in zip(readings, readings[1:]):
-            if not cast.get("player_cast") or not _ordered(cast) or not _ordered(sample) or not cast.get("spell_id"):
-                continue
-            if cast["t"] in tied or sample.get("player_cast") or sample.get("event") in POWER_EVENTS:
-                continue
-            if not cast["t"] <= sample["t"] <= cast["t"] + max_gap + 1e-8 or sample["order"] <= cast["order"]:
-                continue
-            if bisect_right(orders, cast["order"]) != bisect_right(orders, sample["order"]):
+            if not _untied(cast, sample, tied, orders, max_gap):
                 continue
             native, cap = cast.get("native_cost"), cast.get("mana_max")
             before, after = cast.get("mana"), sample.get("mana")
@@ -61,25 +68,7 @@ def untied_costs(traces, max_gap=0.1):
     return dict(counts)
 
 
-def _payment(cast, gains, readings):
-    """The Payment a cast made, measured from the mana readings between its success and the next logged gain, or None
-    when the readings are incomplete, inconsistent or cannot separate the cost from a gain."""
-    order = cast["order"]
-    before, cap, native = cast.get("mana"), cast.get("mana_max"), cast.get("native_cost")
-    if (not all(_number(x) for x in (before, cap, native)) or not 0 < before <= cap
-            or native <= 0 or cast.get("spell_id") is None):
-        return None
-    # The success reading already includes any earlier gains at this timestamp.
-    after = {g["order"]: g for g in gains if g["order"] > order}
-    if not after or any(g["order"] == order for g in gains):
-        return None
-    samples = {r["order"]: r for r in readings}
-    if len(samples) != len(readings) or not after.keys() <= samples.keys():
-        return None
-    first = samples.get(order)
-    if first and (first.get("mana") != before or first.get("mana_max") != cap):
-        return None
-
+def _consistent_debit(samples, after, order, before, cap, native):
     # CAST_SUCCESS precedes payment. An energize reading includes its net gain.
     # Every intervening reading must imply the same debit, even when the first
     # gain is larger than the cost or the player started at full mana.
@@ -104,6 +93,31 @@ def _payment(cast, gains, readings):
         if not 0 < debit <= min(before, native) or (paid is not None and paid != debit):
             return None
         paid = debit
+    return paid
+
+
+def _payment(cast, gains, readings):
+    """The Payment a cast made, measured from the mana readings between its success and the next logged gain, or None
+    when the readings are incomplete, inconsistent or cannot separate the cost from a gain."""
+    order = cast["order"]
+    before, cap, native = cast.get("mana"), cast.get("mana_max"), cast.get("native_cost")
+    if (not all(_number(x) for x in (before, cap, native)) or not 0 < before <= cap
+            or native <= 0 or cast.get("spell_id") is None):
+        return None
+    # The success reading already includes any earlier gains at this timestamp.
+    after = {g["order"]: g for g in gains if g["order"] > order}
+    if not after or any(g["order"] == order for g in gains):
+        return None
+    samples = {r["order"]: r for r in readings}
+    if len(samples) != len(readings) or not after.keys() <= samples.keys():
+        return None
+    first = samples.get(order)
+    if first and (first.get("mana") != before or first.get("mana_max") != cap):
+        return None
+
+    paid = _consistent_debit(samples, after, order, before, cap, native)
+    if paid is None:
+        return None
     return Payment(cast["t"], order, cast["spell_id"], paid, tuple(sorted(after)))
 
 
