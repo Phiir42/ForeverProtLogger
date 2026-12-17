@@ -378,6 +378,13 @@ class BossOrder(unittest.TestCase):
         self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.FURY)))), {})
         self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=None))), {})
         self.assertEqual(rtab.prepull_entry({}), {})
+        # Pull sizes that disagree are named, so the addon can show both seals labelled by size.
+        split = {"1 attacker": ps.CRUSADER, "2-4 attackers": ps.CRUSADER, "5+ attackers": ps.FURY}
+        self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.CRUSADER), prepull_bands=split))),
+                         dict(prepull_seal=ps.CRUSADER, prepull_bands=split))
+        same = dict.fromkeys(split, ps.CRUSADER)
+        self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.CRUSADER), prepull_bands=same))),
+                         dict(prepull_seal=ps.CRUSADER))
 
     def test_the_boss_opener_is_fury_once_the_event_order_drops_the_crusader(self):
         from pipeline import rotation_data as rd

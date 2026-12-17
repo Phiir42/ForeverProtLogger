@@ -398,6 +398,10 @@ local function nextAction(profile, why, d, plain)
         if ok then current = list or false end
     end
     if why == "target" then pick, opening = opener(profile, d, GetTime(), current) end
+    -- Before a dungeon pull whose sizes take different seals, the line names both with their sizes.
+    local split = not R.pull and R.prepullSplit(d)
+    local sizes = split and ("  (Crusader " .. split[CRUSADER] .. " mobs, Fury " .. split[FURY] .. ")") or ""
+    if opening then opening = opening .. sizes end
     if casting then
         pick, opening, R.pair = nil, nil, nil
         if plain then nextText:SetText("Casting " .. casting) end
@@ -414,7 +418,7 @@ local function nextAction(profile, why, d, plain)
             (pick == GROUND and R.groundRank and " (Rank " .. R.groundRank .. ")" or "") ..
             (R.pull and R.pair and (" + " .. R.pair .. (R.pair == GROUND and R.groundRank
                 and " (Rank " .. R.groundRank .. ")" or "")) or "") ..
-            (R.mode and "  " .. R.mode or "") .. (R.left and "  ~" .. math.ceil(R.left) .. "s left" or "")) end
+            (R.mode and "  " .. R.mode or "") .. (R.left and "  ~" .. math.ceil(R.left) .. "s left" or "") .. sizes) end
         if pick and R.pull and pick ~= R.pull.last_pick then
             R.pull.picks, R.pull.last_pick = R.pull.picks + 1, pick
         end
@@ -445,6 +449,7 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
     local glowing, buffs, fury = GLOWING, nil, nil
     for j = #glowing, 1, -1 do glowing[j] = nil end
+    R.glowLabels = nil
     if R.pull then
         glowing[1] = pick
         R.prep = nil
@@ -474,6 +479,22 @@ local function highlights(profile, why, pick, opening, casting, current, plain)
             glowing = GLOWING
             glowing[1] = pick
             for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
+        end
+        -- Pull sizes that take different seals: both seals glow with their sizes, except the one already up.
+        local split = (opening or hasTarget()) and R.prepullSplit(R.d)
+        if split then
+            local now = GetTime()
+            local up = R.casts and R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
+            if glowing ~= GLOWING then
+                glowing = GLOWING
+                for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
+            end
+            for _, seal in ipairs({ CRUSADER, FURY }) do
+                local listed = false
+                for _, name in ipairs(glowing) do listed = listed or name == seal end
+                if seal ~= up and not listed then glowing[#glowing + 1] = seal end
+            end
+            R.glowLabels = split
         end
         if plain and not casting and not opening and #buffs > 0 then nextText:SetText("Before the pull: " .. table.concat(buffs, ", ")) end
         -- The seal opener fills the Next line with an enemy targeted. A missing or ending Righteous Fury takes
