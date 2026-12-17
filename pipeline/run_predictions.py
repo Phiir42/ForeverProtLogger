@@ -43,7 +43,7 @@ def finished_runs(sessions, now, settle_s=SETTLE_S):
     """[{session, zone, pulls, end}] of every run in the dungeon history whose last pull ended settle_s ago."""
     out = []
     for key, session in sessions.items():
-        by_zone = {}
+        by_zone: dict[str, list[float]] = {}
         for row in session.get("rows", []):
             if row.get("zone") and row.get("t1"):
                 by_zone.setdefault(row["zone"], []).append(row["t1"])
@@ -158,19 +158,8 @@ def _error_text(err, measure):
     return f" ({round(err * 100) or 0:+d} pts)" if measure == "lowest" else f" ({err:+.0%})"
 
 
-def summary(row, errors=None, previous=None):
-    """The run's Markdown summary. `errors` and `previous` are this and the earlier weight-errors.json."""
-    first = min((p["start"] for p in row["pulls"] if p.get("start")), default=row["session"])
-    when = dt.datetime.fromisoformat(first).strftime("%d %B %Y").lstrip("0")
-    lines = [f"# {row['zone']}, {when}", "",
-             f"Level {row['level']}, {len(row['pulls'])} pulls replayed from the log ({row['history_pulls']} in the "
-             f"history), {'first visit' if row['first_visit'] else 'seen before'}, "
-             f"{'with' if row['healer'] else 'without'} the group healer. Predicted from the "
-             f"{row['prior_sessions']} sessions before the run.", "",
-             "Forecast is the dungeon's projection (its earlier pulls when it had been run); planner is the "
-             "near-level pulls the gear scores and advice are built from. Both, and the run's own pulls (Run), are "
-             "played by the simulator with the installed advice, so their difference is the forecast's error alone. "
-             "Log is what the log recorded with your casts. Lowest health errors are in points.", ""]
+def _prediction_lines(row):
+    lines = []
     own = hr.band_totals(row["sources"]["own pulls"])
     noise = hr.band_totals(row["sources"].get(hr.RESEED, []))
     logged = hr.logged_totals(row["pulls"], "log_values")
@@ -201,6 +190,23 @@ def summary(row, errors=None, previous=None):
         seed_text = (f"; two seed sets of the same pulls differ by "
                      f"{abs(seed):.1%}") if seed is not None and m != "lowest" else ""
         lines += [f"Largest miss: {name.lower()} {SHORT[m].lower()} on {band}{_error_text(err, m)}{seed_text}.", ""]
+    return lines
+
+
+def summary(row, errors=None, previous=None):
+    """The run's Markdown summary. `errors` and `previous` are this and the earlier weight-errors.json."""
+    first = min((p["start"] for p in row["pulls"] if p.get("start")), default=row["session"])
+    when = dt.datetime.fromisoformat(first).strftime("%d %B %Y").lstrip("0")
+    lines = [f"# {row['zone']}, {when}", "",
+             f"Level {row['level']}, {len(row['pulls'])} pulls replayed from the log ({row['history_pulls']} in the "
+             f"history), {'first visit' if row['first_visit'] else 'seen before'}, "
+             f"{'with' if row['healer'] else 'without'} the group healer. Predicted from the "
+             f"{row['prior_sessions']} sessions before the run.", "",
+             "Forecast is the dungeon's projection (its earlier pulls when it had been run); planner is the "
+             "near-level pulls the gear scores and advice are built from. Both, and the run's own pulls (Run), are "
+             "played by the simulator with the installed advice, so their difference is the forecast's error alone. "
+             "Log is what the log recorded with your casts. Lowest health errors are in points.", ""]
+    lines += _prediction_lines(row)
     lines += advice_lines(row)
     lines += margin_lines(errors, previous)
     return "\n".join(lines) + "\n"
@@ -250,14 +256,8 @@ def _rms(values):
     return math.sqrt(statistics.fmean(v * v for v in values)) if values else None
 
 
-def weight_errors(runs):
-    """{stat: {error, samples, measure}}: per stat, the RMS of (planner - own pulls) of its value per Stamina's
-    value over the band samples, with the RMS of (other seeds - own pulls) removed as seed noise, over the RMS of
-    the own-pull value. Survival by lowest health first; a stat whose error is inside the seed noise there takes
-    survival by damage taken (holdout_runs.stat_effects). Same method as docs/parser-validation.md "Whole runs
-    predicted before they were played"."""
-    out = {}
-    pairs = {}         # (index, stat, source) -> [(predicted - own, own)]
+def _weight_pairs(runs, pairs):
+    """Collect (predicted minus observed, observed) stat weights in Stamina equivalents."""
     for run in runs:
         own = run["sources"].get("own pulls")
         if not own:
@@ -282,6 +282,17 @@ def weight_errors(runs):
                             continue
                         pairs.setdefault((i, name, source), []).append(
                             (pred[name][i] / st1 - values[i] / st0, values[i] / st0))
+
+
+def weight_errors(runs):
+    """{stat: {error, samples, measure}}: per stat, the RMS of (planner - own pulls) of its value per Stamina's
+    value over the band samples, with the RMS of (other seeds - own pulls) removed as seed noise, over the RMS of
+    the own-pull value. Survival by lowest health first; a stat whose error is inside the seed noise there takes
+    survival by damage taken (holdout_runs.stat_effects). Same method as docs/parser-validation.md "Whole runs
+    predicted before they were played"."""
+    out = {}
+    pairs: dict[tuple[int, str, str], list[tuple[float, float]]] = {}
+    _weight_pairs(runs, pairs)
     for name in sorted({k[1] for k in pairs}):
         for i, label in ((0, "lowest health"), (1, "damage taken")):
             level = pairs.get((i, name, "level"))

@@ -94,7 +94,6 @@ module = [
     "pipeline.gear_plan",
     "pipeline.gear_trials",
     "pipeline.history_store",
-    "pipeline.holdout_trials",
     "pipeline.item_events",
     "pipeline.item_score_report",
     "pipeline.joint_search",
@@ -111,7 +110,6 @@ module = [
     "pipeline.pull_replay",
     "pipeline.recorded_encounters",
     "pipeline.rotation_cumulative",
-    "pipeline.run_predictions",
     "pipeline.run_trials",
     "pipeline.seal_comparison",
     "pipeline.seal_planner",
@@ -127,7 +125,6 @@ module = [
     "pipeline.talent_tree",
     "pipeline.threat_observations",
     "pipeline.upcoming_dungeons",
-    "pipeline.whole_runs",
     "pipeline.wisdom_observations",
     "pipeline.wisdom_plan",
 ]
