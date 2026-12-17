@@ -40,7 +40,8 @@ def measure(path, me, window=0.06):
     times = [t for t, _ in hits]
     isolated = [(i == 0 or t - times[i - 1] > window) and (i + 1 == len(times) or times[i + 1] - t > window)
                 for i, t in enumerate(times)]
-    attacks, procs = collections.Counter(), collections.Counter()
+    attacks: collections.Counter[str] = collections.Counter()
+    procs: collections.Counter[str] = collections.Counter()
     for (t, kind), alone in zip(hits, isolated):
         if alone:
             attacks[kind] += 1

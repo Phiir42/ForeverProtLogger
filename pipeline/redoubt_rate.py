@@ -22,7 +22,9 @@ def main(argv=None):
     ap.add_argument("--window", type=float, default=0.06, help="seconds between an attack and the proc it causes")
     ap.add_argument("logs", nargs="+")
     args = ap.parse_args(argv)
-    attacks, procs, ambiguous = collections.Counter(), collections.Counter(), 0
+    attacks: collections.Counter[str] = collections.Counter()
+    procs: collections.Counter[str] = collections.Counter()
+    ambiguous = 0
     for path in args.logs:
         a, p, amb = measure(path, args.guid, args.window)
         attacks.update(a)

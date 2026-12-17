@@ -28,7 +28,10 @@ def _seconds(stamp):
 def scan(lines, me):
     """Effects, dispels and your Cleanse and Purify casts from combat log lines. Periodic damage is the amount
     after resistances (SPELL_PERIODIC_DAMAGE, field 31 with advanced logging)."""
-    running, effects, dispels, casts, zone = {}, [], [], [], None
+    running: dict[tuple[str, int | None], dict] = {}
+    effects: list[dict] = []
+    dispels: list[dict] = []
+    casts, zone = [], None
     for line in lines:
         stamp, sep, rest = line.rstrip("\r\n").partition("  ")
         if not sep:

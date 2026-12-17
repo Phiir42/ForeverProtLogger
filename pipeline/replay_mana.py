@@ -32,19 +32,24 @@ def own_wisdom_windows(trace):
     return tuple(windows)
 
 
+def _modeled_gains(trace, setup, fixed):
+    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
+    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
+    modeled_gains = set() if fixed else {"Shield Specialization"}
+    own_judged: tuple[tuple[float, float], ...] = ()
+    if not fixed and setup.wisdom_seal_mana:
+        modeled_gains.add(ps.WISDOM)
+    if not fixed and setup.wisdom_judged_mana:
+        own_judged = own_wisdom_windows(trace)
+    return modeled_gains, own_judged
+
+
 def recorded_mana_events(trace, setup, *, fixed=False):
     """Logged mana changes the replay must supply. The fixed diagnostic uses every net return."""
     # Lay on Hands drains the caster before restoring mana to the recipient.
     # On a self-heal, the log can put the grant before the cast success (SV pull 60).
     drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
-    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
-    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
-    modeled_gains = set() if fixed else {"Shield Specialization"}
-    own_judged = ()
-    if not fixed and setup.wisdom_seal_mana:
-        modeled_gains.add(ps.WISDOM)
-    if not fixed and setup.wisdom_judged_mana:
-        own_judged = own_wisdom_windows(trace)
+    modeled_gains, own_judged = _modeled_gains(trace, setup, fixed)
     mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
                    if e["name"] not in modeled_gains and e["amount"] > 0
                    and not (e["name"] == WISDOM_JUDGED and any(a <= e["t"] <= b for a, b in own_judged))
