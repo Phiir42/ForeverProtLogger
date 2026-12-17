@@ -71,7 +71,7 @@ In a fresh checkout, use Python 3.11 and run these commands in PowerShell from t
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install -r pipeline\requirements.txt -r tests\requirements-test.txt
+.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
 ```
 
 Run the suite from the same directory. For the [lint checks](../docs/repo-standard.md#linting-and-tests),

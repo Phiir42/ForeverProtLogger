@@ -1,0 +1,4 @@
+# Everything the scripts and tests import. requirements.lock pins it; regenerate with
+#   uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock
+-r pipeline/requirements.txt
+-r tests/requirements-test.txt
