@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check gear report types and separate aura, worn item and location summaries.
 - Check boss spell and aura observations and separate measured melee and cast samples.
 - Check enemy observations and separate level selection and landed swing samples.
 - Check cumulative history records and separate health corrections, log refresh and pull sampling.

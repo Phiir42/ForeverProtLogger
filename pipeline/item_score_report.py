@@ -29,6 +29,20 @@ def report(cache, overlaps=None, inventory=None):
     return "\n".join(rows) + "\n"
 
 
+def _aura_lines(cache, profiles):
+    rows = []
+    timed = [p for p in profiles + cache.get("extra_sets", []) if p.get("add_auras")]
+    if timed:
+        rows += ["", "Aura scores weight each interval by duration. Starting mana uses the latest reading "
+                 "within one second of the interval start, or pull-opening mana if unavailable.", ""]
+    for p in timed:
+        timing = " before the kill" if p["label"].endswith(" with adds") else ""
+        for count, window in sorted(p.get("add_auras", {}).items()):
+            rows.append(f"- {p['label']}, {count} active{timing}. Aura estimates use "
+                        f"{window['seconds']:.1f} seconds and {window['swings']} incoming swings.")
+    return rows
+
+
 def _profile_lines(cache, profiles, overlaps):
     """The encounter table's rows and the notes on attackers, auras, pooled inputs, enemy sources and survival."""
     rows = []
@@ -48,15 +62,7 @@ def _profile_lines(cache, profiles, overlaps):
         rows += ["", "A plain boss name covers single-boss kills. With adds means multiple attackers "
                  "in a confirmed boss kill. Other pulls include incomplete encounters and mismatched "
                  "kill and pull times."]
-    timed = [p for p in profiles + cache.get("extra_sets", []) if p.get("add_auras")]
-    if timed:
-        rows += ["", "Aura scores weight each interval by duration. Starting mana uses the latest reading "
-                 "within one second of the interval start, or pull-opening mana if unavailable.", ""]
-    for p in timed:
-        timing = " before the kill" if p["label"].endswith(" with adds") else ""
-        for count, window in sorted(p.get("add_auras", {}).items()):
-            rows.append(f"- {p['label']}, {count} active{timing}. Aura estimates use "
-                        f"{window['seconds']:.1f} seconds and {window['swings']} incoming swings.")
+    rows.extend(_aura_lines(cache, profiles))
     for p in profiles:
         if p["fallback"]:
             rows.append("")
@@ -154,6 +160,22 @@ def _set_lines(cache, loadouts):
     return rows
 
 
+def _worn_lines(cache, profiles):
+    rows = []
+    for slot in sorted(cache["equipped"]):
+        e = cache["equipped"][slot]
+        sc = e.get("scores") or {}
+        cells = [f"{sc[i]['value']:.2f}" + scenario_totals(sc[i], sc[i]["value"])
+                 if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
+        by_note: dict[str, list[str]] = {}
+        for i in sorted(sc):
+            for n in sc[i]["caveats"]:
+                by_note.setdefault(n, []).append(profiles[i - 1]["label"])
+        notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in by_note.items()]
+        rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
+    return rows
+
+
 def _table_lines(cache, profiles):
     """The aura values, the worn items' values and the gear swaps, one column per encounter."""
     rows = []
@@ -171,17 +193,7 @@ def _table_lines(cache, profiles):
              "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
              "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
              "|---:|---|" + "---:|" * len(profiles) + "---|"]
-    for slot in sorted(cache["equipped"]):
-        e = cache["equipped"][slot]
-        sc = e.get("scores") or {}
-        cells = [f"{sc[i]['value']:.2f}" + scenario_totals(sc[i], sc[i]["value"])
-                 if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
-        notes = {}
-        for i in sorted(sc):
-            for n in sc[i]["caveats"]:
-                notes.setdefault(n, []).append(profiles[i - 1]["label"])
-        notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in notes.items()]
-        rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
+    rows.extend(_worn_lines(cache, profiles))
     rows += ["", "## Gear swaps", "", "Each value compares the item to the worn item in parentheses. "
              "Conditional totals include the base score for that same swap.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
