@@ -569,11 +569,18 @@ class Refresh(unittest.TestCase):
                 args = ran[name][-1]
                 return Path(args[args.index("--inputs") + 1]).name
 
-            ok, log = fr.refresh("sv")
+            game_sv = root / "game" / "ForeverProtLogger.lua"   # a real file, so the build reads a copy of it
+            game_sv.parent.mkdir()
+            game_sv.write_text("ForeverProtLoggerDB = {}")
+            ok, log = fr.refresh(str(game_sv))
             self.assertTrue(ok)
             for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
                 self.assertEqual(inputs(script), fr.slug(near) + "_snap21.json", script)
             self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")   # the newest run's own
+            # The advice reads the build's copy of the save, and Auctionator's prices beside the game's own save
+            advice = ran["advice_data.py"][-1]
+            self.assertEqual(Path(advice[advice.index("--sv") + 1]), root / "auto" / "save-copy" / game_sv.name)
+            self.assertEqual(Path(advice[advice.index("--prices") + 1]), game_sv.with_name("Auctionator.lua"))
             self.assertTrue(any("Passed over Blackfathom Deeps" in line and "24 levels below" in line for line in log))
             # with no closer run the newest one is used and the log says so
             levels["Zul'Farrak"] = 30
