@@ -1,6 +1,7 @@
 --[[
-    ForeverProtLogger v0.5.135
-    ========================
+    ForeverProtLogger
+    =================
+    The version is the .toc's ## Version, read at load.
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
     through each pull, and switches combat logging on in all zones by default.  Per-pull combat numbers come from
@@ -43,7 +44,9 @@
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
 local ns = select(2, ...)                 -- the addon's private table, shared by its files
-local VERSION        = "0.5.135"
+-- The .toc's ## Version is the only place the version is written.
+local getMetadata    = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+local VERSION        = getMetadata and getMetadata(ADDON_NAME, "Version") or "unknown"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.136 (2026-12-17)
+
+### Changed
+
+- The addon's version is written only in the .toc's `## Version`; ForeverProtLogger.lua reads it at load with
+  GetAddOnMetadata, and the README no longer repeats it.
+
 ## 2026-12-17
 
 ### Changed

@@ -1,4 +1,4 @@
-"""The addon's version is set in the TOC; the other places that show it must match."""
+"""The addon's version is written only in the TOC; the addon reads it from there at load."""
 import re
 import unittest
 from pathlib import Path
@@ -12,16 +12,16 @@ def toc_version():
 
 
 class Version(unittest.TestCase):
-    def test_every_place_matches_the_toc(self):
-        version = toc_version()
-        lua = (ADDON / "ForeverProtLogger.lua").read_text(encoding="utf-8")
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        found = {
-            "ForeverProtLogger.lua header": re.search(r"ForeverProtLogger v(\S+)", lua)[1],
-            "ForeverProtLogger.lua VERSION": re.search(r'^local VERSION\s*=\s*"([^"]+)"', lua, re.M)[1],
-            "README status line": re.search(r"^## Status \(([^)]+)\)", readme, re.M)[1],
-        }
-        self.assertEqual({k: v for k, v in found.items() if v != version}, {}, f"set these to {version}")
+    def test_no_other_file_writes_the_version(self):
+        version = re.escape(toc_version())
+        places = [*ADDON.glob("*.lua"), ROOT / "README.md", ROOT / "AGENTS.md", *(ROOT / "docs").glob("*.md")]
+        found = [p.relative_to(ROOT).as_posix() for p in places
+                 if re.search(rf"(?<![\d.]){version}(?![\d.])", p.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], "the version belongs in the .toc only")
+
+    def test_the_addon_reads_it_from_the_toc(self):
+        from harness import Game
+        self.assertEqual(Game().login().ns.core.VERSION, toc_version())
 
     def test_changelog_has_a_heading_for_it(self):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
