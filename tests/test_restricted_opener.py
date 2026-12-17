@@ -48,7 +48,9 @@ class RestrictedOpener(StyledBase):
         self.assertEqual(self.state().name, "Seal of Fury")
         g.lua.execute('Mock.setInstance("Maraudon")')
         self.assertEqual(self.state().name, "Seal of Fury")
-        g.lua.execute('Mock.addon.rotation.R.d.prepull_seal = "Seal of the Crusader"')
+        # Read from the PC's table at load (Rotation.lua copies it into R.d).
+        g.lua.execute('FPLRotationData.prepull_seal = "Seal of the Crusader"; Mock.addon.rotation.R.rebuild()')
+        g.lua.execute('Mock.addon.rotation.R.d.reserve = 200')
         self.assertEqual(self.state().name, CRUSADER)
         g.setTarget(dict(name="Hidden", classification="normal"))
         self.assertEqual(self.state().name, CRUSADER)
