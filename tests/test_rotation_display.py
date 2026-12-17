@@ -342,6 +342,30 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickHidden(), "Holy Strike")
         self.assertEqual(g.errors, [])
 
+    def test_exorcism_finds_dungeon_undead_and_demons_by_its_range_answer_when_type_and_guid_are_hidden(self):
+        g = self.start()
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            local info = C_Spell.GetSpellInfo("Exorcism")
+            d.spells["Exorcism"] = {spell_id = info and info.spellID or 879, cooldown = 15, gcd = true, cost = 212}
+            UnitCreatureType = function() return nil end
+            UnitGUID = function() return nil end
+            function pickInRange(answer)
+                C_Spell.IsSpellInRange = function(id, unit)
+                    if id == d.spells["Exorcism"].spell_id and unit == "target" then return answer end
+                    return true
+                end
+                local profile = {priority = {"Holy Shield", "Holy Strike"}, exorcism = "early"}
+                r.casts.shield = GetTime() + 5
+                return r.pick(profile, d, GetTime())
+            end
+        """)
+        g.setTarget(dict(name="Voidwalker Minion", level=13))
+        self.assertEqual(g.G.pickInRange(True), "Exorcism")
+        self.assertEqual(g.G.pickInRange(False), "Exorcism")       # a Demon out of range still is one
+        self.assertEqual(g.G.pickInRange(None), "Holy Strike")      # any other type: no answer
+        self.assertEqual(g.errors, [])
+
     def test_the_exorcism_ids_are_the_type_lists(self):
         import re
         from pathlib import Path

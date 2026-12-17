@@ -51,6 +51,15 @@
   5th to 95th percentiles.
 - The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
 
+## 0.5.145 (2026-12-17)
+
+### Changed
+
+- Inside instances, where a target's type and GUID are hidden, Exorcism and Holy Wrath join the order when
+  Exorcism's range check answers true or false on the target (`RotationAdvice.exorcismReach`).
+- The dungeon tips list trash kinds with a mana bar ("Mana bar (casters)"). `enemy_observations` reads each
+  creature's power type from the advanced log fields (scan cache version 4) and kind profiles carry `power`.
+
 ## 0.5.144 (2026-12-17)
 
 ### Changed

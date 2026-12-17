@@ -191,23 +191,23 @@ Settled facts:
 - TerriblePackWarnings and LittleWigs tell trash apart only by `UnitIsBossMob`, `UnitIsLieutenant`,
   `UnitClassification`, `UnitClass` and cast bars (spell IDs secret). Neither reads names or IDs.
 
+Read on 17 December from the Ragefire Chasm run (docs/parser-validation.md, "Mob identity reads in Ragefire
+Chasm"): power type, level, elite and combat state are plain; Exorcism's range answer is plain only on targets it
+can hit; boss flag false on bosses; map position and subzone empty; raid markers and enemy cast bars untested.
+PR "Exorcism by range answer, mana-bar tips" (0.5.145) uses the Exorcism answer for Exorcism and Holy Wrath and
+lists mana-bar kinds on the dungeon card.
+
 Open, in order:
 
-1. Read the identity probe after Chris plays a dungeon and reloads. No instance read existed at 05:20Z on
-   17 December (`workarounds.targets_instance` absent). Steps are in IN_GAME_CHECKS.md, "Mob identity reads in a
-   dungeon". Report which of these are plain inside an instance: `class`, `sex`, `power_type`, `power_max`,
-   `family`, `boss_mob`, `raid_marker`, the `spells` range and usable answers for Exorcism, Holy Wrath and Turn
-   Undead, `where` (map, position, subzone), `events_instance.plate_casts`/`plate_cast_spell`, and
-   `events_instance.reach` (0.5.142, Holy Strike range flips).
-2. If Exorcism's or Holy Wrath's range or usable answer differs between Undead/Demon and other targets, use it
-   in `RotationAdvice.exorcismTarget` as the dungeon fallback in place of `EXORCISM_NPCS`.
-3. If map position or subzone is plain, build an offline table that matches position + level + elite + class to
-   kinds from the advanced combat log (each unit's x, y and map ID are on every line), and validate the guess on
-   replays before any live use.
-4. If `reach` flips plainly, gate a Hammer of Wrath cue on "Hammer usable and target out of melee range" (a
-   likely fleeing mob). Model fleeing in pull_sim first (3.8% of enemies fled at ≤10% health, humanoids up to
-   29%; see docs/parser-validation.md "Cast pushback and fleeing enemies") and keep the cue only if it wins on
-   replays.
+1. Confirm the Exorcism range rule on Undead in a dungeon (Turn Undead's answer should behave the same) and on a
+   Demon boss. Taragaman gave nil; his Forever type is unknown.
+2. Raid markers and enemy cast bars: set a marker on a mob and pull a caster pack, then read
+   `targets_instance[].raid_marker` and `events_instance.plate_casts`.
+3. Map position is not readable in instances, so the position-matching plan is dropped.
+4. If `reach` flips to false on a mob below 20% health, gate a Hammer of Wrath cue on "Hammer usable and target
+   out of melee range" (a likely fleeing mob). Model fleeing in pull_sim first (3.8% of enemies fled at ≤10%
+   health, humanoids up to 29%; see docs/parser-validation.md "Cast pushback and fleeing enemies") and keep the
+   cue only if it wins on replays. No mob fled in Ragefire.
 5. Possible further work: live kill-time from nameplate count drops and `UNIT_DIED`; Hammer of Justice cue from
    plate cast starts; a raid-marker convention (skull = long mob) if `GetRaidTargetIndex` is plain.
 

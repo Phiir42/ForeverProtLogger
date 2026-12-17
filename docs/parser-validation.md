@@ -56,6 +56,37 @@ the healer's timing. Three changes each moved it by less than 0.3 points and wer
 The full replays on this setup give 7.96 points on 31 Alcaz Prison pulls and 3.63 on 13 Maraudon pulls of
 16 December (Windows Eastern time gave 8.28 and 4.07 on 30 and 11 pulls).
 
+## Mob identity reads in Ragefire Chasm, 17 December 2026
+
+Source: Chris's save after a Ragefire Chasm run at level 52 on addon 0.5.144 (`workarounds.targets_instance`, 30
+out-of-combat target reads, and `combat_instance` and `events_instance` for the last pull), matched by time to the
+combat log `WoWCombatLog-121726_093733.txt`. Each read was matched to the mob Chris hit next.
+
+| Read | Inside the instance | Use |
+| --- | --- | --- |
+| `UnitLevel`, `UnitClassification`, `UnitAffectingCombat` | plain, 30 of 30 | already used |
+| `UnitPowerType` | plain, 30 of 30 | dungeon tips list the mana-bar kinds |
+| `C_Spell.IsSpellInRange(Exorcism)` | plain true/false on 3 of 3 Voidwalker Minion reads (Demon), nil on the other 27 | Exorcism and Holy Wrath fallback |
+| `C_Spell.IsSpellInRange(Turn Undead)` | nil on all 30 (no Undead in the dungeon) | none until an Undead read |
+| `C_Spell.IsSpellInRange(Hammer of Wrath)` | plain on 7 reads, nil on 23 | none |
+| `UnitIsBossMob`, `UnitIsLieutenant` | plain, false on all reads including both bosses | not a boss flag here |
+| `UnitCreatureFamily` | nil on 27, secret on the 3 Voidwalker Minions | none |
+| name, GUID, creature type, class, sex, max health, max power | secret | none |
+| `C_Map.GetBestMapForUnit`, `UnitPosition`, `GetSubZoneText` | nil, nil, empty | position matching cannot run live |
+| `GetRaidTargetIndex` | nil; no markers were set | untested |
+| `UnitCastingInfo`, `UNIT_SPELLCAST_START` on plates | nil, 0; the last pull had no enemy casts | untested |
+| Holy Strike range in combat (`events_instance.reach`) | plain, flipped 8 times in a 35 s pull | fleeing cue still needs a fleeing mob |
+| `C_Spell.IsSpellUsable(Hammer of Wrath)` in combat | plain, flipped true at 23, 26 and 30 s | target below 20% is readable |
+
+Power types agree with the log's advanced fields (index 10: 0 mana, 1 rage) for every kind: mana on Searing Blade
+Cultist (9 units), Ragefire Shaman (6), Searing Blade Warlock (2) and Jergosh; rage on Ragefire Trogg (10), Searing
+Blade Enforcer (9), Earthborer (9), Molten Elemental (2), Voidwalker Minion and Taragaman.
+
+Exorcism's range answer is nil for a target the spell cannot hit. On 3 of the 27 nil reads Hammer of Wrath, also a
+30 yard spell, answered plainly, so distance does not explain the nil. Taragaman the Hungerer is a Demon in Classic,
+but his Exorcism answer was nil and Wowhead's Forever page lists no type; he died in 7 s and was not hit by Exorcism
+or Holy Wrath, so the log cannot settle it. A wrong nil leaves Exorcism out, the same as before this change.
+
 ## Inferring a full opening from the first swing, 17 December 2026
 
 A stale pre-pull reading excludes a pull from the main lowest-health comparison. For a separate check, match

@@ -7,7 +7,8 @@ from test_rotation_frame import HIDDEN_COOLDOWNS, StyledBase
 
 
 def row(zone, profile, *enemies):
-    return dict(zone=zone, profile=profile, enemies=[dict(name=n, id=i) for n, i in enemies])
+    return dict(zone=zone, profile=profile, enemies=[dict(name=e[0], id=e[1], kind=dict(power=e[2]) if len(e) > 2
+                                                          else None) for e in enemies])
 
 
 class Build(unittest.TestCase):
@@ -23,8 +24,20 @@ class Build(unittest.TestCase):
         tips = dt.build(sessions, lifetimes, {11790})
         # Bosses have their own opener; under 15 seconds stays out; ordered by lifetime.
         self.assertEqual(tips["Maraudon"], dict(long=["Putridus Satyr", "Primordial Behemoth"],
-                                                exorcism=["Putridus Satyr"]))
+                                                exorcism=["Putridus Satyr"], mana=[]))
         self.assertNotIn("Wailing Caverns", tips)
+
+    def test_trash_with_a_mana_bar_is_listed_by_dungeon(self):
+        sessions = {"a": dict(rows=[
+            row("Ragefire Chasm", "2–4", ("Ragefire Shaman", 11319, 0), ("Ragefire Trogg", 11318, 1),
+                ("Searing Blade Cultist", 11322, 0)),
+            row("Ragefire Chasm", "Solo", ("Ragefire Shaman", 11319, 0)),
+            row("Ragefire Chasm", "Jergosh the Invoker", ("Jergosh the Invoker", 11518, 0)),
+            row("Ragefire Chasm", "Solo", ("Earthborer", 11320))])}
+        tips = dt.build(sessions, {}, set())
+        # Bosses and kinds with no profile stay out; ordered by how often they were fought.
+        self.assertEqual(tips["Ragefire Chasm"], dict(long=[], exorcism=[], mana=["Ragefire Shaman",
+                                                                                  "Searing Blade Cultist"]))
 
     def test_the_config_lists_undead_and_demons(self):
         ids = dt.exorcism_ids()
@@ -37,7 +50,8 @@ class Notes(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""
             FPLRotationData.dungeon_tips = {Maraudon = {long = {"Primordial Behemoth", "Celebrian Dryad"},
-                                                        exorcism = {"Putridus Satyr"}}}
+                                                        exorcism = {"Putridus Satyr"},
+                                                        mana = {"Maraudine Priest"}}}
             Mock.addon.rotation.R.rebuild()
         """)
 
@@ -48,6 +62,7 @@ class Notes(StyledBase):
         g.lua.execute('Mock.setInstance({name = "Maraudon"})')
         self.assertIn("Open Crusader + Judgement on: Primordial Behemoth, Celebrian Dryad", notes())
         self.assertIn("Exorcism hits: Putridus Satyr", notes())
+        self.assertIn("Mana bar (casters): Maraudine Priest", notes())
         g.setTarget({})
         g.enter_combat()
         self.assertFalse(any("Exorcism hits" in n for n in notes()))      # in a pull the live list takes over
