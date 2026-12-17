@@ -88,14 +88,14 @@ def legal(nodes, ranks):
     before the next row, at most 51 points, and each talent's prerequisite filled."""
     if ranks.keys() != nodes.keys():
         return False
-    rows = {}
+    rows: dict[tuple[int, int], int] = {}
     for name, n in nodes.items():
         if type(ranks[name]) is not int or not 0 <= ranks[name] <= n["max_rank"]:
             return False
         if ranks[name]:
             key = n["tab"], n["y"]
             rows[key] = rows.get(key, 0) + ranks[name]
-    spent = {}
+    spent: dict[int, int] = {}
     for (tab, y), count in sorted(rows.items()):
         # Forever's saved Paladin rows start at 2130 and are spaced 600 units apart.
         row, remainder = divmod(y - 2130, 600)

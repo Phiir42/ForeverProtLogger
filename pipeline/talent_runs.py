@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     try:
-        builds = [(SAVED, {})] + [parse_build(b) for b in args.build]
+        builds: list[tuple[str, dict[str, int]]] = [(SAVED, {})] + [parse_build(b) for b in args.build]
     except ValueError as exc:
         parser.error(str(exc))
     rows = play_builds(args.template, args.sv, args.history, args.rotation_data, args.logs, builds, args.runs,

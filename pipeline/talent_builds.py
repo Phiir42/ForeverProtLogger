@@ -47,7 +47,7 @@ def parse_build(text):
     label, _, spec = text.partition("=")
     if not spec:
         raise ValueError(f"--build {text!r}: expected label=Talent+points,...")
-    out = {}
+    out: dict[str, int] = {}
     for part in spec.split(","):
         name, sign, n = part.strip().rpartition("+") if "+" in part else part.strip().rpartition("-")
         if not name or not n.strip().isdigit():
@@ -192,7 +192,7 @@ def plan_check(template, sv, history, rotation_data, kept, searched, level, cons
     logs = near_logs(history, consts, level)
     if not logs:
         return None, "no near dungeon log to check the talent order on"
-    builds = [(SAVED, {}), ("kept", kept), ("searched", searched)]
+    builds: list[tuple[str, dict[str, int]]] = [(SAVED, {}), ("kept", kept), ("searched", searched)]
     rows = play_builds(template, sv, history, rotation_data, logs, builds, CHECK_TRIALS, level, workers)
     if not rows:
         return None, "no near dungeon run to check the talent order on"

@@ -85,7 +85,7 @@ def insert_after(order, name, anchors):
 def shifted(table, melee, spell):
     """A hit table function with your misses lowered: melee off every miss (sheet hit), spell off the Holy
     spells' (Judgement, Consecration, Holy Shield, Retribution Aura)."""
-    rows = {}
+    rows: dict[float, dict[str, float]] = {}
 
     def out(level):
         row = rows.get(level)
@@ -97,6 +97,16 @@ def shifted(table, melee, spell):
             rows[level] = row
         return row
     return out
+
+
+def _spell_costs(spells, cost, ground):
+    """Apply the two talent discounts to the spells on this build's copy of the sheet."""
+    for name, s in spells.items():
+        # Benediction covers instant spells. Holy Conduit's saved rank text names four spells.
+        factor = cost if not s.cast_time and s.heal is None else 1.
+        if (s.family or name) in (ps.GROUND, ps.HOLY_WRATH, ps.EXORCISM, ps.HAMMER):
+            factor *= ground
+        spells[name] = replace(s, cost=s.cost * factor)
 
 
 class _Ranks:
@@ -169,12 +179,7 @@ class TalentEffects:
         cost = cut("Benediction") if "Benediction" in diff else 1.0
         ground = cut("Holy Conduit") if "Holy Conduit" in diff else 1.0
         if cost != 1.0 or ground != 1.0:
-            for name, s in spells.items():
-                # Benediction covers instant spells. Holy Conduit's saved rank text names four spells.
-                factor = cost if not s.cast_time and s.heal is None else 1.
-                if (s.family or name) in (ps.GROUND, ps.HOLY_WRATH, ps.EXORCISM, ps.HAMMER):
-                    factor *= ground
-                spells[name] = replace(s, cost=s.cost * factor)
+            _spell_costs(spells, cost, ground)
         if "Improved Judgement" in diff and ps.JUDGE in spells:
             s = spells[ps.JUDGE]
             spells[ps.JUDGE] = replace(s,
