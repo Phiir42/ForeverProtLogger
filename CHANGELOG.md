@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.139 (2026-12-17)
+
+### Changed
+
+- Before a dungeon trash pull the panel shows the seal the PC picked over all recorded trash pulls
+  (`prepull_seal` in RotationData.lua, `live_encounters.prepull_check` and `prepull_pick`). On the 16 December
+  history at level 52 that is Seal of the Crusader: sealed before the pull it adds 308 +/- 47 threat per pull net
+  of mana, and the boss band's own check (+1,377 +/- 192) makes it the boss opening seal. Inside a dungeon the
+  target's name is hidden, so the lifetime-by-name rule could never show Crusader there; it still decides outside
+  dungeons. Measurements: docs/parser-validation.md, "Seal of the Crusader before the pull".
+
+## 0.5.138 (2026-12-17)
+
+### Added
+
+- Workarounds.lua records every read that could tell dungeon mobs apart without their hidden names: class, sex,
+  power type and maximum, family, creature type, boss and lieutenant flags, cast bars, raid marker, threat, and
+  whether Exorcism, Holy Wrath, Turn Undead and Hammer of Wrath answer range or usable on the unit. It also records
+  the player's map, map position, subzone and instance. The last 30 targets before a pull are kept per place
+  (`targets_instance`, `targets_world`), and a pull counts enemy casts started on nameplates. Nothing here changes
+  the display.
 ## 0.5.137 (2026-12-17)
 
 ### Changed
@@ -24,6 +45,14 @@
   of the rotation comparison report, the whole-run report and the refresh's whole-run order step. The whole-run
   report no longer fails on a run that took no damage. The PC service's fast tests include the run-order,
   whole-run and table-format tests.
+- `config/constants.yaml` names only the game's install folder. `pipeline/game_paths.py` derives the AddOns,
+  Logs and log archive folders and finds the SavedVariables file under `WTF/Account/*/` (the newest when several
+  accounts have one), so the account folder is no longer in the repository. An untracked `config/local.yaml`
+  overrides any setting for one PC.
+- `tools/deploy.ps1` copies the addon and the tables into a staging folder beside the installed addon, then
+  renames them into place and replaces the `.toc` last, so a failed copy leaves the installed addon as it was.
+  The service, the refresh and `deploy.ps1` read a `.toc`'s file list one way (`table_install.toc_files`), and
+  the service finds the addon folder with `table_install.addon_dir`.
 - The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
   tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
   `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the

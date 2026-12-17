@@ -189,12 +189,56 @@ end
 
 -- The read ---------------------------------------------------------------------------------------------
 
+-- Spells whose answer on a target could tell a mob's kind apart without its name: Exorcism, Holy Wrath and Turn
+-- Undead work only on Undead and Demons, Hammer of Wrath only below 20% health.
+W.KIND_SPELLS = { "Exorcism", "Holy Wrath", "Turn Undead", "Hammer of Wrath" }
+
 local function unitFacts(unit)
     local ok, there = pcall(UnitExists, unit)
     if not ok or secret(there) or not there then return nil end
     return { health_max = try(UnitHealthMax, unit), level = try(UnitLevel, unit),
              classification = try(UnitClassification, unit) }
 end
+
+-- Every read that could set one mob apart from another inside a dungeon, where its name, ID and kind are hidden.
+-- Each answer is recorded as plain or hidden; nothing here feeds the display.
+local function identity(unit)
+    local facts = unitFacts(unit)
+    if not facts then return nil end
+    local spell = lib("C_Spell")
+    facts.name, facts.guid = try(UnitName, unit), try(UnitGUID, unit)
+    facts.creature_type, facts.family = try(UnitCreatureType, unit), try(UnitCreatureFamily, unit)
+    facts.class, facts.sex = try(UnitClass, unit), try(UnitSex, unit)
+    facts.power_type, facts.power_max = try(UnitPowerType, unit), try(UnitPowerMax, unit)
+    facts.boss_mob, facts.lieutenant = try(UnitIsBossMob, unit), try(UnitIsLieutenant, unit)
+    facts.casting, facts.channel = try(UnitCastingInfo, unit), try(UnitChannelInfo, unit)
+    facts.raid_marker, facts.is_target = try(GetRaidTargetIndex, unit), try(UnitIsUnit, unit, "target")
+    facts.threat = try(UnitDetailedThreatSituation, "player", unit)
+    facts.in_combat = try(UnitAffectingCombat, unit)
+    local probes = {}
+    for _, name in ipairs(W.KIND_SPELLS) do
+        local id = spellID(name)
+        if id then
+            probes[name] = { range = try(spell.IsSpellInRange, id, unit), usable = try(spell.IsSpellUsable, id),
+                             legacy_range = try(IsSpellInRange, name, unit) }
+        end
+    end
+    facts.spells = probes
+    return facts
+end
+W.identity = identity
+
+-- Where the player stands: the map, position on it and subzone could place a pull on the dungeon's known packs.
+local function whereAmI()
+    local map = lib("C_Map")
+    local id = try(map.GetBestMapForUnit, "player")
+    local ok, plainID = pcall(map.GetBestMapForUnit, "player")
+    local position = ok and type(plainID) == "number" and not secret(plainID)
+        and try(map.GetPlayerMapPosition, plainID, "player") or "no map"
+    return { map = id, position = position, subzone = try(GetSubZoneText), minimap_zone = try(GetMinimapZoneText),
+             instance = try(GetInstanceInfo), unit_position = try(UnitPosition, "player") }
+end
+W.whereAmI = whereAmI
 
 function W.read()
     local spell, auras = lib("C_Spell"), lib("C_UnitAuras")
@@ -235,8 +279,9 @@ function W.read()
     out.seal_cast = type(cast) == "string" and not secret(cast) and cast or nil
 
     local units = {}
-    for _, unit in ipairs(W.UNITS) do units[unit] = unitFacts(unit) end
+    for _, unit in ipairs(W.UNITS) do units[unit] = identity(unit) end
     out.units = units
+    out.where = whereAmI()
 
     out.assisted_next = try(lib("C_AssistedCombat").GetNextCastSpell)
     return { time = time(), combat = inCombat(), place = place(), results = out }
@@ -285,8 +330,9 @@ end
 
 local function startPull()
     if db().auto == false then return end
-    pull = { start = GetTime(), place = place(), power = 0, died = 0, no_mana = 0, hammer = {} }
+    pull = { start = GetTime(), place = place(), power = 0, died = 0, no_mana = 0, hammer = {}, casts = 0 }
     pcall(events.RegisterUnitEvent, events, "UNIT_POWER_UPDATE", "player")
+    pcall(events.RegisterEvent, events, "UNIT_SPELLCAST_START")
     pull.died_event = pcall(events.RegisterEvent, events, "UNIT_DIED")
     pcall(events.RegisterEvent, events, "UI_ERROR_MESSAGE")
     if C_Timer and C_Timer.After then
@@ -302,22 +348,33 @@ local function endPull()
     pcall(events.UnregisterEvent, events, "UNIT_POWER_UPDATE")
     pcall(events.UnregisterEvent, events, "UNIT_DIED")
     pcall(events.UnregisterEvent, events, "UI_ERROR_MESSAGE")
+    pcall(events.UnregisterEvent, events, "UNIT_SPELLCAST_START")
     if not pull then return end
     local p = pull
     pull = nil
     db()["events_" .. p.place] = { time = time(), seconds = math.floor(GetTime() - p.start + 0.5), power_events = p.power,
         died_events = p.died, died_registered = p.died_event, died_guid = p.died_guid, no_mana_errors = p.no_mana,
-        hammer = p.hammer, read = p.read }
+        hammer = p.hammer, read = p.read, plate_casts = p.casts, plate_cast_unit = p.cast_unit,
+        plate_cast_spell = p.cast_spell }
 end
 
--- The target's maximum health, level and kind as they read before a pull, when no restriction is active.
+-- The target's reads before a pull. The last MAX_TARGETS of each place are kept, so several mobs of one dungeon can
+-- be compared with what the combat log names at the same time.
+W.MAX_TARGETS = 30
 local function idleTarget()
     if inCombat() then return end
-    local facts = unitFacts("target")
-    if facts then db()["target_" .. place()] = facts end
+    local facts = identity("target")
+    if not facts then return end
+    local where = place()
+    facts.time, facts.where = time(), whereAmI()
+    db()["target_" .. where] = facts
+    local list = db()["targets_" .. where]
+    if type(list) ~= "table" then list = {}; db()["targets_" .. where] = list end
+    list[#list + 1] = facts
+    while #list > W.MAX_TARGETS do table.remove(list, 1) end
 end
 
-events:SetScript("OnEvent", function(_, event, a, b)
+events:SetScript("OnEvent", function(_, event, a, b, ...)
     if event == "PLAYER_REGEN_DISABLED" then startPull()
     elseif event == "PLAYER_REGEN_ENABLED" then endPull()
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -327,6 +384,12 @@ events:SetScript("OnEvent", function(_, event, a, b)
     elseif event == "UNIT_DIED" then
         pull.died = pull.died + 1
         if not pull.died_guid then pull.died_guid = scalar(a):sub(1, 14) end
+    elseif event == "UNIT_SPELLCAST_START" then
+        -- An enemy starting a cast on a nameplate: whether the unit token and spell ID come through plain.
+        if type(a) == "string" and not secret(a) and a:find("^nameplate") then
+            pull.casts = pull.casts + 1
+            if not pull.cast_unit then pull.cast_unit, pull.cast_spell = a, scalar((...)) end
+        end
     elseif event == "UI_ERROR_MESSAGE" then
         if type(b) == "string" and not secret(b) and b == ERR_OUT_OF_MANA then pull.no_mana = pull.no_mana + 1 end
     end

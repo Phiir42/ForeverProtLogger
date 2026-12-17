@@ -685,72 +685,6 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
                 armor=armor)
 
 
-# Seals compared with Seal of Fury (seal_check): Fury's place taken by Seal of Light ("light") or Seal of Justice
-# ("justice"), Seal of Light and its Judgement ahead of Fury on each new target ("light opener"), or Seal of Light
-# ahead of everything while your health is under LOW_HEALTH and Fury otherwise ("light low").
-SEAL_VARIANTS = ("light", "light opener", "light low", "justice")
-SEAL_RUNS = 4
-
-
-def seal_setup(ch):
-    """{field: value} for pull_sim.Setup and {name: Spell} for the learned Seal of Light and Seal of Justice, read
-    from their tooltips; a seal whose tooltip lacks a number is left out."""
-    spells, fields = {}, {}
-    known = ch.spells or {}
-    light = known.get(ps.LIGHT) or {}
-    text = light.get("tooltip") or ""
-    seal_heal = re.search(r"chance to heal the Paladin for (\d+)", text)
-    judged_heal = re.search(r"chance of healing the attacker for (\d+)", text)
-    if light.get("mana_cost") and seal_heal and judged_heal:
-        spells[ps.LIGHT] = ps.Spell(cost=light["mana_cost"], gcd=replay.GCD)
-        fields.update(light_seal_heal=float(seal_heal[1]), light_judged_heal=float(judged_heal[1]))
-        seconds = re.search(r"judge an enemy for (\d+(?:\.\d+)?) sec", text)
-        if seconds:
-            fields["light_seconds"] = float(seconds[1])
-    justice = known.get(ps.JUSTICE_SEAL) or {}
-    stun = re.search(r"chance to stun for (\d+(?:\.\d+)?) sec", justice.get("tooltip") or "")
-    if justice.get("mana_cost") and stun:
-        spells[ps.JUSTICE_SEAL] = ps.Spell(cost=justice["mana_cost"], gcd=replay.GCD)
-        fields["justice_stun_seconds"] = float(stun[1])
-    return spells, fields
-
-
-def with_seal(order, variant):
-    """The order for a SEAL_VARIANTS entry. The addon has no such orders."""
-    if variant in ("light opener", "light low"):
-        return (ps.LIGHT,) + tuple(n for n in order if n != ps.LIGHT)
-    seal = ps.LIGHT if variant == "light" else ps.JUSTICE_SEAL
-    if ps.FURY in order:
-        return tuple(seal if n == ps.FURY else n for n in order)
-    return order + (seal,)
-
-
-def seal_check(full, key, mana_value, seed, spells, fields):
-    """Seal of Fury against SEAL_VARIANTS on every qualifying pull with the group healer. Under Light or Justice the
-    pull opens with that seal up where it would open with Fury, as a paladin who chose it would seal before the
-    pull. The pick follows the order's objective (exorcism_choice): another seal replaces Fury only when Fury takes
-    more damage than TOLERANCE past the least, or the other adds more than TOLERANCE of net threat."""
-    order, reserve = key
-    rows = [measure(full, key, mana_value, SEAL_RUNS, seed)]
-    used = []
-    for variant in SEAL_VARIANTS:
-        seal = ps.JUSTICE_SEAL if variant == "justice" else ps.LIGHT
-        if seal not in spells:
-            continue
-        cases = []
-        for w, (sheet, enc, start) in full:
-            sheet = replace(sheet, spells={**sheet.spells, **spells}, **fields)
-            if variant in ("light", "justice") and start.seal == ps.FURY:
-                start = replace(start, seal=seal)
-            cases.append((w, (sheet, enc, start)))
-        below = {ps.LIGHT: LOW_HEALTH} if variant == "light low" else None
-        rows.append(measure(cases, (with_seal(order, variant), reserve), mana_value, SEAL_RUNS, seed, below))
-        used.append(variant)
-    best = exorcism_choice(rows) if len(rows) > 1 else None
-    pick = "fury" if best is None else used[rows.index(best) - 1]
-    return dict(rows=rows, variants=("fury", *used), pick=pick, pulls=len(full), runs=SEAL_RUNS)
-
-
 def healed(case):
     """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
     sheet, enc, start = case
@@ -926,16 +860,68 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
                 qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath_spell(ch, stun=band != BOSS_BAND),
                 (exorcism, place) if place else None)
-        worn = worn_devotion(ch, base) if armor and not checked["faults"] else None
-        if worn is not None:
-            c = checked["choice"]
-            checked["aura"] = aura_check(qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
-                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor, worn)
-        if turn is not None and not checked["faults"]:
-            c = checked["choice"]
-            checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
-                                         cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 4000, turn)
+        if not checked["faults"]:
+            late_checks(checked, qualifying, cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS),
+                        base.spells, turn, armor and (armor, worn_devotion(ch, base)))
         row["event"] = checked
+    cumulative["prepull"] = prepull_pick([(row.get("event") or {}).get("prepull")
+                                          for band, row in cumulative["bands"].items() if band in history.PACKS])
+
+
+def late_checks(checked, qualifying, mana_value, stride, spells, turn, aura):
+    """The checks refine runs last on a band's checked order: Devotion against Retribution (aura holds the armor
+    Devotion adds and the armor of a worn Devotion, worn_devotion), Turn Undead and the seal set before the pull."""
+    c = checked["choice"]
+    key = (tuple(c["priority"]), c["reserve"])
+    if aura and aura[1] is not None:
+        checked["aura"] = aura_check(qualifying(), key, mana_value, stride * 5000, *aura)
+    if turn is not None:
+        checked["turn"] = turn_check(qualifying(), key, mana_value, stride * 4000, turn)
+    if ps.CRUSADER in spells:
+        checked["prepull"] = prepull_check(qualifying(), key, mana_value, stride * 7000)
+
+
+def prepull_check(full, key, mana_value, seed):
+    """Seal of the Crusader sealed before the pull in place of Seal of Fury, with the same order, on every
+    qualifying pull: the first Judgement then puts Crusader's debuff on the target and the order seals Fury again in
+    combat. A seal set before the pull costs no global cooldown in combat, unlike the in-combat opener the order
+    search tries. Each seal plays HAMMER_BLOCKS seed blocks of HAMMER_RUNS; per block, `gains` holds the weighted
+    mean change in threat per pull net of mana (mana_value threat per point) and `costs` the change in survival
+    cost (damage taken without the healer). prepull_pick pools the blocks of several bands, because the addon
+    picks the seal before it knows how many enemies will join; the boss band's check decides the boss opener alone."""
+    crusader = [(w, (sheet, enc, replace(start, seal=ps.CRUSADER) if start.seal == ps.FURY else start))
+                for w, (sheet, enc, start) in full]
+    stride = max(1, len(full)) * HAMMER_RUNS
+    pairs, gains, costs = [], [], []
+    for k in range(HAMMER_BLOCKS):
+        a, b = (measure(cases, key, mana_value, HAMMER_RUNS, seed + k * stride) for cases in (full, crusader))
+        pairs.append((a, b))
+        gains.append(b["threat"] * b["seconds"] - a["threat"] * a["seconds"] - mana_value * (b["spend"] - a["spend"]))
+        costs.append(survival(b) - survival(a))
+    return dict(fury=pooled([a for a, _ in pairs]), crusader=pooled([b for _, b in pairs]), gains=gains,
+                costs=costs, weight=sum(w for w, _ in full), pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS)
+
+
+def prepull_pick(checks):
+    """Seal of the Crusader before a trash pull when, pooled over the bands of `checks` (prepull_check results)
+    by their pull weights, it raises threat net of mana by more than two standard errors of the seed blocks and
+    does not raise the survival cost by more than two. Otherwise Seal of Fury, the order search's opener."""
+    checks = [c for c in checks if c and c["weight"] > 0]
+    if not checks:
+        return None
+    total = sum(c["weight"] for c in checks)
+
+    def blocks(field):
+        values = [sum(c["weight"] * c[field][k] for c in checks) / total for k in range(len(checks[0][field]))]
+        mean = sum(values) / len(values)
+        se = (sum((v - mean) ** 2 for v in values) / (len(values) - 1) / len(values)) ** 0.5 if len(values) > 1 else 0.
+        return mean, se
+
+    gain, gain_se = blocks("gains")
+    cost, cost_se = blocks("costs")
+    pick = ps.CRUSADER if 0 < gain and 2 * gain_se < gain and cost <= 2 * cost_se else ps.FURY
+    return dict(pick=pick, gain=gain, gain_se=gain_se, cost=cost, cost_se=cost_se,
+                pulls=sum(c["pulls"] for c in checks))
 
 
 def historical_cases(ch, name, summary):

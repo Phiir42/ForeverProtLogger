@@ -131,7 +131,7 @@ exports; a file that exists is kept unless `--force` is given. Pass each file to
 `pull_sim_report.py --validate`. These exports are not for gear scores or advice.
 
 ```powershell
-.\.venv\Scripts\python.exe pipeline\replay_exports.py --sv "C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\2261099#1\SavedVariables\ForeverProtLogger.lua" inputs\sv-pinned\ForeverProtLogger.lua
+.\.venv\Scripts\python.exe pipeline\replay_exports.py --sv "C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\<account>\SavedVariables\ForeverProtLogger.lua" inputs\sv-pinned\ForeverProtLogger.lua
 ```
 
 ## Replays of pulls before the addon recorded (log_sheet_replays.py)
