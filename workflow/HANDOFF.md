@@ -17,7 +17,7 @@ OpenAI Codex implemented and self-reviewed the overnight changes through
 `codex/bleed-resist` at `50de6a7` (PR 265, addon 0.5.130). See the
 [independent review of 499b3f1](review-499b3f1.md) for findings and responses.
 The isolated suite ran 2,181 tests with seven local fixture skips. Ruff and Luacheck passed. On 17 December the
-full suite on master ran 2,382 tests with 29 skips on a cloud checkout without game data.
+full suite on master ran 2,416 tests with 28 skips on a cloud checkout without game data.
 The 06:24 build on master `b99e40b` installed snapshot 255 at level 52 with a six-second
 Holy Strike cooldown. Verify later builds against the PC logs and next saved client session.
 Master `e0cefd1` passed 301 service tests and installed addon 0.5.130 at 06:44.

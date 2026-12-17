@@ -12,6 +12,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import fpl_service as fs
+from pipeline.checkout_lock import builds_held
 
 PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
 FAIL = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.fail('broken')\n"
@@ -119,6 +120,72 @@ class Update(unittest.TestCase):
         fixed = self.commit("t_fast.py", PASS)
         self.update(state)
         self.assertEqual(self.head(), fixed)
+
+    def test_a_rejected_commit_reads_no_ci(self):
+        self.commit("t_fast.py", FAIL)
+        state = {}
+        self.update(state)
+        with mock.patch.object(fs, "ci_result", wraps=fs.ci_result) as ci:
+            self.update(state)
+        ci.assert_not_called()
+
+    def test_a_commit_whose_ci_failed_is_asked_about_every_ten_minutes(self):
+        target = self.commit("t_fast.py", PASS + "# ci\n")
+        failed = f"{fs.CI_FAILED} {target[:7]} (gate); waiting for a newer commit or a re-run"
+        state = {}
+        with mock.patch.object(fs, "ci_result", return_value=failed) as ci:
+            self.update(state)
+            self.update(state)
+            self.assertEqual(ci.call_count, 1)
+            state["ci_failed_at"] -= fs.CI_FAILED_S
+            self.update(state)
+            self.assertEqual(ci.call_count, 2)
+        state["ci_failed_at"] -= fs.CI_FAILED_S                # a re-run passed
+        self.update(state)
+        self.assertEqual(self.head(), target)
+
+    def test_a_fast_forward_that_stops_partway_is_undone(self):
+        before = self.head()
+        target = self.commit("t_fast.py", PASS + "# next\n")
+        real = fs.git
+
+        def stops_partway(*args, **kw):
+            if args[0] == "merge":
+                (self.pc / "t_fast.py").write_text(PASS + "# half\n", encoding="utf-8")
+                return subprocess.CompletedProcess(args, 1, "", "error: unable to unlink old 't_fast.py'")
+            return real(*args, **kw)
+        state = {}
+        with mock.patch.object(fs, "git", stops_partway):
+            self.update(state)
+        self.assertEqual(self.head(), before)
+        self.assertEqual(run(self.pc, "git", "status", "--porcelain", "--untracked-files=no"), "")
+        self.assertEqual(state["retrying"], target)
+        with mock.patch.object(fs, "RETRY_S", 0):
+            state["retry_at"] = 0
+            self.update(state)
+        self.assertEqual(self.head(), target)
+
+    def test_an_update_that_cannot_move_back_holds_builds_until_it_can(self):
+        before = self.head()
+        target = self.commit("t_fast.py", FAIL)
+        real = fs.git
+
+        def no_reset(*args, **kw):
+            if args[0] == "reset":
+                return subprocess.CompletedProcess(args, 128, "", "fatal: Unable to create index.lock")
+            return real(*args, **kw)
+        state = {}
+        with mock.patch.object(fs, "git", no_reset):
+            self.update(state)
+            self.assertEqual((self.head(), state["move_back_to"]), (target, before))
+            self.update(state)
+            self.assertEqual(self.head(), target)
+            self.assertTrue(builds_held(fs.WORK))
+        self.update(state)
+        self.assertEqual(self.head(), before)
+        self.assertNotIn("move_back_to", state)
+        self.assertFalse(builds_held(fs.WORK))
+        self.assertEqual(state["rejected"], target)
 
     def test_a_test_run_that_times_out_is_tried_again_then_rejected(self):
         before = self.head()
@@ -281,6 +348,22 @@ class Update(unittest.TestCase):
         with self.held_until(stopped), self.assertRaises(fs.RefreshBusy):
             fs.update(self.tmp, {"rejected": target}, lambda: stopped.append(True))
         self.assertEqual(stopped, [])
+
+
+class FastTests(unittest.TestCase):
+    def test_an_addon_or_docs_change_runs_the_addon_tests(self):
+        self.assertEqual(fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "CHANGELOG.md"]), fs.ADDON_TESTS)
+
+    def test_any_other_change_runs_every_fast_test(self):
+        self.assertEqual(fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "pipeline/fpl_refresh.py"]),
+                         fs.FAST_TESTS)
+        self.assertEqual(fs.tests_for([".github/workflows/tests.yml"]), fs.FAST_TESTS)
+        self.assertEqual(fs.tests_for([]), fs.FAST_TESTS)
+
+    def test_the_addon_tests_are_fast_tests_that_exist(self):
+        self.assertLess(set(fs.ADDON_TESTS), set(fs.FAST_TESTS))
+        for name in fs.FAST_TESTS:
+            self.assertTrue((Path(__file__).parent / f"{name.split('.')[1]}.py").is_file(), name)
 
 
 class Addon(unittest.TestCase):

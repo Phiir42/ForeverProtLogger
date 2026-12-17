@@ -283,10 +283,11 @@ A snapshot is the character as the game shows it: sheet stats, buffs, talents, s
 - **No duplicates.** A snapshot identical to the latest one is not stored. "Identical" ignores what changes by itself: time, buff time left, cooldowns, durability, sell prices, the vendor-refund timer, a weapon oil's or stone's time left, and consumable counts. It also ignores tooltip lines that say nothing about the character: the transmog appearance and equipment-manager sets. A changed buff, stat, talent, spell or item does count.
 - **Incomplete data is retried.** If the game hasn't loaded an item's data yet, the snapshot is stored with `complete = false`, and the capture is retried every 3 s, up to 3 times. Each retry replaces it in place. A later snapshot that is identical but complete replaces it too.
 - **Talent picks not yet applied** in the talent window are noted under `missing`, so such a snapshot is marked incomplete; the ranks are the applied ones. So is a spellbook the game wouldn't let the addon read whole (a skill line or slot unreadable).
-- By default, the addon keeps 200 snapshots and retains the newest 20 in
-  full. Adjacent snapshots share unchanged sections. Trimmed snapshots keep
-  stats, buffs, ranked talents, equipped item strings and the observed spell
-  IDs when available. They lose the full spellbook, bags and tooltip text.
+- By default, the addon keeps 30 snapshots and retains the newest 3 in
+  full; the PC archives every snapshot before the addon drops it. Adjacent
+  snapshots share unchanged sections. Trimmed snapshots keep stats, buffs,
+  ranked talents, equipped item strings and the observed spell IDs when
+  available. They lose the full spellbook, bags and tooltip text.
 - The text archive holds up to 3,000 entries of each kind. The exporter
   restores unambiguous tooltips for historical pulls. Observed spell IDs
   restrict which ranks can be restored. Older records without IDs can only

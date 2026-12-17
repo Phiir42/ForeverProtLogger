@@ -4,7 +4,7 @@ The scheduled task from tools/install-refresh-task.ps1 starts this script at Win
 `fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
 checkout's upstream branch. A commit on GitHub waits until every check named in .github/required-checks.txt
 passed on it and no other check failed. A fast-forward that passes
-FAST_TESTS is kept; a failing one is undone and that commit is
+its fast tests (tests_for) is kept; a failing one is undone and that commit is
 not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
 game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
 update. After a change to the table code (TABLE_CODE) the watcher restarts on the new code, and because its saved
@@ -46,19 +46,26 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BELOW_NORMAL = 0x4000            # BELOW_NORMAL_PRIORITY_CLASS; child processes inherit it
 LOOP_S = 30                      # seconds between looks at the watcher
 # Seconds between fetches of the upstream branch. GitHub is asked about a commit's checks only while a fetched
-# commit waits for them (a few minutes after a merge), so 60 s keeps within the anonymous 60 requests an hour.
+# commit waits for them (a few minutes after a merge), not for a rejected commit, so 60 s keeps within the
+# anonymous limit of 60 requests an hour.
 CHECK_S = 60
+# A commit whose CI failed is asked about again after this many seconds (a re-run on GitHub can pass), not at every
+# check, so a failed commit costs 6 requests an hour.
+CI_FAILED_S = 600
+CI_FAILED = "CI failed on"
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
 # Folders whose files build the tables; fpl_refresh.code_revision names the same three.
 TABLE_CODE = ("pipeline/", "model/", "config/")
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
-# The tests an update must pass on this PC: the refresh, the table loader, deploy.ps1 and the addon in the mock.
-# They take about 35 s; the full suite runs on GitHub for every pull request.
+# The tests an update must pass on this PC. ADDON_TESTS load the addon and the tables in the mock and run
+# deploy.ps1: on the PC about 32 s, enough for a change to the addon or the docs alone. Any other change also runs
+# the refresh, the score pipeline on the PC's own data (about 200 s on 17 December while a build ran) and this
+# service. The full suite runs on GitHub.
+ADDON_TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
+               "tests.test_workarounds", "tests.test_table_format")
 FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
-              "tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
-              "tests.test_workarounds", "tests.test_fpl_service", "tests.test_table_format", "tests.test_run_orders",
-              "tests.test_whole_runs")
+              *ADDON_TESTS, "tests.test_fpl_service", "tests.test_run_orders", "tests.test_whole_runs")
 # requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
 # three installs the lock.
 LOCK = "requirements.lock"
@@ -90,8 +97,9 @@ Run = subprocess.CompletedProcess[str]
 class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
     that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
-    outside its code with its attempt count, the commit waiting for the running build, and the last deploy.ps1
-    failure (reported once)."""
+    outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
+    failure (reported once), the commit to move back to after a failed update that could not move back, and the
+    short hash of a commit whose CI failed with the time that was read."""
     blocked: str
     rejected: str
     retrying: str
@@ -99,6 +107,9 @@ class UpdateState(TypedDict, total=False):
     retry_at: float
     waiting: str
     deploy_failed: str
+    move_back_to: str
+    ci_failed: str
+    ci_failed_at: float
 
 
 def note(message: str, log: Path | None = None) -> None:
@@ -169,9 +180,10 @@ def fetch_upstream() -> str | None:
     return None if fetched.returncode == 0 else f"fetch failed: {last_line(fetched)}"
 
 
-def pending(fetch: bool = True) -> tuple[str, str] | str | None:
-    """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date, or a str
-    saying why the checkout can't be updated. fetch=False uses the remote-tracking ref as last fetched."""
+def pending(fetch: bool = True, skip: Callable[[str], bool] | None = None) -> tuple[str, str] | str | None:
+    """(head, target) when the upstream branch is ahead of HEAD by a fast-forward, None when up to date or when
+    skip(target) is true, or a str saying why the checkout can't be updated. fetch=False uses the remote-tracking
+    ref as last fetched."""
     found = upstream()
     if isinstance(found, str):
         return found
@@ -183,7 +195,7 @@ def pending(fetch: bool = True) -> tuple[str, str] | str | None:
     target = git("rev-parse", "@{u}").stdout.strip()
     if not head or not target:
         return "cannot read HEAD or the upstream branch"
-    if head == target:
+    if head == target or (skip is not None and skip(target)):
         return None
     if git("merge-base", "--is-ancestor", head, target).returncode != 0:
         return f"HEAD {head[:7]} has commits the upstream branch lacks; update by hand"
@@ -287,7 +299,7 @@ def ci_result(url: str, sha: str, required: set[str] | None = None) -> str | Non
     failed = sorted(name for name, run in by_name.items()
                     if run.get("conclusion") not in (CI_REQUIRED_PASS if name in required else CI_PASSED))
     if failed:
-        return f"CI failed on {sha[:7]} ({', '.join(failed)}); waiting for a newer commit"
+        return f"{CI_FAILED} {sha[:7]} ({', '.join(failed)}); waiting for a newer commit or a re-run"
     return None
 
 
@@ -350,12 +362,13 @@ def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
 
 
 def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> str:
-    """Fast-forward to target (changed: the files that differ) and run FAST_TESTS. A failed pip install or failed
-    tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
+    """Fast-forward to target (changed: the files that differ) and run tests_for(changed). A failed pip install or
+    failed tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
     or RETRY (the fast-forward, the pip install or the test run failed for a reason outside the tests)."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
+        move_back(head, report)
         return RETRY
     packages: list[str] | None = None
     ok: bool | None = None
@@ -366,7 +379,7 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         tail: list[str] = []
     else:
         started = time.monotonic()
-        tests = run([PY, "-m", "unittest", *FAST_TESTS], TEST_TIMEOUT_S)
+        tests = run([PY, "-m", "unittest", *tests_for(changed)], TEST_TIMEOUT_S)
         tail = (tests.stdout + tests.stderr).strip().splitlines()
         report.append(f"Fast tests {'passed' if tests.returncode == 0 else 'failed'} "
                       f"({time.monotonic() - started:.0f} s): {' / '.join(tail[-3:])}")
@@ -378,12 +391,25 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         if tests.returncode != TIMED_OUT:
             outcome = REJECTED
         report += ["", "```", *tail[-40:], "```"]
-    back = git("reset", "--keep", head)
-    report.append(f"Moved back to {head[:7]}" if back.returncode == 0 else
-                  f"Could not move back to {head[:7]}: {last_line(back)}")
+    move_back(head, report)
     if ok is not None:
         restore_packages(packages, report)
     return outcome
+
+
+def move_back(head: str, report: list[str]) -> bool:
+    """Put HEAD, the index and the tracked files back at head after a failed update. pending() found no local
+    changes to tracked files before the update, so whatever differs now came from the update, and `reset --hard`
+    may discard it when `reset --keep` refuses or keeps a changed file (a fast-forward that stopped partway leaves
+    changed files, and `--keep` keeps a change to a file that is the same in HEAD and head)."""
+    for mode in ("--keep", "--hard"):
+        back = git("reset", mode, head)
+        if back.returncode == 0 and git("rev-parse", "HEAD").stdout.strip() == head and not \
+                git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+            report.append(f"Moved back to {head[:7]}")
+            return True
+    report.append(f"Could not move back to {head[:7]}: {last_line(back)}")
+    return False
 
 
 def saved_variables() -> str:
@@ -441,6 +467,12 @@ class UpdateWaiting(RefreshBusy):
     """An update that changes the table code waits for the running build to finish."""
 
 
+def tests_for(changed: list[str]) -> tuple[str, ...]:
+    """ADDON_TESTS when changed holds only files under addon/ and documentation, else FAST_TESTS."""
+    addon_only = all(name.startswith("addon/") or name.endswith(".md") for name in changed)
+    return ADDON_TESTS if changed and addon_only else FAST_TESTS
+
+
 def touches_tables(changed: list[str]) -> bool:
     """True when a changed file builds the tables, or changes the packages they run on."""
     return any(name.startswith(TABLE_CODE) or name in REQUIREMENTS for name in changed)
@@ -483,6 +515,38 @@ def record_outcome(state: UpdateState, target: str, outcome: str, report: list[s
         note(f"Update to {target[:7]} not kept; see last-update.md")
 
 
+def skipped(state: UpdateState, target: str) -> bool:
+    """True for a commit the service doesn't try now: one it rejected, or one whose retry waits RETRY_S after
+    the failure. pending() asks this before it reads the commit's CI, so a rejected commit costs no GitHub calls."""
+    if target == state.get("rejected"):
+        return True
+    failed = state.get("ci_failed")
+    if failed and target.startswith(failed) and time.time() < state.get("ci_failed_at", 0) + CI_FAILED_S:
+        return True
+    return target == state.get("retrying") and time.time() < state.get("retry_at", 0)
+
+
+def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool) -> bool:
+    """After an update that failed and could not move HEAD back, try again; True once HEAD is back. Until then
+    the watcher starts no build on the failed code and no update is tried."""
+    head = state["move_back_to"]
+    if not build_running and move_back(head, report):
+        state.pop("move_back_to", None)
+        release_builds(WORK)
+        note(f"Moved back to {head[:7]} after the failed update")
+        write_report(report)
+        save_state(state)
+        return True
+    hold_builds(WORK)
+    problem = f"still on a failed update; cannot move back to {head[:7]}"
+    if state.get("blocked") != problem:       # say it once, not every CHECK_S
+        note(f"No update: {problem}; see last-update.md")
+        state["blocked"] = problem
+        write_report(report)
+    save_state(state)
+    return False
+
+
 def locked(action: Callable[[], T]) -> T:
     """action() under the checkout lock; RefreshBusy when another process holds it."""
     with checkout_lock(WORK):
@@ -493,19 +557,21 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                     build_running: bool = False, fetched: bool = False, fetch_error: str | None = None) -> None:
     """The body of update. With build_running the lock is held by a build: the checkout may change only outside
     TABLE_CODE, and the watcher keeps running. fetched: update() already fetched, with fetch_error its failure."""
-    found = (fetch_error or pending(fetch=False)) if fetched else pending()
     report: list[str] = []
+    if state.get("move_back_to") and not stuck_moved_back(state, report, build_running):
+        return
+    found = (fetch_error or pending(fetch=False, skip=lambda sha: skipped(state, sha))) if fetched \
+        else pending(skip=lambda sha: skipped(state, sha))
     if isinstance(found, str):
+        if found.startswith(CI_FAILED):
+            state["ci_failed"] = found.split()[3]
+            state["ci_failed_at"] = time.time()
         if state.get("blocked") != found:       # say it once, not every CHECK_S
             note(f"No update: {found}")
             state["blocked"] = found
         found = None
     else:
         state.pop("blocked", None)
-    if found and found[1] == state.get("retrying") and time.time() < state.get("retry_at", 0):
-        found = None                            # a retry waits RETRY_S after the failure
-    if found and found[1] == state.get("rejected"):
-        found = None
     if build_running and not found:
         release_builds(WORK)
         raise RefreshBusy("A build is running and no update waits.")
@@ -524,7 +590,10 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
         if tables:
             stop_watcher()
-        record_outcome(state, target, apply_update(head, target, report, changed), report, tables)
+        outcome = apply_update(head, target, report, changed)
+        record_outcome(state, target, outcome, report, tables)
+        if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
+            state["move_back_to"] = head
     state.pop("waiting", None)
     release_builds(WORK)
     differ = addon_differs(dest)
