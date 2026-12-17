@@ -35,7 +35,7 @@ def event_choices(sheet, fight, mobs, length, start, floor=0., boss=False):
             raise ValueError("The described boss encounter needs one enemy")
         case = sheet, replace(case[1], mobs=(replace(case[1].mobs[0], boss=True),)), case[2]
     cases = [(1., case)]
-    keys = {}
+    keys: dict[tuple[tuple[str, ...], bool], None] = {}
     for order, reserve, _ in history.candidates(sheet.spells, boss):
         for names in event_objectives.limits(tuple(order), sheet.spells):
             if names:
@@ -182,6 +182,33 @@ def per_cast_table(rules, mobs, other=None):
     return lines
 
 
+def _formula_lines(a, values):
+    """Compare fitted and predicted values at the spell power of the logged hits."""
+    lines = []
+    for key in FORMULA_KEYS:
+        log = (a.get(key) or {}).get("value")
+        if log is None or key not in values:
+            continue
+        if key in PER_HIT:
+            # Compare whole hits at the spell power the log's hits had, so a different slope shows up.
+            coeff = PER_HIT[key]
+            match = re.search(r"at spell power (\d+)", (a.get(key) or {}).get("note") or "")
+            if not match or (a.get(coeff) or {}).get("value") is None:
+                continue
+            sp = int(match[1])
+            mine, log = values[key] + values[coeff] * sp, log + a[coeff]["value"] * sp
+            diff = mine - log
+            lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
+                         f"{diff:+.2f} ({diff / log:+.1%}) |")
+            continue
+        # below 0: spare hit or expertise, or a Judgement crit chance that a gear change would add to
+        mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT",
+            "MOB_DODGE", "MOB_PARRY")                 else values[key]
+        diff = mine - log
+        lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
+    return lines
+
+
 def check(paths, db_path=None):
     """Formula values against each export's log values, and the simulator's best order with each."""
     consts = fpl_common.load_constants()
@@ -199,27 +226,7 @@ def check(paths, db_path=None):
         lines += [f"## {data['selection'].get('instance') or path.name}: level {level} against level "
                   f"{fight['MOB_LVL']:g}, {data['log_summary']['pulls']} pulls", "",
                   "| Value | Formula | Log | Difference |", "|---|---:|---:|---:|"]
-        for key in FORMULA_KEYS:
-            log = (a.get(key) or {}).get("value")
-            if log is None or key not in values:
-                continue
-            if key in PER_HIT:
-                # Compare whole hits at the spell power the log's hits had, so a different slope shows up.
-                coeff = PER_HIT[key]
-                sp = re.search(r"at spell power (\d+)", (a.get(key) or {}).get("note") or "")
-                if not sp or (a.get(coeff) or {}).get("value") is None:
-                    continue
-                sp = int(sp[1])
-                mine, log = values[key] + values[coeff] * sp, log + a[coeff]["value"] * sp
-                diff = mine - log
-                lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
-                             f"{diff:+.2f} ({diff / log:+.1%}) |")
-                continue
-            # below 0: spare hit or expertise, or a Judgement crit chance that a gear change would add to
-            mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT",
-                "MOB_DODGE", "MOB_PARRY")                 else values[key]
-            diff = mine - log
-            lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
+        lines += _formula_lines(a, values)
         lines.append("")
         mobs = round(ch.fight["N_MOBS"])
         length = data["log_summary"]["pull_s_median"]
