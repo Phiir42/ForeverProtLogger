@@ -317,20 +317,26 @@ end
 local events = CreateFrame("Frame")
 local pull, ticker
 
+-- reach lists when Holy Strike's range answer on the target changed: a target under 20% health (Hammer usable)
+-- that leaves melee range is likely fleeing, which no other plain read shows.
+local function flip(list, key, answer)
+    if #list >= MAX_FLIPS or answer == pull[key] then return end
+    pull[key] = answer
+    list[#list + 1] = { at = math.floor((GetTime() - pull.start) * 10 + 0.5) / 10, answer = answer }
+end
+
 local function sampleHammer()
-    if not pull or #pull.hammer >= MAX_FLIPS then return end
+    if not pull then return end
+    local spell = lib("C_Spell")
     local id = spellID("Hammer of Wrath")
-    if not id then return end
-    local answer = try(lib("C_Spell").IsSpellUsable, id)
-    if answer ~= pull.lastHammer then
-        pull.lastHammer = answer
-        pull.hammer[#pull.hammer + 1] = { at = math.floor((GetTime() - pull.start) * 10 + 0.5) / 10, answer = answer }
-    end
+    if id then flip(pull.hammer, "lastHammer", try(spell.IsSpellUsable, id)) end
+    local strike = spellID("Holy Strike")
+    if strike then flip(pull.reach, "lastReach", try(spell.IsSpellInRange, strike, "target")) end
 end
 
 local function startPull()
     if db().auto == false then return end
-    pull = { start = GetTime(), place = place(), power = 0, died = 0, no_mana = 0, hammer = {}, casts = 0 }
+    pull = { start = GetTime(), place = place(), power = 0, died = 0, no_mana = 0, hammer = {}, reach = {}, casts = 0 }
     pcall(events.RegisterUnitEvent, events, "UNIT_POWER_UPDATE", "player")
     pcall(events.RegisterEvent, events, "UNIT_SPELLCAST_START")
     pull.died_event = pcall(events.RegisterEvent, events, "UNIT_DIED")
@@ -354,7 +360,7 @@ local function endPull()
     pull = nil
     db()["events_" .. p.place] = { time = time(), seconds = math.floor(GetTime() - p.start + 0.5), power_events = p.power,
         died_events = p.died, died_registered = p.died_event, died_guid = p.died_guid, no_mana_errors = p.no_mana,
-        hammer = p.hammer, read = p.read, plate_casts = p.casts, plate_cast_unit = p.cast_unit,
+        hammer = p.hammer, reach = p.reach, read = p.read, plate_casts = p.casts, plate_cast_unit = p.cast_unit,
         plate_cast_spell = p.cast_spell }
 end
 

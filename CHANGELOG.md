@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.142 (2026-12-17)
+## 0.5.143 (2026-12-17)
 
 ### Changed
 
@@ -9,6 +9,14 @@
 - The PC service fetches before it takes the checkout lock, so a slow fetch never holds up a build, and reports a
   failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
 - The repository standard's addon cost table has the 17 December figures.
+
+## 0.5.142 (2026-12-17)
+
+### Added
+
+- Workarounds.lua samples, once a second in a pull, whether Holy Strike's range answer on the target changes
+  (`events_<place>.reach`). A target that falls under 20% health (Hammer of Wrath turns usable) and then leaves
+  melee range is most likely fleeing; this shows whether that range answer is readable in combat.
 
 ## 0.5.141 (2026-12-17)
 

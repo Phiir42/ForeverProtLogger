@@ -99,6 +99,7 @@ class Workarounds(unittest.TestCase):
             ERR_OUT_OF_MANA = "Not enough mana"
             hammerLow = false
             C_Spell.IsSpellUsable = function() return hammerLow, false end
+            C_Spell.IsSpellInRange = function() return not hammerLow end
         """)
         g.lua.execute('Mock.allowEvents({ "UI_ERROR_MESSAGE", "UNIT_DIED" })')
         g.setTarget({})
@@ -123,6 +124,8 @@ class Workarounds(unittest.TestCase):
         answers = [flip["answer"] for flip in ev["hammer"]]
         self.assertEqual(answers, ["boolean false / boolean false", "boolean true / boolean false"])
         self.assertGreaterEqual(ev["hammer"][1]["at"], 4)
+        # The target left melee range as it fell under 20%: the fleeing sign.
+        self.assertEqual([flip["answer"] for flip in ev["reach"]], ["boolean true", "boolean false"])
         # Nothing is counted between pulls.
         g.fire("UNIT_POWER_UPDATE", "player", "MANA")
         self.assertEqual(self.saved()["events_world"]["power_events"], 2)
