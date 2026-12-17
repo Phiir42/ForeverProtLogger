@@ -341,7 +341,6 @@ def kind_profiles(rows, skip=()):
 
     Hit size: the mean log ratio of a kind's landed hits to the level curve, shrunk by tau2 / (tau2 + within / n)
     (empirical Bayes: tau2 is the spread of the kind means less their sampling variance)."""
-    from statistics import mean, median, pvariance
     rows = [r for r in rows if r["session"] not in skip]
     curve = level_curve(rows)
     if curve is None:
@@ -352,61 +351,100 @@ def kind_profiles(rows, skip=()):
         groups[row["npc"]].append(row)
     residuals = {npc: [math.log(x) - (a + b * r["level"]) for r in group if r["level"] for x in r["landed"]]
                  for npc, group in groups.items()}
+    pooled = _pooled_kind(rows, residuals)
+    dual = dual_wielders_from_rows(rows)
+    kinds = {npc: _one_kind(group, residuals[npc], pooled, npc in dual) for npc, group in groups.items()}
+    mu, tau2, speed0, rate0, spell0 = (pooled[k] for k in ("mu", "tau2", "speed", "rate", "spells"))
+    return dict(version=KINDS_VERSION, curve=[round(a, 4), round(b, 5)], hit_shift=round(mu, 4),
+                tau=round(math.sqrt(tau2), 4),
+                speed=round(speed0, 3), rate=round(rate0, 4), uptime=round(min(1.0, rate0 * speed0), 3),
+                spells={k: round(v, 2) for k, v in spell0.items()}, units=len(rows),
+                sessions=len({r["session"] for r in rows}), kinds={str(k): v for k, v in kinds.items()})
+
+
+def _pooled_kind(rows, residuals):
+    """The values every kind is shrunk toward: mean log hit ratio (mu), its within-kind variance, the spread of kind
+    means (tau2), median swing gap, swing rate per second of contact and spell damage per second by school."""
+    from statistics import mean, median, pvariance
     pooled = [v for values in residuals.values() for v in values]
     mu, within = mean(pooled), pvariance(pooled)
     means = [(mean(v), len(v)) for v in residuals.values() if len(v) >= MIN_LANDED]
     tau2 = max(1e-4, pvariance([m for m, _ in means]) - mean([within / n
         for _, n in means])) if len(means) > 1 else 1e-4
     gaps = [g for row in rows for g in row["gaps"]]
-    speed0 = median(gaps) if gaps else 2.0
     timed = [r for r in rows if r["contact"] >= MIN_CONTACT]
     contact0 = sum(r["contact"] for r in timed)
-    rate0 = sum(r["rolls"] for r in timed) / contact0 if contact0 else 0.0
     spell0 = defaultdict(float)
     for row in timed:
         for school, (_, damage) in row["schools"].items():
             spell0[school] += damage / contact0
-    dual = dual_wielders_from_rows(rows)
-    kinds = {}
-    for npc, group in groups.items():
-        res = residuals[npc]
-        shrink = tau2 / (tau2 + within / len(res)) if res else 0.0
-        ratio = mu + (mean(res) - mu) * shrink if res else mu
-        spread = min(0.5, 1.7 * math.sqrt(pvariance([math.exp(v) for v in res])) / mean([math.exp(v) for v in res])) \
-            if len(res) >= MIN_LANDED else None
-        own_gaps = [g for r in group for g in r["gaps"]]
-        speed = median(own_gaps) if len(own_gaps) >= MIN_GAPS else speed0
-        mine = [r for r in group if r["contact"] >= MIN_CONTACT]
-        contact = sum(r["contact"] for r in mine)
-        rate = (sum(r["rolls"] for r in mine) + rate0 * RATE_PRIOR_SECONDS) / (contact + RATE_PRIOR_SECONDS)
-        spells = {}
-        for school in set(spell0) | {s for r in mine for s in r["schools"]}:
-            damage = sum(r["schools"].get(school, (0, 0))[1] for r in mine)
-            value = (damage + spell0[school] * SPELL_PRIOR_SECONDS) / (contact + SPELL_PRIOR_SECONDS)
-            if value >= 0.05:
-                spells[school] = round(value, 2)
-        levels = [r["level"] for r in group if r["level"]]
-        lives = [r["life"] for r in group if r["life"] is not None]
-        hps = [r["hp"] for r in group if r["hp"]]
-        rolls = sum(r["rolls"] for r in group)
-        # One school per NPC ID across 42,508 landed swings. Mixed or missing
-        # samples retain the physical assumption. See parser validation.
-        masks = {s for r in group for s in r.get("swing_schools", ())}
-        kinds[npc] = dict(
-            swing_school=next(iter(masks)) if len(masks) == 1 else 1,
-            name=group[-1]["name"], units=len(group), sessions=len({r["session"] for r in group}),
-            levels=[min(levels), max(levels)] if levels else None, landed=len(res), hit_ratio=round(math.exp(ratio), 4),
-            spread=round(spread, 3) if spread is not None else None, speed=round(speed, 3), gaps=len(own_gaps),
-            rate=round(rate, 4), contact=round(contact, 1), uptime=round(min(1.0, rate * speed), 3),
-            spells=spells, spell_names=sorted({n for r in group for n in r["spell_names"]})[:6],
-            rolls=rolls, misses=sum(r["misses"] for r in group), crits=sum(r["crits"] for r in group),
-            dual_wield=npc in dual, life=round(median(lives), 1) if lives else None, kills=len(lives),
-            hp=round(median(hps)) if hps else None)
-    return dict(version=KINDS_VERSION, curve=[round(a, 4), round(b, 5)], hit_shift=round(mu, 4),
-                tau=round(math.sqrt(tau2), 4),
-                speed=round(speed0, 3), rate=round(rate0, 4), uptime=round(min(1.0, rate0 * speed0), 3),
-                spells={k: round(v, 2) for k, v in spell0.items()}, units=len(rows),
-                sessions=len({r["session"] for r in rows}), kinds={str(k): v for k, v in kinds.items()})
+    return dict(mu=mu, within=within, tau2=tau2, speed=median(gaps) if gaps else 2.0,
+                rate=sum(r["rolls"] for r in timed) / contact0 if contact0 else 0.0, spells=spell0)
+
+
+def _kind_spells(mine, contact, spell0):
+    """Spell damage per second by school for one kind, shrunk toward spell0 by SPELL_PRIOR_SECONDS; schools under
+    0.05 are left out."""
+    spells = {}
+    for school in set(spell0) | {s for r in mine for s in r["schools"]}:
+        damage = sum(r["schools"].get(school, (0, 0))[1] for r in mine)
+        value = (damage + spell0[school] * SPELL_PRIOR_SECONDS) / (contact + SPELL_PRIOR_SECONDS)
+        if value >= 0.05:
+            spells[school] = round(value, 2)
+    return spells
+
+
+def _kind_hit(res, pooled):
+    """(log hit ratio shrunk toward pooled mu, spread of the landed hits or None under MIN_LANDED) for one kind's
+    log hit residuals res."""
+    from statistics import mean, pvariance
+    if not res:
+        return pooled["mu"], None
+    mu, tau2 = pooled["mu"], pooled["tau2"]
+    ratio = mu + (mean(res) - mu) * tau2 / (tau2 + pooled["within"] / len(res))
+    if len(res) < MIN_LANDED:
+        return ratio, None
+    hits = [math.exp(v) for v in res]
+    return ratio, min(0.5, 1.7 * math.sqrt(pvariance(hits)) / mean(hits))
+
+
+def _kind_swings(group, pooled):
+    """(swing gap median, gaps seen, rows with MIN_CONTACT, their contact seconds, swing rate shrunk toward the
+    pooled rate by RATE_PRIOR_SECONDS) for one kind."""
+    from statistics import median
+    own_gaps = [g for r in group for g in r["gaps"]]
+    speed = median(own_gaps) if len(own_gaps) >= MIN_GAPS else pooled["speed"]
+    mine = [r for r in group if r["contact"] >= MIN_CONTACT]
+    contact = sum(r["contact"] for r in mine)
+    rate = (sum(r["rolls"] for r in mine) + pooled["rate"] * RATE_PRIOR_SECONDS) / (contact + RATE_PRIOR_SECONDS)
+    return speed, own_gaps, mine, contact, rate
+
+
+def _rounded_median(values, digits):
+    from statistics import median
+    return round(median(values), digits) if values else None
+
+
+def _one_kind(group, res, pooled, dual):
+    """One kind's profile from its rows (group) and log hit residuals (res), shrunk toward pooled."""
+    ratio, spread = _kind_hit(res, pooled)
+    speed, own_gaps, mine, contact, rate = _kind_swings(group, pooled)
+    levels = [r["level"] for r in group if r["level"]]
+    lives = [r["life"] for r in group if r["life"] is not None]
+    # One school per NPC ID across 42,508 landed swings. Mixed or missing
+    # samples retain the physical assumption. See parser validation.
+    masks = {s for r in group for s in r.get("swing_schools", ())}
+    return dict(
+        swing_school=next(iter(masks)) if len(masks) == 1 else 1,
+        name=group[-1]["name"], units=len(group), sessions=len({r["session"] for r in group}),
+        levels=[min(levels), max(levels)] if levels else None, landed=len(res), hit_ratio=round(math.exp(ratio), 4),
+        spread=round(spread, 3) if spread is not None else None, speed=round(speed, 3), gaps=len(own_gaps),
+        rate=round(rate, 4), contact=round(contact, 1), uptime=round(min(1.0, rate * speed), 3),
+        spells=_kind_spells(mine, contact, pooled["spells"]),
+        spell_names=sorted({n for r in group for n in r["spell_names"]})[:6],
+        rolls=sum(r["rolls"] for r in group), misses=sum(r["misses"] for r in group),
+        crits=sum(r["crits"] for r in group), dual_wield=dual, life=_rounded_median(lives, 1),
+        kills=len(lives), hp=_rounded_median([r["hp"] for r in group if r["hp"]], None))
 
 
 def dual_wielders_from_rows(rows):

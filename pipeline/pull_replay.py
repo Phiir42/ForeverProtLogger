@@ -133,12 +133,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
         # A partial weapon record can supply its speed even when it cannot price a weapon swap.
         char["W_SPEED"] = ch.char["W_SPEED"]
     if formulas:
-        # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
-        # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points. A bonus the export
-        # read from the tooltip is kept: below 5/5 Redoubt's tooltip gives less than 30.
-        exported = data.get("TALENTS") or {}
-        talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT")
-                                   if talents[k] and (exported.get(k) or {}).get("source") != "tooltip"})
+        talents = _tooltip_block_bonuses(ch, data, talents)
     actions, power = theory.event_actions(ch, data, fight)
     evidence = dict(crusader_power=power)
     if not timing_only:
@@ -147,8 +142,36 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
         rule = ch.spells[CRUSADER]
         cost = rule.get("mana_cost") or theory.fallback(CRUSADER, data, 0)
         actions[CRUSADER] = theory.Action(cost=cost, cooldown=0, gcd=rule.get("gcd") or True)
+    spells = _sim_spells(ch, actions, values, char["LEVEL"])
+    if formulas:
+        table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
+    else:
+        table = ps.fixed_table(values)
+    setup = _setup(ch, char, talents, values, spells, table, evidence["crusader_power"])
+    return with_saved_talents(setup, saved_ranks(getattr(ch, "snap", None))), evidence
+
+
+def _tooltip_block_bonuses(ch, data, talents):
+    """talents with Holy Shield's and Redoubt's block bonus from the model unless the export read it from the
+    tooltip.
+
+    An export without the talent text fits these bonuses to its own pulls' swings from the front, a few hundred at
+    most. The model's bonuses are the tooltips' 30 points. A bonus the export read from the tooltip is kept: below
+    5/5 Redoubt's tooltip gives less than 30."""
+    exported = data.get("TALENTS") or {}
+    return dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT")
+                            if talents[k] and (exported.get(k) or {}).get("source") != "tooltip"})
+
+
+def _rule_gcd(rule):
+    return GCD if rule.get("gcd") is True else float(rule.get("gcd") or 0)
+
+
+def _sim_spells(ch, actions, values, level):
+    """pull_sim Spells for the rotation's actions (lower Consecration ranks scaled from the top rank's tick), Holy
+    Bulwark, the defensive spells, Hammer of Wrath and Seal of Wisdom when the character has them."""
     ranks = ch.bases.get(GROUND) or {}
-    top = af.usable_rank(GROUND, ranks, char["LEVEL"])
+    top = af.usable_rank(GROUND, ranks, level)
     spells = {}
     for name, a in actions.items():
         tick = extra = None
@@ -163,7 +186,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     bulwark = ch.spells.get(ps.BULWARK)
     if bulwark and bulwark.get("mana_cost"):
         spells[ps.BULWARK] = ps.Spell(cost=bulwark["mana_cost"], cooldown=bulwark.get("cooldown") or ps.BULWARK_CD,
-                                      gcd=GCD if bulwark.get("gcd") is True else float(bulwark.get("gcd") or 0))
+                                      gcd=_rule_gcd(bulwark))
     spells.update(defensive_spells(ch.spells))
     hammer = ch.spells.get(ps.HAMMER)
     if hammer and hammer.get("mana_cost") and hammer.get("cast_time"):
@@ -173,26 +196,27 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     wisdom = ch.spells.get(ps.WISDOM) or {}
     if ps.WISDOM not in spells and wisdom.get("mana_cost"):
         spells[ps.WISDOM] = ps.Spell(cost=wisdom["mana_cost"], gcd=GCD)
-    if formulas:
-        table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
-    else:
-        table = ps.fixed_table(values)
+    return spells
+
+
+def _setup(ch, char, talents, values, spells, table, crusader_power):
+    """The pull_sim Setup with the character's shield, Crusader, Bulwark, Wisdom and item-proc values."""
     shield, crusader = ch.spells.get(SHIELD) or {}, ch.spells.get(CRUSADER) or {}
+    bulwark, wisdom = ch.spells.get(ps.BULWARK) or {}, ch.spells.get(ps.WISDOM) or {}
     ranks = tuple(crusader_ranks(getattr(ch, "snap", {})))
     creed_ranks = round((talents["HSTRIKE_THREAT"] - 1) / IRON_CREED_THREAT)
-    setup = ps.Setup(char=char, talents=talents, values=values, spells=spells, table=table,
-                     crusader_power=evidence["crusader_power"], iron_creed=IRON_CREED_DR * max(0, creed_ranks),
-                     forbearance_seconds=(bulwark or {}).get("forbearance") or ps.FORBEARANCE_SECONDS,
-                     shield_charges=int(shield.get("charges") or 4),
-                     shield_seconds=shield.get("duration") or 10.0,
-                     crusader_seconds=crusader.get("judgement_duration") or 40.0,
-                     crusader_ranks=ranks, crusader_ap=dict(ranks).get(crusader.get("spell_id"), 0),
-                     seal_seconds=values["SEAL_DUR"],
-                     grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
-                     wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
-                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0,
-                     item_procs=worn_item_procs(getattr(ch, "snap", None), char.get("W_SPEED") or char["SPEED"]))
-    return with_saved_talents(setup, saved_ranks(getattr(ch, "snap", None))), evidence
+    return ps.Setup(char=char, talents=talents, values=values, spells=spells, table=table,
+                    crusader_power=crusader_power, iron_creed=IRON_CREED_DR * max(0, creed_ranks),
+                    forbearance_seconds=bulwark.get("forbearance") or ps.FORBEARANCE_SECONDS,
+                    shield_charges=int(shield.get("charges") or 4),
+                    shield_seconds=shield.get("duration") or 10.0,
+                    crusader_seconds=crusader.get("judgement_duration") or 40.0,
+                    crusader_ranks=ranks, crusader_ap=dict(ranks).get(crusader.get("spell_id"), 0),
+                    seal_seconds=values["SEAL_DUR"],
+                    grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
+                    wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
+                    wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0,
+                    item_procs=worn_item_procs(getattr(ch, "snap", None), char.get("W_SPEED") or char["SPEED"]))
 
 
 def saved_ranks(snap):
@@ -331,7 +355,6 @@ def finite_encounter(trace, encounter):
 def _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_bases, swing_seconds, notes):
     """(Setup with the pull's sheet, mana and spells, names of the modeled spells) for recorded_pull."""
     length = trace["length"]
-    char = dict(setup.char)
     opening = next((a for a in trace["carry_in"]["auras"] if a["name"] == CRUSADER), None)
     crusader = opening or next((c for c in trace["casts"] if c["name"] == CRUSADER), None)
     if crusader:
@@ -339,6 +362,29 @@ def _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_b
         if opening:
             attack_power = None
         setup = replace(setup, crusader_ap=dict(setup.crusader_ranks).get(crusader.get("spell_id"), setup.crusader_ap))
+    char = _pull_char(trace, cond, setup, attack_power, ap_per_dps, white_bases, swing_seconds)
+    char["MP5"] = own_mp5 + cond["camp_mp5"] + (cond.get("blessing_mp5") or 0)
+    # Mana from outside is replayed at its logged times, and only modeled damage is compared.
+    values = dict(setup.values, MANA_SPRING=0.0, CONST_DPS=0.0)
+    fury = cond["righteous_fury"]
+    if fury["changes"]:
+        notes.append("Righteous Fury changed during the pull")
+    spells, held, modeled = _replay_spells(trace, setup)
+    # Retribution Aura is off in a pull where three or more swings landed on you and it hit nothing.
+    landed = sum(1 for e in trace["incoming"] if e["event"] == "SWING_DAMAGE")
+    if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
+        values["RET"] = any(e["name"] == RET_AURA for e in trace["damage"])
+    setup = replace(setup, char=char, values=values, spells=spells, held_spells=held,
+                    righteous_fury=fury["start"] is not False,
+                    fury_changes=tuple((t, on) for t, on in fury["changes"] if 0 <= t <= length),
+                    spirit_mps=cond["snapshot_spirit_mana_per_second"])
+    return setup, modeled
+
+
+def _pull_char(trace, cond, setup, attack_power, ap_per_dps, white_bases, swing_seconds):
+    """setup's CHAR with the pull's readings: health, attack power and weapon range, white swing size, swing time,
+    spell power and maximum mana."""
+    char = dict(setup.char)
     # The recorded maximum includes temporary buffs. Do not infer it from absorbed damage.
     hp = next((c["max_hp"] for c in trace["casts"] if c["name"] == ps.BULWARK and c.get("max_hp")), None)
     if hp:
@@ -354,14 +400,13 @@ def _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_b
         char["SP"] = cond["spell_power"]
     if cond["max_mana"]:
         char["MANA"] = cond["max_mana"]
-    char["MP5"] = own_mp5 + cond["camp_mp5"] + (cond.get("blessing_mp5") or 0)
-    # Mana from outside is replayed at its logged times, and only modeled damage is compared.
-    values = dict(setup.values, MANA_SPRING=0.0, CONST_DPS=0.0)
-    fury = cond["righteous_fury"]
-    if fury["changes"]:
-        notes.append("Righteous Fury changed during the pull")
-    # A cast outside the model still costs its mana and starts the five-second rule. The log gives a cost before
-    # your discounts, so it is scaled by the discount the modeled casts of this pull show.
+    return char
+
+
+def _replay_spells(trace, setup):
+    """(spells the replay casts, spells held back, names of the modeled spells). A cast outside the model still
+    costs its mana and starts the five-second rule. The log gives a cost before your discounts, so it is scaled by
+    the discount the modeled casts of this pull show."""
     paid = [setup.spells[c["name"]].cost / c["native_cost"] for c in trace["casts"]
             if c["name"] in setup.spells and c["native_cost"] and setup.spells[c["name"]].cost]
     discount = statistics.median(paid) if paid else 1.0
@@ -374,21 +419,12 @@ def _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_b
         if c["name"] not in spells and c["name"] != GROUND:
             spells[c["name"]] = ps.Spell(cost=round((c["native_cost"] or 0) * discount), gcd=0.0,
                                          cooldown=ps.BULWARK_CD if c["name"] == ps.BULWARK else 0)
-    # Retribution Aura is off in a pull where three or more swings landed on you and it hit nothing.
-    landed = sum(1 for e in trace["incoming"] if e["event"] == "SWING_DAMAGE")
-    if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
-        values["RET"] = any(e["name"] == RET_AURA for e in trace["damage"])
-    setup = replace(setup, char=char, values=values, spells=spells, held_spells=held,
-                    righteous_fury=fury["start"] is not False,
-                    fury_changes=tuple((t, on) for t, on in fury["changes"] if 0 <= t <= length),
-                    spirit_mps=cond["snapshot_spirit_mana_per_second"])
-    return setup, modeled
+    return spells, held, modeled
 
 
 def _replay_mobs(trace, setup, behind_share, dual_wield, notes):
     """(mobs, index of each guid in mobs, Consecration hits per guid, behind_share) for recorded_pull."""
-    length = trace["length"]
-    swings, ground_hits, first_hit = defaultdict(list), Counter(), {}
+    swings = defaultdict(list)
     # A swing that met an immunity (Divine Shield, Blessing of Protection) or an evading enemy rolls nothing
     # on the hit table, so the replay leaves it out.
     for e in trace["incoming"]:
@@ -401,68 +437,87 @@ def _replay_mobs(trace, setup, behind_share, dual_wield, notes):
     skipped = sum(1 for e in trace["incoming"] if e.get("miss_type") in NO_ROLL)
     if skipped:
         notes.append(f"{skipped} enemy swings met an immunity and are left out")
-    for e in trace["damage"]:
-        if e["name"] == GROUND:
-            ground_hits[e["target"]] += 1
+    ground_hits = Counter(e["target"] for e in trace["damage"] if e["name"] == GROUND)
+    first_hit = {}
     for e in trace["melee"]:
         first_hit.setdefault(e["target"], e["t"])
-    swing_kills = {e["target"] for e in trace["damage"] if e["name"] == "Melee" and e.get("killing")}
-    known = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
-    usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
-    armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
-    bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
-    # A miss lacks a raw hit size. In mixed packs the other enemies can hit much harder.
-    # Three samples is a judgement for estimating spread. See the held-out swings in parser validation.
-    by_kind = defaultdict(list)
-    schools = defaultdict(set)
-    for guid, target in trace["targets"].items():
-        # Misses carry no school. Use landed swings of this creature ID in the
-        # same pull. Never group unrelated creatures with missing IDs.
-        schools[target["npc_id"] or guid].update(e["school"] for e in swings[guid] if e.get("school"))
-        if target["npc_id"] and target["level"]:
-            by_kind[target["npc_id"], target["level"]].extend(
-                e["base"] for e in swings[guid] if e.get("base"))
-    stuns = recorded_stuns(trace)
-    wisdom_left = {a["target"]: a["remaining"] for a in trace["carry_in"]["auras"]
-                   if a["name"] == WISDOM_JUDGED and a.get("remaining")}
+    pack = _PackSwings(trace, setup, swings)
     rows = []
     for guid, t in trace["targets"].items():
         if t["first"] is None or t["last"] is None:
             continue
-        mine = [e["base"] for e in swings[guid] if e["event"] == "SWING_DAMAGE" and e["base"]]
-        known_schools = schools[t["npc_id"] or guid]
-        sample = mine if len(mine) >= 3 else by_kind.get((t["npc_id"], t["level"]), ())
-        if len(sample) < 3:
-            sample = bases
-        mean = statistics.mean(sample) if sample else 0.0
-        spread = min(0.5, 1.7 * statistics.pstdev(sample) / mean) if len(sample) > 1 and mean else 0.15
-        level = t["level"] if t["level"] is not None else usual
-        armor = t["armor"] if t["armor"] is not None else armor_of.get(t["npc_id"], af.mob_armor(level))
-        end = min(length, t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
-        rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
-            level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
-            leave=end, in_ground=ground_hits[guid] > 0, dual_wield=t["npc_id"] in dual_wield,
-            behind=tuple(e.get("behind") for e in swings[guid]),
-            stuns=tuple(stuns.get(guid, ())),
-            defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
-            swing_bases=tuple(e.get("base") for e in swings[guid]),
-            swing_school=next(iter(known_schools)) if len(known_schools) == 1 else 1,
-            swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills,
-            rival=rival_curve(t.get("other_damage")), wisdom_left=max(0.0, wisdom_left.get(guid, 0.0)))))
+        mob = pack.mob(guid, t, in_ground=ground_hits[guid] > 0, dual_wield=t["npc_id"] in dual_wield)
+        rows.append((first_hit.get(guid, float("inf")), mob.leave, guid, mob))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
-    mobs = tuple(r[3] for r in rows)
-    # Your white swings go where your recorded swings went: each change of target in the log is a switch, so a
-    # Judgement of Wisdom or of the Crusader on one enemy meets the swings you made on it.
+    mobs = _with_focus_switches(tuple(r[3] for r in rows), index, trace["melee"])
+    return mobs, index, ground_hits, behind_share
+
+
+class _PackSwings:
+    """What a recorded pull's enemies swung at you, for building each one's pull_sim Mob."""
+
+    def __init__(self, trace, setup, swings):
+        self.trace, self.swings = trace, swings
+        self.swing_kills = {e["target"] for e in trace["damage"] if e["name"] == "Melee" and e.get("killing")}
+        known = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
+        self.usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
+        self.armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
+        self.bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
+        # A miss lacks a raw hit size. In mixed packs the other enemies can hit much harder.
+        # Three samples is a judgement for estimating spread. See the held-out swings in parser validation.
+        self.by_kind, self.schools = defaultdict(list), defaultdict(set)
+        for guid, target in trace["targets"].items():
+            # Misses carry no school. Use landed swings of this creature ID in the
+            # same pull. Never group unrelated creatures with missing IDs.
+            self.schools[target["npc_id"] or guid].update(e["school"] for e in swings[guid] if e.get("school"))
+            if target["npc_id"] and target["level"]:
+                self.by_kind[target["npc_id"], target["level"]].extend(
+                    e["base"] for e in swings[guid] if e.get("base"))
+        self.stuns = recorded_stuns(trace)
+        self.wisdom_left = {a["target"]: a["remaining"] for a in trace["carry_in"]["auras"]
+                            if a["name"] == WISDOM_JUDGED and a.get("remaining")}
+
+    def swing_size(self, guid, t):
+        """(mean swing before armor, spread): the enemy's own landed swings, else its kind's at its level, else the
+        pack's; 0.15 spread without two samples."""
+        mine = [e["base"] for e in self.swings[guid] if e["event"] == "SWING_DAMAGE" and e["base"]]
+        sample = mine if len(mine) >= 3 else self.by_kind.get((t["npc_id"], t["level"]), ())
+        if len(sample) < 3:
+            sample = self.bases
+        mean = statistics.mean(sample) if sample else 0.0
+        spread = min(0.5, 1.7 * statistics.pstdev(sample) / mean) if len(sample) > 1 and mean else 0.15
+        return mean, spread
+
+    def mob(self, guid, t, in_ground, dual_wield):
+        swings = self.swings[guid]
+        known_schools = self.schools[t["npc_id"] or guid]
+        mean, spread = self.swing_size(guid, t)
+        level = t["level"] if t["level"] is not None else self.usual
+        armor = t["armor"] if t["armor"] is not None else self.armor_of.get(t["npc_id"], af.mob_armor(level))
+        end = min(self.trace["length"], t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
+        return ps.Mob(
+            level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
+            leave=end, in_ground=in_ground, dual_wield=dual_wield,
+            behind=tuple(e.get("behind") for e in swings),
+            stuns=tuple(self.stuns.get(guid, ())),
+            defender_armor=tuple(e.get("defender_armor") for e in swings),
+            swing_bases=tuple(e.get("base") for e in swings),
+            swing_school=next(iter(known_schools)) if len(known_schools) == 1 else 1,
+            swing_times=tuple(e["t"] for e in swings), killed_by_swing=guid in self.swing_kills,
+            rival=rival_curve(t.get("other_damage")), wisdom_left=max(0.0, self.wisdom_left.get(guid, 0.0)))
+
+
+def _with_focus_switches(mobs, index, melee):
+    """Your white swings go where your recorded swings went: each change of target in the log is a switch, so a
+    Judgement of Wisdom or of the Crusader on one enemy meets the swings you made on it."""
     switches, previous = defaultdict(list), None
-    for e in sorted(trace["melee"], key=lambda e: e["t"]):
+    for e in sorted(melee, key=lambda e: e["t"]):
         if e["target"] != previous and e["target"] in index:
             switches[index[e["target"]]].append(e["t"])
         previous = e["target"]
-    mobs = tuple(replace(m, focus_at=switches[i][0], retarget=tuple(switches[i][1:])) if switches[i] else m
+    return tuple(replace(m, focus_at=switches[i][0], retarget=tuple(switches[i][1:])) if switches[i] else m
                  for i, m in enumerate(mobs))
-
-    return mobs, index, ground_hits, behind_share
 
 
 def _replay_casts(trace, setup, ids, modeled, index, mobs, ground_hits):
@@ -556,10 +611,11 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     return setup, encounter, start, casts, notes
 
 
-def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, snaps, data, ch, consts, formulas):
+def _historical_build(prep, row, setup, encounter, base, trace, saved, addon_pulls):
     """(Setup, Encounter) of a recorded pull with the build of its day: the weapon range, the exit mana, the
     recorded crit, Iron Creed and the Krol'dok bonuses. Sets weapon_range, combat_exit, crit_snapshot and
-    creed_rank on row."""
+    creed_rank on row. prep is the _PullPreparer of the run (snapshots, export, character, constants)."""
+    snaps, data, ch, consts, formulas = prep.snaps, prep.data, prep.ch, prep.consts, prep.formulas
     encounter = replace(encounter, replay_to_end=True)
     setup = recorded_retribution(setup, trace, consts["character"]["guid"])
     if "weapon_snapshot" in row:
@@ -637,74 +693,60 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
     character needs. historical_build checks the preceding snapshot for Krol'dok bonuses and Iron Creed."""
     matched = recordings.match_recordings(data, consts, paths)
-    snaps = fpl_sv.snapshots(db)
-    by_id = {s["id"]: s for s in snaps} if historical_build else {}
-    traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
+    prep = _PullPreparer(ch, data, db, consts, formulas, dual_wield=dual_wield, regen_by_pull=regen_by_pull,
+                         historical_build=historical_build, reference=reference)
+    traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*prep.snaps, ch.snap],
                                             damage_tail=damage_tail)
-    addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
-    own_mp5 = model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
-    offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
-    out = []
     # Predict each pull from earlier observations in the same zone at the same enemy level.
     # Current-pull grants never enter its forecast.
-    past = defaultdict(Counter)
-    for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
-        trace = traces[saved["log"], saved["index"]]
-        regen, kind = regen_sheet(snaps, saved["start"]) if regen_by_pull else (None, None)
-        addon_pulls = [addons[i] for i in saved["addon_ids"] if i in addons]
+    return matched, [prep.row(saved, native, traces[saved["log"], saved["index"]])
+                     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"])]
+
+
+class _PullPreparer:
+    """prepared_pulls' shared inputs and the Light's Fury absorb shares learned from the pulls before each one."""
+
+    def __init__(self, ch, data, db, consts, formulas, *, dual_wield, regen_by_pull, historical_build, reference):
+        self.ch, self.data, self.db, self.consts, self.formulas = ch, data, db, consts, formulas
+        self.dual_wield, self.regen_by_pull = dual_wield, regen_by_pull
+        self.historical_build, self.reference = historical_build, reference
+        self.snaps = fpl_sv.snapshots(db)
+        self.by_id = {s["id"]: s for s in self.snaps} if historical_build else {}
+        self.addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
+        self.own_mp5 = model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
+        self.offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
+        self.past = defaultdict(Counter)
+
+    def row(self, saved, native, trace):
+        ch = self.ch
+        regen, kind = regen_sheet(self.snaps, saved["start"]) if self.regen_by_pull else (None, None)
+        addon_pulls = [self.addons[i] for i in saved["addon_ids"] if i in self.addons]
         cond = rotation_conditions.conditions(
-            trace, saved, native, (reference or ch).snap, consts, addon_pulls=addon_pulls,
-            buff_info=db.get("buff_info", {}), regen_snapshot=regen)
-        if reference is not None:
-            cond = projected_resources(cond, ch.char, reference.char)
+            trace, saved, native, (self.reference or ch).snap, self.consts, addon_pulls=addon_pulls,
+            buff_info=self.db.get("buff_info", {}), regen_snapshot=regen)
+        if self.reference is not None:
+            cond = projected_resources(cond, ch.char, self.reference.char)
         row = dict(saved=saved, native=native, trace=trace,
                    regen=dict(snapshot=regen.get("id"), kind=kind) if regen is not None else None)
-        out.append(row)
         if cond["start_mana"] is None or not trace["targets"]:
             row["skipped"] = "no starting mana or no enemies"
-            continue
+            return row
         levels = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
-        fight = dict(ch.fight, N_MOBS=max(1, len(trace["targets"])))
-        if levels:
-            fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
-        base = event_setup(ch, fight, formulas)
-        if historical_build and formulas:
-            base = historical_strike(base, ch.bases, trace)
-        if historical_build and saved.get("swing_interval"):
-            # A faster weapon is not haste. Keep the original base speed paired
-            # with the interval when computing the GCD and normalized damage.
-            original = historical_weapon(base, by_id.get(saved.get("snapshot")), consts)
-            if original is not base:
-                row["weapon_snapshot"] = saved["snapshot"]
-                base = original
-        # Older exports and weapons without repeated sheet matches have only a log-wide offset.
-        log_ap, offset = (native.get("me_at_start") or {}).get("ap"), (offsets.get(saved["log"]) or {}).get("used")
-        offset = (saved.get("attack_power_calibration") or {}).get("offset", offset)
+        base = self.base_setup(row, saved, trace, levels)
         setup, encounter, start, casts, notes = recorded_pull(
-            trace, cond, base, ground_ids(ch, base), own_mp5,
-            attack_power=log_ap - offset if log_ap is not None and offset is not None else None,
-            ap_per_dps=consts["conversions"]["AP_PER_DPS"],
+            trace, cond, base, ground_ids(ch, base), self.own_mp5,
+            attack_power=self.log_attack_power(saved, native),
+            ap_per_dps=self.consts["conversions"]["AP_PER_DPS"],
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
             swing_seconds=saved.get("swing_interval"),
-            dual_wield=dual_wield)
-        if historical_build:
-            setup, encounter = _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, snaps,
-                                                 data, ch, consts, formulas)
+            dual_wield=self.dual_wield)
+        if self.historical_build:
+            setup, encounter = _historical_build(self, row, setup, encounter, base, trace, saved, addon_pulls)
         elif setup.shieldsworn:
             # Historical validation uses observed block responses and net spells. Alternatives roll them.
             encounter = with_spell_blocks(encounter, trace)
         if trace["start"] >= FURY_TUNING:
-            mobs = []
-            for mob in encounter.mobs:
-                prior = past[trace["zone"], mob.level]
-                if prior["damage"]:
-                    mob = replace(mob, lf_share=prior["amount"] / prior["damage"])
-                mobs.append(mob)
-            encounter = replace(encounter, mobs=tuple(mobs))
-            for guid, hit, amount in observations.fury_grants(trace):
-                level = trace["targets"].get(guid, {}).get("level")
-                if level:
-                    past[trace["zone"], level].update(damage=hit, amount=amount)
+            encounter = self.fury_shares(encounter, trace)
         # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
         # healer (incoming_healing.healer_on); the advice ranks survival by the lowest health (pick).
         encounter = replace(encounter,
@@ -717,7 +759,48 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)),
                    blocked=cond.get("blocked_windows", ()),
                    armed=rotation_conditions.strike_windows(trace, casts, cond) or ())
-    return matched, out
+        return row
+
+    def base_setup(self, row, saved, trace, levels):
+        """The character's event Setup against this pull's enemy count and most common level; with
+        historical_build the day's Holy Strike and weapon."""
+        fight = dict(self.ch.fight, N_MOBS=max(1, len(trace["targets"])))
+        if levels:
+            fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
+        base = event_setup(self.ch, fight, self.formulas)
+        if self.historical_build and self.formulas:
+            base = historical_strike(base, self.ch.bases, trace)
+        if self.historical_build and saved.get("swing_interval"):
+            # A faster weapon is not haste. Keep the original base speed paired
+            # with the interval when computing the GCD and normalized damage.
+            original = historical_weapon(base, self.by_id.get(saved.get("snapshot")), self.consts)
+            if original is not base:
+                row["weapon_snapshot"] = saved["snapshot"]
+                base = original
+        return base
+
+    def log_attack_power(self, saved, native):
+        """The pull's logged attack power at its start less the log's offset from the sheet, or None.
+        Older exports and weapons without repeated sheet matches have only a log-wide offset."""
+        log_ap = (native.get("me_at_start") or {}).get("ap")
+        offset = (self.offsets.get(saved["log"]) or {}).get("used")
+        offset = (saved.get("attack_power_calibration") or {}).get("offset", offset)
+        return log_ap - offset if log_ap is not None and offset is not None else None
+
+    def fury_shares(self, encounter, trace):
+        """encounter with each enemy's Light's Fury absorb share from the earlier pulls in its zone at its level,
+        then this pull's grants added for the pulls after it."""
+        mobs = []
+        for mob in encounter.mobs:
+            prior = self.past[trace["zone"], mob.level]
+            if prior["damage"]:
+                mob = replace(mob, lf_share=prior["amount"] / prior["damage"])
+            mobs.append(mob)
+        for guid, hit, amount in observations.fury_grants(trace):
+            level = trace["targets"].get(guid, {}).get("level")
+            if level:
+                self.past[trace["zone"], level].update(damage=hit, amount=amount)
+        return replace(encounter, mobs=tuple(mobs))
 
 
 def replay_health(row, *, override=None):

@@ -30,8 +30,8 @@ from pipeline.fpl_logvalues import (
     start_mana,
 )
 from pipeline.fpl_sections import (
-    ability_checks, assumption_values, char_vs_pulls, choose_coefs, kings_value, not_filled, rf_mitigation,
-    slimmed_snapshots, talent_values,
+    AssumptionInputs, ability_checks, assumption_values, char_vs_pulls, choose_coefs, kings_value, not_filled,
+    rf_mitigation, slimmed_snapshots, talent_values,
 )
 from pipeline.fpl_sv import (
     as_list, earlier_snapshot_hint, holy_sp, level_of, lines_of, list_snapshots, load_sv, model_predates,
@@ -570,7 +570,7 @@ def build(args, consts, out=None):
     te_check = _target_effects(matched, absorbs_read, out)
     imp_rf = rf_mitigation(pairs, consts, buff_info, (tal_v.get("IMP_RF") or {}).get("value"))
     _print_imp_rf(imp_rf, out)
-    asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
+    asm = assumption_values(AssumptionInputs(tal, book, lv, se, n, conv, items, auras, consts, model, coefs, tips))
     asm["MURLOC_SHARE"] = V(lv.get("MURLOC_SHARE", 0.), P, note="Fraction of eligible hits on recognized Murlocs")
     resolve = _resolve(asm, matched if absorbs_read else [], snaps, items, consts)
     bi_over = _bi_overrides(lv, kept, P)
