@@ -68,7 +68,7 @@ The after-run reports, the rotation comparisons and the simulator studies.
 
 ## [Talents and consumables](tools/talents.md)
 
-The talent order, the Shieldsworn respec price, consumables by value per gold and the in-game advice table.
+The talent order, consumables by value per gold and the in-game advice table.
 
 - [Talent order to 60 (`talent_path.py`)](tools/talents.md#talent-order-to-60-talent_pathpy)
 - [Talent order on the event simulator (`talent_events.py`)](tools/talents.md#talent-order-on-the-event-simulator-talent_eventspy)

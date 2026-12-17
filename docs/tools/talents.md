@@ -1,6 +1,6 @@
 # Talents and consumables
 
-The talent order, the Shieldsworn respec price, consumables by value per gold and the in-game advice table. The [PC tools index](../pc-tools.md) lists every page.
+The talent order, consumables by value per gold and the in-game advice table. The [PC tools index](../pc-tools.md) lists every page.
 
 ## Talent order to 60 (`talent_path.py`)
 

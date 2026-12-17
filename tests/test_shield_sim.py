@@ -256,5 +256,3 @@ class Shields(unittest.TestCase):
         old = dict(start="2026-12-01", lf=dict(n=10, damage=100, shield=50))
         new = dict(start="2026-12-06", lf=dict(n=2, damage=90, shield=78))
         self.assertEqual(history.fury_ratio([(1, old), (.5, new)]), dict(grants=2, share=78/90))
-
-
