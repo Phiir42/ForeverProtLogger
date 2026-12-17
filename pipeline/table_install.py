@@ -33,13 +33,20 @@ def addon_dir(sv: str | Path) -> Path:
     return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
 
 
+def toc_files(text: str) -> list[str]:
+    """The files a .toc loads, in order: its lines that are neither blank nor comments ("#", "##" metadata).
+    tools/deploy.ps1 reads the source .toc the same way."""
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+
+
 def toc_entries(sv: str | Path) -> set[str] | None:
-    """Only file lines in the manifest load Lua, even if the notes mention a table by name."""
+    """The files the installed .toc loads, or None without one. Only file lines load Lua, even if the notes
+    mention a table by name."""
     try:
         toc = (addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
     except OSError:
         return None
-    return {line.strip() for line in toc.splitlines() if not line.lstrip().startswith("#")}
+    return set(toc_files(toc))
 
 
 @contextmanager

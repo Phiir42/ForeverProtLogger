@@ -30,6 +30,10 @@
 
 ### Changed
 
+- `tools/deploy.ps1` copies the addon and the tables into a staging folder beside the installed addon, then
+  renames them into place and replaces the `.toc` last, so a failed copy leaves the installed addon as it was.
+  The service, the refresh and `deploy.ps1` read a `.toc`'s file list one way (`table_install.toc_files`), and
+  the service finds the addon folder with `table_install.addon_dir`.
 - The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
   tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
   `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the
