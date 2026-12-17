@@ -152,14 +152,8 @@ ENCHANT_EFFECTS = {
 PPM_TEXT = re.compile(r"\(?\s*Approximately " + NUM + r" procs? per minute\s*\)?\.?", re.I)
 
 
-def parse(text):
-    """Effect records for one tooltip line (see the module docstring), or [] when nothing here reads it."""
-    m = re.match(r"^Enchanted: (?:Enchant Weapon - )?(.+?)\.?$", text.strip())
-    if m and m.group(1) in ENCHANT_EFFECTS:
-        return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
-    t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
-    t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
-    t, zone, zone_mult, vs = _zone_and_types(t)
+def _effect_trigger(t):
+    """Separate the item label and trigger from the effect text."""
     label = re.match(r"^(?:\((\d)\) )?(Equip|Use|Set): ", t)
     pieces = None
     if label:
@@ -174,6 +168,28 @@ def parse(text):
         trig, chance, _, rest = _trigger(t)
         if trig is None and kind_label in (None, "Equip", "Set"):
             trig, rest = "equip", t
+    return t, pieces, kind_label, trig, chance, rest
+
+
+def _struck_chance(trig, chance, chance_wh, outs):
+    """Chance per incoming hit for effects triggered by spells or by any hit."""
+    if trig == "struck_spell":
+        trig = "struck"
+        chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
+    if trig == "struck" and outs[0]["kind"] == "damage" and chance is None and not chance_wh:
+        chance = 1.0                    # "When struck in combat inflicts N damage to the attacker": every hit
+    return trig, chance
+
+
+def parse(text):
+    """Effect records for one tooltip line (see the module docstring), or [] when nothing here reads it."""
+    m = re.match(r"^Enchanted: (?:Enchant Weapon - )?(.+?)\.?$", text.strip())
+    if m and m.group(1) in ENCHANT_EFFECTS:
+        return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
+    t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
+    t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
+    t, zone, zone_mult, vs = _zone_and_types(t)
+    t, pieces, kind_label, trig, chance, rest = _effect_trigger(t)
     if trig == "use" and SUMMONS.match(rest):
         return _summon(text, rest, cooldown, vs)
     if trig == "equip":
@@ -185,11 +201,7 @@ def parse(text):
     if not outs:
         reason = next((why for rx, why in NO_VALUE if rx.search(t)), None) or rules.no_value(t)
         return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)] if reason else []
-    if trig == "struck_spell":
-        trig = "struck"
-        chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
-    if trig == "struck" and outs[0]["kind"] == "damage" and chance is None and not chance_wh:
-        chance = 1.0                    # "When struck in combat inflicts N damage to the attacker": every hit
+    trig, chance = _struck_chance(trig, chance, chance_wh, outs)
     extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, pieces=pieces, set=kind_label == "Set")
     return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
 
@@ -268,7 +280,9 @@ SUMMONS = re.compile(r"^(?:Summons|Creates|Conjures) (?:an? |the )?([A-Z][\w' -]
 
 def _summon(text, rest, cooldown, vs):
     """A "Use: Summons a <name>" line, valued as what item_products says the summon is."""
-    name = SUMMONS.match(rest).group(1)
+    match = SUMMONS.match(rest)
+    assert match is not None  # parse only delegates lines matching SUMMONS.
+    name = match.group(1)
     product = PRODUCTS.get(name)
     base = dict(_base(text, "use"), cooldown_s=cooldown, seconds=0.0)
     if product is None:
@@ -337,6 +351,11 @@ def _passive(rest):
     m = re.match(r"^Reduces the chance for your attacks to be dodged or parried by " + NUM + r"%$", r)
     if m:
         return [dict(kind="stats", stats={"Expertise (1%)": _n(m.group(1))})]
+    return _passive_combat(r)
+
+
+def _passive_combat(r):
+    """Damage, mitigation and threat effects after checking character stats."""
     m = re.match(r"^Spell Damage received is reduced by " + NUM + r"$", r)
     if m:
         return [dict(kind="absorb", absorb_per_hit=_n(m.group(1)), school="Magic")]
@@ -380,6 +399,11 @@ def _use(rest):
                  r"holds, increases mana regeneration by " + NUM + r" every 5 sec for " + NUM + r" min$", r)
     if m:
         return [dict(kind="absorb", amount=_n(m.group(1)), school="All", seconds=60.0, mana_shield=True)]
+    return _use_bonus(r)
+
+
+def _use_bonus(r):
+    """Stat bonuses and damage after checking mana and absorb effects."""
     m = re.match(r"^Increases Fire Resistance by " + NUM + r" and deals " + NUM + r" Fire damage to anyone who strikes "
                  r"you with a melee attack for " + NUM + r" min$", r)
     if m:
@@ -457,6 +481,22 @@ def known_rates():
     return _known
 
 
+def _assign_rate(e, row):
+    """Keep a tooltip chance ahead of observed rates and defaults."""
+    if e.get("chance") is not None:
+        e["rate_source"] = "tooltip"
+    elif row and (row.get("ppm") or row.get("chance")):
+        if row.get("ppm"):
+            e["ppm"] = float(row["ppm"])
+        else:
+            e["chance"] = float(row["chance"])
+        src = str(row.get("source") or "")
+        e["rate_source"] = ("measured" if src.startswith("EV-") else src if src in RATE_SD else "observed")
+        e["rate_note"] = f"wowsims/forever {src}".strip()
+    else:
+        e["rate_source"] = "default"
+
+
 def with_known_rate(effects, item_id, table=None, name=None):
     """Fill the rate of each proc whose tooltip gives none from the known table for its item (by id, or by name for
     a candidate list without ids), recording the source; a proc with no known rate is marked "default" (DEFAULTS).
@@ -472,18 +512,7 @@ def with_known_rate(effects, item_id, table=None, name=None):
             e["cooldown_s"] = float(row["cooldown_s"])
         if e.get("rate_source"):
             continue
-        if e.get("chance") is not None:
-            e["rate_source"] = "tooltip"
-        elif row and (row.get("ppm") or row.get("chance")):
-            if row.get("ppm"):
-                e["ppm"] = float(row["ppm"])
-            else:
-                e["chance"] = float(row["chance"])
-            src = str(row.get("source") or "")
-            e["rate_source"] = ("measured" if src.startswith("EV-") else src if src in RATE_SD else "observed")
-            e["rate_note"] = f"wowsims/forever {src}".strip()
-        else:
-            e["rate_source"] = "default"
+        _assign_rate(e, row)
     return effects
 
 
@@ -857,7 +886,7 @@ def fear_immunity(effect, r):
 
 def stats_for(effects, r):
     """The summed swap stats of a list of effect records."""
-    out = {}
+    out: dict[str, float] = {}
     for e in effects or ():
         for k, v in equivalents(e, r).items():
             out[k] = out.get(k, 0.0) + v
