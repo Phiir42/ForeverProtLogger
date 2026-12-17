@@ -67,6 +67,10 @@
 
 ### Changed
 
+- The refresh's unattended path annotates every function and mypy requires it: `fpl_refresh`,
+  `after_run_job`, `run_orders`, `rotation_report`, `advice_data` and `build_item_scores`. The refresh returns a
+  `Built(ok, log)` record; a run to skip is `None` and a failed export step raises `StepFailed`, in place of the
+  `SKIP` object and tuple-or-sentinel results.
 - Coverage counts branches as well as statements; the floor is 82% of both (the suite covers 82.7%). New tests
   of the rotation comparison report, the whole-run report and the refresh's whole-run order step. The whole-run
   report no longer fails on a run that took no damage. The PC service's fast tests include the run-order,

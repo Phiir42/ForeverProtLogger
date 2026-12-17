@@ -17,29 +17,32 @@ class AfterRunJob:
 
     LOOK_S = 300              # seconds between looks for a finished run without a report
 
-    def __init__(self, work):
-        self.work, self.proc, self.looked = work, None, -self.LOOK_S
+    def __init__(self, work: Path) -> None:
+        self.work: Path = work
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.looked: float = -self.LOOK_S
 
-    def running(self):
+    def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def stop(self):
-        if not self.running():
+    def stop(self) -> None:
+        proc = self.proc
+        if proc is None or proc.poll() is not None:
             return
         if os.name == "nt":       # the comparison's worker processes are the child's children
             try:
-                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
                                creationflags=NO_WINDOW, timeout=60)
             except (OSError, subprocess.SubprocessError):
                 pass
-        self.proc.terminate()
+        proc.terminate()
         try:
-            self.proc.wait(30)
+            proc.wait(30)
         except subprocess.TimeoutExpired:
-            self.proc.kill()
+            proc.kill()
         self.proc = None
 
-    def start_if_due(self, now=None):
+    def start_if_due(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
         if self.running() or now - self.looked < self.LOOK_S:
             return False

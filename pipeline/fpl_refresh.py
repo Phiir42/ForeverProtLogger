@@ -19,6 +19,7 @@ import collections
 import json
 import os
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -28,15 +29,14 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 from uuid import uuid4
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.after_run_job import AfterRunJob
 from pipeline import fpl_common
-
 from pipeline import fpl_logs
-
 from pipeline import fpl_sv
 from pipeline import defense_observations
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
@@ -46,7 +46,9 @@ from model import run_rejected
 from pipeline.run_windows import local, runs, slug
 from pipeline import step_cache
 from pipeline import table_install
-from pipeline.table_install import drop, file_version
+from pipeline.table_install import FileVersion, drop, file_version
+from pipeline.refresh_types import (Built, Exports, Failures, Generate, Log, LogSignature, PathLike, Run, Snapshot,
+                                     StepFailed)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -70,7 +72,8 @@ PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade
 PLAN_HARDER = ("5", "1.5")
 
 
-def reference_snapshot(snaps, run):
+
+def reference_snapshot(snaps: list[Snapshot], run: Run) -> Snapshot | None:
     """The latest whole snapshot at the run's level taken before the run ended, for the rotation's reference."""
     found = None
     for s in snaps:
@@ -80,9 +83,9 @@ def reference_snapshot(snaps, run):
     return found
 
 
-def saved_reference(run, export, candidates=None):
+def saved_reference(run: Run, export: Path, candidates: list[Path] | None = None) -> Path | None:
     """An earlier export of the same pulls made at the run's level (before the addon slimmed its snapshot)."""
-    def ledger(data):
+    def ledger(data: dict) -> set[tuple]:
         return {(p["log"], p["index"], p.get("start")) for p in data["per_pull"] if not p.get("skip")}
 
     invalid = (OSError, ValueError, KeyError, TypeError, AttributeError)
@@ -107,7 +110,7 @@ def saved_reference(run, export, candidates=None):
     return None
 
 
-def enemy_gap(export):
+def enemy_gap(export: PathLike) -> float | None:
     """Levels by which the export's median attacker is below the character. None when the export doesn't say."""
     try:
         data = json.loads(Path(export).read_text(encoding="utf-8"))
@@ -118,7 +121,7 @@ def enemy_gap(export):
         return None
 
 
-def measured_pulls(export):
+def measured_pulls(export: PathLike) -> int | None:
     """Pulls in the export that the tables are measured from. None when the export doesn't say."""
     try:
         data = json.loads(Path(export).read_text(encoding="utf-8"))
@@ -128,7 +131,7 @@ def measured_pulls(export):
         return None
 
 
-def mark_outdoor(export):
+def mark_outdoor(export: PathLike) -> None:
     """Record in an outdoor run's export that it is one, so a later refresh can tell it from a dungeon's."""
     try:
         data = json.loads(Path(export).read_text(encoding="utf-8"))
@@ -138,7 +141,7 @@ def mark_outdoor(export):
         pass
 
 
-def saved_near_exports(level, work=None, outdoor=False):
+def saved_near_exports(level: int, work: Path | None = None, outdoor: bool = False) -> list[tuple[Path, dict]]:
     """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
     median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a
     fixed number of pulls, so later pulls
@@ -149,7 +152,7 @@ def saved_near_exports(level, work=None, outdoor=False):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            mob = data["FIGHT"]["MOB_LVL"]
+            mob: Any = data["FIGHT"]["MOB_LVL"]
             mob = mob.get("value") if isinstance(mob, dict) else mob
             if data["snapshot"]["level"] > level or level - mob > LEVEL_GAP or not data["per_pull"]:
                 continue
@@ -161,7 +164,7 @@ def saved_near_exports(level, work=None, outdoor=False):
     return [row[2:] for row in sorted(found, key=lambda row: row[:2], reverse=True)]
 
 
-def kept_runs(db, snaps, level, log):
+def kept_runs(db: dict, snaps: list[Snapshot], level: int, log: Log) -> list[Run]:
     """Skip a kept sheet the gear builder cannot load before searching for a reference."""
     candidates = saved_near_exports(level)[:KEPT_TRIES]
     if not candidates:
@@ -184,7 +187,8 @@ def kept_runs(db, snaps, level, log):
     return attempts
 
 
-def pool(exports, run_level, level, work=None, outdoor=False):
+def pool(exports: list[Path], run_level: int, level: int, work: Path | None = None,
+         outdoor: bool = False) -> tuple[list[Path], str | None]:
     """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
     outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them.
     exports are the run's export
@@ -226,7 +230,7 @@ class SaveChanged(Exception):
     """The game saved again while the scripts were reading the character."""
 
 
-def refresh_lock():
+def refresh_lock() -> AbstractContextManager[None]:
     """Serialize manual and scheduled builds and the code update (fpl_service.py)."""
     return checkout_lock(WORK)
 
@@ -234,7 +238,7 @@ def refresh_lock():
 class StepTimeout(Exception):
     """The watcher retries a timed-out build. A timeout in the optional performance report is logged separately."""
 
-    def __init__(self, script, log):
+    def __init__(self, script: str, log: Log) -> None:
         super().__init__(f"{script} stopped after {STEP_TIMEOUT_S} s")
         self.log = log
 
@@ -244,12 +248,13 @@ class Background:
     and writes its lines to its own log; join() waits for it and adds them to the build log. The steps are
     separate processes, so two of them use two cores."""
 
-    def __init__(self, run):
-        self.lines, self.result = [], None
+    def __init__(self, run: Callable[[Log], object]) -> None:
+        self.lines: Log = []
+        self.result: object = None
         self.thread = threading.Thread(target=self._run, args=(run,), daemon=True)
         self.thread.start()
 
-    def _run(self, run):
+    def _run(self, run: Callable[[Log], object]) -> None:
         try:
             self.result = run(self.lines)
         except StepTimeout:
@@ -258,27 +263,27 @@ class Background:
             self.result = False
             self.lines.append(f"- report step failed ({type(exc).__name__}): {exc}")
 
-    def join(self, log):
+    def join(self, log: Log) -> object:
         self.thread.join()
         log += self.lines
         self.lines = []
         return self.result
 
 
-def part_outputs(args):
+def part_outputs(args: tuple[object, ...]) -> tuple[list[str], list[tuple[Path, Path]]]:
     """Use fresh output paths beside their destinations, including the report and Lua table of the same step."""
-    args = [str(a) for a in args]
+    texts = [str(a) for a in args]
     outputs = []
-    for i, flag in enumerate(args[:-1], 1):
+    for i, flag in enumerate(texts[:-1], 1):
         if flag in ("--out", "--report", "--addon-data"):
-            final = Path(args[i])
+            final = Path(texts[i])
             part = final.with_name(f"{final.stem}.{uuid4().hex}.part{final.suffix}")
-            args[i] = str(part)
+            texts[i] = str(part)
             outputs.append((part, final))
-    return args, outputs
+    return texts, outputs
 
 
-def reuse(cache, key, outputs):
+def reuse(cache: step_cache.StepCache, key: str, outputs: list[tuple[Path, Path]]) -> step_cache.Entry | None:
     """The stored entry for key, its files written back, or None when the step has to run. A cache that can't be
     read or written runs the step."""
     try:
@@ -290,23 +295,24 @@ def reuse(cache, key, outputs):
         return None
 
 
-def step(log, *args, cache=None):
+def step(log: Log, *args: object, cache: step_cache.StepCache | None = None) -> bool | None:
     """Return True for success, None for a rejected dungeon and False for an operational failure.
     A timeout raises StepTimeout and preserves the log. With cache (a step_cache.StepCache), a script in
     step_cache.CACHED whose recorded inputs are all unchanged has its stored outputs written back instead of
     running, and a run of one is traced and stored."""
     started = time.monotonic()
     name = Path(str(args[0])).name
-    key = cache.key(name, args) if cache is not None and name in step_cache.CACHED else None
-    args, outputs = part_outputs(args)
-    entry = reuse(cache, key, outputs) if key else None
-    manifest = cache.manifest_path() if key and not entry else None
+    cached = cache if cache is not None and name in step_cache.CACHED else None
+    key = cached.key(name, list(args)) if cached is not None else None
+    texts, outputs = part_outputs(args)
+    entry = reuse(cached, key, outputs) if cached is not None and key else None
+    manifest = cached.manifest_path() if cached is not None and key and not entry else None
     try:
         if entry:
-            result = subprocess.CompletedProcess(args, 0, entry["stdout"], "")
+            result = subprocess.CompletedProcess(texts, 0, entry["stdout"], "")
         else:
             traced = [str(Path(__file__).with_name("step_trace.py")), str(manifest)] if manifest else []
-            result = subprocess.run([PY, *traced, *args], cwd=ROOT, capture_output=True, text=True,
+            result = subprocess.run([PY, *traced, *texts], cwd=ROOT, capture_output=True, text=True,
                                     encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                                     creationflags=NO_WINDOW, timeout=STEP_TIMEOUT_S)
         ok = result.returncode == 0
@@ -318,9 +324,9 @@ def step(log, *args, cache=None):
         if ok:
             for part, final in outputs:
                 os.replace(part, final)
-        if ok and manifest:
+        if ok and manifest and cached is not None and key:
             stdout = "\n".join((result.stdout + result.stderr).strip().splitlines()[-3:])
-            why = cache.store(key, manifest, outputs, stdout)
+            why = cached.store(key, manifest, outputs, stdout)
             if why:
                 log.append(f"- `{name}` was not kept for reuse: {why}")
     except subprocess.TimeoutExpired:
@@ -339,7 +345,7 @@ def step(log, *args, cache=None):
     return ok
 
 
-def copy_save(sv, version):
+def copy_save(sv: str, version: FileVersion | None) -> str:
     """Copy the save to inputs/auto/save-copy/ and return the copy's path. The scripts read the copy, so a save the
     game writes
     during the build (one every few minutes while playing, and a build takes about 10) neither stops the build nor
@@ -359,7 +365,7 @@ def copy_save(sv, version):
     return str(copy)
 
 
-def refresh(sv, deploy=True, refine=True, expected_version=None):
+def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version: FileVersion | None = None) -> Built:
     """Return (success, log lines). None means there was no usable run to install. The tables are built from a
     copy of the save made at the start, and installed beside the save itself."""
     with refresh_lock(), tempfile.TemporaryDirectory(dir=WORK, prefix=".build-") as folder:
@@ -369,7 +375,7 @@ def refresh(sv, deploy=True, refine=True, expected_version=None):
         read = copy_save(sv, version)
         copied = file_version(read)
 
-        def verify():
+        def verify() -> None:
             # Only this process writes the copy while it holds the lock, so a change means another tool broke the
             # lock; the tables would then mix two saves.
             if file_version(read) != copied:
@@ -387,11 +393,8 @@ def refresh(sv, deploy=True, refine=True, expected_version=None):
             raise
 
 
-# build_and_install's answer when the next run should be tried.
-SKIP = object()
-
-
-def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
+def refresh_calibrations(consts: dict, db: dict, snaps: list[Snapshot], sv: str, verify: Callable[[], None], log: Log,
+                         game_sv: str | None = None) -> None:
     """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs,
     and the in-game self-check report (self_checks.py) against the addon installed beside game_sv. A failure is
     logged and keeps the previous files."""
@@ -434,7 +437,7 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
         log.extend(condition_shares.refresh_log(consts, WORK))
 
 
-def refresh_boss_spells(consts):
+def refresh_boss_spells(consts: dict) -> str:
     """Apply the logs to the boss spell catalog (boss_spell_model.refresh_from_logs()); a failure keeps the old copy."""
     from pipeline import boss_spell_model
     from pipeline import fpl_logs
@@ -449,7 +452,7 @@ MODIFIERS = Path(fpl_common.ABILITY_MODS)
 MODIFIERS_MAX_AGE_S = 24 * 3600
 
 
-def value_modifiers(export, sv, build, rotation, generate, log):
+def value_modifiers(export: Path, sv: str, build: Path, rotation: Path, generate: Generate, log: Log) -> None:
     """Play the item lines that change a paladin ability on the event simulator (modifier_events.py, about 3 min)
     when the table is missing, older than a day or from another level. Item scores read it on the next build; a
     failure keeps the old table."""
@@ -476,26 +479,27 @@ class BuildTarget:
     """What one refresh builds with and installs to: the save copy it reads (sv), the game's save beside which the
     addon is installed (game_sv), whether to install (deploy) and refine the rotation, the build folder, the check
     that the save has not changed (verify, raises SaveChanged), the step runner (generate) and the log lines."""
-    sv: Path
-    game_sv: Path
+    sv: str
+    game_sv: str
     deploy: bool
     refine: bool
     build: Path
     verify: Callable[[], None]
-    generate: Callable[..., object]
-    log: list
+    generate: Generate
+    log: Log
 
 
-def build_and_install(export, reference, single, stage, target: BuildTarget):
+def build_and_install(export: Path, reference: Path, single: Exports, stage: str, target: BuildTarget) -> Built | None:
     """Score the items, build the rotation, advice and gear plan from export (reference: the same pulls with that
-    day's sheet), then publish and install the tables. Returns (ok, log), or SKIP when a kept export fails and the
-    next run should be tried. single is (export, reference) before pooling, used when the pooled pulls don't score."""
+    day's sheet), then publish and install the tables. Returns the Built result, or None when a kept export fails
+    and the next run should be tried. single is (export, reference) before pooling, used when the pooled pulls don't
+    score."""
     sv, game_sv, deploy, refine, build = target.sv, target.game_sv, target.deploy, target.refine, target.build
     verify, generate, log = target.verify, target.generate, target.log
     scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
     measurements = build / "gear-measurements.json"
 
-    def score_items(source):
+    def score_items(source: Path) -> bool | None:
         return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
                         "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
 
@@ -512,11 +516,11 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
         # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
         # save that started this refresh, so its failure moves on to the next one.
         log.append("The kept export did not score. Skipping it.")
-        return SKIP
+        return None
     if scored is False:
-        return False, log
+        return Built(False, log)
     if scored is None:
-        return SKIP
+        return None
     # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
     # nothing else. It scores every candidate twice: about two minutes for 393 items. It reads only the export and
     # the gear measurements, so it runs beside the rotation.
@@ -535,9 +539,9 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
                         *(["--refine"] if refine else [])):
             if stage == "saved":
                 log.append("Rotation failed for the kept export. Skipping it.")
-                return SKIP
+                return None
             log.append("Rotation failed. Keeping the previous tables.")
-            return False, log
+            return Built(False, log)
         # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
         # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
         # before, so this step's timeout is not the whole refresh's.
@@ -558,7 +562,7 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
     with table_install.publish(built, WORK, verify, restore_errors):
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
-            return True, log
+            return Built(True, log)
         # deploy.ps1 needs the new inputs even if the installed manifest is missing.
         with table_install.publish(built, ROOT / "inputs", verify, restore_errors):
             tables = [scores, rotation]
@@ -573,7 +577,7 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
             if table_install.installed(game_sv, tables):
                 verify()
                 log.append("The generated tables are unchanged: nothing to install.")
-                return True, log
+                return Built(True, log)
             try:
                 ok, note = table_install.install_tables(game_sv, tables, verify, restore_errors)
             except OSError as exc:
@@ -584,16 +588,16 @@ def build_and_install(export, reference, single, stage, target: BuildTarget):
                 except SaveChanged as exc:
                     raise SaveChanged(f"{exc} {note}") from exc
             log.append(note)
-            return ok, log
+            return Built(ok, log)
 
 
-def performance_report(generate, name, export, reference, sv):
+def performance_report(generate: Generate, name: str, export: Path, reference: Path | None, sv: str) -> Background:
     """Start the performance report of the first exported run as a Background step: it reads only this export, so
     it runs beside the table steps."""
     performance = WORK / f"{name}_performance.md"
     ref_args = ["--reference-inputs", reference] if reference and reference != export else []
 
-    def run(lines):
+    def run(lines: Log) -> None:
         try:
             if generate("performance_report.py", "--inputs", export, "--sv", sv, *ref_args, publish_as=performance,
                         into=lines):
@@ -605,13 +609,14 @@ def performance_report(generate, name, export, reference, sv):
     return Background(run)
 
 
-def export_window(run, sv):
+def export_window(run: Run, sv: str) -> list[object]:
     return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
             "--no-diff", "--sv", sv]
 
 
-def run_export(run, stage, current, snaps, generate, sv, log):
-    """Return the two exports, SKIP for a rejected run, or False when a step fails."""
+def run_export(run: Run, stage: str, current: Snapshot, snaps: list[Snapshot], generate: Generate, sv: str,
+               log: Log) -> Exports | None:
+    """The run's two exports, or None for a rejected run. Raises StepFailed when a step fails."""
     if stage == "saved":
         export = reference = run["saved"]
         log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
@@ -633,9 +638,9 @@ def run_export(run, stage, current, snaps, generate, sv, log):
     export = WORK / f"{name}_snap{current['id']}.json"
     exported = generate("fpl_export.py", *window, publish_as=export)
     if exported is False:
-        return False
+        raise StepFailed("fpl_export.py")
     if exported is None:
-        return SKIP
+        return None
     if run.get("outdoor"):
         mark_outdoor(export)
     reference = WORK / f"{name}_reference.json"
@@ -649,7 +654,7 @@ def run_export(run, stage, current, snaps, generate, sv, log):
             reference = saved_reference(run, export)
             if reference is None:
                 if regenerated is False:
-                    return False
+                    raise StepFailed("fpl_export.py --snapshot")
                 # Replaying with today's sheet is less exact than with that day's, and better than no table.
                 reference = export
                 log.append(f"No matching level {run['level']} reference. The rotation replays these pulls "
@@ -659,7 +664,7 @@ def run_export(run, stage, current, snaps, generate, sv, log):
     return export, reference
 
 
-def export_neighbors(run, candidates, current, generate, sv):
+def export_neighbors(run: Run, candidates: list[Run], current: Snapshot, generate: Generate, sv: str) -> None:
     # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
     others = [r for r in candidates if r is not run and r["level"] == run["level"]
               and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
@@ -670,7 +675,8 @@ def export_neighbors(run, candidates, current, generate, sv):
             mark_outdoor(kept)
 
 
-def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+def build_tables(sv: str, deploy: bool, refine: bool, build: Path, verify: Callable[[], None],
+                 game_sv: str | None = None) -> Built:
     """Build from the save copy sv and install beside game_sv, which defaults to sv."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()
@@ -681,7 +687,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
     log = [f"Snapshot #{current['id']}, level {fpl_sv.level_of(current)}."]
     cache = step_cache.StepCache(WORK / "step-cache", build) if STEP_CACHE else None
 
-    def generate(script, *args, publish_as=None, into=None):
+    def generate(script: str, *args: object, publish_as: Path | None = None, into: Log | None = None) -> bool | None:
         # Keep the successful exports and performance report even if the gear model rejects this run. into: the
         # log list of a Background step.
         if publish_as:
@@ -705,7 +711,7 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                     return result
         verify()
         log.append("No usable dungeon run: nothing changed.")
-        return None, log
+        return Built(None, log)
     finally:
         if search.report is not None:
             search.report.join(log)
@@ -726,14 +732,14 @@ class _RunSearch:
     """build_tables' search for the run to build from: the runs passed over so far (far, thin) and the performance
     report's Background step, started with the first export."""
 
-    def __init__(self, current, snaps, candidates, target: BuildTarget):
+    def __init__(self, current: Snapshot, snaps: list[Snapshot], candidates: list[Run], target: BuildTarget) -> None:
         self.current, self.snaps, self.candidates, self.target = current, snaps, candidates, target
         self.sv, self.generate, self.log = target.sv, target.generate, target.log
         self.far: list[dict] = []
         self.thin: list[dict] = []
         self.report: Background | None = None
 
-    def stage_runs(self, stage, db):
+    def stage_runs(self, stage: str, db: dict) -> list[Run]:
         """The runs a stage tries, in order. The far and thin stages retry the runs passed over before them."""
         if stage == "saved":
             # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
@@ -743,14 +749,15 @@ class _RunSearch:
             return [r for r in self.candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
         return self.far if stage == "far" else self.thin
 
-    def attempt(self, run, stage):
-        """Export run and build from it. None: try the next run; otherwise build_tables' (ok, log)."""
+    def attempt(self, run: Run, stage: str) -> Built | None:
+        """Export run and build from it. None: try the next run; otherwise build_tables' result."""
         log = self.log
-        pair = run_export(run, stage, self.current, self.snaps, self.generate, self.sv, log)
-        if pair is SKIP:
+        try:
+            pair = run_export(run, stage, self.current, self.snaps, self.generate, self.sv, log)
+        except StepFailed:
+            return Built(False, log)
+        if pair is None:
             return None
-        if pair is False:
-            return False, log
         export, reference = pair
         if self._passed_over_far(run, stage, export, reference) or reference is None:
             return None
@@ -765,10 +772,9 @@ class _RunSearch:
                 log.append(note)
         if stage in ("near", "outdoor") and self._too_few_pulls(run, export):
             return None
-        result = build_and_install(export, reference, single, stage, self.target)
-        return None if result is SKIP else result
+        return build_and_install(export, reference, single, stage, self.target)
 
-    def _passed_over_far(self, run, stage, export, reference):
+    def _passed_over_far(self, run: Run, stage: str, export: Path, reference: Path | None) -> bool:
         """Start the performance report with the first export, and pass over a near run whose enemies are more
         than LEVEL_GAP levels below you (keeping it for the far stage). True when passed over."""
         gap = enemy_gap(export) if stage in ("near", "outdoor") else None
@@ -784,7 +790,7 @@ class _RunSearch:
             self.log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
         return far
 
-    def _too_few_pulls(self, run, export):
+    def _too_few_pulls(self, run: Run, export: Path) -> bool:
         """Keep a run with fewer than MIN_TABLE_PULLS pooled pulls for the thin stage. True when passed over."""
         count = measured_pulls(export)
         if count is None or count >= MIN_TABLE_PULLS:
@@ -796,7 +802,7 @@ class _RunSearch:
         return True
 
 
-def write_status(log):
+def write_status(log: Log) -> None:
     """Write log to inputs/auto/last-refresh.md under a timestamp heading. A failure to write it is printed, not
     raised, so the watcher keeps going."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -806,12 +812,12 @@ def write_status(log):
         print(f"Cannot write the refresh status: {exc}", file=sys.stderr)
 
 
-def mtime_of(path):
+def mtime_of(path: str) -> int | None:
     version = file_version(path)
     return version[0] if version else None
 
 
-def load_seen(state, settings=None):
+def load_seen(state: Path, settings: dict | None = None) -> int | None:
     """A build without deployment or for another file cannot satisfy this watcher's request."""
     try:
         saved = json.loads(state.read_text(encoding="utf-8"))
@@ -820,17 +826,18 @@ def load_seen(state, settings=None):
         return None
 
 
-def save_seen(state, mtime, settings=None):
+def save_seen(state: Path, mtime: int | None, settings: dict | None = None) -> None:
     try:
         write_atomic(state, json.dumps({"mtime": mtime, "settings": settings}))
     except OSError as exc:
         print(f"Cannot write {state}: {exc}", file=sys.stderr)
 
 
-NO_FAILURES = (None, 0)
+NO_FAILURES: Failures = (None, 0)
 
 
-def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
+def check(sv: str, seen: int | None, failures: Failures, interval: float, refine: bool, deploy: bool,
+          sleep: Callable[[float], None] = time.sleep) -> tuple[int | None, Failures]:
     """One watch step. Returns the new (seen, failures); failures is (save time, count) for the save whose
     refreshes have failed.
 
@@ -877,7 +884,8 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
     return mtime, NO_FAILURES
 
 
-def check_wisdom(cfg, pending, handled):
+def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature | None
+                 ) -> tuple[LogSignature, LogSignature | None]:
     """A quiet interval can close a log even when the game hasn't saved the character."""
     from pipeline import wisdom_observations
     signature = []
@@ -896,7 +904,7 @@ def check_wisdom(cfg, pending, handled):
     return signature, handled
 
 
-def code_revision():
+def code_revision() -> str | None:
     """The git trees of the folders whose code and data build the tables (fpl_service.TABLE_CODE), or None outside
     a git checkout."""
     try:
@@ -907,7 +915,7 @@ def code_revision():
     return " ".join(result.stdout.split()) if result.returncode == 0 else None
 
 
-def drop_old_builds():
+def drop_old_builds() -> None:
     """Remove the build folders of builds whose process was ended before it could clean up."""
     try:
         with refresh_lock():
@@ -917,7 +925,7 @@ def drop_old_builds():
         pass
 
 
-def watch(sv, interval, refine, deploy=True):
+def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     """Refresh after each save: the file's modification time changed and then held still for one interval.
     The saved state names the code that built the tables, so a watcher started on changed code refreshes the
     current save again. While nothing waits to be built, finished dungeon runs get their after-run report
@@ -959,7 +967,7 @@ def watch(sv, interval, refine, deploy=True):
         time.sleep(interval)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
     ap.add_argument("--watch", action="store_true", help="keep running and refresh after each save")

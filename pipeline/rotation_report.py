@@ -1,7 +1,9 @@
 """Compare priorities on recorded pulls and build the addon's cumulative rotation tables."""
 import argparse
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
@@ -23,13 +25,14 @@ from pipeline import rotation_character as rt
 from pipeline import seal_planner
 
 
-def analyze(data, db, consts, paths, reference=None, refine=False, formulas=False):
+def analyze(data: dict, db: dict, consts: dict, paths: list[str] | None, reference: dict | None = None,
+            refine: bool = False, formulas: bool = False) -> dict[str, Any]:
     """Each order sees the same enemies, opening resources, movement and utility casts."""
     snap = data["snapshot"]
     if reference is not None:
         original = rt.Character(reference, db, consts)
 
-        def ledger(d):
+        def ledger(d: dict) -> set[tuple]:
             return {(p["log"], p["index"], p["start"]) for p in d["per_pull"] if not p.get("skip")}
         if ledger(reference) != ledger(data):
             raise ValueError("The reference export and projected export must use the same pulls")
@@ -74,7 +77,7 @@ def analyze(data, db, consts, paths, reference=None, refine=False, formulas=Fals
                 skipped_pulls=[dict(log=k[0], index=k[1], reason=v) for k, v in skipped.items()])
 
 
-def describe(result):
+def describe(result: dict[str, Any]) -> str:
     """Separate the comparison on the recorded enemies from the cumulative orders used in game."""
     values = "spell formulas" if result["formulas"] else "the export's measured damage"
     lines = ["# Protection Paladin rotation comparison", "",
@@ -95,7 +98,7 @@ def describe(result):
     return "\n".join(lines) + "\n"
 
 
-def group_lines(name, profile):
+def group_lines(name: str, profile: dict[str, Any]) -> Iterator[str]:
     rows = profile["pulls"]
     yield ""
     yield f"## {name}"
@@ -148,7 +151,7 @@ def group_lines(name, profile):
                f"{sum(coverage['possible'])} estimated target opportunities.")
 
 
-def boss_identity(name, group):
+def boss_identity(name: str, group: list[tuple[dict, dict]]) -> dict[str, list]:
     """An encounter may include adds. Only attach NPC IDs for the matching unit."""
     ids, npcs = set(), set()
     names = boss_names(name)
@@ -162,7 +165,7 @@ def boss_identity(name, group):
     return dict(encounters=sorted(ids), npcs=sorted(npcs), aliases=sorted(names)) if ids or npcs else {}
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--reference-inputs", type=Path, help="Matching export of the original combat-level character")
