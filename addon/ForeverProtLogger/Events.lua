@@ -14,6 +14,7 @@ C.onDB(function(db) DB = db end)
 -- =========================================================================
 Ev.frame = CreateFrame("Frame", ADDON_NAME .. "Frame")
 Ev.frame:RegisterEvent("PLAYER_LOGIN")
+Ev.frame:RegisterEvent("ADDON_LOADED")
 Ev.handlers, Ev.ok, Ev.count = {}, {}, {}
 Ev.samples = { nameplate = {}, spellcast = {}, power = {}, threat = {} }
 Ev.SAMPLE_CAP = 8
@@ -141,6 +142,11 @@ function Ev.login()
 end
 
 Ev.frame:SetScript("OnEvent", function(self, event, ...)
+    if event == "ADDON_LOADED" then
+        -- The generated tables are the last files the .toc lists, so they have loaded by now.
+        if ... == ADDON_NAME then U.checkTables() end
+        return
+    end
     if event == "PLAYER_LOGIN" then
         local ok, err = pcall(Ev.login)
         if not ok then

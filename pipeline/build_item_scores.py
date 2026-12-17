@@ -11,7 +11,7 @@ from pipeline import gear_payload
 from pipeline import inventory_review
 from pipeline import inventory_verdicts
 from pipeline import candidate_items
-from pipeline.generated import lua, write_atomic
+from pipeline.generated import table_file, write_atomic
 from pipeline.recordings import item_key, match_recordings
 from model import model_modes
 from pipeline import rotation_observations
@@ -60,9 +60,8 @@ def main():
         # The refresh archives the save's texts before it builds (snapshot_archive.update); the addon then drops the
         # texts last seen at or before snapshot_id (Snap.archive).
         cache["texts_archived"] = True
-        payload = lua(gear_payload.for_addon(cache, notes))
-        write_atomic(args.out,
-                     "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
+        write_atomic(args.out, table_file("FPLGearScores", "pipeline/build_item_scores.py",
+                                          gear_payload.for_addon(cache, notes)))
         if args.report:
             from pipeline import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces, gear_only=True)

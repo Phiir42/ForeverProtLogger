@@ -36,7 +36,7 @@ import yaml
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import game_paths
+from pipeline import game_paths, table_install
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -366,12 +366,8 @@ def saved_variables() -> str:
         return game_paths.complete(yaml.safe_load(f))["paths"]["saved_variables"]
 
 
-def addon_dest(sv: str | Path) -> Path:
-    """<game>/WTF/Account/<account>/SavedVariables/<file> -> <game>/Interface/AddOns/ForeverProtLogger."""
-    return Path(sv).parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
-
-
-def toc_lines(text: str) -> list[str]:
+def lines(text: str) -> list[str]:
+    """A .toc's non-blank lines, metadata included, for comparing the installed one with the source."""
     return [line.rstrip() for line in text.splitlines() if line.strip()]
 
 
@@ -380,13 +376,13 @@ def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
     compared without the table lines deploy.ps1 adds."""
     source = source or ROOT / "addon" / "ForeverProtLogger"
     toc = (source / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
-    files = [line.strip() for line in toc.splitlines() if re.match(r"^[^#\s].*\.(lua|xml)$", line.strip())]
+    files = table_install.toc_files(toc)
     if (source / "Bindings.xml").is_file():
         files.append("Bindings.xml")
     differ = []
     try:
         installed = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
-        if [line for line in toc_lines(installed) if line not in TABLES] != toc_lines(toc):
+        if [line for line in lines(installed) if line not in TABLES] != lines(toc):
             differ.append("ForeverProtLogger.toc")
     except OSError:
         differ.append("ForeverProtLogger.toc")
@@ -597,7 +593,7 @@ def serve(update_code: bool = True) -> None:
     lower_priority()
     note("Service started.")
     end_stale_watcher()
-    dest = addon_dest(saved_variables())
+    dest = table_install.addon_dir(saved_variables())
     state = load_state()
     watcher = Watcher()
     last_check: float = -CHECK_S

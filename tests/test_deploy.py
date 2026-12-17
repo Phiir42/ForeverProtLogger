@@ -34,6 +34,11 @@ class Deploy(unittest.TestCase):
             self.assertEqual(installed[-3:], tables)
             for name in tables:
                 self.assertEqual((dest / name).read_text(encoding="utf-8"), "-- stand-in\n", name)
+            # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
+            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
+                            "-ScoreData", str(missing)], capture_output=True, check=True)
+            self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-3:], tables)
+            self.assertFalse((dest / ".deploy-staging").exists())
 
 
 class Bindings(unittest.TestCase):
