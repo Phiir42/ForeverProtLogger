@@ -34,6 +34,14 @@ class GamePaths(unittest.TestCase):
         newest = self.save("222#1", 2000)
         self.assertEqual(game_paths.saved_variables_file(self.tmp), newest)
 
+    def test_the_account_with_the_characters_folder_wins(self):
+        mine = self.save("111#1", 1000)
+        (mine.parent.parent / "91" / "Tank-Realm").mkdir(parents=True)
+        self.save("222#1", 2000)                                   # another player on the same PC, saved later
+        self.assertEqual(game_paths.saved_variables_file(self.tmp, dict(name="Tank", realm_folder="91")), mine)
+        other = game_paths.saved_variables_file(self.tmp, dict(name="Other", realm_folder="91"))
+        self.assertEqual(other.parent.parent.name, "222#1")       # no account has the folder: the newest
+
     def test_set_paths_and_local_settings_win(self):
         consts = {"paths": {"forever_root": str(self.tmp), "combat_logs_dir": "D:/logs"},
                   "character": {"name": "A", "guid": "g"}}

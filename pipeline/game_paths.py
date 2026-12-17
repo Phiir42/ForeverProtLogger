@@ -28,13 +28,19 @@ def local_settings(path: Path = LOCAL) -> dict:
         return {}
 
 
-def saved_variables_file(root: Path) -> Path:
-    """The addon's SavedVariables file under the game folder root: the most recently written one when several
-    accounts have one, or the path under an <account> placeholder folder when none exists (a script then reports
-    the missing file as before)."""
+def saved_variables_file(root: Path, character: dict | None = None) -> Path:
+    """The addon's SavedVariables file under the game folder root. Among the accounts that have one, those with the
+    character's folder (WTF/Account/<account>/<realm_folder>/<name>-<realm>) come first, so another player's
+    account on the same PC is not taken; of those, the most recently written. Without any, the path under an
+    <account> placeholder folder (a script then reports the missing file as before)."""
     found = list(root.glob(f"WTF/Account/*/SavedVariables/{SV_NAME}"))
     if not found:
         return root / "WTF" / "Account" / "<account>" / "SavedVariables" / SV_NAME
+    character = character or {}
+    if character.get("name") and character.get("realm_folder"):
+        pattern = f"{character['realm_folder']}/{character['name']}-*"
+        own = [p for p in found if any(p.parent.parent.glob(pattern))]
+        found = own or found
     return max(found, key=lambda p: p.stat().st_mtime_ns)
 
 
@@ -54,5 +60,6 @@ def complete(consts: dict, local: dict | None = None) -> dict:
     paths.setdefault("addons_dir", str(root / "Interface" / "AddOns").replace("\\", "/"))
     paths.setdefault("combat_logs_dir", str(root / "Logs").replace("\\", "/"))
     paths.setdefault("combat_log_archive", str(root / "Logs" / "warcraftlogsarchive").replace("\\", "/"))
-    paths.setdefault("saved_variables", str(saved_variables_file(root)).replace("\\", "/"))
+    if "saved_variables" not in paths:
+        paths["saved_variables"] = str(saved_variables_file(root, consts.get("character"))).replace("\\", "/")
     return consts
