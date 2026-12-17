@@ -542,10 +542,9 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
         # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
         # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
         # before, so this step's timeout is not the whole refresh's.
-        advice = build / "AdviceData.lua"
+        advice, prices = build / "AdviceData.lua", Path(game_sv).with_name("Auctionator.lua")  # not beside sv
         try:
-            advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
-                               "--prices", Path(game_sv).with_name("Auctionator.lua"),  # beside the game's save, not sv
+            advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice, "--prices", prices,
                                "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json",
                                *(["--history", build / "dungeon-history.json", "--rotation", rotation]
                                  if (build / "dungeon-history.json").is_file() else []))
