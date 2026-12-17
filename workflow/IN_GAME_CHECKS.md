@@ -55,7 +55,8 @@ what the saves showed for them, are in the archive's
 
 ## Game values that need play
 
-- [ ] **Ranks at a level up.** After learning a rank at the trainer, `/fpl` lists the same rank.
+- [ ] **Ranks at a level up.** At a level that unlocks a rank, `/fpl` names it in "Check with a trainer for ...";
+  after learning it at the trainer, that rank leaves the line.
 - [ ] **Iron Creed ranks 2 and 3.** Hover Iron Creed in the talent window and write down the "Next rank" damage
   reduction. With the rank taken, tank one dungeon with Holy Strike on cooldown; the export measures it
   (register entry `mitigation.iron_creed`).

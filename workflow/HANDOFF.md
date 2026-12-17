@@ -26,7 +26,7 @@ Open, in order:
 4. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 5. Add the remaining game constants to the register (about 100 to 150 in all).
-6. Repeat-bug audit every 50 pull requests ([REVIEW.md](../REVIEW.md)).
+6. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 
@@ -44,12 +44,10 @@ service task runs this code since 05:01 UTC. The [review 7 report](https://githu
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 
-- Typing: `check_untyped_defs` is off; turning it on reports about 1,230 errors. 241 of 2,551 functions are
-  annotated. Add modules to the strict list in `pyproject.toml` as they are typed, refresh path first.
-- `model/pull_sim.py` builds `Pull` from mixins (`pull_attacks.py`, `pull_incoming.py`, `pull_events.py`) that
-  share attributes on `self` without declaring them (about 650 `attr-defined` errors). Declare them on a base
-  class or protocol.
-- Complexity: 157 functions are radon grade D (21-30). `tests/test_complexity.py` now runs on pull requests.
+- Typing: `check_untyped_defs` is on by default (`pyproject.toml`); the second mypy override still lists the
+  modules where it is off. Remove a module from that list when both platforms pass.
+- Complexity: radon grade D fell from 157 functions to 50 overnight on 17 December; sixteen remain above 25, each
+  with its maximum in `tests/test_complexity.py`, which runs on pull requests.
 - The service installs and uninstalls pip packages in the `.venv` that every worktree shares.
 - `tools/deploy.ps1` is tested under pwsh 7; the service runs it with Windows PowerShell 5.1.
 - A timeout may leave grandchild processes running on Windows (`fpl_service.run` stops the child only).
@@ -93,9 +91,9 @@ Open, in order:
    `targets_instance[].raid_marker` and `events_instance.plate_casts`.
 3. Map position is not readable in instances, so the position-matching plan is dropped.
 4. If `reach` flips to false on a mob below 20% health, gate a Hammer of Wrath cue on "Hammer usable and target
-   out of melee range" (a likely fleeing mob). Model fleeing in pull_sim first (3.8% of enemies fled at ≤10%
-   health, humanoids up to 29%; see docs/parser-validation.md "Cast pushback and fleeing enemies") and keep the
-   cue only if it wins on replays. No mob fled in Ragefire.
+   out of melee range" (a likely fleeing mob). pull_sim already models runners at low health
+   (`Pull.fleeing_at_low_health`; 3.8% of enemies fled at 10% health or less, humanoids up to 29%, see
+   docs/parser-validation.md "Cast pushback and fleeing enemies"); keep the cue only if it wins on replays. No mob fled in Ragefire.
 5. Possible further work: live kill-time from nameplate count drops and `UNIT_DIED`; Hammer of Justice cue from
    plate cast starts; a raid-marker convention (skull = long mob) if `GetRaidTargetIndex` is plain.
 
