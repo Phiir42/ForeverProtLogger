@@ -95,6 +95,35 @@ class Update(unittest.TestCase):
         self.update(state)
         self.assertEqual(self.head(), fixed)
 
+    def test_a_test_run_that_times_out_is_tried_again_then_rejected(self):
+        before = self.head()
+        target = self.commit("t_fast.py", PASS + "# slow\n")
+        real, state = fs.run, {}
+
+        def timed_out(cmd, timeout):
+            if "unittest" in cmd:
+                return subprocess.CompletedProcess(cmd, fs.TIMED_OUT, "", f"stopped after {timeout} s")
+            return real(cmd, timeout)
+        with mock.patch.object(fs, "run", timed_out):
+            for attempt in range(1, fs.MAX_ATTEMPTS):
+                self.update(state)
+                self.assertEqual(self.head(), before)
+                self.assertEqual((state["retrying"], state["attempts"]), (target, attempt))
+                self.assertNotIn("rejected", state)
+            self.update(state)
+        self.assertEqual(state["rejected"], target)
+        self.assertNotIn("retrying", state)
+        self.assertIn(f"Failed {fs.MAX_ATTEMPTS} times", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+        self.update(state)                                      # rejected now: not tried again
+        self.assertEqual(self.head(), before)
+
+    def test_a_retried_commit_that_passes_is_kept(self):
+        target = self.commit("other.txt", "x\n")
+        state = {"retrying": target, "attempts": 2}
+        self.update(state)
+        self.assertEqual(self.head(), target)
+        self.assertEqual(state, {})
+
     def fake_pip(self, install_ok):
         """Answer pip in place of the real one: freeze lists one package before the install and two after."""
         calls, real, state = [], fs.run, {"installed": False}
@@ -107,6 +136,9 @@ class Update(unittest.TestCase):
                 lines = ["numpy==2.0.0"] + (["newpkg==1.0"] if state["installed"] else [])
                 return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
             if cmd[3] == "install" and "--require-hashes" in cmd and cmd[-1] == fs.LOCK:
+                lock = fs.ROOT / fs.LOCK
+                if not lock.exists() or "newpkg" not in lock.read_text(encoding="utf-8"):
+                    return subprocess.CompletedProcess(cmd, 0, "", "")      # the old lock, after moving back
                 state["installed"] = install_ok
                 return subprocess.CompletedProcess(cmd, 0 if install_ok else 1, "", "" if install_ok else "no match")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -124,15 +156,22 @@ class Update(unittest.TestCase):
     def test_a_failed_pip_install_moves_back_without_running_the_tests(self):
         before = self.head()
         self.commit_requirements(PASS + "# new requirements\n")
+        target = self.head_of_dev()
         calls, pip = self.fake_pip(install_ok=False)
+        state = {}
         with pip:
-            self.update({})
+            self.update(state)
         self.assertEqual(self.head(), before)
         report = (fs.WORK / "last-update.md").read_text(encoding="utf-8")
         self.assertIn("pip install failed", report)
         self.assertNotIn("Fast tests", report)
         self.assertIn("Restored the packages", report)
         self.assertNotIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
+        self.assertEqual((state.get("retrying"), state.get("attempts")), (target, 1))   # the index may be down
+        self.assertNotIn("rejected", state)
+
+    def head_of_dev(self):
+        return run(self.dev, "git", "rev-parse", "HEAD")
 
     def test_failing_tests_after_an_install_restore_the_packages(self):
         before = self.head()
@@ -142,8 +181,7 @@ class Update(unittest.TestCase):
             self.update({})
         self.assertEqual(self.head(), before)
         self.assertIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
-        self.assertEqual(calls[-1][:3], ["install", "--quiet", "-r"])
-        self.assertEqual((fs.WORK / "packages-before-update.txt").read_text(encoding="utf-8"), "numpy==2.0.0\n")
+        self.assertEqual(calls[-1], ["install", "--quiet", "--require-hashes", "-r", fs.LOCK])
         self.assertIn("Restored the packages", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
 
     def test_local_changes_stop_the_update(self):
@@ -470,6 +508,13 @@ class RequiredChecks(unittest.TestCase):
         git.assert_called_once_with("show", "b" * 40 + ":.github/required-checks.txt")
         with mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 128, "", "")):
             self.assertIsNone(fs.required_checks("b" * 40))
+
+    def test_the_installed_commit_list_counts_too(self):
+        lists = {"a" * 40: {"unittest", "lint"}, "b" * 40: {"unittest"}}
+        with mock.patch.object(fs, "required_checks", side_effect=lists.get):
+            self.assertEqual(fs.checks_to_pass("a" * 40, "b" * 40), {"unittest", "lint"})
+            self.assertEqual(fs.checks_to_pass("c" * 40, "b" * 40), {"unittest"})
+            self.assertIsNone(fs.checks_to_pass("c" * 40, "d" * 40))
 
 
 if __name__ == "__main__":
