@@ -314,7 +314,8 @@ local function opener(profile, d, now, buffs)
             and alternative and alternative.cost and (active == other and 0 or alternative.cost) + cheapest <= mana
             and (active == other or usable(alternative) ~= false) then name = other end
     end
-    if name == CRUSADER and not R.canCrusade(d) then
+    -- A boss's opening seal is the PC's pick for the boss band; only a single trash target needs its lifetime.
+    if name == CRUSADER and single and not R.canCrusade(d) then
         if not d.spells[FURY] then return end
         name = FURY
     end
