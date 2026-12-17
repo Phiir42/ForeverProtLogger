@@ -23,60 +23,84 @@ CASTS = {"Judgement", "Swift Judgement", "Consecration", "Hammer of Justice"}
 def read(path, me, *, ground_casts=None):
     """From one combat log: (opportunities, mana returns, main-hand item ID or 'unknown'). An opportunity is a white
     swing, Holy Strike, Consecration tick or Judgement with the Seal or Judgement of Wisdom ranks active on it."""
-    active = {}
-    ground = None
-    hits = []
-    gains = defaultdict(list)
-    weapons = set()
+    reader = _WisdomReader(me, ground_casts)
     stats = dict(bad_lines=0, events=Counter(), unexpected_layout=Counter())
     for e in combatlog_lines.iter_events(path, stats):
+        reader.event(e)
+    weapons = reader.weapons
+    return reader.hits, reader.gains, next(iter(weapons)) if len(weapons) == 1 else "unknown"
+
+
+class _WisdomReader:
+    """read's state over one log: active Wisdom auras by (effect, target) as (rank, end ms), the last Consecration
+    cast with Judgement targets, opportunities, mana returns by effect, and main-hand item IDs."""
+
+    def __init__(self, me, ground_casts):
+        self.me, self.ground_casts = me, ground_casts
+        self.active, self.ground, self.hits = {}, None, []
+        self.gains, self.weapons = defaultdict(list), set()
+
+    def event(self, e):
+        me = self.me
         if e.ev == "COMBATANT_INFO" and me in e.raw:
             try:
                 info = combatant_info.parse_combatant_info(e.raw)
             except ValueError:
-                weapons.add("unknown")
-                continue
+                self.weapons.add("unknown")
+                return
             if info["guid"] == me:
-                weapons.update(i["item_id"] for i in info["items"] if i["slot"] == 16)
+                self.weapons.update(i["item_id"] for i in info["items"] if i["slot"] == 16)
         if e.ev == "UNIT_DIED":
-            active.pop((J, e.dst), None)
+            self.active.pop((J, e.dst), None)
         if e.src != me:
-            continue
+            return
         t, v, n = round(e.t * 1000), e.ev, e.spell_name or "Melee"
-        # A previous cast's last tick can land just after the next cast.
+        self.late_tick(e, t, v, n)
+        self.aura(e, t, v, n)
+        if ((n in HITS and v in ("SWING_DAMAGE", "SPELL_DAMAGE", "SWING_MISSED", "SPELL_MISSED"))
+                or (v == "SPELL_CAST_SUCCESS" and n in CASTS)):
+            self.opportunity(e, t, v, n)
+
+    def late_tick(self, e, t, v, n):
+        """A previous cast's last tick can land just after the next cast."""
+        ground = self.ground
         if (ground is not None and n == "Consecration" and 900 <= t - ground["time"] <= 1100
                 and e.dst in ground["targets"]):
             if v in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE"):
                 ground["damage"].add(e.dst)
             elif v in ("SPELL_MISSED", "SPELL_PERIODIC_MISSED"):
                 ground["miss"].add(e.dst)
+
+    def aura(self, e, t, v, n):
+        """Wisdom mana returns, Seal and Judgement of Wisdom applied or removed (30 s seal, 40 s judgement), and
+        another seal replacing the Seal of Wisdom."""
         if n in (S, J):
-            if v == "SPELL_ENERGIZE" and e.dst == me:
-                gains[n].append(t)
+            if v == "SPELL_ENERGIZE" and e.dst == self.me:
+                self.gains[n].append(t)
             if v in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
-                active[n, e.dst] = (e.spell_id, t + (30000 if n == S else 40000))
+                self.active[n, e.dst] = (e.spell_id, t + (30000 if n == S else 40000))
             elif v == "SPELL_AURA_REMOVED":
-                active.pop((n, e.dst), None)
+                self.active.pop((n, e.dst), None)
         if n.startswith("Seal of ") and n != S and v == "SPELL_AURA_APPLIED":
-            active.pop((S, me), None)
-        if ((n in HITS and v in ("SWING_DAMAGE", "SPELL_DAMAGE", "SWING_MISSED", "SPELL_MISSED"))
-                or (v == "SPELL_CAST_SUCCESS" and n in CASTS)):
-            eligible = {effect: rank for (effect, target), (rank, end) in active.items()
-                        if end > t and (target == me if effect == S else target == e.dst or n == "Consecration")}
-            if n == "Consecration":
-                targets = {target: rank for (key, target), (rank, end) in active.items() if key == J and end > t}
-                if len(targets) != 1:
-                    eligible.pop(J, None)
-                ground = None
-                if targets and ground_casts is not None:
-                    ground = dict(time=t, targets=targets, damage=set(), miss=set())
-                    ground_casts[t] = ground
-            # Judgement's cast and the damage it causes are one opportunity.
-            if n == "Judgement of Fury" and hits and hits[-1][1] in ("Judgement",
-                "Swift Judgement") and t-hits[-1][0] <= 80:
-                hits.pop()
-            hits.append((t, n + (" miss" if "MISSED" in v else ""), eligible))
-    return hits, gains, next(iter(weapons)) if len(weapons) == 1 else "unknown"
+            self.active.pop((S, self.me), None)
+
+    def opportunity(self, e, t, v, n):
+        me, active, hits = self.me, self.active, self.hits
+        eligible = {effect: rank for (effect, target), (rank, end) in active.items()
+                    if end > t and (target == me if effect == S else target == e.dst or n == "Consecration")}
+        if n == "Consecration":
+            targets = {target: rank for (key, target), (rank, end) in active.items() if key == J and end > t}
+            if len(targets) != 1:
+                eligible.pop(J, None)
+            self.ground = None
+            if targets and self.ground_casts is not None:
+                self.ground = dict(time=t, targets=targets, damage=set(), miss=set())
+                self.ground_casts[t] = self.ground
+        # Judgement's cast and the damage it causes are one opportunity.
+        if (n == "Judgement of Fury" and hits and hits[-1][1] in ("Judgement", "Swift Judgement")
+                and t-hits[-1][0] <= 80):
+            hits.pop()
+        hits.append((t, n + (" miss" if "MISSED" in v else ""), eligible))
 
 
 def isolated(hits, window):

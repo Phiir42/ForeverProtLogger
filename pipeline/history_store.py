@@ -96,15 +96,9 @@ def health_record(trace, guid, enemy):
                 other=other, magic=magic.get(guid, ()))
 
 
-def observation(p, trace):
-    """One dungeon history row for a pull: its zone, profile label, length, mana at start and end, and each enemy's
-    health record, life, armor, damage to you and resisted spells."""
-    start, end, cap = forecast_accuracy.mana_bounds(p, trace)
-    mobs = max(1, p["n_attackers"])
-    bosses = sorted({e["name"] for e in p.get("_boss_encounters", [])})
-    label = " + ".join(bosses) or ("Solo" if mobs == 1 else "2–4" if mobs <= 4 else "5+")
-    enemies = []
-    # An encounter end cannot distinguish two creatures with the same boss name.
+def _boss_kills(p, trace):
+    """Seconds from pull start to each boss kill, by the one enemy GUID the kill names. An encounter end cannot
+    distinguish two creatures with the same boss name, so such a kill is left out."""
     kills = defaultdict(list)
     for encounter in p.get("_boss_encounters", []):
         end_time = encounter.get("t_end")
@@ -116,27 +110,50 @@ def observation(p, trace):
                    and p["t_start"] + unit["first"] <= end_time]
         if len(matches) == 1:
             kills[matches[0]].append(end_time - p["t_start"])
-    for guid, enemy in trace["targets"].items():
-        if not enemy.get("npc_id") or enemy["first"] is None:
-            continue
-        incoming = [e for e in trace["incoming_damage"] if e["target"] == guid
-                    and e["event"] in combatlog_lines.DAMAGE_EVENTS]
-        outgoing = [e for e in trace["damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
-        stop = enemy["death"]
-        if stop is None and len(kills[guid]) == 1:
-            stop = kills[guid][0]
-        life = None if stop is None or stop < enemy["first"] else stop-enemy["first"]
-        resisted = Counter(e["name"] for e in trace["damage"] if e["target"] == guid
-                           and e.get("miss_type") == "RESIST")
-        schools = defaultdict(Counter)
-        for e in outgoing:
-            if e["school"] != 1:
-                schools[str(e["school"])].update(damage=e["amount"], resisted=e["resisted"])
-        enemies.append(dict(**health_record(trace, guid, enemy),
-                            id=enemy["npc_id"], name=enemy["name"], life=life, armor=enemy["armor"],
-                            hits=len(incoming), damage=sum(e["amount"] for e in incoming),
-                            peak=max((e["amount"] for e in incoming), default=0),
-                            spells=Counter(e["name"] for e in incoming), schools=schools, resisted=resisted))
+    return kills
+
+
+def _enemy_row(trace, guid, enemy, kills):
+    """An enemy's history row: health record, life, armor, damage to you and the spell damage it took."""
+    incoming = [e for e in trace["incoming_damage"] if e["target"] == guid
+                and e["event"] in combatlog_lines.DAMAGE_EVENTS]
+    outgoing = [e for e in trace["damage"] if e["target"] == guid and e["event"] in combatlog_lines.DAMAGE_EVENTS]
+    stop = enemy["death"]
+    if stop is None and len(kills[guid]) == 1:
+        stop = kills[guid][0]
+    life = None if stop is None or stop < enemy["first"] else stop-enemy["first"]
+    resisted = Counter(e["name"] for e in trace["damage"] if e["target"] == guid
+                       and e.get("miss_type") == "RESIST")
+    schools = defaultdict(Counter)
+    for e in outgoing:
+        if e["school"] != 1:
+            schools[str(e["school"])].update(damage=e["amount"], resisted=e["resisted"])
+    return dict(**health_record(trace, guid, enemy),
+                id=enemy["npc_id"], name=enemy["name"], life=life, armor=enemy["armor"],
+                hits=len(incoming), damage=sum(e["amount"] for e in incoming),
+                peak=max((e["amount"] for e in incoming), default=0),
+                spells=Counter(e["name"] for e in incoming), schools=schools, resisted=resisted)
+
+
+def _supplemental(trace):
+    """Recorded damage absent from the cast simulator. Diagnostics only, never grant a future execute."""
+    supplemental = Counter()
+    for hit in trace["damage"]:
+        if hit.get("name") in ("Touch of the Grave", "Hammer of Wrath") and not hit.get("miss_type"):
+            supplemental[hit["name"]] += hit["amount"]
+    return supplemental
+
+
+def observation(p, trace):
+    """One dungeon history row for a pull: its zone, profile label, length, mana at start and end, and each enemy's
+    health record, life, armor, damage to you and resisted spells."""
+    start, end, cap = forecast_accuracy.mana_bounds(p, trace)
+    mobs = max(1, p["n_attackers"])
+    bosses = sorted({e["name"] for e in p.get("_boss_encounters", [])})
+    label = " + ".join(bosses) or ("Solo" if mobs == 1 else "2–4" if mobs <= 4 else "5+")
+    kills = _boss_kills(p, trace)
+    enemies = [_enemy_row(trace, guid, enemy, kills) for guid, enemy in trace["targets"].items()
+               if enemy.get("npc_id") and enemy["first"] is not None]
     # Enemy level by swing, swings aimed at the player and the median swing before armor: the fight the
     # rotation formulas should assume (rotation_cumulative).
     levels = [a["level"] for a in p.get("attackers", {}).values() if a.get("level") and a["level"] > 0
@@ -145,13 +162,8 @@ def observation(p, trace):
     arcs = {side: sum((Counter(group) for group in states.values()), Counter())
             for side, states in (p.get("incoming_arc") or {}).items()}
     grants = list(ro.fury_grants(trace))
-    # Recorded damage absent from the cast simulator. Diagnostics only, never grant a future execute.
-    supplemental = Counter()
-    for hit in trace["damage"]:
-        if hit.get("name") in ("Touch of the Grave", "Hammer of Wrath") and not hit.get("miss_type"):
-            supplemental[hit["name"]] += hit["amount"]
-    return dict(supplemental=supplemental, arcs=arcs, lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants),
-        shield=sum(a for _, _, a in grants)),
+    return dict(supplemental=_supplemental(trace), arcs=arcs,
+                lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
                 other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"],
                 profile=label, seconds=p["duration_s"],
                 boss_exclusion=boss_sample_exclusion(p), level=median(levels) if levels else None,
