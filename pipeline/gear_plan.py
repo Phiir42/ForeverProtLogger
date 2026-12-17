@@ -157,7 +157,7 @@ def listed(row):
 
 def best_per_slot(rows):
     """{slot: the highest-scoring row that beats the worn item}, with the slots of a worn set counted as one slot."""
-    best = {}
+    best: dict[str, dict] = {}
     for r in rows:
         if r.get("off_type"):
             continue
@@ -173,6 +173,20 @@ def first_level(levels):
     return int(m.group(1)) if m else 0
 
 
+def _place_summary(here, name, ranges, level):
+    good = [r for r in here if listed(r)]
+    best = best_per_slot(good)
+    is_open = first_level(ranges.get(name)) <= level + NEAR
+    now = best_per_slot([r for r in good if r["req_level"] <= level]) if is_open else {}
+    return dict(
+        name=name, levels=ranges.get(name) or "", scored=len(here), listed=len(good),
+        total=sum(r["score"] for r in best.values()), now=sum(r["score"] for r in now.values()),
+        harder=(sum(r["harder"] for r in best.values()) if all(r["harder"] is not None for r in best.values())
+                else None),
+        expected=sum(r["score"] * r["chance"] for r in best.values() if r["chance"]),
+        top=sorted(best.values(), key=lambda r: -r["score"])[:3], rows=sorted(good, key=lambda r: -r["score"]))
+
+
 def place_summaries(rows, places, level):
     """Per place, in the list's order and then any other place: how many items were scored and listed, the summed
     score of the best item per slot (also among items usable at `level`, and the same items' harder scores), and
@@ -185,17 +199,7 @@ def place_summaries(rows, places, level):
         here = [r for r in rows if r["place"] == name]
         if not here:
             continue
-        good = [r for r in here if listed(r)]
-        best = best_per_slot(good)
-        is_open = first_level(ranges.get(name)) <= level + NEAR
-        now = best_per_slot([r for r in good if r["req_level"] <= level]) if is_open else {}
-        out.append(dict(
-            name=name, levels=ranges.get(name) or "", scored=len(here), listed=len(good),
-            total=sum(r["score"] for r in best.values()), now=sum(r["score"] for r in now.values()),
-            harder=(sum(r["harder"] for r in best.values()) if all(r["harder"] is not None for r in best.values())
-                    else None),
-            expected=sum(r["score"] * r["chance"] for r in best.values() if r["chance"]),
-            top=sorted(best.values(), key=lambda r: -r["score"])[:3], rows=sorted(good, key=lambda r: -r["score"])))
+        out.append(_place_summary(here, name, ranges, level))
     return out
 
 
@@ -288,6 +292,22 @@ def set_table(rows):
     return out
 
 
+def _conditional_lines(rows):
+    out = []
+    conditional = [r for r in rows if r.get("no_stacks") is not None and r.get("full_stacks") is not None
+                   and min(r["no_stacks"], r["full_stacks"]) < 0 < max(r["no_stacks"], r["full_stacks"])]
+    if conditional:
+        out += ["", "## Swaps that depend on Stamina stacks", "",
+                "Each total compares the full swap while the five-piece bonus stays at the stated count. "
+                "Positive favors the candidate. The main score uses the usual buildup during each pull.", "",
+                "| Item | Slot | Level | Score | 0 stacks | 20 stacks | Source |",
+                "|---|---|---:|---:|---:|---:|---|"]
+        for r in sorted(conditional, key=lambda r: (r["req_level"], -r["score"])):
+            out.append(f"| {r['name']} | {r['slot']} | {r['req_level']} | {fmt(r['score'])} | "
+                       f"{fmt(r['no_stacks'])} | {fmt(r['full_stacks'])} | {r['place']} |")
+    return out
+
+
 def _intro(cache, rows, source, harder_note):
     """The plan's title, how scores are made, and the notes and tables that apply before the place lists."""
     profiles = cache["profiles"]
@@ -323,17 +343,7 @@ def _intro(cache, rows, source, harder_note):
         out += ["", "† replaces a piece of a set you wear. The score is for the first piece replaced: it includes "
                 "the set bonuses that one swap loses, and a second swap loses further bonuses that no row shows. "
                 "The totals count the set's slots as one slot."]
-    conditional = [r for r in rows if r.get("no_stacks") is not None and r.get("full_stacks") is not None
-                   and min(r["no_stacks"], r["full_stacks"]) < 0 < max(r["no_stacks"], r["full_stacks"])]
-    if conditional:
-        out += ["", "## Swaps that depend on Stamina stacks", "",
-                "Each total compares the full swap while the five-piece bonus stays at the stated count. "
-                "Positive favors the candidate. The main score uses the usual buildup during each pull.", "",
-                "| Item | Slot | Level | Score | 0 stacks | 20 stacks | Source |",
-                "|---|---|---:|---:|---:|---:|---|"]
-        for r in sorted(conditional, key=lambda r: (r["req_level"], -r["score"])):
-            out.append(f"| {r['name']} | {r['slot']} | {r['req_level']} | {fmt(r['score'])} | "
-                       f"{fmt(r['no_stacks'])} | {fmt(r['full_stacks'])} | {r['place']} |")
+    out.extend(_conditional_lines(rows))
     return out
 
 
