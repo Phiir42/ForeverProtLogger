@@ -24,6 +24,13 @@
   helpers other modules used are public (`pull_rules.run_stats`, `pull_init.random_stream`, `Pull.schedule`,
   `rotation_table.live_plans` and others). `tests/test_import_graph.py` checks both.
 
+### Fixed
+
+- An extra attack (Windfury) in the pull simulator that killed its target applied the landed-hit effects (Judgement
+  refresh, seal hit) to the next focused enemy, or raised TypeError when no enemy was left; it now applies them only
+  while the struck enemy lives, as a white swing does. `enemy_health.py`'s recorded-cast check stopped on this.
+  `enemy_lifetimes.validate_casts` takes the log paths, and the replay fixture test runs it.
+
 ## 2026-12-16
 
 ### Added

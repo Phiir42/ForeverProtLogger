@@ -71,6 +71,13 @@ class ReplayFixture(unittest.TestCase):
         self.assertIn("| Source | Spell | Effective | Overheal |", text)
         self.assertIn("| Lowest health in the pull |", text)
 
+    def test_kill_times_replay_with_extra_attacks(self):
+        # enemy_lifetimes.validate_casts replays the recorded casts against each enemy's recorded health. Its extra
+        # attacks (Windfury) once raised TypeError when one killed the focused enemy.
+        lifetimes = self.result["lifetimes"]
+        self.assertGreaterEqual(lifetimes["complete"], 1)
+        self.assertGreater(lifetimes["enemies"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

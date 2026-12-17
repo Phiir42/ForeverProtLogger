@@ -731,9 +731,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self._external_mana(arg)
 
     def _on_extra(self, when, arg):
-        if self.focus is not None:
-            self._deal(self.focus, arg, "party")
-            self._landed(self.focus)
+        target = self.focus
+        if target is not None:
+            self._deal(target, arg, "party")
+            if self.state[target] == 1:
+                self._landed(target)
 
     def _on_move(self, when, arg):
         self.moving = arg > 0
