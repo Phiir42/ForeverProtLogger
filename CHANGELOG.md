@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- `config/facts.yaml` registers 48 game facts the model uses, each with its confidence (A to E), evidence, the
+  code that holds it and what would change it; `pipeline/facts.py` writes `docs/facts.md` from it, and
+  `tests/test_facts.py` fails when a registered constant changes without its entry.
 - After a successful deploy the PC service reports that the installed addon matches the checkout. It reported
   deploy.ps1's last output line, which is one row of the installed file listing.
 - CI refuses an accuracy benchmark baseline that gets worse unless the change adds a reason for that score

@@ -86,6 +86,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/pc-tools.md` | Index of the script pages. |
 | `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
+| `config/facts.yaml`, `docs/facts.md` | The register of current game facts, with confidence, evidence and what would change each; the page is generated from the register. |
 | `docs/findings.md`, `docs/parser-validation.md`, `docs/validation/` | Client observations, current measurements and dated validation archives. |
 | `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages, shortened to each entry's first sentence with a link to the full text at a fixed commit. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |

@@ -29,6 +29,11 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 - Each rule and constant states its source where it is defined: a log measurement with its sample size, a
   tooltip or game file, a formula, or a judgement named as one. A value without a source is a fault to fix,
   and a comment marks it as unmeasured until then.
+- [config/facts.yaml](config/facts.yaml) is the register of current game facts ([table](docs/facts.md)): each
+  entry gives its confidence (A to E), evidence, the code that uses it and what would change it. Read it before
+  researching a fact. A change to a registered value updates its entry in the same change and regenerates the
+  page with `python pipeline/facts.py`; `tests/test_facts.py` fails otherwise. Dated research documents are
+  history, not current facts.
 - The advice follows one objective in this order: survival, then holding threat, then damage. Survival covers
   your lowest health, the healer's work and the damage the rest of the group takes, weighted by what each costs
   the healer on the same pulls (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's
