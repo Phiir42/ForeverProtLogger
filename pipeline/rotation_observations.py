@@ -3,6 +3,7 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta
 from pathlib import Path
 import re
+from typing import NotRequired, TypedDict
 
 from pipeline import fpl_items
 from pipeline import fpl_logs
@@ -66,6 +67,14 @@ def replay_spells(snap):
     return spells
 
 
+def _cooldowns(cooldowns):
+    cooldown = (fpl_sv.saved_num(cooldowns[0]) / 1000
+        if cooldowns and fpl_sv.saved_num(cooldowns[0]) is not None else None)
+    gcd = (fpl_sv.saved_num(cooldowns[1]) / 1000
+        if len(cooldowns) > 1 and fpl_sv.saved_num(cooldowns[1]) is not None else None)
+    return cooldown, gcd
+
+
 def spell_rules(snapshot):
     """Highest learned rank by name, including effective mana and base GCD from SavedVariables."""
     talents = fpl_items.talents(snapshot)
@@ -80,10 +89,7 @@ def spell_rules(snapshot):
         text = fpl_items.spell_text(spell)
         cooldowns = fpl_sv.as_list(spell.get("base_cd"))
         cost = fpl_items.mana_cost(spell)
-        cooldown = (fpl_sv.saved_num(cooldowns[0]) / 1000
-            if cooldowns and fpl_sv.saved_num(cooldowns[0]) is not None else None)
-        gcd = (fpl_sv.saved_num(cooldowns[1]) / 1000
-            if len(cooldowns) > 1 and fpl_sv.saved_num(cooldowns[1]) is not None else None)
+        cooldown, gcd = _cooldowns(cooldowns)
         if name == "Judgement" and cooldown is not None and improved_judgement:
             cooldown = max(0, cooldown - improved_judgement)
         duration = _duration(text)
@@ -198,7 +204,7 @@ def shield_absorb(e, me):
 
 def other_hits(trace):
     """Reconstruct each non-melee damage timestamp before our shields, after other mitigation."""
-    hits = Counter()
+    hits: Counter[float] = Counter()
     for event in trace["incoming_damage"]:
         if not event["event"].startswith("SWING") and not event.get("miss_type"):
             hits[event["t"]] += event["amount"]
@@ -212,7 +218,7 @@ def split_magic_hits(trace):
     """Separate direct magic from the recorded net stream. Rebuild damage before block exactly once."""
     rest = Counter(dict(other_hits(trace)))
     spells = defaultdict(list)
-    own = Counter()
+    own: Counter[tuple[float, str | None]] = Counter()
     for hit in trace["incoming_damage"]:
         if hit["event"].startswith("SWING"):
             continue
@@ -356,6 +362,29 @@ def _carry_in(start, casts, auras, energizes, rules, haste=None):
                 last_mana_gains={name: _rel(t, start) for name, t in energizes.items()})
 
 
+class _Events(TypedDict):
+    absorbs: list[dict]
+    casts: list[dict]
+    before: list[dict]
+    incoming: list[dict]
+    incoming_damage: list[dict]
+    melee: list[dict]
+    damage: list[dict]
+    aura_events: list[dict]
+    mana_changes: list[dict]
+    mana_readings: list[dict]
+    pre_pull_mana: dict | None
+    party_heals: list[dict]
+    self_heals: list[dict]
+    carry_in: NotRequired[dict]
+    player_max_hp: NotRequired[float]
+    hp_changes: NotRequired[list[tuple[float, float]]]
+    lowest_share: NotRequired[float]
+    external_absorbs: NotRequired[dict[str, dict[str, int]]]
+    priest_spell_absorbs: NotRequired[list[tuple[float, int]]]
+    resolve: NotRequired[dict[str, int]]
+
+
 class _Pull:
     def __init__(self, saved, native):
         self.saved = saved
@@ -370,9 +399,10 @@ class _Pull:
         self.heals = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
-        self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[],
-                           melee=[], damage=[], aura_events=[],
-                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
+        self.events: _Events = dict(
+            absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[],
+            melee=[], damage=[], aura_events=[],
+            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -397,6 +427,15 @@ class _Pull:
             if e.src != me and (e.src or "").startswith(("Player-", "Pet-")):
                 self.other_damage[e.dst].append((t, e.src, amount))
 
+    def _swings_and_heals(self, e, me, t, order, source_hostile, target_hostile):
+        events = self.events
+        if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
+            events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
+        if e.dst == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
+            self._heal_on_you(e, me, t)
+        if e.src == me and target_hostile and e.ev in SWING_EVENTS:
+            events["melee"].append(dict(_swing(e, e.dst), t=t))
+
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         """Add event e to this pull's timeline: your health readings and lowest share, absorbs, incoming swings and
         spells with their sizes, health changes on enemies, heals from the party and your casts, auras and mana."""
@@ -415,12 +454,7 @@ class _Pull:
             events["mana_changes"].append(dict(gain, t=t))
         if reading:
             events["mana_readings"].append(dict(reading, t=t))
-        if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
-            events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
-        if e.dst == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
-            self._heal_on_you(e, me, t)
-        if e.src == me and target_hostile and e.ev in SWING_EVENTS:
-            events["melee"].append(dict(_swing(e, e.dst), t=t))
+        self._swings_and_heals(e, me, t, order, source_hostile, target_hostile)
         damage = e.ev in combatlog_lines.DAMAGE_EVENTS or e.ev in combatlog_lines.MISS_EVENTS
         if target_hostile:
             self.record_damage(e, me)
@@ -515,9 +549,7 @@ class _Pull:
             if e.adv and e.adv[combatlog_lines.A_GUID] == me else None)
         self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
 
-    def finish(self):
-        """The pull's timeline: matches each incoming swing to its landed copy to read the defender's armor, then
-        returns the events with the targets and the pull's log and index."""
+    def _match_swings(self):
         # Only the landed copy has the defender's armor. Do not guess between duplicate swings.
         for key, hits in self.swings.items():
             matches = defaultdict(list)
@@ -538,6 +570,11 @@ class _Pull:
         if len(hits) == len(swings):
             for swing, hit in zip(swings, hits):
                 swing["defender_armor"] = hit.get("defender_armor")
+
+    def finish(self):
+        """The pull's timeline: matches each incoming swing to its landed copy to read the defender's armor, then
+        returns the events with the targets and the pull's log and index."""
+        self._match_swings()
         targets = {}
         for guid, info in self.targets.items():
             activity = self.activity[guid]
@@ -556,19 +593,23 @@ class _Pull:
                     start=self.saved["start"], length=self.length, zone=self.saved["zone"])
 
 
+def _tracked_aura(e, me):
+    personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
+                                 or e.sfx and e.sfx[0] == "DEBUFF")
+                and (e.spell_name != "Ogre Dominance" or e.src == me))
+    personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
+    # The same cast puts a separate, identically named buff on the player.
+    stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
+            and e.sfx and e.sfx[0] == "DEBUFF")
+    return personal or personal_judgement or stun
+
+
 def _track_aura(e, me, rules, auras):
     """(aura row or None, auras) after event e: your auras, your Judgements and your Hammer of Justice stuns.
     auras maps (name, target, source) to the aura row and is replaced when a new seal clears the old one."""
     aura = None
     if e.ev in AURA_EVENTS and e.spell_name:
-        personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
-                                     or e.sfx and e.sfx[0] == "DEBUFF")
-                    and (e.spell_name != "Ogre Dominance" or e.src == me))
-        personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
-        # The same cast puts a separate, identically named buff on the player.
-        stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
-                and e.sfx and e.sfx[0] == "DEBUFF")
-        if personal or personal_judgement or stun:
+        if _tracked_aura(e, me):
             aura = _aura(e, rules)
             key = e.spell_name, e.dst, e.src
             if aura["event"] == "removed":
@@ -610,7 +651,8 @@ class _TimelineReader:
 
     def __init__(self, pulls, me, ranks, rules, tail):
         self.me, self.ranks, self.rules, self.tail = me, ranks, rules, tail
-        self.casts, self.auras, self.energizes = deque(), {}, {}
+        self.casts: deque[tuple[datetime, dict]] = deque()
+        self.auras, self.energizes = {}, {}
         self.pending_hammer = None
         self.last_mana = None
         self.upcoming = iter(sorted(pulls, key=lambda p: p.start))

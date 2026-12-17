@@ -132,7 +132,6 @@ module = [
     "pipeline.rotation_conditions",
     "pipeline.rotation_cumulative",
     "pipeline.rotation_data",
-    "pipeline.rotation_observations",
     "pipeline.rotation_ranks",
     "pipeline.rotation_table",
     "pipeline.rotation_theory",
