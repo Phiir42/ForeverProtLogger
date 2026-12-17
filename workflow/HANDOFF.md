@@ -98,7 +98,8 @@ The restore test in `tests/test_fpl_refresh_reliability.py` failed intermittentl
 branch. Full reruns passed. An isolated reproduction showed Windows error 5 on `os.replace` during rollback
 despite matching file identity, size and time. The temporary addon kept the new table. Check transient
 access failures in `table_install.publish` separately, including backup retention and concurrent updates.
-No failed live rollback was observed. This was not changed in the refactors.
+No failed live rollback was observed. This was not changed in the refactors. Since 0.5.147 (PR for ROADMAP milestone 4) every rename of a
+generated file, the rollback's included, is tried again for up to 3.1 s on PermissionError (`generated.replace`).
 
 ## Earlier handoff, 16 December 2026
 

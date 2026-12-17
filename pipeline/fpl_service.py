@@ -36,7 +36,7 @@ import yaml
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import game_paths, table_install
+from pipeline import game_paths, service_health, table_install
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +71,16 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
 LOCK = "requirements.lock"
 REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
 # The lines deploy.ps1 adds to the toc.
-TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua"}
+TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", service_health.FILE}
+# The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
+# process (main) starts the service again on the new code, so no task restart or logon is needed.
+SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/table_install.py",
+                "pipeline/game_paths.py", "pipeline/generated.py", "pipeline/service_health.py", "pipeline/_paths.py"}
+RESTART = 3                     # serve()'s exit code for a restart on new code
+CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
+# Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
+# whose CI failed (agents see that on GitHub; the installed code keeps working).
+WAITING = ("CI on ", "CI still running", CI_FAILED)
 # An upstream commit on GitHub is taken only once every check it must have finished with success (REQUIRED_CHECKS
 # as listed in the installed commit and in the new one, so a commit can't drop a check from its own list) and no
 # other check failed (the project's rule: install after CI). The anonymous API allows 60 requests an hour; the
@@ -99,8 +108,9 @@ class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
     that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
     outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
-    failure (reported once), the commit to move back to after a failed update that could not move back, and the
-    short hash of a commit whose CI failed with the time that was read."""
+    failure (reported once), the commit to move back to after a failed update that could not move back, the
+    short hash of a commit whose CI failed with the time that was read, and since when the checkout has been
+    blocked with whether that was reported in game (service_health)."""
     blocked: str
     rejected: str
     retrying: str
@@ -111,6 +121,22 @@ class UpdateState(TypedDict, total=False):
     move_back_to: str
     ci_failed: str
     ci_failed_at: float
+    blocked_since: float
+    blocked_reported: bool
+
+
+class ServiceCodeChanged(Exception):
+    """An installed update changed SERVICE_CODE: the service restarts on the new code."""
+
+
+def health(part: str, ok: bool, message: str, commit: str | None = None) -> None:
+    """Record an outcome for the game (service_health.record). A checkout without a game path still records it in
+    inputs/."""
+    try:
+        sv: str | None = saved_variables()
+    except Exception:                                    # no config, or a path the config can't complete
+        sv = None
+    service_health.record(WORK, sv, part, ok, message, commit=commit)
 
 
 def note(message: str, log: Path | None = None) -> None:
@@ -385,9 +411,8 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         report.append(f"Fast tests {'passed' if tests.returncode == 0 else 'failed'} "
                       f"({time.monotonic() - started:.0f} s): {' / '.join(tail[-3:])}")
         if tests.returncode == 0:
-            if {"pipeline/fpl_service.py", "pipeline/checkout_lock.py"} & set(changed):
-                report.append("This service's own code changed. It runs the new version after the next Windows "
-                              "logon or tools/install-refresh-task.ps1.")
+            if SERVICE_CODE & set(changed):
+                report.append("This service's own code changed. It restarts on the new version.")
             return KEPT
         if tests.returncode != TIMED_OUT:
             outcome = REJECTED
@@ -503,6 +528,7 @@ def record_outcome(state: UpdateState, target: str, outcome: str, report: list[s
     if outcome == KEPT:
         state.pop("rejected", None)
         note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
+        health("update", True, f"Installed {target[:7]}.", commit=target[:7])
     elif outcome == RETRY and attempts < MAX_ATTEMPTS:
         state["retrying"], state["attempts"], state["retry_at"] = target, attempts, time.time() + RETRY_S
         report.append(f"Attempt {attempts} of {MAX_ATTEMPTS}; the service tries this commit again in "
@@ -513,7 +539,12 @@ def record_outcome(state: UpdateState, target: str, outcome: str, report: list[s
         state["rejected"] = target
         if outcome == RETRY:
             report.append(f"Failed {attempts} times; the service waits for a newer commit.")
+            why = f"failed {attempts} times outside its tests"
+        else:
+            why = "failed its tests on the PC"
         note(f"Update to {target[:7]} not kept; see last-update.md")
+        health("update", False, f"Update to {target[:7]} {why}; the PC keeps the code it had. See last-update.md.",
+               commit=target[:7])
 
 
 def skipped(state: UpdateState, target: str) -> bool:
@@ -544,8 +575,24 @@ def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool)
         note(f"No update: {problem}; see last-update.md")
         state["blocked"] = problem
         write_report(report)
+        health("update", False, f"Stuck on a failed update: cannot move back to {head[:7]}, so no tables are "
+               "built. See last-update.md.")
     save_state(state)
     return False
+
+
+def report_blocked(state: UpdateState, problem: str | None) -> None:
+    """Tell the game when the checkout has been blocked for service_health.STALE_S by something that won't pass by
+    itself (local changes, a failing fetch, no upstream), and again when updates resume."""
+    if problem is None or problem.startswith(WAITING):
+        state.pop("blocked_since", None)
+        if state.pop("blocked_reported", False):
+            health("update", True, "Code updates resumed.")
+        return
+    since = state.setdefault("blocked_since", time.time())
+    if not state.get("blocked_reported") and time.time() - since >= service_health.STALE_S:
+        state["blocked_reported"] = True
+        health("update", False, f"No code updates for {(time.time() - since) / 3600:.0f} h: {problem}.")
 
 
 def locked(action: Callable[[], T]) -> T:
@@ -559,6 +606,7 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
     """The body of update. With build_running the lock is held by a build: the checkout may change only outside
     TABLE_CODE, and the watcher keeps running. fetched: update() already fetched, with fetch_error its failure."""
     report: list[str] = []
+    restart = False
     if state.get("move_back_to") and not stuck_moved_back(state, report, build_running):
         return
     found = (fetch_error or pending(fetch=False, skip=lambda sha: skipped(state, sha))) if fetched \
@@ -570,9 +618,11 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         if state.get("blocked") != found:       # say it once, not every CHECK_S
             note(f"No update: {found}")
             state["blocked"] = found
+        report_blocked(state, found)
         found = None
     else:
         state.pop("blocked", None)
+        report_blocked(state, None)
     if build_running and not found:
         release_builds(WORK)
         raise RefreshBusy("A build is running and no update waits.")
@@ -595,23 +645,38 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         record_outcome(state, target, outcome, report, tables)
         if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
             state["move_back_to"] = head
+        restart = outcome == KEPT and bool(SERVICE_CODE & set(changed))
     state.pop("waiting", None)
     release_builds(WORK)
+    deploy_if_needed(dest, state, report)
+    if report:
+        write_report(report)
+    save_state(state)
+    if restart:
+        raise ServiceCodeChanged(f"{git('rev-parse', '--short', 'HEAD').stdout.strip()} changed the service's code")
+
+
+def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
+    """Run deploy.ps1 when the installed addon differs from the checkout's, and say so in report, service.log and
+    the game's health table."""
     differ = addon_differs(dest)
     if differ:
         ok, tail = deploy(dest)
+        still = addon_differs(dest) if ok else differ
+        if ok and still:
+            # deploy.ps1 finished, yet the installed addon still differs: on 17 December a service running code
+            # older than its checkout compared the .toc without a newly generated table and deployed every minute.
+            ok, tail = False, f"the installed addon still differs ({', '.join(still[:6])})"
         # deploy.ps1 runs again at every check while the addon differs; the same failure is reported once.
         if ok or state.get("deploy_failed") != tail:
             report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
                           f"{' ...' if len(differ) > 6 else ''}): {tail}")
             note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
+            health("update", ok, "Copied the addon; /reload loads it." if ok else f"deploy.ps1 failed: {tail}")
         if ok:
             state.pop("deploy_failed", None)
         else:
             state["deploy_failed"] = tail
-    if report:
-        write_report(report)
-    save_state(state)
 
 
 class Watcher:
@@ -631,10 +696,7 @@ class Watcher:
                                      stdout=out, stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         out.close()
-        try:
-            (WORK / "watcher.pid").write_text(str(self.proc.pid), encoding="ascii")
-        except OSError:
-            pass
+        write_pid("watcher.pid", self.proc.pid)
         self.started = time.monotonic()
         note(f"Watcher started (process {self.proc.pid}).")
 
@@ -675,34 +737,48 @@ def kill_tree(pid: int) -> None:
         pass
 
 
-def end_stale_watcher() -> None:
-    """Stop the watcher a previous service started, if it outlived that service, with its child processes."""
+def write_pid(name: str, pid: int) -> None:
     try:
-        pid = int((WORK / "watcher.pid").read_text(encoding="ascii"))
+        (WORK / name).write_text(str(pid), encoding="ascii")
+    except OSError:
+        pass
+
+
+def end_stale(name: str, what: str) -> None:
+    """Stop the process named in WORK/name (a previous service or its watcher) with its child processes, if it
+    still runs as Python and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
+    start ends the service and watcher it left."""
+    try:
+        pid = int((WORK / name).read_text(encoding="ascii"))
     except (OSError, ValueError):
         return
-    if os.name != "nt":
+    if os.name != "nt" or pid == os.getpid():
         return
     try:
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                                 text=True, creationflags=NO_WINDOW, timeout=60).stdout
         if re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE):
             kill_tree(pid)
-            note(f"Stopped the previous watcher (process {pid}).")
+            note(f"Stopped the previous {what} (process {pid}).")
     except (OSError, subprocess.SubprocessError):
         pass
 
 
-def serve(update_code: bool = True) -> None:
-    """Run until the process ends: every CHECK_S seconds look for new code on the upstream branch (update), and keep
-    the refresh watcher running. A failed update check is logged and retried; a busy checkout is retried in two
+def serve(update_code: bool = True) -> int:
+    """Run until the process ends, or return RESTART after an update to the service's own code: every CHECK_S
+    seconds look for new code on the upstream branch (update), keep the refresh watcher running, and write the
+    health heartbeat for the game. A failed update check is logged and retried; a busy checkout is retried in two
     minutes, or in LOOP_S while an update waits for the build."""
     lower_priority()
     note("Service started.")
-    end_stale_watcher()
-    dest = table_install.addon_dir(saved_variables())
+    end_stale("service.pid", "service")
+    write_pid("service.pid", os.getpid())
+    end_stale("watcher.pid", "watcher")
+    sv = saved_variables()
+    dest = table_install.addon_dir(sv)
     state = load_state()
     watcher = Watcher()
+    heartbeat = service_health.Heartbeat()
     last_check: float = -CHECK_S
     while True:
         now = time.monotonic()
@@ -711,6 +787,12 @@ def serve(update_code: bool = True) -> None:
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
+            except ServiceCodeChanged as exc:
+                note(f"Restarting: {exc}.")
+                watcher.stop()
+                for name in ("service.pid", "watcher.pid"):   # a later process may reuse these numbers
+                    (WORK / name).unlink(missing_ok=True)
+                return RESTART
             except UpdateWaiting:
                 last_check = now - CHECK_S + LOOP_S          # look again in 30 s: update as the build ends
             except RefreshBusy:
@@ -718,15 +800,36 @@ def serve(update_code: bool = True) -> None:
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
         watcher.keep_running(time.monotonic())
+        heartbeat.beat(WORK, sv)
         time.sleep(LOOP_S)
+
+
+def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
+    """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
+    after a RESTART for new code, after CRASH_WAIT_S otherwise. Only this loop stays on the code it started with,
+    so it is kept small. The child ends a service left by an earlier supervisor (service.pid)."""
+    while True:
+        try:
+            code = subprocess.run([PY, str(Path(__file__).resolve()), "--child", *args], cwd=ROOT,
+                                  creationflags=NO_WINDOW).returncode
+        except OSError as exc:
+            code = None
+            note(f"Cannot start the service: {exc}")
+        if code != RESTART:
+            note(f"Service stopped with exit code {code}; starting it again in {CRASH_WAIT_S} s.")
+            wait(CRASH_WAIT_S)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-update", action="store_true",
                     help="keep the watcher running but don't pull, test or deploy new code")
+    ap.add_argument("--child", action="store_true",
+                    help="run the service itself; without it this process supervises one and restarts it")
     args = ap.parse_args()
-    serve(update_code=not args.no_update)
+    if args.child:
+        sys.exit(serve(update_code=not args.no_update))
+    supervise(["--no-update"] if args.no_update else [])
 
 
 if __name__ == "__main__":

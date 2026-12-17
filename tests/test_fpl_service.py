@@ -73,10 +73,26 @@ class Update(unittest.TestCase):
         log = (fs.WORK / "service.log").read_text(encoding="utf-8")
         self.assertEqual(log.count("deploy.ps1 failed: file in use"), 1)
         self.assertEqual(state["deploy_failed"], "file in use")
-        with mock.patch.object(fs, "addon_differs", return_value=["A.lua"]), \
+        with mock.patch.object(fs, "addon_differs", side_effect=[["A.lua"], []]), \
                 mock.patch.object(fs, "deploy", return_value=(True, "copied")):
             fs.update(self.tmp, state, lambda: None)
         self.assertNotIn("deploy_failed", state)
+        self.assertIs(json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))["ok"], True)
+
+    def test_a_deploy_that_leaves_the_addon_different_is_a_failure(self):
+        # 17 December: a service older than its checkout compared the .toc without a new table and deployed each
+        # minute with "ok". The second comparison catches that, and the game is told once.
+        state = {}
+        with mock.patch.object(fs, "addon_differs", return_value=["ForeverProtLogger.toc"]), \
+                mock.patch.object(fs, "deploy", return_value=(True, "copied")):
+            fs.update(self.tmp, state, lambda: None)
+            fs.update(self.tmp, state, lambda: None)
+        self.assertEqual(state["deploy_failed"], "the installed addon still differs (ForeverProtLogger.toc)")
+        log = (fs.WORK / "service.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("deploy.ps1 failed: the installed addon still differs"), 1)
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertIs(health["ok"], False)
+        self.assertIn("still differs", health["note"])
 
     def test_the_fetch_runs_before_the_lock(self):
         target = self.commit("other.txt", "x\n")
@@ -349,6 +365,44 @@ class Update(unittest.TestCase):
             fs.update(self.tmp, {"rejected": target}, lambda: stopped.append(True))
         self.assertEqual(stopped, [])
 
+    def test_a_kept_update_to_the_service_code_asks_for_a_restart_after_deploying(self):
+        (self.dev / "pipeline").mkdir()
+        target = self.commit("pipeline/fpl_service.py", "x = 1\n")
+        state = {}
+        with mock.patch.object(fs, "addon_differs", side_effect=[["A.lua"], []]), \
+                mock.patch.object(fs, "deploy", return_value=(True, "copied")) as deploy, \
+                self.assertRaises(fs.ServiceCodeChanged):
+            fs.update(self.tmp, state, lambda: None)
+        deploy.assert_called_once()
+        self.assertEqual(self.head(), target)
+        self.assertIn("restarts on the new version", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+
+    def test_a_lasting_block_is_reported_once_and_cleared_when_updates_resume(self):
+        state = {}
+        with mock.patch.object(fs.time, "time", return_value=1000.0):
+            fs.report_blocked(state, "local changes in a.py; commit or discard them")
+        self.assertFalse((fs.WORK / "health-update.json").exists())
+        later = 1000.0 + fs.service_health.STALE_S
+        with mock.patch.object(fs.time, "time", return_value=later):
+            fs.report_blocked(state, "local changes in a.py; commit or discard them")
+            fs.report_blocked(state, "local changes in a.py; commit or discard them")
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertIs(health["ok"], False)
+        self.assertIn("No code updates for 1 h: local changes in a.py", health["note"])
+        fs.report_blocked(state, "CI on abc1234 has not reported gate yet")      # passes by itself
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertEqual((health["ok"], health["note"]), (True, "Code updates resumed."))
+        self.assertEqual(state, {})
+
+    def test_a_rejected_update_is_reported_to_the_game(self):
+        target = self.commit("t_fast.py", FAIL)
+        self.update({})
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertIs(health["ok"], False)
+        self.assertEqual(health["commit"], target[:7])
+        self.assertIn("failed its tests on the PC", health["note"])
+        self.assertIn("FPLServiceHealth", (self.pc / "inputs" / "ServiceHealthData.lua").read_text(encoding="utf-8"))
+
 
 class FastTests(unittest.TestCase):
     def test_an_addon_or_docs_change_runs_the_addon_tests(self):
@@ -449,7 +503,8 @@ class ServiceLoop(unittest.TestCase):
         def sleep(_seconds):
             raise Stop
 
-        with mock.patch.object(fs, "lower_priority"), mock.patch.object(fs, "end_stale_watcher"), \
+        with mock.patch.object(fs, "lower_priority"), mock.patch.object(fs, "end_stale"), \
+                mock.patch.object(fs, "write_pid"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
@@ -470,6 +525,45 @@ class ServiceLoop(unittest.TestCase):
         self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger").resolve())])
         self.assertEqual(notes, ["Service started."])
         self.assertEqual(len(kept), 1)
+
+
+    def test_an_update_to_the_service_code_returns_restart(self):
+        stop = mock.Mock()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (work / "service.pid").write_text("123", encoding="ascii")
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "end_stale"), mock.patch.object(fs, "write_pid"), \
+                mock.patch.object(fs.service_health.Heartbeat, "beat"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "note"), \
+                mock.patch.object(fs, "update", side_effect=fs.ServiceCodeChanged("abc")), \
+                mock.patch.object(fs.Watcher, "stop", stop):
+            self.assertEqual(fs.serve(), fs.RESTART)
+        stop.assert_called_once()
+        self.assertFalse((work / "service.pid").exists())
+
+
+class Supervisor(unittest.TestCase):
+    def test_restarts_at_once_for_new_code_and_after_a_wait_otherwise(self):
+        codes = iter([fs.RESTART, 1, fs.RESTART])
+        calls, waits = [], []
+
+        class Done(Exception):
+            pass
+
+        def child(cmd, **kw):
+            calls.append(cmd)
+            try:
+                return mock.Mock(returncode=next(codes))
+            except StopIteration:
+                raise Done
+
+        with mock.patch.object(fs.subprocess, "run", side_effect=child), mock.patch.object(fs, "note"), \
+                self.assertRaises(Done):
+            fs.supervise(["--no-update"], wait=waits.append)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0][-2:], ["--child", "--no-update"])
+        self.assertEqual(waits, [fs.CRASH_WAIT_S])
 
 
 class Logs(unittest.TestCase):

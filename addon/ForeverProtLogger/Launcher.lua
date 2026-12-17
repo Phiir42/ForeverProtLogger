@@ -8,6 +8,7 @@
 -- FPLRotationDB.launcher holds { hide, minimapPos } in LibDBIcon's format.
 local _, ns = ...
 local R = ns.rotation and ns.rotation.R
+local U = ns.core and ns.core.U
 local L = {}
 FPLLauncher = L
 
@@ -79,10 +80,18 @@ function L.status()
     return table.concat(parts, ", ")
 end
 
+-- The PC service's problems (U.serviceHealth), or none.
+function L.problems()
+    if not (U and U.serviceHealth) then return {} end
+    local ok, lines = pcall(U.serviceHealth)
+    return ok and lines or {}
+end
+
 function L.tooltip(tt)
     tt:AddLine(NAME)
     local ok, status = pcall(L.status)
     if ok then tt:AddLine(status, 1, 0.82, 0.4, true) end
+    for _, line in ipairs(L.problems()) do tt:AddLine(line, 1, 0.38, 0.38, true) end
     tt:AddLine("Left-click: settings", 0.85, 0.85, 0.85)
     tt:AddLine("Right-click: show or hide the rotation panel", 0.85, 0.85, 0.85)
 end
@@ -151,6 +160,17 @@ function L.setShown(on)
     end
 end
 
+-- A red icon says the tooltip names a PC service problem. The health table only changes at /reload, so this is set
+-- once at login.
+local WARN = { 1, 0.35, 0.35 }
+
+local function tint()
+    if #L.problems() == 0 then return end
+    L.warned = true
+    if L.object then L.object.iconR, L.object.iconG, L.object.iconB = WARN[1], WARN[2], WARN[3] end
+    if L.button and L.button.icon then L.button.icon:SetVertexColor(WARN[1], WARN[2], WARN[3]) end
+end
+
 function L.build()
     if L.built then return end
     L.built = true
@@ -163,6 +183,7 @@ function L.build()
             OnTooltipShow = function(tt) L.tooltip(tt) end,
         })
     end
+    tint()          -- before LibDBIcon draws the button from the object
     local dbicon = type(stub) == "table" and stub("LibDBIcon-1.0", true)
     if dbicon and L.object then
         dbicon:Register(NAME, L.object, db())
@@ -171,6 +192,7 @@ function L.build()
         L.button = ownButton()
         L.button:SetShown(not db().hide)
     end
+    tint()
 end
 
 -- Key bindings (Bindings.xml), under Esc > Options > Keybindings > AddOns.

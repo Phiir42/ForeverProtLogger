@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TableFormat(unittest.TestCase):
     def test_scripts_and_addon_use_the_same_numbers(self):
         text = (ROOT / "addon" / "ForeverProtLogger" / "ForeverProtLogger.lua").read_text(encoding="utf-8")
-        listed = re.search(r"U\.TABLE_FORMATS = \{(.*?)\}\n", text).group(1)
+        listed = re.search(r"U\.TABLE_FORMATS = \{(.*?)\}\n", text, re.S).group(1)
         addon = {name: int(n) for name, n in re.findall(r'\{ "(\w+)", (\d+) \}', listed)}
         self.assertEqual(addon, generated.TABLE_FORMATS)
 

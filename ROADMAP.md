@@ -79,10 +79,12 @@ Done when:
 
 ## 4. Keep the advice running unattended
 
-The PC service already installs merged code, rebuilds tables and checks the addon in game. Remaining work:
+The PC service already installs merged code, rebuilds tables, checks the addon in game, restarts itself on new
+service code, retries refused renames, and shows a failed update or build, stale tables or a stopped service on the
+minimap button. Remaining work:
 
-- the open items in `workflow/HANDOFF.md` about Windows rollback retries, the shared virtual environment and
-  Windows PowerShell 5.1 deployment;
+- the open items in `workflow/HANDOFF.md` about the shared virtual environment and Windows PowerShell 5.1
+  deployment;
 - in-game self-checks for each remaining item in `workflow/IN_GAME_CHECKS.md`, so nothing on that list needs a
   manual test.
 

@@ -35,13 +35,10 @@ from uuid import uuid4
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.after_run_job import AfterRunJob
-from pipeline import fpl_common
-from pipeline import fpl_logs
-from pipeline import fpl_sv
-from pipeline import defense_observations
+from pipeline import defense_observations, fpl_common, fpl_logs, fpl_sv
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import write_atomic
-from pipeline import snapshot_archive
+from pipeline import service_health, snapshot_archive
 from model import run_rejected
 from pipeline.run_windows import local, runs, slug
 from pipeline import step_cache
@@ -880,8 +877,10 @@ def check(sv: str, seen: int | None, failures: Failures, interval: float, refine
         log.append("Automatic retries stopped for this save. Restart the watcher after fixing the "
                    "error or wait for the next save.")
         write_status(log)
+        service_health.build_outcome(WORK, sv, False, log, deploy)
         return mtime, (mtime, count)
     write_status(log)
+    service_health.build_outcome(WORK, sv, ok, log, deploy)
     return mtime, NO_FAILURES
 
 

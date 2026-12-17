@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from pipeline.generated import replace
+
 
 FileVersion = tuple[int, int, int]
 
@@ -73,7 +75,7 @@ def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
                 retained.add(backup)
                 if current is None:
                     raise OSError("Cannot verify which file is installed.")
-                os.replace(backup, target)
+                replace(backup, target)
                 retained.discard(backup)
         except OSError as exc:
             note = f"Could not restore {target}. {exc}"
@@ -105,7 +107,7 @@ def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
                 raise OSError(f"{target} changed during publication.")
             # Ctrl+C can arrive as soon as the replacement returns.
             rollback.callback(restore, target, backup, file_version(part))
-            os.replace(part, target)
+            replace(part, target)
         if not all(same(src, dest / src.name) for src in files):
             raise OSError(f"Published files in {dest} differ from the build.")
         verify()

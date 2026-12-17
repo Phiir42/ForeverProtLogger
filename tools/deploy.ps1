@@ -28,6 +28,8 @@ if ($PSBoundParameters.ContainsKey('RunReviewData')) {
 } else {
     $RunReviewData = Join-Path (Join-Path $repo 'inputs') 'RunReviewData.lua'
 }
+# The PC service's health for the game (pipeline/service_health.py); the service and the watcher rewrite it.
+$HealthData = Join-Path (Join-Path $repo 'inputs') 'ServiceHealthData.lua'
 $null = New-Item -ItemType Directory -Force -Path $Destination
 $sourceDir = Join-Path (Join-Path $repo 'addon') 'ForeverProtLogger'
 $manifestName = 'ForeverProtLogger.toc'
@@ -46,18 +48,21 @@ try {
     $copies = @()
     foreach ($file in $files) { $copies += , @((Join-Path $sourceDir $file), $file) }
     # Generated tables load after the addon's files; the addon reads them on demand.
+    # The after-run report (pipeline/run_predictions.py) and the service (pipeline/service_health.py) write their
+    # tables into the installed addon later, which needs the .toc to list them already, so a first deploy installs
+    # an empty one.
+    $later = @('RunReviewData.lua', 'ServiceHealthData.lua')
     foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'),
-                        @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'))) {
+                        @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'),
+                        @($HealthData, 'ServiceHealthData.lua'))) {
         if (Test-Path -LiteralPath $pair[0] -PathType Leaf) { $copies += , @($pair[0], $pair[1]) }
-        elseif ($pair[1] -eq 'RunReviewData.lua' -and
+        elseif ($later -contains $pair[1] -and
                 -not (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
-            # The after-run report installs the review into the addon later (pipeline/run_predictions.py), which
-            # needs the .toc to list it already, so a first deploy installs an empty one.
-            $stub = Join-Path $staging '.review-stub.lua'
-            [IO.File]::WriteAllText($stub, "-- No dungeon run reviewed yet.`n", [Text.UTF8Encoding]::new($false))
+            $stub = Join-Path $staging ('.stub-' + $pair[1])
+            [IO.File]::WriteAllText($stub, "-- Nothing reported yet.`n", [Text.UTF8Encoding]::new($false))
             $copies += , @($stub, $pair[1])
         }
-        if ((Test-Path -LiteralPath $pair[0] -PathType Leaf) -or ($pair[1] -eq 'RunReviewData.lua') -or
+        if ((Test-Path -LiteralPath $pair[0] -PathType Leaf) -or ($later -contains $pair[1]) -or
             (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
             $manifest = $manifest.TrimEnd() + [Environment]::NewLine + $pair[1] + [Environment]::NewLine
         }

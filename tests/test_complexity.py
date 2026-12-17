@@ -19,7 +19,6 @@ MAXIMUM = {
     "pipeline.enemy_lifetimes.audit": 26,
     "pipeline.event_replays.play": 28,
     "pipeline.fpl_refresh.step": 28,
-    "pipeline.fpl_service.checkout_update": 28,
     "pipeline.inventory_review._row": 29,
     "pipeline.inventory_verdicts.verdict": 28,
     "pipeline.live_encounters.refine": 30,
