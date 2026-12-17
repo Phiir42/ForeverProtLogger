@@ -2,6 +2,12 @@
 
 ## 2026-12-17
 
+- Projected dungeons give an unmeasured creature its classic melee damage times 1.18 (`upcoming_dungeons.CLASSIC_HIT`;
+  `melee` lines of `config/dungeon_spawns.txt`, left out for creatures whose classic swing time is a generated one),
+  give a boss of Forever's own dungeons 2.1 times the dungeon's trash hit (`FOREVER_BOSS_RATIO`), and aim a Forever
+  dungeon's ordinary share at 0.17 (`FOREVER_ORDINARY`, `ordinary_target`). `non_elite` reads the classic class of
+  creatures placed in classic dungeons (`rank` lines). Accuracy benchmark baseline updated: first-visit damage taken
+  +3.1% to +12.7% on the fixture's 7 pulls, -5.6% to +3.2% on the run's 21 pulls of that band.
 - The dungeon tips list casters for dungeons Chris has not run: an enemy without a kind profile counts as having a
   mana bar when `config/dungeon_mana.txt` lists it (classic unit class, written by `pipeline/dungeon_mana_build.py`).
   Sunken Temple's tips are also given under "The Temple of Atal'Hakkar" (`dungeon_tips.ALIASES`).

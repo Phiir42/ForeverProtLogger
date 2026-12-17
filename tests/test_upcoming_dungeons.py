@@ -202,7 +202,40 @@ class Projection(unittest.TestCase):
         uldaman = {c["name"]: c["spawns"] for c in catalog["Uldaman"]}
         self.assertEqual(uldaman["Earthen Rocksmasher"], 28)
         self.assertTrue(all("spawns" not in c for c in catalog["Alcaz Prison"]))
+        self.assertTrue(all("classic_hit" not in c for c in catalog["Alcaz Prison"]))
+        brawler = next(c for c in catalog["Uldaman"] if c["name"] == "Stonevault Brawler")
+        self.assertGreater(brawler["classic_hit"], 0)
         self.assertEqual(set(spawns), set(shares))
+
+    def test_classic_damage_gives_an_unseen_creature_its_hit(self):
+        brute = dict(CATALOG["Near Dungeon"][0], classic_hit=400.0)
+        out = up.project_enemy(enemy(level=45, raw=250), brute, KINDS, self.fit)
+        self.assertAlmostEqual(out["raw"], 400.0 * up.CLASSIC_HIT)
+        self.assertAlmostEqual(out["swing_bases"][0], 400.0 * up.CLASSIC_HIT)
+        # A measured kind keeps its own hit.
+        kinds = dict(KINDS, kinds={"101": dict(hit_ratio=1.5, landed=40, speed=1.4, uptime=0.9, hp=7000)})
+        out = up.project_enemy(enemy(), brute, kinds, self.fit)
+        self.assertAlmostEqual(out["raw"], math.exp(3.0 + 0.045 * 50) * 1.5)
+
+    def test_a_boss_with_classic_damage_keeps_it(self):
+        chief = dict(CATALOG["Near Dungeon"][2], classic_hit=700.0)
+        boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),
+                    t0=5.0)
+        out = up.project("Near Dungeon", CATALOG["Near Dungeon"][:2] + [chief], [("s1", boss)], KINDS, self.fit)
+        self.assertAlmostEqual(out["rows"][0]["enemies"][0]["raw"], 700.0 * up.CLASSIC_HIT)
+        # Without classic damage, a boss of a dungeon with no classic placements (Forever's own) takes
+        # FOREVER_BOSS_RATIO times the projected trash hit.
+        out = up.project("Near Dungeon", CATALOG["Near Dungeon"], [("s1", boss)], KINDS, self.fit)
+        trash = out["rows"][0]["enemies"][1]["kind"]["hit"]
+        self.assertAlmostEqual(out["rows"][0]["enemies"][0]["raw"], trash * up.FOREVER_BOSS_RATIO)
+
+    def test_classic_class_and_forever_share(self):
+        fit = dict(self.fit, classes={})
+        # Cleft Scorpid (7078) and Stonevault Oracle (4852) of Uldaman are not in the catalog.
+        self.assertTrue(up.non_elite(dict(enemy(hp=9000), id=7078), fit))
+        self.assertFalse(up.non_elite(dict(enemy(hp=100), id=4852), fit))
+        self.assertEqual(up.ordinary_target("Alcaz Prison", {"Uldaman": 0.509}), up.FOREVER_ORDINARY)
+        self.assertEqual(up.ordinary_target("Uldaman", {"Uldaman": 0.509}), 0.509)
 
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}
