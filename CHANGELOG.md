@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check conversion samples and tooltip fits and describe numeric rounding results to mypy.
 - Check combat summary and aura records and separate gear parsing and damage totals by school.
 - Check log parser statistics and separate regeneration, enchant evidence and per-pull spell ranks.
 - Check mana samples and cast ledger types and separate recovery comparisons from reporting.

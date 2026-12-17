@@ -44,7 +44,9 @@ def change_fit(points):
     that comes with a change in x and is never followed by a return to an earlier x can't be seen. Returns slope, se
     (None unless more than two distinct x and two changes), the distinct x and the points used, the number of changes
     in x, and the steps as (point, point)."""
-    steps, moves, near, last_at = [], [], set(), {}
+    steps, moves = [], []
+    near: set[int] = set()
+    last_at: dict[float, int] = {}
     for i, (x, y, _) in enumerate(points):
         k = last_at.get(x)                   # the last point at this x since the last step
         if k is not None and abs(y - points[k][1]) > 1e-6 * max(1.0, abs(points[k][1])):
@@ -55,6 +57,7 @@ def change_fit(points):
         if i and x != points[i - 1][0]:
             moves.append(i - 1)
     used = [i for i in moves if i not in near and i + 1 not in near]
+    out: dict
     out = dict(slope=None, se=None, nx=0, n=0, changes=len(moves), steps=[(points[k], points[j]) for k, j in steps])
     if not used:
         return out
@@ -67,6 +70,13 @@ def change_fit(points):
         out["se"] = math.sqrt(sum((dy - b * dx) ** 2 for dx, dy in d) / (len(d) - 1) / sxx)
     out.update(slope=b, nx=len(xs), n=len(idx))
     return out
+
+
+def _spirit_point(st, stat, new_state, sid, sink):
+    reg = as_list(st.get("GetManaRegen"))
+    if (new_state and len(reg) > 1 and saved_num(reg[0]) is not None and saved_num(reg[1]) is not None
+            and stat["spi"] is not None):
+        sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
 
 
 def _conversion_points(st, auras, sid, new_state, lvl, consts, sink):
@@ -93,10 +103,7 @@ def _conversion_points(st, auras, sid, new_state, lvl, consts, sink):
     sc = saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))
     if sc is not None and stat["int"] is not None:
         sink["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
-    reg = as_list(st.get("GetManaRegen"))
-    if (new_state and len(reg) > 1 and saved_num(reg[0]) is not None and saved_num(reg[1]) is not None
-            and stat["spi"] is not None):
-        sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
+    _spirit_point(st, stat, new_state, sid, sink)
     ap = [x for x in as_list(st.get("UnitAttackPower")) if saved_num(x) is not None]
     if ap and stat["str"] is not None:
         sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
@@ -110,7 +117,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
     A snapshot with an unknown buff can't be cleared of it and is left out; so is one that lists no aura while its
     stats show buffs (unread_aura_evidence). The notes name both."""
     lvl, pts, unread, unknown = _conversion_series(snaps, snap, consts, buff_info)
-    out = {}
+    out: dict[str, dict] = {}
     for key in list(pts) + [k for k in unread if k not in pts]:
         p, lo = pts.get(key, []), _left_out(key, unread, unknown)
         if key == "SPI_REGEN":
@@ -131,7 +138,9 @@ def _conversion_series(snaps, snap, consts, buff_info):
         k = s.get("hash") or s.get("id")
         series.append((s, k not in seen))  # every snapshot in order for the changes; one per state for the pooled fit
         seen.add(k)
-    pts, unread, unknown = collections.defaultdict(list), collections.defaultdict(list), []
+    pts: collections.defaultdict[str, list[tuple]] = collections.defaultdict(list)
+    unread: collections.defaultdict[str, list[tuple]] = collections.defaultdict(list)
+    unknown = []
     for s, new_state in series:
         try:
             auras = classify_auras(s, consts, buff_info)
@@ -252,7 +261,7 @@ def tooltip_series(snaps, snap, consts):
         cur = book_now.get(tip["spell"]) if tip else None
         # fpl_sv.fill_for_replay marks a tooltip taken from a snapshot at another spell power.
         tv_now = tooltip_value(cur, tip) if cur and not cur.get("tooltip_inferred") else None
-        if not tv_now:
+        if not tv_now or cur is None:
             continue
         groups = _tooltip_groups(snaps, tip, cur)
         e = dict(spell=tip["spell"], rank=cur.get("rank"), value_now=tv_now[0], sp_now=holy_sp(snap), level_now=lvl_now,
@@ -270,6 +279,7 @@ def tooltip_series(snaps, snap, consts):
 
 def _tooltip_groups(snaps, tip, cur):
     """{(level, talent key): {spell power: tooltip values}} of complete snapshots with the current rank."""
+    groups: collections.defaultdict[tuple, collections.defaultdict[float, set[float]]]
     groups = collections.defaultdict(lambda: collections.defaultdict(set))
     for s in snaps:
         if not (s.get("complete") and s.get("stats")):
@@ -306,7 +316,7 @@ def _coefficient_fit(groups, rounding_sd, lvl_now):
     if dof > 0:
         rss = sum((y - my - b * (x - mx)) ** 2 for g, xs, ys, mx, my in used for x, y in zip(xs, ys))
         se = max(se, math.sqrt(rss / dof / sxx))
-    by_level = collections.defaultdict(list)
+    by_level: collections.defaultdict[int, list[float]] = collections.defaultdict(list)
     for (lvl, _), d in groups.items():
         by_level[lvl] += [next(iter(v)) - b * x for x, v in d.items()]
     b0 = {lvl: sum(v) / len(v) for lvl, v in by_level.items()}
