@@ -91,7 +91,6 @@ module = [
     "pipeline.event_report",
     "pipeline.forecast_accuracy",
     "pipeline.forever_catalog",
-    "pipeline.fpl_build",
     "pipeline.gear_plan",
     "pipeline.gear_trials",
     "pipeline.history_store",

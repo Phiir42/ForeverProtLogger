@@ -5,11 +5,13 @@ import argparse
 import collections
 import datetime as dt
 import importlib.util
+from importlib.machinery import ModuleSpec, SourceFileLoader
 import json
 import os
 import re
 import statistics
 import sys
+from typing import cast
 
 from pipeline.fpl_buffs import UnknownBuffs, classify_auras
 from pipeline.fpl_char import (
@@ -59,9 +61,25 @@ EXPORT_SOURCES = {"snapshot": "the addon's snapshot (game API)", "tooltip": "tex
 def load_model(path=MODEL_PATH):
     """The weights model file at path, loaded as a module."""
     spec = importlib.util.spec_from_file_location("model.forever_prot_weights_model", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    # The model is a Python source file. Keep the loader's own errors for invalid paths.
+    model_spec = cast(ModuleSpec, spec)
+    mod = importlib.util.module_from_spec(model_spec)
+    cast(SourceFileLoader, model_spec.loader).exec_module(mod)
     return mod
+
+
+def _difference(v, old, s, tol):
+    numeric = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (v, old))
+    delta = v - old if numeric else None
+    if old is None:
+        flag = "new"
+    elif delta is None:
+        flag = "*" if v != old else ""
+    elif s:
+        flag = "*" if abs(delta) > s else ""
+    else:
+        flag = "*" if abs(delta) > tol * max(1.0, abs(old)) else ""
+    return delta, flag
 
 
 def diff_rows(export, model, tol):
@@ -80,16 +98,7 @@ def diff_rows(export, model, tol):
                 rows.append((sec, key, old, None, None, None, "", "not filled"))
                 continue
             v, s = ent["value"], ent.get("se")
-            numeric = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (v, old))
-            delta = v - old if numeric else None
-            if old is None:
-                flag = "new"
-            elif not numeric:
-                flag = "*" if v != old else ""
-            elif s:
-                flag = "*" if abs(delta) > s else ""
-            else:
-                flag = "*" if abs(delta) > tol * max(1.0, abs(old)) else ""
+            delta, flag = _difference(v, old, s, tol)
             rows.append((sec, key, old, v, delta, s, flag + ("P" if key in stale else ""), ent.get("source")))
     return rows
 
@@ -332,6 +341,25 @@ def _pull_state(matched):
     return pull_state
 
 
+def _base_damage(lv, coefs, samples, se):
+    """Remove spell power from the measured hits and each bootstrap sample."""
+    for name, ch in coefs.items():
+        mean, mean_sp, base = f"{name}|mean", f"{name}|mean_sp", f"{name}|base"
+        if mean in lv:
+            lv[base] = lv[mean] - ch["value"] * lv[mean_sp]
+        if len(samples.get(mean, [])) > 1:
+            se[base] = statistics.stdev(damage - ch["value"] * sp
+                                       for damage, sp in zip(samples[mean], samples[mean_sp], strict=True))
+
+
+def _sample_errors(lv, matched, consts, ctx, bootstrap_samples):
+    keys = [k for k, v in lv.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and "|x" not in k]
+    B = bootstrap_samples if bootstrap_samples is not None else consts["export"]["bootstrap_samples"]
+    samples = bootstrap(matched, consts, ctx, keys, B, consts["export"]["bootstrap_seed"]) if B > 1 else {}
+    se = {key: statistics.stdev(values) for key, values in samples.items() if len(values) > 1}
+    return samples, se
+
+
 def _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, bootstrap_samples):
     """(log values, their context, bootstrap standard errors, chosen spell power coefficients) for the matched
     pulls. A coefficient taken from a tooltip moves the ability's log base to match."""
@@ -350,18 +378,9 @@ def _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, boot
     ctx["n_mobs"] = max(1, int(round(lv["N_MOBS_mean"] or 1)))
     lv["hstrike_wpn"] = ctx["hstrike_wpn"]
     lv["pull_level"] = statistics.mode([a.get("level") for a, lp in pairs if lp is not None])
-    keys = [k for k, v in lv.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and "|x" not in k]
-    B = bootstrap_samples if bootstrap_samples is not None else consts["export"]["bootstrap_samples"]
-    samples = bootstrap(matched, consts, ctx, keys, B, consts["export"]["bootstrap_seed"]) if B > 1 else {}
-    se = {key: statistics.stdev(values) for key, values in samples.items() if len(values) > 1}
+    samples, se = _sample_errors(lv, matched, consts, ctx, bootstrap_samples)
     coefs = choose_coefs(tips, lv, consts, model, bootstrap_errors=se)
-    for name, ch in coefs.items():
-        mean, mean_sp, base = f"{name}|mean", f"{name}|mean_sp", f"{name}|base"
-        if mean in lv:
-            lv[base] = lv[mean] - ch["value"] * lv[mean_sp]
-        if len(samples.get(mean, [])) > 1:
-            se[base] = statistics.stdev(damage - ch["value"] * sp
-                                       for damage, sp in zip(samples[mean], samples[mean_sp], strict=True))
+    _base_damage(lv, coefs, samples, se)
     lv.update(fear_values(matched))
     return lv, ctx, se, coefs
 
@@ -417,7 +436,8 @@ def _check_auras_read(snap, snaps, consts, buff_info, weapon):
 def _scan(logs, matched, pairs, consts, snaps, out):
     """fpl_logs.scan_logs over the pulls, and each pull's weapon enchant. Returns whether the logs were read, the
     attack power offsets near snapshots and the addon pulls by log pull."""
-    absorbs_read, snap_offs, weapon_events = False, {}, {}
+    absorbs_read, snap_offs = False, {}
+    weapon_events: dict[str, list] = {}
     try:
         snap_offs = scan_logs(logs, matched, consts, snaps, weapon_events)
         absorbs_read = True
