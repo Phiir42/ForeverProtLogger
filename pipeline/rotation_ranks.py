@@ -89,16 +89,7 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     sp = saved_sp if spell_power is None else spell_power
     ticks = rules.consecration_ticks
     maximum = max(learned)
-    points = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
-    for sample in history:
-        observed_sp, observed_level = fpl_sv.holy_sp(sample), fpl_sv.level_of(sample)
-        if observed_sp is None or observed_level is None:
-            continue
-        key = observed_level, fpl_sv.talent_key(sample)
-        for rank, row in learned_ranks(sample).items():
-            expected = learned.get(rank)
-            if expected and row["spell_id"] == expected["spell_id"] and row["seconds"] == expected["seconds"]:
-                points[rank][key][observed_sp].add(row["primary"])
+    points = _rank_points(history, learned)
 
     evidence, estimates = {}, {}
     for rank, row in sorted(learned.items(), reverse=True):
@@ -119,30 +110,50 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
         estimates[name] = row["primary"] + (slope or 0) * coefficient_scale * (sp - saved_sp) * ticks
 
     actions = {}
-    top = evidence[GROUND]
-    top_total = estimates.get(GROUND)
-    top_coeff = (top["coefficient"] or {}).get("per_tick")
     for name, row in evidence.items():
-        if name == GROUND:
-            continue
-        current_total = estimates.get(name)
-        base_gcd = base.gcd_seconds(rules.gcd)
-        if (top_total is None or top_total <= 0 or current_total is None or current_total <= 0
-                or row["cooldown"] != base.cooldown or row["gcd"] != base_gcd
-                or row["seconds"] != ticks * rules.consecration_tick_interval):
-            row["reason"] = "No comparable damage, cooldown, global cooldown or duration for this rank"
-            continue
-        row["primary_ratio"] = current_total / top_total
-        row["extra_ratio"] = row["extra"] / top["extra"] if top["extra"] else 0
-        coeff = (row["coefficient"] or {}).get("per_tick")
-        row["crusader_ratio"] = coeff / top_coeff * coefficient_scale if coeff is not None and top_coeff else 0
-        if coeff is None:
-            row["crusader_note"] = "No independent rank coefficient fit. Crusader bonus omitted."
-        actions[name] = replace(base, cost=row["mana"], gcd=row["gcd"], family=GROUND,
-                                ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick
-                                * row["primary_ratio"],
-                                ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick
-                                * row["extra_ratio"],
-                                ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick
-                                * row["crusader_ratio"])
+        if name != GROUND:
+            action = _lower_rank(rules, base, row, evidence[GROUND], (estimates.get(GROUND), estimates.get(name)),
+                                 coefficient_scale)
+            if action is not None:
+                actions[name] = action
     return actions, evidence
+
+
+def _rank_points(history, learned):
+    """{rank: {(level, talent key): {spell power: primary tooltip damages}}} from the snapshots in history whose rank
+    has the same spell ID and duration as the learned one."""
+    points = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
+    for sample in history:
+        observed_sp, observed_level = fpl_sv.holy_sp(sample), fpl_sv.level_of(sample)
+        if observed_sp is None or observed_level is None:
+            continue
+        key = observed_level, fpl_sv.talent_key(sample)
+        for rank, row in learned_ranks(sample).items():
+            expected = learned.get(rank)
+            if expected and row["spell_id"] == expected["spell_id"] and row["seconds"] == expected["seconds"]:
+                points[rank][key][observed_sp].add(row["primary"])
+    return points
+
+
+def _lower_rank(rules, base, row, top, totals, coefficient_scale):
+    """The Action of a lower Consecration rank, its threat scaled from the highest rank's by the damage ratios, or
+    None (with row["reason"]) when its damage, cooldown, global cooldown or duration isn't comparable."""
+    top_total, current_total = totals
+    ticks = rules.consecration_ticks
+    if (top_total is None or top_total <= 0 or current_total is None or current_total <= 0
+            or row["cooldown"] != base.cooldown or row["gcd"] != base.gcd_seconds(rules.gcd)
+            or row["seconds"] != ticks * rules.consecration_tick_interval):
+        row["reason"] = "No comparable damage, cooldown, global cooldown or duration for this rank"
+        return None
+    row["primary_ratio"] = current_total / top_total
+    row["extra_ratio"] = row["extra"] / top["extra"] if top["extra"] else 0
+    top_coeff = (top["coefficient"] or {}).get("per_tick")
+    coeff = (row["coefficient"] or {}).get("per_tick")
+    row["crusader_ratio"] = coeff / top_coeff * coefficient_scale if coeff is not None and top_coeff else 0
+    if coeff is None:
+        row["crusader_note"] = "No independent rank coefficient fit. Crusader bonus omitted."
+    return replace(base, cost=row["mana"], gcd=row["gcd"], family=GROUND,
+                   ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick * row["primary_ratio"],
+                   ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick * row["extra_ratio"],
+                   ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick
+                   * row["crusader_ratio"])

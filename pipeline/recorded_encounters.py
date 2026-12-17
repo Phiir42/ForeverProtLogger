@@ -183,83 +183,111 @@ def measure(pulls, level, dual=frozenset()):
     the creature ids with a weapon in each hand. Returns a dict with DODGE, PARRY, BLOCK, DEF, HIT, CRIT (the
     model's CHAR scale), block_value, ss_refund, behind, ret ((mean per hit, mean spell power, hits) or None) and
     the counts behind them."""
-    front, none, every, white = Counter(), Counter(), Counter(), Counter()
-    per_attacker, own, crits, weights = [], [], [], []
-    blocked, refunds, behind = [], [], Counter()
-    ret = [0, 0.0, 0.0]
+    t = _PullTally()
     for lp in pulls:
-        mob, swings, known = _level_weighted(lp["attackers"].values())
-        outcomes = [c for c in lp["incoming_melee"].values()]
-        n_all = sum(sum(c.values()) for c in outcomes)
-        if mob is not None:
-            weights.append((mob, swings))
-            crits.append((mob, sum(c.get("crit", 0) + c.get("crit_absorbed", 0) for c in outcomes)))
-            own.append((mob, sum(lp["outgoing_white"]["outcomes"].values()),
-                        lp["outgoing_white"]["outcomes"].get("miss", 0)))
-            for a in known:
-                per_attacker.append((a["level"], a["swings"] * n_all / swings,
-                                     ps.DUAL_WIELD_MISS if a.get("npc_id") in dual else 0.0))
-        for state, c in lp["incoming_arc"]["front"].items():
-            front.update(c)
-            if state == "none":
-                none.update(c)
-        for side in ("front", "behind"):
-            behind[side] += sum(sum(c.values()) for c in lp["incoming_arc"][side].values())
-        for c in outcomes:
-            every.update(c)
-        white.update(lp["outgoing_white"]["outcomes"])
-        for amount, _, taken_off, _, _, key in lp["incoming_landed"]:
-            if key == "block_partial" and taken_off and amount > 0:
-                blocked.append(taken_off)
-        for key, (n, total, _) in ((lp["abilities"].get("Retribution Aura") or {}).get("by_sp") or {}).items():
-            sp = key.split("|")[0]
-            if n and sp not in ("", "-", "None"):
-                ret[0] += n
-                ret[1] += total
-                ret[2] += n * float(sp)
-        gain = lp["mana_gains"].get("Shield Specialization")
-        if gain and gain["n"] and lp["mana"].get("max"):
-            refunds.append(gain["amount"] / gain["n"] / lp["mana"]["max"])
-    if not weights:
+        t.add(lp, dual)
+    if not t.weights:
         raise ValueError("no swings from enemies of known level")
-    mob = sum(lv * w for lv, w in weights) / sum(w for _, w in weights)
+    mob = sum(lv * w for lv, w in t.weights) / sum(w for _, w in t.weights)
     shift = 0.2 * (level - mob)          # pull_sim._incoming_table: the sheet's chances are against your level
 
     def pct(c, keys):
         return 100 * sum(c[k] for k in keys) / max(1, sum(c.values()))
 
+    front, behind, blocked, refunds, ret = t.front, t.behind, t.blocked, t.refunds, t.ret
     out = dict(enemy_level=mob, front_swings=sum(front.values()),
                DODGE=pct(front, ["dodge"]) - shift, PARRY=pct(front, ["parry"]) - shift,
-               BLOCK=pct(none, ["block_partial", "block_full"]) - shift,
+               BLOCK=pct(t.none, ["block_partial", "block_full"]) - shift,
                block_value=Counter(blocked).most_common(1)[0][0] if blocked else None, partial_blocks=len(blocked),
                ss_refund=statistics.median(refunds) if refunds else None,
                behind=behind["behind"] / max(1, behind["front"] + behind["behind"]),
                ret=(ret[1] / ret[0], ret[2] / ret[0], ret[0]) if ret[0] >= MIN_RET_HITS else None)
+    out["DEF"] = _fitted_defense(level, t)
+    out["HIT"] = _fitted_hit(level, t.own)
+    total = sum(t.white.values())
+    level_crit = LEVEL_CRIT_PER_POINT * 5 * (level - mob)
+    out["CRIT"] = 100 * t.white.get("crit", 0) / max(1, total) - level_crit
+    return out
+
+
+class _PullTally:
+    """measure's sums over the pulls: swing outcomes on you (in front, without a state, all), your white swings,
+    swings by attacker level, crits, partial block sizes, Shield Specialization refunds, swings from behind, and
+    Retribution Aura hits with their spell power."""
+
+    def __init__(self):
+        self.front, self.none, self.every, self.white = Counter(), Counter(), Counter(), Counter()
+        self.per_attacker, self.own, self.crits, self.weights = [], [], [], []
+        self.blocked, self.refunds, self.behind = [], [], Counter()
+        self.ret = [0, 0.0, 0.0]
+
+    def add(self, lp, dual):
+        mob, swings, known = _level_weighted(lp["attackers"].values())
+        outcomes = [c for c in lp["incoming_melee"].values()]
+        n_all = sum(sum(c.values()) for c in outcomes)
+        if mob is not None:
+            self.weights.append((mob, swings))
+            self.crits.append((mob, sum(c.get("crit", 0) + c.get("crit_absorbed", 0) for c in outcomes)))
+            self.own.append((mob, sum(lp["outgoing_white"]["outcomes"].values()),
+                             lp["outgoing_white"]["outcomes"].get("miss", 0)))
+            for a in known:
+                self.per_attacker.append((a["level"], a["swings"] * n_all / swings,
+                                          ps.DUAL_WIELD_MISS if a.get("npc_id") in dual else 0.0))
+        for state, c in lp["incoming_arc"]["front"].items():
+            self.front.update(c)
+            if state == "none":
+                self.none.update(c)
+        for side in ("front", "behind"):
+            self.behind[side] += sum(sum(c.values()) for c in lp["incoming_arc"][side].values())
+        for c in outcomes:
+            self.every.update(c)
+        self.white.update(lp["outgoing_white"]["outcomes"])
+        self.add_mitigation(lp)
+
+    def add_mitigation(self, lp):
+        """Partial block sizes, Retribution Aura hits by spell power and the Shield Specialization refund share."""
+        for amount, _, taken_off, _, _, key in lp["incoming_landed"]:
+            if key == "block_partial" and taken_off and amount > 0:
+                self.blocked.append(taken_off)
+        for key, (n, total, _) in ((lp["abilities"].get("Retribution Aura") or {}).get("by_sp") or {}).items():
+            sp = key.split("|")[0]
+            if n and sp not in ("", "-", "None"):
+                self.ret[0] += n
+                self.ret[1] += total
+                self.ret[2] += n * float(sp)
+        gain = lp["mana_gains"].get("Shield Specialization")
+        if gain and gain["n"] and lp["mana"].get("max"):
+            self.refunds.append(gain["amount"] / gain["n"] / lp["mana"]["max"])
+
+
+def _fitted_defense(level, t):
+    """The defense skill in DEFENSE_RANGE above 5 x level whose miss (and, from ENEMY_CRIT_LEVEL, crit) chances
+    best match the swings on you."""
     # Below ENEMY_CRIT_LEVEL enemies do not crit whatever your defense, so only misses enter the fit there.
     fit_crits = level >= ENEMY_CRIT_LEVEL
-    all_crits = sum(n for _, n in crits)
+    all_crits = sum(n for _, n in t.crits)
 
     def defense_fit(g):
         misses = crit = 0.0
-        for lv, n, extra in per_attacker:
+        for lv, n, extra in t.per_attacker:
             gap = 5 * level + g - 5 * lv
             misses += n * (max(0.0, 5 + 0.04 * gap) / 100 + extra)
             crit += n * enemy_crit(5 * level + g, lv, level) / 100
         crit_term = (all_crits - crit) ** 2 / max(crit, 1.0) if fit_crits else 0.0
-        return (every["miss"] - misses) ** 2 / max(misses, 1.0) + crit_term
+        return (t.every["miss"] - misses) ** 2 / max(misses, 1.0) + crit_term
 
-    out["DEF"] = 5 * level + min(DEFENSE_RANGE, key=lambda g: (round(defense_fit(g), 9), g))
+    return 5 * level + min(DEFENSE_RANGE, key=lambda g: (round(defense_fit(g), 9), g))
+
+
+def _fitted_hit(level, own):
+    """The hit chance in HIT_STEPS whose miss chance best matches your white swings."""
     own_misses = sum(k for _, _, k in own)
 
     def hit_fit(hit):
         expected = sum(n * max(0.0, af.hit_table(level, round(lv), hit)["OWN_MISS"]) / 100 for lv, n, _ in own)
         return round((own_misses - expected) ** 2 / max(expected, 1.0), 9)
 
-    out["HIT"] = min(HIT_STEPS, key=lambda h: (hit_fit(h), h))
-    total = sum(white.values())
-    level_crit = LEVEL_CRIT_PER_POINT * 5 * (level - mob)
-    out["CRIT"] = 100 * white.get("crit", 0) / max(1, total) - level_crit
-    return out
+    return min(HIT_STEPS, key=lambda h: (hit_fit(h), h))
 
 
 # The smallest recurring Mana Well tick was 15 mana (15 November). Ten

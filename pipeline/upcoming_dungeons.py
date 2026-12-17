@@ -109,21 +109,26 @@ def hp_fit(catalog, kinds):
     pairs = [(kind["hp"], known[int(npc)]["hp"]) for npc, kind in (kinds or {}).get("kinds", {}).items()
              if kind.get("hp") and int(npc) in known and known[int(npc)]["hp"]]
     ratio = median(a / b for a, b in pairs) if len(pairs) >= 5 else HP_RATIO
-    points = [(sum(k["levels"]) / 2, math.log(k["hp"])) for npc, k in (kinds or {}).get("kinds", {}).items()
-              if k.get("hp") and k.get("levels") and k["levels"][0] >= 30
-              and not (int(npc) in known and known[int(npc)]["boss"])]
-    curve = None
-    if len(points) >= 10:
-        mx = sum(x for x, _ in points) / len(points)
-        my = sum(y for _, y in points) / len(points)
-        sxx = sum((x - mx) ** 2 for x, _ in points)
-        b = sum((x - mx) * (y - my) for x, y in points) / sxx if sxx else 0.0
-        curve = (my - b * mx, b)
+    curve = _health_curve(kinds, known)
     elites = [(sum(k["levels"]) / 2, k["hp"]) for npc, k in (kinds or {}).get("kinds", {}).items()
               if k.get("hp") and k.get("levels") and int(npc) in known and known[int(npc)]["elite"]
               and not known[int(npc)]["boss"]]
     elite = (median(x for x, _ in elites), median(y for _, y in elites)) if len(elites) >= 5 else None
     return dict(ratio=ratio, pairs=len(pairs), curve=curve, elite=elite)
+
+
+def _health_curve(kinds, known):
+    """(a, b) of log health = a + b x level over the non-boss kinds of level 30 and up, or None for fewer than 10."""
+    points = [(sum(k["levels"]) / 2, math.log(k["hp"])) for npc, k in (kinds or {}).get("kinds", {}).items()
+              if k.get("hp") and k.get("levels") and k["levels"][0] >= 30
+              and not (int(npc) in known and known[int(npc)]["boss"])]
+    if len(points) < 10:
+        return None
+    mx = sum(x for x, _ in points) / len(points)
+    my = sum(y for _, y in points) / len(points)
+    sxx = sum((x - mx) ** 2 for x, _ in points)
+    b = sum((x - mx) * (y - my) for x, y in points) / sxx if sxx else 0.0
+    return (my - b * mx, b)
 
 
 def non_elite(enemy, fit):
@@ -199,37 +204,18 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
     profile = (kinds or {}).get("kinds", {}).get(str(creature["id"]))
     if not measured_kind(kinds, creature["id"]):
         profile = None
-    # An unseen creature keeps the recorded enemy's hit grown by level. The pooled curve would not do: it is fit on
-    # outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it gives.
-    template_hit = enemy.get("raw") or (enemy.get("kind") or {}).get("hit")
-    if hit is not None:
-        pass  # given by the caller (a boss's classic melee ratio)
-    elif profile:
-        hit = enemy_observations.hit_at(kinds, creature["id"], level)
-    elif template_hit:
-        hit = template_hit * grow * change[0]
-    else:
-        hit = enemy_observations.hit_at(kinds, creature["id"], level)
+    if hit is None:     # else given by the caller (a boss's classic melee ratio)
+        hit = _projected_hit(enemy, creature, kinds, profile, grow * change[0])
     swing = hit / enemy["raw"] if hit and enemy.get("raw") else grow
-    if enemy.get("hp") and hp:
-        factor = hp / enemy["hp"]
-    elif fit["curve"]:
-        factor = math.exp(fit["curve"][1] * (level - old_level))
-    else:
-        factor = 1.0
+    factor = _health_factor(enemy, hp, fit, level - old_level)
     events = list(enemy.get("health_events", ()))
     party = party_factor(events, enemy, factor, enemy.get("heals", ()))
     if party is None:
         # The log has only your hits on it, so nothing says how the group would share a larger health pool. It keeps
         # its recorded health, a judgement that holds its kill time to the log's instead of leaving you to finish it.
         factor = 1.0
-    heals = [(t, amount * factor, src) for t, amount, src in enemy.get("heals", ())]
     out = dict(enemy, id=creature["id"], name=creature["name"], level=level, armor=None,
-               hp=enemy["hp"] * factor if enemy.get("hp") else None,
-               health_events=[(t, mine, amount * (1.0 if mine and party else party or factor),
-                               over if over < 0 or (mine and party) else over * (party or factor))
-                              for t, mine, amount, over in events],
-               heals=heals, corrections=[(i, gap * factor) for i, gap in enemy.get("corrections", ())],
+               **_scaled_health(enemy, events, factor, party),
                raw=enemy["raw"] * swing if enemy.get("raw") else None,
                swing_bases=[base * swing if base else base for base in enemy.get("swing_bases", ())],
                magic=_scaled(enemy.get("magic", ()), grow),
@@ -244,10 +230,46 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hi
             if own:
                 out["magic"], out["other"] = own
     if kinds:
-        out["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
-                           swing_school=profile.get("swing_school", 1) if profile else 1,
-                           uptime=profile["uptime"] if profile else kinds["uptime"])
+        out["kind"] = _kind_record(kinds, profile, hit)
     return out
+
+
+def _scaled_health(enemy, events, factor, party):
+    """The enemy's health, health events, heals and corrections with its health scaled by factor; your hits stay and
+    the rest of the group's grow by party (or factor when party is None)."""
+    return dict(hp=enemy["hp"] * factor if enemy.get("hp") else None,
+                health_events=[(t, mine, amount * (1.0 if mine and party else party or factor),
+                                over if over < 0 or (mine and party) else over * (party or factor))
+                               for t, mine, amount, over in events],
+                heals=[(t, amount * factor, src) for t, amount, src in enemy.get("heals", ())],
+                corrections=[(i, gap * factor) for i, gap in enemy.get("corrections", ())])
+
+
+def _kind_record(kinds, profile, hit):
+    """The projected enemy's kind: its hit, and speed, swing school and uptime from its profile or the pooled kinds."""
+    return dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
+                swing_school=profile.get("swing_school", 1) if profile else 1,
+                uptime=profile["uptime"] if profile else kinds["uptime"])
+
+
+def _projected_hit(enemy, creature, kinds, profile, scale):
+    """The creature's melee hit before armor: from its measured profile, else the recorded enemy's hit times scale
+    (growth by level and the elite change), else the pooled curve."""
+    # An unseen creature keeps the recorded enemy's hit grown by level. The pooled curve would not do: it is fit on
+    # outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it gives.
+    template_hit = enemy.get("raw") or (enemy.get("kind") or {}).get("hit")
+    if not profile and template_hit:
+        return template_hit * scale
+    return enemy_observations.hit_at(kinds, creature["id"], creature["level"])
+
+
+def _health_factor(enemy, hp, fit, levels_up):
+    """The projected health over the recorded enemy's: from both healths, else the fitted growth per level."""
+    if enemy.get("hp") and hp:
+        return hp / enemy["hp"]
+    if fit["curve"]:
+        return math.exp(fit["curve"][1] * levels_up)
+    return 1.0
 
 
 def boss_timeline(enemy, npc, level, hit, resist=None):
@@ -304,54 +326,15 @@ def project(dungeon, creatures, rows, kinds, fit):
     trash = [c for c in creatures if c["elite"] and not c["boss"] and c not in boss_list]
     if not trash:
         return None
-    typical = median(c["level"] for c in trash)
-    ordinary = [c for c in creatures if not c["elite"]]
-    convert = mix(rows, ordinary, trash, fit)
-    stay = {False: 0.0, True: 0.0}
-    out, boss_turn, bosses_seen, trash_hits = [], 0, [], []
+    proj = _Projection(dungeon, boss_list, trash, [c for c in creatures if not c["elite"]], rows, kinds, fit)
     for key, row in rows:
-        rng = _rng(dungeon, key, row.get("index"), row.get("t0"))
-        named = set(row["profile"].split(" + ")) if band_of(row) == "Single boss" else set()
-        chance = convert.get(band_of(row), stay)
-        boss = None
-        if named and boss_list:
-            boss = boss_list[boss_turn % len(boss_list)]
-            boss_turn += 1
-        def pick(e):
-            if boss and e["name"] in named:
-                return boss, (1.0, 1.0)
-            low = non_elite(e, fit)
-            if rng.random() < chance[low]:
-                return (rng.choice(trash), (1 / ORDINARY_HIT, 1 / ORDINARY_HP)) if low else \
-                    (rng.choice(ordinary), (ORDINARY_HIT, ORDINARY_HP))
-            if not low:
-                return rng.choice(trash), (1.0, 1.0)
-            if ordinary:
-                return rng.choice(ordinary), (1.0, 1.0)
-            return dict(id=e["id"], name=e["name"], level=typical, elite=False, boss=False, hp=None), (1.0, 1.0)
-
-        enemies = []
-        for e in row["enemies"]:
-            creature, change = pick(e)
-            from_trash = creature in trash and change == (1.0, 1.0)
-            samples = creature.get("samples")
-            if samples:
-                # Draw the level and health together. A level 48 Jailer never had the level 49 health.
-                npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
-                creature = dict(creature, id=npc, level=level, measured_hp=hp)
-            is_boss = bool(boss) and e["name"] in named
-            enemies.append(project_enemy(e, creature, kinds, fit, change, boss=is_boss))
-            if is_boss:
-                bosses_seen.append((len(out), len(enemies) - 1, e, creature, change))
-            elif from_trash and enemies[-1].get("kind"):
-                trash_hits.append(enemies[-1]["kind"]["hit"])
-        out.append(dict(row, zone=dungeon, profile=boss["name"] if boss else row["profile"], enemies=enemies,
-                        template=key, projected=True))
+        proj.pull(key, row)
+    out = proj.out
     # A boss not met in the logs hits as hard as the dungeon's projected elite trash times its classic melee over the
     # trash's (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's
     # hit, against 0.34 for the recorded boss it replaces grown by level (docs/validation/2026-12-16.md, "Boss melee").
-    trash_hit = median(trash_hits) if trash_hits else None
-    for k, j, e, creature, change in bosses_seen:
+    trash_hit = median(proj.trash_hits) if proj.trash_hits else None
+    for k, j, e, creature, change in proj.bosses_seen:
         ratio = boss_spells.melee_ratio(creature["id"])
         if trash_hit and ratio and not measured_kind(kinds, creature["id"]):
             out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio)
@@ -365,7 +348,61 @@ def project(dungeon, creatures, rows, kinds, fit):
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
     # catalog leaves out creatures under level 40 and under 1,000 health, such as wards and totems.
     base = min(c["level"] for c in creatures)
-    return dict(rows=out, projected=True, dungeon=dungeon, typical=typical, base=base, templates=len(rows))
+    return dict(rows=out, projected=True, dungeon=dungeon, typical=proj.typical, base=base, templates=len(rows))
+
+
+class _Projection:
+    """project's pulls in order: the creature drawn for each template enemy, the bosses in turn, and the bosses and
+    elite trash hits the boss melee step reads afterwards."""
+
+    def __init__(self, dungeon, boss_list, trash, ordinary, rows, kinds, fit):
+        self.dungeon, self.boss_list, self.trash, self.ordinary = dungeon, boss_list, trash, ordinary
+        self.kinds, self.fit = kinds, fit
+        self.typical = median(c["level"] for c in trash)
+        self.convert = mix(rows, ordinary, trash, fit)
+        self.out, self.boss_turn, self.bosses_seen, self.trash_hits = [], 0, [], []
+
+    def pull(self, key, row):
+        rng = _rng(self.dungeon, key, row.get("index"), row.get("t0"))
+        named = set(row["profile"].split(" + ")) if band_of(row) == "Single boss" else set()
+        chance = self.convert.get(band_of(row), {False: 0.0, True: 0.0})
+        boss = None
+        if named and self.boss_list:
+            boss = self.boss_list[self.boss_turn % len(self.boss_list)]
+            self.boss_turn += 1
+        enemies = []
+        for e in row["enemies"]:
+            creature, change = self.pick(e, rng, boss, named, chance)
+            from_trash = creature in self.trash and change == (1.0, 1.0)
+            samples = creature.get("samples")
+            if samples:
+                # Draw the level and health together. A level 48 Jailer never had the level 49 health.
+                npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
+                creature = dict(creature, id=npc, level=level, measured_hp=hp)
+            is_boss = bool(boss) and e["name"] in named
+            enemies.append(project_enemy(e, creature, self.kinds, self.fit, change, boss=is_boss))
+            if is_boss:
+                self.bosses_seen.append((len(self.out), len(enemies) - 1, e, creature, change))
+            elif from_trash and enemies[-1].get("kind"):
+                self.trash_hits.append(enemies[-1]["kind"]["hit"])
+        self.out.append(dict(row, zone=self.dungeon, profile=boss["name"] if boss else row["profile"],
+                             enemies=enemies, template=key, projected=True))
+
+    def pick(self, e, rng, boss, named, chance):
+        """(creature, (hit, health) change) for template enemy e: the pull's boss, or trash or an ordinary creature
+        converted between classes by chance."""
+        trash, ordinary = self.trash, self.ordinary
+        if boss and e["name"] in named:
+            return boss, (1.0, 1.0)
+        low = non_elite(e, self.fit)
+        if rng.random() < chance[low]:
+            return (rng.choice(trash), (1 / ORDINARY_HIT, 1 / ORDINARY_HP)) if low else \
+                (rng.choice(ordinary), (ORDINARY_HIT, ORDINARY_HP))
+        if not low:
+            return rng.choice(trash), (1.0, 1.0)
+        if ordinary:
+            return rng.choice(ordinary), (1.0, 1.0)
+        return dict(id=e["id"], name=e["name"], level=self.typical, elite=False, boss=False, hp=None), (1.0, 1.0)
 
 
 def mix(rows, ordinary, trash, fit):
