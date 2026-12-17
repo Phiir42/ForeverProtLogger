@@ -18,6 +18,20 @@ from pipeline.fpl_sv import as_list, saved_num, snapshot_at
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------
+def _tooltip_note(t):
+    by_lvl: collections.defaultdict[int, dict[float, str]] = collections.defaultdict(dict)
+    for p in t["points"]:
+        by_lvl[p["level"]][p["sp"]] = "/".join(f"{v:g}" for v in p["values"])
+    pts = "; ".join(f"level {lvl}: " + ", ".join(f"{v} at {sp:g}" for sp, v in sorted(d.items()))
+                    for lvl, d in sorted(by_lvl.items(), key=lambda kv: kv[0] or 0))
+    tip_note = f"the tooltips' slope {t['coef']:.4f} +/- {t['coef_se']:.4f} within {t['scope']} ({pts})"
+    return by_lvl, tip_note
+
+
+def _flat_by_level(t, by_lvl):
+    return all(len({v for p in t["points"] if p["level"] == lvl for v in p["values"]}) == 1 for lvl in by_lvl)
+
+
 def choose_coefs(tips, probe, consts, model, bootstrap_errors=None):
     """Spell power coefficient per ability, from the logs' fit of damage dealt on spell power (when its spread and
     t-value pass constants.yaml's fit_min_sp_range and fit_min_t) and the tooltips' slope within a level and talent
@@ -44,12 +58,7 @@ def choose_coefs(tips, probe, consts, model, bootstrap_errors=None):
                                  note=f"kept from the model: {why_log}, and no level of the tooltips "
                                  f"shows two spell powers")
             continue
-        by_lvl = collections.defaultdict(dict)
-        for p in t["points"]:
-            by_lvl[p["level"]][p["sp"]] = "/".join(f"{v:g}" for v in p["values"])
-        pts = "; ".join(f"level {lvl}: " + ", ".join(f"{v} at {sp:g}" for sp, v in sorted(d.items()))
-                        for lvl, d in sorted(by_lvl.items(), key=lambda kv: kv[0] or 0))
-        tip_note = f"the tooltips' slope {t['coef']:.4f} +/- {t['coef_se']:.4f} within {t['scope']} ({pts})"
+        by_lvl, tip_note = _tooltip_note(t)
         if not log_ok:
             out[name] = dict(value=t["coef"], source="tooltip", se=t["coef_se"], n=t["n_sp"],
                              note=f"{tip_note}; no log fit to compare: {why_log}")
@@ -62,7 +71,7 @@ def choose_coefs(tips, probe, consts, model, bootstrap_errors=None):
                              note=f"the log fit {c:.4f} +/- {s:.4f} (spell power {rng:.0f} apart) and {tip_note}, "
                                   f"{z:.1f} standard errors apart, combined by inverse variance")
         else:
-            flat = all(len({v for p in t["points"] if p["level"] == lvl for v in p["values"]}) == 1 for lvl in by_lvl)
+            flat = _flat_by_level(t, by_lvl)
             out[name] = dict(value=c, source="log", se=s, n=n_log,
                              note=f"fitted to damage dealt over spell power {rng:.0f} apart; {tip_note} is {z:.1f} "
                                   f"standard errors away, so the log fit is used"
@@ -192,7 +201,7 @@ def _buff_differences(snap, auras, cnt, n, names):
 
 def _weapon_enchant_counts(used, weapon):
     """(count of each main-hand enchant state at log pull start, text parts)."""
-    weapon_counts = collections.Counter()
+    weapon_counts: collections.Counter[str] = collections.Counter()
     for lp in {id(lp): lp for _, lp in used}.values():
         observed = (lp.get("_weapon_enchant") or {}).get("start") or {}
         weapon_counts[observed.get("name") or observed.get("state") or "unknown"] += 1
@@ -587,7 +596,8 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
     the Righteous Fury groups.
     """
     name = consts["names"]["righteous_fury"]
-    pulls, down, unknown, windows = 0, [], [], {}
+    pulls, down, unknown = 0, [], []
+    windows: dict[int, tuple[dict, set[bool | None], collections.defaultdict[float, set[bool]]]] = {}
     for a, lp in pairs:
         if lp is None:
             continue
@@ -649,7 +659,8 @@ def _rf_swing_groups(windows, consts):
     pulls with mixed states, and counts of swings decided by native events and of unresolved swings."""
     cv = consts["conversions"]
     k0, k1, min_base = cv["ARMOR_K_BASE"], cv["ARMOR_K_PER_LEVEL"], consts["export"]["imp_rf_min_base"]
-    groups, mixed = {True: [], False: [], "creed": []}, []
+    groups: dict[bool | str, list[float]] = {True: [], False: [], "creed": []}
+    mixed = []
     native_swings = unresolved_swings = 0
     for lp, states, readings in windows.values():
         if len(states) > 1:

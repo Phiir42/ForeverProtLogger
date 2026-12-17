@@ -2,6 +2,7 @@
 import json
 import math
 import os
+from typing import overload
 
 import yaml
 
@@ -43,6 +44,14 @@ def V(value: object, source: str, n: int | None = None, se: float | None = None,
     if note:
         d["note"] = note
     return d
+
+
+@overload
+def rnd(x: float | None, nd: int = 4) -> float | None: ...
+
+
+@overload
+def rnd(x: object, nd: int = 4) -> object: ...
 
 
 def rnd(x: object, nd: int = 4) -> object:
