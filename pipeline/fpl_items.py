@@ -242,10 +242,9 @@ def _why_not(item, consts, level, red):
     return why
 
 
-def item_record(item, consts, rp, level):
-    """An item in the model's stat names, with what couldn't be scored."""
+def _line_stats(item, consts, rp, lines):
+    """(stats, unscored, other lines, effects, procs, use effect) read from an item's stat tokens and tooltip."""
     stats, unscored = _stat_tokens(item, consts, rp)
-    lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
     other += [ln["l"] for ln in lines if ln["l"].startswith("Use:")]   # not permanent stats
@@ -261,10 +260,20 @@ def item_record(item, consts, rp, level):
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
     for e in effects:                      # a biome line's stats are its effect's, not the stat tokens'
-        if e["trigger"] == "equip" and e["kind"] == "stats" and (e.get("zone_bonus") or e.get("zone_only")) \
-                and not e.get("beyond_tokens"):
+        if _biome_stats(e):
             for stat, v in e["stats"].items():
                 stats[stat] = max(0.0, stats[stat] - v)
+    return stats, unscored, other, effects, procs, use
+
+
+def _biome_stats(effect):
+    """Whether an effect is an equip stat bonus that applies only in some zones (and is not on the stat tokens)."""
+    return (effect["trigger"] == "equip" and effect["kind"] == "stats"
+            and bool(effect.get("zone_bonus") or effect.get("zone_only")) and not effect.get("beyond_tokens"))
+
+
+def _block_and_weapon(lines, stats):
+    """Add the tooltip's Block line to stats; return the weapon damage range and speed, if any."""
     weapon = None
     for ln in lines:
         m = re.match(r"^(\d+) Block$", ln["l"])
@@ -274,6 +283,25 @@ def item_record(item, consts, rp, level):
         if m:
             sp = re.match(r"^Speed (\d+(?:\.\d+)?)$", ln.get("r") or "")
             weapon = dict(min=int(m.group(1)), max=int(m.group(2)), speed=float(sp.group(1)) if sp else None)
+    return weapon
+
+
+def _equip_limit(lines):
+    """The tooltip's Unique or Unique-Equipped limit, False when the tooltip has none, None for no tooltip."""
+    limit = False if len(lines) > 1 else None
+    for line in lines:
+        restriction = re.fullmatch(r"Unique(?:-Equipped)?(?:: (.+?))?(?: \((\d+)\))?", line["l"], re.I)
+        if restriction:
+            group, count = restriction.groups()
+            return dict(group=group.casefold() if group else None, count=int(count or 1))
+    return limit
+
+
+def item_record(item, consts, rp, level):
+    """An item in the model's stat names, with what couldn't be scored."""
+    lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
+    stats, unscored, other, effects, procs, use = _line_stats(item, consts, rp, lines)
+    weapon = _block_and_weapon(lines, stats)
     enchant, ench_unscored, ench_partial, ench_effects = _enchants(lines)
     set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
                      if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
@@ -284,28 +312,22 @@ def item_record(item, consts, rp, level):
                                                                                         # moves their countdown here)
     red = [ln["l"] for ln in lines if red_rx.match(ln.get("c") or "")]
     req = item.get("req_level") or 0
-    sub = item.get("subclass")
     why = _why_not(item, consts, level, red)
     # A slimmed snapshot keeps the item string but not the link; the item string identifies the same variant.
     record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link") or item.get("item_string"),
                   slot=item.get("slot"),
                   bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
-                  cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
-                  sell_price=saved_num(item.get("sell_price")),
+                  cls=item.get("class"), subclass=item.get("subclass"), req_level=req,
+                  item_level=item.get("item_level"), sell_price=saved_num(item.get("sell_price")),
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
                   enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
                   unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
                   set_name=set_name, set_lines=bonuses, weapon=weapon, temp_enchants=temp,
                   **(dict(procs=procs) if procs else {}),
                   **(dict(effects=effects + ench_effects) if effects or ench_effects else {}))
-    if len(lines) > 1:
-        record["equip_limit"] = False
-    for line in lines:
-        restriction = re.fullmatch(r"Unique(?:-Equipped)?(?:: (.+?))?(?: \((\d+)\))?", line["l"], re.I)
-        if restriction:
-            group, count = restriction.groups()
-            record["equip_limit"] = dict(group=group.casefold() if group else None, count=int(count or 1))
-            break
+    limit = _equip_limit(lines)
+    if limit is not None:
+        record["equip_limit"] = limit
     if use and (use.get("heal") or use.get("mana")):
         record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
     spike_id = consts["gear"].get("mithril_spike_enchant_id")

@@ -62,6 +62,43 @@ def loaded_check(name, last, key, installed, loaded_text, installed_text):
     return name, "fail", f"loaded {loaded_text}, installed {installed_text}"
 
 
+def _session_checks(sessions, recorder):
+    """Checks over the sessions that ended with a logout: actions the client blocked and Lua errors."""
+    ended = [s for s in sessions if s.get("ended")]
+    if not ended:
+        return [("No action blocked by the client", "no data", "no logout recorded yet")]
+    blocked = sum(s.get("blocked") or 0 for s in ended)
+    first = next((s["blocked_first"] for s in ended if s.get("blocked_first")), None)
+    out = [("No action blocked by the client", "pass" if not blocked else "fail",
+            f"{blocked} in {len(ended)} sessions" + (f": {fpl_sv.as_list(first)[0]}" if first else ""))]
+    errors = sum(s.get("errors") or 0 for s in ended)
+    listed = fpl_sv.as_list(recorder.get("errors"))[-3:]
+    detail = f"{errors} in {len(ended)} sessions"
+    if errors and listed:
+        detail += "; latest: " + "; ".join(f"{e.get('where')}: {str(e.get('msg'))[:120]}" for e in listed)
+    out.append(("No Lua error in the addon", "pass" if not errors else "fail", detail))
+    return out
+
+
+def _pull_checks(pulls):
+    """Checks over the newest pulls with a self-check record: panel errors, refresh time, highlighted button."""
+    failed = [p for p in pulls if p.get("error")]
+    out = [("Panel ran every pull without an error", "pass" if not failed else "fail",
+            f"{len(failed)} of {len(pulls)} pulls" + (f": {failed[-1]['error']}" if failed else ""))]
+    refreshes = sum(p["check"].get("refreshes") or 0 for p in pulls)
+    total = sum(p["check"].get("ms") or 0 for p in pulls)
+    longest = max(p["check"].get("max_ms") or 0 for p in pulls)
+    mean = total / refreshes if refreshes else 0.0
+    out.append(("Panel refresh under one frame", "pass" if longest <= FRAME_MS else "fail",
+                f"{refreshes} refreshes in {len(pulls)} pulls, mean {mean:.2f} ms, longest {longest:.2f} ms"))
+    checked = sum(p["check"].get("glow_checked") or 0 for p in pulls)
+    wrong = sum(p["check"].get("glow_wrong") or 0 for p in pulls)
+    example = next((p["check"]["wrong"] for p in reversed(pulls) if p["check"].get("wrong")), None)
+    out.append(("Highlight on the right button", "no data" if not checked else "pass" if not wrong else "fail",
+                f"{wrong} of {checked} checks wrong" + (f"; latest: {example}" if example else "")))
+    return out
+
+
 def checks(db, recorder, installed):
     """[(name, "pass" | "fail" | "no data", detail)] for the newest session and the newest pulls."""
     out = []
@@ -78,39 +115,12 @@ def checks(db, recorder, installed):
         out.append(loaded_check(f"{name} loaded", last, key, installed, f"snapshot {loaded}", f"snapshot {expected}"))
     out.append(("Styled panel attached", "pass" if last.get("view") and not last.get("view_error") else "fail",
                 last.get("view_error") or ("attached" if last.get("view") else "not attached")))
-    ended = [s for s in sessions if s.get("ended")]
-    if ended:
-        blocked = sum(s.get("blocked") or 0 for s in ended)
-        first = next((s["blocked_first"] for s in ended if s.get("blocked_first")), None)
-        out.append(("No action blocked by the client", "pass" if not blocked else "fail",
-                    f"{blocked} in {len(ended)} sessions" + (f": {fpl_sv.as_list(first)[0]}" if first else "")))
-        errors = sum(s.get("errors") or 0 for s in ended)
-        listed = fpl_sv.as_list(recorder.get("errors"))[-3:]
-        detail = f"{errors} in {len(ended)} sessions"
-        if errors and listed:
-            detail += "; latest: " + "; ".join(f"{e.get('where')}: {str(e.get('msg'))[:120]}" for e in listed)
-        out.append(("No Lua error in the addon", "pass" if not errors else "fail", detail))
-    else:
-        out.append(("No action blocked by the client", "no data", "no logout recorded yet"))
+    out += _session_checks(sessions, recorder)
     pulls = [p for p in fpl_sv.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
     if not pulls:
         out.append(("Panel in pulls", "no data", "no pull since the self-check was installed"))
         return out
-    failed = [p for p in pulls if p.get("error")]
-    out.append(("Panel ran every pull without an error", "pass" if not failed else "fail",
-                f"{len(failed)} of {len(pulls)} pulls" + (f": {failed[-1]['error']}" if failed else "")))
-    refreshes = sum(p["check"].get("refreshes") or 0 for p in pulls)
-    total = sum(p["check"].get("ms") or 0 for p in pulls)
-    longest = max(p["check"].get("max_ms") or 0 for p in pulls)
-    mean = total / refreshes if refreshes else 0.0
-    out.append(("Panel refresh under one frame", "pass" if longest <= FRAME_MS else "fail",
-                f"{refreshes} refreshes in {len(pulls)} pulls, mean {mean:.2f} ms, longest {longest:.2f} ms"))
-    checked = sum(p["check"].get("glow_checked") or 0 for p in pulls)
-    wrong = sum(p["check"].get("glow_wrong") or 0 for p in pulls)
-    example = next((p["check"]["wrong"] for p in reversed(pulls) if p["check"].get("wrong")), None)
-    out.append(("Highlight on the right button", "no data" if not checked else "pass" if not wrong else "fail",
-                f"{wrong} of {checked} checks wrong" + (f"; latest: {example}" if example else "")))
-    return out
+    return out + _pull_checks(pulls)
 
 
 def report(results):
