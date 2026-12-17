@@ -1,10 +1,12 @@
 """Write config/dungeon_spawns.txt: how many times each creature of config/dungeon_npcs.txt is placed in its dungeon,
-and each dungeon's share of ordinary (non-elite) creatures, from the cmangos classic world database.
+each dungeon's share of ordinary (non-elite) creatures, and each creature's classic melee hit, from the cmangos classic
+world database, with the class (elite or ordinary) of every creature placed in a classic five-player dungeon.
 
 upcoming_dungeons draws a projected pull's trash in proportion to these counts instead of picking every listed
 creature equally, and sets the projected share of ordinary enemies from the dungeon's own placements. Forever keeps
 the classic creatures and layout of these dungeons; on the recorded runs the placements give the pulled mix
-(docs/parser-validation.md, "Spawn counts in projected dungeons").
+(docs/parser-validation.md, "Spawn counts in projected dungeons"). It also gives an unmeasured creature a melee hit
+from its classic damage (upcoming_dungeons.CLASSIC_HIT).
 
 A placement with no fixed creature (creature.id 0) counts once, split over its random entries (creature_spawn_entry,
 or the spawn group's entries by their chance). A creature the catalog lists under a Forever ID of its own, with no
@@ -20,12 +22,15 @@ from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import upcoming_dungeons as up
-from pipeline.boss_spell_model import columns, sql_rows
+from pipeline.boss_spell_model import classic_melee, columns, sql_rows
 
 # Map IDs of the classic dungeons in the catalog (Map.dbc). Alcaz Prison and Blackmaw Hold are Forever's own and have
 # no classic placements; their projections keep the equal pick.
 MAPS = {"Zul'Farrak": 209, "Uldaman": 70, "Sunken Temple": 109, "Blackrock Spire": 229, "Blackrock Depths": 230,
         "Stratholme": 329, "Scholomance": 289, "Maraudon": 349, "Dire Maul": 429}
+# Every classic five-player dungeon (Map.dbc). The classes of their placed creatures tell upcoming_dungeons.non_elite
+# which recorded enemies are ordinary in dungeons the catalog does not list (Scarlet Monastery, Razorfen Downs).
+INSTANCE_MAPS = (33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 289, 329, 349, 389, 429)
 # creature_template.CreatureType of critters (rats, roaches), which no pull counts. Untyped creatures (10) stay: in
 # Maraudon they include 134 elite placements (vines, lashers).
 SKIPPED_TYPES = {"8"}
@@ -63,7 +68,8 @@ def placements(text):
 
 def creature_templates(text):
     cols = columns(text, "creature_template")
-    keep = ("Entry", "Name", "MinLevel", "MaxLevel", "Rank", "CreatureType")
+    keep = ("Entry", "Name", "MinLevel", "MaxLevel", "Rank", "CreatureType", "MinMeleeDmg", "MaxMeleeDmg",
+            "DamageMultiplier", "MeleeBaseAttackTime")
     idx = [cols.index(c) for c in keep]
     return {int(r[idx[0]]): dict(zip(keep, (r[i] for i in idx))) for r in sql_rows(text, "creature_template")}
 
@@ -90,14 +96,45 @@ def catalog_counts(creatures, counts, templates):
     return {c["id"]: by_name.get(c["name"], 0) / namesakes[c["name"]] for c in creatures}
 
 
+def measured_speed(template):
+    """Whether a creature's classic swing time is a whole number of tenths of a second. The others (1,183 to 1,710 ms,
+    40 of Sunken Temple's 51 catalog creatures among them) are generated entries: the 5 such creatures with 3 or more
+    pulls in Chris's logs swung every 2.0 s and hit 0.16 to 0.89 times their classic damage, against 1.18 with a mean
+    absolute log deviation of 0.06 for the 164 creatures with a damage multiplier (docs/parser-validation.md, "Classic
+    melee damage")."""
+    return int(float(template["MeleeBaseAttackTime"] or 0)) % 100 == 0
+
+
+def classic_hits(creatures, counts, templates):
+    """{catalog id: classic melee per 2.0 second swing} for one dungeon's creatures whose classic swing time is
+    measured (measured_speed): by ID, else (a Forever ID of a classic creature) the median of the placed classic
+    creatures of the same name."""
+    by_name: dict[str, list[float]] = defaultdict(list)
+    for e in counts:
+        if e in templates and measured_speed(templates[e]):
+            by_name[templates[e]["Name"]].append(classic_melee(templates[e]))
+    out = {}
+    for c in creatures:
+        if c["id"] in templates:
+            hits = [classic_melee(templates[c["id"]])] if measured_speed(templates[c["id"]]) else []
+        else:
+            hits = by_name.get(c["name"], [])
+        hits = sorted(h for h in hits if h > 0)
+        if hits:
+            out[c["id"]] = hits[len(hits) // 2]
+    return out
+
+
 def lines(text, catalog):
     templates = creature_templates(text)
     where = placements(text)
     out = [
         "# Placements of the catalog's creatures (config/dungeon_npcs.txt) in the cmangos classic world database",
-        "# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Two kinds of line:",
+        "# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Four kinds of line:",
         "# share|dungeon|ordinary share of the dungeon's placements at level",
         "# spawn|dungeon|creature id|name|placements (fractions where a placement picks one of several creatures)",
+        "# melee|dungeon|creature id|classic melee damage per 2.0 second swing (creature_template)",
+        "# rank|creature id|1 for an elite, 0 for an ordinary creature placed in a classic five-player dungeon",
     ]
     for dungeon, map_id in sorted(MAPS.items()):
         counts = where.get(map_id)
@@ -109,6 +146,10 @@ def lines(text, catalog):
         for npc, n in sorted(catalog_counts(catalog[dungeon], counts, templates).items()):
             name = next(c["name"] for c in catalog[dungeon] if c["id"] == npc)
             out.append(f"spawn|{dungeon}|{npc}|{name}|{round(n, 2):g}")
+        for npc, hit in sorted(classic_hits(catalog[dungeon], counts, templates).items()):
+            out.append(f"melee|{dungeon}|{npc}|{hit:.1f}")
+    placed = {e for m in INSTANCE_MAPS for e in where.get(m, {}) if e in templates}
+    out += [f"rank|{e}|{int(templates[e]['Rank'] != '0')}" for e in sorted(placed)]
     return out
 
 

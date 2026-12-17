@@ -1,7 +1,9 @@
 # Placements of the catalog's creatures (config/dungeon_npcs.txt) in the cmangos classic world database
-# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Two kinds of line:
+# (classic-db Full_DB z2815), written by pipeline/dungeon_spawn_build.py. Four kinds of line:
 # share|dungeon|ordinary share of the dungeon's placements at level
 # spawn|dungeon|creature id|name|placements (fractions where a placement picks one of several creatures)
+# melee|dungeon|creature id|classic melee damage per 2.0 second swing (creature_template)
+# rank|creature id|1 for an elite, 0 for an ordinary creature placed in a classic five-player dungeon
 share|Blackrock Depths|0.566
 spawn|Blackrock Depths|8889|Anvilrage Overseer|4
 spawn|Blackrock Depths|8890|Anvilrage Warden|35
@@ -94,6 +96,93 @@ spawn|Blackrock Depths|16059|Theldren|0
 spawn|Blackrock Depths|16095|Gnashjaw|0
 spawn|Blackrock Depths|222525|Anvilrage Patrol|0
 spawn|Blackrock Depths|224386|Fireguard Destroyer|22.5
+melee|Blackrock Depths|8889|344.4
+melee|Blackrock Depths|8890|292.5
+melee|Blackrock Depths|8891|308.4
+melee|Blackrock Depths|8892|365.4
+melee|Blackrock Depths|8893|341.5
+melee|Blackrock Depths|8894|304.0
+melee|Blackrock Depths|8895|336.6
+melee|Blackrock Depths|8896|166.6
+melee|Blackrock Depths|8897|178.5
+melee|Blackrock Depths|8898|346.5
+melee|Blackrock Depths|8899|379.8
+melee|Blackrock Depths|8900|138.2
+melee|Blackrock Depths|8902|183.6
+melee|Blackrock Depths|8903|397.8
+melee|Blackrock Depths|8904|140.9
+melee|Blackrock Depths|8905|381.6
+melee|Blackrock Depths|8906|390.6
+melee|Blackrock Depths|8907|397.8
+melee|Blackrock Depths|8908|563.8
+melee|Blackrock Depths|8909|300.8
+melee|Blackrock Depths|8910|333.2
+melee|Blackrock Depths|8911|394.2
+melee|Blackrock Depths|8912|283.7
+melee|Blackrock Depths|8913|250.8
+melee|Blackrock Depths|8914|336.6
+melee|Blackrock Depths|8915|176.8
+melee|Blackrock Depths|8916|166.6
+melee|Blackrock Depths|8920|193.4
+melee|Blackrock Depths|8921|292.5
+melee|Blackrock Depths|8922|325.5
+melee|Blackrock Depths|8923|669.0
+melee|Blackrock Depths|8925|202.0
+melee|Blackrock Depths|8926|303.0
+melee|Blackrock Depths|8927|161.6
+melee|Blackrock Depths|8928|303.0
+melee|Blackrock Depths|8929|485.8
+melee|Blackrock Depths|8932|161.6
+melee|Blackrock Depths|8933|303.0
+melee|Blackrock Depths|8983|661.9
+melee|Blackrock Depths|9017|546.8
+melee|Blackrock Depths|9018|315.3
+melee|Blackrock Depths|9024|1491.0
+melee|Blackrock Depths|9025|361.3
+melee|Blackrock Depths|9027|669.0
+melee|Blackrock Depths|9028|642.9
+melee|Blackrock Depths|9029|747.1
+melee|Blackrock Depths|9030|414.0
+melee|Blackrock Depths|9031|597.7
+melee|Blackrock Depths|9032|575.9
+melee|Blackrock Depths|9033|740.3
+melee|Blackrock Depths|9034|406.8
+melee|Blackrock Depths|9035|437.4
+melee|Blackrock Depths|9036|373.5
+melee|Blackrock Depths|9037|624.4
+melee|Blackrock Depths|9038|373.5
+melee|Blackrock Depths|9039|383.9
+melee|Blackrock Depths|9040|446.0
+melee|Blackrock Depths|9041|363.1
+melee|Blackrock Depths|9042|492.1
+melee|Blackrock Depths|9156|569.2
+melee|Blackrock Depths|9319|380.2
+melee|Blackrock Depths|9398|442.0
+melee|Blackrock Depths|9436|132.0
+melee|Blackrock Depths|9437|355.9
+melee|Blackrock Depths|9438|355.9
+melee|Blackrock Depths|9439|355.9
+melee|Blackrock Depths|9441|355.9
+melee|Blackrock Depths|9442|355.9
+melee|Blackrock Depths|9443|355.9
+melee|Blackrock Depths|9445|360.4
+melee|Blackrock Depths|9476|508.5
+melee|Blackrock Depths|9537|821.2
+melee|Blackrock Depths|9541|344.8
+melee|Blackrock Depths|9543|344.8
+melee|Blackrock Depths|10043|315.2
+melee|Blackrock Depths|10096|380.2
+melee|Blackrock Depths|16049|409.5
+melee|Blackrock Depths|16050|409.5
+melee|Blackrock Depths|16051|409.5
+melee|Blackrock Depths|16052|409.5
+melee|Blackrock Depths|16053|409.5
+melee|Blackrock Depths|16054|409.5
+melee|Blackrock Depths|16055|409.5
+melee|Blackrock Depths|16058|409.5
+melee|Blackrock Depths|16059|258.7
+melee|Blackrock Depths|16095|292.0
+melee|Blackrock Depths|224386|394.2
 share|Blackrock Spire|0.137
 spawn|Blackrock Spire|9045|Scarshield Acolyte|14
 spawn|Blackrock Spire|9096|Rage Talon Dragonspawn|21
@@ -182,6 +271,89 @@ spawn|Blackrock Spire|11859|Doomguard|0
 spawn|Blackrock Spire|16066|Spectral Assassin|0
 spawn|Blackrock Spire|16080|Mor Grayhoof|0
 spawn|Blackrock Spire|230775|Rage Talon Quartermaster|0
+melee|Blackrock Spire|9045|353.5
+melee|Blackrock Spire|9096|587.0
+melee|Blackrock Spire|9097|379.8
+melee|Blackrock Spire|9098|353.5
+melee|Blackrock Spire|9196|592.2
+melee|Blackrock Spire|9197|535.0
+melee|Blackrock Spire|9198|512.5
+melee|Blackrock Spire|9199|542.5
+melee|Blackrock Spire|9200|547.5
+melee|Blackrock Spire|9201|505.0
+melee|Blackrock Spire|9216|552.0
+melee|Blackrock Spire|9217|648.0
+melee|Blackrock Spire|9218|837.0
+melee|Blackrock Spire|9219|684.0
+melee|Blackrock Spire|9236|861.5
+melee|Blackrock Spire|9237|870.0
+melee|Blackrock Spire|9239|369.0
+melee|Blackrock Spire|9240|369.0
+melee|Blackrock Spire|9241|418.1
+melee|Blackrock Spire|9257|353.5
+melee|Blackrock Spire|9258|394.2
+melee|Blackrock Spire|9259|565.0
+melee|Blackrock Spire|9260|437.0
+melee|Blackrock Spire|9261|157.5
+melee|Blackrock Spire|9262|157.5
+melee|Blackrock Spire|9263|160.5
+melee|Blackrock Spire|9265|315.0
+melee|Blackrock Spire|9266|388.5
+melee|Blackrock Spire|9267|397.8
+melee|Blackrock Spire|9268|437.0
+melee|Blackrock Spire|9269|388.5
+melee|Blackrock Spire|9416|106.0
+melee|Blackrock Spire|9568|847.0
+melee|Blackrock Spire|9596|142.0
+melee|Blackrock Spire|9692|437.0
+melee|Blackrock Spire|9693|425.1
+melee|Blackrock Spire|9696|338.3
+melee|Blackrock Spire|9701|116.1
+melee|Blackrock Spire|9708|217.0
+melee|Blackrock Spire|9717|406.6
+melee|Blackrock Spire|9718|201.4
+melee|Blackrock Spire|9736|592.5
+melee|Blackrock Spire|9817|446.0
+melee|Blackrock Spire|9818|446.0
+melee|Blackrock Spire|9819|479.4
+melee|Blackrock Spire|10083|425.9
+melee|Blackrock Spire|10161|282.1
+melee|Blackrock Spire|10177|116.1
+melee|Blackrock Spire|10220|768.2
+melee|Blackrock Spire|10221|103.5
+melee|Blackrock Spire|10258|457.9
+melee|Blackrock Spire|10261|372.9
+melee|Blackrock Spire|10263|506.7
+melee|Blackrock Spire|10264|725.4
+melee|Blackrock Spire|10268|786.5
+melee|Blackrock Spire|10316|239.7
+melee|Blackrock Spire|10317|732.5
+melee|Blackrock Spire|10318|994.5
+melee|Blackrock Spire|10319|732.6
+melee|Blackrock Spire|10339|627.5
+melee|Blackrock Spire|10366|732.6
+melee|Blackrock Spire|10371|753.0
+melee|Blackrock Spire|10372|732.6
+melee|Blackrock Spire|10374|426.0
+melee|Blackrock Spire|10375|165.9
+melee|Blackrock Spire|10376|447.2
+melee|Blackrock Spire|10442|417.8
+melee|Blackrock Spire|10447|449.4
+melee|Blackrock Spire|10509|473.6
+melee|Blackrock Spire|10584|561.9
+melee|Blackrock Spire|10596|675.3
+melee|Blackrock Spire|10601|542.5
+melee|Blackrock Spire|10602|505.0
+melee|Blackrock Spire|10680|446.0
+melee|Blackrock Spire|10681|479.4
+melee|Blackrock Spire|10683|410.9
+melee|Blackrock Spire|10742|479.4
+melee|Blackrock Spire|10762|725.4
+melee|Blackrock Spire|10814|1090.6
+melee|Blackrock Spire|10899|738.3
+melee|Blackrock Spire|11859|260.0
+melee|Blackrock Spire|16066|145.1
+melee|Blackrock Spire|16080|928.2
 share|Dire Maul|0.431
 spawn|Dire Maul|11441|Gordok Brute|36.33
 spawn|Dire Maul|11444|Gordok Mage-Lord|24.83
@@ -236,6 +408,58 @@ spawn|Dire Maul|14351|Gordok Bushwacker|0
 spawn|Dire Maul|14398|Eldreth Darter|9
 spawn|Dire Maul|14399|Arcane Torrent|10
 spawn|Dire Maul|14506|Lord Hel'nurath|0
+melee|Dire Maul|11441|483.6
+melee|Dire Maul|11444|405.0
+melee|Dire Maul|11445|639.5
+melee|Dire Maul|11446|120.9
+melee|Dire Maul|11448|604.5
+melee|Dire Maul|11450|604.5
+melee|Dire Maul|11451|398.0
+melee|Dire Maul|11452|417.6
+melee|Dire Maul|11453|388.5
+melee|Dire Maul|11454|402.8
+melee|Dire Maul|11455|342.5
+melee|Dire Maul|11456|401.5
+melee|Dire Maul|11457|388.5
+melee|Dire Maul|11458|465.8
+melee|Dire Maul|11459|698.7
+melee|Dire Maul|11461|406.8
+melee|Dire Maul|11462|379.4
+melee|Dire Maul|11464|370.3
+melee|Dire Maul|11465|436.4
+melee|Dire Maul|11466|101.7
+melee|Dire Maul|11467|947.5
+melee|Dire Maul|11469|610.4
+melee|Dire Maul|11470|429.6
+melee|Dire Maul|11471|406.8
+melee|Dire Maul|11472|345.5
+melee|Dire Maul|11473|425.9
+melee|Dire Maul|11475|528.3
+melee|Dire Maul|11480|446.0
+melee|Dire Maul|11483|433.2
+melee|Dire Maul|11484|669.0
+melee|Dire Maul|11487|787.5
+melee|Dire Maul|11488|675.0
+melee|Dire Maul|11489|967.2
+melee|Dire Maul|11490|740.0
+melee|Dire Maul|11492|594.0
+melee|Dire Maul|11496|984.4
+melee|Dire Maul|11501|654.0
+melee|Dire Maul|13021|637.9
+melee|Dire Maul|13196|659.4
+melee|Dire Maul|13197|622.5
+melee|Dire Maul|13280|688.4
+melee|Dire Maul|13285|690.9
+melee|Dire Maul|14303|465.8
+melee|Dire Maul|14308|725.4
+melee|Dire Maul|14324|639.5
+melee|Dire Maul|14325|594.0
+melee|Dire Maul|14327|635.4
+melee|Dire Maul|14349|415.0
+melee|Dire Maul|14351|405.0
+melee|Dire Maul|14398|429.6
+melee|Dire Maul|14399|669.0
+melee|Dire Maul|14506|4566.7
 share|Maraudon|0.453
 spawn|Maraudon|11783|Theradrim Shardling|0
 spawn|Maraudon|11784|Theradrim Guardian|7
@@ -266,6 +490,35 @@ spawn|Maraudon|13323|Subterranean Diemetradon|31
 spawn|Maraudon|13533|Spewed Larva|0
 spawn|Maraudon|13596|Rotgrip|1
 spawn|Maraudon|13601|Tinkerer Gizlock|1
+melee|Maraudon|11783|86.5
+melee|Maraudon|11784|288.0
+melee|Maraudon|11789|89.0
+melee|Maraudon|11790|410.0
+melee|Maraudon|11791|410.0
+melee|Maraudon|11792|307.5
+melee|Maraudon|11793|307.5
+melee|Maraudon|11794|307.5
+melee|Maraudon|12201|394.0
+melee|Maraudon|12203|334.5
+melee|Maraudon|12206|246.0
+melee|Maraudon|12207|278.0
+melee|Maraudon|12219|262.0
+melee|Maraudon|12220|270.5
+melee|Maraudon|12221|307.5
+melee|Maraudon|12222|307.5
+melee|Maraudon|12223|246.0
+melee|Maraudon|12224|246.0
+melee|Maraudon|12225|325.0
+melee|Maraudon|12236|307.5
+melee|Maraudon|12237|1186.9
+melee|Maraudon|12258|316.0
+melee|Maraudon|13141|307.5
+melee|Maraudon|13142|307.5
+melee|Maraudon|13282|316.0
+melee|Maraudon|13323|288.0
+melee|Maraudon|13533|236.5
+melee|Maraudon|13596|334.5
+melee|Maraudon|13601|334.5
 share|Scholomance|0.339
 spawn|Scholomance|1853|Darkmaster Gandling|0
 spawn|Scholomance|10432|Vectus|1
@@ -302,6 +555,41 @@ spawn|Scholomance|11622|Rattlegore|1
 spawn|Scholomance|14512|Corrupted Spirit|0
 spawn|Scholomance|14513|Malicious Spirit|0
 spawn|Scholomance|16118|Kormok|0
+melee|Scholomance|1853|286.2
+melee|Scholomance|10432|506.2
+melee|Scholomance|10433|675.0
+melee|Scholomance|10469|425.1
+melee|Scholomance|10470|317.3
+melee|Scholomance|10471|406.6
+melee|Scholomance|10472|425.1
+melee|Scholomance|10476|406.6
+melee|Scholomance|10477|425.1
+melee|Scholomance|10478|480.0
+melee|Scholomance|10486|725.0
+melee|Scholomance|10487|430.9
+melee|Scholomance|10488|900.0
+melee|Scholomance|10489|442.7
+melee|Scholomance|10491|425.1
+melee|Scholomance|10495|459.6
+melee|Scholomance|10498|442.0
+melee|Scholomance|10499|430.9
+melee|Scholomance|10500|434.8
+melee|Scholomance|10502|731.2
+melee|Scholomance|10503|572.5
+melee|Scholomance|10504|726.0
+melee|Scholomance|10505|562.5
+melee|Scholomance|10506|1350.0
+melee|Scholomance|10507|847.0
+melee|Scholomance|10508|466.0
+melee|Scholomance|10901|484.0
+melee|Scholomance|11257|446.0
+melee|Scholomance|11261|1327.3
+melee|Scholomance|11551|119.0
+melee|Scholomance|11582|425.1
+melee|Scholomance|11622|801.5
+melee|Scholomance|14512|591.5
+melee|Scholomance|14513|591.5
+melee|Scholomance|16118|879.1
 share|Stratholme|0.273
 spawn|Stratholme|10381|Ravaged Cadaver|30
 spawn|Stratholme|10382|Mangled Cadaver|35
@@ -358,6 +646,51 @@ spawn|Stratholme|11121|Black Guard Swordsmith|0
 spawn|Stratholme|11142|Undead Postman|0
 spawn|Stratholme|11143|Postmaster Malown|0
 spawn|Stratholme|14684|Balzaphon|1
+melee|Stratholme|10381|417.5
+melee|Stratholme|10382|398.0
+melee|Stratholme|10390|185.1
+melee|Stratholme|10391|197.5
+melee|Stratholme|10393|1947.4
+melee|Stratholme|10394|411.2
+melee|Stratholme|10405|552.5
+melee|Stratholme|10406|575.1
+melee|Stratholme|10407|599.2
+melee|Stratholme|10408|437.5
+melee|Stratholme|10409|457.8
+melee|Stratholme|10412|457.9
+melee|Stratholme|10413|479.4
+melee|Stratholme|10414|690.6
+melee|Stratholme|10416|719.1
+melee|Stratholme|10417|744.8
+melee|Stratholme|10418|437.6
+melee|Stratholme|10421|425.9
+melee|Stratholme|10424|446.0
+melee|Stratholme|10426|446.0
+melee|Stratholme|10435|870.3
+melee|Stratholme|10436|798.6
+melee|Stratholme|10437|906.8
+melee|Stratholme|10438|536.0
+melee|Stratholme|10439|1107.7
+melee|Stratholme|10440|699.0
+melee|Stratholme|10463|437.6
+melee|Stratholme|10464|457.9
+melee|Stratholme|10516|421.2
+melee|Stratholme|10808|1508.9
+melee|Stratholme|10809|604.5
+melee|Stratholme|10811|731.2
+melee|Stratholme|10812|992.0
+melee|Stratholme|10955|155.5
+melee|Stratholme|10997|846.3
+melee|Stratholme|11030|146.9
+melee|Stratholme|11032|759.4
+melee|Stratholme|11043|653.6
+melee|Stratholme|11054|115.2
+melee|Stratholme|11058|1045.9
+melee|Stratholme|11082|113.9
+melee|Stratholme|11120|725.4
+melee|Stratholme|11142|383.5
+melee|Stratholme|11143|927.0
+melee|Stratholme|14684|12.5
 share|Sunken Temple|0.369
 spawn|Sunken Temple|5226|Murk Worm|17.5
 spawn|Sunken Temple|5228|Saturated Ooze|5
@@ -410,6 +743,17 @@ spawn|Sunken Temple|224255|Nightmare Scalebane|9.5
 spawn|Sunken Temple|224258|Atal'ai High Priest|1.5
 spawn|Sunken Temple|224259|Atal'ai Deathwalker|7
 spawn|Sunken Temple|224260|Atal'ai Corpse Eater|5.57
+melee|Sunken Temple|5277|624.2
+melee|Sunken Temple|5710|624.2
+melee|Sunken Temple|8324|121.5
+melee|Sunken Temple|8437|121.5
+melee|Sunken Temple|8438|307.5
+melee|Sunken Temple|8440|8.5
+melee|Sunken Temple|8497|307.5
+melee|Sunken Temple|8656|43.0
+melee|Sunken Temple|8657|143.2
+melee|Sunken Temple|8658|134.0
+melee|Sunken Temple|224255|624.2
 share|Uldaman|0.509
 spawn|Uldaman|2748|Archaedas|1
 spawn|Uldaman|4848|Shadowforge Darkcaster|2
@@ -438,6 +782,33 @@ spawn|Uldaman|7396|Earthen Stonebreaker|24
 spawn|Uldaman|7397|Earthen Stonecarver|7
 spawn|Uldaman|7405|Deadly Cleft Scorpid|10
 spawn|Uldaman|10120|Vault Warder|4
+melee|Uldaman|2748|247.6
+melee|Uldaman|4848|180.8
+melee|Uldaman|4849|194.6
+melee|Uldaman|4853|181.0
+melee|Uldaman|4854|204.6
+melee|Uldaman|4855|194.6
+melee|Uldaman|4857|269.4
+melee|Uldaman|4860|243.3
+melee|Uldaman|6906|68.3
+melee|Uldaman|6907|65.2
+melee|Uldaman|6908|65.2
+melee|Uldaman|6910|121.2
+melee|Uldaman|7011|86.5
+melee|Uldaman|7012|68.8
+melee|Uldaman|7023|253.9
+melee|Uldaman|7030|130.7
+melee|Uldaman|7091|307.5
+melee|Uldaman|7206|251.4
+melee|Uldaman|7228|293.3
+melee|Uldaman|7290|194.6
+melee|Uldaman|7291|81.8
+melee|Uldaman|7320|215.4
+melee|Uldaman|7321|189.0
+melee|Uldaman|7396|107.5
+melee|Uldaman|7397|94.5
+melee|Uldaman|7405|75.3
+melee|Uldaman|10120|264.0
 share|Zul'Farrak|0.257
 spawn|Zul'Farrak|5648|Sandfury Shadowcaster|19.67
 spawn|Zul'Farrak|5649|Sandfury Blood Drinker|46.5
@@ -472,3 +843,767 @@ spawn|Zul'Farrak|8877|Sandfury Zealot|0
 spawn|Zul'Farrak|10080|Sandarr Dunereaver|2
 spawn|Zul'Farrak|10081|Dustwraith|4
 spawn|Zul'Farrak|10082|Zerillis|1
+melee|Zul'Farrak|5648|165.2
+melee|Zul'Farrak|5649|215.4
+melee|Zul'Farrak|5650|200.5
+melee|Zul'Farrak|7246|215.3
+melee|Zul'Farrak|7247|215.3
+melee|Zul'Farrak|7267|299.2
+melee|Zul'Farrak|7268|231.4
+melee|Zul'Farrak|7271|217.1
+melee|Zul'Farrak|7272|233.5
+melee|Zul'Farrak|7273|314.3
+melee|Zul'Farrak|7274|287.4
+melee|Zul'Farrak|7275|231.1
+melee|Zul'Farrak|7276|89.0
+melee|Zul'Farrak|7286|307.5
+melee|Zul'Farrak|7604|109.9
+melee|Zul'Farrak|7605|201.2
+melee|Zul'Farrak|7606|73.2
+melee|Zul'Farrak|7608|93.5
+melee|Zul'Farrak|7787|81.1
+melee|Zul'Farrak|7788|107.7
+melee|Zul'Farrak|7789|307.5
+melee|Zul'Farrak|7795|196.5
+melee|Zul'Farrak|7796|233.5
+melee|Zul'Farrak|7797|323.3
+melee|Zul'Farrak|8095|243.3
+melee|Zul'Farrak|8120|276.0
+melee|Zul'Farrak|8127|371.0
+melee|Zul'Farrak|8156|261.8
+melee|Zul'Farrak|8876|88.1
+melee|Zul'Farrak|8877|107.7
+melee|Zul'Farrak|10080|219.9
+melee|Zul'Farrak|10081|219.9
+melee|Zul'Farrak|10082|219.9
+rank|598|0
+rank|622|1
+rank|634|1
+rank|636|1
+rank|639|1
+rank|641|1
+rank|642|1
+rank|644|1
+rank|645|1
+rank|646|1
+rank|647|1
+rank|657|1
+rank|721|0
+rank|883|0
+rank|1412|0
+rank|1663|1
+rank|1666|1
+rank|1696|1
+rank|1706|1
+rank|1707|1
+rank|1708|1
+rank|1711|1
+rank|1715|1
+rank|1716|1
+rank|1717|1
+rank|1720|1
+rank|1725|1
+rank|1729|1
+rank|1731|1
+rank|1732|1
+rank|1763|1
+rank|2110|0
+rank|2529|1
+rank|2748|1
+rank|2914|0
+rank|3586|1
+rank|3636|1
+rank|3637|1
+rank|3640|1
+rank|3653|1
+rank|3669|1
+rank|3670|1
+rank|3671|1
+rank|3673|1
+rank|3674|1
+rank|3678|1
+rank|3679|0
+rank|3835|0
+rank|3840|1
+rank|3849|1
+rank|3850|1
+rank|3851|1
+rank|3853|1
+rank|3854|1
+rank|3855|1
+rank|3857|1
+rank|3859|1
+rank|3861|1
+rank|3862|1
+rank|3863|1
+rank|3864|1
+rank|3865|1
+rank|3866|1
+rank|3868|1
+rank|3872|1
+rank|3873|1
+rank|3875|1
+rank|3877|1
+rank|3886|1
+rank|3887|1
+rank|3914|1
+rank|3927|1
+rank|3947|1
+rank|3974|1
+rank|3975|1
+rank|3976|1
+rank|3977|1
+rank|3981|0
+rank|3983|1
+rank|4075|0
+rank|4076|0
+rank|4274|1
+rank|4275|1
+rank|4278|1
+rank|4279|1
+rank|4283|1
+rank|4286|1
+rank|4287|1
+rank|4288|1
+rank|4289|1
+rank|4290|1
+rank|4291|1
+rank|4292|1
+rank|4293|1
+rank|4294|1
+rank|4295|1
+rank|4296|1
+rank|4297|1
+rank|4298|1
+rank|4299|1
+rank|4300|1
+rank|4301|1
+rank|4302|1
+rank|4303|1
+rank|4304|1
+rank|4306|1
+rank|4308|0
+rank|4416|0
+rank|4417|1
+rank|4418|1
+rank|4420|1
+rank|4421|1
+rank|4422|1
+rank|4424|1
+rank|4425|1
+rank|4427|1
+rank|4428|1
+rank|4435|1
+rank|4436|1
+rank|4437|1
+rank|4438|1
+rank|4440|1
+rank|4442|1
+rank|4444|0
+rank|4508|1
+rank|4510|0
+rank|4511|1
+rank|4512|1
+rank|4514|1
+rank|4515|1
+rank|4516|1
+rank|4517|1
+rank|4518|1
+rank|4519|1
+rank|4520|1
+rank|4522|1
+rank|4523|1
+rank|4525|1
+rank|4530|1
+rank|4531|1
+rank|4532|1
+rank|4538|1
+rank|4539|1
+rank|4540|1
+rank|4541|1
+rank|4542|1
+rank|4543|1
+rank|4623|1
+rank|4625|0
+rank|4787|0
+rank|4798|1
+rank|4799|1
+rank|4805|1
+rank|4807|1
+rank|4809|1
+rank|4810|1
+rank|4811|1
+rank|4812|1
+rank|4813|1
+rank|4814|1
+rank|4815|1
+rank|4818|1
+rank|4819|1
+rank|4820|1
+rank|4821|1
+rank|4822|1
+rank|4823|1
+rank|4824|1
+rank|4825|1
+rank|4827|1
+rank|4829|1
+rank|4830|1
+rank|4831|1
+rank|4832|1
+rank|4842|1
+rank|4847|1
+rank|4848|1
+rank|4849|1
+rank|4850|1
+rank|4851|1
+rank|4852|1
+rank|4853|1
+rank|4854|1
+rank|4855|1
+rank|4857|1
+rank|4860|1
+rank|4861|1
+rank|4863|1
+rank|4887|1
+rank|5048|1
+rank|5053|0
+rank|5055|0
+rank|5056|1
+rank|5058|0
+rank|5226|1
+rank|5228|1
+rank|5256|1
+rank|5259|1
+rank|5267|1
+rank|5270|1
+rank|5271|1
+rank|5273|1
+rank|5277|1
+rank|5280|1
+rank|5283|1
+rank|5291|1
+rank|5648|1
+rank|5649|1
+rank|5650|1
+rank|5708|1
+rank|5709|1
+rank|5710|1
+rank|5711|1
+rank|5712|1
+rank|5713|1
+rank|5714|1
+rank|5715|1
+rank|5716|1
+rank|5717|1
+rank|5719|1
+rank|5722|1
+rank|5755|1
+rank|5756|1
+rank|5761|1
+rank|5775|1
+rank|5912|1
+rank|5914|0
+rank|6035|1
+rank|6145|0
+rank|6168|1
+rank|6206|1
+rank|6207|0
+rank|6211|1
+rank|6212|1
+rank|6218|1
+rank|6219|1
+rank|6220|1
+rank|6222|0
+rank|6223|1
+rank|6224|0
+rank|6225|1
+rank|6226|1
+rank|6227|1
+rank|6228|1
+rank|6229|1
+rank|6230|1
+rank|6232|1
+rank|6233|1
+rank|6234|1
+rank|6235|1
+rank|6243|1
+rank|6329|1
+rank|6391|1
+rank|6392|1
+rank|6407|1
+rank|6426|1
+rank|6427|1
+rank|6487|1
+rank|6488|1
+rank|6489|1
+rank|6490|1
+rank|6547|0
+rank|6906|1
+rank|6907|1
+rank|6908|1
+rank|6910|1
+rank|6912|0
+rank|7011|0
+rank|7012|0
+rank|7022|1
+rank|7023|1
+rank|7030|1
+rank|7076|0
+rank|7077|0
+rank|7078|0
+rank|7079|1
+rank|7175|0
+rank|7206|1
+rank|7246|1
+rank|7247|1
+rank|7267|1
+rank|7268|1
+rank|7269|0
+rank|7271|1
+rank|7272|1
+rank|7274|1
+rank|7290|1
+rank|7291|1
+rank|7309|0
+rank|7320|1
+rank|7321|1
+rank|7327|1
+rank|7328|1
+rank|7329|1
+rank|7332|1
+rank|7333|0
+rank|7334|0
+rank|7335|1
+rank|7337|1
+rank|7341|1
+rank|7342|1
+rank|7343|0
+rank|7344|0
+rank|7345|1
+rank|7346|0
+rank|7347|1
+rank|7348|1
+rank|7352|1
+rank|7353|1
+rank|7354|1
+rank|7357|1
+rank|7358|1
+rank|7396|0
+rank|7397|0
+rank|7405|0
+rank|7603|0
+rank|7604|1
+rank|7605|1
+rank|7606|1
+rank|7607|1
+rank|7608|1
+rank|7795|1
+rank|7797|1
+rank|7800|1
+rank|7849|0
+rank|7850|0
+rank|7897|0
+rank|7998|1
+rank|8095|1
+rank|8120|1
+rank|8127|1
+rank|8130|1
+rank|8257|0
+rank|8311|0
+rank|8318|0
+rank|8319|0
+rank|8336|1
+rank|8384|1
+rank|8516|0
+rank|8567|1
+rank|8662|0
+rank|8696|0
+rank|8767|0
+rank|8886|0
+rank|8889|1
+rank|8890|1
+rank|8891|1
+rank|8892|1
+rank|8893|1
+rank|8894|1
+rank|8895|1
+rank|8896|0
+rank|8897|0
+rank|8898|1
+rank|8899|1
+rank|8900|0
+rank|8901|0
+rank|8902|0
+rank|8903|1
+rank|8904|0
+rank|8905|1
+rank|8906|1
+rank|8907|1
+rank|8908|1
+rank|8909|1
+rank|8910|1
+rank|8911|1
+rank|8912|1
+rank|8913|1
+rank|8914|1
+rank|8915|0
+rank|8916|0
+rank|8920|0
+rank|8921|0
+rank|8922|0
+rank|8923|1
+rank|8929|1
+rank|8982|1
+rank|8983|1
+rank|9016|1
+rank|9017|1
+rank|9018|1
+rank|9019|1
+rank|9020|1
+rank|9021|1
+rank|9022|1
+rank|9023|1
+rank|9024|1
+rank|9025|1
+rank|9033|1
+rank|9034|1
+rank|9035|1
+rank|9036|1
+rank|9037|1
+rank|9038|1
+rank|9039|1
+rank|9040|1
+rank|9041|1
+rank|9042|1
+rank|9045|1
+rank|9056|1
+rank|9096|1
+rank|9097|1
+rank|9098|1
+rank|9156|1
+rank|9196|1
+rank|9197|1
+rank|9198|1
+rank|9199|1
+rank|9200|1
+rank|9201|1
+rank|9216|1
+rank|9217|1
+rank|9218|1
+rank|9219|1
+rank|9236|1
+rank|9237|1
+rank|9239|1
+rank|9240|1
+rank|9241|1
+rank|9257|1
+rank|9258|1
+rank|9259|1
+rank|9260|1
+rank|9261|1
+rank|9262|1
+rank|9263|1
+rank|9264|1
+rank|9265|1
+rank|9266|1
+rank|9267|1
+rank|9268|1
+rank|9269|1
+rank|9319|1
+rank|9416|0
+rank|9499|1
+rank|9500|1
+rank|9502|1
+rank|9503|0
+rank|9543|1
+rank|9545|0
+rank|9547|0
+rank|9554|1
+rank|9568|1
+rank|9583|1
+rank|9596|1
+rank|9676|0
+rank|9677|1
+rank|9678|1
+rank|9679|1
+rank|9680|1
+rank|9681|1
+rank|9692|1
+rank|9693|1
+rank|9696|0
+rank|9701|0
+rank|9716|1
+rank|9717|1
+rank|9718|1
+rank|9736|1
+rank|9816|1
+rank|9817|1
+rank|9818|1
+rank|9819|1
+rank|9938|1
+rank|9956|0
+rank|10000|1
+rank|10043|1
+rank|10080|1
+rank|10081|1
+rank|10082|1
+rank|10083|1
+rank|10116|0
+rank|10117|0
+rank|10120|1
+rank|10177|0
+rank|10220|1
+rank|10221|0
+rank|10257|1
+rank|10299|1
+rank|10316|0
+rank|10317|1
+rank|10318|1
+rank|10319|1
+rank|10363|1
+rank|10366|1
+rank|10371|1
+rank|10372|1
+rank|10374|1
+rank|10375|0
+rank|10376|1
+rank|10381|1
+rank|10382|1
+rank|10384|1
+rank|10385|1
+rank|10387|0
+rank|10390|0
+rank|10391|0
+rank|10393|1
+rank|10398|1
+rank|10399|0
+rank|10400|1
+rank|10405|1
+rank|10406|1
+rank|10407|1
+rank|10408|1
+rank|10409|1
+rank|10411|0
+rank|10412|1
+rank|10413|1
+rank|10414|1
+rank|10415|1
+rank|10416|1
+rank|10417|1
+rank|10418|1
+rank|10419|1
+rank|10420|1
+rank|10421|1
+rank|10422|1
+rank|10423|1
+rank|10424|1
+rank|10425|1
+rank|10426|1
+rank|10430|1
+rank|10432|1
+rank|10433|1
+rank|10435|1
+rank|10436|1
+rank|10437|1
+rank|10438|1
+rank|10440|1
+rank|10463|1
+rank|10464|1
+rank|10469|1
+rank|10470|1
+rank|10471|1
+rank|10472|1
+rank|10475|1
+rank|10476|1
+rank|10477|1
+rank|10478|1
+rank|10480|0
+rank|10481|0
+rank|10485|0
+rank|10486|1
+rank|10487|1
+rank|10488|1
+rank|10489|1
+rank|10491|1
+rank|10495|1
+rank|10498|1
+rank|10499|1
+rank|10500|1
+rank|10502|1
+rank|10503|1
+rank|10504|1
+rank|10505|1
+rank|10507|1
+rank|10508|1
+rank|10509|1
+rank|10516|1
+rank|10558|1
+rank|10596|1
+rank|10678|0
+rank|10740|1
+rank|10762|1
+rank|10799|0
+rank|10809|1
+rank|10811|1
+rank|10812|1
+rank|10814|1
+rank|10899|1
+rank|10901|1
+rank|10917|0
+rank|10997|1
+rank|11032|1
+rank|11043|1
+rank|11073|0
+rank|11082|1
+rank|11257|1
+rank|11261|1
+rank|11318|1
+rank|11319|1
+rank|11320|1
+rank|11321|1
+rank|11322|1
+rank|11323|1
+rank|11324|1
+rank|11441|1
+rank|11444|1
+rank|11445|1
+rank|11446|1
+rank|11448|1
+rank|11450|1
+rank|11451|1
+rank|11452|1
+rank|11453|1
+rank|11454|1
+rank|11455|1
+rank|11456|1
+rank|11457|1
+rank|11458|1
+rank|11459|1
+rank|11461|1
+rank|11462|1
+rank|11464|1
+rank|11465|1
+rank|11466|1
+rank|11467|1
+rank|11469|1
+rank|11470|1
+rank|11471|1
+rank|11472|1
+rank|11473|1
+rank|11475|1
+rank|11476|0
+rank|11477|0
+rank|11480|1
+rank|11483|1
+rank|11484|1
+rank|11486|1
+rank|11487|1
+rank|11488|1
+rank|11489|1
+rank|11490|1
+rank|11491|1
+rank|11492|1
+rank|11496|1
+rank|11501|1
+rank|11517|1
+rank|11518|1
+rank|11519|1
+rank|11520|1
+rank|11551|1
+rank|11582|1
+rank|11622|1
+rank|11784|1
+rank|11789|0
+rank|11790|1
+rank|11791|1
+rank|11792|1
+rank|11793|1
+rank|11794|1
+rank|11834|0
+rank|12201|1
+rank|12203|1
+rank|12206|1
+rank|12207|1
+rank|12216|0
+rank|12217|0
+rank|12218|0
+rank|12219|1
+rank|12220|1
+rank|12221|1
+rank|12222|1
+rank|12223|1
+rank|12224|1
+rank|12225|1
+rank|12236|1
+rank|12237|1
+rank|12242|1
+rank|12243|1
+rank|12258|1
+rank|12902|1
+rank|12944|0
+rank|13021|1
+rank|13022|0
+rank|13036|0
+rank|13141|1
+rank|13142|1
+rank|13160|0
+rank|13196|1
+rank|13197|1
+rank|13276|0
+rank|13280|1
+rank|13282|1
+rank|13285|1
+rank|13321|0
+rank|13323|1
+rank|13596|1
+rank|13599|0
+rank|13601|1
+rank|13743|0
+rank|13876|0
+rank|13916|0
+rank|14303|1
+rank|14308|1
+rank|14321|1
+rank|14322|1
+rank|14323|1
+rank|14324|1
+rank|14325|1
+rank|14326|1
+rank|14327|1
+rank|14338|0
+rank|14349|1
+rank|14354|1
+rank|14358|1
+rank|14361|0
+rank|14368|1
+rank|14369|1
+rank|14371|1
+rank|14381|1
+rank|14382|1
+rank|14383|1
+rank|14386|0
+rank|14398|1
+rank|14399|1
+rank|14400|0
+rank|14646|0
+rank|14682|1
+rank|14684|1
+rank|14686|1
+rank|14690|1
+rank|14695|1
+rank|14861|1
+rank|15384|0
+rank|15549|0
+rank|15556|0
+rank|15560|0
+rank|15578|0
+rank|15593|0
+rank|15607|0
+rank|16032|0
+rank|16044|0
+rank|16045|0
+rank|16046|0
+rank|16047|0
+rank|16048|0
+rank|16079|0
+rank|16100|0

@@ -11,6 +11,78 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Classic melee damage, 17 December 2026
+
+Source: the cmangos classic world database (classic-db `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`), table
+`creature_template`: mean of `MinMeleeDmg` and `MaxMeleeDmg` times `DamageMultiplier`, a swing. Compared with each
+creature's median logged melee hit before armor (`raw`) in Chris's dungeon history of 7 November to 17 December 2026,
+creatures with 3 or more logged pulls. Logged over classic hit, median and mean absolute deviation of the log ratio:
+
+| Classic entry | Creatures | Levels | Logged over classic | Mean abs. log deviation |
+|---|---:|---|---:|---:|
+| Damage multiplier above 1 | 164 | 13 to 46 | 1.18 | 0.06 |
+| Damage multiplier 1, swing time a whole number of tenths of a second | 55 | 17 to 48 | 1.17 | 0.26 |
+| Damage multiplier 1, other swing times (1,325 to 1,710 ms) | 5 | 20 to 40 | 0.65 | 0.55 |
+
+The ratio is the same in every level band (1.18 at 15 to 30, 30 to 40, 40 to 45 and 45 to 48) and for elite and
+ordinary creatures; Uldaman's 14 elites give 1.20 with a deviation of 0.08 and Zul'Farrak's 4 give 1.19. The second
+row is mostly Maraudon, whose classic entries repeat one damage range over many creatures (Celebrian Dryad at 45 and
+Primordial Behemoth at 48 both 269 to 346); it is unbiased but spread. The five creatures of the third row swung every
+2.0 s in the logs against their classic 1.3 to 1.7 s, so their entries are generated, not measured. Every Sunken
+Temple creature but 11 of 51 has such a swing time (1,183 to 1,258 ms), so most of Sunken Temple keeps the template
+hits. Bosses: 1.20 (27 under level 30, deviation 0.05), 1.16 (16 at 30 to 39, 0.08), 1.24 (23 at 40 and up, 0.18), against
+0.23 for the dungeon trash hit times the classic ratio at 40 and up ("Boss melee", 16 December). Of the 8 creatures with
+20 or more landed swings whose classic swing time is not a whole number of tenths, 7 swung every 2.0 to 2.3 s in the
+logs (the Vilebranch trolls of the Hinterlands, 1,258 ms in the classic data, among them).
+
+`upcoming_dungeons` now gives a projected creature that the enemy profiles have not measured its classic damage per
+2.0 s swing times `CLASSIC_HIT` (1.18), when its classic swing time is a whole number of tenths
+(`dungeon_spawn_build.measured_speed`; `melee` lines of `config/dungeon_spawns.txt`). Before, it took the hit of the
+recorded enemy it replaced, grown by level, so every unmeasured creature of a dungeon hit like the template's mix.
+
+Bosses of Forever's own dungeons over their dungeon's median elite trash hit (trash classed by health,
+`non_elite`): Krol'dok Stronghold 2.11, 1.45, 1.81; The Drowned City 2.37, 2.45, 2.13, 1.82; Atal'Byzal 2.10; Alcaz
+Prison 2.06, 2.43, 1.58, 3.08, 2.93. Median 2.1 (`FOREVER_BOSS_RATIO`), 2.10 over the 8 recorded before Alcaz Prison.
+Before, such a boss kept the template boss's hit grown by level (Alcaz Prison held out: 424 to 608 against 466 to 906
+logged; now 700).
+
+Ordinary share of Forever's own dungeons (bosses left out): Alcaz Prison 0.00 (191 enemies), Atal'Byzal 0.00 (40),
+Krol'dok Stronghold 0.13 (454), The Drowned City 0.31 (412), pooled 0.17 (`FOREVER_ORDINARY`). The projection of a
+dungeon without classic placements aims at that share; before it kept the templates' 0.40. Template enemies from
+classic dungeons outside the catalog (Scarlet Monastery, Razorfen Downs) are classed by their classic rank (`rank`
+lines, every creature placed in a classic five-player dungeon) before the health rule.
+
+Held-out first visits (`pipeline/holdout_trials.run_rows`, dungeon source only, advice only, 20 runs per shape,
+template export Alcaz Prison snapshot 280, the installed RotationData.lua of 17 December, `TZ=America/New_York`,
+`PYTHONHASHSEED=0`). Damage taken per second of the dungeon prediction against the log, before and after:
+
+| Run | 2-4 attackers | 5+ attackers | Single boss |
+|---|---|---|---|
+| Uldaman, 5 December (9, 16, 5 own pulls) | -40.2% / -24.9% | -1.0% / +32.3% | -24.6% / -22.8% |
+| Zul'Farrak, 8 December (1, 1, 1) | -20.7% / -31.6% | +24.6% / +13.6% | +79.6% / +47.8% |
+| Maraudon, 14 December (25, 21, 3) | -25.5% / -15.2% | -5.6% / +3.2% | -1.3% / -7.9% |
+| Alcaz Prison, 15 December (8, 10, 7) | -3.0% / -2.6% | -19.7% / -16.3% | -34.5% / -26.8% |
+
+Over the bands with 5 or more own pulls, weighted by them: 2-4 attackers -24.4% to -14.9%, 5+ -7.0% (mean absolute
+7.0%) to +9.0% (15.9%), single bosses -30.4% to -25.1%. Against the run's own pulls played with the same advice: 2-4
+-19.9% to -9.5%, 5+ -9.6% to +5.7%, single bosses -31.2% to -26.0%. Classic hits alone moved 2-4 to -14.9% and 5+ to
++8.3%; the Forever share took Alcaz Prison's 5+ from -19.7% to -16.3%; the Forever boss ratio its bosses from -34.5% to
+-26.8%.
+
+Uldaman's 5+ pulls go from -1% to +32%. Before, two errors cancelled there: the templates of 5 December came from
+dungeons 4 to 8 levels lower (Scarlet Monastery, Razorfen Downs, The Drowned City) and their hits grown by level ran
+low, while the projection drew only from the catalog, which leaves out creatures under level 40: 52% of Uldaman's
+classic placements are not in it (Cleft Scorpids, Stonevault Oracles and Rockchewers at 35 to 39), so the projected
+packs are made of the dungeon's hardest creatures. Sunken Temple has 24% of its placements outside the catalog, 22 of
+those 24 points Slime Maggots (ordinary, 45 to 46); Maraudon 28%; Blackrock Depths 32%, mostly Anvilrage Reservists.
+The remaining single-boss error is the boss pulls' adds: Alcaz Prison's boss pulls had 4.8 adds alive 2.6 enemy
+seconds a second against the projection's 3.6 and 1.9 (Overseer Wrex's waves of 17), which no catalog gives.
+
+The accuracy benchmark's first-visit leg (the fixture's 7 Maraudon pulls of 5 or more attackers) moved from +3.1% to
++12.7% in damage taken. Its pulls take 8% less a second than the run's 21 pulls of that band (101 against 110 per
+second), so the same prediction that moved from -5.6% to +3.2% on all 21 moved from +3.1% to +12.7% on the 7; the
+baseline was updated.
+
 ## Spawn counts in projected dungeons, 17 December 2026
 
 Source: the cmangos classic world database (classic-db `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`), tables

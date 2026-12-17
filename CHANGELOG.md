@@ -2,6 +2,12 @@
 
 ## 2026-12-17
 
+- Projected dungeons give an unmeasured creature its classic melee damage times 1.18 (`upcoming_dungeons.CLASSIC_HIT`;
+  `melee` lines of `config/dungeon_spawns.txt`, left out for creatures whose classic swing time is a generated one),
+  give a boss of Forever's own dungeons 2.1 times the dungeon's trash hit (`FOREVER_BOSS_RATIO`), and aim a Forever
+  dungeon's ordinary share at 0.17 (`FOREVER_ORDINARY`, `ordinary_target`). `non_elite` reads the classic class of
+  creatures placed in classic dungeons (`rank` lines). Accuracy benchmark baseline updated: first-visit damage taken
+  +3.1% to +12.7% on the fixture's 7 pulls, -5.6% to +3.2% on the run's 21 pulls of that band.
 - Projected dungeons draw their trash in proportion to each creature's placements in the classic world database
   (`config/dungeon_spawns.txt`, written by `pipeline/dungeon_spawn_build.py`), and their share of ordinary enemies
   follows the dungeon's share of ordinary placements in either direction (`upcoming_dungeons.load_spawns`,

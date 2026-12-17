@@ -14,6 +14,7 @@ Hit size, speed and swing rate come from the creature's kind profile when the lo
 Otherwise the replaced enemy's hit grows by the logs' 4.6% per level, and speed and swing rate are the pooled ones.
 Health is described in health().
 """
+import functools
 import hashlib
 import math
 import random
@@ -63,6 +64,23 @@ ORDINARY_HP = 0.40
 # that are: Zul'Farrak 0.32 against 0.25, Uldaman 0.50 against 0.375 (14 December 2026). Two dungeons, so a
 # judgement as much as a measurement. Used only for a dungeon without classic placements (Alcaz Prison, Blackmaw Hold).
 KIND_TO_PULL = 1.3
+# The share of ordinary enemies in a dungeon of Forever's own (no classic placements): pooled over the recorded
+# ones, Alcaz Prison 0.00 (191 enemies), Atal'Byzal 0.00 (40), Krol'dok Stronghold 0.13 (454) and The Drowned City
+# 0.31 (412), bosses left out, 17 December 2026. The classic dungeons Chris ran averaged 0.33. Before this the
+# projection of Alcaz Prison kept the templates' 0.40 (docs/parser-validation.md, "Classic melee damage").
+FOREVER_ORDINARY = 0.17
+# A boss of Forever's own (no classic data) hits this many times its dungeon's median elite trash hit: median of the
+# 13 recorded ones, 1.45 to 3.08, in Krol'dok Stronghold (3), The Drowned City (4), Atal'Byzal (1) and Alcaz Prison
+# (5), 17 December 2026; 2.10 over the 8 recorded before Alcaz Prison. The classic bosses run 1.0 to 1.7
+# (docs/parser-validation.md, "Classic melee damage").
+FOREVER_BOSS_RATIO = 2.1
+# A creature's logged melee hit before armor over its classic melee damage per swing (creature_template MinMeleeDmg
+# and MaxMeleeDmg times DamageMultiplier). Median over the 224 creatures of the dungeon history of 7 November to 17
+# December 2026 with 3 or more logged pulls, 17 December 2026: 1.18 at every level band from 15 to 48 for elite and
+# ordinary trash alike, Uldaman 1.20 and Zul'Farrak 1.19 with a spread of 0.02 to 0.08 in log, Maraudon 0.94 with a
+# spread of 0.29; bosses 1.20 (27 under level 30), 1.16 (16 at 30 to 39) and 1.24 (23 at 40 and up)
+# (docs/parser-validation.md, "Classic melee damage").
+CLASSIC_HIT = 1.18
 
 
 def measurements(path, before):
@@ -82,6 +100,12 @@ def measurements(path, before):
     return out
 
 
+def ordinary_target(dungeon, shares):
+    """The ordinary share a dungeon's projection aims at: its placements' share (load_spawns), or FOREVER_ORDINARY
+    for a dungeon of Forever's own."""
+    return shares.get(dungeon, FOREVER_ORDINARY)
+
+
 def load_spawns(path=SPAWNS):
     """({dungeon: {creature id: placements}}, {dungeon: ordinary share}) from config/dungeon_spawns.txt."""
     counts: dict[str, dict[int, float]] = {}
@@ -98,11 +122,36 @@ def load_spawns(path=SPAWNS):
     return counts, shares
 
 
+def load_classic_hits(path=SPAWNS):
+    """{dungeon: {creature id: classic melee damage per 2.0 second swing}} from config/dungeon_spawns.txt."""
+    out: dict[str, dict[int, float]] = {}
+    if Path(path).exists():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.startswith("melee|"):
+                _, dungeon, npc, hit = line.split("|")
+                out.setdefault(dungeon, {})[int(npc)] = float(hit)
+    return out
+
+
+@functools.cache
+def classic_classes(path=SPAWNS):
+    """{creature id: elite} for the creatures placed in classic five-player dungeons (config/dungeon_spawns.txt)."""
+    out: dict[int, bool] = {}
+    if Path(path).exists():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.startswith("rank|"):
+                _, npc, elite = line.split("|")
+                out[int(npc)] = elite == "1"
+    return out
+
+
 def load_catalog(path=CATALOG, *, before=None):
     """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range. Each
-    creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements."""
+    creature carries its placements in the dungeon (`spawns`) when the dungeon has classic placements, and its classic
+    melee damage per 2.0 second swing (`classic_hit`) when the classic data has it."""
     observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
     spawns, _ = load_spawns(Path(path).with_name(SPAWNS.name))
+    classic = load_classic_hits(Path(path).with_name(SPAWNS.name))
     out: dict[str, list[dict]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
@@ -116,6 +165,8 @@ def load_catalog(path=CATALOG, *, before=None):
             boss=boss == "1" or name in BOSS_NAMES, hp=int(hp) if hp else None))
         if dungeon in spawns:
             out[dungeon][-1]["spawns"] = spawns[dungeon].get(int(npc), 0.0)
+        if classic.get(dungeon, {}).get(int(npc)):
+            out[dungeon][-1]["classic_hit"] = classic[dungeon][int(npc)]
         pairs = observed.get((int(zone), int(npc)))
         if pairs:
             creature = out[dungeon][-1]
@@ -154,9 +205,12 @@ def _health_curve(kinds, known):
 
 
 def non_elite(enemy, fit):
-    """Whether a recorded enemy is an ordinary (non-elite) creature: by the catalog when it lists the creature,
-    otherwise by health under NORMAL_SHARE of an elite's at its level (fit["elite"] grown by the curve's slope)."""
+    """Whether a recorded enemy is an ordinary (non-elite) creature: by the catalog when it lists the creature, else by
+    its classic class when it is placed in a classic dungeon, otherwise by health under NORMAL_SHARE of an elite's at
+    its level (fit["elite"] grown by the curve's slope)."""
     known = fit.get("classes", {}).get(enemy.get("id"))
+    if known is None:
+        known = classic_classes().get(enemy.get("id"))
     if known is not None:
         return not known
     if not enemy.get("hp") or not fit.get("elite") or not fit.get("curve"):
@@ -275,10 +329,14 @@ def _kind_record(kinds, profile, hit):
 
 
 def _projected_hit(enemy, creature, kinds, profile, scale):
-    """The creature's melee hit before armor: from its measured profile, else the recorded enemy's hit times scale
-    (growth by level and the elite change), else the pooled curve."""
-    # An unseen creature keeps the recorded enemy's hit grown by level. The pooled curve would not do: it is fit on
-    # outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it gives.
+    """The creature's melee hit before armor: from its measured profile, else its classic melee damage times
+    CLASSIC_HIT, else the recorded enemy's hit times scale (growth by level and the elite change), else the pooled
+    curve."""
+    if not profile and creature.get("classic_hit"):
+        return creature["classic_hit"] * CLASSIC_HIT
+    # An unseen creature without classic data keeps the recorded enemy's hit grown by level. The pooled curve would
+    # not do: it is fit on outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it
+    # gives.
     template_hit = enemy.get("raw") or (enemy.get("kind") or {}).get("hit")
     if not profile and template_hit:
         return template_hit * scale
@@ -365,13 +423,16 @@ def project(dungeon, creatures, rows, kinds, fit, ordinary_share=None):
     for key, row in rows:
         proj.pull(key, row)
     out = proj.out
-    # A boss not met in the logs hits as hard as the dungeon's projected elite trash times its classic melee over the
-    # trash's (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's
-    # hit, against 0.34 for the recorded boss it replaces grown by level (docs/validation/2026-12-16.md, "Boss melee").
+    # A boss not met in the logs takes its classic melee times CLASSIC_HIT (project_enemy). Without classic damage of
+    # its own it hits as hard as the dungeon's projected elite trash times its classic melee over the trash's
+    # (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's hit, against
+    # 0.34 for the recorded boss it replaces grown by level (docs/validation/2026-12-16.md, "Boss melee"). A boss of
+    # Forever's own takes FOREVER_BOSS_RATIO.
     trash_hit = median(proj.trash_hits) if proj.trash_hits else None
+    forever = dungeon not in load_spawns()[1]
     for k, j, e, creature, change in proj.bosses_seen:
-        ratio = boss_spells.melee_ratio(creature["id"])
-        if trash_hit and ratio and not measured_kind(kinds, creature["id"]):
+        ratio = boss_spells.melee_ratio(creature["id"]) or (FOREVER_BOSS_RATIO if forever else None)
+        if trash_hit and ratio and not creature.get("classic_hit") and not measured_kind(kinds, creature["id"]):
             out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio)
     _scale_pulls(rows, out)
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
@@ -532,7 +593,7 @@ def projected_sessions(sessions, kinds, catalog=None):
     for dungeon, creatures in sorted(catalog.items()):
         if dungeon in seen:
             continue
-        session = project(dungeon, creatures, rows, kinds, fit, shares.get(dungeon))
+        session = project(dungeon, creatures, rows, kinds, fit, ordinary_target(dungeon, shares))
         if session:
             session["health_fit"] = dict(ratio=round(fit["ratio"], 3), pairs=fit["pairs"])
             out[f"projected {dungeon}"] = session
