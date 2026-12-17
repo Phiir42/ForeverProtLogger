@@ -18,7 +18,7 @@ from pipeline.replay_defense import (
     with_recorded_swings as with_recorded_swings, melee_specials as melee_specials,
 )
 from pipeline.replay_validation import (
-    compare, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
+    compare, lowest_stats, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
     observed_threat as observed_threat,
 )
 from pipeline.priority_comparison import (
@@ -866,7 +866,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             setup = replace(setup, recorded_block_value=None)
         encounter = validation_encounter(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
-        lowest = ps.run_stats([r.lowest_share for r in results])
+        lowest = lowest_stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
         fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,

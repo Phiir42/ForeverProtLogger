@@ -55,6 +55,21 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_lowest_health_compares_each_trial_to_the_others(self):
+        stats = replay_validation.lowest_stats([0.25, 0.5, 0.75])
+        self.assertAlmostEqual(stats["trial_error"], (0.375 + 0 + 0.375) / 3)
+        self.assertNotIn("trial_error", replay_validation.lowest_stats([0.5]))
+        rows = [dict(index=i, log="example", health=dict(log_min=x, simulated_min=stats,
+                                                        exclusion=None if x is not None else "no opening"))
+                for i, x in enumerate((0.125, 0.25, None, 0.875))]
+        text = "\n".join(replay_validation._ogre_and_health_lines(rows))
+        self.assertIn("25.00 points", text)
+        self.assertIn("+8.33 points", text)
+        self.assertIn("example pull 0 reached 12.5%", text)
+        self.assertIn("example pull 3 reached 87.5%", text)
+        self.assertNotIn("example pull 1", text)
+        self.assertNotIn("example pull 2", text)
+
     def test_flight_uses_current_health_and_only_suppresses_generated_swings(self):
         enemy = mobs(name="Scarlet Soldier", hp=1000, leave=None)
         sheet = setup()
