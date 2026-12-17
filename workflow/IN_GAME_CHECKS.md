@@ -436,6 +436,8 @@ The 24 logs through 10 December could not settle these. Combat logging is on in 
   `workarounds.targets_instance` lists each clicked mob: which of `class`, `sex`, `power_type`, `power_max`,
   `family`, `creature_type`, `boss_mob`, `raid_marker` and the `spells` range and usable answers are plain, and
   `where` (map, position, subzone). `events_instance.plate_casts` above zero means enemy cast starts are visible.
+  `events_instance.reach` (0.5.142) shows whether Holy Strike's range on the target is plain in combat: let a
+  humanoid flee at low health to see it turn false.
 - [ ] **Percent markers.** `/fpl rotation marker`, then spend mana to below 30%: the left square should appear
   in combat with no error. Bring a target below 20% health: the right square should appear.
 - [ ] **Seal sound.** Cast a seal, `/fpl rotation sealsound`, then Judge in combat. A sound at the moment the
