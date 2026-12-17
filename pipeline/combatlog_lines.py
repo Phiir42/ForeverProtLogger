@@ -7,6 +7,8 @@ import os
 
 import yaml
 
+from pipeline import game_paths
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -33,10 +35,11 @@ F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE, F_NEUTRAL = 0x400, 0x800, 0x40, 0x20
 
 
 def read_constants(path=None):
-    """config/constants.yaml (or the file at path) as read, without the consumable buffs that
+    """config/constants.yaml with config/local.yaml over it and the game paths filled in (game_paths.complete),
+    or the file at path with only the game paths filled in; without the consumable buffs that
     fpl_common.load_constants adds."""
     with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+        return game_paths.complete(yaml.safe_load(fh), None if path is None else {})
 
 
 @functools.lru_cache(maxsize=8)

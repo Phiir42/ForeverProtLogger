@@ -36,7 +36,7 @@ import yaml
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import table_install
+from pipeline import game_paths, table_install
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -363,7 +363,7 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
 
 def saved_variables() -> str:
     with (ROOT / "config" / "constants.yaml").open(encoding="utf-8") as f:
-        return yaml.safe_load(f)["paths"]["saved_variables"]
+        return game_paths.complete(yaml.safe_load(f))["paths"]["saved_variables"]
 
 
 def lines(text: str) -> list[str]:
