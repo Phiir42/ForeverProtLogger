@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
-from pipeline import live_encounters as le
 from model import pull_sim as ps
 from pipeline import seal_comparison as sc
 from test_pull_sim import SPELLS, mobs, one, setup
@@ -80,7 +79,7 @@ class LightOpener(unittest.TestCase):
     def test_light_then_judgement_then_fury(self):
         s = replace(seal_setup(), seal_seconds=30.0)
         enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=60.0), max_seconds=60.0)
-        order = le.with_seal((ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND), "light opener")
+        order = sc.with_seal((ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY, ps.GROUND), "light opener")
         r = one(s, enc, ps.Start(mana=5000.0, seal=ps.FURY), policy=ps.Priority(order))
         names = [n for _, n in r.casts if n in (ps.LIGHT, ps.JUDGE, ps.FURY)]
         first_light = names.index(ps.LIGHT)
@@ -92,7 +91,7 @@ class LightOpener(unittest.TestCase):
 class LightWhenLow(unittest.TestCase):
     def test_light_only_under_the_line_and_kept_there(self):
         s = replace(seal_setup(), seal_seconds=30.0)
-        order = le.with_seal((ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY), "light low")
+        order = sc.with_seal((ps.JUDGE, ps.SHIELD, ps.STRIKE, ps.FURY), "light low")
         policy = ps.Priority(order, below={ps.LIGHT: 0.5})
         sim = SimpleNamespace(now=0.0, spells=s.spells, mana=5000.0, engaged=1, health=900.0, max_hp=1000.0,
                               seal=ps.FURY, seal_end=20.0, seal_lock=False, crusader_on_target=lambda: False,
@@ -110,9 +109,9 @@ class LightWhenLow(unittest.TestCase):
 class Comparison(unittest.TestCase):
     def test_orders(self):
         order = (ps.JUDGE, ps.SHIELD, ps.FURY, ps.GROUND)
-        self.assertEqual(le.with_seal(order, "light"), (ps.JUDGE, ps.SHIELD, ps.LIGHT, ps.GROUND))
-        self.assertEqual(le.with_seal(order, "justice"), (ps.JUDGE, ps.SHIELD, ps.JUSTICE_SEAL, ps.GROUND))
-        self.assertEqual(le.with_seal(order, "light opener"), (ps.LIGHT,) + order)
+        self.assertEqual(sc.with_seal(order, "light"), (ps.JUDGE, ps.SHIELD, ps.LIGHT, ps.GROUND))
+        self.assertEqual(sc.with_seal(order, "justice"), (ps.JUDGE, ps.SHIELD, ps.JUSTICE_SEAL, ps.GROUND))
+        self.assertEqual(sc.with_seal(order, "light opener"), (ps.LIGHT,) + order)
 
     def test_tooltips(self):
         light = ("Fills the Paladin with divine light for 30 sec, giving each melee attack a chance to heal the "
@@ -123,12 +122,12 @@ class Comparison(unittest.TestCase):
                    "stun for 2 sec.")
         ch = SimpleNamespace(spells={ps.LIGHT: dict(mana_cost=140, tooltip=light),
                                      ps.JUSTICE_SEAL: dict(mana_cost=138, tooltip=justice)})
-        spells, fields = le.seal_setup(ch)
+        spells, fields = sc.seal_setup(ch)
         self.assertEqual(spells[ps.LIGHT].cost, 140)
         self.assertEqual(spells[ps.JUSTICE_SEAL].cost, 138)
         self.assertEqual(fields, dict(light_seal_heal=53.0, light_judged_heal=34.0, light_seconds=40.0,
                                       justice_stun_seconds=2.0))
-        self.assertEqual(le.seal_setup(SimpleNamespace(spells={})), ({}, {}))
+        self.assertEqual(sc.seal_setup(SimpleNamespace(spells={})), ({}, {}))
 
 
 ME = "Player-6925-003DB1F8"

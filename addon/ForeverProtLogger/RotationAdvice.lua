@@ -427,7 +427,7 @@ local function sealPlan(rows, up, pct, left)
 end
 
 -- Before a trash pull inside a dungeon, the seal the PC picked over all recorded trash pulls (RotationData
--- prepull_seal, pipeline/band_checks.prepull_pick). Inside a dungeon the target's name and ID are hidden and the
+-- prepull_seal, pipeline/live_encounters.prepull_pick). Inside a dungeon the target's name and ID are hidden and the
 -- pull's size is unknown until it starts, so the pick covers every pull size at once.
 local function dungeonCrusade(d)
     if R.pull or d.prepull_seal ~= CRUSADER or not d.spells[CRUSADER] then return false end

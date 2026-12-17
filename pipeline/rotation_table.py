@@ -145,6 +145,6 @@ def addon_data(result, consts, spells):
 
 def prepull_entry(result):
     """{"prepull_seal": seal} when the event simulator picks a seal other than Seal of Fury to set before a dungeon
-    trash pull (band_checks.prepull_pick), else nothing: the addon then keeps its single-target rule."""
+    trash pull (live_encounters.prepull_pick), else nothing: the addon then keeps its single-target rule."""
     pick = ((result.get("cumulative") or {}).get("prepull") or {}).get("pick")
     return dict(prepull_seal=pick) if pick and pick != FURY else {}

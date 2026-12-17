@@ -25,7 +25,7 @@ class RestrictedOpener(StyledBase):
 
     def test_boss_opening_seal_is_the_pcs_pick_even_with_the_name_hidden(self):
         # Inside a dungeon the boss's name is hidden; the boss band's opening seal comes from the PC's check
-        # (band_checks.prepull_check), so the target's lifetime row is not needed.
+        # (live_encounters.prepull_check), so the target's lifetime row is not needed.
         g = self.boss(500)
         for kind in ("elite", "worldboss"):
             for lifetime in (14.99, 15):
@@ -38,7 +38,7 @@ class RestrictedOpener(StyledBase):
 
     def test_dungeon_trash_takes_the_pcs_prepull_seal_with_the_name_hidden(self):
         # Inside a dungeon the target's name is hidden (Maraudon, 16 December 2026); RotationData's prepull_seal
-        # (band_checks.prepull_pick over every trash pull size) decides the seal set before a trash pull.
+        # (live_encounters.prepull_pick over every trash pull size) decides the seal set before a trash pull.
         g = self.boss(500)
         g.lua.execute("""
             Mock.addon.rotation.R.d.reserve = 200

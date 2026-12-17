@@ -192,7 +192,7 @@ class HammerOfWrath(unittest.TestCase):
 class PlaceInTheOrder(unittest.TestCase):
     def check(self, taken, value=410.0):
         from pipeline import event_report
-        from pipeline import band_checks as le
+        from pipeline import live_encounters as le
         rows = {False: dict(taken=100.0, seconds=30.0, value=400.0, spend=1000.0, threat=450.0, dps=150.0),
                 True: dict(taken=taken, seconds=30.2, value=value, spend=1100.0, threat=452.0, dps=151.0)}
 
@@ -371,10 +371,10 @@ class BossOrder(unittest.TestCase):
         self.assertEqual(rd.event_opening("Single boss", dict(checks, prepull=loses), [ps.JUDGE, ps.FURY]),
                          dict(seal=ps.FURY))
 
-    def test_rotation_data_names_the_dungeon_band_checks_only_when_it_is_not_fury(self):
+    def test_rotation_data_names_the_dungeon_prepull_seal_only_when_it_is_not_fury(self):
         from pipeline import rotation_table as rtab
         self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.CRUSADER)))),
-                         dict(band_checks=ps.CRUSADER))
+                         dict(prepull_seal=ps.CRUSADER))
         self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.FURY)))), {})
         self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=None))), {})
         self.assertEqual(rtab.prepull_entry({}), {})

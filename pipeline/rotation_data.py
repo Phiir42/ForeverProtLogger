@@ -63,10 +63,9 @@ def opener_seconds(profile, enemies, fallback):
 
 def event_opening(label, checks, order):
     """An event order without Crusader starts in Fury at every mana level, unless sealing Crusader before the pull
-    wins the boss band's band_checks.prepull_check."""
+    wins the boss band's live_encounters.prepull_check."""
     if label == "Single boss" and checks and CRUSADER not in order:
-        from pipeline import band_checks
-        pick = band_checks.prepull_pick([checks.get("prepull")]) or {}
+        pick = live_encounters.prepull_pick([checks.get("prepull")]) or {}
         return dict(seal=CRUSADER if pick.get("pick") == CRUSADER else FURY)
     return None
 

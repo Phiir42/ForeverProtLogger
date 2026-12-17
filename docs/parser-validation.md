@@ -19,7 +19,7 @@ and name in the run's 18 pull records was secret; only party members read plain)
 a time-to-death estimate from the target's health, which is secret in combat everywhere. And the order search
 only tried Crusader cast in combat, at the cost of a global cooldown and the reseal of Fury.
 
-`band_checks.prepull_check` plays each band's installed order on its qualifying pulls twice: starting with
+`live_encounters.prepull_check` plays each band's installed order on its qualifying pulls twice: starting with
 Seal of Fury up, and starting with Seal of the Crusader up, so the first Judgement puts Crusader's debuff on the
 target and the order seals Fury again in combat. Eight seed blocks of four runs each, threat net of mana at 2.14
 threat per mana (0.53 carried times Consecration's return on 2-4 attackers), Maraudon export at snapshot 272
