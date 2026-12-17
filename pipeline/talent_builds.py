@@ -32,8 +32,9 @@ from pipeline.talent_effects import TalentEffects
 SAVED = "saved build"
 # A --build entry "Stamina+N" adds N Stamina to the sheet instead of talent points: the unit the gear scores use.
 STAMINA = "Stamina"
-# Paired trials per run and build, as run_orders.py's: twenty gave paired standard errors of 0.2 to 0.4 percent of the
-# survival cost on the two runs of 14 and 16 December (docs/validation/2026-12-16.md, "Talent builds over whole runs").
+# Paired trials per run and build, as run_orders.py's: twenty gave paired standard errors of 0.2 to 0.4 percent of
+# the survival cost on the two runs of 14 and 16 December (archive validation/2026-12-16.md, "Talent builds over
+# whole runs").
 RUNS = 20
 WORK = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 # The refresh's check of a new talent search against the kept plan (advice_data.checked_plan): the newest logs near

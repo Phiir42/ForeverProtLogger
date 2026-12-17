@@ -9,7 +9,7 @@ present. The same level weights as the rotation report apply. The share of physi
 determines how often a block is possible. Damage shares also account for the hit size of each
 enemy. Missing schools count as physical. The report gives the sample for encounters with
 elemental swings. Resistance values use the Classic formula and have limited validation on
-Forever. See [boss gear scores](../validation/2026-12-15.md#boss-gear-scores-by-swing-school-15-december-2026).
+Forever. See [boss gear scores](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-15.md#boss-gear-scores-by-swing-school-15-december-2026).
 
 The report's **Before selling gear** table lists bag and bank locations,
 the best displayed swap for each saved variant, and which complete sets

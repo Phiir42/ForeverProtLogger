@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- Dated validation records, older changelog pages, review records, the text-change record and the December
+  paladin research reference moved to the private archive repository (Phiir42/ForeverProtLogger-archive). Links
+  point to a fixed commit there; code comments cite `archive validation/<date>.md`.
 - `config/facts.yaml` registers 48 game facts the model uses, each with its confidence (A to E), evidence, the
   code that holds it and what would change it; `pipeline/facts.py` writes `docs/facts.md` from it, and
   `tests/test_facts.py` fails when a registered constant changes without its entry.
@@ -541,6 +544,6 @@
 
 ## Earlier entries
 
-- [16 December through 0.5.124](docs/changelog/2026-12-16-through-124.md)
-- [15 December](docs/changelog/2026-12-15.md)
-- [14 December and earlier](docs/changelog/2026-12-08-to-14.md)
+- [16 December through 0.5.124](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-16-through-124.md)
+- [15 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-15.md)
+- [14 December and earlier](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/changelog/2026-12-08-to-14.md)

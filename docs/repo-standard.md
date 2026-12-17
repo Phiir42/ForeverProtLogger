@@ -86,13 +86,12 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/pc-tools.md` | Index of the script pages. |
 | `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
+| The [archive](https://github.com/Phiir42/ForeverProtLogger-archive) (private) | History: dated validation records, older changelog pages, review records, the text-change record and the December research reference. A comment that cites `archive validation/<date>.md` means that file there. Never read it as current fact. |
 | `config/facts.yaml`, `docs/facts.md` | The register of current game facts, with confidence, evidence and what would change each; the page is generated from the register. |
-| `docs/findings.md`, `docs/parser-validation.md`, `docs/validation/` | Client observations, current measurements and dated validation archives. |
-| `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages, shortened to each entry's first sentence with a link to the full text at a fixed commit. |
+| `docs/findings.md`, `docs/parser-validation.md` | Client observations and current measurements. |
+| `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. Older pages are in the archive. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
-| `workflow/review-*.md` | Review records the handoff links to: who reviewed which commits, the findings and which were addressed. |
-| `workflow/TEXT_CHANGES.md` | The in-game wording changes of one text pass (old -> new, for the owner to veto) and the terms new text uses. |
 
 - A fact is written in one document and linked from the others.
 - Put new measurements in [parser validation](parser-validation.md). When moving earlier results to the
@@ -136,7 +135,7 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
 2,367 KB at 0.5.68.
 
 The PC archive retains older snapshots. The addon keeps 30 and has no dedicated mana recorder.
-See the [0.5.127 mock comparison](validation/2026-12-16.md#addon-work-per-minute).
+See the [0.5.127 mock comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/cea6df0f90a0b5247c1f8c04c1054d65c964694d/validation/2026-12-16.md#addon-work-per-minute).
 
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and

@@ -87,7 +87,7 @@ def checked_plan(old: Plan | None, new: Plan, ranks: dict[str, int],
     old plan still holds the saved build, both end at the same level, their final builds differ and the whole-run
     check does not find the new final build better. check(kept points, searched points) returns (better or None,
     note): talent_builds.plan_check. A search with one trial and a beam of one can reorder points that are tied
-    within its noise (Toughness and Deflection at 57 and 58 on 16 December, docs/validation/2026-12-16.md), so a
+    within its noise (Toughness and Deflection at 57 and 58 on 16 December, archive validation/2026-12-16.md), so a
     stored order is replaced only on evidence."""
     try:
         if old is None or old["character_guid"] != new["character_guid"] or old.get("model") != new["model"]:

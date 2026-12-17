@@ -39,7 +39,7 @@ HOT_RECENT = 160
 # all of them). Predicting each of the five logs of 5 to 16 December with 25 or more of her healed pulls from her
 # pulls before it, direct casts came to 0.81 to 1.18 times the log's with all earlier pulls (mean distance from 1:
 # 0.13), against 0.16, 0.19 and 0.16 from the newest 160, 320 and 640; lowest health moved by under 0.2 points
-# (docs/validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer"). An earlier fit took the
+# (archive validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer"). An earlier fit took the
 # newest 320 pulls of any healer, which then included the Alcaz Prison healer's 36 pulls.
 HEAL_RECENT = None
 # The priest who heals the character in nearly every group (Chris, 16 December 2026: he always groups with her).
@@ -62,7 +62,7 @@ ATTACKED_CHANCE = ((1, 0.0062), (13, 0.17))
 # taken). Direct heals (thresholds, sizes, cast time, mana) come from all of them (HEAL_RECENT None: 2,551 direct
 # heals, 2,354 matched to their cast start), hot_chance from her newest HOT_RECENT (833 heals over time in all).
 # Fitted with LOOKBACK and THRESHOLD by fit(); validation in docs/parser-validation.md, "Healing received from the
-# group", and docs/validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer". Shares are of
+# group", and archive validation/2026-12-16.md, "Victoria's heals apart from the Alcaz Prison healer". Shares are of
 # the character's maximum health and of the healer's mana pool.
 GROUP_HEALER = ps.Healer(
     start_deficit=(0.0, 0.1324, 0.2064, 0.2435, 0.266, 0.2862, 0.3076, 0.3269, 0.3433, 0.3597, 0.3741, 0.3935,

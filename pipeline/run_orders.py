@@ -3,7 +3,7 @@ to pull (carried_runs), instead of one pull at a time.
 
 The one-pull comparison (live_encounters.refine) opens every pull at its recorded mana, which you reached with
 your own casts, and prices the mana an order spends at a fixed threat per mana. The advice spends more mana than
-you do, so in a carried run its later pulls open lower and it casts less (docs/validation/2026-12-16.md, "Whole
+you do, so in a carried run its later pulls open lower and it casts less (archive validation/2026-12-16.md, "Whole
 dungeon runs"). Here an order's mana cost is paid where it falls: in the pulls after it.
 
 Each band's candidates are the installed order and its neighbours (live_encounters.variants: Holy Shield moved,
@@ -54,7 +54,7 @@ from pipeline.run_trials import (BOSS, KEYS, MAX_LEVELS_BELOW, installed, log_ru
 
 ps = wr.ps
 # Trials per run and candidate on the PC. Twenty gave paired standard errors of 0.1 to 0.2 healer pools on nine
-# runs (docs/validation/2026-12-16.md, "Advice orders over whole runs").
+# runs (archive validation/2026-12-16.md, "Advice orders over whole runs").
 RUNS = 20
 # {band: {objective: (order, keep Holy Shield's mana before Consecration)}} (run_trials.installed); a row of the
 # rows file: one run with every candidate's trials (log_job).

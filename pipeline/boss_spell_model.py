@@ -812,7 +812,7 @@ MELEE_RANGE = (0.6, 4.0)
 
 
 # Recorded bosses of level boss_spells.MELEE_LEVEL and up set melee_adjust: below it the classic ratio held without
-# one (median log residual 0.05 under level 30, -0.01 from 30 to 39, 0.16 from 40 up; docs/validation/2026-12-16.md,
+# one (median log residual 0.05 under level 30, -0.01 from 30 to 39, 0.16 from 40 up; archive validation/2026-12-16.md,
 # "Boss melee").
 
 

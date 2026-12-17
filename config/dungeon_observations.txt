@@ -1,4 +1,4 @@
-# Native combat log, two Alcaz Prison clears on 16 December. See docs/validation/2026-12-16.md.
+# Native combat log, two Alcaz Prison clears on 16 December. See archive validation/2026-12-16.md.
 # Session start | zone | catalog NPC | observed level | maximum health | number with both readings | optional alternate NPC ID
 # These values are already in Forever combat units. Never apply the Wowhead health ratio.
 2026-12-15T19:44:04|16620|255262|48|8043|8

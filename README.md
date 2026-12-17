@@ -17,12 +17,12 @@ addon/ForeverProtLogger/   the addon: Lua files in the order the .toc loads them
 pipeline/                  PC scripts: log parser, export, score and rotation builders, reports, background refresh
 model/                     stat-weight model, rotation search and the whole-pull simulator
 config/                    constants.yaml (paths and game data), consumables.yaml, candidates/ (item lists)
-tools/                     deploy.ps1, install-refresh-task.ps1
+tools/                     deploy.ps1, install-refresh-task.ps1, review.sh
 tests/                     Lua 5.1 mock of the Forever client, addon tests, script and model tests
 docs/                      user-guide.md, pc-tools.md, tools/, addon-design.md, savedvariables-schema.md, findings.md,
                            parser-validation.md, repo-standard.md, project-vision.md, prompt.md,
-                           model/ (model docs), probe/ (raw probe output), reference/ (not shipped)
-workflow/                  HANDOFF.md (open work), IN_GAME_CHECKS.md, TEXT_CHANGES.md, review records
+                           facts.md, model/ (model docs), probe/ (raw probe output)
+workflow/                  HANDOFF.md (open work), IN_GAME_CHECKS.md
 .github/workflows/         tests.yml: tests and linters on pushes to master and on pull requests
 inputs/                    local exports, tables and reports (generated, gitignored)
 ```
@@ -50,7 +50,7 @@ After a dungeon run, type `/reload`. The background refresh (`tools\install-refr
 
 - [SavedVariables schema](docs/savedvariables-schema.md): every field the addon saves, and how API calls are marked confirmed or assumed.
 - [What the Forever client showed](docs/findings.md): the API probe and the first dungeon run.
-- [Paladin reference](docs/reference/forever-paladin-reference.md): game mechanics, spells, talents, gear and dungeons collected from guides and patch notes, each value tagged with its source. It is a dated copy.
+- [Game facts](docs/facts.md): the game facts the model uses, how sure each is and what would change it. The December research reference they came from is in the private [archive](https://github.com/Phiir42/ForeverProtLogger-archive).
 - [Addon design](docs/addon-design.md), [parser validation](docs/parser-validation.md) and the [project vision](docs/project-vision.md).
 
 ## Tests
