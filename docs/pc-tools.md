@@ -12,7 +12,7 @@ The mana probe, the combat log parser, the model export and the readers that joi
 - [Model inputs (`fpl_export.py`)](tools/capture.md#model-inputs-fpl_exportpy)
 - [Threat samples beside the log (`threat_join.py`)](tools/capture.md#threat-samples-beside-the-log-threat_joinpy)
 - [Effects on the target (`target_effects.py`)](tools/capture.md#effects-on-the-target-target_effectspy)
-- [The model's modes (`model_modes.py`)](tools/capture.md#the-models-modes-model_modespy)
+- [The model's modes (`weights_cli.py`)](tools/capture.md#the-models-modes-weights_clipy)
 - [In-game self-checks (self_checks.py)](tools/capture.md#in-game-self-checks-self_checkspy)
 
 ## [Gear scores and plans](tools/gear.md)

@@ -111,46 +111,11 @@ def damage(r):
                  r"(?:the )?(?:your )?damage|absorbs?|damage dealt to that target|"
                  r"attackers when hit|damage bonus|bonus of up to|but deals|Your next|your next", r, re.I):
         return None
-    vs, targets, out = _vs(r), _targets(r), []
-    school = None
+    vs, targets = _vs(r), _targets(r)
     m = EVERY.search(r)
-    if m:
-        per, school = _n(m.group(1)), m.group(2) or "Physical"
-        length = _secs(m.group(4), m.group(5)) if m.group(4) else None
-        if length is None:
-            m2 = re.search(r"for " + NUM + r" (sec|min)", r)
-            length = _secs(m2.group(1), m2.group(2)) if m2 else _n(m.group(3))
-        ticks = max(1.0, length / _n(m.group(3)))
-        head = r[:m.start()]
-        m3 = DAMAGE.search(head)
-        if m3:
-            out.append(dict(kind="damage", amount=_range(m3.group(1), m3.group(2)),
-                            school=m3.group(3) or school, targets=targets))
-        out.append(dict(kind="damage", amount=per * ticks, school=school, targets=targets, over_s=length))
-    else:
-        m = DAMAGE.search(r)
-        if not m:
-            m = re.search(r"(?:over|for) " + NUM + SPAN + r" (?:damage )?over " + NUM + r" sec", r)
-            if not m:
-                return None
-        school = m.group(3) if m.lastindex and m.lastindex >= 3 and m.group(3) and not m.group(3)[0].isdigit() \
-            else ("Physical" if "Physical" in r or "wound" in r.lower() else None)
-        if school is None:
-            school = next((s for s in ("Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane") if s.lower() in
-                           r.lower()), "Physical")
-        if school == "Holyfire":
-            school = "Holy"
-        amount = _range(m.group(1), m.group(2))
-        if re.search(r"Each target after the first takes less damage|Each jump reduces the damage by 50%", r):
-            targets = 1 + (targets - 1) * 0.5
-        if re.search(r"increased damage to targets below 25% health", r):
-            m4 = re.search(r"Deals (\d+)% increased damage", r)
-            amount *= 1 + 0.2 * (_n(m4.group(1)) / 100 if m4 else 0.5)     # judgement: a fifth of a target's life
-        out.append(dict(kind="damage", amount=amount, school=school, targets=targets))
-        m5 = OVER.search(r)
-        if m5:
-            out.append(dict(kind="damage", amount=_n(m5.group(1)), school=school, targets=targets,
-                            over_s=_secs(m5.group(2), m5.group(3))))
+    out = _periodic_damage(r, m, targets) if m else _direct_damage(r, targets)
+    if out is None:
+        return None
     for o in out:
         if o["school"] == "Holyfire":
             o["school"] = "Holy"
@@ -158,6 +123,53 @@ def damage(r):
             o["vs"] = vs
     if re.search(r"Steals?|steal(?:ing)?|transfers? it to|Drains?", r):
         out.append(dict(kind="heal", amount=sum(o["amount"] for o in out if o["kind"] == "damage")))
+    return out
+
+
+def _periodic_damage(r, m, targets):
+    """Damage records of a line with periodic damage (EVERY match m): the direct hit before it, if any, and the
+    damage per tick times the ticks over its length."""
+    out = []
+    per, school = _n(m.group(1)), m.group(2) or "Physical"
+    length = _secs(m.group(4), m.group(5)) if m.group(4) else None
+    if length is None:
+        m2 = re.search(r"for " + NUM + r" (sec|min)", r)
+        length = _secs(m2.group(1), m2.group(2)) if m2 else _n(m.group(3))
+    ticks = max(1.0, length / _n(m.group(3)))
+    head = r[:m.start()]
+    m3 = DAMAGE.search(head)
+    if m3:
+        out.append(dict(kind="damage", amount=_range(m3.group(1), m3.group(2)),
+                        school=m3.group(3) or school, targets=targets))
+    out.append(dict(kind="damage", amount=per * ticks, school=school, targets=targets, over_s=length))
+    return out
+
+
+def _direct_damage(r, targets):
+    """Damage records of a line with a direct hit (and damage over time after it), or None when it names none."""
+    m = DAMAGE.search(r)
+    if not m:
+        m = re.search(r"(?:over|for) " + NUM + SPAN + r" (?:damage )?over " + NUM + r" sec", r)
+        if not m:
+            return None
+    school = m.group(3) if m.lastindex and m.lastindex >= 3 and m.group(3) and not m.group(3)[0].isdigit() \
+        else ("Physical" if "Physical" in r or "wound" in r.lower() else None)
+    if school is None:
+        school = next((s for s in ("Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane") if s.lower() in
+                       r.lower()), "Physical")
+    if school == "Holyfire":
+        school = "Holy"
+    amount = _range(m.group(1), m.group(2))
+    if re.search(r"Each target after the first takes less damage|Each jump reduces the damage by 50%", r):
+        targets = 1 + (targets - 1) * 0.5
+    if re.search(r"increased damage to targets below 25% health", r):
+        m4 = re.search(r"Deals (\d+)% increased damage", r)
+        amount *= 1 + 0.2 * (_n(m4.group(1)) / 100 if m4 else 0.5)     # judgement: a fifth of a target's life
+    out = [dict(kind="damage", amount=amount, school=school, targets=targets)]
+    m5 = OVER.search(r)
+    if m5:
+        out.append(dict(kind="damage", amount=_n(m5.group(1)), school=school, targets=targets,
+                        over_s=_secs(m5.group(2), m5.group(3))))
     return out
 
 

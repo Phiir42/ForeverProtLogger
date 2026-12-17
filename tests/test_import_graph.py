@@ -130,9 +130,9 @@ class ImportGraph(unittest.TestCase):
         self.assertEqual([sorted(group) for group in cycles(self.graph)], [])
 
     def test_model_reads_no_local_data_and_has_no_other_command_line(self):
-        # model/ reads tracked config/ files only; the stat-weight model's command line (model_modes.py, run through
+        # model/ reads tracked config/ files only; the stat-weight model's command line (weights_cli.py, run through
         # forever_prot_weights_model.py) is the one the project brief asks for (docs/prompt.md).
-        cli = {"model_modes", "forever_prot_weights_model"}
+        cli = {"weights_cli", "forever_prot_weights_model"}
         found = []
         for name, path in self.found.items():
             if not name.startswith("model."):
