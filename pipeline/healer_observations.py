@@ -138,57 +138,78 @@ def _heal_fields(sfx):
 def scan(path, consts):
     """Pulls and heal records of one log, as JSON-ready rows."""
     pulls = combatlog_pulls.Parser(consts).run(path)
-    me = consts["character"]["guid"]
-    heals, hits, casts, given, cast_starts = [], [], [], [], []
-    hp = None
+    events = _HealEvents(consts["character"]["guid"])
     stats = {"events": Counter(), "unexpected_layout": Counter(), "bad_lines": 0}
     for e in combatlog_lines.iter_events(path, stats):
-        ev = e.ev
-        if e.adv and e.adv[combatlog_lines.A_GUID] == me:
-            hp = (combatlog_lines.log_num(e.adv[combatlog_lines.A_HP]),
-                  combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX]))
+        events.add(e)
+    opens = [p["t_start"] for p in pulls] + [math.inf]
+    return [events.pull_row(Path(path).name, p, min(opens[n + 1], p["t_end"] + AFTER_S))
+            for n, p in enumerate(pulls)]
+
+
+class _HealEvents:
+    """One log's heals on the character, damage it took, party casts and cast starts, and heals the party gave."""
+
+    def __init__(self, me):
+        self.me = me
+        self.heals, self.hits, self.casts, self.given, self.cast_starts = [], [], [], [], []
+        self.hp = None
+
+    def own_reading(self, e):
+        return bool(e.adv) and e.adv[combatlog_lines.A_GUID] == self.me
+
+    def add(self, e):
+        ev, me = e.ev, self.me
+        if self.own_reading(e):
+            self.hp = (combatlog_lines.log_num(e.adv[combatlog_lines.A_HP]),
+                       combatlog_lines.log_num(e.adv[combatlog_lines.A_HPMAX]))
+        other_player = e.src.startswith("Player-") and e.src != me
         if ev in HEAL_EVENTS:
-            amount, over, absorbed, crit = _heal_fields(e.sfx)
-            if e.dst == me:
-                kind = ("self" if e.src == me else "party" if e.src.startswith("Player-")
-                        and _flags(e.src_flags) & (F_PARTY | F_RAID) else
-                        "player" if e.src.startswith("Player-") else "npc")
-                after = hp if e.adv and e.adv[combatlog_lines.A_GUID] == me else None
-                heals.append(dict(t=round(e.t, 3), src=e.src, kind=kind, spell=e.spell_name,
-                                  periodic=ev == "SPELL_PERIODIC_HEAL", amount=amount, over=over,
-                                  absorbed=absorbed, crit=crit, hp=after[0] if after else None,
-                                  hp_max=after[1] if after else None))
-            elif e.src.startswith("Player-") and e.src != me:
-                given.append((round(e.t, 3), e.src, amount, over))
+            self.heal(e)
         elif ev in combatlog_lines.DAMAGE_EVENTS and e.dst == me:
             f = combatlog_lines.damage_fields(e.sfx)
-            hits.append((round(e.t, 3), f["amount"],
-                         hp[0] if hp and e.adv and e.adv[combatlog_lines.A_GUID] == me else None))
-        elif ev == "SPELL_CAST_SUCCESS" and e.src.startswith("Player-") and e.src != me and e.adv \
+            self.hits.append((round(e.t, 3), f["amount"], self.hp[0] if self.hp and self.own_reading(e) else None))
+        elif ev == "SPELL_CAST_SUCCESS" and other_player and e.adv \
                 and e.adv[combatlog_lines.A_GUID] == e.src and e.adv[combatlog_lines.A_PTYPE] == "0":
-            casts.append((round(e.t, 3), e.src, e.spell_name, combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]),
-                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
-                          combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), e.dst == me))
-        elif ev == "SPELL_CAST_START" and e.src.startswith("Player-") and e.src != me:
+            self.casts.append((round(e.t, 3), e.src, e.spell_name,
+                               combatlog_lines.log_num(e.adv[combatlog_lines.A_COST]),
+                               combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
+                               combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), e.dst == me))
+        elif ev == "SPELL_CAST_START" and other_player:
             # A cast start names no target; a heal on the character is matched to its caster's last start.
-            cast_starts.append((round(e.t, 3), e.src, e.spell_name))
-    rows = []
-    opens = [p["t_start"] for p in pulls] + [math.inf]
-    for n, p in enumerate(pulls):
+            self.cast_starts.append((round(e.t, 3), e.src, e.spell_name))
+
+    def heal(self, e):
+        me = self.me
+        amount, over, absorbed, crit = _heal_fields(e.sfx)
+        if e.dst == me:
+            player = e.src.startswith("Player-")
+            kind = ("self" if e.src == me else "party" if player and _flags(e.src_flags) & (F_PARTY | F_RAID) else
+                    "player" if player else "npc")
+            after = self.hp if self.own_reading(e) else None
+            self.heals.append(dict(t=round(e.t, 3), src=e.src, kind=kind, spell=e.spell_name,
+                                   periodic=e.ev == "SPELL_PERIODIC_HEAL", amount=amount, over=over,
+                                   absorbed=absorbed, crit=crit, hp=after[0] if after else None,
+                                   hp_max=after[1] if after else None))
+        elif e.src.startswith("Player-") and e.src != me:
+            self.given.append((round(e.t, 3), e.src, amount, over))
+
+    def pull_row(self, log, p, hi):
+        """One pull's row: its records from its start to hi, with times from its start."""
         lo, end = p["t_start"], p["t_end"]
-        hi = min(opens[n + 1], end + AFTER_S)
-        inside = lambda t: lo <= t < hi
-        rows.append(dict(
-            log=Path(path).name, index=p["index"], zone=p["zone"], start=p["start"], duration=p["duration_s"],
+
+        def inside(t):
+            return lo <= t < hi
+        return dict(
+            log=log, index=p["index"], zone=p["zone"], start=p["start"], duration=p["duration_s"],
             n_attackers=p["n_attackers"], hp_max=p["health"]["max"], hp_start=p["health"]["start"],
             hp_min=p["health"]["min"], end=round(end - lo, 3), window=round(hi - lo, 3),
             levels=[a.get("level") for a in p["attackers"].values()],
-            heals=[dict(h, t=round(h["t"] - lo, 3)) for h in heals if inside(h["t"])],
-            hits=[(round(t - lo, 3), a, h) for t, a, h in hits if inside(t)],
-            casts=[(round(t - lo, 3), *rest) for t, *rest in casts if inside(t)],
-            given=[(round(t - lo, 3), *rest) for t, *rest in given if inside(t)],
-            starts=[(round(t - lo, 3), *rest) for t, *rest in cast_starts if lo - 10 <= t < hi]))
-    return rows
+            heals=[dict(h, t=round(h["t"] - lo, 3)) for h in self.heals if inside(h["t"])],
+            hits=[(round(t - lo, 3), a, h) for t, a, h in self.hits if inside(t)],
+            casts=[(round(t - lo, 3), *rest) for t, *rest in self.casts if inside(t)],
+            given=[(round(t - lo, 3), *rest) for t, *rest in self.given if inside(t)],
+            starts=[(round(t - lo, 3), *rest) for t, *rest in self.cast_starts if lo - 10 <= t < hi])
 
 
 def healer_of(row):
@@ -221,21 +242,28 @@ def pull_summary(row):
                taken_fight=taken_fight, healer=healer, eff={f"{a}|{b}": v for (a, b), v in eff.items()},
                raw={f"{a}|{b}": v for (a, b), v in raw.items()})
     if healer:
-        mine = [h for h in row["heals"] if h["src"] == healer]
-        spent = sum(c[3] for c in row["casts"] if c[1] == healer)
-        given = sum(g[2] - g[3] for g in row["given"] if g[1] == healer)
-        mana = [(c[0], c[4], c[5]) for c in row["casts"] if c[1] == healer]
-        first_hit = next((t for t, a, _ in row["hits"] if a > 0), None)
-        first_heal = next((h["t"] for h in mine), None)
-        out.update(healer_spent=spent, healer_on_me=sum(h["amount"] - h["over"] for h in mine),
-                   healer_on_me_raw=sum(h["amount"] for h in mine), healer_on_others=given,
-                   healer_in_fight=sum(h["amount"] - h["over"] for h in mine if h["t"] <= row["end"]),
-                   healer_mana_first=mana[0][1:] if mana else None, healer_mana_last=mana[-1][1:] if mana else None,
-                   reaction=(first_heal - first_hit) if first_hit is not None and first_heal is not None else None)
-        # Health missing just before each direct heal from the healer.
-        out["deficits"] = [round((h["hp_max"] - (h["hp"] - (h["amount"] - h["over"]))) / h["hp_max"], 4)
-                           for h in mine if not h["periodic"] and h["hp"] is not None and h["hp_max"]]
-        out["heal_spells"] = Counter(h["spell"] for h in mine if not h["periodic"])
+        out.update(_healer_summary(row, healer))
+    return out
+
+
+def _healer_summary(row, healer):
+    """The healer's mana spent, healing on the character and on others, mana readings, reaction time, the health
+    missing before each direct heal and the direct heal spells."""
+    mine = [h for h in row["heals"] if h["src"] == healer]
+    mana = [(c[0], c[4], c[5]) for c in row["casts"] if c[1] == healer]
+    first_hit = next((t for t, a, _ in row["hits"] if a > 0), None)
+    first_heal = next((h["t"] for h in mine), None)
+    out = dict(healer_spent=sum(c[3] for c in row["casts"] if c[1] == healer),
+               healer_on_me=sum(h["amount"] - h["over"] for h in mine),
+               healer_on_me_raw=sum(h["amount"] for h in mine),
+               healer_on_others=sum(g[2] - g[3] for g in row["given"] if g[1] == healer),
+               healer_in_fight=sum(h["amount"] - h["over"] for h in mine if h["t"] <= row["end"]),
+               healer_mana_first=mana[0][1:] if mana else None, healer_mana_last=mana[-1][1:] if mana else None,
+               reaction=(first_heal - first_hit) if first_hit is not None and first_heal is not None else None)
+    # Health missing just before each direct heal from the healer.
+    out["deficits"] = [round((h["hp_max"] - (h["hp"] - (h["amount"] - h["over"]))) / h["hp_max"], 4)
+                       for h in mine if not h["periodic"] and h["hp"] is not None and h["hp_max"]]
+    out["heal_spells"] = Counter(h["spell"] for h in mine if not h["periodic"])
     return out
 
 
@@ -283,40 +311,54 @@ def healer_samples(rows, lookback=0.0, cast=2.5):
             continue
         hp_max = row["hp_max"]
         health = health_at(row)
-        hits = [(t, a) for t, a, _ in row["hits"] if a > 0]
 
         def missing(t):
             # Just before t: a decision at t does not see an event logged at the same moment.
             return 1 - health(t - 1e-6) / hp_max
         mine = [h for h in row["heals"] if h["src"] == healer and h["spell"] not in MENDING]
-        periodic = {h["spell"] for h in mine if h["periodic"]}
-        starts = [s for s in row["starts"] if s[1] == healer]
-        for h in mine:
-            if h["periodic"]:
-                continue
-            out["size"].append(h["amount"] / hp_max)
-            if h["hp"] is not None:
-                # Health missing just before the heal: the advanced block's health is after it.
-                out["land_deficit"].append(1 - (h["hp"] - (h["amount"] - h["over"])) / hp_max)
-            begun = [s[0] for s in starts if s[2] == h["spell"] and 0 < h["t"] - s[0] <= CAST_MATCH_S]
-            if begun:
-                t0 = begun[-1]
-                out["cast"].append(h["t"] - t0)
-                recent = sum(a for t, a in hits if t0 - lookback <= t <= t0) if lookback > 0 else 0.0
-                out["start_deficit"].append(missing(t0) + (recent / lookback * cast / hp_max if lookback > 0 else 0))
-        ticks = [h for h in mine if h["periodic"]]
-        for c in row["casts"]:
-            if c[1] != healer or not c[6] or not c[5]:
-                continue
-            if c[2] in periodic:
-                out["hot_deficit"].append(missing(c[0]))
-                total = sum(h["amount"] for h in ticks if h["spell"] == c[2]
-                            and c[0] < h["t"] <= c[0] + ps.HOT_TICKS * ps.HOT_EVERY + 0.5)
-                out["hot"].append(total / hp_max)
-                out["hot_mana"].append(c[3] / c[5])
-            else:
-                out["heal_mana"].append(c[3] / c[5])
+        _direct_heal_samples(out, row, healer, mine, missing, lookback, cast)
+        _healer_cast_samples(out, row, healer, mine, missing)
     return out
+
+
+def _direct_heal_samples(out, row, healer, mine, missing, lookback, cast):
+    """Add each direct heal's size, the health missing when it landed and, when its cast start is logged, its cast
+    time and the share expected missing at the start."""
+    hp_max = row["hp_max"]
+    hits = [(t, a) for t, a, _ in row["hits"] if a > 0]
+    starts = [s for s in row["starts"] if s[1] == healer]
+    for h in mine:
+        if h["periodic"]:
+            continue
+        out["size"].append(h["amount"] / hp_max)
+        if h["hp"] is not None:
+            # Health missing just before the heal: the advanced block's health is after it.
+            out["land_deficit"].append(1 - (h["hp"] - (h["amount"] - h["over"])) / hp_max)
+        begun = [s[0] for s in starts if s[2] == h["spell"] and 0 < h["t"] - s[0] <= CAST_MATCH_S]
+        if begun:
+            t0 = begun[-1]
+            out["cast"].append(h["t"] - t0)
+            recent = sum(a for t, a in hits if t0 - lookback <= t <= t0) if lookback > 0 else 0.0
+            out["start_deficit"].append(missing(t0) + (recent / lookback * cast / hp_max if lookback > 0 else 0))
+
+
+def _healer_cast_samples(out, row, healer, mine, missing):
+    """Add the healer's casts on the character: for a heal over time the share missing and its total ticks, and the
+    mana share of each cast."""
+    hp_max = row["hp_max"]
+    periodic = {h["spell"] for h in mine if h["periodic"]}
+    ticks = [h for h in mine if h["periodic"]]
+    for c in row["casts"]:
+        if c[1] != healer or not c[6] or not c[5]:
+            continue
+        if c[2] in periodic:
+            out["hot_deficit"].append(missing(c[0]))
+            total = sum(h["amount"] for h in ticks if h["spell"] == c[2]
+                        and c[0] < h["t"] <= c[0] + ps.HOT_TICKS * ps.HOT_EVERY + 0.5)
+            out["hot"].append(total / hp_max)
+            out["hot_mana"].append(c[3] / c[5])
+        else:
+            out["heal_mana"].append(c[3] / c[5])
 
 
 def mending_rows(rows):
@@ -544,8 +586,16 @@ def report(rows):
     grouped = [p for p in pulls if p["healer"]]
     lines = [f"Pulls with damage or healing: {len(pulls)}. Pulls in which a party member healed the character: "
              f"{len(grouped)} in {len({p['log'] for p in grouped})} logs.", ""]
+    lines += _healing_by_spell_lines(pulls)
+    lines += _band_lines(grouped)
+    lines += _timing_lines(grouped)
+    lines += _lowest_health_lines(pulls)
+    return "\n".join(lines), pulls
 
-    # Healing by source and spell.
+
+def _healing_by_spell_lines(pulls):
+    """Effective healing and overheal by source and spell, over 500 effective."""
+    lines = []
     eff, raw = Counter(), Counter()
     for p in pulls:
         eff.update(p["eff"])
@@ -557,8 +607,12 @@ def report(rows):
         src, spell = key.split("|", 1)
         lines.append(f"| {src} | {spell} | {v:,.0f} | {_pct(raw[key] - v, raw[key])} |")
     lines.append("")
+    return lines
 
-    # Healer pulls by band: damage taken, healing returned, healer mana.
+
+def _band_lines(grouped):
+    """Healer pulls by band: damage taken, healing returned and the healer's mana."""
+    lines = []
     lines += ["| Pulls with a healer | Pulls | Damage taken | Healer on you | in the fight | Other healing "
               "| Healer mana, all casts | Healing on you per mana | Healer's share on you |",
               "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -576,8 +630,12 @@ def report(rows):
                      f"{_pct(fight, taken)} | {other:,.0f} ({_pct(other, taken)}) | {spent:,.0f} | "
                      f"{on_me / spent if spent else 0:.2f} | {_pct(on_me, on_me + others)} |")
     lines.append("")
+    return lines
 
-    # When the healer heals: health missing before each direct heal.
+
+def _timing_lines(grouped):
+    """Health missing before each direct heal from the healer, and the healer's reaction time."""
+    lines = []
     deficits = [d for p in grouped for d in p["deficits"]]
     if deficits:
         lines += [f"Health missing just before a direct heal from the healer ({len(deficits)} heals, median "
@@ -590,8 +648,12 @@ def report(rows):
     if reactions:
         lines += [f"Seconds from the first damage taken to the healer's first heal on you: median "
                   f"{median(reactions):.1f}, mean {mean(reactions):.1f} over {len(reactions)} pulls.", ""]
+    return lines
 
-    # Lowest health by band with and without a healer.
+
+def _lowest_health_lines(pulls):
+    """Lowest health by band with and without a healer."""
+    lines = []
     lines += ["| Lowest health in the pull | Pulls | Median | 10th percentile | Under 30% |",
               "|---|---:|---:|---:|---:|"]
     for healer in (True, False):
@@ -604,4 +666,4 @@ def report(rows):
             lines.append(f"| {label}, {'healer' if healer else 'no healer'} | {len(low)} | {median(low):.0%} | "
                          f"{low[len(low) // 10]:.0%} | {sum(1 for x in low if x < 0.3)} |")
     lines.append("")
-    return "\n".join(lines), pulls
+    return lines

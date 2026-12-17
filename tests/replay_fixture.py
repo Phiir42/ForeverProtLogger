@@ -1,5 +1,5 @@
-"""Export the replay fixture's pull and replay it on the simulator; write the export's pull and the replay summary
-as JSON to the file named on the command line. tests/test_replay_fixture.py runs this in a child process with TZ
+"""Export the replay fixture's pull and replay it on the simulator; write the export's pull, the replay summary, the
+validation report's lines and the party-healing report as JSON to the file named on the command line. tests/test_replay_fixture.py runs this in a child process with TZ
 set, because the combat log and the
 SavedVariables give local clock times recorded at UTC-5."""
 import contextlib
@@ -15,7 +15,9 @@ import checkout_paths  # noqa: F401
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_sv
+from pipeline import healer_observations
 from pipeline import pull_replay
+from pipeline import replay_validation
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "replay")
 LOG = "WoWCombatLog-121426_214428.txt"
 # The anonymised character of tests/make_replay_fixture.py.
@@ -46,10 +48,12 @@ def main(out):
             export, _ = fpl_build.build(args, consts)
         data = json.loads(json.dumps(fpl_build.json_safe(export), default=str))
         result = pull_replay.validate(data, fpl_sv.load_sv(sv), consts, [log], runs=RUNS, seed=0)
+        report = replay_validation.validation_lines(result, "fixture.json")
+        healer_text, _ = healer_observations.report(healer_observations.scan(log, consts))
     pulls = [dict(start=p["start"], length=p["length"], n_attackers=p["n_attackers"], start_mana=p["start_mana"])
              for p in data["per_pull"] if not p.get("skip")]
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump(dict(pulls=pulls, summary=result["summary"]), fh)
+        json.dump(dict(pulls=pulls, summary=result["summary"], report=report, healer_report=healer_text), fh)
 
 
 if __name__ == "__main__":

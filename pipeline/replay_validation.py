@@ -50,8 +50,8 @@ def observed_ogre(trace, effect):
     return dict(gains=gains, seconds=area + stacks * max(0, min(trace["length"], expires) - last))
 
 
-def observed(trace, setup):
-    """What the log shows for one pull, in the simulator's terms."""
+def _damage_by_source(trace, setup):
+    """(damage dealt by pull_sim source, the same split by Righteous Fury state when it changed in the pull or None)."""
     damage = dict.fromkeys(ps.SOURCES, 0.0)
     by_fury = {True: Counter(), False: Counter()} if setup.fury_changes else None
     for e in trace["damage"]:
@@ -63,24 +63,11 @@ def observed(trace, setup):
                 if when <= e["t"]:
                     active = on
             by_fury[active][source] += e["amount"]
-    swings = [e for e in trace["incoming"] if e.get("miss_type") not in NO_ROLL]
-    landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
-    missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
-    refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
-    mana_end, mana_exclusion = forecast_accuracy.ending_mana(trace, setup.char["MANA"])
-    totals = Counter()
-    for row in trace.get("absorbs", ()):
-        totals[row["name"]] += row["amount"]
-    other_absorb = sorted({a["name"] for a in [*trace["carry_in"]["auras"], *trace["aura_events"]]
-                           if a["name"] in OTHER_ABSORBS})
-    # A full absorb hides a block. Spike and Holy Shield damage or an isolated
-    # Redoubt charge loss can identify it.
-    hidden = len(hidden_blocks(trace))
-    full_blocks = missed.get("BLOCK", 0) + hidden
-    # Reckoning's extra attacks land in the same instant as the swing that releases them.
-    times = sorted(e["t"] for e in trace["melee"])
-    extra = sum(1 for a, b in zip(times, times[1:]) if b - a < 0.05)
-    # Holy Shield's last charge is logged as the aura's removal: one that comes before its 10 seconds are up.
+    return damage, by_fury
+
+
+def _early_shield_ends(trace, setup):
+    """Holy Shield's last charge is logged as the aura's removal: removals that come before its duration is up."""
     shield_ends, applied = 0, None
     for a in trace["aura_events"]:
         if a["name"] == SHIELD and a["event"] in ("applied", "refresh"):
@@ -89,6 +76,44 @@ def observed(trace, setup):
             if applied is not None and a["t"] - applied < setup.shield_seconds - 0.2:
                 shield_ends += 1
             applied = None
+    return shield_ends
+
+
+def _aura_count(trace, name, events):
+    return sum(1 for a in trace["aura_events"] if a["name"] == name and a["event"] in events)
+
+
+def _named_hits(trace, name):
+    return sum(1 for e in trace["damage"] if e["name"] == name)
+
+
+def _absorb_totals(trace):
+    """(Light's Fury absorbed, Holy Bulwark absorbed), both None for a timeline without absorb rows."""
+    if "absorbs" not in trace:
+        return None, None
+    totals = Counter()
+    for row in trace["absorbs"]:
+        totals[row["name"]] += row["amount"]
+    return totals["Light's Fury"], totals[ps.BULWARK]
+
+
+def observed(trace, setup):
+    """What the log shows for one pull, in the simulator's terms."""
+    damage, by_fury = _damage_by_source(trace, setup)
+    swings = [e for e in trace["incoming"] if e.get("miss_type") not in NO_ROLL]
+    landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
+    missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
+    refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
+    mana_end, mana_exclusion = forecast_accuracy.ending_mana(trace, setup.char["MANA"])
+    absorbed, bulwark = _absorb_totals(trace)
+    other_absorb = sorted({a["name"] for a in [*trace["carry_in"]["auras"], *trace["aura_events"]]
+                           if a["name"] in OTHER_ABSORBS})
+    # A full absorb hides a block. Spike and Holy Shield damage or an isolated
+    # Redoubt charge loss can identify it.
+    full_blocks = missed.get("BLOCK", 0) + len(hidden_blocks(trace))
+    # Reckoning's extra attacks land in the same instant as the swing that releases them.
+    times = sorted(e["t"] for e in trace["melee"])
+    extra = sum(1 for a, b in zip(times, times[1:]) if b - a < 0.05)
     heals = recorded_heals(trace)
     return dict(
         damage=damage, damage_by_fury=by_fury,
@@ -98,19 +123,16 @@ def observed(trace, setup):
         melee=sum(e["amount"] for e in landed),
         other=sum(e["amount"] for e in trace["incoming_damage"]
                   if not e["event"].startswith("SWING") and not e.get("miss_type")),
-        absorbed=totals["Light's Fury"] if "absorbs" in trace else None,
-        bulwark=totals[ps.BULWARK] if "absorbs" in trace else None,
+        absorbed=absorbed, bulwark=bulwark,
         blocks=sum(1 for e in landed if e["blocked"]) + full_blocks,
         miss=missed.get("MISS", 0), dodge=missed.get("DODGE", 0), parry=missed.get("PARRY", 0),
         swings_out=len(trace["melee"]), extra_attacks=extra,
-        redoubt=sum(1 for a in trace["aura_events"] if a["name"] == "Redoubt" and a["event"] in ("applied", "refresh")),
-        shield_blocks=sum(1 for a in trace["aura_events"] if a["name"] == SHIELD and a["event"] == "removed_dose")
-        + shield_ends,
+        redoubt=_aura_count(trace, "Redoubt", ("applied", "refresh")),
+        shield_blocks=_aura_count(trace, SHIELD, ("removed_dose",)) + _early_shield_ends(trace, setup),
         crits=sum(1 for e in swings if e.get("crit")), swings=len(swings),
         refunds=len(refunds), refund_mana=sum(e["amount"] for e in refunds),
         mana_end=mana_end, mana_exclusion=mana_exclusion, other_absorb=other_absorb,
-        shield_hits=sum(1 for e in trace["damage"] if e["name"] == SHIELD),
-        seal_hits=sum(1 for e in trace["damage"] if e["name"] == FURY))
+        shield_hits=_named_hits(trace, SHIELD), seal_hits=_named_hits(trace, FURY))
 
 
 def observed_threat(obs, setup, *, include_other=False):
@@ -319,6 +341,15 @@ def _absorb_lines(done):
     """Shields from other players, Power Word: Shield, melee damage by absorb coverage, creature types and blocked
     special attacks."""
     lines = []
+    lines += _shield_lines(done)
+    lines += _type_and_special_lines(done)
+    return lines
+
+
+def _shield_lines(done):
+    """Shields from other players, Power Word: Shield's absorbs in the log and the replay, and melee damage taken by
+    the absorb coverage seen in the pull."""
+    lines = []
     external = [p for p in done if p.get("external_absorbs")]
     if external:
         lines += ["", "### Shields from other players", "",
@@ -349,6 +380,12 @@ def _absorb_lines(done):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {label} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    return lines
+
+
+def _type_and_special_lines(done):
+    """Creature types recorded and blocked special attacks."""
+    lines = []
     kinds = Counter()
     for p in done:
         kinds.update(p.get("creature_types", {}))
@@ -406,6 +443,17 @@ def _sheet_lines(result, done):
     """How the replay set the character: Ogre Dominance, lowest health, ending mana, weapon, crit, Iron Creed, Spirit
     regeneration and the fixed-return mana check."""
     lines = []
+    lines += _ogre_and_health_lines(done)
+    lines += _mana_and_weapon_lines(result, done)
+    lines += _snapshot_value_lines(done)
+    lines += _regen_lines(done)
+    lines += replay_mana.exit_lines(done)
+    return lines
+
+
+def _ogre_and_health_lines(done):
+    """Ogre Dominance stack-seconds and lowest health against the log."""
+    lines = []
     stacking = [p for p in done if p.get("opening_ogre") is not None and p["seconds"] > 0
                 and p["rows"]["Ogre Dominance stack-seconds"]["log"] is not None]
     if stacking:
@@ -427,6 +475,12 @@ def _sheet_lines(result, done):
                          f"of maximum health.")
         for reason, n in sorted(Counter(h["exclusion"] for h in health if h["exclusion"]).items()):
             lines.append(f"- {reason} ({n} pulls)")
+    return lines
+
+
+def _mana_and_weapon_lines(result, done):
+    """Ending-mana exclusions and the weapon matched to the saved equipment."""
+    lines = []
     excluded = Counter(p["mana_exclusion"] for p in done if p.get("mana_exclusion"))
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
@@ -438,6 +492,12 @@ def _sheet_lines(result, done):
                   "With eight or more landed swings, the recorded mean sets the center of that range."]
     if result.get("check_weapon"):
         lines += weapon_lines(done)
+    return lines
+
+
+def _snapshot_value_lines(done):
+    """Crit, block value and Iron Creed taken from the preceding snapshot."""
+    lines = []
     buffed = sum(p.get("crit_snapshot") is not None for p in done)
     if buffed:
         lines += ["", f"Recorded melee and Holy crit with Rallying Cry on {buffed} pulls."]
@@ -451,6 +511,12 @@ def _sheet_lines(result, done):
         counts = ", ".join(f"rank {r} on {n}" for r, n in sorted(ranks.items()))
         lines += ["", f"Iron Creed from the preceding snapshot ({counts}). "
                   f"{fallback} pulls used the export rank without a confirmed prior rank."]
+    return lines
+
+
+def _regen_lines(done):
+    """Where Spirit regeneration came from, and the fixed-return mana check."""
+    lines = []
     kinds = Counter((p.get("regen") or {}).get("kind") for p in done)
     lines += ["", f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
               f"nearest snapshot in time on {kinds['nearest']} with none in the {SAME_SESSION // 3600} hours before, "
@@ -462,7 +528,6 @@ def _sheet_lines(result, done):
         error = sum(abs(fixed - log) for fixed, log in checks) / total
         lines += ["", f"With recorded net Shield Specialization and Wisdom returns, absolute ending mana error "
                   f"is {error:.1%} across {len(checks)} pulls. This diagnostic holds return amounts and times fixed."]
-    lines += replay_mana.exit_lines(done)
     return lines
 
 
