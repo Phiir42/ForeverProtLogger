@@ -7,6 +7,7 @@ import math
 
 from model.ability_formulas import enemy_crit, physical_share
 from model.pull_events import EV_FINISH, EV_HEALER, EV_MOB_SWING, RECORDED_ARGS, EV_WAKE
+from model.pull_state import PullState
 from model.pull_rules import (
     DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_LOCKOUT,
     RECKONING_MAX, REDOUBT_BLOCKS,
@@ -31,7 +32,7 @@ def _table_outcome(u, avoid, block, crit, crush):
         return "crush"
     return "hit"
 
-class EnemyActions:
+class EnemyActions(PullState):
     def _incoming_table(self, m):
         """Chances of an enemy's swing against you: (miss, dodge, parry, block with nothing up, crit, crush) and
         the share of the hit left after armor and Improved Righteous Fury."""
@@ -93,6 +94,7 @@ class EnemyActions:
             self.burst = self.recent_sum
         if self.health is not None and self.died_at is None:
             self.health -= amount
+            assert self.health_min is not None
             self.health_min = min(self.health_min, self.health)
             if self.lowest_share is not None:
                 self.lowest_share = min(self.lowest_share, max(0.0, self.health) / self.max_hp)
@@ -108,6 +110,7 @@ class EnemyActions:
         if (self.setup.focus_chance and self.casting and self.casting[0] in (HOLY_LIGHT, FLASH)
                 and self.rng_talent.random() < self.setup.focus_chance):
             return          # Spiritual Focus
+        assert self.cast_pushes is not None and self.casting is not None
         done = self.cast_length - (self.cast_end - when)
         push = min(PUSHBACK[min(self.cast_pushes, len(PUSHBACK) - 1)], max(0.0, done))
         self.cast_pushes += 1
@@ -121,6 +124,7 @@ class EnemyActions:
         self.schedule(self.cast_end, EV_FINISH, self.cast_ver)
 
     def _healer_acts(self, when):
+        assert self.healer is not None and self.health is not None
         for at, kind, amount in self.healer.act(when, self.health):
             self.schedule(at, EV_HEALER, (kind, amount))
 
@@ -162,10 +166,11 @@ class EnemyActions:
         if self.now + EPS < self.resolve_ready or self.health is None or self.died_at is not None:
             return
         effect = self.setup.resolve
+        assert effect is not None
         self.resolve_ready = self.now + effect.cooldown
         # Uniform integer roll and sheet spell crit are assumptions. The log shows 44 HP
         # noncrits and 66 HP crits in 332 Blackfathom Deeps and Zul'Farrak heals.
-        amount = self.rng_resolve.randint(effect.low, effect.high)
+        amount: float = self.rng_resolve.randint(effect.low, effect.high)
         if self.rng_resolve.random() < self.spell_crit:
             amount *= 1.5
         # Forever spell 16856 halves healing. All six affected Resolve heals in Alcaz were 22 HP.
@@ -223,6 +228,7 @@ class EnemyActions:
     def _refocus(self, switch):
         self.focus = next((i for i in range(self.n) if self.state[i] == 1), None)
         if self.focus is not None and self.turned == self.focus and self.fleeing(self.focus):
+            assert self.stunned_until is not None
             self.stunned_until[self.focus] = self.now   # your attacks on it end the fear
         if switch and self.focus is not None and self.enc.switch_seconds > 0:
             self.melee_from = self.now + self.enc.switch_seconds

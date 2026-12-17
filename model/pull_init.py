@@ -11,6 +11,7 @@ from model.pull_events import (
     EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT,
     EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
+from model.pull_state import PullState
 from model.pull_rules import (
     EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
     SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
@@ -38,7 +39,7 @@ def random_stream(seed, name, i=0):
     return random.Random(int.from_bytes(digest, "big"))
 
 
-class PullInit:
+class PullInit(PullState):
     """The setup half of Pull: __init__ calls these in order."""
 
     def _init_streams(self, seed):
@@ -269,7 +270,7 @@ class PullInit:
                    or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
-        self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
+        self.lowest_share = self.health / self.max_hp if self.health is not None and setup.hp_changes else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
         if setup.item_procs:
