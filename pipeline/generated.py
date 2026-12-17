@@ -13,7 +13,7 @@ from pathlib import Path
 # new layout (a field renamed, removed or given another meaning), and change TABLE_FORMATS in
 # addon/ForeverProtLogger/ForeverProtLogger.lua in the same commit; tests/test_table_format.py compares them.
 # A table without a format field was written before the field existed and has format 1's layout.
-TABLE_FORMATS = {"FPLGearScores": 1, "FPLRotationData": 1, "FPLAdvice": 1}
+TABLE_FORMATS = {"FPLGearScores": 1, "FPLRotationData": 1, "FPLAdvice": 1, "FPLRunReview": 1}
 
 
 def table_file(name: str, source: str, table: dict) -> str:

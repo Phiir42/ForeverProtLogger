@@ -360,7 +360,7 @@ end
 -- tests/test_table_format.py). A table with another number was built for a different addon version and could be
 -- misread, so U.checkTables sets it aside once the addon's files and the tables have loaded (ADDON_LOADED), and
 -- /fpl status names it. A table with no format field predates the field and has format 1's layout.
-U.TABLE_FORMATS = { { "FPLGearScores", 1 }, { "FPLRotationData", 1 }, { "FPLAdvice", 1 } }
+U.TABLE_FORMATS = { { "FPLGearScores", 1 }, { "FPLRotationData", 1 }, { "FPLAdvice", 1 }, { "FPLRunReview", 1 } }
 U.tableIssues = {}
 
 function U.checkTables()

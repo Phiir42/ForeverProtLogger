@@ -30,14 +30,16 @@ class Deploy(unittest.TestCase):
                 self.assertTrue((dest / name).is_file(), name)
             # the generated tables are copied and listed after the addon's own files, in this order
             installed = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
-            tables = ["ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"]
-            self.assertEqual(installed[-3:], tables)
-            for name in tables:
+            tables = ["ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua"]
+            self.assertEqual(installed[-4:], tables)
+            for name in tables[:3]:
                 self.assertEqual((dest / name).read_text(encoding="utf-8"), "-- stand-in\n", name)
+            # without a review yet, an empty one is installed so the after-run report can replace it later
+            self.assertTrue((dest / "RunReviewData.lua").read_text(encoding="utf-8").startswith("--"))
             # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
             subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
                             "-ScoreData", str(missing)], capture_output=True, check=True)
-            self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-3:], tables)
+            self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-4:], tables)
             self.assertFalse((dest / ".deploy-staging").exists())
 
 

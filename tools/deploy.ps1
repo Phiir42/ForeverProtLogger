@@ -3,7 +3,8 @@ param(
     [string]$Destination = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger",
     [string]$ScoreData,
     [string]$RotationData,
-    [string]$AdviceData
+    [string]$AdviceData,
+    [string]$RunReviewData
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -21,6 +22,11 @@ if ($PSBoundParameters.ContainsKey('AdviceData')) {
     if (-not (Test-Path -LiteralPath $AdviceData -PathType Leaf)) { throw "Advice file does not exist: $AdviceData" }
 } else {
     $AdviceData = Join-Path (Join-Path $repo 'inputs') 'AdviceData.lua'
+}
+if ($PSBoundParameters.ContainsKey('RunReviewData')) {
+    if (-not (Test-Path -LiteralPath $RunReviewData -PathType Leaf)) { throw "Review file does not exist: $RunReviewData" }
+} else {
+    $RunReviewData = Join-Path (Join-Path $repo 'inputs') 'RunReviewData.lua'
 }
 $null = New-Item -ItemType Directory -Force -Path $Destination
 $sourceDir = Join-Path (Join-Path $repo 'addon') 'ForeverProtLogger'
@@ -41,9 +47,17 @@ try {
     foreach ($file in $files) { $copies += , @((Join-Path $sourceDir $file), $file) }
     # Generated tables load after the addon's files; the addon reads them on demand.
     foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'),
-                        @($AdviceData, 'AdviceData.lua'))) {
+                        @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'))) {
         if (Test-Path -LiteralPath $pair[0] -PathType Leaf) { $copies += , @($pair[0], $pair[1]) }
-        if ((Test-Path -LiteralPath $pair[0] -PathType Leaf) -or
+        elseif ($pair[1] -eq 'RunReviewData.lua' -and
+                -not (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
+            # The after-run report installs the review into the addon later (pipeline/run_predictions.py), which
+            # needs the .toc to list it already, so a first deploy installs an empty one.
+            $stub = Join-Path $staging '.review-stub.lua'
+            [IO.File]::WriteAllText($stub, "-- No dungeon run reviewed yet.`n", [Text.UTF8Encoding]::new($false))
+            $copies += , @($stub, $pair[1])
+        }
+        if ((Test-Path -LiteralPath $pair[0] -PathType Leaf) -or ($pair[1] -eq 'RunReviewData.lua') -or
             (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
             $manifest = $manifest.TrimEnd() + [Environment]::NewLine + $pair[1] + [Environment]::NewLine
         }
