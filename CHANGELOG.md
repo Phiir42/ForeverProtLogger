@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- CI refuses an accuracy benchmark baseline that gets worse unless the change adds a reason for that score
+  (`tests/baseline_guard.py`). `tests/test_owner_rules.py` checks from the addon source that no Blizzard unit or aura
+  frame is named or hooked, that `AuraContainer` frames hang from the addon's own frames, that there is no
+  `Dispel.lua`, and that chat output comes only from slash commands and the say and debug helpers.
 - Projected dungeons give an unmeasured creature its classic melee damage times 1.18 (`upcoming_dungeons.CLASSIC_HIT`;
   `melee` lines of `config/dungeon_spawns.txt`, left out for creatures whose classic swing time is a generated one),
   give a boss of Forever's own dungeons 2.1 times the dungeon's trash hit (`FOREVER_BOSS_RATIO`), and aim a Forever

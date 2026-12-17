@@ -107,6 +107,8 @@ recorded before that session (`tests/fixtures/benchmark/`, written by `tests/mak
 `tests/test_accuracy_benchmark.py` compares the scores with `tests/fixtures/benchmark/baseline.json` on every pull
 request and fails when one gets worse by more than its tolerance. Run `python tests/accuracy_benchmark.py` to print
 the table (about 20 s), and add `--update` to rewrite the baseline when a change is meant to move a score.
+A score that gets worse in the baseline needs a reason in its `worse_because` table, added in the same change; CI
+checks it (`tests/baseline_guard.py`).
 Threat and damage dealt against the log include the difference between the advice and Chris's play; damage taken
 and lowest health are the survival scores.
 
