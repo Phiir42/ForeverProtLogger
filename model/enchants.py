@@ -57,7 +57,7 @@ def base_item(r):
     no enchant is returned as it is."""
     if not has_enchant(r):
         return r
-    out = dict(r, enchant={})
+    out: dict[str, object] = dict(r, enchant={})
     part = enchant_part(r)
     if part:
         out["enchant_part"] = part
@@ -88,6 +88,14 @@ def stats_name(stats):
     return ", ".join(f"+{v:g} {k}" for k, v in stats.items())
 
 
+def _weapon_bonus(r, texts):
+    """Damage per swing against one creature type and against all targets."""
+    slaying = next(((m.group(1), int(m.group(2))) for m in map(SLAYING.match, texts) if m), None)
+    damage = r.get("enchant_weapon_damage") or next((int(m.group(1) or m.group(2))
+                                                    for m in map(WEAPON_DAMAGE.match, texts) if m), None)
+    return slaying, damage
+
+
 def enchant_part(r):
     """The item's enchant alone, or None: dict(key, id, name, slot, equip_loc, item, stats, effects, texts, spike,
     slaying, weapon_damage, partial). key is the enchant ID from the link as a string when there is one (the addon
@@ -100,9 +108,7 @@ def enchant_part(r):
     spike = r.get("mithril_spike") is True or any(MITHRIL_SPIKE.match(t) for t in texts)
     name = r.get("enchant_name") or (short_name(texts[0]) if texts else stats_name(r.get("enchant") or {})) \
         or "Mithril Spike"
-    slaying = next(((m.group(1), int(m.group(2))) for m in map(SLAYING.match, texts) if m), None)
-    damage = r.get("enchant_weapon_damage") or next((int(m.group(1) or m.group(2))
-                                                    for m in map(WEAPON_DAMAGE.match, texts) if m), None)
+    slaying, damage = _weapon_bonus(r, texts)
     return dict(key=str(eid) if eid else name, id=eid or None, name=name, slot=r.get("slot"),
                 equip_loc=r.get("equip_loc"), item=r.get("name"), stats=dict(r.get("enchant") or {}),
                 effects=[e for e in r.get("effects") or [] if is_enchant_text(e.get("text"))],

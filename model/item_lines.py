@@ -28,7 +28,7 @@ def movement_line(text):
 
 def movement_stats(r):
     """An item's movement and swim speed changes, from its unscored lines and a partly read enchant."""
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     for t in ((r or {}).get("unscored") or []) + ((r or {}).get("enchant_partial") or []):
         for k, v in (movement_line(t) or {}).items():
             tot[k] += v
