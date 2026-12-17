@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.141 (2026-12-17)
+
+### Added
+
+- Written tips per dungeon (`pipeline/dungeon_tips.py`, RotationData `dungeon_tips`). Between pulls inside a
+  dungeon the panel's notes list the trash that lives 15 seconds or more alone there ("Open Crusader + Judgement
+  on: ...") and the Undead and Demons seen there ("Exorcism hits: ..."), up to five names each. The game hides each
+  mob's name inside a dungeon, so the live glows cannot apply these per mob; the player, who can see it, does.
 ## 0.5.140 (2026-12-17)
 
 ### Added

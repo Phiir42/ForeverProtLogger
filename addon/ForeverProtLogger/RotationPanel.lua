@@ -564,6 +564,15 @@ local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
     st.uncertain = pull and pull.uncertain or nil
     st.because, st.taunt = nil, nil
     st.rebuff = nil
+    -- Between pulls in a dungeon, the PC's written tips for it (RotationData dungeon_tips, pipeline/dungeon_tips.py):
+    -- the mobs worth opening on with Crusader and Judgement, and the ones Exorcism hits. The game hides each mob's
+    -- name there, so the player applies them.
+    st.tips = nil
+    if not R.pull and d.dungeon_tips then
+        local inside = call("tips_instance", IsInInstance)
+        local zone = inside == true and call("tips_zone", GetInstanceInfo)
+        st.tips = plainString(zone) and d.dungeon_tips[zone] or nil
+    end
     if R.pull and R.rebuff and #R.rebuff > 0 then
         -- Righteous Fury on the Next line is left out of the note.
         if fury then
