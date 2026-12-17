@@ -41,6 +41,75 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 - A change to an ability order ships with the report's table of what each ability is worth, and its
   consistency check passes. Show the owner lists in the order the abilities are cast.
 
+## Owner's standing rules
+
+Chris owns the project and plays the character. These rules come from his decisions in the project chat between
+10 and 17 December 2026. Ask him before changing one, and ask him only for decisions about gameplay goals.
+
+Workflow:
+
+- Merge your own pull request into `master` after the `gate` check passes and you have reviewed the diff yourself.
+  Report what was merged afterwards. Don't post approval requests for merges.
+- Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
+  passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
+- Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
+- Run at most two agent threads at a time, each on its own branch and files.
+- Batch addon releases: collect Lua changes into one version per play session rather than one per pull request,
+  so the in-game checks cover a stable build. Read the TOC version on master just before merging a Lua change.
+- A refactor must not change results. Compare the outputs of the changed functions, or the generated tables, on
+  the same inputs with `PYTHONHASHSEED=0` and `TZ=America/New_York`, and say in the pull request which you ran.
+- A change to the model or the simulator reports the [accuracy benchmark](#accuracy-benchmark) table in its pull
+  request. A result worse than the benchmark's tolerance fails CI; fix it, or update the baseline in the same
+  pull request and say why the new number is correct.
+- Work from the [roadmap](ROADMAP.md). Don't spend work on the review score or on rotation differences smaller
+  than the measured simulator error.
+
+Advice and scores:
+
+- The objective is weighted, not a strict filter: survival (lowest health with the group healer modeled, then
+  the healer's and group's burden), then threat, then damage, with weights justified by data.
+- Never blank or withhold a gear score or rotation advice because of a new item, a level up or stale inputs.
+  Show the value from the cumulative model and refine it at the next reload, logout or background refresh.
+- Gear scores penalise armor of another class's type to avoid taking other players' loot: cloth very heavily,
+  leather heavily, mail less. This is a loot rule, not a stat effect.
+- Model every item effect, proc and conditional bonus in the Forever item database. For an unknown proc rate use
+  the spell's own data (PPM on Wowhead's Forever pages) first, then other simulators, then the family default;
+  refine it from the logs and widen the score's margin by the rate's uncertainty.
+- Boss profiles count trinket use effects as ready; Chris saves long cooldowns for bosses.
+- On a boss with adds, Seal of the Crusader goes on the boss only, then Judgement, then Seal of Fury.
+- Assume Power Word: Fortitude in group advice (Chris groups with a priest).
+- Chris keeps Pursuit of Justice for movement. Talent advice may show its cost but doesn't remove it.
+- Chris rarely drinks between pulls. He recovers mana with Seal and Judgement of Wisdom on single targets.
+
+Sources:
+
+- Use only Forever sources for game values: Wowhead's `/forever` tooltips and database, the Forever client, and
+  Chris's own combat logs and SavedVariables. Retail and classic wikis are not sources for Forever values.
+
+Addon:
+
+- Keep the addon's CPU and memory use as low as the features allow, and measure changes with
+  `tests/measure_scenarios.py`.
+- The addon prints nothing to chat unless `/fpl debug on` is set.
+- Support EllesmereUI action bars and panels.
+- Don't add a dispel or Cleanse cue. Chris uses EllesmereUI's dispel colouring; the earlier cue tainted
+  Blizzard's `AuraContainer` frames. Never write to Blizzard aura frames.
+- Advice in combat is display only: no screen reading and no outside programs (Blizzard addon policy).
+- Check in-game behaviour with the addon's silent self-checks (`SelfCheck.lua`, read by `pipeline/self_checks.py`)
+  instead of asking Chris to test by hand. Keep the short list of what needs him in
+  [in-game checks](workflow/IN_GAME_CHECKS.md).
+
+## Accuracy benchmark
+
+`tests/accuracy_benchmark.py` scores the simulator on fixed evidence: the replay fixture's Maraudon pulls of
+14 December replayed with the casts Chris made, and the same pulls predicted as a first visit from the history
+recorded before that session (`tests/fixtures/benchmark/`, written by `tests/make_benchmark_fixture.py`).
+`tests/test_accuracy_benchmark.py` compares the scores with `tests/fixtures/benchmark/baseline.json` on every pull
+request and fails when one gets worse by more than its tolerance. Run `python tests/accuracy_benchmark.py` to print
+the table (about 20 s), and add `--update` to rewrite the baseline when a change is meant to move a score.
+Threat and damage dealt against the log include the difference between the advice and Chris's play; damage taken
+and lowest health are the survival scores.
+
 ## Starting or resuming work
 
 - Check `git status --short --branch`, `git rev-parse --short HEAD`, and

@@ -81,6 +81,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | Document | Job |
 |---|---|
 | `README.md` | What the project is, its status in a few sentences, layout, install, links. Under two screens. |
+| `ROADMAP.md` | The current milestones in order, each with the measure that says it is done. |
 | `docs/user-guide.md` | What the addon shows in game, its commands and what it records. |
 | `docs/pc-tools.md` | Index of the script pages. |
 | `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |

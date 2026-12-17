@@ -136,6 +136,9 @@ def play_shape(task):
         auto = st.Auto(policies_for(orders, sheet, enc), LOW_HEALTH, SAVE_SHARE)
         results = ps.simulate(sheet, enc, start, auto, runs=runs, seed=seed)
         out["advice"] = _measures(results, sheet, start, enc)
+        out["hp"] = sheet.char["HP"]
+        if not _JOB.get("rank", True):
+            return out
         trash = st.band_of_count(len(enc.mobs))
         out["orders"] = {}
         for label, (order, reserve) in candidates(orders[trash], sheet.spells):
@@ -149,7 +152,6 @@ def play_shape(task):
             ch_auto = st.Auto(policies_for(orders, ch_sheet, ch_enc), LOW_HEALTH, SAVE_SHARE)
             res = ps.simulate(ch_sheet, ch_enc, ch_start, ch_auto, runs=runs, seed=seed)
             out["stats"][name] = dict(_measures(res, ch_sheet, ch_start, ch_enc), hp=ch_sheet.char["HP"])
-        out["hp"] = sheet.char["HP"]
     except ValueError as error:          # an enemy the shape cannot kill within the time limit
         out["error"] = str(error)
     return out
@@ -174,10 +176,11 @@ def candidates(band_orders, spells):
     return out
 
 
-def play(setup, orders, healer, runs, by_band, steps, jobs=1, seed=0):
-    """Measures of every shape of every band (play_shape). Worker processes need fork: the setup holds closures
-    (ability_formulas.formula_table) that a fresh process cannot unpickle, so Windows plays the shapes in turn."""
-    _JOB.update(setup=setup, orders=orders, healer=healer, runs=runs, steps=steps)
+def play(setup, orders, healer, runs, by_band, steps, jobs=1, seed=0, rank=True):
+    """Measures of every shape of every band (play_shape); without `rank`, the advice alone. Worker processes need
+    fork: the setup holds closures (ability_formulas.formula_table) that a fresh process cannot unpickle, so Windows
+    plays the shapes in turn."""
+    _JOB.update(setup=setup, orders=orders, healer=healer, runs=runs, steps=steps, rank=rank)
     tasks = [(band, fight, shape, seed + 1000 * i) for band, (fight, shapes) in by_band.items()
              for i, shape in enumerate(shapes)]
     if jobs > 1 and os.name == "posix":
@@ -211,18 +214,20 @@ def log_row_for(orders, runs, keep):
     return row_for
 
 
-def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources=None, boss_spells=None):
+def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources=None, boss_spells=None,
+             rank=True):
     """Rows for each dungeon of one combat log. `sources` limits the predictions played (default: all three).
     `boss_spells` is the boss spell catalog built from the logs before the run (boss_spell_model.before()); without
-    it the projections use the installed catalog, which has seen the run's own boss casts."""
+    it the projections use the installed catalog, which has seen the run's own boss casts. Without `rank` each
+    source plays the advice alone: no candidate orders, stat steps or reseeded own pulls (the accuracy benchmark)."""
     if boss_spells is None:
-        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
+        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources, rank)
     from pipeline import boss_spells as bs
     with bs.held_out(boss_spells):
-        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources)
+        return _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources, rank)
 
 
-def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources):
+def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources, rank=True):
     from pipeline import recorded_encounters as lsr
     key = ep.session_key(Path(log).name)
     kinds = kinds_before(scan, key)
@@ -249,14 +254,16 @@ def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog,
         # in Maraudon) is left out of the predictions, and is in the log's replays from the pull it appeared.
         grouped = sum(r["grouped"] for r in replayed) * 2 > len(replayed)
         healer = healer_observations.healer_on(min(r["start"] for r in replayed)) if grouped else None
-        steps = stat_steps(setup)
+        steps = stat_steps(setup) if rank else {}
         shapes = {name: shapes_by_band(weighted, level, every_pull=name == "every" or None) for name, weighted in
                   predictions(prior, kinds, zone, level, catalog).items() if sources is None or name in sources}
         shapes["own pulls"] = shapes_by_band(unit_weight(rows, level, rc.zone_bases({key: {"rows": rows}}).get(zone),
                                                          rc.behind_pools(prior)), level, every=True)
-        played = {name: play(setup, orders, healer, runs, by_band, steps, jobs) for name, by_band in shapes.items()}
-        # The same pulls with other dice: how far apart two simulations of one run fall by chance alone.
-        played[RESEED] = play(setup, orders, healer, runs, shapes["own pulls"], steps, jobs, seed=RESEED_SEED)
+        played = {name: play(setup, orders, healer, runs, by_band, steps, jobs, rank=rank)
+                  for name, by_band in shapes.items()}
+        if rank:
+            # The same pulls with other dice: how far apart two simulations of one run fall by chance alone.
+            played[RESEED] = play(setup, orders, healer, runs, shapes["own pulls"], steps, jobs, seed=RESEED_SEED)
         out.append(dict(zone=zone, session=key, log=Path(log).name, level=level, healer=grouped,
                         prior_sessions=len(prior), first_visit=not any(r.get("zone") == zone for s in prior.values()
                                                                         for r in s["rows"]),
