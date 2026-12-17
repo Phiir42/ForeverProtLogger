@@ -17,14 +17,29 @@ Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auctio
 
 Open, in order:
 
-1. Finish retiring the rate model (`model/forever_prot_weights_model.py`): its `ASSUMPTIONS`, `TALENTS` and `FIGHT`
-   still hold values other modules read. Move each into the module that uses it, with its register entry, and
-   compare outputs on the accuracy benchmark.
+1. Finish retiring the rate model (`model/forever_prot_weights_model.py`, Chris's 17 December approval). Rotation
+   advice already runs on the event simulator, and gear scores price measured stats with `event_weights`. The rate
+   model still does this, found 17 December:
+   - weapon damage and speed changes, and item effect channels with no event curve (`event_weights.swaps` hands
+     them to `model_modes._unmeasured_swaps`, which calls `model()`);
+   - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
+   - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), enchant values
+     (`model/enchant_values.py`), consumable values and the `--general` weights;
+   - the shield calibration baseline (`model/rotation_calibration.py`) and `gear_trials`' rate rows;
+   - defaults that other modules read from `ASSUMPTIONS`, `TALENTS` and `FIGHT` (`fpl_sections`, `fpl_build`,
+     `pull_replay`, `gear_trials`, `live_encounters`, `rotation_character`).
+   Measured 17 December on the refresh's inputs (Maraudon snapshot 280 pooled with 36 Alcaz Prison pulls, 18,161
+   priced swaps over 13 profiles; `repo-audit/rate_share.py` in the project files wraps `event_weights.swaps`): the
+   rate model gives 93% of the absolute score value, 87% of it the Retribution Aura comparison alone (173 swaps,
+   values up to 242,798 Stamina equivalents, so its survival term breaks down; the addon uses these only in Speed
+   and Threat modes and when a profile has no event pick). Without the aura it gives 50%; weapon damage and speed
+   (`:wpn`) are priced wholly by it, and on many items its part and the event part have opposite signs.
+   Order: Retribution Aura's value first (it is wrong, not only old); then move weapons, effect channels, the set search, enchants and consumables to paired event trials one at a time,
+   each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
+   defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
-   `talent_path.py` stays: it is the only talent search with `--nearby` and the only one that needs no recorded
-   history. Retire it with the rate model's talent fights.
 4. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
