@@ -28,7 +28,8 @@ def parse_bracketed(text):
         """Read tokens up to the closing bracket close and return the values between commas. A comma with no value
         before it gives an empty string. Raises ValueError on a closing bracket that does not match."""
         nonlocal pos
-        out, due = [], True        # due: a value comes next (an empty one if a comma or the closer follows)
+        out: list[object] = []
+        due = True        # due: a value comes next (an empty one if a comma or the closer follows)
         while pos < len(toks):
             t = toks[pos]
             pos += 1
@@ -66,6 +67,27 @@ def _ints(values):
     return all(isinstance(x, int) for x in values)
 
 
+def _combatant_gear(items):
+    gear = []
+    for slot, it in enumerate(items, 1):
+        if not (isinstance(it, tuple) and len(it) == 5 and _ints(it[:2])
+                and all(isinstance(g, tuple) and _ints(g) for g in it[2:])):
+            raise ValueError(f"item {it!r} is not (item, level, (enchants), (bonus IDs), (gems))")
+        if it[0]:                  # (0,0,(),(),()) is an empty slot
+            gear.append(dict(slot=slot, item_id=it[0], item_level=it[1], enchants=list(it[2]),
+                             bonus_ids=list(it[3]), gem_ids=list(it[4])))
+    return gear
+
+
+def _combatant_talents(tal):
+    talents = []
+    for t in tal:
+        if not (isinstance(t, tuple) and len(t) == 3 and _ints(t)):
+            raise ValueError(f"talent {t!r} is not (node, entry, rank)")
+        talents.append(dict(node_id=t[0], entry_id=t[1], rank=t[2]))
+    return talents
+
+
 def parse_combatant_info(text):
     """One COMBATANT_INFO line (without its timestamp) -> dict; see README, "Boss encounter record".
     Raises ValueError if the layout is not the documented one, so a changed client fails loudly instead of
@@ -79,19 +101,8 @@ def parse_combatant_info(text):
     if not (isinstance(tal, list) and isinstance(pvp, tuple) and _ints(pvp) and isinstance(items, list)
             and isinstance(auras, list)):
         raise ValueError("talents, PvP talents, items or auras are not where expected")
-    talents = []
-    for t in tal:
-        if not (isinstance(t, tuple) and len(t) == 3 and _ints(t)):
-            raise ValueError(f"talent {t!r} is not (node, entry, rank)")
-        talents.append(dict(node_id=t[0], entry_id=t[1], rank=t[2]))
-    gear = []
-    for slot, it in enumerate(items, 1):
-        if not (isinstance(it, tuple) and len(it) == 5 and _ints(it[:2])
-                and all(isinstance(g, tuple) and _ints(g) for g in it[2:])):
-            raise ValueError(f"item {it!r} is not (item, level, (enchants), (bonus IDs), (gems))")
-        if it[0]:                  # (0,0,(),(),()) is an empty slot
-            gear.append(dict(slot=slot, item_id=it[0], item_level=it[1], enchants=list(it[2]),
-                             bonus_ids=list(it[3]), gem_ids=list(it[4])))
+    talents = _combatant_talents(tal)
+    gear = _combatant_gear(items)
     if len(auras) % 3 or not all(isinstance(auras[i], str) and _ints(auras[i + 1:i + 3])
                                  for i in range(0, len(auras), 3)):
         raise ValueError("auras are not (caster GUID, spell ID, number) triples")
@@ -127,6 +138,8 @@ def combatant_changes(prev, cur):
         if ida != idb:
             out.append(f"slot {s} item {ida} -> {idb}")
         else:
+            # Parsed item rows omit empty slots. Equal IDs in the union are both present.
+            assert a is not None and b is not None
             for key in ("item_level", "enchants", "bonus_ids", "gem_ids"):
                 if a[key] != b[key]:
                     out.append(f"slot {s} {key.replace('_', ' ')} {a[key]} -> {b[key]}")
@@ -140,6 +153,11 @@ def attach_combatants(pulls, encounters):
         if enc["combatant"] is not None:
             for i in enc["pulls"]:
                 by_index[i].setdefault("combatant", enc["combatant"])
+
+
+def _ratings_text(c):
+    ratings = ", ".join(f"{k} {v}" for k, v in c["ratings"].items() if v) if c else ""
+    return ratings
 
 
 def format_encounters(encounters, guid):
@@ -161,7 +179,7 @@ def format_encounters(encounters, guid):
         s = c["stats"] if c else {}
         result = {True: "kill", False: "wipe"}.get(enc["kill"], "-")
         pulls = ",".join(str(i) for i in enc["pulls"]) or "-"
-        ratings = ", ".join(f"{k} {v}" for k, v in c["ratings"].items() if v) if c else ""
+        ratings = _ratings_text(c)
         lines.append(
             f"{enc['start'][:19].replace('T', ' ')}  {(enc['name'] or '-')[:26]:26} {result:6} {pulls:7} "
             + " ".join(n(s.get(k), 4) for k in CI_STATS)

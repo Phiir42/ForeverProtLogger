@@ -11,7 +11,7 @@ class PullEffects:
 
     def __init__(self, me):
         self.me = me
-        self.active = defaultdict(dict)
+        self.active: defaultdict[str, dict[tuple, dict]] = defaultdict(dict)
         self.start = None
 
     def begin(self, start):
@@ -49,6 +49,9 @@ class PullEffects:
             return
         if not self.tracked(e):
             return
+        self._aura_change(e, target)
+
+    def _aura_change(self, e, target):
         event = e.ev.removeprefix("SPELL_AURA_").lower()
         key = e.spell_id, e.src
         held = self.active[target]
@@ -102,12 +105,12 @@ class PullEffects:
         """Clip to the last hostile exchange. Events during the parser's gap still affect the next pull."""
         start, self.start = self.start, None
         rows = []
-        live = defaultdict(dict)
-        removed = defaultdict(list)
-        dying = defaultdict(list)
+        live: defaultdict[str, dict[tuple, dict]] = defaultdict(dict)
+        removed: defaultdict[str, list[dict]] = defaultdict(list)
+        dying: defaultdict[str, list[dict]] = defaultdict(list)
 
         def open_effect(target, key, state, t, event):
-            row = dict(state, start=t, end=None, ended_by=None, hits=Counter(),
+            row: dict = dict(state, start=t, end=None, ended_by=None, hits=Counter(),
                        changes=[dict(t=t, event=event, stacks=state["stacks"])])
             row["observed_at"] = round(state["observed_at"] - start, 3)
             live[target][key] = row
@@ -135,11 +138,11 @@ class PullEffects:
                 removed[target].clear()
                 dying[target].clear()
             elif event in ("removed", "ambiguous_removal"):
-                row = current.pop(key, None)
-                if row:
-                    row.update(end=t, ended_by=event)
+                closed = current.pop(key, None)
+                if closed:
+                    closed.update(end=t, ended_by=event)
                     if event == "removed":
-                        removed[target].append(row)
+                        removed[target].append(closed)
             elif key in current:
                 current[key]["changes"].append(dict(t=t, event=event, stacks=data["stacks"]))
             else:
