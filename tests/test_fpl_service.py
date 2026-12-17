@@ -79,6 +79,8 @@ class Update(unittest.TestCase):
         self.assertNotIn("deploy_failed", state)
         self.assertIn("deploy.ps1 ok: the installed addon matches the checkout",
                       (fs.WORK / "service.log").read_text(encoding="utf-8"))
+        self.assertIn("): the installed addon matches the checkout",
+                      (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
         self.assertIs(json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))["ok"], True)
 
     def test_a_deploy_that_leaves_the_addon_different_is_a_failure(self):
