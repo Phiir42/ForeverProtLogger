@@ -70,7 +70,8 @@ facts:
   checks:
     - {at: model/ability_formulas.py, expr: "LOW_LEVEL_ENEMY_CRIT * 36460 / 100", equals: 26}
     - {at: model/ability_formulas.py, expr: ENEMY_CRIT_LEVEL, equals: 40}
-  refit_if: Crits from enemies on a character below level 40.
+  refit_if: A rate outside 0.03% to 0.12% (about three standard errors) on 5,000 or more swings at a character
+    below level 40.
 
 - id: crit.enemy_formula
   fact: From level 40 an enemy's swing crits on 5% less 0.04% per point of your defense above 5 x the enemy's level.
@@ -103,7 +104,7 @@ facts:
     band. A pull's own placed swings are shrunk toward its band as if the band were 250 swings (split-half test).
   feeds: [model/pull_rules.py]
   checks:
-    - {at: model/pull_rules.py, expr: "[share for _, share in BEHIND_BY_ENEMIES]", equals: [0.049, 0.101, 0.136]}
+    - {at: model/pull_rules.py, expr: BEHIND_BY_ENEMIES, equals: [[1, 0.049], [4, 0.101], [.inf, 0.136]]}
     - {at: model/pull_rules.py, expr: BEHIND_PRIOR_SWINGS, equals: 250}
   refit_if: A band's share in newer pulls more than 3 points from these.
 
@@ -544,6 +545,8 @@ facts:
   feeds: [config/constants.yaml, model/forever_prot_weights_model.py]
   checks:
     - {at: config/constants.yaml, expr: "(c['conversions']['AGI_PER_CRIT'], c['conversions']['INT_PER_SPELL_CRIT'])",
+       equals: [20, 54]}
+    - {at: model/forever_prot_weights_model.py, expr: "(ASSUMPTIONS['AGI_PER_CRIT'], ASSUMPTIONS['INT_PER_SPELL_CRIT'])",
        equals: [20, 54]}
   refit_if: Any per-level measurement; the level 48 one already disagrees.
 
