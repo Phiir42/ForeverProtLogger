@@ -2,6 +2,8 @@
 
 ## 2026-12-17
 
+- After a successful deploy the PC service reports that the installed addon matches the checkout. It reported
+  deploy.ps1's last output line, which is one row of the installed file listing.
 - CI refuses an accuracy benchmark baseline that gets worse unless the change adds a reason for that score
   (`tests/baseline_guard.py`). `tests/test_owner_rules.py` checks from the addon source that no Blizzard unit or aura
   frame is named or hooked, that `AuraContainer` frames hang from the addon's own frames, that there is no

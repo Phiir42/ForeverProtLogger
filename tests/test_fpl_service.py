@@ -77,6 +77,8 @@ class Update(unittest.TestCase):
                 mock.patch.object(fs, "deploy", return_value=(True, "copied")):
             fs.update(self.tmp, state, lambda: None)
         self.assertNotIn("deploy_failed", state)
+        self.assertIn("deploy.ps1 ok: the installed addon matches the checkout",
+                      (fs.WORK / "service.log").read_text(encoding="utf-8"))
         self.assertIs(json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))["ok"], True)
 
     def test_a_deploy_that_leaves_the_addon_different_is_a_failure(self):

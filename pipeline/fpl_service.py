@@ -667,6 +667,9 @@ def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
             # deploy.ps1 finished, yet the installed addon still differs: on 17 December a service running code
             # older than its checkout compared the .toc without a newly generated table and deployed every minute.
             ok, tail = False, f"the installed addon still differs ({', '.join(still[:6])})"
+        elif ok:
+            # deploy.ps1 ends with a listing of the installed files, so its last line names one file, not a result.
+            tail = "the installed addon matches the checkout"
         # deploy.ps1 runs again at every check while the addon differs; the same failure is reported once.
         if ok or state.get("deploy_failed") != tail:
             report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
