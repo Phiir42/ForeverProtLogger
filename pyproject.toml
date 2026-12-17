@@ -70,8 +70,6 @@ disallow_incomplete_defs = true
 # Remove a module when mypy checks its bodies on Linux and Windows.
 [[tool.mypy.overrides]]
 module = [
-    "model.forever_prot_weights_model",
-    "model.model_modes",
     "model.priority_trials",
     "model.pull_rules",
     "pipeline.ability_comparison",

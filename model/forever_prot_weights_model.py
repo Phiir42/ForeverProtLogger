@@ -745,6 +745,29 @@ class _Profile:
         return st
 
 
+def _stat_changes(base, steps, only_stamina_weight, evaluate, scale, L0, T0):
+    """Survival and threat per point, using the same baseline for every stat."""
+    eff = {}
+    for name, (delta, k) in steps.items():
+        if only_stamina_weight and name != 'Stamina':
+            continue
+        st = dict(base)
+        for key, v in delta.items():
+            st[key] += v * k
+        L1, T1, _, _, _ = evaluate(st)
+        eff[name] = (scale * (L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
+    return eff
+
+
+def _override_inputs(a, f, t, c, override):
+    """Each override applies to every input section containing its key."""
+    a = {**a, **{k: v for k, v in override.items() if k in a}}
+    f = {**f, **{k: v for k, v in override.items() if k in f}}
+    t = {**t, **{k: v for k, v in override.items() if k in t}}
+    c = {**c, **{k: v for k, v in override.items() if k in c}}
+    return a, f, t, c
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
           swaps_only=False, rotation_delta=None, target_holy=0.0, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
@@ -756,10 +779,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats.
     target_holy is the value of Judgement of the Crusader on the target ("increasing Holy damage taken by up to
     N"), 0 without the debuff."""
-    a = {**a, **{k: v for k, v in override.items() if k in a}}
-    f = {**f, **{k: v for k, v in override.items() if k in f}}
-    t = {**t, **{k: v for k, v in override.items() if k in t}}
-    c = {**c, **{k: v for k, v in override.items() if k in c}}
+    a, f, t, c = _override_inputs(a, f, t, c, override)
     profile = _Profile(c, f, t, a, target_holy, threat_only)
     base, STATS, T_P = profile.base, profile.steps, a["T_PULL"]
     evaluate = profile.evaluate
@@ -771,15 +791,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     if measure != 'log' and info0 is not None:
         lost = info0['net_dtps'] if measure == 'health' else info0['raw_dtps']
         scale = min(1.0, lost * T_P / base['HP'])
-    eff = {}
-    for name, (delta, k) in ({} if swaps_only else STATS).items():
-        if only_stamina_weight and name != 'Stamina':
-            continue
-        st = dict(base)
-        for key, v in delta.items():
-            st[key] += v * k
-        L1, T1, _, _, _ = evaluate(st)
-        eff[name] = (scale * (L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
+    eff = {} if swaps_only else _stat_changes(base, STATS, only_stamina_weight, evaluate, scale, L0, T0)
+    res: dict
     if swaps_only:
         res = {}
     else:

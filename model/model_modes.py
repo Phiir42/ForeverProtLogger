@@ -30,25 +30,32 @@ def load_inputs(path):
     return data
 
 
+def _apply_section(sec, src, base, data, extra):
+    """Set known keys from one export section and collect unknown keys separately."""
+    got = set()
+    for k, ent in src.items():
+        v = ent.get("value") if isinstance(ent, dict) else ent
+        if v is None or (sec == "TALENTS" and all_swing_fit(data, k, ent)):
+            continue
+        if k not in base:
+            extra.append(f"{sec}.{k}")
+            continue
+        base[k] = v
+        got.add(k)
+    return got
+
+
 def merged(m, data, which):
     """The model's CHAR, FIGHT, TALENTS and ASSUMPTIONS with the file's values on top.
     Returns (dicts, kept: model values the file doesn't fill, extra: file values the model has no key for)."""
-    dicts, kept, extra = {}, [], []
+    dicts, kept = {}, []
+    extra: list[str] = []
     for sec in SECTIONS:
         base = dict(getattr(m, sec))
         src = data[sec][which] if sec == "CHAR" else data[sec]
         if sec == "ASSUMPTIONS" and which == "buff_independent":
             src = {**src, **(data.get("buff_independent_overrides") or {})}
-        got = set()
-        for k, ent in src.items():
-            v = ent.get("value") if isinstance(ent, dict) else ent
-            if v is None or (sec == "TALENTS" and all_swing_fit(data, k, ent)):
-                continue
-            if k not in base:
-                extra.append(f"{sec}.{k}")
-                continue
-            base[k] = v
-            got.add(k)
+        got = _apply_section(sec, src, base, data, extra)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
         dicts[sec] = base
     # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
@@ -166,8 +173,9 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True, survival=None):
 
 def _unmeasured_swaps(m, d, pulls, swaps, chars, *, general, survival):
     plain = {k: v for k, v in swaps.items() if k not in chars}
-    tot, n = collections.defaultdict(float), 0
-    surv = collections.defaultdict(float)
+    tot: collections.defaultdict[object, float] = collections.defaultdict(float)
+    n = 0
+    surv: collections.defaultdict[object, float] = collections.defaultdict(float)
     for kw in ({}, SINGLE) if general else ({},):
         for start, length in (pulls or [(None, None)]):
             a = dict(d["ASSUMPTIONS"])
@@ -264,7 +272,7 @@ def differs_in_water(change, data):
 
 def with_enchant(r):
     """An item record's stats plus its enchant's."""
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     for part in (r.get("stats") or {}, r.get("enchant") or {}):
         for k, v in part.items():
             tot[k] += v
@@ -273,7 +281,7 @@ def with_enchant(r):
 
 def plus(*parts, sign=None):
     """Sum of stat dicts; sign: one +1/-1 per part (default all +1). Zero entries dropped."""
-    tot = collections.Counter()
+    tot: collections.Counter[str] = collections.Counter()
     for i, part in enumerate(parts):
         f = sign[i] if sign else 1
         for k, v in (part or {}).items():
@@ -370,7 +378,8 @@ def set_completion(r, old, worn_sets, equipped=(), resolve=None, assumptions=Non
     if not s or (old and old.get("set_id") == sid):
         return None
     next_piece = (s.get("pieces") or 0) + 1
-    stats, texts, uns = collections.Counter(), [], []
+    stats: collections.Counter[str] = collections.Counter()
+    texts, uns = [], []
     # A bank tooltip can predate the snapshot. The worn pieces have current set lines.
     lines = {}
     records = [r] + [worn for worn in equipped if worn.get("set_id") == sid]
@@ -495,7 +504,8 @@ def summon_weapons(item):
 def summon_swaps(d, items, main_hand):
     """(swaps, chars) that score each summoned weapon among `items` against the worn main hand: the summoned
     weapon's damage, speed and procs in, the main hand's stats, enchant and effects out. Keyed "summon:<name>"."""
-    swaps, chars = {}, {}
+    swaps: dict[str, dict[str, float]] = {}
+    chars: dict[str, dict] = {}
     if not main_hand or not complete_weapon(main_hand):
         return swaps, chars
     a = d["ASSUMPTIONS"]
@@ -634,6 +644,17 @@ def _effect_score_notes(r, old, assumptions):
     return notes
 
 
+def _unscored_lines(item, other):
+    """Effect text specific to one side of a swap, omitting effects already priced."""
+    effects = [line for line in (item or {}).get("unscored") or []
+               if not (line == EYE_LINE and has_eye(item))
+               if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
+               and not movement_line(line)]
+    effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
+                if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
+    return effects
+
+
 def _effect_notes(o):
     """Set bonuses and effect lines the option gains or loses outside the score."""
     r, old = o["item"], o["old"]
@@ -643,15 +664,19 @@ def _effect_notes(o):
         score = " (scored)" if loss["stats"] else " (outside the score)"
         effect_notes.append(f"loses a bonus of {loss['name']}: " + "; ".join(loss["texts"]) + score)
     for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
-        effects = [line for line in (item or {}).get("unscored") or []
-                   if not (line == EYE_LINE and has_eye(item))
-                   if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
-                   and not movement_line(line)]
-        effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
-                    if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
+        effects = _unscored_lines(item, other)
         if effects:
             effect_notes.append(label + ": " + "; ".join(effects))
     return effect_notes
+
+
+def _set_caveats(o, g, caveats):
+    if o["set_loss"] and o["set_loss"]["unscored"]:
+        caveats.append("Lost set effect outside score")
+    if g and g["unscored"]:
+        caveats.append("Gained set effect outside score")
+    if o["set_break"]:
+        caveats.append("Set threshold uncertain")
 
 
 def _caveats(o, d, zero_misses, effect_notes):
@@ -662,12 +687,7 @@ def _caveats(o, d, zero_misses, effect_notes):
         note = eye_note(d["ASSUMPTIONS"].get("MURLOC_SHARE", 0.))
         caveats.append(note)
         effect_notes.append(note)
-    if o["set_loss"] and o["set_loss"]["unscored"]:
-        caveats.append("Lost set effect outside score")
-    if g and g["unscored"]:
-        caveats.append("Gained set effect outside score")
-    if o["set_break"]:
-        caveats.append("Set threshold uncertain")
+    _set_caveats(o, g, caveats)
     if r.get("use_effect") or (old and old.get("use_effect")):
         caveats.append("Use effect averaged over pulls")
     if any(e["kind"] != "none" and e["trigger"] not in ("equip", "use") for e in
@@ -795,7 +815,7 @@ class _OptionScan:
         self.equipped, self.sets, self.resolve, self.d = equipped, sets, resolve, d
         self.general, self.inventory = general, inventory
         self.opts = []
-        self.refusals = dict(no_slot=[], no_shield=[], incomplete_weapons=[])
+        self.refusals: dict[str, list] = dict(no_slot=[], no_shield=[], incomplete_weapons=[])
 
     def add(self, i, r, where, ss):
         """Add candidate r's swap into each slot in ss it can take (the first empty one in general mode)."""
@@ -830,6 +850,24 @@ class _OptionScan:
                              set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
 
 
+def _rank_options(opts, vals, survival, water, vals_w, general):
+    """Keep the best slot for each item in general mode and all slots in an encounter."""
+    best: dict[int, dict] = {}
+    for o in opts:
+        _first_pass_values(o, vals, survival, water, vals_w)
+        if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
+            best[o["i"]] = o
+    rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
+    return rows
+
+
+def _stack_scenarios(m, d, pulls, swaps, chars, score_swaps, general, rows):
+    for label, values in stack_values(m, d, pulls, swaps, chars, score_swaps, general=general):
+        for o in rows:
+            if o["key"] in values:
+                o["scenarios"].append(dict(label=label, value=values[o["key"]] - o["delta"]))
+
+
 def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
     """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
@@ -849,7 +887,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     swaps.update(summoned[0])
     chars.update(summoned[1])
     score_swaps = score_swaps or swap_values
-    survival = {}
+    survival: dict[object, float] = {}
     vals = score_swaps(m, d, pulls, swaps, chars, general=general, survival=survival)
     opts = [o for o in opts if o["key"] in vals]
     # In water: the whole change again with the swim speed change, against your speed in water.
@@ -860,16 +898,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     zero_misses, hit_note = _hit_note(d["ASSUMPTIONS"])
     if not general and d.get("event_weights", {}).get("curves"):
         zero_misses, hit_note = False, "paired hit changes against the recorded enemies"
-    best = {}
-    for o in opts:
-        _first_pass_values(o, vals, survival, water, vals_w)
-        if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
-            best[o["i"]] = o
-    rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
-    for label, values in stack_values(m, d, pulls, swaps, chars, score_swaps, general=general):
-        for o in rows:
-            if o["key"] in values:
-                o["scenarios"].append(dict(label=label, value=values[o["key"]] - o["delta"]))
+    rows = _rank_options(opts, vals, survival, water, vals_w, general)
+    _stack_scenarios(m, d, pulls, swaps, chars, score_swaps, general, rows)
     _second_pass(m, d, pulls, (rows, chars), (score_swaps, general), (vals, W, zero_misses))
     return dict(weights=W, survival_weights=W_surv, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons)
