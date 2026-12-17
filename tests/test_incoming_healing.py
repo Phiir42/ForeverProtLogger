@@ -203,6 +203,24 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual(healer.hot, 0.0)
         self.assertEqual(len(healer.start_deficit), ih.QUANTILES)
 
+    def test_damage_on_the_healer_during_the_fight_is_a_share_of_your_health(self):
+        r = dict(self.sample(), end=10.0,
+                 party_hits=[(2.0, HEALER, 400), (4.0, "Player-2-BBBB", 900), (12.0, HEALER, 500)])
+        self.assertAlmostEqual(ih.healer_hit(r), 0.4)         # another player's hit and the one after the end left out
+        self.assertEqual(ih.healer_hit(self.sample()), 0.0)   # rows scanned before party_hits was recorded
+
+    def test_calibration_counts_deaths_and_coverage_by_pull_size(self):
+        sim = [dict(low=x / 100, died=x == 0) for x in range(100)]
+        checked = [dict(band="2-4 attackers", attackers=3, healer_hit=0.0, log=dict(low=0.5, true_low=0.5), sim=sim),
+                   dict(band="5+ attackers", attackers=14, healer_hit=0.8, log=dict(low=0.0, true_low=0.0), sim=sim)]
+        lines = ih.calibration_lines(checked)
+        rows = {line.split(" (")[0].strip("| "): line.split("|")[1:-1] for line in lines[2:]}
+        self.assertEqual(rows["2-4 attackers"][5].strip(), "100%")
+        self.assertEqual(rows["13+ attackers"][5].strip(), "0%")   # 0 is below the runs' 5th percentile
+        self.assertEqual([c.strip() for c in rows["healer attacked"][6:]], ["1", "0.0"])
+        self.assertEqual([c.strip() for c in rows["all"][6:]], ["1", "0.0"])
+        self.assertNotIn("1 attacker", rows)
+
 
     def test_prayer_of_mending_is_fitted_apart_from_direct_heals_and_from_its_first_use(self):
         before = self.sample()

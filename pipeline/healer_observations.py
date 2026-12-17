@@ -153,6 +153,7 @@ class _HealEvents:
     def __init__(self, me):
         self.me = me
         self.heals, self.hits, self.casts, self.given, self.cast_starts = [], [], [], [], []
+        self.party_hits = []
         self.hp = None
 
     def own_reading(self, e):
@@ -169,6 +170,8 @@ class _HealEvents:
         elif ev in combatlog_lines.DAMAGE_EVENTS and e.dst == me:
             f = combatlog_lines.damage_fields(e.sfx)
             self.hits.append((round(e.t, 3), f["amount"], self.hp[0] if self.hp and self.own_reading(e) else None))
+        elif ev in combatlog_lines.DAMAGE_EVENTS and e.dst.startswith("Player-") and not e.src.startswith("Player-"):
+            self.party_hits.append((round(e.t, 3), e.dst, combatlog_lines.damage_fields(e.sfx)["amount"]))
         elif ev == "SPELL_CAST_SUCCESS" and other_player and e.adv \
                 and e.adv[combatlog_lines.A_GUID] == e.src and e.adv[combatlog_lines.A_PTYPE] == "0":
             self.casts.append((round(e.t, 3), e.src, e.spell_name,
@@ -209,6 +212,7 @@ class _HealEvents:
             hits=[(round(t - lo, 3), a, h) for t, a, h in self.hits if inside(t)],
             casts=[(round(t - lo, 3), *rest) for t, *rest in self.casts if inside(t)],
             given=[(round(t - lo, 3), *rest) for t, *rest in self.given if inside(t)],
+            party_hits=[(round(t - lo, 3), *rest) for t, *rest in self.party_hits if inside(t)],
             starts=[(round(t - lo, 3), *rest) for t, *rest in self.cast_starts if lo - 10 <= t < hi])
 
 
@@ -562,8 +566,24 @@ def validate(rows, healer, runs=RUNS, mend_since=None):
         if not healer_of(row) or not row["hp_max"] or not row["hits"]:
             continue
         h = replace(healer, mend=0.0) if mend_since and row["start"] < mend_since else healer
-        checked.append(dict(band=band(row["n_attackers"]), log=logged(row), sim=replay(row, h, runs, n * runs),
-                            name=row["log"], start=row["start"]))
+        checked.append(_checked(row, h, runs, n * runs))
+    return checked
+
+
+def _checked(row, healer, runs, seed):
+    return dict(band=band(row["n_attackers"]), attackers=row["n_attackers"], log=logged(row),
+                sim=replay(row, healer, runs, seed), name=row["log"], start=row["start"], healer_hit=healer_hit(row))
+
+
+def shipped_replays(rows, runs=RUNS):
+    """validate() with each pull's own healer as the simulator plays it (healer_on): the shipped fit, so pulls it
+    was fitted on are included. calibration_lines of these is the survival target of ROADMAP.md."""
+    checked = []
+    for n, row in enumerate(rows):
+        if not healer_of(row) or not row["hp_max"] or not row["hits"]:
+            continue
+        healer = healer_on(row["start"], [h for h in row["heals"] if h["kind"] == "party"])
+        checked.append(_checked(row, healer, runs, n * runs))
     return checked
 
 
@@ -595,8 +615,64 @@ def validation_table(checked):
             mae = scale * mean(abs(a - b) for a, b in zip(log, sim))
             lines.append(f"| {label} ({len(group)}) | {name} | {tot} | {mae:,.1f} | {inside / len(group):.0%} |")
     died = sum(mean(r["died"] for r in c["sim"]) for c in checked)
-    lines += ["", f"Replayed pulls in which health reached 0: {died:.1f} expected over {len(checked)} pulls."]
+    lines += ["", f"Replayed pulls in which health reached 0: {died:.1f} expected over {len(checked)} pulls.", ""]
+    lines += calibration_lines(checked)
     return "\n".join(lines)
+
+
+# Pulls this large, and pulls in which enemies dealt the healer at least HEALER_ATTACKED of your maximum health,
+# are reported apart in calibration_lines. On the logs of 7 November to 17 December 2026 the large pulls were 41 of
+# 1,002 healed pulls with 3 of the 9 logged deaths, and the attacked healer 13 pulls with 5 of them, where the
+# replay expected 0.2 (docs/parser-validation.md, "Healer replays by pull size and attacks on the healer"). The
+# 0.6 cut is the bin edge of that table: below it the logged and expected deaths matched (4 against 4.0).
+LARGE_PULL = 13
+HEALER_ATTACKED = 0.6
+
+
+def healer_hit(row):
+    """Damage enemies dealt the healer during the fight, as a share of your maximum health (0 for rows scanned
+    before party_hits was recorded)."""
+    healer = healer_of(row)
+    hit = sum(a for t, dst, a in row.get("party_hits", ()) if dst == healer and t <= row["end"])
+    return hit / row["hp_max"] if row["hp_max"] else 0.0
+
+
+def _in_group(c, label):
+    if label == f"{LARGE_PULL}+ attackers":
+        return c.get("attackers", 0) >= LARGE_PULL
+    if label == "healer attacked":
+        return c.get("healer_hit", 0) >= HEALER_ATTACKED
+    if label == "healer not attacked":
+        return c.get("healer_hit", 0) < HEALER_ATTACKED
+    return label in ("all", c["band"])
+
+
+def calibration_lines(checked):
+    """Markdown: per pull size, how the replay's lowest health (read at the log's readings) compares with the log:
+    mean bias, mean absolute error, the share of pulls whose logged value falls between the runs' 5th and 95th
+    percentiles (90% when the spread is right), and pulls in which health reached 0 in the log (after any hit)
+    against the replay's expected count."""
+    lines = ["| Pulls | Lowest health, log | Model | Model minus log | Mean abs. error | Log inside 5th to 95th "
+             "| Deaths, log | Deaths, model |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    labels = [label for _, _, label in BANDS]
+    labels += [f"{LARGE_PULL}+ attackers", "healer attacked", "healer not attacked", "all"]
+    for label in labels:
+        group = [c for c in checked if _in_group(c, label)]
+        if not group:
+            continue
+        log = [c["log"]["low"] for c in group]
+        sim = [mean(r["low"] for r in c["sim"]) for c in group]
+        inside = 0
+        for c in group:
+            v = sorted(r["low"] for r in c["sim"])
+            inside += v[len(v) // 20] <= c["log"]["low"] <= v[(19 * len(v)) // 20]
+        deaths = sum(c["log"]["true_low"] <= 0 for c in group)
+        expected = sum(mean(r["died"] for r in c["sim"]) for c in group)
+        lines.append(f"| {label} ({len(group)}) | {100 * mean(log):.1f} | {100 * mean(sim):.1f} | "
+                     f"{100 * mean(b - a for a, b in zip(log, sim)):+.1f} | "
+                     f"{100 * mean(abs(b - a) for a, b in zip(log, sim)):.1f} | {inside / len(group):.0%} | "
+                     f"{deaths} | {expected:.1f} |")
+    return lines
 
 
 def _pct(a, b):

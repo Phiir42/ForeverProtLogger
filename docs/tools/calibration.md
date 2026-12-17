@@ -179,3 +179,12 @@ the log against the replay for healing, lowest health, healer mana and casts. `-
 unless given) and `--lookback` (3 s unless given) choose how the healer's threshold is fitted;
 `--thresholds` and `--lookbacks` compare several on the earlier pulls first. The fit on every pull is
 printed last; `GROUP_HEALER` in the script holds it.
+
+`--calibration` replays every healed pull with the healer the simulator uses for it (`healer_on`, the
+shipped fit) and prints the survival target of the [roadmap](../../ROADMAP.md): per pull size, and for
+pulls of 13 or more attackers and pulls in which enemies hit the healer for at least 60% of your
+maximum health, the mean lowest health in the log and the replay, the mean and absolute differences,
+how often the log falls between the replay's 5th and 95th percentiles, and deaths in the log against
+the replay's expected count. `--since` limits it to pulls starting at or after an ISO time. Row files
+written before 17 December 2026 lack the damage on party members and count every healer as not
+attacked; scan the logs again for that group.
