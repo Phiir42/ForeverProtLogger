@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.140 (2026-12-17)
+## 0.5.141 (2026-12-17)
 
 ### Changed
 
@@ -9,6 +9,16 @@
 - The PC service fetches before it takes the checkout lock, so a slow fetch never holds up a build, and reports a
   failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
 - The repository standard's addon cost table has the 17 December figures.
+
+## 0.5.140 (2026-12-17)
+
+### Added
+
+- When the PC's pre-pull seal differs by pull size (`prepull_bands` in RotationData.lua, one
+  `live_encounters.prepull_pick` per size), a dungeon target out of combat makes both Seal of the Crusader and Seal
+  of Fury glow, each labelled on its button with the sizes it is for (on the 16 December history: Crusader "1-4",
+  Fury "5+"). The Next line names both. A seal already up does not glow again. The pack's size is unknown to the
+  addon until the pull starts, so the player, who can see the pack, picks.
 
 ## 0.5.139 (2026-12-17)
 

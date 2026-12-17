@@ -864,8 +864,11 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
             late_checks(checked, qualifying, cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS),
                         base.spells, turn, armor and (armor, worn_devotion(ch, base)))
         row["event"] = checked
-    cumulative["prepull"] = prepull_pick([(row.get("event") or {}).get("prepull")
-                                          for band, row in cumulative["bands"].items() if band in history.PACKS])
+    checks = {band: (row.get("event") or {}).get("prepull")
+              for band, row in cumulative["bands"].items() if band in history.PACKS}
+    cumulative["prepull"] = prepull_pick(list(checks.values()))
+    cumulative["prepull_bands"] = {band: pick["pick"] for band, check in checks.items()
+                                   if (pick := prepull_pick([check]))}
 
 
 def late_checks(checked, qualifying, mana_value, stride, spells, turn, aura):
