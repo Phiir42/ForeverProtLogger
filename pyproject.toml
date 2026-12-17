@@ -44,6 +44,7 @@ module = [
     "pipeline.checkout_lock",
     "pipeline.fpl_common",
     "pipeline.fpl_service",
+    "pipeline.game_paths",
     "pipeline.generated",
     "pipeline.lua_data",
     "pipeline.snapshot_archive",

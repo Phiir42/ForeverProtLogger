@@ -1,7 +1,7 @@
 """Seal of Fury against Seal of Light and Seal of Justice on the recorded pulls of each trash band, and Blessing of
 Sacrifice measured from the party damage in combat logs.
 
-The seals run through live_encounters.seal_check: every qualifying pull of the band with the group healer, the
+The seals run through seal_check: every qualifying pull of the band with the group healer, the
 band's installed order with Fury's place taken by the other seal (see SEAL_VARIANTS). Blessing of Sacrifice is not
 simulated: it moves damage from a party member to you, and the simulator tracks only your health, so the logs give
 what it would have moved (sacrifice_rows).
@@ -30,6 +30,72 @@ from pipeline import rotation_cumulative
 from pipeline import rotation_character as rt
 from pipeline import rotation_cumulative as history
 
+# Seals compared with Seal of Fury (seal_check): Fury's place taken by Seal of Light ("light") or Seal of Justice
+# ("justice"), Seal of Light and its Judgement ahead of Fury on each new target ("light opener"), or Seal of Light
+# ahead of everything while your health is under le.LOW_HEALTH and Fury otherwise ("light low").
+SEAL_VARIANTS = ("light", "light opener", "light low", "justice")
+SEAL_RUNS = 4
+
+
+def seal_setup(ch):
+    """{field: value} for pull_sim.Setup and {name: Spell} for the learned Seal of Light and Seal of Justice, read
+    from their tooltips; a seal whose tooltip lacks a number is left out."""
+    spells, fields = {}, {}
+    known = ch.spells or {}
+    light = known.get(ps.LIGHT) or {}
+    text = light.get("tooltip") or ""
+    seal_heal = re.search(r"chance to heal the Paladin for (\d+)", text)
+    judged_heal = re.search(r"chance of healing the attacker for (\d+)", text)
+    if light.get("mana_cost") and seal_heal and judged_heal:
+        spells[ps.LIGHT] = ps.Spell(cost=light["mana_cost"], gcd=le.replay.GCD)
+        fields.update(light_seal_heal=float(seal_heal[1]), light_judged_heal=float(judged_heal[1]))
+        seconds = re.search(r"judge an enemy for (\d+(?:\.\d+)?) sec", text)
+        if seconds:
+            fields["light_seconds"] = float(seconds[1])
+    justice = known.get(ps.JUSTICE_SEAL) or {}
+    stun = re.search(r"chance to stun for (\d+(?:\.\d+)?) sec", justice.get("tooltip") or "")
+    if justice.get("mana_cost") and stun:
+        spells[ps.JUSTICE_SEAL] = ps.Spell(cost=justice["mana_cost"], gcd=le.replay.GCD)
+        fields["justice_stun_seconds"] = float(stun[1])
+    return spells, fields
+
+
+def with_seal(order, variant):
+    """The order for a SEAL_VARIANTS entry. The addon has no such orders."""
+    if variant in ("light opener", "light low"):
+        return (ps.LIGHT,) + tuple(n for n in order if n != ps.LIGHT)
+    seal = ps.LIGHT if variant == "light" else ps.JUSTICE_SEAL
+    if ps.FURY in order:
+        return tuple(seal if n == ps.FURY else n for n in order)
+    return order + (seal,)
+
+
+def seal_check(full, key, mana_value, seed, spells, fields):
+    """Seal of Fury against SEAL_VARIANTS on every qualifying pull with the group healer. Under Light or Justice the
+    pull opens with that seal up where it would open with Fury, as a paladin who chose it would seal before the
+    pull. The pick follows the order's objective (exorcism_choice): another seal replaces Fury only when Fury takes
+    more damage than le.TOLERANCE past the least, or the other adds more than le.TOLERANCE of net threat."""
+    order, reserve = key
+    rows = [le.measure(full, key, mana_value, SEAL_RUNS, seed)]
+    used = []
+    for variant in SEAL_VARIANTS:
+        seal = ps.JUSTICE_SEAL if variant == "justice" else ps.LIGHT
+        if seal not in spells:
+            continue
+        cases = []
+        for w, (sheet, enc, start) in full:
+            sheet = replace(sheet, spells={**sheet.spells, **spells}, **fields)
+            if variant in ("light", "justice") and start.seal == ps.FURY:
+                start = replace(start, seal=seal)
+            cases.append((w, (sheet, enc, start)))
+        below = {ps.LIGHT: le.LOW_HEALTH} if variant == "light low" else None
+        rows.append(le.measure(cases, (with_seal(order, variant), reserve), mana_value, SEAL_RUNS, seed, below))
+        used.append(variant)
+    best = le.exorcism_choice(rows) if len(rows) > 1 else None
+    pick = "fury" if best is None else used[rows.index(best) - 1]
+    return dict(rows=rows, variants=("fury", *used), pick=pick, pulls=len(full), runs=SEAL_RUNS)
+
+
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 # Blessing of Sacrifice rank 3 (spell 6940, level 46, snapshot 206 tooltip): 45 damage of each hit on the target
 # goes to the caster for 30 s. The tooltip does not say whether your armor or block applies to the moved part; the
@@ -50,7 +116,7 @@ def installed_order(text, band):
 def seal_rows(ch, sessions, rotation_text, bands=BANDS, seed=11_000_000):
     """{band: seal_check result, with per-pull heals and stuns of each variant from two runs a pull}."""
     weighted = history.weigh(sessions, ch.char["LEVEL"])
-    spells, fields = le.seal_setup(ch)
+    spells, fields = seal_setup(ch)
     out = {}
     for band in bands:
         finite = le.finite_setup(ch, weighted, band)
@@ -62,7 +128,7 @@ def seal_rows(ch, sessions, rotation_text, bands=BANDS, seed=11_000_000):
         if not cases:
             continue
         order = tuple(n for n in key[0] if n in base.spells)
-        res = le.seal_check(cases, (order, key[1]), MANA_VALUE, seed, spells, fields)
+        res = seal_check(cases, (order, key[1]), MANA_VALUE, seed, spells, fields)
         res["order"] = order
         res["effects"] = [effects(cases, order, key[1], variant, spells, fields) for variant in res["variants"]]
         out[band] = res
@@ -81,7 +147,7 @@ def effects(cases, order, reserve, variant, spells, fields):
         sheet = replace(sheet, spells={**sheet.spells, **spells}, **fields)
         if variant in ("light", "justice") and start.seal == ps.FURY:
             start = replace(start, seal=seal)
-        policy = le.replay.policy_for(le.with_seal(order, variant), reserve, sheet.spells)
+        policy = le.replay.policy_for(with_seal(order, variant), reserve, sheet.spells)
         policy.below = {ps.LIGHT: le.LOW_HEALTH} if variant == "light low" else {}
         for r in ps.simulate(sheet, enc, start, policy, runs=2, seed=5):
             for name in names:

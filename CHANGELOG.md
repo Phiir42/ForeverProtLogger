@@ -9,6 +9,12 @@
 - The PC service fetches before it takes the checkout lock, so a slow fetch never holds up a build, and reports a
   failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
 - The repository standard's addon cost table has the 17 December figures.
+- Before a dungeon trash pull the panel shows the seal the PC picked over all recorded trash pulls
+  (`prepull_seal` in RotationData.lua, `live_encounters.prepull_check` and `prepull_pick`). On the 16 December
+  history at level 52 that is Seal of the Crusader: sealed before the pull it adds 308 +/- 47 threat per pull net
+  of mana, and the boss band's own check (+1,377 +/- 192) makes it the boss opening seal. Inside a dungeon the
+  target's name is hidden, so the lifetime-by-name rule could never show Crusader there; it still decides outside
+  dungeons. Measurements: docs/parser-validation.md, "Seal of the Crusader before the pull".
 
 ## 0.5.138 (2026-12-17)
 
@@ -40,6 +46,10 @@
 
 ### Changed
 
+- `config/constants.yaml` names only the game's install folder. `pipeline/game_paths.py` derives the AddOns,
+  Logs and log archive folders and finds the SavedVariables file under `WTF/Account/*/` (the newest when several
+  accounts have one), so the account folder is no longer in the repository. An untracked `config/local.yaml`
+  overrides any setting for one PC.
 - `tools/deploy.ps1` copies the addon and the tables into a staging folder beside the installed addon, then
   renames them into place and replaces the `.toc` last, so a failed copy leaves the installed addon as it was.
   The service, the refresh and `deploy.ps1` read a `.toc`'s file list one way (`table_install.toc_files`), and

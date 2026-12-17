@@ -129,6 +129,7 @@ def addon_data(result, consts, spells):
     grids = {label: seal_grid.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
     if grids:
         used.update(n for n in (FURY, CRUSADER, WISDOM, JUDGE, SWIFT) if n in spells)
+    used.update(n for n in prepull_entry(result).values() if n in spells)
     rules = _spell_rules(used, spells)
     # Every active spell the model saw, so the addon can name abilities learned since.
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
@@ -138,4 +139,12 @@ def addon_data(result, consts, spells):
                 rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
                 seal_grids=grids, plans=live_plans(result.get("plans", {})),
                 encounter_plans=live_plans(result.get("encounter_plans", {})),
-                opening_plans={name: live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
+                opening_plans={name: live_plans(starts) for name, starts in result.get("opening_plans", {}).items()},
+                **prepull_entry(result))
+
+
+def prepull_entry(result):
+    """{"prepull_seal": seal} when the event simulator picks a seal other than Seal of Fury to set before a dungeon
+    trash pull (live_encounters.prepull_pick), else nothing: the addon then keeps its single-target rule."""
+    pick = ((result.get("cumulative") or {}).get("prepull") or {}).get("pick")
+    return dict(prepull_seal=pick) if pick and pick != FURY else {}
