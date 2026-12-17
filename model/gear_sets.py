@@ -107,7 +107,7 @@ def search(inventory, worn, evaluate, samples):
     if math.prod(len(group) + 1 for group in slots.values()) <= min(EXACT_LIMIT, 65536 // samples):
         return evaluate([p for p in combinations(slots.values()) if legal(p, worn)]), True
 
-    retained = []
+    retained: list[tuple[tuple[dict, ...], dict[str, float]]] = []
     results = []
     blocks = list(linked_slots(slots, worn))
     for index, block in enumerate(blocks):
@@ -123,7 +123,7 @@ def search(inventory, worn, evaluate, samples):
 
 def set_effects(lines):
     """Group copies of a bonus by text and threshold, even if its active tooltip omits the count."""
-    effects = defaultdict(lambda: defaultdict(list))
+    effects: defaultdict[str, defaultdict[int | None, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for line in lines:
         text = re.sub(r"^\(\d+\) ", "", line["text"])
         effects[text][mm.set_pieces_of(line)].append(line)
@@ -145,13 +145,25 @@ def set_delta(worn, changes, data, assumptions):
     for o in changes:
         after[(o["old"] or {}).get("set_id")] -= 1
         after[o["item"].get("set_id")] += 1
-    stats, notes = Counter(), []
+    stats: Counter[str] = Counter()
+    notes: list[str] = []
     records = [*(o["item"] for o in changes), *worn.values()]
     for sid in after:
         if sid and after[sid] != before[sid]:
             _set_change(sid, (before[sid], after[sid]), sets.get(sid, {}), records, (data, assumptions),
                         (stats, notes))
     return stats, notes
+
+
+def _set_lines(sid, summary, records):
+    name = summary.get("name")
+    effects: list[dict] = []
+    for item in records:
+        if item.get("set_id") == sid:
+            name = item.get("set_name") or name
+            effects.extend(item.get("set_lines") or [])
+    effects.extend(summary.get("active_lines") or [])
+    return name, effects
 
 
 def _set_change(sid, counts, summary, records, inputs, totals):
@@ -162,13 +174,7 @@ def _set_change(sid, counts, summary, records, inputs, totals):
     low, high = sorted(counts)
     resolve = (((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
                if gain else assumptions.get("KROLDOK_HEAL_PER_BLOCK"))
-    name = summary.get("name")
-    effects = []
-    for item in records:
-        if item.get("set_id") == sid:
-            name = item.get("set_name") or name
-            effects.extend(item.get("set_lines") or [])
-    effects.extend(summary.get("active_lines") or [])
+    name, effects = _set_lines(sid, summary, records)
     if not effects or (not gain and summary.get("active") and not summary.get("active_lines")):
         notes.append(f"{name or sid} has an unknown set threshold outside the score.")
     for n, copies in set_effects(effects):
@@ -190,7 +196,8 @@ def compare_copies(goal, plan, metrics, candidates):
     """Remove one physical copy from every possible slot. Worn gear scores zero."""
     for option in plan:
         remaining = (pair for pair in candidates if all(o["i"] != option["i"] for o in pair[0]))
-        other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), {}))
+        empty: dict[str, float] = {}
+        other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), empty))
         item = option["item"]
         covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
         without = fallback.get("covered_pulls", 0) if goal == "survival" else 0
@@ -230,12 +237,13 @@ class _PlanScorer:
 
     def _weapon_groups(self, plans):
         """{weapon key: {plan index: summed stat change}}, with each new weapon's character added to chars."""
-        groups = defaultdict(dict)
+        groups: defaultdict[int | None, dict[int, dict[str, float]]] = defaultdict(dict)
         for k, plan in enumerate(plans):
             bonus, _ = set_delta(self.worn, plan, self.data, self.inputs["ASSUMPTIONS"])
             weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
             key = weapon["i"] if weapon else None
             if key not in self.chars:
+                assert weapon is not None  # The worn weapon already has the None key.
                 self.chars[key] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
             groups[key][k] = mm.plus(self.uses, bonus, *(o["net"] for o in plan))
         return groups
@@ -264,14 +272,8 @@ def _add_score(score, result, base, args, weight, scale):
     return 0
 
 
-def best_plan(model, data, inputs, pulls, inventory):
-    """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
-    links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
-    the pulls cannot score it."""
-    worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    # The character sheet excludes item uses. Each option's net stats include only the change in uses.
-    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
-    chars = {None: inputs["CHAR"]}
+def _plan_samples(model, inputs, pulls, chars, uses):
+    """Baseline and Stamina normalization for each pull and the goals supported on all of them."""
     samples = []
     for start, length in pulls or [(None, None)]:
         a = dict(inputs["ASSUMPTIONS"])
@@ -297,11 +299,23 @@ def best_plan(model, data, inputs, pulls, inventory):
     if any(base["mana_left"] is None for _, base, _, _ in samples):
         available.remove("mana")
 
+    return samples, available
+
+
+def best_plan(model, data, inputs, pulls, inventory):
+    """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
+    links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
+    the pulls cannot score it."""
+    worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
+    # The character sheet excludes item uses. Each option's net stats include only the change in uses.
+    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
+    chars = {None: inputs["CHAR"]}
+    samples, available = _plan_samples(model, inputs, pulls, chars, uses)
     evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
 
     results, exact = search(inventory, worn, evaluate, len(samples))
     goals, selected = {}, {}
-    review = {"copies": []} if data.get("_compare_copies") else {}
+    review: dict[str, list[dict]] = {"copies": []} if data.get("_compare_copies") else {}
     for goal in available:
         candidates = [(p, m) for p, m in results if meets_floor(goal, m)
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
@@ -324,6 +338,29 @@ def mana_change(value):
     if abs(value) < .05:
         return "up by less than 0.1" if value > 0 else "down by less than 0.1"
     return f"{value:+.1f}" if abs(value) < 10 else f"{value:+.0f}"
+
+
+def _swap_lines(plan, worn, data, a):
+    """One line per changed slot followed by the set bonuses and qualifications."""
+    lines = []
+    _, notes = set_delta(worn, plan, data, a)
+    for o in plan:
+        slot, old, new = o["slot"], o["old"] or {}, o["item"]
+        source = o["where"]
+        if new.get("bag") is not None and new.get("bag_slot") is not None:
+            source += f" {new['bag']}, slot {new['bag_slot']}"
+        lines.append(f"{mm.SLOT_NAMES.get(slot, 'slot')} {slot}: {old.get('name') or 'empty'} -> "
+                     f"{new['name']} ({source})")
+        notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
+        if item_lines.has_eye(new) != item_lines.has_eye(old):
+            notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
+    if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]
+           if item.get("use_effect")):
+        notes.append("Use effect averaged over pulls")
+    if sum(o["net"].get("Hit (1%)", 0) for o in plan) < 0 and not a["OWN_MISS"]:
+        notes.append("Hit loss assumes no spare melee hit")
+    lines.extend(dict.fromkeys(notes))
+    return lines
 
 
 def describe(plan, metrics, worn, data, a, has_candidates, samples):
@@ -353,23 +390,7 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
             values["ending_mana_change"] = metrics["mana"]
         lines.append(f"Damage {metrics['damage']:+.1f}%" +
                      (f", ending mana {mana_change(metrics['mana'])}" if "mana" in metrics else ""))
-        _, notes = set_delta(worn, plan, data, a)
-        for o in plan:
-            slot, old, new = o["slot"], o["old"] or {}, o["item"]
-            source = o["where"]
-            if new.get("bag") is not None and new.get("bag_slot") is not None:
-                source += f" {new['bag']}, slot {new['bag_slot']}"
-            lines.append(f"{mm.SLOT_NAMES.get(slot, 'slot')} {slot}: {old.get('name') or 'empty'} -> "
-                         f"{new['name']} ({source})")
-            notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
-            if item_lines.has_eye(new) != item_lines.has_eye(old):
-                notes.append(item_lines.eye_note(a.get("MURLOC_SHARE", 0.)))
-        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]
-               if item.get("use_effect")):
-            notes.append("Use effect averaged over pulls")
-        if sum(o["net"].get("Hit (1%)", 0) for o in plan) < 0 and not a["OWN_MISS"]:
-            notes.append("Hit loss assumes no spare melee hit")
-        lines.extend(dict.fromkeys(notes))
+        lines.extend(_swap_lines(plan, worn, data, a))
     else:
         lines.append("Keep equipped gear." if has_candidates else "No eligible swaps.")
     return dict(**values, threat_pct=tps, slots=[o["slot"] for o in plan], lines=lines)

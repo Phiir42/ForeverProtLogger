@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check gear plan and encounter score types and separate set bonuses, baseline scores and swap descriptions.
 - Check the product types for summoned items and separate tooltip triggers, outcomes and proc rates.
 - Check types in the item, proc and spell calculations and separate enchant bonuses from scoring.
 - Type the healer state and separate recorded healing, reaction time and individual replay trials.
