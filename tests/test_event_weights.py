@@ -1,5 +1,6 @@
 """The live gear table and item comparisons use the same measured stat responses."""
 from dataclasses import replace
+import math
 import unittest
 from unittest.mock import patch
 
@@ -158,8 +159,7 @@ class RetributionAura(unittest.TestCase):
         self.assertAlmostEqual(survival["ret"], 2.0)
 
     def test_measurement_switches_the_aura_against_the_sheet(self):
-        def effects(row, step):
-            return row["survival"] * step, row["value"] * step
+        reference = dict(survival=2.0, value=5.0)
         for running, step in ((True, -1.0), (False, 1.0)):
             sheet = setup()
             sheet = replace(sheet, values=dict(sheet.values, RET=running))
@@ -167,7 +167,24 @@ class RetributionAura(unittest.TestCase):
 
             def play(trials):
                 seen.extend(case.values["RET"] for _, (case, _, _) in trials)
-                return dict(survival=2.0, value=5.0)
+                return dict(survival=1.0, value=6.0)
             cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
-            self.assertEqual(gear_trials.retribution_aura(cases, play, effects), (2.0 * step, 5.0 * step))
+            survival, threat = gear_trials.retribution_aura(cases, play, reference, 0)
+            self.assertAlmostEqual(survival, 100 * math.log(2.0) / step)
+            self.assertAlmostEqual(threat, 20 / step)
             self.assertEqual(seen, [not running])
+
+    def test_worn_devotion_armor_comes_off_before_the_aura_goes_on(self):
+        sheet = setup()
+        sheet = replace(sheet, values=dict(sheet.values, RET=False))
+        armor = sheet.char["ARMOR"]
+        seen = []
+
+        def play(trials):
+            (_, (case, _, _)), = trials
+            seen.append((case.char["ARMOR"], case.values["RET"]))
+            return dict(survival=1.0, value=1.0)
+        cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+        gear_trials.retribution_aura(cases, play, dict(survival=9.0, value=9.0), 505)
+        self.assertEqual(seen, [(armor - 505, False), (armor - 505, True)])
+        self.assertIsNone(gear_trials.retribution_aura(cases, play, dict(survival=1.0, value=1.0), None))

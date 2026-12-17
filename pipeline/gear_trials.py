@@ -197,17 +197,27 @@ def cap_steps(cases, field):
 RETRIBUTION = "Retribution Aura"
 
 
-def retribution_aura(cases, play, effects):
-    """(survival, threat) of Retribution Aura against no aura on the same trials, or None when a run has no time to
-    death. The aura is whole, so the step is one: switched off when the sheets run it, on when they don't. Priced on
-    the event simulator in the same units as the stats, so the addon can compare it with Devotion Aura's armor."""
+def retribution_aura(cases, play, reference, worn):
+    """(survival, threat) of Retribution Aura against no aura on the same trials, in the units of stat_weights'
+    effects, or None when a run has no time to death or the sheet's own aura can't be taken off (worn None,
+    live_encounters.worn_devotion). The aura is whole, so the step is one: switched off when the sheets run it, on
+    when they don't, with the armor of a Devotion Aura the export holds taken off first, as aura_check does. Priced
+    on the event simulator in the same units as the stats, so the addon can compare it with Devotion Aura's armor."""
+    if worn is None:
+        return None
     running = bool(cases[0][1][0].values.get("RET"))
+    if worn:
+        cases = [(w, (replace(case, char=dict(case.char, ARMOR=case.char["ARMOR"] - worn)), enc, start))
+                 for w, (case, enc, start) in cases]
+        reference = play(cases)
     toggled = [(w, (replace(case, values=dict(case.values, RET=not running)), enc, start))
                for w, (case, enc, start) in cases]
-    result = play(toggled)
-    if result["survival"] <= 0:
+    row = play(toggled)
+    if reference["survival"] <= 0 or row["survival"] <= 0 or reference["value"] <= 0:
         return None
-    return effects(result, -1. if running else 1.)
+    step = -1. if running else 1.
+    return (100 * math.log(reference["survival"] / row["survival"]) / step,
+            100 * (row["value"] / reference["value"] - 1) / step)
 
 
 def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
@@ -272,16 +282,15 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
-    aura = retribution_aura(cases, play, effects)
-    if aura is None:
-        return None
+    aura = retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
-    weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+    if aura is not None:  # otherwise the gear model's own value stands (event_weights.swaps)
+        weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
     return weights
 
 
