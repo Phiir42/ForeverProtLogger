@@ -1,5 +1,6 @@
 """Summarize one dungeon export and compare each recorded pull with event simulations."""
 import argparse
+import typing
 from collections import Counter, defaultdict
 from math import isfinite
 from pathlib import Path
@@ -62,7 +63,7 @@ def build(data, db, consts, paths=None, reference=None, forecasts=()):
     recordings.saved_character(data, db, consts)
     zone, groups = recordings.encounter_groups(matched)
     replays = _Replays(data, db, consts, paths, reference, matched, groups)
-    rows = []
+    rows: list[dict] = []
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
         rows.append(replays.row(saved, native, len(rows)))
     report = describe(zone, data, rows)
@@ -87,7 +88,9 @@ class _Replays:
         self.data, self.consts = data, consts
         self.addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
         self.labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
-        self.errors, self.traces, self.prepared, self.cases = {}, {}, {}, {}
+        self.errors: dict[tuple[str, int], str] = {}
+        self.traces: dict[tuple[str, int], dict] = {}
+        self.prepared, self.cases = {}, {}
         self.reason = None
         try:
             for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
@@ -138,9 +141,10 @@ class _Replays:
                   for c in trace.get("casts", []) if c["name"] == rr.GROUND]
         pull = self.prepared.get(key)
         base, alt, issue, reserve = self.alternatives(key, pull, n_rows)
-        compare_creed = (alt and not pull.actual.issues and not native["health"]["died"] and self.at_level()
+        compare_creed = (alt and pull is not None and not pull.actual.issues and not native["health"]["died"]
+                         and self.at_level()
                          and fpl_items.talents(sheet).get("Iron Creed", (0,))[0] == 1)
-        losses = []
+        losses: list[tuple] = []
         tanking = tanking_samples(saved, self.addons, losses)
         return dict(saved=saved, label=self.labels.get(key, "Other"), damage=damage,
                     casts=Counter({name: info["n"] for name, info in native["casts"].items()}),
@@ -176,7 +180,7 @@ def damage_window(hits):
             left += 1
         if total > peak:
             peak, first, last = total, left, right
-    sources = Counter()
+    sources: Counter[str] = Counter()
     for hit in positive[first:last+1]:
         sources[hit.get("name") or hit["event"]] += hit["amount"]
     name, amount = sources.most_common(1)[0]
@@ -312,13 +316,25 @@ def repeated_changes(rows):
             seconds += pull.duration
         else:
             ids = ", ".join(str(i) for i, _ in group)
-            changes = ", ".join(f"{direction} {name} casts" for direction, name in sorted(shared))
-            results.append(f"- For {label} (pulls {ids}), the reserve sequences used {changes}. Modeled gain "
+            assert shared is not None  # Each group has at least two pulls.
+            text = ", ".join(f"{direction} {name} casts" for direction, name in sorted(shared))
+            results.append(f"- For {label} (pulls {ids}), the reserve sequences used {text}. Modeled gain "
                            f"was {gain/seconds:+.2f} threat/s.")
     lines += results or ["No repeated change met these conditions."]
     if exclusions:
         lines += ["", "First reason for withholding a change in each remaining profile", ""] + exclusions
     return lines
+
+
+def _alternative_strikes(trace, strikes, starts, player, alternative, valid, rf_changed, carry):
+    matched = len(starts) == len(strikes) and all(abs(t - cast[0]) <= .025 for t, cast in zip(starts, strikes))
+    moved = None
+    if (alternative is not None and valid and _fury_on(trace.get("carry_in", {}).get("auras", ()), player)
+            and not rf_changed and matched):
+        moved = [t for t, name in alternative if name == "Holy Strike"]
+        if carry:
+            moved.append(carry["t"])
+    return moved
 
 
 def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
@@ -340,13 +356,7 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
     strikes_with_carry = [(carry["t"], -1), *strikes] if carry else strikes
     predicted = [(s, (round(s[0] + 6, 3), -1)) for s in strikes_with_carry]
     rf_changed = _fury_on(trace.get("aura_events", ()), player)
-    matched = len(starts) == len(strikes) and all(abs(t - cast[0]) <= .025 for t, cast in zip(starts, strikes))
-    moved = None
-    if (alternative is not None and valid and _fury_on(trace.get("carry_in", {}).get("auras", ()), player)
-            and not rf_changed and matched):
-        moved = [t for t, name in alternative if name == "Holy Strike"]
-        if carry:
-            moved.append(carry["t"])
+    moved = _alternative_strikes(trace, strikes, starts, player, alternative, valid, rf_changed, carry)
     tally = _CreedTally(windows, predicted, moved, min_base if valid and not rf_changed else None)
     for hit in hits:
         tally.add(hit)
@@ -364,7 +374,7 @@ class _CreedTally:
     def __init__(self, windows, predicted, moved, min_base):
         self.windows, self.predicted, self.moved, self.min_base = windows, predicted, moved, min_base
         self.covered = self.modeled = self.different = self.total = 0
-        self.groups = defaultdict(lambda: ([], []))
+        self.groups: defaultdict[tuple, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
         self.timing = dict(swings=0, gained=0, lost=0, delta=0.0) if moved is not None else None
 
     def add(self, hit):
@@ -413,12 +423,13 @@ def _creed_windows(events, carry, length):
     times, and False when a removal is missing past the six seconds or a removal or refresh has no application."""
     active = (0, -1) if carry else None
     windows, starts = [], []
+    # An active window always has an expiration.
     until = carry["remaining"] if carry else None
     valid = True
     for e in events:
         point = (e["t"], e["order"])
         if e["event"] in ("applied", "refresh"):
-            if active is not None and point[0] > until + .05:
+            if active is not None and point[0] > typing.cast(float, until) + .05:
                 valid = False
             if active is None and e["event"] == "refresh":
                 valid = False
@@ -432,7 +443,7 @@ def _creed_windows(events, carry, length):
                 windows.append((active, point))
                 active = None
     if active is not None:
-        if length > until + .05:
+        if length > typing.cast(float, until) + .05:
             valid = False
         windows.append((active, (length, float("inf"))))
     return windows, starts, valid
@@ -522,7 +533,7 @@ def effect_lines(rows):
         lines += ["", f"<details><summary>Pull {i} ({row['label']})</summary>", "",
                   "| Target | Effect | Caster | Changes (seconds) | End | Hits |",
                   "|---|---|---|---|---|---:|"]
-        units = {}
+        units: dict[str, int] = {}
         for effect in row.get("effects", []):
             def unit(which):
                 guid = effect[which]
@@ -581,7 +592,7 @@ def reserve_lines(rows):
 def cast_spacing(rows):
     """Count adjacent native successes in log order, including either order of a combination."""
     shared = {"Consecration", "Holy Shield", "Holy Strike"}
-    groups = {"Judgement": [], "Swift Judgement": [], "Shared cooldown": []}
+    groups: dict[str, list[int]] = {"Judgement": [], "Swift Judgement": [], "Shared cooldown": []}
     for row in rows:
         casts = row.get("successes", ())
         for (start, a), (end, b) in zip(casts, casts[1:]):

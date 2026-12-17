@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check performance report records and separate the alternative Holy Strike timing calculation.
 - Check defense and talent report inputs and separate shield events, creature levels and critical strike estimates.
 - Check Wisdom calibration types and separate ground tick diagnostics and paired returns.
 - Check threat samples and separate player events, delayed readings and Righteous Fury observations.
