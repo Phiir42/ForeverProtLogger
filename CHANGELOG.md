@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- The dungeon tips list casters for dungeons Chris has not run: an enemy without a kind profile counts as having a
+  mana bar when `config/dungeon_mana.txt` lists it (classic unit class, written by `pipeline/dungeon_mana_build.py`).
+  Sunken Temple's tips are also given under "The Temple of Atal'Hakkar" (`dungeon_tips.ALIASES`).
 - Projected dungeons draw their trash in proportion to each creature's placements in the classic world database
   (`config/dungeon_spawns.txt`, written by `pipeline/dungeon_spawn_build.py`), and their share of ordinary enemies
   follows the dungeon's share of ordinary placements in either direction (`upcoming_dungeons.load_spawns`,

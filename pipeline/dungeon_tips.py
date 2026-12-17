@@ -13,7 +13,12 @@ so the panel shows these lists by dungeon and the player, who can see the mob, a
   "power" 0), most of them casters or healers. Inside an instance UnitPowerType stays plain on the target and on
   nameplates (Ragefire Chasm, 17 December 2026: 30 of 30 target reads; MANA on the Searing Blade cultists and
   Ragefire Shamans, RAGE on troggs, enforcers, Voidwalker Minions and Taragaman, as the log's fields say), so the
-  player can match the list to the mana bars on the plates in front of them.
+  player can match the list to the mana bars on the plates in front of them. An enemy without a kind profile, such
+  as every enemy of a projected dungeon Chris has not run, counts by config/dungeon_mana.txt (the classic unit
+  class, which agreed with the log's power field on all 485 logged kinds, docs/parser-validation.md).
+
+A dungeon's list is also given under the other names the game may use for its instance (ALIASES), so the panel finds
+it whichever name GetInstanceInfo returns.
 """
 from collections import Counter
 from pathlib import Path
@@ -23,6 +28,11 @@ MAX_NAMES = 5
 TRASH_PROFILES = {"Solo", "2–4", "5+"}
 MANA = 0                    # the advanced log fields' power type for mana
 TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "creature_types.txt"
+MANA_FILE = TYPES_FILE.with_name("dungeon_mana.txt")
+# Other instance names for a catalog dungeon. Wowhead's WoW Forever zone 1477 is "The Temple of Atal'Hakkar"
+# (read 17 December 2026); the catalog and the classic map call it Sunken Temple. Which one GetInstanceInfo returns
+# on Forever is unrecorded until the first run there.
+ALIASES = {"Sunken Temple": ("The Temple of Atal'Hakkar",)}
 
 
 def exorcism_ids(path=TYPES_FILE):
@@ -35,9 +45,22 @@ def exorcism_ids(path=TYPES_FILE):
     return ids
 
 
-def build(sessions, lifetimes, undead_ids):
+def mana_ids(path=MANA_FILE):
+    """The creature IDs config/dungeon_mana.txt lists as having a mana bar."""
+    return {int(line.split("|")[1]) for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")}
+
+
+def has_mana(enemy, mana):
+    """True when the enemy has a mana bar: by its kind profile's power type, else by the catalog's unit class."""
+    power = (enemy.get("kind") or {}).get("power")
+    return power == MANA if power is not None else enemy.get("id") in mana
+
+
+def build(sessions, lifetimes, undead_ids, mana_list=frozenset()):
     """{zone: {"long": [names], "exorcism": [names], "mana": [names]}} over every recorded pull; a zone with no list
-    is left out. Names are ordered by expected lifetime (long) or by how often they were fought (exorcism, mana)."""
+    is left out. Names are ordered by expected lifetime (long) or by how often they were fought (exorcism, mana).
+    mana_list holds the creature IDs with a mana bar for enemies without a kind profile (mana_ids)."""
     seen: dict[str, Counter[str]] = {}
     bosses = set()
     undead: dict[str, Counter[str]] = {}
@@ -57,7 +80,7 @@ def build(sessions, lifetimes, undead_ids):
                 seen.setdefault(zone, Counter())[name] += 1
                 if enemy.get("id") in undead_ids:
                     undead.setdefault(zone, Counter())[name] += 1
-                if not boss and (enemy.get("kind") or {}).get("power") == MANA:
+                if not boss and has_mana(enemy, mana_list):
                     mana.setdefault(zone, Counter())[name] += 1
     tips = {}
     for zone, names in seen.items():
@@ -68,4 +91,14 @@ def build(sessions, lifetimes, undead_ids):
         casters = [n for n, _ in (mana.get(zone) or Counter()).most_common(MAX_NAMES)]
         if long or kinds or casters:
             tips[zone] = dict(long=long, exorcism=kinds, mana=casters)
-    return tips
+    return with_aliases(tips)
+
+
+def with_aliases(tips):
+    """tips with each dungeon's list also under its other instance names (ALIASES), where no list has that name."""
+    out = dict(tips)
+    for zone, aliases in ALIASES.items():
+        for alias in aliases:
+            if zone in tips and alias not in out:
+                out[alias] = tips[zone]
+    return out
