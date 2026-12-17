@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Check validation totals and separate per-measure errors, swing outcomes and shield reports.
 - Check recorded cast and shield data and separate target windows, fixed actions and block matching.
 - Check export inputs and separate the difference flags and bootstrap errors.
 - Check conversion samples and tooltip fits and describe numeric rounding results to mypy.

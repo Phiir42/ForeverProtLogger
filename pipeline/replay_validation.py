@@ -53,7 +53,7 @@ def observed_ogre(trace, effect):
 def _damage_by_source(trace, setup):
     """(damage dealt by pull_sim source, the same split by Righteous Fury state when it changed in the pull or None)."""
     damage = dict.fromkeys(ps.SOURCES, 0.0)
-    by_fury = {True: Counter(), False: Counter()} if setup.fury_changes else None
+    by_fury: dict[bool, Counter[str]] | None = {True: Counter(), False: Counter()} if setup.fury_changes else None
     for e in trace["damage"]:
         source = SOURCE_OF.get(e["name"], "other")
         damage[source] += e["amount"]
@@ -91,18 +91,23 @@ def _absorb_totals(trace):
     """(Light's Fury absorbed, Holy Bulwark absorbed), both None for a timeline without absorb rows."""
     if "absorbs" not in trace:
         return None, None
-    totals = Counter()
+    totals: Counter[str] = Counter()
     for row in trace["absorbs"]:
         totals[row["name"]] += row["amount"]
     return totals["Light's Fury"], totals[ps.BULWARK]
 
 
-def observed(trace, setup):
-    """What the log shows for one pull, in the simulator's terms."""
-    damage, by_fury = _damage_by_source(trace, setup)
+def _swing_outcomes(trace):
     swings = [e for e in trace["incoming"] if e.get("miss_type") not in NO_ROLL]
     landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
     missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
+    return swings, landed, missed
+
+
+def observed(trace, setup):
+    """What the log shows for one pull, in the simulator's terms."""
+    damage, by_fury = _damage_by_source(trace, setup)
+    swings, landed, missed = _swing_outcomes(trace)
     refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
     mana_end, mana_exclusion = forecast_accuracy.ending_mana(trace, setup.char["MANA"])
     absorbed, bulwark = _absorb_totals(trace)
@@ -189,7 +194,7 @@ def compare(obs, results, setup, encounter, start):
     """Per measure: the log's value and the simulated mean, standard deviation and 5th-95th percentile range."""
     rows = {}
     for label, seen, run in MEASURES:
-        if label == "Modeled threat":
+        if seen is None:  # Modeled threat also needs the character setup.
             value = observed_threat(obs, setup)
         else:
             value = seen(obs)
@@ -205,6 +210,21 @@ def compare(obs, results, setup, encounter, start):
 SAME_SESSION = 6 * 3600   # a snapshot taken up to this long before a pull counts as that pull's sheet (judgement)
 
 
+def _measure_summary(rows):
+    log, sim = sum(r["log"] for r in rows), sum(r["mean"] for r in rows)
+    errors = [abs(r["mean"] - r["log"]) for r in rows]
+    inside = sum(1 for r in rows if r["p5"] - 1e-9 <= r["log"] <= r["p95"] + 1e-9)
+    # how far the log is from the simulated mean, in simulated standard deviations (1 if the spread is right)
+    z = [(r["log"] - r["mean"]) / r["sd"] for r in rows if r["sd"] > 0]
+    expected = None
+    if log and all("expected_absolute_error" in r for r in rows):
+        expected = sum(r["expected_absolute_error"] for r in rows) / log
+    return dict(pulls=len(rows), log=log, sim=sim, expected_error=expected,
+                      bias=(sim / log - 1) if log else None,
+                      error=sum(errors) / log if log else None, inside=inside / len(rows),
+                      z_rms=(sum(v * v for v in z) / len(z)) ** 0.5 if z else None)
+
+
 def summarize(pulls):
     """Per measure over the replayed pulls: totals, the simulation's bias, the typical error of one pull and the
     share of pulls whose logged value is inside the simulated 5th-95th percentile range."""
@@ -213,24 +233,15 @@ def summarize(pulls):
         rows = [p["rows"][label] for p in pulls if "rows" in p and p["rows"][label]["log"] is not None]
         if not rows:
             continue
-        log, sim = sum(r["log"] for r in rows), sum(r["mean"] for r in rows)
-        errors = [abs(r["mean"] - r["log"]) for r in rows]
-        inside = sum(1 for r in rows if r["p5"] - 1e-9 <= r["log"] <= r["p95"] + 1e-9)
-        # how far the log is from the simulated mean, in simulated standard deviations (1 if the spread is right)
-        z = [(r["log"] - r["mean"]) / r["sd"] for r in rows if r["sd"] > 0]
-        expected = None
-        if log and all("expected_absolute_error" in r for r in rows):
-            expected = sum(r["expected_absolute_error"] for r in rows) / log
-        out[label] = dict(pulls=len(rows), log=log, sim=sim, expected_error=expected,
-                          bias=(sim / log - 1) if log else None,
-                          error=sum(errors) / log if log else None, inside=inside / len(rows),
-                          z_rms=(sum(v * v for v in z) / len(z)) ** 0.5 if z else None)
+        out[label] = _measure_summary(rows)
     return out
 
 
 def party_healing_lines(controlled):
     """Use the same pulls in all three columns for each measure."""
-    groups = {"Lowest health (percentage points)": [], "Effective self-healing (health)": []}
+    groups: dict[str, list[list[float]]] = {
+        "Lowest health (percentage points)": [], "Effective self-healing (health)": [],
+    }
     for pull in controlled:
         fixed = pull["swing_check"]
         party = fixed.get("party")
@@ -346,11 +357,19 @@ def _absorb_lines(done):
     return lines
 
 
-def _shield_lines(done):
-    """Shields from other players, Power Word: Shield's absorbs in the log and the replay, and melee damage taken by
-    the absorb coverage seen in the pull."""
+def _priest_absorbs(done):
     lines = []
-    external = [p for p in done if p.get("external_absorbs")]
+    priest = [p for p in done if p.get("priest_absorbed") is not None]
+    if priest:
+        total = sum(sum(p["external_absorbs"].get(observations.PRIEST_SHIELD, {}).values()) for p in priest)
+        predicted = sum(p["priest_absorbed"] for p in priest)
+        lines += ["", f"Power Word: Shield on {len(priest)} pulls with known grants absorbed {total:,.0f} "
+                  f"damage in the log and {predicted:,.0f} in the replay."]
+    return lines
+
+
+def _external_shields(external):
+    lines = []
     if external:
         lines += ["", "### Shields from other players", "",
                   "The log reports damage after these shields. The replay models Power Word: Shield "
@@ -360,12 +379,16 @@ def _shield_lines(done):
             values = [p["external_absorbs"][name] for p in external if name in p["external_absorbs"]]
             lines.append(f"| {name} | {len(values)} | {sum(v['melee'] for v in values):,.0f} | "
                          f"{sum(v['other'] for v in values):,.0f} |")
-    priest = [p for p in done if p.get("priest_absorbed") is not None]
-    if priest:
-        total = sum(sum(p["external_absorbs"].get(observations.PRIEST_SHIELD, {}).values()) for p in priest)
-        predicted = sum(p["priest_absorbed"] for p in priest)
-        lines += ["", f"Power Word: Shield on {len(priest)} pulls with known grants absorbed {total:,.0f} "
-                  f"damage in the log and {predicted:,.0f} in the replay."]
+    return lines
+
+
+def _shield_lines(done):
+    """Shields from other players, Power Word: Shield's absorbs in the log and the replay, and melee damage taken by
+    the absorb coverage seen in the pull."""
+    lines = []
+    external = [p for p in done if p.get("external_absorbs")]
+    lines.extend(_external_shields(external))
+    lines.extend(_priest_absorbs(done))
     if external or any(p.get("other_absorbs") for p in done):
         lines += ["", "### Melee damage by absorb coverage", "",
                   "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical "
@@ -386,7 +409,7 @@ def _shield_lines(done):
 def _type_and_special_lines(done):
     """Creature types recorded and blocked special attacks."""
     lines = []
-    kinds = Counter()
+    kinds: Counter[str] = Counter()
     for p in done:
         kinds.update(p.get("creature_types", {}))
     if kinds:
@@ -404,7 +427,7 @@ def _type_and_special_lines(done):
 
 def _swing_check_lines(controlled):
     """The second replay that fixes recorded enemy swing outcomes, against the normal replay."""
-    lines = []
+    lines: list[str] = []
     if not controlled:
         return lines
     fixed = sum(p["swing_check"]["fixed"] for p in controlled)
@@ -584,7 +607,7 @@ def _regen_lines(done):
 def _issue_lines(done):
     """Exits from replay_mana, recorded casts the simulated state refused, and notes."""
     lines = []
-    issues = Counter()
+    issues: Counter[str] = Counter()
     for p in done:
         for k, v in p["issues"].items():
             issues[k] += v
