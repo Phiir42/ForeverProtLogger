@@ -141,6 +141,11 @@ changing objectives or starting mana keeps it out.
 
 ## Before the pull
 
+Between pulls inside a dungeon the panel's notes show two lists the PC wrote from your logs: the trash there that
+lives 15 seconds or more when fought alone ("Open Crusader + Judgement on"), and the Undead and Demons seen there
+("Exorcism hits"). The game hides each mob's name inside a dungeon, so the glows can't apply these to your target;
+you can see which mob it is.
+
 With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
 Inside a dungeon the game hides the target's name and the pull's size is unknown until it starts, so before a
 trash pull the panel shows the seal the PC picked over all your recorded trash pulls (`prepull_seal` in
