@@ -451,6 +451,42 @@ def _sheet_lines(result, done):
     return lines
 
 
+def lowest_stats(values: list[float]) -> dict[str, float]:
+    """Compare each trial's minimum to the mean of the other trials on the same pull."""
+    stats = ps.run_stats(values)
+    if len(values) > 1:
+        # x minus the mean of the other n-1 trials is n/(n-1) times x minus the full mean.
+        stats["trial_error"] = sum(abs(x - stats["mean"]) for x in values) / (len(values) - 1)
+    return stats
+
+
+def _health_errors(paired):
+    gaps = [h["simulated_min"]["mean"] - h["log_min"] for h in paired]
+    lines = [f"Mean absolute difference from the log: {100 * statistics.mean(map(abs, gaps)):.2f} percentage "
+             f"points of maximum health. Mean simulated minus logged minimum was {100 * statistics.mean(gaps):+.2f} "
+             "points."]
+    if not all("trial_error" in h["simulated_min"] for h in paired):
+        return lines
+    spread = statistics.mean(h["simulated_min"]["trial_error"] for h in paired)
+    lines.append(f"Each trial differed from the mean of the other trials on its pull by {100 * spread:.2f} "
+                 "points on average in absolute terms. This measures simulated variation within pulls.")
+    return lines
+
+
+def _health_outliers(done):
+    lines = []
+    for p in done:
+        h = p.get("health")
+        if not h or h["log_min"] is None or "trial_error" not in h["simulated_min"]:
+            continue
+        stats, low = h["simulated_min"], h["log_min"]
+        if not stats["p5"] <= low <= stats["p95"]:
+            lines.append(f"- {p['log']} pull {p['index']} reached {100 * low:.1f}% health. "
+                         f"The simulated 5th to 95th percentiles were {100 * stats['p5']:.1f}% "
+                         f"to {100 * stats['p95']:.1f}%.")
+    return lines
+
+
 def _ogre_and_health_lines(done):
     """Ogre Dominance stack-seconds and lowest health against the log."""
     lines = []
@@ -470,9 +506,8 @@ def _ogre_and_health_lines(done):
         lines += ["", f"Lowest health compared on {len(paired)} of {len(health)} pulls. The log's lowest reading "
                   "can miss a dip between samples. The simulation checks after every hit."]
         if paired:
-            error = statistics.mean(abs(h["simulated_min"]["mean"] - h["log_min"]) for h in paired)
-            lines.append(f"Mean absolute difference from the log: {100 * error:.2f} percentage points "
-                         f"of maximum health.")
+            lines.extend(_health_errors(paired))
+            lines.extend(_health_outliers(done))
         for reason, n in sorted(Counter(h["exclusion"] for h in health if h["exclusion"]).items()):
             lines.append(f"- {reason} ({n} pulls)")
     return lines

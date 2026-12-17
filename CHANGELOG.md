@@ -2,6 +2,8 @@
 
 ## 2026-12-17
 
+- The replay report compares lowest health with variation between trials and lists pulls outside the simulated
+  5th to 95th percentiles.
 - The pull simulator skips generated swings while an enemy flees. Recorded swings keep their times.
 
 ## 0.5.144 (2026-12-17)
