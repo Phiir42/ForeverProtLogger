@@ -35,7 +35,7 @@ def changed(setup, delta, step):
 
 def block_measurement(ch, base, fight, summary, choice, runs):
     """Collect blocked swings using the cumulative order, duration, living count and starting mana."""
-    samples = []
+    samples: list[tuple[float, float]] = []
     base = enemy_lifetimes.calibrated(base, summary)
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     for i, shape in enumerate(summary["shapes"]):
@@ -71,11 +71,7 @@ def fixed_length(enc):
     return replace(enc, mobs=mobs, max_seconds=max(m.leave for m in mobs))
 
 
-def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_step=None, healer=None):
-    """Rate and event effects of one step of each item stat on the band's recorded pulls. Survival is 100 times
-    the change in log(HP / damage): melee damage taken in all, or with a healer (pull_sim.Healer) the largest
-    health missing during each pull, which is how low your health falls. The healer's heals keep the base
-    sheet's amounts when a stat changes your maximum health."""
+def _control_fight(ch, summary, choice, controls, use_blocks):
     enemy = summary["fight"]
     # Control experiment. Remove non-melee damage, set healing and stacking health from both sides.
     fight = dict(ch.fight, **enemy)
@@ -90,6 +86,15 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
     if use_blocks:
         measured = block_measurement(ch, base, fight, summary, choice, BLOCK_RUNS)
         fight["block_response"] = ch.model.block_response(**measured) if measured else None
+    return fight, base
+
+
+def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_step=None, healer=None):
+    """Rate and event effects of one step of each item stat on the band's recorded pulls. Survival is 100 times
+    the change in log(HP / damage): melee damage taken in all, or with a healer (pull_sim.Healer) the largest
+    health missing during each pull, which is how low your health falls. The healer's heals keep the base
+    sheet's amounts when a stat changes your maximum health."""
+    fight, base = _control_fight(ch, summary, choice, controls, use_blocks)
     steps = ch.model.stat_steps(base.char, fight, base.talents, base.values)
     if percent_step:
         # A percentage stat is measured over percent_step points: one point moves too few swings to measure.
@@ -189,6 +194,20 @@ def cap_steps(cases, field):
     return sorted(steps)
 
 
+def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
+    return dict(survival={n: x / stamina for n, (x, _) in measured.items()},
+                threat={n: y / (scale * stamina) for n, (_, y) in measured.items()},
+                curves={name: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+                        for name, points in curves.items()},
+                pulls=pulls, shapes=shapes, runs=runs, scale=scale)
+
+
+def _damage_share(cases, reference, base):
+    raw = sum(sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
+              for _, (_, enc, _) in cases) / len(cases)
+    return min(1., raw * reference["seconds"] / base.char["HP"])
+
+
 def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0):
     """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
 
@@ -203,9 +222,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
         return live_encounters.measure(trials, order, mana_value, runs, seed)
 
     reference = play(cases)
-    raw = sum(sum(m.swing / m.speed * m.swing_uptime + m.other_dps for m in enc.mobs)
-              for _, (_, enc, _) in cases) / len(cases)
-    scale = min(1., raw * reference["seconds"] / base.char["HP"])
+    scale = _damage_share(cases, reference, base)
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
         return None
 
@@ -227,7 +244,8 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
             if result["survival"] <= 0:
                 return None
             if field:
-                points.append((amount, *effects(result, 1.)))
+                survival, threat = effects(result, 1.)
+                points.append((amount, survival, threat))
             else:
                 measured[name] = effects(result, amount)
         if field:
@@ -243,11 +261,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
         if reduced["survival"] <= 0:
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
-    return dict(survival={n: x / stamina for n, (x, _) in measured.items()},
-                threat={n: y / (scale * stamina) for n, (_, y) in measured.items()},
-                curves={name: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
-                        for name, points in curves.items()},
-                pulls=summary["pulls"], shapes=len(cases), runs=runs, scale=scale)
+    return _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
 
 
 def pack_measurements(ch, sessions, corrections=True, installed=None, held=None):
@@ -263,7 +277,8 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
             if not finite or row["faults"]:
                 continue
             try:
-                result = stat_weights(ch, *finite, row["choice"], cumulative["mana_value"])
+                summary, fight, base = finite
+                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"])
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):

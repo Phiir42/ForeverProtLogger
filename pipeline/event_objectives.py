@@ -46,7 +46,7 @@ def limits(order, spells):
 
 def keys_for(order, reserve, spells, place=None):
     """Test variants at full rank, then each rank limit on the band's order with Consecration."""
-    keys = {}
+    keys: dict[tuple[tuple[str, ...], bool], None] = {}
     limited = False
     # Unlike Threat, each objective uses the five-second window even when reserve_shield is set.
     for variant, _ in le.variants(order, reserve, spells):
