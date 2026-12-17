@@ -129,7 +129,7 @@ class Update(unittest.TestCase):
             if "unittest" in cmd:
                 return subprocess.CompletedProcess(cmd, fs.TIMED_OUT, "", f"stopped after {timeout} s")
             return real(cmd, timeout)
-        with mock.patch.object(fs, "run", timed_out):
+        with mock.patch.object(fs, "run", timed_out), mock.patch.object(fs, "RETRY_S", 0):
             for attempt in range(1, fs.MAX_ATTEMPTS):
                 self.update(state)
                 self.assertEqual(self.head(), before)
@@ -141,6 +141,16 @@ class Update(unittest.TestCase):
         self.assertIn(f"Failed {fs.MAX_ATTEMPTS} times", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
         self.update(state)                                      # rejected now: not tried again
         self.assertEqual(self.head(), before)
+
+    def test_a_retry_waits_its_time(self):
+        before = self.head()
+        target = self.commit("other.txt", "x\n")
+        state = {"retrying": target, "attempts": 1, "retry_at": fs.time.time() + 600}
+        self.update(state)
+        self.assertEqual(self.head(), before)                   # not yet
+        state["retry_at"] = fs.time.time() - 1
+        self.update(state)
+        self.assertEqual(self.head(), target)
 
     def test_a_retried_commit_that_passes_is_kept(self):
         target = self.commit("other.txt", "x\n")
@@ -498,27 +508,17 @@ class CiGate(unittest.TestCase):
 
 
 class RequiredChecks(unittest.TestCase):
-    """The service's list of required checks names every job the CI workflow runs, as GitHub names it."""
+    """The service's list of required checks: the CI workflow's gate job, which needs every other job."""
 
-    def test_list_matches_the_workflow(self):
+    def test_the_gate_needs_every_job_and_is_the_list(self):
         import yaml
         root = Path(fs.ROOT)
         workflow = yaml.safe_load((root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
-        names = set()
-        for job_id, job in workflow["jobs"].items():
-            matrix = (job.get("strategy") or {}).get("matrix") or {}
-            combos = [{}]
-            for key, values in matrix.items():
-                combos = [{**combo, key: value} for combo in combos for value in values]
-            for combo in combos:
-                name = job.get("name", job_id)
-                for key, value in combo.items():
-                    name = name.replace("${{ matrix.%s }}" % key, str(value))
-                self.assertNotIn("${{", name)
-                names.add(name)
+        jobs = workflow["jobs"]
+        self.assertEqual(set(jobs["gate"]["needs"]), set(jobs) - {"gate"})
+        self.assertEqual(jobs["gate"]["if"], "always()")       # it runs, and fails, when a job it needs failed
         listed = (root / fs.REQUIRED_CHECKS).read_text(encoding="utf-8").splitlines()
-        listed = {line.split("#", 1)[0].strip() for line in listed} - {""}
-        self.assertEqual(listed, names)
+        self.assertEqual({line.split("#", 1)[0].strip() for line in listed} - {""}, {jobs["gate"]["name"]})
 
     def test_list_is_read_from_the_commit(self):
         shown = subprocess.CompletedProcess([], 0, "# comment\nunittest\n\nlint  # style\n", "")

@@ -51,6 +51,11 @@
 
 ### Changed
 
+- The PC service checks for new commits every minute (was 5) and waits 5 minutes between retries of one
+  commit. CI runs a quick set on pull requests (Ubuntu Python 3.11 tests, ruff, and mypy or luacheck for the
+  parts that changed, from `tools/changed_parts.py`); the Windows and Python 3.13 tests and coverage run on
+  master pushes that change Python. One `gate` job passes when every job that ran passed, and it is the only
+  name in `.github/required-checks.txt`.
 - `config/constants.yaml` names only the game's install folder. `pipeline/game_paths.py` derives the AddOns,
   Logs and log archive folders and finds the SavedVariables file under `WTF/Account/*/` (the newest when several
   accounts have one), so the account folder is no longer in the repository. An untracked `config/local.yaml`

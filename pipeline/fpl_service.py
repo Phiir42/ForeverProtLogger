@@ -45,7 +45,9 @@ PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # child output g
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BELOW_NORMAL = 0x4000            # BELOW_NORMAL_PRIORITY_CLASS; child processes inherit it
 LOOP_S = 30                      # seconds between looks at the watcher
-CHECK_S = 300                    # seconds between fetches of the upstream branch
+# Seconds between fetches of the upstream branch. GitHub is asked about a commit's checks only while a fetched
+# commit waits for them (a few minutes after a merge), so 60 s keeps within the anonymous 60 requests an hour.
+CHECK_S = 60
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
 # Folders whose files build the tables; fpl_refresh.code_revision names the same three.
@@ -74,8 +76,9 @@ CI_PASSED = {"success", "neutral", "skipped"}   # a check outside the required l
 CI_REQUIRED_PASS = {"success"}                  # a required check that was skipped did not test the commit
 # A fast-forward, a pip install or a test run that stopped at its timeout can fail for reasons outside the commit
 # (a file held open by another program, the package index unreachable, a slow disk), so the service tries the same
-# commit again at the next check, up to MAX_ATTEMPTS times. Failed tests reject the commit at once. 3 is a judgement:
-# 15 minutes of retries at CHECK_S.
+# commit again RETRY_S later, up to MAX_ATTEMPTS times. Failed tests reject the commit at once. Both numbers are a
+# judgement: 15 minutes of retries.
+RETRY_S = 300
 MAX_ATTEMPTS = 3
 TIMED_OUT = 124                                 # returncode of run() and git() when the command hit its timeout
 KEPT, REJECTED, RETRY = "kept", "rejected", "retry"   # apply_update's outcomes
@@ -92,6 +95,7 @@ class UpdateState(TypedDict, total=False):
     rejected: str
     retrying: str
     attempts: int
+    retry_at: float
     waiting: str
     deploy_failed: str
 
@@ -461,12 +465,14 @@ def record_outcome(state: UpdateState, target: str, outcome: str, report: list[s
     attempts = state.get("attempts", 0) + 1 if state.get("retrying") == target else 1
     state.pop("retrying", None)
     state.pop("attempts", None)
+    state.pop("retry_at", None)
     if outcome == KEPT:
         state.pop("rejected", None)
         note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
     elif outcome == RETRY and attempts < MAX_ATTEMPTS:
-        state["retrying"], state["attempts"] = target, attempts
-        report.append(f"Attempt {attempts} of {MAX_ATTEMPTS}; the service tries this commit again at its next check.")
+        state["retrying"], state["attempts"], state["retry_at"] = target, attempts, time.time() + RETRY_S
+        report.append(f"Attempt {attempts} of {MAX_ATTEMPTS}; the service tries this commit again in "
+                      f"{RETRY_S // 60} minutes.")
         note(f"Update to {target[:7]} failed outside its tests (attempt {attempts} of {MAX_ATTEMPTS}); "
              "see last-update.md")
     else:
@@ -495,6 +501,8 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         found = None
     else:
         state.pop("blocked", None)
+    if found and found[1] == state.get("retrying") and time.time() < state.get("retry_at", 0):
+        found = None                            # a retry waits RETRY_S after the failure
     if found and found[1] == state.get("rejected"):
         found = None
     if build_running and not found:

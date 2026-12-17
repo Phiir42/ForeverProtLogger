@@ -1,6 +1,11 @@
-# Runs the unit tests, coverage and the two linters (docs/repo-standard.md). The runners have no game install,
-# SavedVariables or combat logs, so the tests that read recorded data skip here; run the full suite locally for
-# those. The PC service installs a commit only after every job named in .github/required-checks.txt passed.
+# Runs the tests, coverage and the linters (docs/repo-standard.md). The runners have no game install, SavedVariables
+# or combat logs, so the tests that read recorded data skip here; run the full suite locally for those.
+#
+# A pull request runs the quick gate: the tests on Ubuntu with Python 3.11 and the lint job. A push to master also
+# runs the tests on Windows and Python 3.13 and the coverage floor, unless the change touches only the addon and the
+# docs (tools/changed_parts.py); luacheck runs only when the addon changed. The gate job passes when every job that
+# ran passed, and the PC service (pipeline/fpl_service.py) installs a commit only after the jobs in
+# .github/required-checks.txt passed, so a failure after the merge blocks the install, not the merge.
 name: tests
 
 on:
@@ -14,14 +19,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.parts.outputs.python }}
+      lua: ${{ steps.parts.outputs.lua }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: parts
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/changed_parts.py "$BASE" >> "$GITHUB_OUTPUT"
+
+  quick:
+    # windows-latest with 3.11 is the owner's PC, and its service runs the fast tests there before installing.
+    name: unittest (ubuntu-latest, py3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: python -m pip install --require-hashes -r requirements.lock
+      - run: python -m unittest discover -s tests
+      # A test that writes into the checkout instead of its temporary directory fails the run.
+      - name: no files left in the checkout
+        run: test -z "$(git status --porcelain --untracked-files=all)" || { git status --porcelain --untracked-files=all; exit 1; }
+
   unittest:
     name: unittest (${{ matrix.os }}, py${{ matrix.python }})
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.python == 'true'
     strategy:
       fail-fast: false
       matrix:
-        # windows-latest with 3.11 is the owner's PC; the others catch path and version assumptions.
-        os: [windows-latest, ubuntu-latest]
-        python: ["3.11", "3.13"]
+        # The PC's system (Windows, 3.11) and a newer Python catch path and version assumptions.
+        include:
+          - {os: windows-latest, python: "3.11"}
+          - {os: windows-latest, python: "3.13"}
+          - {os: ubuntu-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -32,13 +73,14 @@ jobs:
           cache-dependency-path: requirements.lock
       - run: python -m pip install --require-hashes -r requirements.lock
       - run: python -m unittest discover -s tests
-      # A test that writes into the checkout instead of its temporary directory fails the run.
       - name: no files left in the checkout
         shell: bash
         run: test -z "$(git status --porcelain --untracked-files=all)" || { git status --porcelain --untracked-files=all; exit 1; }
 
   coverage:
     name: coverage
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +99,7 @@ jobs:
 
   lint:
     name: lint
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,9 +112,34 @@ jobs:
       - run: ruff check .
       # [tool.mypy] in pyproject.toml: the files, and the modules that must annotate every function. Checked as on
       # Linux and as on Windows, since some code branches on sys.platform.
-      - run: mypy
-      - run: mypy --platform win32
+      - if: needs.changes.outputs.python == 'true'
+        run: mypy
+      - if: needs.changes.outputs.python == 'true'
+        run: mypy --platform win32
       # Pinned: a newer luacheck can add warnings. luarocks builds it against the runner's Lua 5.1.
-      - run: sudo apt-get update && sudo apt-get install -y lua5.1 liblua5.1-0-dev luarocks
-      - run: sudo luarocks install luacheck 1.2.0-1
-      - run: luacheck addon
+      - if: needs.changes.outputs.lua == 'true'
+        run: sudo apt-get update && sudo apt-get install -y lua5.1 liblua5.1-0-dev luarocks
+      - if: needs.changes.outputs.lua == 'true'
+        run: sudo luarocks install luacheck 1.2.0-1
+      - if: needs.changes.outputs.lua == 'true'
+        run: luacheck addon
+
+  gate:
+    # Passes when every job above that ran passed; a job left out by the conditions above counts as passed.
+    name: gate
+    needs: [changes, quick, unittest, coverage, lint]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
+          print(results)
+          required = ("changes", "quick", "lint")
+          ok = all(results[n] == "success" for n in required) and all(
+              r in ("success", "skipped") for r in results.values())
+          sys.exit(0 if ok else 1)
+          PY
