@@ -135,7 +135,7 @@ class ModifierEvents(te.Events):
     """talent_events.Events that also applies one ability modifier to every pull. A Seal of the Crusader modifier
     also plays each order with Seal of the Crusader first, since the installed orders may leave it out; the scorer
     takes the band's best order, so the modifier is worth what it adds over the base build's best order."""
-    modifier = None
+    modifier: tuple[str, float] | None = None
 
     def orders_for(self, b, spells):
         out = super().orders_for(b, spells)
@@ -159,7 +159,8 @@ def value_all(inputs, sv, history, rotation, runs=RUNS, mods=None):
     saved = dict(ctx.saved)
     base = events.run(saved)
     scorer = te.Scorer(events, events.run(saved, stamina=events.stamina_hp), ctx.lam)
-    bands, errors = {b: {} for b in events.bands}, {b: {} for b in events.bands}
+    bands: dict[str, dict[str, float]] = {b: {} for b in events.bands}
+    errors: dict[str, dict[str, float]] = {b: {} for b in events.bands}
     for mod, a in mods:
         events.modifier = (mod, a)
         per = scorer.bands(events.run(saved), base)
