@@ -171,7 +171,7 @@ def log_runs(template, path, sessions, orders, runs, zones=None, seed=0):
     from pipeline import recorded_encounters as lsr
     history = [r for s in sessions.values() for r in s["rows"]]
     zones = zones or {r["zone"] for r in history if r.get("zone")}
-    keep = []
+    keep: list[RunPull] = []
     lsr.log_rows(template, path, zones, sessions, 1, row_for=collector(history, keep))
     if not keep:
         return []
@@ -232,6 +232,27 @@ def mana_lines(rows):
                f"| {fmt(_mean(carry))} | {_mean([abs(v) for v in carry]) or 0:.0f} |")
 
 
+def _way_line(way, w, base, bosses):
+    """One way of using defensive cooldowns compared with carrying them between pulls."""
+    trials, pulls = w["trials"], w["pulls"]
+    thr, thr_se = _paired([t["threat"] for t in trials], [t["threat"] for t in base])
+    tak, tak_se = _paired([t["taken"] for t in trials], [t["taken"] for t in base])
+    total_thr = _mean([t["threat"] for t in base])
+    total_tak = _mean([t["taken"] for t in base])
+    vs = (lambda d, se, tot: "-" if way == "carried" or not tot else
+          f"{100 * d / tot:+.1f}% ± {200 * se / tot:.1f}")
+    uses = {k: _mean([t["used"].get(k, 0) for t in trials]) for k in dt.DEFENSIVE}
+    ready = _mean([pulls[i]["ready"].get(ps.LAY_ON_HANDS) for i in bosses])
+    return (f"| {way} | {_mean([p['mana_open'] for p in pulls]):.0f}"
+           f" | {_mean([t['threat'] for t in trials]):,.0f} | {vs(thr, thr_se, total_thr)}"
+           f" | {_mean([t['taken'] for t in trials]):,.0f}"
+           f" | {vs(tak, tak_se, total_tak)} | {100 * _mean([p['lowest'] for p in pulls]):.1f}"
+           f" | {100 * (_mean([t['boss_lowest'] for t in trials]) or 1):.1f}"
+           f" | {_mean([t['deaths'] for t in trials]):.2f} | {uses[ps.BULWARK]:.1f}"
+           f" | {uses[ps.LAY_ON_HANDS]:.2f} | {uses[ps.DIVINE_SHIELD]:.2f} | {uses[ps.PROTECTION]:.2f}"
+           f" | {'-' if ready is None else f'{ready:.0%}'} |")
+
+
 def way_lines(rows):
     """The ways of playing each run, against the carried run."""
     yield "## Ways of playing the run"
@@ -262,23 +283,7 @@ def way_lines(rows):
             if way not in ways:
                 continue
             w = ways[way]
-            trials, pulls = w["trials"], w["pulls"]
-            thr, thr_se = _paired([t["threat"] for t in trials], [t["threat"] for t in base])
-            tak, tak_se = _paired([t["taken"] for t in trials], [t["taken"] for t in base])
-            total_thr = _mean([t["threat"] for t in base])
-            total_tak = _mean([t["taken"] for t in base])
-            vs = (lambda d, se, tot: "-" if way == "carried" or not tot else
-                  f"{100 * d / tot:+.1f}% ± {200 * se / tot:.1f}")
-            uses = {k: _mean([t["used"].get(k, 0) for t in trials]) for k in dt.DEFENSIVE}
-            ready = _mean([pulls[i]["ready"].get(ps.LAY_ON_HANDS) for i in bosses])
-            yield (f"| {way} | {_mean([p['mana_open'] for p in pulls]):.0f}"
-                   f" | {_mean([t['threat'] for t in trials]):,.0f} | {vs(thr, thr_se, total_thr)}"
-                   f" | {_mean([t['taken'] for t in trials]):,.0f}"
-                   f" | {vs(tak, tak_se, total_tak)} | {100 * _mean([p['lowest'] for p in pulls]):.1f}"
-                   f" | {100 * (_mean([t['boss_lowest'] for t in trials]) or 1):.1f}"
-                   f" | {_mean([t['deaths'] for t in trials]):.2f} | {uses[ps.BULWARK]:.1f}"
-                   f" | {uses[ps.LAY_ON_HANDS]:.2f} | {uses[ps.DIVINE_SHIELD]:.2f} | {uses[ps.PROTECTION]:.2f}"
-                   f" | {'-' if ready is None else f'{ready:.0%}'} |")
+            yield _way_line(way, w, base, bosses)
 
 
 def boss_lines(rows):

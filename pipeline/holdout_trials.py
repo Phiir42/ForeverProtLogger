@@ -233,7 +233,7 @@ def _run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog,
         rows = [r for r in own if r.get("zone") == zone]
         if not rows:
             continue
-        keep = []
+        keep: list[tuple[str, ps.Setup]] = []
         replayed = lsr.log_rows(template, log, {zone}, sessions, runs, row_for=log_row_for(orders, runs, keep))
         if not replayed:
             continue
@@ -333,6 +333,18 @@ def order_totals(shapes, band):
     return {label: totals([s["orders"][label] for s in rows]) for label in sorted(labels)}
 
 
+def _stat_change(rows, name, base, missing, taken):
+    """Relative survival and threat changes for one stat."""
+    changed = [s["stats"][name] for s in rows]
+    t = totals(changed)
+    miss = sum(c["hp"] * (1 - c["lowest"]) for c in changed if c["lowest"] is not None)
+    hp = statistics.fmean(c["hp"] for c in changed) / statistics.fmean(s["hp"] for s in rows)
+    survival = 100 * math.log(hp * missing / miss) if missing > 0 and miss > 0 else None
+    hit = sum(c["taken"] for c in changed)
+    by_damage = 100 * math.log(hp * taken / hit) if taken > 0 and hit > 0 else None
+    return (survival, by_damage, 100 * (t["threat"] / base["threat"] - 1) if base["threat"] else None)
+
+
 def stat_effects(shapes, band):
     """{stat: (survival, survival by damage, threat)} for one band. Survival is 100 x ln of the ratio of health
     missing at the lowest point, scaled by maximum health, as gear_comparison.compare with a healer; survival by
@@ -345,14 +357,7 @@ def stat_effects(shapes, band):
     taken = sum(s["advice"]["taken"] for s in rows)
     out = {}
     for name in rows[0]["stats"]:
-        changed = [s["stats"][name] for s in rows]
-        t = totals(changed)
-        miss = sum(c["hp"] * (1 - c["lowest"]) for c in changed if c["lowest"] is not None)
-        hp = statistics.fmean(c["hp"] for c in changed) / statistics.fmean(s["hp"] for s in rows)
-        survival = 100 * math.log(hp * missing / miss) if missing > 0 and miss > 0 else None
-        hit = sum(c["taken"] for c in changed)
-        by_damage = 100 * math.log(hp * taken / hit) if taken > 0 and hit > 0 else None
-        out[name] = (survival, by_damage, 100 * (t["threat"] / base["threat"] - 1) if base["threat"] else None)
+        out[name] = _stat_change(rows, name, base, missing, taken)
     return out
 
 
@@ -380,14 +385,32 @@ def fmt(value, kind):
     return f"{value:,.0f}" if abs(value) >= 100 else f"{value:,.1f}"
 
 
+def _predictions(run, band, m, kind, own, logged, cells, errors, log_errors):
+    """Append predictions in source order and record both sets of errors for the summary."""
+    for source, shapes in run["sources"].items():
+        if source == "own pulls":
+            continue
+        pred = band_totals(shapes).get(band, {}).get(m)
+        err = relative(pred, own[band][m]) if m != "lowest" else (
+            None if pred is None or own[band][m] is None else pred - own[band][m])
+        cells.append(f"{fmt(pred, kind)} ({fmt(err, 'pct')})" if pred is not None else "-")
+        if err is not None and own[band]["pulls"] >= MIN_PULLS:
+            errors.setdefault((source, band, m), []).append((err, own[band]["pulls"]))
+        lerr = (relative(pred, logged.get(band, {}).get(m)) if m != "lowest" else
+                None if pred is None or logged.get(band, {}).get(m) is None
+                else pred - logged[band][m])
+        if lerr is not None and own[band]["pulls"] >= MIN_PULLS:
+            log_errors.setdefault((source, band, m), []).append((lerr, own[band]["pulls"]))
+
+
 def report(runs):
     """Markdown report of the held-out runs: for each run, the prediction error of each source against the run's own
     pulls and against the log per band and measure, its rankings, then the summary of errors over all runs."""
     lines = ["# Held-out run predictions", "",
              "Each run predicted from the sessions before it (pipeline/holdout_runs.py). Predicted against the run's "
              "own pulls played the same way (projection error), and against the log.", ""]
-    errors = {}            # (source, band, measure) -> [relative error against own pulls]
-    log_errors = {}        # (source, band, measure) -> [relative error against the log]
+    errors: dict[tuple[str, str, str], list[tuple[float, int]]] = {}
+    log_errors: dict[tuple[str, str, str], list[tuple[float, int]]] = {}
     for run in runs:
         head = (f"## {run['zone']}, {run['session'][:10]} (level {run['level']}, "
                 f"{'first visit' if run['first_visit'] else 'seen before'}, {run['prior_sessions']} earlier sessions)")
@@ -407,20 +430,7 @@ def report(runs):
             for m in MEASURES:
                 kind = "share" if m == "lowest" else "num"
                 cells = [fmt(t.get(band, {}).get(m), kind) for t in (logged, recorded, advice, own)]
-                for source, shapes in run["sources"].items():
-                    if source == "own pulls":
-                        continue
-                    pred = band_totals(shapes).get(band, {}).get(m)
-                    err = relative(pred, own[band][m]) if m != "lowest" else (
-                        None if pred is None or own[band][m] is None else pred - own[band][m])
-                    cells.append(f"{fmt(pred, kind)} ({fmt(err, 'pct')})" if pred is not None else "-")
-                    if err is not None and own[band]["pulls"] >= MIN_PULLS:
-                        errors.setdefault((source, band, m), []).append((err, own[band]["pulls"]))
-                    lerr = (relative(pred, logged.get(band, {}).get(m)) if m != "lowest" else
-                            None if pred is None or logged.get(band, {}).get(m) is None
-                            else pred - logged[band][m])
-                    if lerr is not None and own[band]["pulls"] >= MIN_PULLS:
-                        log_errors.setdefault((source, band, m), []).append((lerr, own[band]["pulls"]))
+                _predictions(run, band, m, kind, own, logged, cells, errors, log_errors)
                 label = f"{band} ({n_log[band]} log, {own[band]['pulls']} own)" if m == MEASURES[0] else ""
                 lines.append(f"| {label} | {LABELS[m]} | " + " | ".join(cells) + " |")
         lines += ["", "Lowest health differences are in points of maximum health; the rest relative.", ""]
@@ -428,6 +438,24 @@ def report(runs):
     lines += summary_lines(errors, "Prediction against the run's own pulls (same simulator, same advice)")
     lines += summary_lines(log_errors, "Prediction against the log")
     return "\n".join(lines) + "\n"
+
+
+def _stat_lines(run, stat_rows):
+    lines = []
+    lines += ["", f"Stat steps ({STAT_SCALE} x stat_changes.stat_steps): survival is 100 x ln of the "
+              "health missing at the lowest point, scaled by maximum health; by damage the same with all damage "
+              "taken; threat the change per second in %.", "",
+              "| Band | Stat | Own pulls | " + " | ".join(s for s in run["sources"] if s != "own pulls") + " |",
+              "|---|---|---|" + "---|" * (len(run["sources"]) - 1)]
+    sources = [s for s in run["sources"] if s != "own pulls"]
+    seen: dict[tuple[str, str], list] = {}
+    for band, name, source, own_value, value in stat_rows:
+        seen.setdefault((band, name), [own_value, {}])[1][source] = value
+    for (band, name), (own_value, values) in seen.items():
+        cells = [", ".join(fmt(v, "num") for v in values[s]) if s in values else "-" for s in sources]
+        lines.append(f"| {band} | {name} | " + ", ".join(fmt(v, "num") for v in own_value) + " | "
+                     + " | ".join(cells) + " |")
+    return lines
 
 
 def rankings(run):
@@ -458,19 +486,7 @@ def rankings(run):
             for name, value in stats.items():
                 if name in own_stats:
                     stat_rows.append((band, name, source, own_stats[name], value))
-    lines += ["", f"Stat steps ({STAT_SCALE} x stat_changes.stat_steps): survival is 100 x ln of the "
-              "health missing at the lowest point, scaled by maximum health; by damage the same with all damage "
-              "taken; threat the change per second in %.", "",
-              "| Band | Stat | Own pulls | " + " | ".join(s for s in run["sources"] if s != "own pulls") + " |",
-              "|---|---|---|" + "---|" * (len(run["sources"]) - 1)]
-    sources = [s for s in run["sources"] if s != "own pulls"]
-    seen = {}
-    for band, name, source, own_value, value in stat_rows:
-        seen.setdefault((band, name), [own_value, {}])[1][source] = value
-    for (band, name), (own_value, values) in seen.items():
-        cells = [", ".join(fmt(v, "num") for v in values[s]) if s in values else "-" for s in sources]
-        lines.append(f"| {band} | {name} | " + ", ".join(fmt(v, "num") for v in own_value) + " | "
-                     + " | ".join(cells) + " |")
+    lines += _stat_lines(run, stat_rows)
     return lines + [""]
 
 
