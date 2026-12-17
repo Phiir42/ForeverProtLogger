@@ -345,6 +345,40 @@ class BossOrder(unittest.TestCase):
         self.assertFalse(starts[0]["crusader"])
         self.assertEqual(row["event"]["faults"], ["stop"])
 
+    def test_prepull_pick_pools_bands_by_weight_and_needs_two_standard_errors(self):
+        from pipeline import live_encounters as le
+        def check(gains, costs, weight):
+            return dict(gains=gains, costs=costs, weight=weight, pulls=3)
+        clear = check([300., 320., 310., 290.], [0., -0.01, 0.01, 0.], 2.)
+        loses = check([-200., -220., -210., -190.], [0., 0., 0., 0.], 1.)
+        pick = le.prepull_pick([clear, loses])
+        self.assertEqual(pick["pick"], ps.CRUSADER)
+        self.assertAlmostEqual(pick["gain"], (2 * 305. - 205.) / 3)
+        self.assertEqual(le.prepull_pick([loses])["pick"], ps.FURY)
+        noisy = check([900., -800., 700., -600.], [0., 0., 0., 0.], 1.)
+        self.assertEqual(le.prepull_pick([noisy])["pick"], ps.FURY)
+        riskier = check([300., 320., 310., 290.], [0.10, 0.11, 0.10, 0.12], 1.)
+        self.assertEqual(le.prepull_pick([riskier])["pick"], ps.FURY)
+        self.assertIsNone(le.prepull_pick([None]))
+
+    def test_the_boss_opener_is_crusader_when_sealing_it_before_the_pull_wins(self):
+        from pipeline import rotation_data as rd
+        wins = dict(gains=[1300., 1400., 1350., 1450.], costs=[-0.05, -0.04, -0.06, -0.05], weight=1., pulls=13)
+        checks = dict(hammer=None, prepull=wins)
+        self.assertEqual(rd.event_opening("Single boss", checks, [ps.JUDGE, ps.FURY, ps.SHIELD]),
+                         dict(seal=ps.CRUSADER))
+        loses = dict(wins, gains=[-1300., -1400., -1350., -1450.])
+        self.assertEqual(rd.event_opening("Single boss", dict(checks, prepull=loses), [ps.JUDGE, ps.FURY]),
+                         dict(seal=ps.FURY))
+
+    def test_rotation_data_names_the_dungeon_prepull_seal_only_when_it_is_not_fury(self):
+        from pipeline import rotation_table as rtab
+        self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.CRUSADER)))),
+                         dict(prepull_seal=ps.CRUSADER))
+        self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=dict(pick=ps.FURY)))), {})
+        self.assertEqual(rtab.prepull_entry(dict(cumulative=dict(prepull=None))), {})
+        self.assertEqual(rtab.prepull_entry({}), {})
+
     def test_the_boss_opener_is_fury_once_the_event_order_drops_the_crusader(self):
         from pipeline import rotation_data as rd
         checks = dict(hammer=None)

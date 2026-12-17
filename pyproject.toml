@@ -48,6 +48,7 @@ module = [
     "pipeline.fpl_common",
     "pipeline.fpl_refresh",
     "pipeline.fpl_service",
+    "pipeline.game_paths",
     "pipeline.generated",
     "pipeline.lua_data",
     "pipeline.refresh_types",

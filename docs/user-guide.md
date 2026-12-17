@@ -142,6 +142,10 @@ changing objectives or starting mana keeps it out.
 ## Before the pull
 
 With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
+Inside a dungeon the game hides the target's name and the pull's size is unknown until it starts, so before a
+trash pull the panel shows the seal the PC picked over all your recorded trash pulls (`prepull_seal` in
+RotationData.lua). When that is Seal of the Crusader and Fury is not already up, it shows Crusader on any trash
+target. A boss shows its own opening seal, also picked on the PC. Outside a dungeon,
 Crusader needs a readable elite, rare elite or world boss classification and an estimated lifetime
 of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.
 The estimate uses the level-weighted median time to kill that enemy alone. If you have only fought it
