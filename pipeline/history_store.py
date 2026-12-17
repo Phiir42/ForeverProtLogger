@@ -60,18 +60,17 @@ def health_deltas(enemy, events, heals):
     return corrections
 
 
-def health_record(trace, guid, enemy):
-    """The per-enemy fields the replay needs from one pull: health readings with their corrections, heals, the swings
-    aimed at you (times, sides, unarmored bases), target switches and other hits."""
-    maxima = {x["max_hp"] for x in enemy.get("health", ()) if x.get("max_hp")}
-    swings = [e for e in trace.get("incoming", ()) if e["target"] == guid]
-    bases = [e["base"] for e in swings if e["event"] == "SWING_DAMAGE" and e.get("base")]
+def _target_switches(trace, guid):
     switches = []
     previous = None
     for hit in trace.get("melee", ()):
         if hit["target"] == guid and guid != previous:
             switches.append(hit["t"])
         previous = hit["target"]
+    return switches
+
+
+def _health_events(trace, enemy):
     # Local target indices distinguish identical names without storing combat GUIDs.
     indices = {key: n for n, key in enumerate(trace["targets"])}
     heals = [(t, amount, indices.get(src)) for t, amount, src in enemy.get("heals", ()) if t >= enemy["first"]]
@@ -80,6 +79,17 @@ def health_record(trace, guid, enemy):
     for i, gap in corrections:
         t, mine, amount, over = events[i]
         events[i] = (t, mine, amount + gap, over)
+    return indices, heals, events, corrections
+
+
+def health_record(trace, guid, enemy):
+    """The per-enemy fields the replay needs from one pull: health readings with their corrections, heals, the swings
+    aimed at you (times, sides, unarmored bases), target switches and other hits."""
+    maxima = {x["max_hp"] for x in enemy.get("health", ()) if x.get("max_hp")}
+    swings = [e for e in trace.get("incoming", ()) if e["target"] == guid]
+    bases = [e["base"] for e in swings if e["event"] == "SWING_DAMAGE" and e.get("base")]
+    switches = _target_switches(trace, guid)
+    indices, heals, events, corrections = _health_events(trace, enemy)
     other, magic = ro.split_magic_hits({k: [e for e in trace.get(k, ()) if e["target"] == guid]
                                         for k in ("incoming_damage", "absorbs")})
     return dict(unit=indices[guid], heals=heals, health_events=events, corrections=corrections,
@@ -124,7 +134,7 @@ def _enemy_row(trace, guid, enemy, kills):
     life = None if stop is None or stop < enemy["first"] else stop-enemy["first"]
     resisted = Counter(e["name"] for e in trace["damage"] if e["target"] == guid
                        and e.get("miss_type") == "RESIST")
-    schools = defaultdict(Counter)
+    schools: defaultdict[str, Counter[str]] = defaultdict(Counter)
     for e in outgoing:
         if e["school"] != 1:
             schools[str(e["school"])].update(damage=e["amount"], resisted=e["resisted"])
@@ -137,7 +147,7 @@ def _enemy_row(trace, guid, enemy, kills):
 
 def _supplemental(trace):
     """Recorded damage absent from the cast simulator. Diagnostics only, never grant a future execute."""
-    supplemental = Counter()
+    supplemental: Counter[str] = Counter()
     for hit in trace["damage"]:
         if hit.get("name") in ("Touch of the Grave", "Hammer of Wrath") and not hit.get("miss_type"):
             supplemental[hit["name"]] += hit["amount"]
@@ -188,7 +198,8 @@ def scan(path, cfg, zones):
 def scores(rows):
     """{(zone, metric): [(predicted, observed)]} for seconds, damage taken, threat and ending mana. Each pull is
     predicted by the median of the earlier pulls of the same zone and profile."""
-    history, pairs = defaultdict(list), defaultdict(list)
+    history: defaultdict[tuple, list[float]] = defaultdict(list)
+    pairs: defaultdict[tuple, list[tuple[float, float]]] = defaultdict(list)
     for row in sorted(rows, key=lambda r:r["start"]):
         key = row["zone"], row["profile"]
         for metric in ("seconds", "damage", "threat", "end"):
@@ -237,7 +248,7 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
               "Each rate uses the opportunities in the evaluated sessions. Wisdom starts with theory. "
               "Other effects require at least one earlier session with eligible opportunities.", "",
               "| Effect | Opportunities | Expected | Observed |", "|---|---:|---:|---:|"]
-    totals = defaultdict(Counter)
+    totals: defaultdict[str, Counter[str]] = defaultdict(Counter)
     for check in wisdom.get("checks", []):
         totals[check["effect"]+" Wisdom / "+check["trigger"]].update(n=check["n"], pred=check["expected"],
             hits=check["hits"])
@@ -265,7 +276,7 @@ def profiles(rows):
     """One entry per (zone, NPC ID) over all rows: times seen, deaths, median life and armor, spells it hit you with,
     damage by school, resists and the three enemies most often pulled with it."""
     groups = defaultdict(list)
-    companions = defaultdict(Counter)
+    companions: defaultdict[tuple[str, int], Counter[str]] = defaultdict(Counter)
     for row in rows:
         for mob in row["enemies"]:
             key = row["zone"], mob["id"]
@@ -273,8 +284,10 @@ def profiles(rows):
             companions[key].update(other["name"] for other in row["enemies"] if other is not mob)
     result = []
     for (zone,npc), group in sorted(groups.items()):
-        hits, resisted, health = Counter(), Counter(), Counter()
-        schools = defaultdict(Counter)
+        hits: Counter[str] = Counter()
+        resisted: Counter[str] = Counter()
+        health: Counter[tuple[int, int]] = Counter()
+        schools: defaultdict[str, Counter[str]] = defaultdict(Counter)
         for mob in group:
             hits.update(mob["spells"])
             if mob.get("level") and mob.get("hp"):
@@ -321,6 +334,25 @@ def describe_profiles(entries):
     return "\n".join(lines)+"\n"
 
 
+def _update_sessions(cfg, zones, sessions):
+    for filename in fpl_logs.find_logs(cfg,None,0,4102444800):
+        path = Path(filename)
+        match = fpl_logs.LOG_NAME.fullmatch(path.name)
+        assert match is not None  # find_logs returns matching filenames.
+        stamp = "".join(match.groups())
+        key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
+        stat = path.stat()
+        fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
+                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1"]
+        previous = sessions.get(key,{})
+        if previous.get("fingerprint") == fingerprint:
+            continue
+        rows = scan(path,cfg,zones)
+        after = path.stat()
+        if [after.st_size,after.st_mtime_ns] == fingerprint[:2]:
+            sessions[key] = dict(fingerprint=fingerprint,rows=rows)
+
+
 def refresh(cfg, db, sv, root=ROOT):
     """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
     profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
@@ -337,20 +369,7 @@ def refresh(cfg, db, sv, root=ROOT):
     addons = [a for a in fpl_sv.recorded_pulls(db) if isinstance(a.get("instance"),dict)
               and a["instance"].get("type") in ("party","raid") and a["instance"].get("name")]
     zones = {a["instance"]["name"] for a in addons} | {r["zone"] for s in sessions.values() for r in s["rows"]}
-    for filename in fpl_logs.find_logs(cfg,None,0,4102444800):
-        path = Path(filename)
-        stamp = "".join(fpl_logs.LOG_NAME.fullmatch(path.name).groups())
-        key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
-        stat = path.stat()
-        fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
-                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1"]
-        previous = sessions.get(key,{})
-        if previous.get("fingerprint") == fingerprint:
-            continue
-        rows = scan(path,cfg,zones)
-        after = path.stat()
-        if [after.st_size,after.st_mtime_ns] == fingerprint[:2]:
-            sessions[key] = dict(fingerprint=fingerprint,rows=rows)
+    _update_sessions(cfg, zones, sessions)
     for session in sessions.values():
         # Archived logs may no longer be available to verify the final cost.
         if session["fingerprint"][-1] != "mana-boundaries-1":

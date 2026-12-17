@@ -58,7 +58,7 @@ def alive(row):
 def zone_bases(sessions):
     """Each dungeon's lowest recorded enemy level, from every row: Touch of the Grave's heal is set by it
     (pull_rules.GRAVE_HEAL_EXPONENT)."""
-    bases = {}
+    bases: dict[str, float] = {}
     for session in sessions.values():
         for row in session["rows"]:
             levels = [u["level"] for u in row.get("roster") or row.get("enemies", ()) if (u.get("level") or 0) > 0]
@@ -72,7 +72,7 @@ def behind_pools(sessions):
     """{band: share of the placed enemy swings that came from behind you} over every recorded row, for bands with
     at least BEHIND_PRIOR_SWINGS placed swings. Where the attacker stood does not depend on its level, so every
     pull counts the same."""
-    counts = {}
+    counts: dict[str, list[int]] = {}
     for session in sessions.values():
         for row in session["rows"]:
             band = band_of(row)
@@ -92,7 +92,8 @@ def weigh(sessions, level):
     enemies stand for the level (summarize)."""
     recorded = {k: s for k, s in sessions.items() if not s.get("projected")}
     bases, behind = zone_bases(recorded), behind_pools(recorded)
-    reached, out = 0, []
+    reached = 0
+    out: list[tuple[float, dict]] = []
     projected = upcoming_dungeons.projected_weights(sessions, level)
     for key in sorted(sessions):
         if sessions[key].get("projected"):
@@ -145,7 +146,8 @@ def lifetimes(sessions, level):
     """Expected seconds each enemy lives when it is the only enemy, by name, across eligible pulls: the weighted
     median of its kills alone, else the weighted median of its kills in packs times ALONE_RATIO. kills counts
     every kill and alone the kills alone. The addon's Crusader opener on single enemies reads it."""
-    alone, packs = {}, {}
+    alone: dict[str, list[tuple[float, float]]] = {}
+    packs: dict[str, list[tuple[float, float]]] = {}
     for weight, row in weigh(sessions or {}, level):
         for enemy in row["enemies"]:
             life, name = death_time(enemy), enemy.get("name")
@@ -262,6 +264,19 @@ def near_levels(rows):
     return [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
 
 
+def _sample_shapes(pool, start):
+    pool_weight = sum(w for w, _ in pool)
+    ordered = sorted(pool, key=lambda x: x[1]["seconds"])
+    shapes: list[dict] = []
+    seen, target = 0, pool_weight / (2 * SHAPES)
+    for w, r in ordered:          # systematic sample by duration, so each shape stands for equal weight
+        seen += w
+        while seen >= target and len(shapes) < SHAPES:
+            shapes.append(pull_shape(r, start))
+            target += pool_weight / SHAPES
+    return shapes
+
+
 def summarize(weighted, level, every_pull=None):
     """Per band: the fight shapes to simulate and the enemy the formulas should use. every_pull True or False
     overrides where the shapes come from (pipeline/holdout_runs.py compares the two)."""
@@ -282,14 +297,7 @@ def summarize(weighted, level, every_pull=None):
         near = near_levels(rows)
         everywhere = not any("roster" in r for _, r in rows) if every_pull is None else every_pull
         pool = rows if everywhere else near
-        pool_weight = sum(w for w, _ in pool)
-        ordered = sorted(pool, key=lambda x: x[1]["seconds"])
-        shapes, seen, target = [], 0, pool_weight / (2 * SHAPES)
-        for w, r in ordered:          # systematic sample by duration, so each shape stands for equal weight
-            seen += w
-            while seen >= target and len(shapes) < SHAPES:
-                shapes.append(pull_shape(r, start))
-                target += pool_weight / SHAPES
+        shapes = _sample_shapes(pool, start)
         swings = [(w, r) for w, r in near if r.get("swings")]
         mob_seconds = sum(w * alive(r) * r["seconds"] for w, r in swings)
         attempts = sum(w * r["swings"] for w, r in swings)
