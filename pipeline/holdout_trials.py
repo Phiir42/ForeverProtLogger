@@ -191,22 +191,21 @@ def play(setup, orders, healer, runs, by_band, steps, jobs=1, seed=0):
 def log_row_for(orders, runs, keep):
     """A row_for for log_sheet_replays.log_rows: the log's values, the replay with the casts made and with the
     advice. Appends (start, setup) of each pull to `keep`."""
-    def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
-                low=None):
-        keep.append((when, setup))
-        obs = replay_validation.observed(trace, setup)
-        spells = setup.spells
-        fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
-        recorded = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
+    def row_for(case):
+        setup, encounter, start, seed = case.setup, case.encounter, case.start, case.seed
+        keep.append((case.when, setup))
+        obs = replay_validation.observed(case.trace, setup)
+        fixed = case.unmodeled_casts(setup.spells)
+        recorded = ps.simulate(setup, encounter, start, casts=case.casts, runs=runs, seed=seed)
         auto = st.Auto(policies_for(orders, setup, encounter), LOW_HEALTH, SAVE_SHARE)
         advice = ps.simulate(setup, encounter, start, auto, casts=fixed, runs=runs, seed=seed)
         # Every logged source, as the simulated threat and damage count every simulated one (item procs included).
         logged = dict(threat=replay_validation.observed_threat(obs, setup, include_other=True),
                       dealt=sum(obs["damage"].values()),
-                      taken=obs["melee"] + obs["other"], lowest=low,
+                      taken=obs["melee"] + obs["other"], lowest=case.low,
                       spent=start.mana - obs["mana_end"] if obs["mana_end"] is not None else None)
-        return dict(zone=zone, log=log, index=index, start=when, level=level, mobs=len(encounter.mobs),
-                    grouped=bool(trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs),
+        return dict(**case.identity(), mobs=len(encounter.mobs),
+                    grouped=bool(case.trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs),
                     log_values=logged, recorded=_measures(recorded, setup, start, encounter),
                     advice=_measures(advice, setup, start, encounter))
     return row_for

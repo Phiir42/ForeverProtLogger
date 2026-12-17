@@ -76,26 +76,24 @@ def measures(results, max_hp, encounter=None):
 
 def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
-    def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
-                low=None):
-        n = len(encounter.mobs)
-        band = st.band_of_count(n)
-        spells = {**setup.spells, **setup.held_spells}
+    def row_for(case):
+        band = st.band_of_count(len(case.encounter.mobs))
+        spells = {**case.setup.spells, **case.setup.held_spells}
         if not any(name in spells for name in DEFENSIVE):
             return None
-        setup = replace(setup, spells=spells)
+        setup = replace(case.setup, spells=spells)
         order, reserve = orders[band]["threat"]
         base = st.priority(order, reserve, spells)
-        fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
-        encounter, start, fixed = strip(trace, encounter, start, fixed)
+        encounter, start, fixed = strip(case.trace, case.encounter, case.start, case.unmodeled_casts(spells))
+        seed = case.seed
         grouped = encounter.healer is not None
         hp = setup.char["HP"]
         scenes = {"as recorded": encounter if encounter.healer is not None or encounter.heal_per_second is not None
                   else replace(encounter, heal_per_second=0.0)}
         if grouped:
             scenes["healer gone"] = replace(encounter, healer=None, heal_per_second=0.0)
-        out = dict(zone=zone, log=log, index=index, start=when, level=level, band=band, healer=grouped,
-                   enemy_level=statistics.median_low([m.level for m in encounter.mobs]), regen=regen,
+        out = dict(**case.identity(), band=band, healer=grouped,
+                   enemy_level=statistics.median_low([m.level for m in encounter.mobs]), regen=case.regen,
                    spells=sorted(n for n in DEFENSIVE if n in spells), scenes={})
         for scene, enc in scenes.items():
             out["scenes"][scene] = {

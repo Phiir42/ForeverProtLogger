@@ -64,13 +64,12 @@ def reaction(casts, setup):
 
 def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
-    def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
-                low=None):
+    def row_for(case):
+        setup, encounter, start, casts, seed = case.setup, case.encounter, case.start, case.casts, case.seed
         band = st.band_of_count(len(encounter.mobs))
-        spells = setup.spells
         policies = policies_for(orders, setup, encounter)
-        fixed = [c for c in casts if c[1] not in replay.MODELED and (spells[c[1]].family or c[1]) != ps.GROUND]
-        grouped = bool(trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs)
+        fixed = case.unmodeled_casts(setup.spells)
+        grouped = bool(case.trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs)
         hp = setup.char["HP"]
         recorded = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
         auto = st.Auto(policies, LOW_HEALTH, SAVE_SHARE)
@@ -78,9 +77,10 @@ def experiment_row(orders, runs):
         wait = reaction(casts, setup)
         delayed = ps.simulate(setup, encounter, start, Delayed(st.Auto(policies, LOW_HEALTH, SAVE_SHARE), wait or 0.0),
                               casts=fixed, runs=runs, seed=seed)
-        return dict(zone=zone, log=log, index=index, start=when, level=level,
+        return dict(**case.identity(),
                     enemy_level=statistics.median_low([m.level for m in encounter.mobs]), band=band,
-                    grouped=grouped, healer=encounter.healer is not None, regen=regen, log_lowest=low, max_hp=hp,
+                    grouped=grouped, healer=encounter.healer is not None, regen=case.regen, log_lowest=case.low,
+                    max_hp=hp,
                     unplayable=sum(len(r.issues) for r in recorded) / runs,
                     reaction=wait, recorded=measures(recorded, hp), instant=measures(advice, hp),
                     advice=measures(delayed, hp))

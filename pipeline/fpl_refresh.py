@@ -18,6 +18,8 @@ import datetime as dt
 import collections
 import json
 import os
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 import re
 import shutil
@@ -469,10 +471,27 @@ def value_modifiers(export, sv, build, rotation, generate, log):
         log.append("Item lines that change your abilities keep their previous simulator values.")
 
 
-def build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify, generate, log):
+@dataclass(frozen=True)
+class BuildTarget:
+    """What one refresh builds with and installs to: the save copy it reads (sv), the game's save beside which the
+    addon is installed (game_sv), whether to install (deploy) and refine the rotation, the build folder, the check
+    that the save has not changed (verify, raises SaveChanged), the step runner (generate) and the log lines."""
+    sv: Path
+    game_sv: Path
+    deploy: bool
+    refine: bool
+    build: Path
+    verify: Callable[[], None]
+    generate: Callable[..., object]
+    log: list
+
+
+def build_and_install(export, reference, single, stage, target: BuildTarget):
     """Score the items, build the rotation, advice and gear plan from export (reference: the same pulls with that
     day's sheet), then publish and install the tables. Returns (ok, log), or SKIP when a kept export fails and the
     next run should be tried. single is (export, reference) before pooling, used when the pooled pulls don't score."""
+    sv, game_sv, deploy, refine, build = target.sv, target.game_sv, target.deploy, target.refine, target.build
+    verify, generate, log = target.verify, target.generate, target.log
     scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
     measurements = build / "gear-measurements.json"
 
@@ -676,7 +695,8 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
 
     refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)
 
-    search = _RunSearch(current, snaps, runs(db), sv, game_sv, (deploy, refine, build, verify), generate, log)
+    target = BuildTarget(sv, game_sv, deploy, refine, build, verify, generate, log)
+    search = _RunSearch(current, snaps, runs(db), target)
     try:
         for stage in STAGES:
             for run in search.stage_runs(stage, db):
@@ -706,10 +726,9 @@ class _RunSearch:
     """build_tables' search for the run to build from: the runs passed over so far (far, thin) and the performance
     report's Background step, started with the first export."""
 
-    def __init__(self, current, snaps, candidates, sv, game_sv, build_args, generate, log):
-        self.current, self.snaps, self.candidates = current, snaps, candidates
-        self.sv, self.game_sv, self.build_args = sv, game_sv, build_args
-        self.generate, self.log = generate, log
+    def __init__(self, current, snaps, candidates, target: BuildTarget):
+        self.current, self.snaps, self.candidates, self.target = current, snaps, candidates, target
+        self.sv, self.generate, self.log = target.sv, target.generate, target.log
         self.far, self.thin, self.report = [], [], None
 
     def stage_runs(self, stage, db):
@@ -744,9 +763,7 @@ class _RunSearch:
                 log.append(note)
         if stage in ("near", "outdoor") and self._too_few_pulls(run, export):
             return None
-        deploy, refine, build, verify = self.build_args
-        result = build_and_install(export, reference, single, stage, self.sv, self.game_sv, deploy, refine, build,
-                                   verify, self.generate, log)
+        result = build_and_install(export, reference, single, stage, self.target)
         return None if result is SKIP else result
 
     def _passed_over_far(self, run, stage, export, reference):

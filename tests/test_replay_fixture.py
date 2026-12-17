@@ -78,6 +78,16 @@ class ReplayFixture(unittest.TestCase):
         self.assertGreaterEqual(lifetimes["complete"], 1)
         self.assertGreater(lifetimes["enemies"], 0)
 
+    def test_replay_experiments_make_a_row_per_pull(self):
+        # Each experiment's row_for gets every replayed pull as a simulation_residuals.ReplayCase.
+        got = self.result["experiments"]
+        for name in ("replay", "advice", "defensive", "switch", "collector"):
+            with self.subTest(experiment=name):
+                self.assertEqual(got[name][0], len(PULLS))
+        for name in ("replay", "advice", "defensive", "switch"):
+            with self.subTest(experiment=name):
+                self.assertTrue({"zone", "log", "index", "start", "level"} <= set(got[name][1]))
+
 
 if __name__ == "__main__":
     unittest.main()

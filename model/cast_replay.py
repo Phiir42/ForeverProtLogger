@@ -194,6 +194,62 @@ def _fight_events(rules, duration, marks, shield_opportunities, crusader_refresh
     return initial_cap, times, [events[t] for t in times]
 
 
+@dataclass(frozen=True)
+class Opening:
+    """The state a fight starts in, each in seconds left unless named otherwise: the active seal (None: no seal) and
+    its time left (None: the seal's full duration), cooldowns by spell, the global cooldown, Holy Shield's time and
+    charges (None: the rules' full charges), the Judgement of the Crusader debuff and its cast limit, Consecration's
+    time and which rank laid it, the wait before Spirit regeneration resumes, Judgement of Wisdom on the target, and
+    the internal cooldown left on Holy Shield's mana refund."""
+    seal: str | None = None
+    seal_remaining: float | None = None
+    cooldowns: dict | None = None
+    gcd_remaining: float = 0
+    shield_remaining: float = 0
+    shield_charges: float | None = None
+    crusader_remaining: float = 0
+    crusader_limit: float = inf
+    consecration_remaining: float = 0
+    consecration_action: str = GROUND
+    spirit_delay: float = 0
+    wisdom_remaining: float = 0
+    refund_icd_remaining: float = 0
+
+
+@dataclass(frozen=True)
+class FightEvents:
+    """What happens during a fight at recorded times: (time, enemy count) steps, Holy Shield's block opportunities
+    and refunds (None: modeled from the rules), Judgement of the Crusader refreshes and windows, mana gains and caps,
+    windows when you cannot act, Holy Shield windows seen in the log and the charges spent, and per-window Crusader
+    cast limits."""
+    target_counts: tuple = ()
+    shield_opportunities: tuple | None = None
+    crusader_refresh_times: tuple = ()
+    mana_events: tuple = ()
+    blocked_windows: tuple = ()
+    shield_refund_events: tuple | None = None
+    observed_shield_windows: tuple = ()
+    spent_shields: tuple = ()
+    mana_caps: tuple = ()
+    crusader_windows: tuple = ()
+    crusader_cast_limits: dict | None = None
+
+
+OPENING_FIELDS = {"initial_" + f.name: f.name for f in fields(Opening)}
+EVENT_FIELDS = {f.name for f in fields(FightEvents)}
+
+
+def make_fight(rules, duration, **settings):
+    """A _Fight from replay's keyword settings: `initial_<name>` sets Opening.<name>, the rest are FightEvents
+    fields. An unknown keyword raises TypeError."""
+    unknown = set(settings) - set(OPENING_FIELDS) - EVENT_FIELDS
+    if unknown:
+        raise TypeError(f"unknown fight settings: {sorted(unknown)}")
+    opening = Opening(**{OPENING_FIELDS[k]: v for k, v in settings.items() if k in OPENING_FIELDS})
+    events = FightEvents(**{k: v for k, v in settings.items() if k in EVENT_FIELDS})
+    return _Fight(rules, duration, opening, events)
+
+
 class _Fight:
     """One fight for the payment audit: the rules, length, starting seal, cooldowns and timers, the enemy count over
     time and Holy Shield's block opportunities. Its methods move a _State through the fight and apply casts."""
@@ -204,54 +260,49 @@ class _Fight:
     next_instant = None
     withheld = 0
 
-    def __init__(self, rules, duration, *, initial_seal=None, initial_seal_remaining=None,
-                 initial_cooldowns=None, initial_gcd_remaining=0, initial_shield_remaining=0,
-                 initial_shield_charges=None, initial_crusader_remaining=0, initial_consecration_remaining=0,
-                 initial_spirit_delay=0, initial_wisdom_remaining=0, target_counts=(), shield_opportunities=None,
-                 crusader_refresh_times=(), mana_events=(), blocked_windows=(), shield_refund_events=None,
-                 observed_shield_windows=(), spent_shields=(), initial_refund_icd_remaining=0,
-                 initial_consecration_action=GROUND,
-                 mana_caps=(), crusader_windows=(), crusader_cast_limits=None, initial_crusader_limit=inf):
-        _check_fight(rules, duration, mana_events)
+    def __init__(self, rules, duration, opening: "Opening", events: "FightEvents"):
+        o, e = opening, events
+        _check_fight(rules, duration, e.mana_events)
         self.rules, self.duration = rules, duration
         self.families = {name: action.family or name for name, action in rules.actions.items()}
-        timers = _family_timers(self.families, initial_cooldowns)
+        timers = _family_timers(self.families, o.cooldowns)
         indices = {family: i for i, family in enumerate(timers)}
         self.index = {name: indices[family] for name, family in self.families.items()}
-        self.target_times = [t for t, _ in target_counts]
-        self.target_values = [count for _, count in target_counts]
-        self.crusader_windows = crusader_windows
-        self.crusader_cast_limits = crusader_cast_limits or {}
-        self.blocked_windows = tuple((start, end) for start, end in blocked_windows if end > start)
-        self.observed_shield_windows = tuple(observed_shield_windows)
-        self.spent_shields = tuple(spent_shields)
+        self.target_times = [t for t, _ in e.target_counts]
+        self.target_values = [count for _, count in e.target_counts]
+        self.crusader_windows = e.crusader_windows
+        self.crusader_cast_limits = e.crusader_cast_limits or {}
+        self.blocked_windows = tuple((start, end) for start, end in e.blocked_windows if end > start)
+        self.observed_shield_windows = tuple(e.observed_shield_windows)
+        self.spent_shields = tuple(e.spent_shields)
         self.charges = inf if rules.shield_charges is None else rules.shield_charges
-        self.initial_charges = self.charges if initial_shield_charges is None else initial_shield_charges
-        self.timed_shield = shield_opportunities is not None
-        self.timed_refunds = shield_refund_events is not None
+        self.initial_charges = self.charges if o.shield_charges is None else o.shield_charges
+        self.timed_shield = e.shield_opportunities is not None
+        self.timed_refunds = e.shield_refund_events is not None
         initial_cap, self.event_times, self.event_values = _fight_events(
             rules, duration, (*self.target_times, *(bound for window in self.blocked_windows for bound in window)),
-            shield_opportunities, crusader_refresh_times, mana_events, shield_refund_events, mana_caps)
+            e.shield_opportunities, e.crusader_refresh_times, e.mana_events, e.shield_refund_events, e.mana_caps)
         self.seal_durations = {CRUSADER: rules.crusader_seal_duration, FURY: rules.fury_duration,
                                WISDOM: rules.wisdom_duration}
-        if initial_seal_remaining is None:
-            initial_seal_remaining = self.seal_durations.get(initial_seal, rules.fury_duration)
+        seal_remaining = o.seal_remaining
+        if seal_remaining is None:
+            seal_remaining = self.seal_durations.get(o.seal, rules.fury_duration)
         self.initial = _State(
             0.0, 0.0, initial_cap, tuple(timers.values()),
-            initial_gcd_remaining, initial_seal, initial_seal_remaining,
-            min(initial_crusader_remaining, initial_crusader_limit),
-            initial_wisdom_remaining,
-            initial_shield_remaining, self.initial_charges if initial_shield_remaining > 0 else 0.0,
-            inf, 0, initial_spirit_delay, crusader_limit=initial_crusader_limit)
-        if initial_consecration_remaining > 0:
+            o.gcd_remaining, o.seal, seal_remaining,
+            min(o.crusader_remaining, o.crusader_limit),
+            o.wisdom_remaining,
+            o.shield_remaining, self.initial_charges if o.shield_remaining > 0 else 0.0,
+            inf, 0, o.spirit_delay, crusader_limit=o.crusader_limit)
+        if o.consecration_remaining > 0:
             state = self.initial
             state.ticks = min(rules.consecration_ticks,
-                              int((initial_consecration_remaining + EPSILON) / rules.consecration_tick_interval) + 1)
+                              int((o.consecration_remaining + EPSILON) / rules.consecration_tick_interval) + 1)
             state.next_tick = max(0,
-                                  initial_consecration_remaining - (state.ticks - 1) * rules.consecration_tick_interval)
-            state.ground_spell = initial_consecration_action
-        if initial_refund_icd_remaining > 0:
-            self.initial.recent_refunds = ((initial_refund_icd_remaining - rules.shield_refund_icd, 1.0),)
+                                  o.consecration_remaining - (state.ticks - 1) * rules.consecration_tick_interval)
+            state.ground_spell = o.consecration_action
+        if o.refund_icd_remaining > 0:
+            self.initial.recent_refunds = ((o.refund_icd_remaining - rules.shield_refund_icd, 1.0),)
 
     def start(self, mana):
         if not isfinite(mana) or mana < 0 or mana > max(self.initial.mana_cap, self.rules.max_mana) + EPSILON:
@@ -613,7 +664,7 @@ def spirit_credit(elapsed, period):
 def replay(rules, duration, start_mana, casts, *, tolerance=0.025, ledger=None, payments=None,
            observed_durations=None, post_payment=None, spirit_period=None, **fight):
     """Replay native timestamps and report casts that disagree with the modeled rules."""
-    encounter = _Fight(rules, duration, **fight)
+    encounter = make_fight(rules, duration, **fight)
     if spirit_period is not None:
         if not isfinite(spirit_period) or spirit_period <= EPSILON:
             raise ValueError("Spirit period must be positive and finite")
