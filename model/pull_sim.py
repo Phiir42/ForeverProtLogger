@@ -178,6 +178,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             return not self.moving
         if name == HAMMER:
             return self.hammer_target() is not None
+        return self._special_target(name, spell, now)
+
+    def _special_target(self, name, spell, now):
+        """Spell-specific range, creature type and control requirements."""
         if name == EXORCISM:
             return self._exorcism_target(self.focus, spell)
         if name == HOLY_WRATH:
@@ -293,30 +297,38 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.engaged_seconds += dt
         self.enemy_seconds += self.engaged * dt
         if self.other_rate:
-            # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
-            cuts = sorted({end for end in (self.lf_end, self.priest_end, self.bulwark_end) if now < end < to})
-            left = now
-            for right in [*cuts, to]:
-                self._take(self._absorb(self.other_rate * (right - left), left, discrete=False), "other", right)
-                if self.over:
-                    return
-                left = right
+            self._continuous_damage(now, to)
+            if self.over:
+                return
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
-            for i in range(self.n):
-                if self.state[i] == 1:
-                    # Linear threat growth between events. Only count time above the melee aggro threshold.
-                    self._group(i, to)
-                    rival = self.mobs[i].rival
-                    recorded = rival.delivered(to) if rival else 0.0
-                    excess = self.group_threat[i] + recorded - 1.1 * self.threat[i]
-                    if excess > 0:
-                        rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
-                        if rival:
-                            rate += (recorded - rival.delivered(now)) / dt
-                        self.at_risk += min(dt, excess / rate) if rate else dt
+            self._group_risk(now, to, dt)
         f = self.focus
         if f is not None and self.const_dps:
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
+
+    def _continuous_damage(self, now, to):
+        # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
+        cuts = sorted({end for end in (self.lf_end, self.priest_end, self.bulwark_end) if now < end < to})
+        left = now
+        for right in [*cuts, to]:
+            self._take(self._absorb(self.other_rate * (right - left), left, discrete=False), "other", right)
+            if self.over:
+                return
+            left = right
+
+    def _group_risk(self, now, to, dt):
+        """Count enemy seconds above the melee aggro threshold assuming linear threat between events."""
+        for i in range(self.n):
+            if self.state[i] == 1:
+                self._group(i, to)
+                rival = self.mobs[i].rival
+                recorded = rival.delivered(to) if rival else 0.0
+                excess = self.group_threat[i] + recorded - 1.1 * self.threat[i]
+                if excess > 0:
+                    rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
+                    if rival:
+                        rate += (recorded - rival.delivered(now)) / dt
+                    self.at_risk += min(dt, excess / rate) if rate else dt
 
     def _group(self, i, to):
         """Bring enemy i's health and group threat up to `to` at its current group damage rate."""

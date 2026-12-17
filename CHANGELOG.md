@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Split the pull simulator’s targeting, threat, healing, item proc and incoming damage calculations into helpers.
 - Mypy checks unannotated functions in new modules and in existing modules that pass on Linux and Windows.
 - The replay report compares lowest health with variation between trials and lists pulls outside the simulated
   5th to 95th percentiles.

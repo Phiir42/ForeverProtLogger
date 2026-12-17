@@ -222,8 +222,7 @@ class PullInit:
 
     def _init_tallies(self, start, seed):
         """Totals the Result reports, health tracking and the group's healer."""
-        setup, encounter = self.setup, self.enc
-        c = setup.char
+        encounter = self.enc
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
         self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
@@ -259,6 +258,11 @@ class PullInit:
         gcd_costs = [s.cost for n, s in self.spells.items()
                      if s.gcd and s.cost > 0 and s.heal is None and n not in IMMUNITY]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
+        self._init_health(start, seed)
+
+    def _init_health(self, start, seed):
+        setup, encounter = self.setup, self.enc
+        c = setup.char
         self.max_hp = c["HP"]
         self.hp_shift = c["HP"] - setup.hp_base if setup.hp_base else 0.0
         tracked = (start.health is not None or encounter.heal_per_second is not None or encounter.healer is not None
