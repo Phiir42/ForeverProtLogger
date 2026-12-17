@@ -9,6 +9,7 @@ import statistics
 
 from pipeline import live_encounters
 from pipeline import event_objectives
+from pipeline import dungeon_tips
 from pipeline import rotation_cumulative
 from pipeline import seal_events
 from model.pull_rules import (
@@ -111,11 +112,13 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
         cumulative = live_encounters.rotation_orders(character, sessions)
     bands = cumulative["bands"] if cumulative else {}
     plans, measured, openings, event_bands = _band_plans(result, character, sessions, cumulative, profiles)
+    lifetimes = rotation_cumulative.lifetimes(sessions, character.char["LEVEL"])
     _apply_band_orders(result, character, enemies, cumulative, bands, profiles)
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
                 event_plans=event_bands,
                 seal_grids=seal_events.history_grids(character, cumulative, profiles),
-                lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
+                lifetimes=lifetimes, cumulative=cumulative,
+                dungeon_tips=dungeon_tips.build(sessions, lifetimes, dungeon_tips.exorcism_ids()))
 
 
 def _band_plans(result, character, sessions, cumulative, profiles):

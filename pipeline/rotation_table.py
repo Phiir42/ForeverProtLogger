@@ -137,6 +137,7 @@ def addon_data(result, consts, spells):
                 guid=consts["character"]["guid"], combat_levels=result["combat_levels"],
                 profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
+                dungeon_tips=result.get("dungeon_tips", {}),
                 rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
                 seal_grids=grids, plans=live_plans(result.get("plans", {})),
                 encounter_plans=live_plans(result.get("encounter_plans", {})),

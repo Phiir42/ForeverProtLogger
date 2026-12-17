@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.141 (2026-12-17)
+## 0.5.142 (2026-12-17)
 
 ### Changed
 
@@ -10,6 +10,14 @@
   failed `deploy.ps1` once until the failure changes or a deploy succeeds (it still retries at every check).
 - The repository standard's addon cost table has the 17 December figures.
 
+## 0.5.141 (2026-12-17)
+
+### Added
+
+- Written tips per dungeon (`pipeline/dungeon_tips.py`, RotationData `dungeon_tips`). Between pulls inside a
+  dungeon the panel's notes list the trash that lives 15 seconds or more alone there ("Open Crusader + Judgement
+  on: ...") and the Undead and Demons seen there ("Exorcism hits: ..."), up to five names each. The game hides each
+  mob's name inside a dungeon, so the live glows cannot apply these per mob; the player, who can see it, does.
 ## 0.5.140 (2026-12-17)
 
 ### Added
@@ -61,6 +69,10 @@
 
 ### Changed
 
+- Coverage counts branches as well as statements; the floor is 82% of both (the suite covers 82.7%). New tests
+  of the rotation comparison report, the whole-run report and the refresh's whole-run order step. The whole-run
+  report no longer fails on a run that took no damage. The PC service's fast tests include the run-order,
+  whole-run and table-format tests.
 - The PC service checks for new commits every minute (was 5) and waits 5 minutes between retries of one
   commit. CI runs a quick set on pull requests (Ubuntu Python 3.11 tests, ruff, and mypy or luacheck for the
   parts that changed, from `tools/changed_parts.py`); the Windows and Python 3.13 tests and coverage run on

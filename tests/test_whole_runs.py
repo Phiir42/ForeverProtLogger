@@ -131,5 +131,29 @@ class BossReady(unittest.TestCase):
         self.assertAlmostEqual(shares[100], 1.0)
 
 
+
+class Report(unittest.TestCase):
+    """run_row plays a short run every way and report writes its three tables."""
+
+    def test_a_run_row_and_its_report(self):
+        orders = {band: dict(threat=((ps.JUDGE, ps.SHIELD), False), speed=((ps.JUDGE,), False),
+                             sustain=((ps.JUDGE,), False), survival=((ps.SHIELD, ps.JUDGE), True))
+                  for band in ("1 attacker", "2-4 attackers", "5+ attackers", "Single boss")}
+        run = [run_pull(0.0, mana=1000.0), replace(run_pull(60.0, boss="Boss", mana=900.0), index=1)]
+        row = wr.run_row(run, orders, 2)
+        self.assertEqual(set(row["ways"]), set(wr.WAYS))
+        self.assertEqual(row["boss_starts"], [60.0])
+        carried = row["ways"]["carried"]
+        self.assertEqual(len(carried["pulls"]), 2)
+        self.assertEqual(len(carried["trials"]), 2)
+        self.assertIsNotNone(carried["trials"][0]["boss_lowest"])
+        text = wr.report([dict(row, start="2026-12-16T21:00:00")])
+        for heading in ("## Opening mana", "## Ways of playing the run", "## Use effects saved for bosses"):
+            self.assertIn(heading, text)
+        self.assertIn("| carried |", text)
+        self.assertIn("| favor |", text)
+        self.assertIn("Test, 2026-12-16T21:00: 2 pulls, 1 on bosses", text)
+
+
 if __name__ == "__main__":
     unittest.main()

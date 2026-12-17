@@ -267,7 +267,8 @@ def way_lines(rows):
             tak, tak_se = _paired([t["taken"] for t in trials], [t["taken"] for t in base])
             total_thr = _mean([t["threat"] for t in base])
             total_tak = _mean([t["taken"] for t in base])
-            vs = (lambda d, se, tot: "-" if way == "carried" else f"{100 * d / tot:+.1f}% ± {200 * se / tot:.1f}")
+            vs = (lambda d, se, tot: "-" if way == "carried" or not tot else
+                  f"{100 * d / tot:+.1f}% ± {200 * se / tot:.1f}")
             uses = {k: _mean([t["used"].get(k, 0) for t in trials]) for k in dt.DEFENSIVE}
             ready = _mean([pulls[i]["ready"].get(ps.LAY_ON_HANDS) for i in bosses])
             yield (f"| {way} | {_mean([p['mana_open'] for p in pulls]):.0f}"
