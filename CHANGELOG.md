@@ -84,6 +84,7 @@
 
 ### Changed
 
+- The handoff lists the items review 7 left open; the review is in `workflow/review-7-2026-12-17.md`.
 - The PC service undoes a fast-forward that stopped partway, and falls back to `git reset --hard` when
   `reset --keep` can't move back after failed tests (the tracked files were clean before the update). If HEAD
   still can't move back, the watcher starts no build and the service tries again at each check. A rejected
