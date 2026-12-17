@@ -56,7 +56,7 @@ def swap(e, inputs):
     """The consumable's effect as the model's swap stats."""
     c, a, t = inputs["CHAR"], inputs["ASSUMPTIONS"], inputs["TALENTS"]
     per_pull = min(1.0, a["PULL_INTERVAL"] / e["cooldown"]) if e.get("cooldown") else 1.0
-    out = {}
+    out: dict[str, float] = {}
     for key, amount in e["effect"].items():
         if key in e.get("blocked", {}):
             continue
@@ -96,16 +96,17 @@ def rows(model, data, entries, prices):
             values[name] = model_modes.swap_values(model, inputs, None, {name: swaps[name]}, general=False)[name]
         except model.SurvivalRateError:
             pass    # it heals more than the recorded fight deals: no value
-    out = []
-    for e in entries:
-        value = values[e["name"]] * uptime(e) if e["name"] in values else None
-        quote = prices.get(e["item"])
-        price = quote["price"] / (e.get("charges") or 1) if quote else None
-        hourly = price / 10000 * uses_per_hour(e) if price is not None and e["kind"] != "kit" else None
-        cost = price / 10000 if e["kind"] == "kit" and price is not None else hourly
-        out.append(dict(e, value=value, price=price, per_hour=hourly, scan=quote["date"] if quote else None,
-                        per_gold=value / cost if value is not None and cost else None))
-    return out
+    return [_priced_row(e, values, prices) for e in entries]
+
+
+def _priced_row(e, values, prices):
+    value = values[e["name"]] * uptime(e) if e["name"] in values else None
+    quote = prices.get(e["item"])
+    price = quote["price"] / (e.get("charges") or 1) if quote else None
+    hourly = price / 10000 * uses_per_hour(e) if price is not None and e["kind"] != "kit" else None
+    cost = price / 10000 if e["kind"] == "kit" and price is not None else hourly
+    return dict(e, value=value, price=price, per_hour=hourly, scan=quote["date"] if quote else None,
+                per_gold=value / cost if value is not None and cost else None)
 
 
 def best_first(group):
@@ -117,13 +118,13 @@ def ladder(table, level, kinds=KEPT_UP):
     puts a better one of the same group in its place, the most value per gold per hour first. A group's steps are
     the ones no mix of its other consumables beats (the upper hull of value against gold per hour), so following
     the list down to any row is the most value for that row's total cost."""
-    groups = {}
+    groups: dict[str, list[dict]] = {}
     for r in table:
         if r["kind"] in kinds and r["level"] <= level and r["per_hour"] and (r["value"] or 0) > 0:
             groups.setdefault(r["group"], []).append(r)
     steps = []
     for group in groups.values():
-        hull = []       # (cost, value, row), cost and value rising, value per cost falling
+        hull: list[tuple[float, float, dict]] = []  # cost, value, row. Value per cost falls.
         for r in sorted(group, key=lambda r: (r["per_hour"], -r["value"])):
             if hull and r["value"] <= hull[-1][1]:
                 continue
@@ -134,7 +135,7 @@ def ladder(table, level, kinds=KEPT_UP):
                 else:
                     break
             hull.append((r["per_hour"], r["value"], r))
-        before = (0.0, 0.0, None)
+        before: tuple[float, float, dict | None] = (0.0, 0.0, None)
         for cost, value, r in hull:
             steps.append(dict(row=r, replaces=before[2], value=value - before[1], per_hour=cost - before[0],
                               per_gold=(value - before[1]) / (cost - before[0])))
@@ -207,7 +208,7 @@ def report(table, level, realm, scan):
                       "costs its price once. Anything that heals is valued on the recorded fight's mean pull, not "
                       "the general score.", ""]
         lines += HEAD
-        groups = {}
+        groups: dict[str, list[dict]] = {}
         for r in part:
             groups.setdefault(r["group"], []).append(r)
         for group in sorted(groups.values(), key=lambda g: -max((r["per_gold"] or 0) for r in g)):

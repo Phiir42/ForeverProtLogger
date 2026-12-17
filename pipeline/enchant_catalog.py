@@ -32,7 +32,7 @@ STATS = {0: "Strength", 1: "Agility", 2: "Stamina", 3: "Intellect", 5: "Spell po
 SLOTS = {1: [1], 2: [2], 3: [3], 4: [15], 5: [5], 6: [9], 7: [10], 8: [6], 9: [7], 10: [8], 13: [16]}
 SHIELD = 2              # wowsims enchantType of a shield-only weapon enchant; 1 is two-hand only, 5 off-hand frill
 # Effects without stats in the database, from Wowhead Forever's spell tooltips (read 2026-12-16).
-EXTRA = {
+EXTRA: dict[int, dict] = {
     803: dict(effect="Fiery Weapon"),           # spell 13898: "often strike for 40 additional fire damage"
     1900: dict(effect="Crusader"),              # spell 20034: heals 75 to 125 and +100 Strength for 15 sec
     463: dict(spike=True),                      # Mithril Shield Spike, item 7967 (constants.yaml gear)
@@ -59,7 +59,7 @@ def wanted(e):
 
 def from_wowsims(db):
     """The catalogue entries from wowsims' db.json, one per enchant effect ID, slots merged."""
-    out = {}
+    out: dict[int, dict] = {}
     for e in db["enchants"]:
         if not wanted(e):
             continue

@@ -58,6 +58,15 @@ def report(cache, cands, level, source):
     return "\n".join(rows) + "\n"
 
 
+def _enhancement_cells(cache, net):
+    cells = []
+    for p in cache["profiles"]:
+        w = p["weights"]
+        missing = [k for k, v in net.items() if v and k not in w]
+        cells.append(None if missing else sum(v * w.get(k, 0) for k, v in net.items()))
+    return cells
+
+
 def enhancements(cache, spec, equipped=()):
     """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
     character rather than replace an item, so the weights (a small change) are enough. An enchant listed with
@@ -70,14 +79,10 @@ def enhancements(cache, spec, equipped=()):
         slots = e.get("slots")
         low = e.get("min_item_level") or 0
         filled = [s for s in slots if s in worn and (worn[s].get("item_level") or 0) >= low] if slots else None
-        n = len(filled) if slots else e.get("count", 1)
+        n = len(filled) if filled is not None else e.get("count", 1)
         net = {k: n * v for k, v in e["stats"].items()}
         lost = _replaced_enchants(worn, filled or [], net)
-        cells = []
-        for p in cache["profiles"]:
-            w = p["weights"]
-            missing = [k for k, v in net.items() if v and k not in w]
-            cells.append(None if missing else sum(v * w.get(k, 0) for k, v in net.items()))
+        cells = _enhancement_cells(cache, net)
         note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
         rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
     return rows

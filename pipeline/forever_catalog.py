@@ -42,6 +42,7 @@ FILES = ("db.json", "leftover_db.json", "tooltips.json", "tooltips_extra.json")
 LEVEL = 60
 
 # proto/common.proto Stat, in the model's stat names; a rating stat carries its rating per 1%.
+STATS: dict[int, str | tuple[str, int]]
 STATS = {0: "Strength", 1: "Agility", 2: "Stamina", 3: "Intellect", 4: "Healing power", 5: "Spell power",
          6: "Arcane spell power", 7: "Fire spell power", 8: "Frost spell power", 9: "Spell power",
          10: "Nature spell power", 11: "Shadow spell power", 12: "Spell penetration", 13: "Spirit",
@@ -126,7 +127,7 @@ def cooldown_text(ms):
 
 def model_stats(raw):
     """{model stat: amount} from a {Stat index: amount} map."""
-    out = {}
+    out: dict[str, float] = {}
     for k, v in (raw or {}).items():
         name = STATS.get(int(k), f"Stat {k}")
         if isinstance(name, tuple):
@@ -166,6 +167,30 @@ def slot_of(item):
     return SLOTS.get(item.get("type"), "")
 
 
+def _conditional_stats(rec, scaling):
+    vs = {}
+    for row in scaling.get("mobTypeStats") or []:
+        for mob in row.get("mobTypes") or []:
+            vs[MOB_TYPES.get(mob, str(mob))] = model_stats(row.get("stats"))
+    if vs:
+        rec["stats_vs"] = vs
+    areas = {AREA_TYPES.get(row.get("areaType"), str(row.get("areaType"))): model_stats(row.get("stats"))
+             for row in scaling.get("areaStats") or []}
+    if areas:
+        rec["stats_in_area"] = areas
+
+
+def _proc_and_sources(rec, item):
+    rate = item.get("procRate")
+    if rate and rate.get("rate"):
+        rec["proc_rate"] = {"ppm" if rate.get("kind") == 1 else "chance": rate["rate"] if rate.get("kind") == 1
+                            else rate["rate"] / 100, "status": rate.get("status", 0)}
+    zones = sorted({src[k].get("zoneId") for src in item.get("sources") or [] for k in src
+                    if isinstance(src[k], dict) and src[k].get("zoneId")})
+    if zones:
+        rec["zones"] = zones
+
+
 def item_record(item, tooltip, spells):
     """One catalog record from an item database row and its tooltip row."""
     scaling = (item.get("scalingOptions") or {}).get("0") or {}
@@ -179,16 +204,7 @@ def item_record(item, tooltip, spells):
     if item.get("weaponSpeed"):
         rec["weapon"] = {"min": scaling.get("weaponDamageMin", 0), "max": scaling.get("weaponDamageMax", 0),
                          "speed": item["weaponSpeed"]}
-    vs = {}
-    for row in scaling.get("mobTypeStats") or []:
-        for mob in row.get("mobTypes") or []:
-            vs[MOB_TYPES.get(mob, str(mob))] = model_stats(row.get("stats"))
-    if vs:
-        rec["stats_vs"] = vs
-    areas = {AREA_TYPES.get(row.get("areaType"), str(row.get("areaType"))): model_stats(row.get("stats"))
-             for row in scaling.get("areaStats") or []}
-    if areas:
-        rec["stats_in_area"] = areas
+    _conditional_stats(rec, scaling)
     lines = effect_lines(tooltip, spells)
     if lines:
         rec["lines"] = lines
@@ -198,14 +214,7 @@ def item_record(item, tooltip, spells):
                        ("factionRestriction", "faction")):
         if item.get(key):
             rec[field] = item[key]
-    rate = item.get("procRate")
-    if rate and rate.get("rate"):
-        rec["proc_rate"] = {"ppm" if rate.get("kind") == 1 else "chance": rate["rate"] if rate.get("kind") == 1
-                            else rate["rate"] / 100, "status": rate.get("status", 0)}
-    zones = sorted({src[k].get("zoneId") for src in item.get("sources") or [] for k in src
-                    if isinstance(src[k], dict) and src[k].get("zoneId")})
-    if zones:
-        rec["zones"] = zones
+    _proc_and_sources(rec, item)
     return rec
 
 
