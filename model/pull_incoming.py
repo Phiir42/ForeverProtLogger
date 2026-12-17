@@ -229,22 +229,28 @@ class EnemyActions:
             self.schedule(self.melee_from, EV_WAKE, "melee")
         self._set_rates()
     # ----- enemy swings -----
+    def _swing_due(self, i, m, rng):
+        """Schedule the next attempt and check whether this swing happens."""
+        if self.stunned_until and self.now < self.stunned_until[i]:
+            # No swing within 211 matched stun windows. Approximate the first overdue
+            # attack as immediate on release (median observed delay 126 ms on 143 targets).
+            self._next_mob_swing(i, self.stunned_until[i])
+            return False
+        if m.swing_times is None or (m.party and self.now > m.party.end):
+            self._next_mob_swing(i, self.now + m.speed)
+            if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
+                return False
+        return True
+
     def _mob_swing(self, i):
         """Resolve enemy i's swing at the current time: schedule its next swing, roll it on the hit table (from the
         front, from behind or during a cast), apply block, absorbs and damage to you, and run what the swing triggers
         on the enemy (Retribution Aura, Holy Shield, Reckoning, Redoubt and procs). A stunned enemy swings when the
         stun ends."""
         m = self.mobs[i]
-        if self.stunned_until and self.now < self.stunned_until[i]:
-            # No swing within 211 matched stun windows. Approximate the first overdue
-            # attack as immediate on release (median observed delay 126 ms on 143 targets).
-            self._next_mob_swing(i, self.stunned_until[i])
-            return
         rng = self.rng_mob[i]
-        if m.swing_times is None or (m.party and self.now > m.party.end):
-            self._next_mob_swing(i, self.now + m.speed)
-            if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
-                return
+        if not self._swing_due(i, m, rng):
+            return
         now = self.now
         t, counts = self.t, self.counts
         counts["swings_in"] += 1
@@ -274,6 +280,14 @@ class EnemyActions:
         if outcome is None:
             outcome = _table_outcome(u, avoid, block, crit, crush)
         amount = self._swing_size(i, m, attempt, size, kept, now)
+        amount = self._contact_damage(outcome, mine, amount, redoubt_up, reck, now)
+        if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
+            self._redoubt()
+        self._swing_landed(i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now)
+
+    def _contact_damage(self, outcome, mine, amount, redoubt_up, reck, now):
+        """Apply block, critical or crushing damage and the resources gained on contact."""
+        counts, t = self.counts, self.t
         blocked = outcome == "block"
         counts[outcome] += 1
         if outcome != "hit":
@@ -293,9 +307,7 @@ class EnemyActions:
                 counts["reckoning"] += 1
         elif outcome == "crush":
             amount *= 1.5
-        if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
-            self._redoubt()
-        self._swing_landed(i, outcome, amount, shield_up, shield_roll, spike_roll, ret_roll, now)
+        return amount
 
     def _swing_chances(self, i, m, now):
         """Enemy i's hit table for this swing: (miss, dodge, parry, block, crit, crush, kept damage share, Holy Shield

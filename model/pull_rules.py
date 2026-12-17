@@ -297,6 +297,26 @@ SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",)
                 "block": ("block",)}
 
 
+def _proc_values(e):
+    """Return the effect parameters for ItemProc, or None for an unsupported absorb."""
+    amount = e.get("amount") or 0.0
+    if e["kind"] == "damage":
+        kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
+                  vs=tuple(sorted((e.get("vs") or {}).items())))
+    elif e["kind"] == "absorb":
+        # Force of Will (11810) reduces every hit. A fixed pool or a school restriction needs other rules.
+        if e.get("school") != "All" or not e.get("absorb_per_hit") or not e.get("seconds"):
+            return None
+        kw = dict(reduction=e["absorb_per_hit"], reduction_seconds=e["seconds"])
+    elif e["kind"] == "heal":
+        kw = dict(heal=amount)
+    elif e["kind"] == "mana":
+        kw = dict(mana=amount)
+    else:
+        kw = dict(extra_attacks=int(e.get("attacks") or 1))
+    return kw
+
+
 def item_procs(effects, weapon_speed, defaults=None):
     """ItemProc records for the item_effects records the simulator plays: procs on your hits, spells, the swings
     that reach you and blocks, that deal damage, heal, return mana or give extra attacks. A proc with a rate per
@@ -317,22 +337,9 @@ def item_procs(effects, weapon_speed, defaults=None):
             chance = e["ppm"] * weapon_speed / 60
         if chance is None:
             chance = fallback[e["trigger"]]
-        amount = e.get("amount") or 0.0
-        kw = {}
-        if e["kind"] == "damage":
-            kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
-                      vs=tuple(sorted((e.get("vs") or {}).items())))
-        elif e["kind"] == "absorb":
-            # Force of Will (11810) reduces every hit. A fixed pool or a school restriction needs other rules.
-            if e.get("school") != "All" or not e.get("absorb_per_hit") or not e.get("seconds"):
-                continue
-            kw = dict(reduction=e["absorb_per_hit"], reduction_seconds=e["seconds"])
-        elif e["kind"] == "heal":
-            kw = dict(heal=amount)
-        elif e["kind"] == "mana":
-            kw = dict(mana=amount)
-        else:
-            kw = dict(extra_attacks=int(e.get("attacks") or 1))
+        kw = _proc_values(e)
+        if kw is None:
+            continue
         out.append(ItemProc(name=e["text"].removeprefix("Equip: "), triggers=triggers,
                             chance=min(1.0, chance),
                             cooldown=e.get("cooldown_s") or 0.0, **kw))
@@ -818,6 +825,9 @@ class Priority:
         # (docs/parser-validation.md).
         if name == CRUSADER and (judged or sim.crusader_cast or not crusade):
             return False
+        return self._light_and_judgement(sim, name, seal, judged, crusade)
+
+    def _light_and_judgement(self, sim, name, seal, judged, crusade):
         # Judgement of Light as an opener: Seal of Light, Judgement, then Seal of Fury, as with the Crusader.
         lit = (seal == LIGHT or name == LIGHT) and sim.light_on_target()
         if name == FURY and seal == LIGHT and not lit:
