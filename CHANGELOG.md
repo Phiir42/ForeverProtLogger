@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- The simulated group healer can be under attack (`Healer.attacked_share`, `Healer.attacked_chance`,
+  `Encounter.healer_attacked`): replays read enemy damage on the healer from the log (`party_hits` in the
+  trace), other runs draw it by the number of enemies.
 - `incoming_healing.py --calibration` replays every healed pull with the shipped healer and prints lowest
   health, coverage and deaths by pull size and for an attacked healer; scanned rows record enemy damage on party
   members (`party_hits`). ROADMAP milestone 2 measures calibration and deaths instead of the single-pull error.

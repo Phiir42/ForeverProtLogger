@@ -49,6 +49,15 @@ MAIN_HEALER = "Player-6925-004D7177"
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
 
+# While enemies attack the healer it starts a heal on you within a second of your missing health reaching 40%
+# about half as often as otherwise: 0.092 of 642 half-second samples on the 12 attacked pulls healed by one healer
+# against 0.180 of 6,918 on the others, logs of 7 November to 17 December 2026 (0.54 before 14 December, 0.31
+# after on 3 pulls). Enemies dealt the healer at least HEALER_ATTACKED of your maximum health in 7 of 41 healed
+# pulls of LARGE_PULL or more attackers and 6 of 961 smaller ones (docs/parser-validation.md, "The healer under
+# attack"). Both are fitted on all healers' pulls; the Alcaz Prison healer's 36 pulls are too few for their own.
+ATTACKED_SHARE = 0.51
+ATTACKED_CHANCE = ((1, 0.0062), (13, 0.17))
+
 # MAIN_HEALER fitted on the logs of 7 November to 16 December 2026 (1,857 pulls, 947 healed by her with damage
 # taken). Direct heals (thresholds, sizes, cast time, mana) come from all of them (HEAL_RECENT None: 2,551 direct
 # heals, 2,354 matched to their cast start), hot_chance from her newest HOT_RECENT (833 heals over time in all).
@@ -70,7 +79,8 @@ GROUP_HEALER = ps.Healer(
     mend_first=(0.0, 0.0, 0.0, 0.02, 0.029, 0.039, 0.122, 3.123, 5.844, 6.715, 7.763, 8.917, 10.57, 11.674, 13.423,
                 17.523, 20.282, 22.407, 25.976, 34.894, 42.547),
     mend_gap=(0.101, 1.111, 1.464, 2.186, 2.472, 3.095, 3.832, 4.467, 5.129, 5.911, 6.666, 7.59, 8.718, 9.723,
-              10.649, 11.862, 12.763, 13.514, 16.629, 22.764, 46.332))
+              10.649, 11.862, 12.763, 13.514, 16.629, 22.764, 46.332),
+    attacked_share=ATTACKED_SHARE, attacked_chance=ATTACKED_CHANCE)
 # Healers other than MAIN_HEALER with a fit of their own, used to replay the pulls they healed (healer_on). The
 # planning healer stays GROUP_HEALER. Player-6797-008C3C69: the priest who healed the Alcaz Prison run of 16 December
 # 2026 while Victoria played Shadow (36 pulls; fit(rows, healer_guid=...)). It cast 4.9 direct heals a pull against
@@ -90,7 +100,8 @@ OTHER_HEALERS = {
         mend_first=(0.038, 2.398, 4.541, 5.687, 6.791, 7.672, 9.604, 10.1, 10.304, 10.912, 11.299, 11.34, 12.934,
                     13.306, 14.015, 15.641, 20.394, 23.635, 32.063, 33.767, 50.979),
         mend_gap=(0.82, 1.647, 2.25, 2.691, 3.394, 3.656, 3.872, 4.474, 5.129, 6.608, 9.092, 11.261, 12.183, 12.999,
-                  14.9, 15.724, 15.903, 17.588, 22.034, 27.703, 60.497)),
+                  14.9, 15.724, 15.903, 17.588, 22.034, 27.703, 60.497),
+        attacked_share=ATTACKED_SHARE, attacked_chance=ATTACKED_CHANCE),
 }
 # Between the end of the last pull without the healer's Prayer of Mending (00:18:11) and the start of the first one
 # with it (00:18:33), Maraudon; 32 of the run's 79 pulls with the healer came before it. Replays of earlier pulls
@@ -503,7 +514,8 @@ def logged(row):
 
 
 def replay(row, healer, runs=RUNS, seed=0):
-    """The recorded damage and the heals from anyone but the healer, with the healer modeled: per run the
+    """The recorded damage and the heals from anyone but the healer, with the healer modeled (attacked when the
+    recorded enemy damage on it reached HEALER_ATTACKED of your maximum health): per run the
     healing on you from the healer (overheal included and left out), lowest health share, the healer's mana share
     and whether health reached 0."""
     hp_max = row["hp_max"]
@@ -519,7 +531,7 @@ def replay(row, healer, runs=RUNS, seed=0):
 
 def _replay_trial(row, hp_max, healer, timeline, seed):
     """Merge recorded hits and outside heals with the healer's scheduled casts and ticks."""
-    state = ps.HealerState(healer, hp_max, random.Random(seed))
+    state = ps.HealerState(healer, hp_max, random.Random(seed), attacked=healer_hit(row) >= HEALER_ATTACKED)
     health = min(hp_max, row["hp_start"] or hp_max)
     low, raw, healed, died = health, 0.0, 0.0, False
     true_low = health
@@ -627,6 +639,28 @@ def validation_table(checked):
 # 0.6 cut is the bin edge of that table: below it the logged and expected deaths matched (4 against 4.0).
 LARGE_PULL = 13
 HEALER_ATTACKED = 0.6
+
+
+def trace_healer(trace, sheet_hp):
+    """Encounter fields for the healer of a recorded pull (rotation_observations trace): `healer` from healer_on,
+    None without party heals, and `healer_attacked` from trace_healer_attacked."""
+    heals = trace.get("party_heals")
+    return dict(healer=healer_on(trace["start"], heals) if heals else None,
+                healer_attacked=trace_healer_attacked(trace, sheet_hp))
+
+
+def trace_healer_attacked(trace, sheet_hp):
+    """Whether enemies dealt the healer of a recorded pull (rotation_observations trace) at least HEALER_ATTACKED of
+    your maximum health in the log, or `sheet_hp` without one; None for a trace read before enemy damage on other
+    players was recorded, or without party heals."""
+    max_hp = trace.get("player_max_hp") or sheet_hp
+    if "party_hits" not in trace or not trace.get("party_heals") or not max_hp:
+        return None
+    by: Counter[str] = Counter()
+    for h in trace["party_heals"]:
+        by[h["src"]] += h["amount"] - h.get("over", 0)
+    healer = by.most_common(1)[0][0]
+    return trace["party_hits"].get(healer, 0) >= HEALER_ATTACKED * max_hp
 
 
 def healer_hit(row):

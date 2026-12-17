@@ -11,6 +11,7 @@ from model.pull_events import (
     EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT,
     EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
+from model.pull_healer import attacked_chance
 from model.pull_state import PullState
 from model.pull_rules import (
     EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
@@ -284,11 +285,20 @@ class PullInit(PullState):
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, c["HP"], random_stream(seed, "healer"))
+        self.healer = (HealerState(encounter.healer, c["HP"], random_stream(seed, "healer"),
+                                   attacked=self._healer_attacked(encounter.healer, seed))
                        if encounter.healer is not None else None)
         if self.healer:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
                                 healer_casts=0.0)
+
+    def _healer_attacked(self, healer, seed):
+        """Whether enemies attack the healer in this run: as recorded, or drawn by the number of enemies."""
+        encounter = self.enc
+        if encounter.healer_attacked is not None:
+            return encounter.healer_attacked
+        chance = attacked_chance(healer, len(encounter.mobs))
+        return chance > 0 and random_stream(seed, "healer attacked").random() < chance
 
     def _queue_events(self, casts, seed):
         """Push the recorded and scheduled events of the pull. Events at the same second run in the order they

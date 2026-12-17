@@ -384,6 +384,7 @@ class _Events(TypedDict):
     external_absorbs: NotRequired[dict[str, dict[str, int]]]
     priest_spell_absorbs: NotRequired[list[tuple[float, int]]]
     resolve: NotRequired[dict[str, int]]
+    party_hits: NotRequired[dict[str, int]]
 
 
 class _Pull:
@@ -403,7 +404,7 @@ class _Pull:
         self.events: _Events = dict(
             absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[],
             melee=[], damage=[], aura_events=[],
-            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
+            mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[], party_hits={})
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -535,6 +536,11 @@ class _Pull:
             if hit["name"] in ("Holy Shield", "Mithril Shield Spike"):
                 hit["order"] = order
             events["damage"].append(hit)
+        other_player = e.dst != me and (e.dst or "").startswith("Player-")
+        if source_hostile and other_player and e.ev in combatlog_lines.DAMAGE_EVENTS:
+            # Enemy damage on other players, by player: whether enemies attacked the healer (Encounter.healer_attacked).
+            hits = events["party_hits"]
+            hits[e.dst] = hits.get(e.dst, 0) + combatlog_lines.damage_fields(e.sfx)["amount"]
         if e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
             if e.ev in ("SPELL_DAMAGE", "SPELL_MISSED") and not hit.get("school"):

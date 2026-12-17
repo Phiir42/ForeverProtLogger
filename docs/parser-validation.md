@@ -11,6 +11,51 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## The healer under attack, 17 December 2026
+
+Measured on the scanned rows of 7 November to 17 December 2026 (`pipeline/incoming_healing.py` rows with
+`party_hits`). A pull counts as attacked when enemies dealt the healer at least 0.6 of your maximum
+health during the fight (`HEALER_ATTACKED`).
+
+How often: 7 of 41 healed pulls of 13 or more attackers, 6 of 961 smaller ones
+(`ATTACKED_CHANCE` = 0.17 from 13 enemies, 0.0062 below).
+
+What it changes: in every half second with your missing health at 40% or more, the healer started a heal
+on you within the next second in 0.092 of 642 samples on the 12 attacked pulls healed by one healer,
+against 0.180 of 6,918 samples on the others, a ratio of 0.51 (`ATTACKED_SHARE`). Before 14 December the
+ratio was 0.54 (9 pulls), after it 0.31 (3 pulls). The lower rate held through the whole pull, not only
+in the seconds after a hit on the healer, so the model applies it to the whole pull: each direct heal the
+healer decides on reaches you with chance 0.51, and otherwise it casts elsewhere for the same time.
+
+Healer replay with the recorded attacks (same command and runs as the next section):
+
+| Pulls | Lowest health, log | Model | Model minus log | Mean abs. error | Log inside 5th to 95th | Deaths, log | Deaths, model |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 attacker (103) | 76.1 | 76.7 | +0.6 | 4.6 | 88% | 2 | 0.9 |
+| 2-4 attackers (430) | 73.0 | 72.4 | -0.5 | 6.1 | 88% | 1 | 0.4 |
+| 5+ attackers (469) | 61.4 | 60.0 | -1.3 | 8.1 | 92% | 6 | 6.3 |
+| 13+ attackers (41) | 49.1 | 51.1 | +2.0 | 12.6 | 95% | 3 | 1.5 |
+| healer attacked (13) | 27.2 | 22.6 | -4.6 | 23.4 | 92% | 5 | 3.7 |
+| healer not attacked (989) | 68.4 | 67.6 | -0.7 | 6.7 | 90% | 4 | 4.0 |
+| all (1002) | 67.9 | 67.1 | -0.8 | 6.9 | 90% | 9 | 7.7 |
+
+Expected deaths rise from 4.2 to 7.7 against 9 logged, inside the 1.5x target, and the 13+ attacker
+bias falls from +5.0 to +2.0 points. Pulls without an attack are unchanged.
+
+Held out (share and chance fitted on pulls before 14 December, 0.54; healer replay of the later pulls with
+the recorded attacks): Alcaz Prison 6.33 to 5.94 points mean absolute error, Maraudon of 16 December 8.59
+to 7.93.
+
+Full replay (`pull_sim_report.py --validate`, snapshot 275, 150 runs, TZ America/New_York, attacks read from
+the log's trace): Alcaz Prison 7.96 to 6.95 points (bias +2.61 to +1.60); pulls 101 and 102, at 2.6% and
+3.4% in the log, are now inside the simulated 5th to 95th percentiles (were 20% to 53% and 16% to 64%).
+Maraudon of 16 December stays at 3.63 on its 13 compared pulls; its pull 21, at 0 in the log and left out
+of the comparison for lack of an opening reading, moves from a simulated mean of 52.7% (5th percentile
+34.2%) to 42.3% (17.5%). The accuracy benchmark moved by at most 0.06 points.
+
+When no recording says whether the healer was attacked (first visits, advice and gear runs), each run
+draws it from `ATTACKED_CHANCE` by the number of enemies.
+
 ## Healer replays by pull size and attacks on the healer, 17 December 2026
 
 `pipeline/incoming_healing.py --report rows/*.json --calibration --since 2026-11-01` over the 41 logs of

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from pipeline import healer_observations as ih
-from model import pull_sim as ps
+from model import pull_healer, pull_sim as ps
 from test_pull_sim import SPELLS, mobs, one, setup
 
 QUIET = dict(RET=0, SPIKE_DMG=0.0)
@@ -55,6 +55,20 @@ class HealerState(unittest.TestCase):
         state.took(2.0, 100)
         # 20% missing, 200 over 2 s projects 20% more: 40%
         self.assertEqual(state.act(2.0, 800)[0][:2], (4.0, "heal"))
+
+    def test_an_attacked_healer_spends_some_decided_heals_elsewhere(self):
+        healer = replace(FIXED, attacked_share=0.0)
+        state = ps.HealerState(healer, 1000, random.Random(0), attacked=True)
+        self.assertEqual(state.act(1.0, 750), [(3.0, "free", 0.0)])   # busy for the cast, nothing reaches you
+        self.assertEqual(state.act(2.0, 500), [])
+        self.assertEqual((state.casts["heal"], state.elsewhere, state.mana), (0, 1, 0.0))
+        calm = ps.HealerState(healer, 1000, random.Random(0))
+        self.assertEqual(calm.act(1.0, 750), [(3.0, "heal", 300.0)])
+
+    def test_attack_chance_goes_by_the_pull_size(self):
+        healer = replace(FIXED, attacked_chance=((1, 0.01), (13, 0.2)))
+        self.assertEqual([pull_healer.attacked_chance(healer, n) for n in (1, 12, 13, 20)], [0.01, 0.01, 0.2, 0.2])
+        self.assertEqual(pull_healer.attacked_chance(FIXED, 20), 0.0)
 
     def test_heal_over_time_ticks_and_holds_the_global_cooldown(self):
         healer = replace(FIXED, start_deficit=(0.9,), hot_deficit=(0.05,), hot=0.15, hot_mana=0.06)
@@ -142,6 +156,20 @@ class PullWithHealer(unittest.TestCase):
         self.assertGreater(healed.health_min, 0)
         self.assertAlmostEqual(healed.healing["healer_mana"], 0.1 * healed.healing["healer_casts"])
 
+    def test_a_recorded_attack_on_the_healer_or_its_chance_cuts_your_heals(self):
+        s = setup(char=dict(HP=3000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(4, swing=400.0, speed=1.5, leave=40.0), max_seconds=40,
+                           healer=replace(FIXED, attacked_share=0.0))
+        start = ps.Start(mana=0, seal=None)
+        healed = one(s, enc, start)
+        self.assertGreater(healed.healing["healer"], 0)
+        for attacked in (replace(enc, healer_attacked=True),
+                         replace(enc, healer=replace(enc.healer, attacked_chance=((4, 1.0),)))):
+            self.assertEqual(one(s, attacked, start).healing["healer"], 0)
+        self.assertEqual(one(s, replace(enc, healer_attacked=False,
+                                        healer=replace(enc.healer, attacked_chance=((1, 1.0),))), start).healing,
+                         healed.healing)
+
     def test_no_healer_leaves_results_unchanged(self):
         s = setup(values=QUIET)
         enc = ps.Encounter(mobs=mobs(2), max_seconds=30)
@@ -208,6 +236,14 @@ class FitAndReplay(unittest.TestCase):
                  party_hits=[(2.0, HEALER, 400), (4.0, "Player-2-BBBB", 900), (12.0, HEALER, 500)])
         self.assertAlmostEqual(ih.healer_hit(r), 0.4)         # another player's hit and the one after the end left out
         self.assertEqual(ih.healer_hit(self.sample()), 0.0)   # rows scanned before party_hits was recorded
+
+    def test_a_trace_says_whether_enemies_attacked_the_healer(self):
+        heals = [dict(src=HEALER, amount=500, over=0), dict(src="Player-2-BBBB", amount=100, over=0)]
+        trace = dict(party_heals=heals, party_hits={HEALER: 700, "Player-2-BBBB": 5000})
+        self.assertTrue(ih.trace_healer_attacked(trace, 1000))
+        self.assertFalse(ih.trace_healer_attacked(dict(trace, party_hits={HEALER: 500}), 1000))
+        self.assertIsNone(ih.trace_healer_attacked(dict(party_heals=heals), 1000))   # read before it was recorded
+        self.assertIsNone(ih.trace_healer_attacked(dict(trace, party_heals=[]), 1000))
 
     def test_calibration_counts_deaths_and_coverage_by_pull_size(self):
         sim = [dict(low=x / 100, died=x == 0) for x in range(100)]

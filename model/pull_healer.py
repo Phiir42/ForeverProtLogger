@@ -37,6 +37,10 @@ class Healer:
     amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
     a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
     (2,295 heals, 39 groups of one healer and spell; docs/parser-validation.md).
+    While enemies attack the healer, each direct heal it decides on goes to you with chance `attacked_share`; the
+    rest of those casts go to itself or others and keep it busy for the cast. `attacked_chance` gives, as
+    (fewest enemies in the pull, chance) pairs in ascending order, the chance that enemies attack the healer in a
+    pull of that size, for pulls where no recording says whether they did.
     pipeline/incoming_healing.py fits these from recorded pulls."""
     start_deficit: tuple
     size: tuple
@@ -51,6 +55,8 @@ class Healer:
     mend: float = 0.0
     mend_first: tuple = (0.0,)
     mend_gap: tuple = (0.0,)
+    attacked_share: float = 1.0
+    attacked_chance: tuple = ()
 
 
 def draw_quantile(quantiles: tuple[float, ...], rng: Random) -> float:
@@ -63,13 +69,20 @@ def draw_quantile(quantiles: tuple[float, ...], rng: Random) -> float:
     return quantiles[k] + (quantiles[k + 1] - quantiles[k]) * (x - k)
 
 
+def attacked_chance(healer: Healer, enemies: int) -> float:
+    """The chance that enemies attack the healer in a pull of `enemies` enemies."""
+    return next((chance for fewest, chance in reversed(healer.attacked_chance) if enemies >= fewest), 0.0)
+
+
 class HealerState:
     """What the healer is doing during one run. took() records damage you take; act() is called whenever your health
     drops or a heal lands and returns the events the healer's decision schedules: (second, "heal", "tick" or
-    "free", amount)."""
+    "free", amount). With `attacked` set, enemies attack the healer for the whole pull (Healer.attacked_share)."""
 
-    def __init__(self, healer: Healer, max_hp: float, rng: Random) -> None:
+    def __init__(self, healer: Healer, max_hp: float, rng: Random, attacked: bool = False) -> None:
         self.h, self.max_hp, self.rng = healer, max_hp, rng
+        self.attacked = attacked
+        self.elsewhere = 0          # Direct heals decided on but spent on the attacked healer or others
         self.heal_hp = healer.reference_hp or max_hp
         self.busy = 0.0
         self.hot_end = -math.inf
@@ -125,6 +138,11 @@ class HealerState:
             self._next_heal()
             if self.hot_at == math.inf and h.hot_deficit and h.hot > 0:
                 self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            if self.attacked and self.rng.random() >= h.attacked_share:
+                # The cast goes elsewhere; a wake when it ends, so a heal that is due then is not left until the
+                # next hit. Its mana is not counted as spent on you.
+                self.elsewhere += 1
+                return [(self.busy, "free", 0.0)]
             self.mana += h.heal_mana
             self.casts["heal"] += 1
             return [(self.busy, "heal", size * self.heal_hp)]
