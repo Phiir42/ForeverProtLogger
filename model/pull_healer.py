@@ -3,6 +3,7 @@ of Mending timing."""
 from collections import deque
 from dataclasses import dataclass
 import math
+from random import Random
 
 from model.pull_events import EPS
 
@@ -52,7 +53,7 @@ class Healer:
     mend_gap: tuple = (0.0,)
 
 
-def draw_quantile(quantiles, rng):
+def draw_quantile(quantiles: tuple[float, ...], rng: Random) -> float:
     """A value from a distribution given as quantiles at equal steps of probability, interpolated linearly."""
     n = len(quantiles)
     if n == 1:
@@ -67,7 +68,7 @@ class HealerState:
     drops or a heal lands and returns the events the healer's decision schedules: (second, "heal", "tick" or
     "free", amount)."""
 
-    def __init__(self, healer, max_hp, rng):
+    def __init__(self, healer: Healer, max_hp: float, rng: Random) -> None:
         self.h, self.max_hp, self.rng = healer, max_hp, rng
         self.heal_hp = healer.reference_hp or max_hp
         self.busy = 0.0
@@ -76,17 +77,17 @@ class HealerState:
         self.hot_at = draw_quantile(healer.hot_deficit, rng) if healer.hot_deficit and healer.hot > 0 else math.inf
         self.mana = 0.0
         self.casts = dict(heal=0, hot=0)
-        self.recent = deque()
+        self.recent: deque[tuple[float, float]] = deque()
         self.recent_sum = 0.0
-        self.mend_ready = None      # second the next Prayer of Mending charge is on you; None before your first hit
+        self.mend_ready: float | None = None  # Next Prayer of Mending charge, unset before the first hit.
         self.mend_due = False
         self.mends = 0              # Prayer of Mending heals; not in casts, which count the healer's own casts
 
-    def _next_heal(self):
+    def _next_heal(self) -> None:
         self.size = draw_quantile(self.h.size, self.rng)
         self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
 
-    def took(self, now, amount):
+    def took(self, now: float, amount: float) -> None:
         if self.h.mend > 0:
             if self.mend_ready is None:
                 self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng)
@@ -96,7 +97,7 @@ class HealerState:
             self.recent.append((now, amount))
             self.recent_sum += amount
 
-    def expected(self, now, missing):
+    def expected(self, now: float, missing: float) -> float:
         """The share of maximum health the healer expects to be missing when a heal started now lands."""
         h = self.h
         if h.lookback <= 0:
@@ -105,8 +106,8 @@ class HealerState:
             self.recent_sum -= self.recent.popleft()[1]
         return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
 
-    def act(self, now, health):
-        mended = []
+    def act(self, now: float, health: float) -> list[tuple[float, str, float]]:
+        mended: list[tuple[float, str, float]] = []
         if self.mend_due:
             self.mend_due = False
             self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng)
@@ -114,7 +115,7 @@ class HealerState:
             mended = [(now + MEND_DELAY, "heal", self.h.mend * self.heal_hp)]
         return mended + self._decide(now, health)
 
-    def _decide(self, now, health):
+    def _decide(self, now: float, health: float) -> list[tuple[float, str, float]]:
         if now + EPS < self.busy:
             return []
         h, missing = self.h, 1 - health / self.max_hp

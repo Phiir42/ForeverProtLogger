@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Type the healer state and separate recorded healing, reaction time and individual replay trials.
 - Mypy checks the shared combat state and the bodies of the pull simulator and its three mixins.
 - Split the pull simulator’s targeting, threat, healing, item proc and incoming damage calculations into helpers.
 - Mypy checks unannotated functions in new modules and in existing modules that pass on Linux and Windows.

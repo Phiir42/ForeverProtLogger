@@ -108,7 +108,7 @@ def healer_on(start, heals=()):
     """The healer of a recorded pull: OTHER_HEALERS' model when `heals` (party heals on the character, dicts with
     src and amount) came mostly from one of them, otherwise GROUP_HEALER as it was at the pull starting at `start`
     (ISO local time): without Prayer of Mending before MENDING_SINCE, and with EARLIER_HOT_CHANCE before HOT_SINCE."""
-    by = Counter()
+    by: Counter[str] = Counter()
     for h in heals or ():
         by[h.get("src")] += h.get("amount") or 0
     top = by.most_common(1)[0][0] if by else None
@@ -214,7 +214,7 @@ class _HealEvents:
 
 def healer_of(row):
     """The party member who healed the character most in the pull, or None."""
-    by = Counter()
+    by: Counter[str] = Counter()
     for h in row["heals"]:
         if h["kind"] == "party":
             by[h["src"]] += h["amount"] - h["over"]
@@ -230,8 +230,8 @@ def pull_summary(row):
     healer = healer_of(row)
     taken = sum(a for _, a, _ in row["hits"])
     taken_fight = sum(a for t, a, _ in row["hits"] if t <= row["end"])
-    eff = Counter()
-    raw = Counter()
+    eff: Counter[tuple[str, str]] = Counter()
+    raw: Counter[tuple[str, str]] = Counter()
     for h in row["heals"]:
         src = "healer" if healer and h["src"] == healer else h["kind"]
         key = (src, h["spell"])
@@ -246,23 +246,32 @@ def pull_summary(row):
     return out
 
 
+def _reaction(row, mine):
+    """Seconds between the first damage and the first heal, including heals over time."""
+    first_hit = next((t for t, a, _ in row["hits"] if a > 0), None)
+    first_heal = next((h["t"] for h in mine), None)
+    return (first_heal - first_hit) if first_hit is not None and first_heal is not None else None
+
+
+def _heal_deficits(mine):
+    """Health missing just before each direct heal from the healer."""
+    return [round((h["hp_max"] - (h["hp"] - (h["amount"] - h["over"]))) / h["hp_max"], 4)
+            for h in mine if not h["periodic"] and h["hp"] is not None and h["hp_max"]]
+
+
 def _healer_summary(row, healer):
     """The healer's mana spent, healing on the character and on others, mana readings, reaction time, the health
     missing before each direct heal and the direct heal spells."""
     mine = [h for h in row["heals"] if h["src"] == healer]
     mana = [(c[0], c[4], c[5]) for c in row["casts"] if c[1] == healer]
-    first_hit = next((t for t, a, _ in row["hits"] if a > 0), None)
-    first_heal = next((h["t"] for h in mine), None)
     out = dict(healer_spent=sum(c[3] for c in row["casts"] if c[1] == healer),
                healer_on_me=sum(h["amount"] - h["over"] for h in mine),
                healer_on_me_raw=sum(h["amount"] for h in mine),
                healer_on_others=sum(g[2] - g[3] for g in row["given"] if g[1] == healer),
                healer_in_fight=sum(h["amount"] - h["over"] for h in mine if h["t"] <= row["end"]),
                healer_mana_first=mana[0][1:] if mana else None, healer_mana_last=mana[-1][1:] if mana else None,
-               reaction=(first_heal - first_hit) if first_hit is not None and first_heal is not None else None)
-    # Health missing just before each direct heal from the healer.
-    out["deficits"] = [round((h["hp_max"] - (h["hp"] - (h["amount"] - h["over"]))) / h["hp_max"], 4)
-                       for h in mine if not h["periodic"] and h["hp"] is not None and h["hp_max"]]
+               reaction=_reaction(row, mine))
+    out["deficits"] = _heal_deficits(mine)
     out["heal_spells"] = Counter(h["spell"] for h in mine if not h["periodic"])
     return out
 
@@ -304,7 +313,7 @@ def healer_samples(rows, lookback=0.0, cast=2.5):
     """The healer's decisions on the character in the rows: the share expected missing at each cast start of a
     direct heal (pull_sim.HealerState.expected with this lookback and cast time), the share missing at each heal
     over time, heal sizes, cast times and mana shares."""
-    out = defaultdict(list)
+    out: defaultdict[str, list[float]] = defaultdict(list)
     for row in rows:
         healer = healer_of(row)
         if not healer or not row["hp_max"]:
@@ -364,7 +373,7 @@ def _healer_cast_samples(out, row, healer, mine, missing):
 def mending_rows(rows):
     """The pulls healed by a healer at or after its first Prayer of Mending on the character. Maraudon, 14 December
     2026: 6 heals in the first 38 pulls with the healer, 158 in the other 39 (the spell was learned during the run)."""
-    first = {}
+    first: dict[str, str] = {}
     for r in rows:
         healer = healer_of(r)
         if any(h["spell"] in MENDING and h["src"] == healer for h in r["heals"]):
@@ -379,7 +388,7 @@ def mending_samples(rows):
     next. A pull in which no
     charge healed you counts its last hit as the first heal's time, and the time from a pull's last heal to its last
     hit counts as a gap: both are shorter than the true wait, so fit() stretches both by fit_mend_wait."""
-    out = defaultdict(list)
+    out: defaultdict[str, list[float]] = defaultdict(list)
     for row in mending_rows(rows):
         healer = healer_of(row)
         hits = [t for t, a, _ in row["hits"] if a > 0]
@@ -465,15 +474,22 @@ def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD, healer_guid=MAIN_HEALER):
     return healer, sizes
 
 
+def _logged_minima(row):
+    """Lowest recorded reading and lowest health reconstructed after each damaging hit."""
+    hp_max = row["hp_max"]
+    low = min([row["hp_start"] or hp_max] + [h for _, h in _readings(row)])
+    health = health_at(row)
+    true_low = min([row["hp_start"] or hp_max] + [health(t) for t, a, _ in row["hits"] if a > 0])
+    return low, true_low
+
+
 def logged(row):
     """The log's values for one pull with a healer: healing on you from the healer (overheal included and
     left out), lowest health share, and the healer's mana on casts at you as a share of its pool."""
     healer = healer_of(row)
     hp_max = row["hp_max"]
     mine = [h for h in row["heals"] if h["src"] == healer]
-    low = min([row["hp_start"] or hp_max] + [h for _, h in _readings(row)])
-    health = health_at(row)
-    true_low = min([row["hp_start"] or hp_max] + [health(t) for t, a, _ in row["hits"] if a > 0])
+    low, true_low = _logged_minima(row)
     at_me = [c for c in row["casts"] if c[1] == healer and c[6] and c[5] and c[2] not in MENDING]
     periodic = {h["spell"] for h in mine if h["periodic"]}
     return dict(mends=sum(1 for h in mine if h["spell"] in MENDING), raw=sum(h["amount"] for h in mine),
@@ -493,42 +509,49 @@ def replay(row, healer, runs=RUNS, seed=0):
                       + [(t, 1, a, read) for t, a, read in outside])
     out = []
     for k in range(runs):
-        state = ps.HealerState(healer, hp_max, random.Random(seed + k))
-        health = min(hp_max, row["hp_start"] or hp_max)
-        low, raw, healed, died = health, 0.0, 0.0, False
-        true_low = health
-        queue, order = [], count()
-        n = 0
-        events = [(t, k, amount, None, read) for t, k, amount, read in timeline]
-        while n < len(events) or queue:
-            if queue and (n >= len(events) or queue[0][0] <= events[n][0]):
-                t, _, kind, amount = heapq.heappop(queue)
-                read = False
-            else:
-                t, _, amount, kind, read = events[n]
-                n += 1
-            if t > row["window"]:
-                break
-            if kind == "free":
-                pass
-            elif amount < 0:
-                health += amount
-                true_low = min(true_low, health)
-                died = died or health <= 0
-                state.took(t, -amount)
-            else:
-                gain = min(amount, hp_max - health)
-                if kind is not None:
-                    raw += amount
-                    healed += gain
-                health += gain
-            if read:
-                low = min(low, health)
-            for at, what, size in state.act(t, health):
-                heapq.heappush(queue, (at, next(order), what, size))
-        out.append(dict(raw=raw, healed=healed, low=low / hp_max, true_low=true_low / hp_max, mana=state.mana,
-                        died=died, heals=state.casts["heal"], hots=state.casts["hot"], mends=state.mends))
+        out.append(_replay_trial(row, hp_max, healer, timeline, seed + k))
     return out
+
+
+def _replay_trial(row, hp_max, healer, timeline, seed):
+    """Merge recorded hits and outside heals with the healer's scheduled casts and ticks."""
+    state = ps.HealerState(healer, hp_max, random.Random(seed))
+    health = min(hp_max, row["hp_start"] or hp_max)
+    low, raw, healed, died = health, 0.0, 0.0, False
+    true_low = health
+    queue: list[tuple[float, int, str, float]] = []
+    order = count()
+    n = 0
+    events = [(t, k, amount, None, read) for t, k, amount, read in timeline]
+    kind: str | None
+    while n < len(events) or queue:
+        if queue and (n >= len(events) or queue[0][0] <= events[n][0]):
+            t, _, kind, amount = heapq.heappop(queue)
+            read = False
+        else:
+            t, _, amount, kind, read = events[n]
+            n += 1
+        if t > row["window"]:
+            break
+        if kind == "free":
+            pass
+        elif amount < 0:
+            health += amount
+            true_low = min(true_low, health)
+            died = died or health <= 0
+            state.took(t, -amount)
+        else:
+            gain = min(amount, hp_max - health)
+            if kind is not None:
+                raw += amount
+                healed += gain
+            health += gain
+        if read:
+            low = min(low, health)
+        for at, what, size in state.act(t, health):
+            heapq.heappush(queue, (at, next(order), what, size))
+    return dict(raw=raw, healed=healed, low=low / hp_max, true_low=true_low / hp_max, mana=state.mana,
+                died=died, heals=state.casts["heal"], hots=state.casts["hot"], mends=state.mends)
 
 
 def validate(rows, healer, runs=RUNS, mend_since=None):
@@ -596,7 +619,8 @@ def report(rows):
 def _healing_by_spell_lines(pulls):
     """Effective healing and overheal by source and spell, over 500 effective."""
     lines = []
-    eff, raw = Counter(), Counter()
+    eff: Counter[str] = Counter()
+    raw: Counter[str] = Counter()
     for p in pulls:
         eff.update(p["eff"])
         raw.update(p["raw"])
