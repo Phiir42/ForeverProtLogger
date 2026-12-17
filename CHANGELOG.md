@@ -11,6 +11,11 @@
 
 ### Changed
 
+- Functions that took 12 to 26 parameters take records: replayed pulls reach `row_for` functions as one
+  `simulation_residuals.ReplayCase`, cast replay's fight settings are `cast_replay.Opening` and `FightEvents`,
+  the refresh's build settings are `fpl_refresh.BuildTarget`, and the gear options scan is
+  `model_modes._OptionScan`. Results are unchanged (per-call hashes over the test suite, and every replay
+  experiment's rows on the replay fixture).
 - Every function in `pipeline/` and `model/` except `forever_prot_weights_model.simulate` has a radon complexity
   of 30 or less, counting `and` and `or`. `tests/test_complexity.py` checks it; radon is in
   `requirements-dev.lock`. The splits keep every result: per-call hashes of the split functions over the test
