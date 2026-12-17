@@ -646,3 +646,94 @@ facts:
   checks:
     - {at: pipeline/recorded_encounters.py, expr: "(PRE_TUNING_DAMAGE * 0.82, PRE_TUNING_RF_ALL)", equals: [1.0, 0.33]}
   refit_if: Drop when pulls before 4 December are no longer replayed.
+
+- id: dungeon.classic_hit
+  fact: A classic dungeon creature's melee hit before armor in Forever is its classic creature_template damage per
+    swing (mean of MinMeleeDmg and MaxMeleeDmg times DamageMultiplier) times a fixed ratio.
+  value: 1.18
+  source: logs
+  confidence: A
+  evidence: Median logged over classic hit for the 224 creatures with 3 or more logged pulls, 7 November to 17
+    December 2026; 1.18 at every level band from 15 to 48, mean absolute log deviation 0.06 for the 164 creatures
+    with a damage multiplier; Maraudon 0.94 with a spread of 0.29. Creatures whose classic swing time is not a whole
+    tenth of a second are generated entries and are not used.
+  feeds: [pipeline/upcoming_dungeons.py, pipeline/dungeon_spawn_build.py]
+  checks:
+    - {at: pipeline/upcoming_dungeons.py, expr: CLASSIC_HIT, equals: 1.18}
+  refit_if: A median outside 1.10 to 1.26 over 50 or more creatures of a newly run classic dungeon.
+  recipe: pipeline/dungeon_spawn_build.py
+
+- id: dungeon.forever_boss_ratio
+  fact: A boss of a Forever-only dungeon (no classic data) hits this many times its dungeon's median elite trash hit.
+  value: 2.1
+  source: logs
+  confidence: B
+  evidence: Median of the 13 recorded Forever bosses (1.45 to 3.08) in Krol'dok Stronghold, The Drowned City,
+    Atal'Byzal and Alcaz Prison, 17 December 2026. Classic bosses run 1.0 to 1.7.
+  feeds: [pipeline/upcoming_dungeons.py]
+  checks:
+    - {at: pipeline/upcoming_dungeons.py, expr: FOREVER_BOSS_RATIO, equals: 2.1}
+  refit_if: The median moves outside 1.7 to 2.5 once 20 or more Forever bosses are recorded.
+
+- id: dungeon.forever_ordinary_share
+  fact: The share of ordinary (non-elite) enemies projected for a Forever-only dungeon.
+  value: 0.17
+  source: logs
+  confidence: B
+  evidence: Pooled over recorded Forever dungeons, bosses left out, 17 December 2026; Alcaz Prison 0.00 (191 enemies),
+    Atal'Byzal 0.00 (40), Krol'dok Stronghold 0.13 (454), The Drowned City 0.31 (412). The dungeons differ widely.
+  feeds: [pipeline/upcoming_dungeons.py]
+  checks:
+    - {at: pipeline/upcoming_dungeons.py, expr: FOREVER_ORDINARY, equals: 0.17}
+  refit_if: A new Forever dungeon's first run, which replaces the pooled share for that dungeon.
+
+- id: dungeon.spawn_counts
+  fact: Forever keeps the classic creatures and placements of the classic dungeons, so the cmangos placement counts
+    give the pulled mix of creatures and of elite and ordinary enemies.
+  value: config/dungeon_spawns.txt; ordinary share counted from LEVEL_FLOOR 3 levels below the elites' first quartile
+  source: classic data
+  confidence: B
+  evidence: On the 9 classic dungeons Chris ran, the ordinary share from placements was 0.00 to 0.11 below or equal
+    to the pulled share; 8 within 0.10 (Razorfen Downs 0.43 against 0.54 of 498 enemies) and 5 within 0.06 (dungeon
+    history of 7 November to 17 December 2026, 42 sessions). LEVEL_FLOOR is a judgement that leaves out low entrance
+    and city creatures.
+  feeds: [pipeline/dungeon_spawn_build.py, pipeline/upcoming_dungeons.py, config/dungeon_spawns.txt]
+  checks:
+    - {at: pipeline/dungeon_spawn_build.py, expr: LEVEL_FLOOR, equals: 3}
+  refit_if: A first run of a classic dungeon whose pulled elite share differs from the placements by more than 0.10.
+  recipe: pipeline/dungeon_spawn_build.py
+
+- id: dungeon.mana_classes
+  fact: A creature has a mana bar when its classic unit class is paladin (2) or mage (8); warriors (1) and rogues (4)
+    have none.
+  value: UnitClass in {2, 8}
+  source: classic data
+  confidence: A
+  evidence: All 485 logged enemy kinds with a power type and a classic template agree with the rule, the 62 of them
+    in the dungeon catalog included (enemy-kinds.json, 17 December 2026).
+  feeds: [pipeline/dungeon_mana_build.py, config/dungeon_mana.txt]
+  checks:
+    - {at: pipeline/dungeon_mana_build.py, expr: "sorted(MANA_CLASSES)", equals: ["2", "8"]}
+  refit_if: A logged enemy whose power type disagrees with its classic unit class.
+  recipe: pipeline/dungeon_mana_build.py
+
+- id: healer.attacked
+  fact: Throughout a pull in which enemies attack the group healer, it starts heals on you about half as often, and
+    attacks on the healer are much more common in pulls of 13 or more attackers.
+  value: heal chance x 0.51 when attacked; attacked in 17% of pulls of 13+ attackers, 0.62% of smaller ones;
+    attacked = enemies dealt the healer 0.6 of your maximum health
+  source: logs
+  confidence: B
+  evidence: In half-second samples with at least 40% of your health missing, a heal on you started within the next
+    second in 0.092 of 642 samples on 12 attacked pulls against 0.180 of 6,918 on the others; attacked in 7 of 41 healed pulls of 13+ attackers and 6
+    of 961 smaller ones, 7 November to 17 December 2026. The 0.6 cut is the bin edge below which replayed and logged
+    deaths matched (4 against 4.0); above it 5 logged deaths against 0.2 expected.
+  feeds: [pipeline/healer_observations.py]
+  checks:
+    - {at: pipeline/healer_observations.py, expr: ATTACKED_SHARE, equals: 0.51}
+    - {at: pipeline/healer_observations.py, expr: "[list(x) for x in ATTACKED_CHANCE]", equals: [[1, 0.0062], [13, 0.17]]}
+    - {at: pipeline/healer_observations.py, expr: LARGE_PULL, equals: 13}
+    - {at: pipeline/healer_observations.py, expr: HEALER_ATTACKED, equals: 0.6}
+  refit_if: The attacked share outside 0.35 to 0.7 on 30 or more attacked pulls, or replayed deaths on attacked pulls
+    still well below the logged ones after the healer model changes.
+  recipe: pipeline/incoming_healing.py
