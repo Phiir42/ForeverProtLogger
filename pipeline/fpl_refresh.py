@@ -170,7 +170,7 @@ def kept_runs(db: dict, snaps: list[Snapshot], level: int, log: Log) -> list[Run
     if not candidates:
         return []
     fpl_sv.restore_slimmed(db, snaps)
-    attempts = []
+    attempts: list[Run] = []
     for path, data in candidates:
         sheet, selection = data["snapshot"], data["selection"]
         sid = sheet.get("id")
@@ -187,7 +187,7 @@ def kept_runs(db: dict, snaps: list[Snapshot], level: int, log: Log) -> list[Run
     return attempts
 
 
-def pool(exports: list[Path], run_level: int, level: int, work: Path | None = None,
+def pool(exports: list[Path], run_level: int | None, level: int, work: Path | None = None,
          outdoor: bool = False) -> tuple[list[Path], str | None]:
     """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
     outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them.
@@ -617,6 +617,7 @@ def export_window(run: Run, sv: str) -> list[object]:
 def run_export(run: Run, stage: str, current: Snapshot, snaps: list[Snapshot], generate: Generate, sv: str,
                log: Log) -> Exports | None:
     """The run's two exports, or None for a rejected run. Raises StepFailed when a step fails."""
+    reference: Path | None
     if stage == "saved":
         export = reference = run["saved"]
         log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
@@ -735,8 +736,8 @@ class _RunSearch:
     def __init__(self, current: Snapshot, snaps: list[Snapshot], candidates: list[Run], target: BuildTarget) -> None:
         self.current, self.snaps, self.candidates, self.target = current, snaps, candidates, target
         self.sv, self.generate, self.log = target.sv, target.generate, target.log
-        self.far: list[dict] = []
-        self.thin: list[dict] = []
+        self.far: list[Run] = []
+        self.thin: list[Run] = []
         self.report: Background | None = None
 
     def stage_runs(self, stage: str, db: dict) -> list[Run]:

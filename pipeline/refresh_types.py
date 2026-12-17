@@ -2,16 +2,34 @@
 shapes of the runs, snapshots and step runner it passes around."""
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple, NotRequired, TypedDict
 
 Log = list[str]                       # the lines of last-refresh.md
 PathLike = str | Path
-Run = dict[str, Any]                  # a run of run_windows.runs, or a kept export's (kept_runs)
-Snapshot = dict[str, Any]             # a snapshot of the save (fpl_sv.snapshots)
 Exports = tuple[Path, Path]           # (export, reference): the run's pulls with the current and that day's sheet
 Generate = Callable[..., bool | None]   # build_tables.generate: True ok, None a rejected run, False a failure
 Failures = tuple[int | None, int]     # (save time, failed refreshes of that save)
 LogSignature = list[tuple[str, int, int]]   # (log path, size, mtime) of each combat log
+
+
+class Run(TypedDict):
+    """Live windows have times and pull counts. Kept exports have a path and sheet level instead."""
+    instance: str | None
+    level: int | None
+    since: NotRequired[int]
+    until: NotRequired[int]
+    pulls: NotRequired[int]
+    outdoor: NotRequired[bool]
+    saved: NotRequired[Path]
+    sheet: NotRequired[int]
+
+
+class Snapshot(TypedDict):
+    """Fields the refresh reads directly from a saved character snapshot."""
+    id: int
+    time: NotRequired[int]
+    complete: NotRequired[bool]
+    slim: NotRequired[bool]
 
 
 class Built(NamedTuple):

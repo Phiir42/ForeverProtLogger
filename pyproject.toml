@@ -137,7 +137,6 @@ module = [
     "pipeline.rotation_theory",
     "pipeline.run_predictions",
     "pipeline.run_trials",
-    "pipeline.run_windows",
     "pipeline.score_tables",
     "pipeline.seal_comparison",
     "pipeline.seal_planner",

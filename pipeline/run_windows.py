@@ -4,16 +4,18 @@ import datetime as dt
 import re
 
 from pipeline import fpl_sv
+from pipeline.refresh_types import Run
 
 RUN_GAP_S = 3600          # pulls further apart than this belong to different runs
 MIN_PULLS = 5
 
 
-def runs(db):
+def runs(db: dict) -> list[Run]:
     """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
     pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
     set), with no gap longer than RUN_GAP_S and no level-up."""
-    out, latest = [], {}
+    out = []
+    latest: dict[tuple[str, bool], Run] = {}
     for p in sorted(fpl_sv.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
         name = inst.get("name") if isinstance(inst, dict) else None
