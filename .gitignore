@@ -9,3 +9,7 @@ venv/
 /.claude/worktrees/
 /.claude/settings.local.json
 .ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/

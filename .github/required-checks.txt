@@ -1,0 +1,9 @@
+# The checks the PC service (pipeline/fpl_service.py) waits for on a commit before it installs it: every one
+# must finish with success. tests/test_fpl_service.py checks that this list names every job in
+# .github/workflows/tests.yml as GitHub names it.
+unittest (windows-latest, py3.11)
+unittest (windows-latest, py3.13)
+unittest (ubuntu-latest, py3.11)
+unittest (ubuntu-latest, py3.13)
+coverage
+lint

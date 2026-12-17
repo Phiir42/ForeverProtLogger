@@ -1,0 +1,3 @@
+# Tools CI runs beside the tests: the linter and coverage. Compiled into requirements-dev.lock.
+ruff==0.17.*
+coverage==7.*
