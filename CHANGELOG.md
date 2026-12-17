@@ -20,6 +20,10 @@
 
 ### Changed
 
+- The refresh's unattended path annotates every function and mypy requires it: `fpl_refresh`,
+  `after_run_job`, `run_orders`, `rotation_report`, `advice_data` and `build_item_scores`. The refresh returns a
+  `Built(ok, log)` record; a run to skip is `None` and a failed export step raises `StepFailed`, in place of the
+  `SKIP` object and tuple-or-sentinel results.
 - The PC service tries a commit again, up to 3 times, when its fast-forward or pip install fails or its fast
   tests hit the time limit; only failed tests reject a commit at once. A commit must pass the checks listed in
   `.github/required-checks.txt` at the installed commit as well as its own, so it can't drop a check from the

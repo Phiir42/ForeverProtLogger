@@ -20,7 +20,9 @@ group. Without a price file the groups have no `buy`.
 """
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
@@ -37,16 +39,17 @@ from pipeline import recordings
 SCHEMA = 1
 EVENT_RUNS, EVENT_BEAM = 1, 1     # talent_events settings for the refresh, a build time judgement
 REPLAN_LEVELS = 3           # a plan this many levels old is searched again: stats and spell ranks have moved
+Plan = dict[str, Any]       # talent-plan.json: schema, model, character_guid, level, saved ranks, steps
 BUDGET = 0.5                # gold per hour of consumables the addon names when the bags hold none
 CHECKED_WITHOUT_BUFF = ("food",)             # the addon counts any Well Fed as the food group's buff
 
 
-def ranked(snap):
+def ranked(snap: dict) -> dict[str, int]:
     """{talent name: rank} for the snapshot's talents with a rank."""
     return {name: node["rank"] for name, node in tp.tree(snap)[0].items() if node["rank"] > 0}
 
 
-def on_plan(plan, ranks):
+def on_plan(plan: Plan, ranks: dict[str, int]) -> bool:
     """Whether a build is the plan's start or the build after one of its steps."""
     at = {name: rank for name, rank in plan["saved"].items() if rank > 0}
     if at == ranks:
@@ -58,7 +61,7 @@ def on_plan(plan, ranks):
     return False
 
 
-def remaining(plan, ranks):
+def remaining(plan: Plan, ranks: dict[str, int]) -> list[dict] | None:
     """The plan's steps after the build `ranks`, or None when that build is not on the plan."""
     at = {name: rank for name, rank in plan["saved"].items() if rank > 0}
     if at == ranks:
@@ -70,15 +73,16 @@ def remaining(plan, ranks):
     return None
 
 
-def points_of(steps):
+def points_of(steps: list[dict]) -> dict[str, int]:
     """{talent: points} the steps add."""
-    out = {}
+    out: dict[str, int] = {}
     for step in steps:
         out[step["name"]] = out.get(step["name"], 0) + 1
     return out
 
 
-def checked_plan(old, new, ranks, check):
+def checked_plan(old: Plan | None, new: Plan, ranks: dict[str, int],
+                 check: Callable[[dict[str, int], dict[str, int]], tuple[bool | None, str]]) -> tuple[Plan, str | None]:
     """(plan, note): the new search's plan, or the old plan's remaining steps at the new plan's levels when the
     old plan still holds the saved build, both end at the same level, their final builds differ and the whole-run
     check does not find the new final build better. check(kept points, searched points) returns (better or None,
@@ -103,7 +107,7 @@ def checked_plan(old, new, ranks, check):
     return dict(new, steps=steps, checked="whole runs"), f"kept the earlier talent order ({note})"
 
 
-def usable(plan, guid, level, ranks, model="described"):
+def usable(plan: Any, guid: str, level: int, ranks: dict[str, int], model: str = "described") -> bool:
     """Whether a stored plan still holds for this character, level and build, and came from this model ("events":
     recorded pulls, "described": fixed-duration event trials)."""
     try:
@@ -113,7 +117,7 @@ def usable(plan, guid, level, ranks, model="described"):
         return False
 
 
-def kept_usable(kept, guid, level):
+def kept_usable(kept: Any, guid: str, level: int) -> bool:
     """Whether stored consumable groups still hold for this character and level."""
     try:
         return (kept["schema"] == SCHEMA and kept["character_guid"] == guid and bool(kept["consumables"])
@@ -122,7 +126,7 @@ def kept_usable(kept, guid, level):
         return False
 
 
-def load_plan(path):
+def load_plan(path: Path) -> Any:
     """The stored plan, or None when there is none that reads."""
     try:
         with open(path, encoding="utf-8") as fh:
@@ -131,7 +135,8 @@ def load_plan(path):
         return None
 
 
-def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
+def new_plan(inputs: Path, sv: str, guid: str, jobs: int = 1, history: Path | None = None,
+             rotation: Path | None = None) -> Plan:
     """A plan from the talent search on the export: the saved ranks it starts from and one step per point. With the
     dungeon history and the rotation table the search plays the builds on the event simulator (talent_events.py,
     EVENT_RUNS runs and a beam of EVENT_BEAM to fit the refresh's step time); otherwise on talent_path's fights."""
@@ -154,7 +159,8 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
                 points=sum(ctx.saved.values()), saved={n: r for n, r in ctx.saved.items() if r > 0}, steps=steps)
 
 
-def whole_run_check(args, sv, level, kept, searched):
+def whole_run_check(args: argparse.Namespace, sv: str, level: int, kept: dict[str, int],
+                    searched: dict[str, int]) -> tuple[bool | None, str]:
     """talent_builds.plan_check on the refresh's export, history and orders; (None, note) when it cannot run."""
     try:
         from pipeline import talent_builds
@@ -164,13 +170,14 @@ def whole_run_check(args, sv, level, kept, searched):
         return None, f"no whole-run check of the talent order ({exc!r})"
 
 
-def talents_table(plan):
+def talents_table(plan: Plan) -> dict[str, Any]:
     """The plan as the addon reads it: the level and points it starts from, and the steps."""
     return dict(level=plan["level"], points=plan["points"],
                 steps=[{k: s[k] for k in ("level", "name", "rank", "max")} for s in plan["steps"]])
 
 
-def consumable_groups(table, level, budget=BUDGET, exported=None):
+def consumable_groups(table: list[dict], level: int, budget: float = BUDGET,
+                      exported: dict | None = None) -> list[dict[str, Any]]:
     """[dict(group, kind, items, buy)] from consumables.rows' table, the group with the most valuable item first.
     items: the group's valued consumables the addon can check, best first, each dict(item, name, level, value) and
     buff where the config has one. buy: the item ID the buying order holds for the group within the budget, left
@@ -186,7 +193,7 @@ def consumable_groups(table, level, budget=BUDGET, exported=None):
         if spent > budget + 1e-9:
             break
         bought[step["row"]["group"]] = step["row"]["item"]
-    groups = {}
+    groups: dict[str, dict[str, Any]] = {}
     for r in checked:
         if r["kind"] not in cs.KEPT_UP or (r["value"] or 0) <= 0:
             continue
@@ -203,7 +210,7 @@ def consumable_groups(table, level, budget=BUDGET, exported=None):
     return sorted(out, key=lambda g: (-g["items"][0]["value"], g["group"]))
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--sv", type=Path)
@@ -234,7 +241,7 @@ def main():
     valid = False
     table, notes = dict(schema=SCHEMA, character_guid=guid, snapshot_id=snap["id"], level=level), []
     try:
-        plan = load_plan(args.plan) if args.plan else None
+        plan: Any = load_plan(args.plan) if args.plan else None
         events = args.history is not None and args.rotation is not None
         valid = usable(plan, guid, level, ranked(snap), "events" if events else "described")
         if valid and not args.replan:
@@ -275,7 +282,7 @@ def main():
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         # The model has no value for a consumable when healing covers all the damage of the export's pulls. The
         # groups of the last export that had values stand in, so the addon's prep list is not emptied.
-        kept = load_plan(args.kept) if args.kept else None
+        kept: Any = load_plan(args.kept) if args.kept else None
         if kept_usable(kept, guid, level):
             table["consumables"], table["budget"] = kept["consumables"], kept["budget"]
             notes.append(f"consumables kept from {args.kept.name} (level {kept['level']}): no values from this export "

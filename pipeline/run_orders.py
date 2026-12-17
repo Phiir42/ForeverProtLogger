@@ -39,6 +39,7 @@ import multiprocessing
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
@@ -55,11 +56,15 @@ ps = wr.ps
 # Trials per run and candidate on the PC. Twenty gave paired standard errors of 0.1 to 0.2 healer pools on nine
 # runs (docs/validation/2026-12-16.md, "Advice orders over whole runs").
 RUNS = 20
+# {band: {objective: (order, keep Holy Shield's mana before Consecration)}} (run_trials.installed); a row of the
+# rows file: one run with every candidate's trials (log_job).
+Orders = dict[str, dict[str, tuple[tuple[str, ...], bool]]]
+Row = dict[str, Any]
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
 
 
-def with_order(orders, key, order, reserve):
+def with_order(orders: Orders, key: str, order: tuple[str, ...], reserve: bool) -> Orders:
     """The orders with band `key` playing (order, reserve) for threat, speed and sustain, and the order with the
     Holy Shield reserve for survival (Rotation.lua sets reserve_shield on the Survival variant)."""
     keep = reserve or (ps.GROUND in order and ps.SHIELD in order)
@@ -67,7 +72,7 @@ def with_order(orders, key, order, reserve):
                                      survival=(order, keep))})
 
 
-def candidates(orders, spells):
+def candidates(orders: Orders, spells: dict[str, object]) -> list[tuple[str, tuple[tuple[str, ...], bool]]]:
     """[(label, band, (order, reserve))]: the installed order of each band first, then its variants."""
     out = []
     for key in KEYS:
@@ -83,7 +88,7 @@ def candidates(orders, spells):
     return out
 
 
-def log_job(args):
+def log_job(args: tuple) -> list[Row]:
     """One worker: every run of one log played with every candidate. Returns plain rows."""
     template_path, sv, history_path, log, rotation_data, trials, seed, zones, fresh, level = args
     from pipeline import recorded_encounters as lsr
@@ -117,14 +122,14 @@ def log_job(args):
 
 # ----- choice -----
 
-def halves(rows):
+def halves(rows: list[Row]) -> tuple[list[Row], list[Row]]:
     """The runs split by date into an earlier and a later half."""
     ordered = sorted(rows, key=lambda r: r["start"])
     mid = len(ordered) // 2
     return ordered[:mid], ordered[mid:]
 
 
-def choose(rows, level):
+def choose(rows: list[Row], level: int) -> dict[str, dict[str, Any]]:
     """{band: dict(base, pick, rows)}: per band the installed order and the candidate that wins on all runs and on
     both halves (the best on all runs by survival, then threat), else the installed order."""
     labels = sorted({label for r in rows for label in r["played"]})
@@ -151,12 +156,12 @@ def choose(rows, level):
     return out
 
 
-def describe(label):
+def describe(label: str) -> str:
     key, order, reserve = json.loads(label)
     return " > ".join(order) + (" (Holy Shield mana kept)" if reserve else "")
 
 
-def report(rows, level, fresh=False):
+def report(rows: list[Row], level: int, fresh: bool = False) -> str:
     """The comparison, band by band, in the order the abilities are cast. fresh: the rows also hold the candidates
     played one pull at a time ("fresh"), shown as a control."""
     w = weights(rows, level)
@@ -197,7 +202,7 @@ def report(rows, level, fresh=False):
                 taken, taken_se = paired(part, pw, label, c["base"], "taken")
                 deaths = total(part, pw, label, "deaths") - base["deaths"]
 
-                def pct(v, se, tot):
+                def pct(v: float, se: float, tot: float) -> str:
                     return f"{100 * v / tot:+.2f}% ± {200 * se / tot:.2f}" if tot else "-"
                 halves_text = [f"{100 * h[1] / base['survival']:+.2f}% / {100 * h[3] / base['threat']:+.2f}%"
                                for h in t["halves"]]
@@ -207,7 +212,9 @@ def report(rows, level, fresh=False):
     return "\n".join(lines)
 
 
-def play_logs(template, sv, history, logs, rotation_data, runs, zones=None, fresh=False, level=None, workers=None):
+def play_logs(template: Path, sv: Path | None, history: Path, logs: list[Path], rotation_data: Path, runs: int,
+              zones: set[str] | None = None, fresh: bool = False, level: int | None = None,
+              workers: int | None = None) -> list[Row]:
     """The rows of every run in `logs`, one worker process per log."""
     jobs = [(str(template), str(sv) if sv else None, str(history), str(log), str(rotation_data), runs, 0, zones,
              fresh, level) for log in logs]
@@ -218,7 +225,7 @@ def play_logs(template, sv, history, logs, rotation_data, runs, zones=None, fres
         return [r for part in pool.map(log_job, jobs) for r in part]
 
 
-def picks(rows, level):
+def picks(rows: list[Row], level: int) -> dict[str, dict[str, Any]]:
     """The RUN_ORDERS file's bands: {band: dict(base, pick, runs, pulls)} with orders as [order, reserve]."""
     out = {}
     for key, c in choose(rows, level).items():
@@ -228,7 +235,7 @@ def picks(rows, level):
     return out
 
 
-def digest(paths, extra):
+def digest(paths: list[Path], extra: object) -> str:
     """A key of the files' contents (logs by size and modification time) and `extra`."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for path in paths:
@@ -241,13 +248,13 @@ def digest(paths, extra):
     return h.hexdigest()
 
 
-def code_files():
+def code_files() -> list[Path]:
     """The modules the comparison runs: everything under pipeline/, model/ and config/."""
     return sorted(p for d in ("pipeline", "model", "config") for p in (ROOT / d).rglob("*")
                   if p.is_file() and p.suffix in (".py", ".yaml", ".json", ".txt") and "__pycache__" not in p.parts)
 
 
-def auto(work=WORK, runs=RUNS, workers=None, sv=None):
+def auto(work: Path = WORK, runs: int = RUNS, workers: int | None = None, sv: Path | None = None) -> str:
     """The PC refresh's step: compare the installed orders' neighbours over the near runs in the history and write
     work/RUN_ORDERS and work/run-orders.md, unless the key of what it would read is unchanged. Returns a status
     line."""
@@ -291,7 +298,7 @@ def auto(work=WORK, runs=RUNS, workers=None, sv=None):
                                                       else "the installed orders stay.")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--auto", action="store_true",
                         help="The PC refresh's step: inputs/auto's history, logs and RotationData.lua; writes "

@@ -19,7 +19,7 @@ from pipeline.score_tables import ROOT, build, gear_inputs, history_argument
 from model.run_rejected import EXIT_STATUS, RunRejected
 
 
-def main():
+def main() -> None:
     from pipeline import item_score_report
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
@@ -40,7 +40,7 @@ def main():
         data = model_modes.load_inputs(args.inputs)
         consts = fpl_common.load_constants()
         db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        overlaps = {}
+        overlaps: dict = {}
         recordings = None
         if args.report:
             pairs = match_recordings(data, consts, args.logs)
@@ -48,7 +48,7 @@ def main():
             recordings = pairs, traces
         inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                              write=args.write_measurements)
-        inventory = {}
+        inventory: dict = {}
         spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}
         cands = candidate_items.records(spec) if spec.get("items") else []
         cache = build(data, db, consts, args.logs, args.formulas, extra_bags=cands, overlaps=overlaps,
