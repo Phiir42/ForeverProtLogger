@@ -8,9 +8,9 @@ from model.cast_replay import Action, CRUSADER, FURY, GROUND, RotationRules, WIS
 
 class CastReplayTest(unittest.TestCase):
     def test_replay_reports_every_reason_for_an_illegal_cast(self):
-        from model.cast_replay import _Fight
+        from model.cast_replay import make_fight
         rules = RotationRules(100, {"Judgement": Action(50, cooldown=8, legal_windows=((2, 3),))})
-        fight = _Fight(rules, 4, initial_cooldowns={"Judgement": 2}, initial_gcd_remaining=1,
+        fight = make_fight(rules, 4, initial_cooldowns={"Judgement": 2}, initial_gcd_remaining=1,
                        blocked_windows=((0, 2),), target_counts=((0, 0),))
         state = fight.start(10)
         self.assertFalse(fight.can_cast(state, "Judgement"))
