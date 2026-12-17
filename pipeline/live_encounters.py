@@ -926,16 +926,14 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
                 qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath_spell(ch, stun=band != BOSS_BAND),
                 (exorcism, place) if place else None)
-        worn = worn_devotion(ch, base) if armor and not checked["faults"] else None
-        if worn is not None:
-            c = checked["choice"]
-            checked["aura"] = aura_check(qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
-                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor, worn)
-        if turn is not None and not checked["faults"]:
-            c = checked["choice"]
-            checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
-                                         cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 4000, turn)
+        if not checked["faults"]:
+            from pipeline import band_checks  # it measures with this module's functions
+            band_checks.late_checks(checked, qualifying, cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS),
+                        base.spells, turn, armor and (armor, worn_devotion(ch, base)))
         row["event"] = checked
+    from pipeline import band_checks
+    cumulative["prepull"] = band_checks.prepull_pick([(row.get("event") or {}).get("prepull")
+                                          for band, row in cumulative["bands"].items() if band in history.PACKS])
 
 
 def historical_cases(ch, name, summary):

@@ -23,15 +23,37 @@ class RestrictedOpener(StyledBase):
         g.setTarget({"name": "Ghamoo-ra", "classification": "elite"})
         return g
 
-    def test_crusader_needs_a_long_lived_elite_or_boss(self):
+    def test_boss_opening_seal_is_the_pcs_pick_even_with_the_name_hidden(self):
+        # Inside a dungeon the boss's name is hidden; the boss band's opening seal comes from the PC's check
+        # (band_checks.prepull_check), so the target's lifetime row is not needed.
         g = self.boss(500)
-        for kind in ("normal", "rare", "elite", "rareelite", "worldboss"):
+        for kind in ("elite", "worldboss"):
             for lifetime in (14.99, 15):
                 g.ns.rotation.R.d.lifetimes["Ghamoo-ra"].seconds = lifetime
                 g.setTarget(dict(name="Ghamoo-ra", classification=kind))
-                allow = lifetime >= 15 and kind in ("elite", "rareelite", "worldboss")
-                self.assertEqual(self.state().name, CRUSADER if allow else "Seal of Fury")
+                self.assertEqual(self.state().name, CRUSADER)
         g.lua.execute('UnitName = function() return Mock.secret("string", "target") end')
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_dungeon_trash_takes_the_pcs_prepull_seal_with_the_name_hidden(self):
+        # Inside a dungeon the target's name is hidden (Maraudon, 16 December 2026); RotationData's prepull_seal
+        # (band_checks.prepull_pick over every trash pull size) decides the seal set before a trash pull.
+        g = self.boss(500)
+        g.lua.execute("""
+            Mock.addon.rotation.R.d.reserve = 200
+            UnitName = function() return Mock.secret("string", "target") end
+        """)
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertEqual(self.state().name, "Seal of Fury")
+        g.lua.execute('Mock.setInstance("Maraudon")')
+        self.assertEqual(self.state().name, "Seal of Fury")
+        g.lua.execute('Mock.addon.rotation.R.d.prepull_seal = "Seal of the Crusader"')
+        self.assertEqual(self.state().name, CRUSADER)
+        g.setTarget(dict(name="Hidden", classification="normal"))
+        self.assertEqual(self.state().name, CRUSADER)
+        # Fury already up stays: a second seal before the pull would cost its mana again.
+        self.cast("Seal of Fury")
         self.assertNotEqual(self.state().name, CRUSADER)
         self.assertEqual(g.errors, [])
 

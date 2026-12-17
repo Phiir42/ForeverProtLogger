@@ -426,8 +426,19 @@ local function sealPlan(rows, up, pct, left)
     if lowShort and lowLong and highShort and highLong then return plan end
 end
 
--- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds.
+-- Before a trash pull inside a dungeon, the seal the PC picked over all recorded trash pulls (RotationData
+-- prepull_seal, pipeline/band_checks.prepull_pick). Inside a dungeon the target's name and ID are hidden and the
+-- pull's size is unknown until it starts, so the pick covers every pull size at once.
+local function dungeonCrusade(d)
+    if R.pull or d.prepull_seal ~= CRUSADER or not d.spells[CRUSADER] then return false end
+    local inside, kind = call("prepull_instance", IsInInstance)
+    return inside == true and kind ~= "none"
+end
+
+-- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds. Outside a
+-- dungeon the target's name is readable, so its kind's lifetime decides.
 function R.canCrusade(d)
+    if dungeonCrusade(d) then return true end
     local class = call("boss", UnitClassification, "target")
     if class ~= "elite" and class ~= "rareelite" and class ~= "worldboss" then return false end
     local name = call("boss_name", UnitName, "target")
