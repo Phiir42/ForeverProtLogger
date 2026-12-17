@@ -235,12 +235,6 @@ class Addon(unittest.TestCase):
         self.assertIn("ForeverProtLogger.toc", fs.addon_differs(self.tmp / "none", self.src))
 
 
-class Game(unittest.TestCase):
-    def test_addon_folder_from_the_save_file(self):
-        sv = r"C:/Games/WoW/_forever_/WTF/Account/1#1/SavedVariables/ForeverProtLogger.lua"
-        self.assertEqual(fs.addon_dest(sv), Path("C:/Games/WoW/_forever_/Interface/AddOns/ForeverProtLogger"))
-
-
 class WatcherRestarts(unittest.TestCase):
     def test_quick_exits_wait_longer_each_time(self):
         w = fs.Watcher()
@@ -317,7 +311,7 @@ class ServiceLoop(unittest.TestCase):
         order = []
         update = mock.Mock(side_effect=lambda dest, state, stop: order.append(("update", dest)))
         notes, kept = self.serve_once(update)
-        self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger"))])
+        self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger").resolve())])
         self.assertEqual(notes, ["Service started."])
         self.assertEqual(len(kept), 1)
 

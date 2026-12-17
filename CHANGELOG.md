@@ -11,6 +11,10 @@
 
 ### Changed
 
+- `tools/deploy.ps1` copies the addon and the tables into a staging folder beside the installed addon, then
+  renames them into place and replaces the `.toc` last, so a failed copy leaves the installed addon as it was.
+  The service, the refresh and `deploy.ps1` read a `.toc`'s file list one way (`table_install.toc_files`), and
+  the service finds the addon folder with `table_install.addon_dir`.
 - The coverage floor is 83% (was 79%); the suite covers 84%, `fpl_build.py` 87% (the replay fixture runs the
   export in a child process, which coverage now follows) and `fpl_service.py` 82%. New tests: every script's
   `--help` (`tests/test_script_help.py`), the service loop, the watcher process and log trimming.
