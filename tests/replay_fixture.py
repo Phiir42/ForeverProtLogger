@@ -1,6 +1,6 @@
 """Export the replay fixture's pull and replay it on the simulator; write the export's pull, the replay summary, the
-validation report's lines and the party-healing report as JSON to the file named on the command line.
-tests/test_replay_fixture.py runs this in a child process with TZ set, because the combat log and the
+validation report's lines, the party-healing report and the enemy kill-time check as JSON to the file named on the
+command line. tests/test_replay_fixture.py runs this in a child process with TZ set, because the combat log and the
 SavedVariables give local clock times recorded at UTC-5."""
 import contextlib
 import gzip
@@ -12,6 +12,7 @@ import tempfile
 
 import checkout_paths  # noqa: F401
 
+from pipeline import enemy_lifetimes
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_sv
@@ -25,6 +26,7 @@ CHARACTER = dict(name="Tank", guid="Player-0001-00000001", log_name="Tank-Realm-
 # The pull: Maraudon, 14 December 2026 23:58:34 local, 19.9 s, 6 attackers, level 50, snapshot 216's sheet.
 SELECTION = dict(snapshot=216, since="2026-12-14T23:48:26", until="2026-12-14T23:58:58", instance="Maraudon")
 RUNS = 20
+LIFETIME_RUNS = 4
 
 
 def unpack(folder):
@@ -50,10 +52,12 @@ def main(out):
         result = pull_replay.validate(data, fpl_sv.load_sv(sv), consts, [log], runs=RUNS, seed=0)
         report = replay_validation.validation_lines(result, "fixture.json")
         healer_text, _ = healer_observations.report(healer_observations.scan(log, consts))
+        lifetimes = enemy_lifetimes.validate_casts(data, fpl_sv.load_sv(sv), consts, LIFETIME_RUNS, paths=[log])
     pulls = [dict(start=p["start"], length=p["length"], n_attackers=p["n_attackers"], start_mana=p["start_mana"])
              for p in data["per_pull"] if not p.get("skip")]
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump(dict(pulls=pulls, summary=result["summary"], report=report, healer_report=healer_text), fh)
+        json.dump(dict(pulls=pulls, summary=result["summary"], report=report, healer_report=healer_text,
+                       lifetimes=lifetimes), fh)
 
 
 if __name__ == "__main__":
