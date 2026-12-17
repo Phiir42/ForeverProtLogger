@@ -69,7 +69,7 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
         if rest or key in chars:
             extra[key] = rest
     if extra:
-        extra_health = {}
+        extra_health: dict[object, float] = {}
         other = remaining(model, inputs, pulls, extra, chars, general=False, survival=extra_health)
         for key in extra:
             values[key] += other[key]

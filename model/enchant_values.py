@@ -86,6 +86,20 @@ def _weapon_parts(part, main, char, sign):
     return out
 
 
+def _score_swaps(model, base, pulls, swaps, chars, score):
+    """Score pure stat changes together and changes to the weapon on their own sheets."""
+    survival: dict[str | tuple[str, str], float] = {}
+    plain = {k: v for k, v in swaps.items() if k not in chars}
+    vals = score(model, base, pulls, plain, survival=survival)
+    for k, c1 in chars.items():
+        try:
+            vals[k] = model_modes.swap_values(model, base, pulls, {k: swaps[k]}, {k: c1}, general=False,
+                                              survival=survival)[k]
+        except model.SurvivalRateError:
+            pass
+    return vals, survival
+
+
 def values(model, data, inputs, pulls, errors, score):
     """{key: dict(name, worn, value, caveats, ...)} for every enchant parts() finds. score is
     encounter_scores._item_values. Weapon damage counts on your worn main hand (_weapon_parts); a slaying enchant
@@ -112,15 +126,7 @@ def values(model, data, inputs, pulls, errors, score):
             swaps[("slaying", key)], chars[("slaying", key)] = {}, weapon["slaying"]
         elif part["slaying"]:
             caveats[key].append(f"Counts only against {part['slaying'][0].lower()}s: not scored")
-    survival = {}
-    plain = {k: v for k, v in swaps.items() if k not in chars}
-    vals = score(model, base, pulls, plain, survival=survival)
-    for k, c1 in chars.items():
-        try:
-            vals[k] = model_modes.swap_values(model, base, pulls, {k: swaps[k]}, {k: c1}, general=False,
-                                              survival=survival)[k]
-        except model.SurvivalRateError:
-            pass
+    vals, survival = _score_swaps(model, base, pulls, swaps, chars, score)
     out = {}
     for key, part in found.items():
         if key not in vals:

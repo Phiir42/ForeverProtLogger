@@ -28,7 +28,7 @@ class Proc:
 
     def expected(self, opportunities, speed=None):
         """Expected procs per attempt, with timestamps and cooldown in seconds."""
-        recent = []
+        recent: list[tuple[float, float]] = []
         last = -float("inf")
         for time, trigger, lands in opportunities:
             if not isfinite(time) or time < last or not 0 <= lands <= 1:

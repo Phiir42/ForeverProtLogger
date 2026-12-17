@@ -176,7 +176,7 @@ def rank_bases(spells, sp_now, coefficients=None):
     enemies beyond four (it does not scale with spell power).
     """
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
-    out = {}
+    out: dict[str, dict[int, dict[str, float | None]]] = {}
     for s in spells:
         name, shown = s["name"], parse_rank(s["name"], s.get("tooltip"))
         if not shown:
