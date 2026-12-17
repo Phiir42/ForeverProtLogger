@@ -584,7 +584,8 @@ class Encounter:
     (start, end) windows without your melee instead (a recorded pull). switch_seconds is the time without melee
     after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
     heal_per_second is the group's healing on you at a steady rate, and healer the group's healer (Healer); with
-    either a run tracks your health.
+    either a run tracks your health. healer_attacked says whether enemies attacked the healer during the pull (a
+    recorded pull); None draws it per run from Healer.attacked_chance and the number of enemies.
     mana_events are (second, mana) gains from outside the model. extra_hits are the landed melee attacks from
     outside the model (a Windfury Totem's) as seconds or (second, damage) pairs: each brings the seal's hit on the
     kill target and deals its damage there as the party source. thorns is the damage a group member's Thorns deals
@@ -606,6 +607,7 @@ class Encounter:
     ground_share: float = 1.0
     heal_per_second: float | None = None
     healer: Healer | None = None
+    healer_attacked: bool | None = None
     mana_events: tuple = ()
     grave_base_level: float | None = None
     extra_hits: tuple = ()

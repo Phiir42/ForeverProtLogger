@@ -23,7 +23,7 @@ MAXIMUM = {
     "pipeline.inventory_review._row": 29,
     "pipeline.inventory_verdicts.verdict": 28,
     "pipeline.live_encounters.refine": 30,
-    "pipeline.recorded_encounters.group_rows": 30,
+    "pipeline.recorded_encounters.group_rows": 29,
     "pipeline.recordings.match_recordings": 27,
     "pipeline.rotation_report.group_lines": 30,
     "pipeline.seal_events.grid": 29,
