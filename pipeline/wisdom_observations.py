@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from itertools import pairwise
 from math import prod, sqrt
 from pathlib import Path
+import typing
 
 from pipeline.generated import write_atomic
 from model import procs
@@ -124,6 +125,19 @@ AMOUNT = {20166: 50, 20356: 71, 20186: 33, 20354: 46}
 VERSION = 1
 
 
+def _ground_diagnostics(gains, hits, ground_casts, weapon, diagnostics):
+    times = gains.get(J, ())
+    for t, trigger, _ in isolated(hits, 80):
+        if trigger == "Consecration" and t in ground_casts:
+            count = bisect_right(times, t + 80) - bisect_left(times, t)
+            cast = ground_casts[t]
+            ranks = list(cast["targets"].values())
+            if len(ranks) > 1:
+                diagnostics["multi_ground"].append(dict(ranks=ranks, weapon=weapon, returns=count))
+            diagnostics["ground_ticks"].append(dict(judged=len(ranks), damage=len(cast["damage"]),
+                                                    missed=len(cast["miss"] - cast["damage"]), returns=count))
+
+
 def scan(path, guid, *, diagnostics=None):
     """Return isolated trials and optionally collect pair and first-tick diagnostics from the same read."""
     if diagnostics is not None:
@@ -134,7 +148,7 @@ def scan(path, guid, *, diagnostics=None):
         if not any(guid.encode() in line and (b'Seal of Wisdom"' in line or b'Judgement of Wisdom"' in line)
                    for line in stream):
             return []
-    ground_casts = {} if diagnostics is not None else None
+    ground_casts: dict[float, dict] | None = {} if diagnostics is not None else None
     hits, gains, weapon = read(path, guid, ground_casts=ground_casts)
     if diagnostics is not None:
         try:
@@ -145,17 +159,8 @@ def scan(path, guid, *, diagnostics=None):
             diagnostics["multi_ground"] = None
             diagnostics["ground_ticks"] = None
         else:
-            times = gains.get(J, ())
-            for t, trigger, _ in isolated(hits, 80):
-                if trigger == "Consecration" and t in ground_casts:
-                    count = bisect_right(times, t + 80) - bisect_left(times, t)
-                    cast = ground_casts[t]
-                    ranks = list(cast["targets"].values())
-                    if len(ranks) > 1:
-                        diagnostics["multi_ground"].append(dict(ranks=ranks, weapon=weapon, returns=count))
-                    diagnostics["ground_ticks"].append(dict(judged=len(ranks), damage=len(cast["damage"]),
-                                                            missed=len(cast["miss"] - cast["damage"]), returns=count))
-    groups = defaultdict(Counter)
+            _ground_diagnostics(gains, hits, ground_casts, weapon, diagnostics)
+    groups: defaultdict[tuple, Counter[int]] = defaultdict(Counter)
     for _, name, rank, trigger, n in trials(hits, gains, 80):
         rule = procs.SEAL if name == S else procs.JUDGED
         if trigger in rule.triggers:
@@ -181,8 +186,9 @@ def speeds(snaps):
 def validate(sessions, speed):
     """Each session's Wisdom trials checked against the rates fitted from the sessions before it: expected returns,
     their variance, the theoretical and flat-fit values. Returns (the history of all rows, the checks)."""
-    history, checks = [], []
-    prior_sessions = Counter()
+    history: list[dict] = []
+    checks = []
+    prior_sessions: Counter[tuple] = Counter()
     for date, session in sorted(sessions.items()):
         batch = []
         keys = set()
@@ -224,7 +230,8 @@ def brier(rows, field):
 def cluster_lines(sessions):
     """Report lines on attacks that came close together: per effect and trigger, how many returns each pair of attacks
     produced, and the distinct double returns with their attack times."""
-    groups, details = defaultdict(Counter), []
+    groups: defaultdict[tuple, Counter[str]] = defaultdict(Counter)
+    details = []
     covered = 0
     for date, session in sorted(sessions.items()):
         if session.get("clusters") is None:
@@ -274,8 +281,9 @@ def cluster_lines(sessions):
 
 def multi_ground_lines(sessions):
     """Evaluate independent rolls on each judged enemy without training on ambiguous casts."""
-    groups = defaultdict(Counter)
-    history = []
+    # Expected returns are fractional. Counter supplies zero for missing keys.
+    groups = typing.cast(defaultdict[int, dict[str, float]], defaultdict(Counter))
+    history: list[dict] = []
     scanned = 0
     for _, session in sorted(sessions.items()):
         casts = session.get("multi_ground")
@@ -307,7 +315,7 @@ def multi_ground_lines(sessions):
 
 
 def ground_tick_lines(sessions):
-    groups = defaultdict(Counter)
+    groups: defaultdict[tuple, Counter[str]] = defaultdict(Counter)
     scanned = 0
     for session in sessions.values():
         casts = session.get("ground_ticks")
@@ -419,7 +427,9 @@ def refresh(cfg, snaps, root=ROOT):
     speed = {**state.get("speeds", {}), **speeds(snaps)}
     for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         path = Path(filename)
-        stamp = "".join(fpl_logs.LOG_NAME.fullmatch(path.name).groups())
+        match = fpl_logs.LOG_NAME.fullmatch(path.name)
+        assert match is not None  # find_logs returns matching filenames.
+        stamp = "".join(match.groups())
         date = datetime.strptime(stamp, "%m%d%y%H%M%S").isoformat()
         try:
             stat = path.stat()
@@ -429,7 +439,7 @@ def refresh(cfg, snaps, root=ROOT):
             # An empty list records a completed scan with no pairs. Older sessions have no field.
             if not changed and all(k in previous for k in ("clusters", "multi_ground", "ground_ticks")):
                 continue
-            diagnostics = dict(clusters=[], multi_ground=[], ground_ticks=[])
+            diagnostics: dict[str, list | None] = dict(clusters=[], multi_ground=[], ground_ticks=[])
             rows = scan(path, guid, diagnostics=diagnostics)
             after = path.stat()
         except FileNotFoundError:
@@ -445,6 +455,18 @@ def refresh(cfg, snaps, root=ROOT):
     return state
 
 
+
+
+def _count_returns(row, times, first, second, window_ms):
+    # The two windows overlap. A return in both counts once for the pair.
+    lo, hi = bisect_left(times, first), bisect_right(times, second + window_ms)
+    n = hi - lo
+    row["pairs"] += 1
+    row[("zero", "one", "two", "more")[min(n, 3)]] += 1
+    if n == 2 and times[lo] < times[lo+1]:
+        a, b = times[lo:hi]
+        row["distinct_doubles"].append(dict(attacks_ms=[first, second], returns_ms=[a, b]))
+        row["before_and_after"] += int(first < a < second < b)
 
 
 def count_pairs(hits, gains, window_ms=80):
@@ -485,16 +507,7 @@ def count_pairs(hits, gains, window_ms=80):
                 groups[key] = dict(effect=label, rank=rank, trigger=trigger, pairs=0, zero=0, one=0, two=0,
                                    more=0, distinct_doubles=[], before_and_after=0)
             row = groups[key]
-            times = gains.get(effect, ())
-            # The two windows overlap. A return in both counts once for the pair.
-            lo, hi = bisect_left(times, first), bisect_right(times, second + window_ms)
-            n = hi - lo
-            row["pairs"] += 1
-            row[("zero", "one", "two", "more")[min(n, 3)]] += 1
-            if n == 2 and times[lo] < times[lo+1]:
-                a, b = times[lo:hi]
-                row["distinct_doubles"].append(dict(attacks_ms=[first, second], returns_ms=[a, b]))
-                row["before_and_after"] += int(first < a < second < b)
+            _count_returns(row, gains.get(effect, ()), first, second, window_ms)
     return [groups[key] for key in sorted(groups)]
 
 
