@@ -7,6 +7,7 @@ import math
 import os
 import re
 import statistics
+from typing import TypedDict
 
 from pipeline.fpl_common import Stop, rnd
 from pipeline.fpl_sv import as_list, lines_of, saved_num, unit_stat
@@ -206,19 +207,24 @@ def weapon_snapshot_evidence(snap, slot, known):
     return gear, None, None
 
 
+def _enchant_candidates(entries, previous_gear):
+    sheets = [(gear, state, sid, expiry) for source, gear, state, sid, expiry in entries
+              if source == "snapshot tooltip"]
+    gears = {gear for gear, _, _, _ in sheets}
+    gear = previous_gear if not sheets else (next(iter(gears)) if len(gears) == 1 else None)
+    candidates = [(state, "snapshot tooltip", sid, expiry) for g, state, sid, expiry in sheets
+                  if g == gear and gear is not None and state is not None]
+    candidates += _event_candidates(entries, gear, previous_gear, bool(sheets))
+    return gear, candidates
+
+
 def weapon_enchant_history(snaps, events, consts):
     """Build one log's main-hand enchant history in epoch time. Equal-time conflicts remain unknown."""
     by_time = _enchant_evidence(snaps, events, consts)
     stamps, history = [], []
     previous_gear, expires_at = None, None
     for stamp, entries in sorted(by_time.items()):
-        sheets = [(gear, state, sid, expiry) for source, gear, state, sid, expiry in entries
-                  if source == "snapshot tooltip"]
-        gears = {gear for gear, _, _, _ in sheets}
-        gear = previous_gear if not sheets else (next(iter(gears)) if len(gears) == 1 else None)
-        candidates = [(state, "snapshot tooltip", sid, expiry) for g, state, sid, expiry in sheets
-                      if g == gear and gear is not None and state is not None]
-        candidates += _event_candidates(entries, gear, previous_gear, bool(sheets))
+        gear, candidates = _enchant_candidates(entries, previous_gear)
         if not candidates and gear == previous_gear:
             if stamp != expires_at:
                 continue
@@ -337,8 +343,8 @@ def resolve_check(pulls, snaps, worn_sets, config):
     known = {s["id"] for s in snaps
              if s.get("complete") and sum(i.get("set_id") == sid for i in as_list(s.get("equipped"))
                  if isinstance(i, dict)) >= pieces}
-    total = collections.Counter()
-    zones = collections.defaultdict(collections.Counter)
+    total: collections.Counter[str] = collections.Counter()
+    zones: collections.defaultdict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for pull in pulls:
         totals = pull.get("_resolve")
         if totals is None:
@@ -374,7 +380,7 @@ class TargetAuras:
     DYING_WINDOW = 0.05
 
     def __init__(self):
-        self.on = collections.defaultdict(dict)
+        self.on: collections.defaultdict[str, dict[tuple[int, str], str]] = collections.defaultdict(dict)
         self.removed = {}       # guid -> [(t, key, name)]: the latest removals, within DYING_WINDOW of each other
         self.dying = {}         # guid -> {key: name}: auras removed just before a PARTY_KILL
 
@@ -423,13 +429,22 @@ def target_effects_config(consts):
     return dict(ids=auras, names=names, tol=te.get("tolerance", 3), frac=te.get("tolerance_frac", 0.05))
 
 
+class _Listed(TypedDict):
+    hits: int
+    differ_from_base: int
+    abilities: collections.Counter[str]
+
+
 def target_effects_check(matched, top=8):
     """What the target left out of the damage values, over the matched log pulls: hits on mobs under a listed aura
     (and how many of those differ from the base, which shows the aura was up), hits whose damage differed from the
     base by more than rounding on mobs without a listed aura (with the auras those mobs had), and hits kept without a
     base figure."""
-    listed = collections.defaultdict(lambda: dict(hits=0, differ_from_base=0, abilities=collections.Counter()))
-    changed, by_ability, auras, no_base = 0, collections.Counter(), collections.Counter(), 0
+    listed: collections.defaultdict[str, _Listed] = collections.defaultdict(
+        lambda: dict(hits=0, differ_from_base=0, abilities=collections.Counter()))
+    changed, no_base = 0, 0
+    by_ability: collections.Counter[str] = collections.Counter()
+    auras: collections.Counter[str] = collections.Counter()
     for lp in matched:
         te = lp.get("_target_effects") or {}
         for ability, names, differs in te.get("listed") or ():
@@ -442,6 +457,7 @@ def target_effects_check(matched, top=8):
             by_ability[ability] += 1
             auras.update(names)
         no_base += te.get("no_base") or 0
+    out: dict
     out = dict(listed={k: dict(v, abilities=dict(v["abilities"].most_common())) for k, v in sorted(listed.items())},
                changed=dict(hits=changed, abilities=dict(by_ability.most_common()),
                             auras_on_those_mobs=dict(auras.most_common(top))),
@@ -488,7 +504,7 @@ def _main_hand_id(sheet, slot):
 
 def weapon_offsets(points, best, slot):
     """Repeated log minus sheet attack power for each main hand in one log."""
-    nearest = {}
+    nearest: dict[float, tuple[float, int | None, float | None]] = {}
     for index, (distance, offset, stamp) in best.items():
         # Count one log timestamp once, even across a swap. Equidistant,
         # conflicting snapshots do not identify the equipment at that instant.
@@ -497,6 +513,7 @@ def weapon_offsets(points, best, slot):
             nearest[stamp] = (distance, item, offset)
         elif distance == nearest[stamp][0] and (item, offset) != nearest[stamp][1:]:
             nearest[stamp] = (distance, None, None)
+    grouped: collections.defaultdict[int, collections.Counter[float | None]]
     grouped = collections.defaultdict(collections.Counter)
     for _, item, offset in nearest.values():
         if item is not None:
@@ -700,17 +717,22 @@ class _OneLog:
                 if k not in self.best or abs(cfg.snap_t[k] - t) < self.best[k][0]:
                     self.best[k] = (abs(cfg.snap_t[k] - t), self.ap_now - cfg.snap_ap[k], t)
 
-    def _pull_event(self, w, e):
-        """An event inside pull w's window: Resolve, starting mana, absorbs, swings taken, your hits and swings."""
-        cfg, me = self.cfg, self.cfg.me
-        if cfg.resolve:
-            record_resolve(w, e, me, cfg.resolve["spell_id"], cfg.resolve["match_s"])
+    @staticmethod
+    def _first_mana(w, e, me):
         if e.adv and e.adv[combatlog_lines.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
                 and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 \
                 and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
             w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]),
                                 combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]),
                                 round(e.t - w["t_start"], 3))
+
+
+    def _pull_event(self, w, e):
+        """An event inside pull w's window: Resolve, starting mana, absorbs, swings taken, your hits and swings."""
+        cfg, me = self.cfg, self.cfg.me
+        if cfg.resolve:
+            record_resolve(w, e, me, cfg.resolve["spell_id"], cfg.resolve["match_s"])
+        self._first_mana(w, e, me)
         if e.ev == "SPELL_ABSORBED" and e.dst == me:
             w["_absorbed"] += _light_fury_absorb(e.row, cfg.absorb_name, me)
         elif e.ev in ("SWING_DAMAGE",
@@ -741,7 +763,7 @@ def ap_offsets(matched, snap_offsets, consts):
     swing's pre-armor size averages the weapon's mean damage + attack power / 14 x weapon speed."""
     per_dps, out = consts["conversions"]["AP_PER_DPS"], {}
     for log in sorted({lp["log"] for lp in matched}):
-        r = {}
+        r: dict = {}
         offs = snap_offsets.get(log) or []
         if offs:
             r["snapshots"] = dict(median=statistics.median(offs), readings=offs)
