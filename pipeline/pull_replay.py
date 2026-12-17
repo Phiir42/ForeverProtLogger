@@ -2,6 +2,7 @@
 import json
 import re
 import statistics
+import typing
 from collections import Counter, defaultdict
 from dataclasses import replace
 from itertools import accumulate
@@ -18,8 +19,8 @@ from pipeline.replay_defense import (
     with_recorded_swings as with_recorded_swings, melee_specials as melee_specials,
 )
 from pipeline.replay_validation import (
-    compare, lowest_stats, observed, recorded_heals, summarize, MEASURES as MEASURES, observed_ogre as observed_ogre,
-    observed_threat as observed_threat,
+    cast_issues, compare, lowest_stats as lowest_stats, trial_lowest_stats, observed, recorded_heals, summarize,
+    MEASURES as MEASURES, observed_ogre as observed_ogre, observed_threat as observed_threat,
 )
 from pipeline.priority_comparison import (
     group_advice, pick, rank,
@@ -306,7 +307,8 @@ def rival_curve(hits, end=None):
     Classic) and understates a warrior in Defensive Stance, a judgement. None when nobody else hit it."""
     if not hits:
         return None
-    totals, top, times, curve = Counter(), 0.0, [], []
+    totals = typing.cast(dict[str, float], Counter())
+    top, times, curve = 0.0, [], []
     for t, source, amount in sorted(hits):
         totals[source] += amount
         if totals[source] > top:
@@ -438,7 +440,7 @@ def _replay_mobs(trace, setup, behind_share, dual_wield, notes):
     if skipped:
         notes.append(f"{skipped} enemy swings met an immunity and are left out")
     ground_hits = Counter(e["target"] for e in trace["damage"] if e["name"] == GROUND)
-    first_hit = {}
+    first_hit: dict[str, float] = {}
     for e in trace["melee"]:
         first_hit.setdefault(e["target"], e["t"])
     pack = _PackSwings(trace, setup, swings)
@@ -466,7 +468,8 @@ class _PackSwings:
         self.bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
         # A miss lacks a raw hit size. In mixed packs the other enemies can hit much harder.
         # Three samples is a judgement for estimating spread. See the held-out swings in parser validation.
-        self.by_kind, self.schools = defaultdict(list), defaultdict(set)
+        self.by_kind: defaultdict[tuple[int, int], list[float]] = defaultdict(list)
+        self.schools: defaultdict[int | str, set[int]] = defaultdict(set)
         for guid, target in trace["targets"].items():
             # Misses carry no school. Use landed swings of this creature ID in the
             # same pull. Never group unrelated creatures with missing IDs.
@@ -551,6 +554,12 @@ def _replay_casts(trace, setup, ids, modeled, index, mobs, ground_hits):
     return casts, share, last_ground
 
 
+def _opening_ground(trace, setup, last_ground):
+    ground_left = max(0.0, setup.ground_ticks * setup.ground_interval + last_ground) if last_ground is not None else 0.0
+    prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
+    return ground_left, prior
+
+
 def _replay_start(trace, cond, setup, ids, modeled, last_ground):
     """ps.Start from the pull's carried-in auras, cooldowns and mana for recorded_pull."""
     carry = trace["carry_in"]
@@ -559,8 +568,7 @@ def _replay_start(trace, cond, setup, ids, modeled, last_ground):
     shield = auras.get(SHIELD) or {}
     redoubt = auras.get("Redoubt") or {}
     refund = carry["last_mana_gains"].get("Shield Specialization")
-    ground_left = max(0.0, setup.ground_ticks * setup.ground_interval + last_ground) if last_ground is not None else 0.0
-    prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
+    ground_left, prior = _opening_ground(trace, setup, last_ground)
     light = auras.get("Light's Fury", {})
     bulwark = auras.get(ps.BULWARK, {})
     return ps.Start(
@@ -592,7 +600,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     behind_share is the chance that a swing with no recorded position comes from behind you; by default the
     pull's placed swings shrunk toward its band's share (pull_rules.pull_behind).
     dual_wield holds the creature ids with a weapon in each hand (enemy_profiles)."""
-    notes = []
+    notes: list[str] = []
     setup, modeled = _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_bases,
                                    swing_seconds, notes)
     mobs, index, ground_hits, behind_share = _replay_mobs(trace, setup, behind_share, dual_wield, notes)
@@ -851,7 +859,7 @@ def opening_swing_check(row, setup, encounter, start, runs, seed):
     died = (row["native"].get("health") or {}).get("died") and any(
         hit.get("killing") for hit in trace["incoming_damage"])
     return dict(maximum=cap, log_min=0.0 if died else trace["lowest_share"],
-                simulated_min=lowest_stats([r.lowest_share for r in trials]))
+                simulated_min=trial_lowest_stats(trials))
 
 
 def weapon_check(setup, bounds, encounter, start, casts, runs, seed):
@@ -882,15 +890,14 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             setup = replace(setup, recorded_block_value=None)
         encounter = validation_encounter(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
-        lowest = lowest_stats([r.lowest_share for r in results])
+        lowest = trial_lowest_stats(results)
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
         fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,
                               wisdom_judged_mana=0)
         fixed_encounter = replace(encounter, mana_events=recorded_mana_events(trace, setup, fixed=True))
         fixed = ps.Pull(fixed_setup, fixed_encounter, start, casts=row["casts"], seed=seed).run()
-        issues = Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
-                         for r in results for _, name, what in r.issues)
+        issues = cast_issues(results)
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),

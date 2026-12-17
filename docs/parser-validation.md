@@ -66,6 +66,30 @@ information unavailable to a prediction. It raised matched mean absolute error f
 and the expected count reaching zero from 1.23 to 1.41. Keep the current decisions. The remaining question
 is when a healer stops casting on the tank for longer than a single cast.
 
+## Time left after a pack drops to one enemy, 17 December 2026
+
+The save written on 16 December at 23:23 local time held 16 dungeon recaps. All 16 reported plain plates,
+an uncertain attacker count and secret mana. Only the peak and last counts were saved. The instance probe
+counted five UNIT_DIED events in 38 seconds and identified the first as a player. An event alone cannot
+establish an enemy death. A plate disappearing can also mean that the enemy went out of sight.
+
+To test timing with perfect death observations, use the recorded deaths or killing blows in the level 52
+history (rotation_cumulative.weigh and death_time). Keep trash packs with at least two enemies, all death
+times known by one second after the recorded end, and all arrivals by the second-to-last death. Of 546
+such packs, 496 had at least 20 earlier examples in the same band from earlier sessions. The minimum of 20
+is a sample-size judgement. At the second-to-last death predict seconds until the last death. Absolute
+errors are level weighted. Counts of errors around five seconds are unweighted.
+
+| Estimate | 2 to 4 attackers (259) | 5 or more (237) | All (496) | Wrong side of 5 s |
+|---|---:|---:|---:|---:|
+| Earlier median duration minus elapsed time, at least zero | 5.24 | 9.74 | 7.76 | 254 |
+| Earlier median time between the last two deaths | 2.74 | 2.15 | 2.41 | 178 |
+| Elapsed time divided by deaths so far | 9.10 | 5.03 | 6.82 | 278 |
+
+No last enemy lasted 40 seconds after the preceding death. This is the threshold for holding off Wisdom when
+mana is hidden. Earlier packs' median time was more accurate than the kill rate, but real count changes could
+not be replayed and the test measured no gain in survival or threat. Leave the live orders unchanged.
+
 ## How much lowest health varies within a pull, 17 December 2026
 
 Snapshot 275 exports, Windows Eastern time. Leave TZ unset on this Windows host for log measurements.

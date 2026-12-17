@@ -81,7 +81,6 @@ module = [
     "pipeline.parse_combatlog",
     "pipeline.pull_alternatives",
     "pipeline.pull_chain",
-    "pipeline.pull_replay",
     "pipeline.recorded_encounters",
     "pipeline.run_trials",
     "pipeline.seal_comparison",

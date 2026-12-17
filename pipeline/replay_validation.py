@@ -1,6 +1,8 @@
 """Compare simulated outcomes with recorded damage, mana, threat and healing."""
 from collections import Counter
 import statistics
+import re
+import typing
 
 from pipeline import forecast_accuracy
 from model import pull_sim as ps
@@ -472,6 +474,16 @@ def _sheet_lines(result, done):
     lines += _regen_lines(done)
     lines += replay_mana.exit_lines(done)
     return lines
+
+
+def trial_lowest_stats(results):
+    # The validation replay tracks health in every trial.
+    return lowest_stats([typing.cast(float, r.lowest_share) for r in results])
+
+
+def cast_issues(results):
+    return Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
+                   for r in results for _, name, what in r.issues)
 
 
 def lowest_stats(values: list[float]) -> dict[str, float]:
