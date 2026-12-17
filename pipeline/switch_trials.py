@@ -3,7 +3,7 @@ import math
 import statistics
 from dataclasses import replace
 
-from pipeline.live_encounters import LOW_HEALTH
+from pipeline.live_encounters import LOW_HEALTH, SAVE_SHARE
 from pipeline import pull_replay as replay
 from pipeline.replay_experiment import BANDS
 from pipeline import recordings
@@ -179,8 +179,8 @@ def experiment_row(orders, runs):
         if grouped:
             for save in SAVE_LEVELS:
                 out["save"][str(save)] = play(Auto(policies, 0.0, save))
-            out["urgent_first"] = play(Auto(policies, LOW_HEALTH, 0.8, survival_first=False))
-            out["survival_first"] = play(Auto(policies, LOW_HEALTH, 0.8, survival_first=True))
+            out["urgent_first"] = play(Auto(policies, LOW_HEALTH, SAVE_SHARE, survival_first=False))
+            out["survival_first"] = play(Auto(policies, LOW_HEALTH, SAVE_SHARE, survival_first=True))
         else:
             solo = finite(trace, encounter)
             if solo is not None:

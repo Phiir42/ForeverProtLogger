@@ -23,6 +23,8 @@ Open, in order:
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
+   `talent_path.py` stays: it is the only talent search with `--nearby` and the only one that needs no recorded
+   history. Retire it with the rate model's talent fights.
 4. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
 
 ## Verification

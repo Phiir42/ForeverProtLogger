@@ -542,6 +542,8 @@ JUSTICE_PLACES = ("first", "early", "last", "low")
 # objective switch thresholds"): the addon can already show a change at this line. RotationAdvice.lua's LOW_HEALTH
 # (tests/test_lua_constants.py).
 LOW_HEALTH = 0.50
+# Sustain below this share of your threat makes the addon's group mode "Save mana": RotationAdvice.lua's SAVE_SHARE.
+SAVE_SHARE = 0.80
 
 
 def with_justice(order, place):

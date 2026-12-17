@@ -4,7 +4,6 @@ import re
 import unittest
 
 import checkout_paths  # noqa: F401
-from pipeline import advice_trials
 from pipeline import live_encounters
 
 ADDON = Path(__file__).resolve().parents[1] / "addon" / "ForeverProtLogger"
@@ -27,7 +26,7 @@ class LuaCopies(unittest.TestCase):
         self.assertEqual(live_encounters.LOW_HEALTH, lua_number("RotationAdvice.lua", "LOW_HEALTH"))
 
     def test_save_share(self):
-        self.assertEqual(advice_trials.SAVE_SHARE, lua_number("RotationAdvice.lua", "SAVE_SHARE"))
+        self.assertEqual(live_encounters.SAVE_SHARE, lua_number("RotationAdvice.lua", "SAVE_SHARE"))
 
 
 if __name__ == "__main__":

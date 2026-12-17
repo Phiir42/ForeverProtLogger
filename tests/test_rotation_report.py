@@ -449,7 +449,7 @@ class RotationComparison(unittest.TestCase):
         self.assertIn(57, [row["index"] for row in large])
         def casts(rows, name):
             return sum(1 for row in rows for _, cast in row["actual"]["casts"]
-                       if cast == name or cast.startswith(name + " (Rank "))
+                       if cast == name or name == rr.GROUND and cast.startswith(name + " (Rank "))
         self.assertEqual(casts(large, rr.GROUND), 37)
         boss = profiles["Gahz'rilla"]["pulls"][0]
         self.assertEqual(casts([boss], rr.JUDGE), 4)
