@@ -751,7 +751,18 @@ def fixed_table(values):
                judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
                hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
                judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, level_crit=0.0)
-    return lambda level: row
+    return FixedTable(row)
+
+
+class FixedTable:
+    """The same hit table row at every enemy level. A class, not a closure, so a Setup pickles to sim_pool's
+    worker processes."""
+
+    def __init__(self, row):
+        self.row = row
+
+    def __call__(self, mob_level):
+        return self.row
 
 
 def formula_table(level, hit, crit, expertise=0.0):
@@ -762,14 +773,24 @@ def formula_table(level, hit, crit, expertise=0.0):
     rule gives 581 and the sheet alone 493 (fit 0.051 +/- 0.007 per point); Holy Strike 77 against 76 and 65;
     Seal of Fury 460 against 445 and 376 (docs/parser-validation.md, "Crit against lower-level enemies").
     Judgement has its own term (JUDGE_CRIT); Consecration, Exorcism and Hammer of Wrath keep the sheet's."""
-    from model import ability_formulas as af
-    rows = {}
+    return FormulaTable(level, hit, crit, expertise)
 
-    def table(mob_level):
-        row = rows.get(mob_level)
+
+class FormulaTable:
+    """formula_table's rows per enemy level, made on first use. A class, not a closure, so a Setup pickles to
+    sim_pool's worker processes."""
+
+    def __init__(self, level, hit, crit, expertise):
+        self.level, self.hit, self.crit, self.expertise = level, hit, crit, expertise
+        self.rows = {}
+
+    def __call__(self, mob_level):
+        from model import ability_formulas as af
+        row = self.rows.get(mob_level)
         if row is None:
-            t = af.hit_table(level, mob_level, hit, crit, expertise)
-            row = rows[mob_level] = dict(
+            level = self.level
+            t = af.hit_table(level, mob_level, self.hit, self.crit, self.expertise)
+            row = self.rows[mob_level] = dict(
                 own_miss=max(0.0, t["OWN_MISS"]) / 100, mob_dodge=max(0.0, t["MOB_DODGE"]) / 100,
                 mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
                 judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
@@ -777,7 +798,6 @@ def formula_table(level, hit, crit, expertise=0.0):
                 judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100,
                 level_crit=LEVEL_CRIT_PER_POINT * 5 * (level - mob_level) / 100)
         return row
-    return table
 
 
 def swings_lost(move_share, speed, move_seconds=2.0):

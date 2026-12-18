@@ -11,6 +11,7 @@ from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay re
 )
 from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
+from pipeline import sim_pool
 
 ps, rt = replay.ps, replay.theory
 
@@ -165,8 +166,9 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
     scored = all(enc.healer is not None for _, (_, enc, _) in cases)
     cost = cost_var = mana_total = group = 0.
     samples = []
-    for i, (weight, (sheet, enc, start)) in enumerate(cases):
-        results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs)
+    batches = sim_pool.simulate_many((sheet, enc, start, policy, (), runs, seed + i * runs)
+                                     for i, (_, (sheet, enc, start)) in enumerate(cases))
+    for (weight, (sheet, enc, start)), results in zip(cases, batches):
         if scored and results[0].health_min is not None:
             per_s = group_swing_rate(enc)
             values = survival_costs(results, enc, sheet.char["HP"])
