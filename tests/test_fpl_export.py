@@ -114,6 +114,14 @@ class EnchantRead(unittest.TestCase):
 
 
 class ClassifyAuras(unittest.TestCase):
+    def test_water_walking_does_not_block_the_export_or_change_stats(self):
+        text = "Allows walking over water and water-like surfaces."
+        snap = dict(auras=[aura(11319, "Water Walking", text, mine=True, source="player")])
+        record, = fpl_buffs.classify_auras(snap, CONSTS, {})
+        self.assertEqual((record["kind"], record["effects"]), ("none", {}))
+        with self.assertRaises(fpl_buffs.UnknownBuffs):
+            fpl_buffs.classify_auras(dict(auras=[aura(990001, "Water Walking", text)]), CONSTS, {})
+
     def test_the_prep_lists_consumables_export_as_consumables(self):
         snap = dict(auras=[aura(1310077, "Holy Power", "Increases Holy spell damage by up to 40."),
                            aura(17539, "Greater Arcane Elixir", "Increases spell damage by up to 35."),
