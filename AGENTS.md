@@ -55,8 +55,8 @@ Chris owns the project and plays the character. These rules come from his decisi
 Workflow:
 
 - Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
-  on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what was merged afterwards. Don't post
-  approval requests for merges.
+  on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what
+  was merged afterwards. Don't post approval requests for merges.
 - Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
   passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
 - Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
@@ -149,8 +149,8 @@ the pull request opening, and small changes merged within 15 minutes.
   the diff, with no independent review and no score build. Full route: a change to the advice, a score or the addon's
   Lua gets the independent review and one before/after score build. A Python change under `model/` or `pipeline/`
   takes the light route only when the before/after build shows identical tables; say so in the pull request.
-- Run before/after score builds in the cloud on the staged inputs, beside the review, not on the PC.
-
+- Run before/after score builds in the cloud on the staged inputs, beside the review, not on the PC
+  (`tools/score_compare.py`).
 - Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
   request that it fails without the fix. This includes every failure a review reports.
 - A change to a simulator, scoring or data-format mechanic ships with tests of its invariants before the pull request
@@ -163,12 +163,13 @@ the pull request opening, and small changes merged within 15 minutes.
   again.
 - CI refuses a pull request that changes Python under `model/` or `pipeline/` without changing a file under `tests/`,
   unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
-- Run the before/after score build on the PC once per pull request, on the head the review passed.
+- Run the before/after score build once per pull request, on the head the review passed.
 
 ## Review
 
-Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex
-(GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews Codex's.
+Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md):
+Codex (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews
+Codex's.
 The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
 on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure.
 

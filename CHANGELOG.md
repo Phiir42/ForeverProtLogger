@@ -6,7 +6,8 @@
   tests, tools and code changes whose generated tables stay byte-identical merge on `gate` and the author's review;
   changes to advice, scores or Lua get the independent review and one before/after score build, run in the cloud.
   `tests/change_guard.py` reads changed paths NUL-separated and stops when a git command fails; `tools/review.sh`
-  reads every page of earlier reviews and tells the reviewer when GitHub could not be read.
+  reads every page of earlier reviews and tells the reviewer when GitHub could not be read. `tools/score_compare.py`
+  builds the score table for two commits at once on staged inputs and reports whether they are byte-identical.
 - AGENTS.md "Fixing bugs": a fix starts with a test that fails without it, a changed mechanic ships with tests of its
   invariants, and a part that keeps failing review moves to its own pull request. CI refuses a pull request that
   changes Python under `model/` or `pipeline/` without a test change or a `No-test-change:` reason
