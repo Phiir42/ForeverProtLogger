@@ -154,3 +154,5 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The scripts run from this checkout. The service keeps it at the newest commit of its upstream branch (see [hands-off service](#hands-off-service-fpl_servicepy)).
+
+The simulator trials of the score build and the rotation comparison (`live_encounters.measure`) run on a pool of worker processes (`pipeline/sim_pool.py`), one fewer than the CPUs and at most 8. Set `FPL_SIM_WORKERS` to change the number; `FPL_SIM_WORKERS=1` runs them in the build's own process. The results are the same for any number of workers.

@@ -16,6 +16,10 @@
 
 ## 2026-12-18
 
+- The event simulator's trials in `live_encounters.measure` (97% of the item score build, profiled on the staged
+  18 December inputs) run on worker processes (`pipeline/sim_pool.py`): one fewer than the CPUs, at most 8, or
+  `FPL_SIM_WORKERS`. The runs of each call are cut into pieces of consecutive seeds and come back in order, so every
+  result is the same as before. The hit tables are classes instead of closures so that a sheet pickles.
 - `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does
   meanwhile, in `.claude/pending-jobs.json` (not committed). The Stop hook in `.claude/settings.json` runs it and
   refuses to end a turn while a recorded job is open, unless the thread recorded why nothing independent is left.
