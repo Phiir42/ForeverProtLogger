@@ -381,7 +381,7 @@ def refresh(cfg, db, sv, root=ROOT):
     _update_sessions(cfg, zones, sessions)
     for session in sessions.values():
         # Archived logs may no longer be available to verify the final cost.
-        if session["fingerprint"][-1] != "mana-boundaries-1":
+        if "mana-boundaries-1" not in session["fingerprint"]:
             for row in session["rows"]:
                 row["end"] = None
     rows = [r for s in sessions.values() for r in s["rows"]]

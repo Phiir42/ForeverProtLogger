@@ -136,15 +136,6 @@ class KindProfiles(unittest.TestCase):
         swing = rotation_observations._swing(event, WOLF)
         trace = dict(incoming=[dict(swing, t=0)], targets={WOLF: {}})
         self.assertTrue(history_store.health_record(trace, WOLF, dict(first=0))["offhand"])
-        trace["incoming_damage"] = [dict(t=2, target=WOLF, ogre_contact=True), dict(t=3, target=WOLF),
-                                    dict(t=4, target="other", ogre_contact=True)]
-        self.assertEqual(history_store.special_contacts(trace, WOLF), [2])
-        # A session whose log is gone keeps its rows when the fingerprint changes.
-        from unittest.mock import patch
-        kept = {"2026-12-01T10:00:00": dict(fingerprint=["old"], rows=[dict(zone="BFD")])}
-        with patch.object(history_store.fpl_logs, "find_logs", return_value=[]):
-            history_store._update_sessions({}, {"BFD"}, kept)
-        self.assertEqual(kept["2026-12-01T10:00:00"]["rows"], [dict(zone="BFD")])
         event.sfx = ["ABSORB", "nil", "1", "100", "1"]
         self.assertFalse(rotation_observations._swing(event, WOLF).get("offhand"))
 
@@ -226,3 +217,43 @@ class KindProfiles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryRefresh(unittest.TestCase):
+    def test_special_contacts_are_the_enemys_flagged_hits(self):
+        from pipeline import history_store
+        trace = dict(incoming_damage=[dict(t=2, target=WOLF, ogre_contact=True), dict(t=3, target=WOLF),
+                                      dict(t=4, target="other", ogre_contact=True)])
+        self.assertEqual(history_store.special_contacts(trace, WOLF), [2])
+
+    def test_a_session_whose_log_is_gone_keeps_its_rows(self):
+        from unittest.mock import patch
+        from pipeline import history_store
+        kept = {"2026-12-01T10:00:00": dict(fingerprint=["old"], rows=[dict(zone="BFD")])}
+        with patch.object(history_store.fpl_logs, "find_logs", return_value=[]):
+            history_store._update_sessions({}, {"BFD"}, kept)
+        self.assertEqual(kept["2026-12-01T10:00:00"]["rows"], [dict(zone="BFD")])
+
+    def test_rescanned_sessions_keep_their_ending_mana(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from pipeline import history_store
+        tags = ["mana-boundaries-1", "special-contacts-1"]
+        sessions = {"a": dict(fingerprint=["x", *tags], rows=[dict(zone="BFD", end=500)]),
+                    "b": dict(fingerprint=["x", "spell-block-1"], rows=[dict(zone="BFD", end=400)])}
+        seen = {}
+
+        def stop(addons, rows, *args, **kw):
+            seen.update({r["end"]: True for r in rows})
+            raise StopIteration
+        with TemporaryDirectory() as folder:
+            Path(folder, "dungeon-history.json").write_text(json.dumps(dict(version=3, guid="G", sessions=sessions)))
+            with patch.object(history_store, "_update_sessions"), \
+                    patch.object(history_store.fpl_sv, "recorded_pulls", return_value=[]), \
+                    patch.object(history_store.fpl_logs, "match_pulls", side_effect=stop):
+                with self.assertRaises(StopIteration):
+                    cfg = dict(character=dict(guid="G"), export=dict(match_tolerance_s=1, min_match_cover=0))
+                    history_store.refresh(cfg, {}, None, Path(folder))
+        self.assertEqual(set(seen), {500, None})
