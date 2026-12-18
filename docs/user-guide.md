@@ -27,7 +27,7 @@ About 35 minutes after a dungeon run the PC writes a short review of it. After t
 
 `/fpl gear list` sorts the gear in your saved bags and bank. Wear means the item beats the worn one in every pull size. Keep names what it is for: the pull sizes or bosses it wins, swimming or another travel use, a profession tool, a best balanced or survival set, or the level it needs. Sell means it loses everywhere the PC scored it, and gives the vendor price. Hovering a bag item shows the same verdict in one tooltip line. The list is as new as the last gear score build.
 
-The PC compares complete sets on land. It checks distinct item copies, equip limits and set thresholds across all changed slots. Very large inventories use a limited search, marked in the output. Mana selects the most ending mana among sets with at least 95% of your equipped threat on average. Damage, threat and mana can still be compared when healing and absorbs cover incoming damage. Survival and balanced scoring require finite modeled time to death.
+The PC compares complete sets on land. It checks distinct item copies, equip limits and set thresholds across all changed slots. Very large inventories use a limited search, marked in the output. Mana selects the most ending mana among sets with at least 95% of your equipped threat on average. Measured survival uses Stamina equivalents. If any candidate lacks measurements, the PC compares all sets again on the recorded pull lengths. Survival then ranks sets by pulls with no net damage, then percentage change in time to death on the remaining pulls.
 
 The command and the **Best gear sets** section of the report compare whole
 loadouts. An earlier-gear warning means the comparison still uses the old

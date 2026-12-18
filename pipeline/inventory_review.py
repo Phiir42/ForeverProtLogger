@@ -55,6 +55,10 @@ def _row(item, cache, key_for):
     return "No gain in tested swaps or winning sets", result
 
 
+def _goal_unit(row):
+    return "measured" if row.get("measured") and row["goal"] == "survival" else row["goal"]
+
+
 def contribution_text(cache, inventory, key_for):
     """Quantify the largest gain per objective only when the variant identifies one saved copy."""
     def key(item):
@@ -70,7 +74,8 @@ def contribution_text(cache, inventory, key_for):
         variant = key(row)
         if variant and counts[variant] == 1:
             groups[variant].append(row)
-    labels = {"balanced": " Stamina equivalents", "survival": "% of equipped time to death",
+    labels = {"measured": " survival Stamina equivalents", "balanced": " Stamina equivalents",
+              "survival": "% of equipped time to death",
               "threat": "% of equipped threat", "damage": "% of equipped damage", "mana": " ending mana"}
     notes = {}
     for variant, rows in groups.items():
@@ -79,12 +84,12 @@ def contribution_text(cache, inventory, key_for):
             continue
         parts = []
         for goal, unit in labels.items():
-            gains = [round(r["best"], 9) - round(r["fallback"], 9) for r in rows if r["goal"] == goal]
+            gains = [round(r["best"], 9) - round(r["fallback"], 9) for r in rows if _goal_unit(r) == goal]
             if not gains:
                 continue
             value = max(gains)
             if not value:
-                parts.append(f"{goal} tied")
+                parts.append("survival tied" if goal == "measured" else f"{goal} tied")
             else:
                 parts.append(("under 0.01" if value < .01 else f"{value:.2f}") + unit)
         if parts:
@@ -103,7 +108,8 @@ def copy_lines(copies):
             "Pulls count the records behind the encounter. Cases count the modeled starting mana and duration pairs. "
             "Balanced uses Stamina equivalents, mana uses ending mana with at most 5% threat loss, "
             "and other goals use percent changes. Losses between percentages are percentage points (pp). "
-            "Survival first counts cases where healing and absorbs cover incoming damage, then compares time "
+            "Measured survival uses Stamina equivalents. Fallback survival first counts cases where healing "
+            "and absorbs cover incoming damage, then compares time "
             "to death on remaining cases. Limited searches can miss alternatives. "
             "Losses use unrounded scores. Small differences can be below model error. "
             "A tie can depend on keeping another copy. Do not add losses across items.", "",
@@ -111,7 +117,10 @@ def copy_lines(copies):
             "|---|---|---|---:|---:|---|---|---:|---:|---:|"]
     for row in sorted(copies, key=lambda r: (r["name"], r["source"], str(r["bag"]), str(r["slot"]), r["goal"])):
         goal = row["goal"]
-        suffix = "" if goal in ("balanced", "mana") else "%"
+        measured = goal == "survival" and row.get("measured")
+        suffix = "" if measured or goal in ("balanced", "mana") else "%"
+        if measured:
+            goal = "survival (Stamina equivalents)"
         best, fallback = row["best"], row["fallback"]
         diff = round(best, 9) - round(fallback, 9)
         loss = "Tie" if not diff else ("<0.01" if diff < .01 else f"{diff:.2f}") + (" pp" if suffix else "")
