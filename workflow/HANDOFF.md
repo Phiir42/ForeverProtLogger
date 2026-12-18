@@ -6,6 +6,17 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Scrolls and elixirs of one stat, 18 December 2026 (PR 405)
+
+Each single-stat scroll sits in its stat's elixir group (`config/consumables.yaml`; facts
+`consumable.armor_scroll_with_elixir`, `consumable.stat_scroll_with_elixir`), and `advice_data.regroup` puts kept
+groups back into the current config's groups. Open:
+
+- The Strength, Agility and Intellect pairs come from wowsims/forever only; confirm one in game or in a save.
+- Scroll of Spirit IV keeps its own group although Elixir of the Sages also gives Spirit (partial overlap).
+- The prep list counts a group as up while any of its buffs is on, so a Protection scroll up hides the stronger
+  Elixir of Greater Defense until the scroll ends.
+
 ## Aura change cost, 18 December 2026 (PR 401)
 
 - `live_encounters.swap_seconds` spreads an aura's gain evenly over the pull. Check that against recorded pulls (the
