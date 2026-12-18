@@ -5,6 +5,7 @@ import math
 import re
 
 from model import event_weights, item_lines
+from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE
 from model import model_modes as mm
 
 
@@ -32,8 +33,18 @@ def legal(plan, worn):
 
 
 def meets_floor(goal, metrics):
-    # A ratio of 0.95 gives -5.000000000000004 percent in floating point.
-    return goal != "mana" or round(metrics["threat"], 9) >= -5
+    """Compare the complete set with worn gear. Positive changes never count against either limit."""
+    if goal != "mana":
+        return True
+    if round(metrics.get("threat", -math.inf), 9) < -100 * VALUE_TOLERANCE:
+        return False
+    if metrics.get("measured"):
+        # gear_trials.stat_weights measures 100 * log(worn cost / new cost) per Stamina point.
+        step = metrics.get("stamina_log_cost")
+        if not step or step <= 0 or "survival" not in metrics:
+            return False
+        return round(metrics["survival"] * step + 100 * math.log1p(TAKEN_TOLERANCE), 9) >= 0
+    return round(metrics.get("mana_survival", metrics.get("survival", -math.inf)), 9) >= -100 * TAKEN_TOLERANCE
 
 
 def rank(goal, pair):
@@ -220,17 +231,21 @@ class _PlanScorer:
         groups = self._weapon_groups(plans)
         scores = [dict.fromkeys(self.available, 0.) for _ in plans]
         covered = [0] * len(plans)
+        # A covered baseline has no finite time to death. Preserve coverage on those pulls.
+        safety = [0.] * len(plans)
         for args, base, weight, scale in self.samples:
             for key, swaps in groups.items():
                 rows = self.model.model(c=self.chars[key], **args, swaps_only=True, threat_only=True,
                                         swaps=swaps)["swaps"]
                 for k, result in rows.items():
+                    safety[k] += _mana_survival(result, base)
                     covered[k] += _add_score(scores[k], result, base, args, weight, scale)
         for k, score in enumerate(scores):
             for goal in score:
                 count = len(self.samples) - covered[k] if goal == "survival" else len(self.samples)
                 if count:
                     score[goal] /= count
+            score["mana_survival"] = safety[k] / len(self.samples)
             if covered[k]:
                 score["covered_pulls"] = covered[k]
         return list(zip(plans, scores))
@@ -278,6 +293,7 @@ class _MeasuredPlans(_PlanScorer):
         for k, plan in enumerate(plans):
             threat, damage, _, spent = outcomes[k]
             scores.append((plan, dict(balanced=values[k], survival=survival[k], measured=True,
+                                      stamina_log_cost=self.inputs["event_weights"].get("stamina_log_cost"),
                                       threat=100 * threat / reference["threat"],
                                       damage=100 * damage / reference["dps"], mana=-spent)))
         return scores
@@ -302,6 +318,15 @@ def _rank_plans(model, data, inputs, pulls, inventory, worn):
     samples, available = _plan_samples(model, inputs, pulls, chars, uses)
     evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
     return search(inventory, worn, evaluate, len(samples)), available
+
+
+def _mana_survival(result, base):
+    """Percent change in time to death. A fully covered pull cannot offset losses on other pulls."""
+    if result["net_dtps"] <= NET_DTPS_EPSILON:
+        return 0.
+    if base["net_dtps"] <= NET_DTPS_EPSILON:
+        return -math.inf
+    return 100 * math.expm1((result["ln_ttd"] - base["ln_ttd"]) / 100)
 
 
 def _add_score(score, result, base, args, weight, scale):

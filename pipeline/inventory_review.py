@@ -106,7 +106,7 @@ def copy_lines(copies):
             "Each row excludes one saved copy from every slot and compares the best tested sets for the same goal. "
             "The fallback can keep the worn gear. Both scores are changes from worn gear. "
             "Pulls count the records behind the encounter. Cases count the modeled starting mana and duration pairs. "
-            "Balanced uses Stamina equivalents, mana uses ending mana with at most 5% threat loss, "
+            "Balanced uses Stamina equivalents, mana limits survival loss to 2% and threat loss to 1%, "
             "and other goals use percent changes. Losses between percentages are percentage points (pp). "
             "Measured survival uses Stamina equivalents. Fallback survival first counts cases where healing "
             "and absorbs cover incoming damage, then compares time "

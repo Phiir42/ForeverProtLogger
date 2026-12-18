@@ -82,7 +82,7 @@ class GearSets(unittest.TestCase):
 
         def search(options, *args):
             return [((o,), dict(mana=gain, threat=threat, damage=0, survival=0, balanced=0))
-                    for o, gain, threat in zip(options, (30, 25, 15), (0, -6, -5))], False
+                    for o, gain, threat in zip(options, (30, 25, 15), (0, -1.01, -1))], False
 
         self.items["bank"].append(dict(self.back, name="Third cape"))
         self.data["_compare_copies"] = True

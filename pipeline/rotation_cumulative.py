@@ -8,6 +8,7 @@ import math
 from statistics import median
 
 from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS, band_of  # noqa: F401  (history.PACKS etc.)
+from model.gear_limits import TAKEN_TOLERANCE, VALUE_TOLERANCE  # noqa: F401 (shared decision margins)
 from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 from pipeline import upcoming_dungeons
 
@@ -19,14 +20,6 @@ JUDGE, SWIFT = "Judgement", "Swift Judgement"
 LEVEL_GAP = 5       # fpl_refresh passes over runs whose enemies are more than this far below the character
 MIN_WEIGHT = 5.0    # weighted pulls a band needs before its order comes from here
 SHAPES = 24         # fight shapes simulated per band
-# Plans whose damage taken differs by less than this share count as equal for survival. A judgement, not a
-# measurement: the rotation controls 7 to 18% of the damage taken, and a 2% difference is below the pull-to-pull
-# spread of the healing received.
-TAKEN_TOLERANCE = 0.02
-# The separate joint gear search ties threat within this share. Reordering the same abilities
-# moves threat by under 1% in every band, well inside the
-# formulas' 5 to 19% error against the logs (docs/parser-validation.md).
-VALUE_TOLERANCE = 0.01
 MAX_MOBS = 8
 # Enemy hit size before armor grows by this share of its log per level: the pooled level curve of
 # enemy_profiles.level_curve, 0.04637 on the 36 logs of 7 November to 15 December 2026 (enemy-scan.json of 15

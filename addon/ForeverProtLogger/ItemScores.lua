@@ -237,7 +237,7 @@ function ns.showGear(say, goal, encounter)
     if current == false then say(why .. " " .. RELOAD_AGAIN) end
     say(cache.zone .. " on land, " .. goal .. " sets from snapshot #" .. cache.snapshot_id
         .. (cache.bank_time and " and saved bank." or "."))
-    if goal == "mana" then say("Most ending mana with at least 95% of equipped threat on average.") end
+    if goal == "mana" then say("Most ending mana within survival and threat limits (2% and 1% loss).") end
     local db = ForeverProtLoggerDB or {}
     local bank = db.bank or {}
     local snapshots = db.snapshots or {}
