@@ -317,6 +317,31 @@ class Rules(unittest.TestCase):
         self.assertGreater(runs[0].at_risk, 0)
         self.assertAlmostEqual(runs[0].at_risk, runs[1].at_risk)
 
+    def test_ogre_expiry_comes_before_a_heal_at_the_same_second(self):
+        # The stack from 1 s ends at 31 s: the heal then fills the 1,000 maximum, and 3 health is left at 32 s.
+        enc = ps.Encounter(mobs=mobs(swing=0, leave=34, swing_times=(1,), swing_outcomes=("hit",)), max_seconds=34,
+                           heal_per_second=0, other_hits=((32, 897),), party_heals=((31, 400),))
+        r = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, ps.Start(mana=0, seal=None, health=500))
+        self.assertIsNone(r.died_at)
+        self.assertAlmostEqual(r.health_min, 3)
+
+    def test_group_seconds_above_match_a_fine_sampling(self):
+        from types import SimpleNamespace
+        party = ps.PartyDamage((2.0, 5.5, 7.0), (300.0, 900.0, 1000.0), 8.0, 40.0)
+        rival = ps.PartyDamage((1.0, 4.0, 6.5), (100.0, 600.0, 800.0), 9.0, 120.0)
+        share, now, to = 0.6, 0.5, 14.0
+        for threat in (0.0, 600.0, 1200.0, 2500.0):
+            sim = SimpleNamespace(mobs=[SimpleNamespace(party=party, rival=rival)], group_threat=[150.0],
+                                  threat=[threat], rate=[20.0], enc=SimpleNamespace(rival_tps=5.0))
+            exact = ps.Pull._seconds_above(sim, 0, now, to, share)
+            step, n = 1e-4, int((to - now) / 1e-4)
+
+            def excess(t):
+                return (150.0 + share * (party.delivered(t) - party.delivered(now)) + rival.delivered(t)
+                        + (5.0 + 20.0 * share) * (t - now) - 1.1 * threat)
+            sampled = sum(step for k in range(n) if excess(now + (k + 0.5) * step) > 0)
+            self.assertAlmostEqual(exact, sampled, delta=1e-3, msg=threat)
+
     def test_ogre_stacks_move_the_healers_maximum(self):
         from types import SimpleNamespace
         from model.pull_incoming import EnemyActions
