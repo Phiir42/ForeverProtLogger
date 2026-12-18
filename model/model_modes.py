@@ -6,7 +6,7 @@ import json
 import re
 
 from model import enchants
-from model.item_lines import EYE_LINE, eye_note, has_eye, movement_line, movement_stats
+from model.item_lines import EYE_LINE, PROFESSION_ONLY, eye_note, has_eye, movement_line, movement_stats
 from model import item_effects
 from model import event_weights
 
@@ -811,6 +811,8 @@ def _gear_options(data, d, slots, equipped, general, inventory):
     scan = _OptionScan(equipped, sets, resolve, d, general, inventory)
     unusable, refusals = [], scan.refusals
     for i, (r, where) in enumerate(cands):
+        if r.get("item_id") in PROFESSION_ONLY:
+            continue
         replacement_slot = r.get("_replacement_slot")
         ss = [replacement_slot] if replacement_slot is not None else slots.get(r.get("equip_loc") or "")
         if not ss:

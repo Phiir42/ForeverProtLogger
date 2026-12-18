@@ -36,6 +36,10 @@ class VerdictTest(unittest.TestCase):
     def run_one(self, record, table):
         return iv.verdict(record, table, record["link"])
 
+    def test_smelting_is_the_only_use_even_against_an_empty_slot(self):
+        table = cache({"a": {"scores": scores(20, 20, 20, 20)}})
+        self.assertEqual(self.run_one(item("a", item_id=5199), table), ("Keep", "smelting"))
+
     def test_wins_every_pull_size_is_wear(self):
         table = cache({"a": {"scores": scores(2, 3, 4, -1)}})
         self.assertEqual(self.run_one(item("a"), table), ("Wear", "replaces Worn Cloak"))
@@ -119,6 +123,12 @@ class VerdictAddonTest(unittest.TestCase):
         g = self.game.G
         return [g[f"{name}TextLeft{i}"].GetText(g[f"{name}TextLeft{i}"]) for i in range(1, tip.NumLines(tip) + 1)]
 
+    def test_smelting_pants_tooltip_before_first_bag_scan(self):
+        for link in ("|Hitem:5199|h[Pants]|h", self.link.replace("19509", "5199")):
+            entry = self.game.ns.itemVerdicts.verdictFor(link)
+            self.assertIsNotNone(entry)
+            self.assertEqual((entry.verdict, entry.why), ("Keep", "smelting"))
+
     def test_tooltip_line_once(self):
         g = self.game.G
         tip = g.GameTooltip
@@ -127,6 +137,15 @@ class VerdictAddonTest(unittest.TestCase):
         g.FPLTestVerdictCall(tip, data)
         g.FPLTestVerdictCall(tip, data)
         self.assertEqual(self.lines(tip).count("FPL: Sell (69s 76c)"), 1)
+
+    def test_smelting_pants_override_an_old_sell_verdict_without_changing_other_items(self):
+        saved = self.game.G.FPLGearScores.verdicts
+        saved["item:5199:1:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="Smelting Pants", verdict="Sell", sell=10000, where="bank"))
+        lines = []
+        self.game.ns.showVerdicts(lines.append)
+        self.assertIn("  Keep: Smelting Pants (smelting) [bank]", lines)
+        self.assertIn("  Selling all Sell items: 69s 76c", lines)
 
     def test_list_command(self):
         said = []

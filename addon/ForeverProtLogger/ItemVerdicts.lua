@@ -13,9 +13,11 @@ local function text(entry)
 end
 
 local function verdictFor(link)
+    local key = itemKey(link)
+    local profession = E.professionOnly(key)
+    if profession then return { verdict = "Keep", why = profession } end
     local cache = FPLGearScores
     if type(cache) ~= "table" or type(cache.verdicts) ~= "table" then return nil end
-    local key = itemKey(link)
     local entry = key and cache.verdicts[key]
     if type(entry) == "table" and COLORS[entry.verdict] then return entry end
 end
@@ -73,8 +75,11 @@ function ns.showVerdicts(say)
         return
     end
     local rows, total = {}, 0
-    for _, entry in pairs(cache.verdicts) do
-        if type(entry) == "table" and ORDER[entry.verdict] then
+    for key, saved in pairs(cache.verdicts) do
+        if type(saved) == "table" and ORDER[saved.verdict] then
+            local profession = E.professionOnly(key)
+            local entry = profession and { name = saved.name, where = saved.where, verdict = "Keep", why = profession }
+                or saved
             rows[#rows + 1] = entry
             if entry.verdict == "Sell" then total = total + (tonumber(entry.sell) or 0) end
         end

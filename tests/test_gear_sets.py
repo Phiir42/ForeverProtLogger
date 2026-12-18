@@ -63,6 +63,24 @@ class GearSets(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertTrue(all(r["fallback"] == 0 and r["best"] == plan["delta"] for r in rows))
 
+    def test_smelting_pants_never_enter_combat_sets(self):
+        self.items["slots"]["INVTYPE_LEGS"] = [7]
+        pants = item("Smelting Pants", "INVTYPE_LEGS", item_id=5199, Stamina=80, Spirit=5)
+        self.items.update(bags=[], bank=[pants])
+        for measured in (False, True):
+            if measured:
+                from test_encounter_scores import measured_items
+                measured_items(self.data)
+            for sets_only in (False, True):
+                result = score_profile(m, self.data, {}, self.pulls, sets_only=sets_only)
+                gear = result if sets_only else result["gear"]
+                self.assertEqual(gear["tested"], 0)
+                self.assertFalse(gear["selected"])
+                if not sets_only:
+                    self.assertFalse(result["rows"])
+        pants["item_id"] = 51990
+        self.assertEqual(self.score()["slots"], [7])
+
     def test_small_mana_changes_retain_the_sign(self):
         from model import gear_sets
         self.assertEqual([gear_sets.mana_change(n) for n in [0, .001, -.001, .2, -1.4, 100]],

@@ -1,6 +1,8 @@
 """Summarize saved inventory against the scored swaps and complete sets for a PC gear report."""
 from collections import Counter, defaultdict
 
+from model.item_lines import PROFESSION_ONLY
+
 
 def _cell(value):
     return " ".join(str(value).split()).replace("|", "&#124;")
@@ -18,6 +20,8 @@ def _comparisons(scores, profiles):
 def _row(item, cache, key_for):
     """(verdict, comparison) for one bag item: whether a tested set wears it and why not, and its best score change
     against worn gear for any profile. An item whose link has no known variant gets "Unknown variant"."""
+    if profession := PROFESSION_ONLY.get(item.get("item_id")):
+        return f"Keep for {profession}", "No combat comparison"
     try:
         key = key_for(item.get("link"))
     except ValueError:
@@ -43,16 +47,21 @@ def _row(item, cache, key_for):
         return "Incomplete swap coverage", result
     if not round(best[0], 2):
         return "Tied at displayed precision", result
+    return _other_uses(item, scores, cache, key), result
+
+
+def _other_uses(item, scores, cache, key):
+    """Why a negative swap may still be worth keeping."""
     if item.get("set_id") or item.get("set_name"):
-        return "Check other set combinations", result
+        return "Check other set combinations"
     if (item.get("unscored") or item.get("use_effect") or item.get("enchant_partial")
             or any(s.get("caveats") or s.get("scenarios") for s in scores.values())):
-        return "Check special uses", result
-    if not all((p.get("gear") or {}).get("exact") for p in profiles):
-        return "Set search incomplete", result
+        return "Check special uses"
+    if not all((p.get("gear") or {}).get("exact") for p in cache["profiles"]):
+        return "Set search incomplete"
     if any(worn.get("key") == key for worn in cache["equipped"].values()):
-        return "Same variant as equipped", result
-    return "No gain in tested swaps or winning sets", result
+        return "Same variant as equipped"
+    return "No gain in tested swaps or winning sets"
 
 
 def _goal_unit(row):

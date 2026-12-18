@@ -922,7 +922,7 @@ local function onItem(tooltip, data)
         or type(cache.profiles) ~= "table" or type(cache.equipped) ~= "table" then return end
     local link = displayedLink(tooltip, data)
     local key = itemKey(link)
-    if not key then return end
+    if not key or E.professionOnly(key) then return end
     -- The character pane names its slot; that wins over a bag copy of the same item in the table.
     local wornSlot = inventorySlot(tooltip)
     -- The pane shows what is worn now. When that is not the item the table was built with, score it as a

@@ -18,6 +18,9 @@ class InventoryReview(unittest.TestCase):
         inventory = dict(bags=[dict(self.item, **changes)], bags_scanned=True)
         return "\n".join(review.lines(self.cache, inventory, scores.item_key))
 
+    def test_smelting_pants_have_a_profession_reason_instead_of_missing_scores(self):
+        self.assertIn("Keep for smelting", self.text(item_id=5199, link="item:5199:0"))
+
     def test_best_adjustment_is_not_necessarily_the_best_swap(self):
         self.scores[1]["scenarios"] = [dict(label="underwater", value=8)]
         self.assertIn("-2.00 for Solo, underwater", self.text())
