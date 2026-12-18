@@ -128,6 +128,35 @@ and lowest health are the survival scores.
 - Keep local game logs, SavedVariables and generated `inputs/` data out of commits and review packets: the repository
   is public. Tests use the anonymised fixtures under `tests/fixtures/`.
 
+## Fixing bugs
+
+In December five model pull requests took 18 review rounds and 15 to 122 minutes from opening to merge, and most
+repeated rounds found bugs that the previous fix had introduced. A review itself takes about 4 minutes; the time went
+into waiting and repeated fixes. The targets are one or two review rounds, a review that starts within a minute of
+the pull request opening, and small changes merged within 15 minutes.
+
+- Launch the review as soon as the pull request opens. Never hold it back for a timing or score build: those run
+  beside the review or later.
+- Only failures block a merge. Fix a suggestion in the same pull request only when it takes minutes and needs no new
+  mechanic; otherwise record it in the [handoff](workflow/HANDOFF.md). After a round with no failure, merge without
+  another review.
+- One complete mechanic per pull request, branched from master. Don't start a pull request on top of one still in
+  review.
+
+- Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
+  request that it fails without the fix. This includes every failure a review reports.
+- A change to a simulator, scoring or data-format mechanic ships with tests of its invariants before the pull request
+  opens: unrelated events (an extra wake) leave every result unchanged; paired trials with and without the change
+  differ only by it; a new data format keeps the rows the old one had; a value that a cache stores is rebuilt when
+  its inputs change.
+- Before pushing a fix, list every reader of each field or function the fix changes and check each one, and look for
+  the same kind of bug in the rest of the mechanic, not only the reported case.
+- When a part of a pull request keeps failing review, take it out into its own pull request instead of patching it
+  again.
+- CI refuses a pull request that changes Python under `model/` or `pipeline/` without changing a file under `tests/`,
+  unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
+- Run the before/after score build on the PC once per pull request, on the head the review passed.
+
 ## Review
 
 Every pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex

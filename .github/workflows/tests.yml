@@ -42,6 +42,12 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: python3 tests/baseline_guard.py "$BASE"
+      # A pull request that changes model/ or pipeline/ changes a test too, or states why not (tests/change_guard.py).
+      - name: test change guard
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tests/change_guard.py "$BASE"
 
   quick:
     # windows-latest with 3.11 is the owner's PC, and its service runs the fast tests there before installing.

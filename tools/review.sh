@@ -33,8 +33,18 @@ git -C "$WT" checkout -q --detach "review-pr-$PR" || { echo "could not check out
 [ "$(git -C "$WT" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse "review-pr-$PR")" ] || {
   echo "$WT is not at pull request $PR's head"; exit 1; }
 HEAD=$(git -C "$WT" rev-parse --short HEAD); BASE=$(git -C "$WT" merge-base HEAD origin/master | cut -c1-7)
+# Earlier reviews of this pull request, so the reviewer can say which failures a later fix caused (REVIEW.md).
+EARLIER="${REPORT%.md}-earlier.md"
+gh api "repos/Phiir42/ForeverProtLogger/issues/$PR/comments?per_page=100" \
+  --jq '.[] | select(.body | startswith("Independent review of")) | .body + "\n\n---\n"' > "$EARLIER" 2>/dev/null \
+  || : > "$EARLIER"
+if [ -s "$EARLIER" ]; then
+  SEEN="The earlier reviews of this pull request are in $EARLIER."
+else
+  SEEN="This pull request has no earlier review."
+fi
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
-in the current folder (git diff $BASE...HEAD). Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md
+in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md
 defines them, each with file:line, the triggering input and the effect, then suggestions, then the checks you ran with
 their results and what you could not check. Run Python with $REPO/.venv/Scripts/python.exe. Do not edit tracked files,
 commit or push. This run is unattended and has no time limit: a partial report is a failed run. Begin your final

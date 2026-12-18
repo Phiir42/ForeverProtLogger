@@ -2,6 +2,11 @@
 
 ## 2026-12-18
 
+- AGENTS.md "Fixing bugs": a fix starts with a test that fails without it, a changed mechanic ships with tests of its
+  invariants, and a part that keeps failing review moves to its own pull request. CI refuses a pull request that
+  changes Python under `model/` or `pipeline/` without a test change or a `No-test-change:` reason
+  (`tests/change_guard.py`). `tools/review.sh` gives the reviewer the earlier reviews of the pull request, and
+  REVIEW.md asks it to mark failures that a later fix caused.
 - `tests/test_sim_invariants.py` checks, on 40 generated pulls at two health levels (under a second), that an event
   changing nothing leaves every field of the simulator's result as it was, and that a set bonus with no effect plays
   the same pull.
