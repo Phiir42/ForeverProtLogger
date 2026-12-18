@@ -3,6 +3,7 @@ import os
 import unittest
 
 import checkout_paths  # noqa: F401
+from model.item_lines import PROFESSION_ONLY
 from pipeline import inventory_verdicts as iv
 from harness import ADDON_DIR, Game
 
@@ -122,6 +123,13 @@ class VerdictAddonTest(unittest.TestCase):
         name = tip.GetName(tip)
         g = self.game.G
         return [g[f"{name}TextLeft{i}"].GetText(g[f"{name}TextLeft{i}"]) for i in range(1, tip.NumLines(tip) + 1)]
+
+    def test_addon_profession_rules_match_the_pc_before_a_bag_scan(self):
+        rule = self.game.ns.itemEstimate.professionOnly
+        for item_id, purpose in PROFESSION_ONLY.items():
+            self.assertEqual(rule(f"item:{item_id}:0:0:0:0:0:0"), purpose)
+            self.assertEqual(rule(f"item:{item_id}:8204:0:0:0:0:0"), purpose)
+        self.assertIsNone(rule("item:51990:0:0:0:0:0:0"))
 
     def test_smelting_pants_tooltip_before_first_bag_scan(self):
         for link in ("|Hitem:5199|h[Pants]|h", self.link.replace("19509", "5199")):
