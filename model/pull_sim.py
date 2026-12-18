@@ -303,7 +303,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.max_hp, self.health + self.enc.heal_per_second * dt)
         if not self.engaged:
-            self._item_heal(dt)
             return
         self.engaged_seconds += dt
         self.enemy_seconds += self.engaged * dt
@@ -311,7 +310,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._continuous_damage(now, to)
             if self.over:
                 return
-        self._item_heal(dt)
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
             self._group_risk(now, to)
         f = self.focus
@@ -319,15 +317,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
         if f is not None and self.item_rate[f]:
             self._group(f, to)
-
-    def _item_heal(self, dt):
-        """Steady item healing over dt. After the interval's steady damage, so the cap at maximum health gives the
-        same total however events split the time, unless that damage kills you within it."""
-        if self.item_hps and self.health is not None and self.died_at is None:
-            healed = min(self.max_hp - self.health, self.item_hps * dt)
-            self.healing["item"] += self.item_hps * dt
-            self.healing["item_over"] += self.item_hps * dt - healed
-            self.health += healed
 
     def _item_rates(self, i):
         """(enemy health, your threat) per second from steady item damage on enemy i: physical through its armor,

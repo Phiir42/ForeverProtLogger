@@ -296,25 +296,39 @@ class ItemRates(unittest.TestCase):
 
         def play(trials):
             seen.append({k: v for k, v in trials[0][1][0].values.items() if k in ps.ITEM_RATE_KEYS})
+            if "ITEM_DPS_HOLY" in seen[-1]:
+                raise ValueError("Unfinished encounter at 300s.")
             return dict(survival=0. if "ITEM_DPS_MAGIC" in seen[-1] else 1., value=1.)
         rates = gear_trials.item_rates(cases, play, lambda row, step: (step, 0.))
-        self.assertEqual(seen, [{"ITEM_DPS_PHYSICAL": 10.}, {"ITEM_DPS_HOLY": 10.}, {"ITEM_DPS_MAGIC": 10.},
-                                {"ITEM_HPS": 5.}])
-        # A step with no time to death leaves that channel to the gear model.
-        self.assertEqual(rates, {"Item physical damage per s": (10., 0.), "Item Holy damage per s": (10., 0.),
-                                 "Use healing per s": (5., 0.)})
+        self.assertEqual(seen, [{"ITEM_DPS_PHYSICAL": 10.}, {"ITEM_DPS_HOLY": 10.}, {"ITEM_DPS_MAGIC": 10.}])
+        # An unfinished run or one with no time to death leaves only that channel to the gear model.
+        self.assertEqual(rates, {"Item physical damage per s": (10., 0.)})
 
     def test_measured_channels_and_health_skip_the_gear_model(self):
         d = inputs()
         d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1)
-        d["event_weights"]["survival"]["Use healing per s"] = 3
-        d["event_weights"]["threat"]["Use healing per s"] = 0
+        d["event_weights"]["survival"]["Item magic damage per s"] = 3
+        d["event_weights"]["threat"]["Item magic damage per s"] = 1
         survival = {}
         with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
-            values = model_modes.swap_values(model, d, [], {"trinket": {"Use healing per s": 2, "Health": 22}},
+            values = model_modes.swap_values(model, d, [], {"trinket": {"Item magic damage per s": 2, "Health": 22}},
                                              general=False, survival=survival)
-        self.assertAlmostEqual(values["trinket"], 6 + 2)
+        self.assertAlmostEqual(values["trinket"], 2 * (3 + 2 * 1) + 2)
         self.assertAlmostEqual(survival["trinket"], 6 + 2)
+
+    def test_self_damage_and_healing_stay_with_the_gear_model(self):
+        d = inputs()
+        d["event_weights"]["survival"]["Item magic damage per s"] = 3
+        d["event_weights"]["threat"]["Item magic damage per s"] = 0
+        def remainder(m, data, pulls, changes, chars, *, general, survival):
+            self.assertEqual(changes, {"cloak": {"Use healing per s": -2}})
+            survival["cloak"] = -4
+            return {"cloak": -4}
+        survival = {}
+        values = event_weights.swaps(model, d, [], {"cloak": {"Item magic damage per s": 2, "Use healing per s": -2}},
+                                     {}, survival, remainder)
+        self.assertAlmostEqual(values["cloak"], 6 - 4)
+        self.assertAlmostEqual(survival["cloak"], 6 - 4)
 
     def item_runs(self, hp, extra, party=None, dps=10.):
         """The same pull with and without unrelated wake events at `extra` seconds."""
@@ -358,12 +372,11 @@ class ItemRates(unittest.TestCase):
         self.assertEqual(party.lethal_time(5.0, 0.0, 10.0), 0.5)      # before the step
         self.assertEqual(party.lethal_time(80.0), math.inf)
 
-    def test_simulator_deals_and_heals_at_the_item_rates(self):
+    def test_simulator_deals_at_the_item_rates(self):
         enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), leave=10, armor=0), max_seconds=10, heal_per_second=0)
         start = ps.Start(mana=0, seal=None, health=500)
-        values = dict(ITEM_DPS_PHYSICAL=4., ITEM_DPS_HOLY=2., ITEM_DPS_MAGIC=1., ITEM_HPS=30.)
+        values = dict(ITEM_DPS_PHYSICAL=4., ITEM_DPS_HOLY=2., ITEM_DPS_MAGIC=1.)
         r = ps.Pull(setup(char=dict(HP=1000), values=values), enc, start).run()
         self.assertAlmostEqual(r.damage_by_source["item"], 50)
         self.assertAlmostEqual(r.damage_by_source["item_holy"], 20)
-        self.assertAlmostEqual(r.healing["item"], 300)
-        self.assertAlmostEqual(r.healing["item_over"], 0)
+        self.assertEqual(r.healing.get("item"), None)

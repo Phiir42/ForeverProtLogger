@@ -167,10 +167,9 @@ class PullInit(PullState):
         # The buff-independent CONST_DPS is Touch of the Grave's average (config const_dps): a setup that rolls
         # the drain leaves it out.
         self.const_dps = 0.0 if setup.grave_chance else a["CONST_DPS"]
-        # Steady item damage and healing per second, only in gear trials that price those effect channels
+        # Steady item damage per second, only in gear trials that price those effect channels
         # (gear_trials.ITEM_RATES): physical damage meets the enemy's armor, magic damage makes physical threat.
-        self.item_dps = tuple(a.get(key, 0.0) for key in ITEM_RATE_KEYS[:3])
-        self.item_hps = a.get(ITEM_RATE_KEYS[3], 0.0)
+        self.item_dps = tuple(a.get(key, 0.0) for key in ITEM_RATE_KEYS)
         self.item_rate = [0.0] * len(mobs)   # enemy health per second from steady item damage (_set_rates)
 
     def _init_start(self, start):
@@ -281,7 +280,7 @@ class PullInit(PullState):
         self.lowest_share = self.health / self.max_hp if self.health is not None and changing else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
-        if setup.item_procs or setup.values.get(ITEM_RATE_KEYS[3]):
+        if setup.item_procs:
             self.healing.update(item=0.0, item_over=0.0)
         self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:

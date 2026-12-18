@@ -135,9 +135,9 @@ JUSTICE_SEAL_PPM = 5.0
 # since). The count of instants to the next drain is geometric. A swing's seal damage, Consecration,
 # Retribution Aura, Holy Shield and the shield spike drew none, and a swing that lands with Reckoning's extra
 # attacks rolls once (86 of 383 such instants since 6 December, 22.5%).
-# Setup.values keys of steady item damage per second (physical, Holy, magic) and item healing per second. Gear
-# trials set them to price the gear model's effect channels of the same names (gear_trials.ITEM_RATES).
-ITEM_RATE_KEYS = ("ITEM_DPS_PHYSICAL", "ITEM_DPS_HOLY", "ITEM_DPS_MAGIC", "ITEM_HPS")
+# Setup.values keys of steady item damage per second (physical, Holy, magic) on your target. Gear trials set them
+# to price the gear model's effect channels of the same names (gear_trials.ITEM_RATES).
+ITEM_RATE_KEYS = ("ITEM_DPS_PHYSICAL", "ITEM_DPS_HOLY", "ITEM_DPS_MAGIC")
 GRAVE_CHANCE = 0.20
 GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 logs is 14.99
 # Spell 1260198's tooltip: Shadow damage of 4% and a heal of 5% of your maximum health. Logs since

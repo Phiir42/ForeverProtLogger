@@ -270,22 +270,23 @@ def ogre_dominance(cases, play, effects):
     return effects(row, 1.) if row["survival"] > 0 else None
 
 
-# The gear model's steady item effect channels (item_effects.equivalents), each priced by adding that rate to the
-# trials (pull_rules.ITEM_RATE_KEYS), with the step of encounter_scores.EFFECT_UNITS.
+# The gear model's steady item damage channels (item_effects.equivalents), each priced by adding that rate to the
+# trials (pull_rules.ITEM_RATE_KEYS), with the step of encounter_scores.EFFECT_UNITS. "Use healing per s" stays
+# with the gear model: it holds proc heals already discounted for overhealing, and self-damage as negative healing.
 ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
-              "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.),
-              "Use healing per s": (ps.ITEM_RATE_KEYS[3], 5.)}
+              "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.)}
 
 
 def item_rates(cases, play, effects):
     """{channel: (survival, threat)} per unit of each ITEM_RATES channel, in the units of stat_weights' effects.
-    A channel whose step leaves a run with no time to death is left out and keeps the gear model's price."""
+    A channel whose step leaves a run unfinished or with no time to death is left out and keeps the gear model's
+    price."""
     out = {}
     for name, (key, step) in ITEM_RATES.items():
-        row = play([(w, (replace(case, values=dict(case.values, **{key: step})), enc, start))
-                    for w, (case, enc, start) in cases])
-        if row["survival"] > 0:
+        row = _unless_unfinished(play, [(w, (replace(case, values=dict(case.values, **{key: step})), enc, start))
+                                        for w, (case, enc, start) in cases])
+        if row is not None and row["survival"] > 0:
             out[name] = effects(row, step)
     return out
 
@@ -379,7 +380,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     weapon = _unless_unfinished(weapon_curves, cases, play, effects) if base.char.get("W_MIN") else None
     aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base))
     ogre = _unless_unfinished(ogre_dominance, cases, play, effects)
-    measured.update(_unless_unfinished(item_rates, cases, play, effects) or {})
+    measured.update(item_rates(cases, play, effects))
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
