@@ -6,18 +6,6 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## Codex takeover, 18 December 2026
-
-- Draft [#406](https://github.com/Phiir42/ForeverProtLogger/pull/406), `claude/rate-model-rest` at `5a0e961`,
-  includes master `4c264e4`. The gate passed, all 19 accuracy rows matched, Ruff and Luacheck passed, and the
-  Windows suite ran 2,572 tests with nine skips (seven local fixtures and two radon checks). The Git service tests
-  ran first to preserve empty environment values. The first review attempt stopped at Claude authentication.
-  Retry `sh tools/review.sh claude 406` after sign-in. The private archive's Actions run 50262592995 never
-  started. Retry that run when private runners are available. The draft still needs both results.
-- The aura display branch `codex/aura-split-party` starts at master `4c264e4`. It and #406 propose 0.5.149.
-  Combine the changelog entries for the same play session and check master's TOC before merging. Each draft
-  needs its own review and private score comparison. The PC service has installed #405, version 0.5.148.
-
 ## Scrolls and elixirs of one stat, 18 December 2026 (PR 405)
 
 Each single-stat scroll sits in its stat's elixir group (`config/consumables.yaml`; facts
@@ -31,7 +19,10 @@ groups back into the current config's groups. Open:
 
 ## Rate model retirement, 18 December 2026 (draft PR 406)
 
-The current draft moves the measured gear paths. The rate model itself remains.
+Claude thread "Retire the rest of the rate model", stopped at 07:10 UTC for the Codex handoff. Branch
+`claude/rate-model-rest`, commit `1c52126`, draft [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406),
+based on master `ccaf091`. Nothing from it is merged or installed. It is the first part of item 1 under "Repository
+audit" below; it does not delete the rate model.
 
 What a traced score build on the staged 18 December inputs still sent to the rate model with measurements present
 (`model_modes._unmeasured_swaps` and direct `model()` calls): "Use healing per s", "Use healing per pull", Cursed
@@ -58,7 +49,24 @@ each of these:
   `score_tables.add_aura_scores` uses each attacker count's band measurement. The measurement key is
   `event-orders-9`. `covered_pulls` is gone from the gear plans and `/fpl gear` (`ItemScores.lua`).
 
-After #406, delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
+Checked: the new tests in `test_effect_channels`, `test_sim_invariants` and `test_event_weights` pass; the
+simulator ones fail without the simulator change. Not checked: no score build, no accuracy benchmark, no review.
+The full suite in the cloud container ended with 3 failures and 83 errors; most errors are Lua test modules that
+failed to import there (container setup), the rest are tests that still expect the rate model: `test_gear_sets`,
+`test_encounter_scores`, `test_cursed_eye`, `test_item_scores`, the blessing and aura rows, and
+`test_complexity` (`test_functions_under_limit`).
+
+Next, in order:
+
+1. Update those tests to the simulator behaviour (gear plan goals have no covered pulls; aura and blessing rows
+   need `event_weights` with `outcomes`), and add tests for `event_weights.outcomes` (resistance, curve, weapon,
+   bare hands, eye) and for `stat_weights` measuring bare hands without Holy Strike.
+2. Raise the TOC version (read master's first; `ItemEstimate.lua` and `ItemScores.lua` changed) with a changelog
+   heading.
+3. Compare the two commits locally with `tools/score_compare.py` on the same private staged inputs.
+4. Run `python tests/accuracy_benchmark.py`, open the PR for review (`sh tools/review.sh codex 406` is for Claude
+   PRs; Codex taking it over asks for a Claude review), and merge on a clean round.
+5. Then delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
    `_unmeasured_swaps` (the fallback for a band or channel without a measurement: price it from another band's
    measurement, never blank), `weights_cli.py`, `pipeline/consumable_values.py` (`general=True`),
    `seal_planner.gear_table`, `model/rotation_calibration.py` (used by `rotation_character` and `recorded_casts`
@@ -67,7 +75,7 @@ After #406, delete the rate model in its own PR. Its other readers: `model_modes
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
-The aura branch filters the pre-pull list on each new aura scan. The mock client passed the regression test
+[PR 408](https://github.com/Phiir42/ForeverProtLogger/pull/408) filters the pre-pull list on each new aura scan. The mock client passed the regression test
 and the ten-minute scenario without errors. The [log check](../docs/parser-validation.md#aura-cast-timing-and-damage-over-a-pull-18-december-2026)
 supports the hasted global cooldown. Compare delayed swaps on paired replays before changing the even spread in
 `live_encounters.swap_seconds`. The logged late damage share varies by pack size.
@@ -76,10 +84,10 @@ supports the hasted global cooldown. Compare delayed swaps on paired replays bef
 
 Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auction prices path), 384 (REVIEW.md,
 `tools/review.sh`, AGENTS.md trim, Cleanse rule), 385 (`tests/baseline_guard.py`, `tests/test_owner_rules.py`),
-386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the private
-[archive](https://github.com/Phiir42/ForeverProtLogger-archive)). Earlier handoff sections, including the
+386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the
+[archive](../docs/archive/README.md)). Earlier handoff sections, including the
 17 December overnight report, are in the archive's
-[handoff to 17 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/e25cafe23254c7443f4e072ee9e4335727ea0a67/handoff-to-2026-12-17.md).
+[handoff to 17 December](../docs/archive/handoff-to-2026-12-17.md).
 
 Open, in order:
 
@@ -127,7 +135,7 @@ Open, in order:
 ## Open items from review 7, 17 December 2026
 
 Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
-service task runs this code since 05:01 UTC. The [review 7 report](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/reviews/review-7-2026-12-17.md) (an independent
+service task runs this code since 05:01 UTC. The [review 7 report](../docs/archive/reviews/review-7-2026-12-17.md) (an independent
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 
