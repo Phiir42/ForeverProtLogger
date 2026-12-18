@@ -1223,6 +1223,9 @@ class StyledDisplay(StyledBase):
             R.d = setmetatable({}, {__index = R.d})          -- a new table, as a rebuild makes
         """)
         self.assertIn("Aura by pull size: Retribution 1;  Devotion 2-4, 5+", notes())
+        g.slash("/fpl rotation objective threat")       # Threat picks its aura by its own values
+        self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
+        g.slash("/fpl rotation objective auto")
         g.enter_combat()
         self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
         self.assertEqual(g.errors, [])

@@ -604,22 +604,28 @@ def swap_seconds(rows, picked, swapped):
     """The pull time left at which changing to the picked aura in combat starts to pay, or None when it never does.
 
     The measure is the one that decided the pick: survival cost when the other aura was not safe (safe_rows), else
-    threat net of mana per pull when it was not tied, else damage per pull. The gain per second is the picked row's
-    lead over the other row spread evenly over the pull's mean length; the change costs the picked row's lead over
-    `swapped`, the pick with its first global cooldown spent on the change. An even spread is an assumption: an
-    enemy that dies early takes its share of the gain with it."""
+    threat net of mana per pull when it was not tied, else damage per pull when it was more than TOLERANCE behind.
+    A pick made by the tie rule never pays for a global cooldown, and neither does a change whose run (`swapped`,
+    the pick with its first global cooldown spent on the change) is not safe on survival against staying on the
+    other aura. The gain per second is the picked row's lead over the other row spread evenly over the pull's mean
+    length; the change costs the picked row's lead over `swapped`. An even spread is an assumption: an enemy that
+    dies early takes its share of the gain with it."""
     best, other = rows[picked], rows[1 - picked]
     safe = safe_rows(rows)
     top = max(r["value"] for r in safe)
     if other not in safe:
         def score(r):
             return -survival(r)
-    elif other["value"] >= top - abs(top) * TOLERANCE:
+    elif other["value"] < top - abs(top) * TOLERANCE:
+        def score(r):
+            return r["value"] * r["seconds"]
+    elif other["dps"] < best["dps"] * (1 - TOLERANCE):
         def score(r):
             return r["dps"] * r["seconds"]
     else:
-        def score(r):
-            return r["value"] * r["seconds"]
+        return None
+    if swapped not in safe_rows([other, swapped]):
+        return None
     gain = score(best) - score(other)
     if gain <= 0 or best["seconds"] <= 0:
         return None

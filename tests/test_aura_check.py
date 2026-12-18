@@ -96,6 +96,20 @@ class SwapSeconds(unittest.TestCase):
     def test_a_pick_by_the_tie_rule_never_pays(self):
         self.assertIsNone(le.swap_seconds([row(), row()], 0, row(value=390.0)))
         self.assertIsNone(le.swap_seconds([row(dps=140.0), row()], 0, row()))
+        # Damage within TOLERANCE (182.85 against 176.43 in the review's run) is still a tie.
+        self.assertIsNone(le.swap_seconds([row(dps=182.85), row(dps=176.43)], 0, row(dps=180.0)))
+
+    def test_damage_lead_past_the_tolerance(self):
+        # Retribution: 30 more damage a second over 30 s; the first global cooldown costs 90 of the 900.
+        rows = [row(dps=180.0), row(dps=150.0)]
+        self.assertEqual(le.swap_seconds(rows, 0, row(dps=177.0)), 3.0)
+
+    def test_a_change_that_is_not_safe_on_survival_never_pays(self):
+        # Both auras are safe and Retribution wins on threat, but the run that changes to it takes past the tolerance
+        # more survival cost than staying on Devotion (0.13066 against 0.15778 in the review's run).
+        rows = [row(value=500.0, taken=101.0), row(value=400.0, taken=100.0)]
+        self.assertIsNone(le.swap_seconds(rows, 0, row(value=490.0, taken=130.0)))
+        self.assertEqual(le.swap_seconds(rows, 0, row(value=490.0, taken=101.0)), 3.0)
 
     def test_a_change_that_costs_nothing_pays_at_once(self):
         self.assertEqual(le.swap_seconds([row(taken=130.0), row(taken=100.0)], 1, row(taken=99.0)), 0.0)

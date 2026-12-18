@@ -1543,6 +1543,27 @@ class RotationDisplay(Base):
         self.assertEqual(g.ns.rotation.R.aura.name, "Devotion Aura")
         self.assertEqual(g.errors, [])
 
+    def test_a_dying_target_does_not_hold_back_a_pack_aura(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(10)
+        g.lua.execute("Mock.addon.rotation.R.lifetime = function() return 2 end")   # the target dies in 2 s
+        g.setTarget({})
+        g.enter_combat()
+        self.assertTrue(self.in_pack(3))                  # the aura serves the other attackers for the 30 s pull
+        self.assertEqual(g.errors, [])
+
+    def test_threat_and_speed_keep_their_own_aura(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(None)                            # the event pick never pays in combat under Auto
+        self.aura_weights(ret=20, armor=0.05)             # the manual values pick Devotion too
+        for mode in ("threat", "speed"):
+            g.slash("/fpl rotation objective " + mode)
+            g.setTarget({})
+            g.enter_combat()
+            self.assertTrue(self.in_pack(3), mode)
+            g.leave_combat()
+        self.assertEqual(g.errors, [])
+
     def test_aura_by_pull_size(self):
         g = self.start()
         R = g.ns.rotation.R
