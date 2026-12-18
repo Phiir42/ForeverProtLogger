@@ -220,7 +220,7 @@ end
 -- suggested only when the pull's expected time left reaches the profile's aura_swap: the seconds of pull from which
 -- the change pays for that global cooldown (live_encounters.swap_seconds). A profile without aura_swap never pays.
 -- The time left is the target's recorded lifetime when it is the only attacker (the aura serves the whole pull), else
--- the pull's forecast, else the profile's median recorded pull or its modeled length; with none of these the pick is
+-- the pull's forecast (revised when the pull grew into this profile, as RotationAdvice's advise reads it), else the profile's median recorded pull or its modeled length; with none of these the pick is
 -- suggested as before. Speed and Threat pick their aura by their own values (R.bestAura) and keep it.
 local EVENT_MODES = { auto = true, sustain = true, survival = true }
 local function swapPays(profile, name)
@@ -229,7 +229,9 @@ local function swapPays(profile, name)
     if not plainNumber(need) then return false end
     local p = R.pull
     local elapsed = GetTime() - p.began
-    local total = profile.label == p.opening and plainNumber(p.forecastSeconds) and p.forecastSeconds
+    local revised = p.accuracy and p.accuracy.revised
+    local total = revised and profile.label == revised.profile and plainNumber(revised.predicted) and revised.predicted
+        or profile.label == p.opening and plainNumber(p.forecastSeconds) and p.forecastSeconds
         or plainNumber(profile.seconds) and profile.seconds
         or plainNumber(profile.model_seconds) and profile.model_seconds
     local single = p.attackers == 1 and not p.uncertain

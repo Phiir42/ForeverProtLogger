@@ -1552,6 +1552,21 @@ class RotationDisplay(Base):
         self.assertTrue(self.in_pack(3))                  # the aura serves the other attackers for the 30 s pull
         self.assertEqual(g.errors, [])
 
+    def test_a_pull_that_grew_uses_its_revised_forecast(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(10)                              # 30 s recorded median, change pays from 10 s
+        g.setTarget({})
+        g.enter_combat()
+        r = g.ns.rotation.R
+        def revised(predicted, elapsed):
+            r.pull.accuracy = r.pull.accuracy or {}
+            r.pull.accuracy.revised = {"predicted": predicted, "at": 1, "profile": "2-4 attackers"}
+            r.pull.began = g.G.GetTime() - elapsed
+            return self.in_pack(3)
+        self.assertFalse(revised(24, 17.2))                # 6.8 s left of the revised pull: stay
+        self.assertTrue(revised(36, 22.2))                 # 13.8 s left: change
+        self.assertEqual(g.errors, [])
+
     def test_threat_and_speed_keep_their_own_aura(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         self.event_auras(None)                            # the event pick never pays in combat under Auto
