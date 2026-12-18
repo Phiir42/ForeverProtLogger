@@ -299,9 +299,9 @@ def item_rates(cases, play, effects):
                                         for w, (case, enc, start) in cases])
         if row is not None and row["survival"] > 0:
             out[name] = effects(row, step)
-    # Restored mana arrives as a gain at the pull's start, so the cap discards what does not fit and spending still
-    # counts from the starting balance (live_encounters.measure).
-    row = _unless_unfinished(play, [(w, (case, replace(enc, mana_events=((0.0, MANA_STEP), *enc.mana_events)), start))
+    # Restored mana is in place before the first cast (Start.item_mana): the cap discards what does not fit, and
+    # spending still counts from the starting balance (live_encounters.measure).
+    row = _unless_unfinished(play, [(w, (case, enc, replace(start, item_mana=start.item_mana + MANA_STEP)))
                                     for w, (case, enc, start) in cases])
     if row is not None and row["survival"] > 0:
         out["Use mana per pull"] = effects(row, MANA_STEP)

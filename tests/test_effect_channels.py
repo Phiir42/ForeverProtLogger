@@ -92,5 +92,26 @@ class Channels(unittest.TestCase):
         self.assertLessEqual(spent[-1], full - base.mana_end + 1e-9)
 
 
+    def test_item_mana_arrives_before_the_opening_cast(self):
+        """An enemy arriving at 0 s lets the rotation cast before same-second events; mana restored at the start
+        must already be in place, so at full mana a Consecration opener can't make room for it (review of PR 403)."""
+        from pipeline import gear_trials
+        from test_pull_sim import ALL
+        sheet = setup(char=dict(HP=10 ** 6))
+        enc = ps.Encounter(mobs=mobs(hp=10 ** 6, leave=None, arrive=0.0), max_seconds=20)
+        start = ps.Start(mana=sheet.char["MANA"], seal=None, health=10 ** 6)
+        policy = ps.Priority(ALL)
+        ends = []
+
+        def play(trials):
+            (_, (case, e, s)), = trials
+            ends.append(ps.Pull(case, e, s, policy, seed=8).run().mana_end)
+            return dict(survival=1., value=1.)
+        gear_trials.item_rates([(1., (sheet, enc, start))], play, lambda row, step: (0., 0.))
+        base = ps.Pull(sheet, enc, start, policy, seed=8).run()
+        self.assertGreater(base.casts and sheet.char["MANA"] - base.mana_end, 0)
+        self.assertAlmostEqual(ends[-1], base.mana_end)
+
+
 if __name__ == "__main__":
     unittest.main()

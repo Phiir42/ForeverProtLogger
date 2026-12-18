@@ -20,8 +20,10 @@ from model.pull_rules import (
 
 # Holy spell damage Consecrated Ground raises (its text: "your Holy spells").
 # Your attacks and offensive spell hits that each bring Cursed Murloc Eye's Shadow hit (item_lines.EYE_LINE: "Spells and
-# attacks deal 2 Shadow damage"), as the gear model counted them: swings, Holy Strike, Judgement, Consecration ticks,
-# and the other damage spells you cast.
+# attacks deal 2 Shadow damage"): swings, Holy Strike, Judgement, Consecration ticks, and Exorcism, Hammer of Wrath,
+# Holy Shock and Holy Wrath. The gear model counted only the first four; the item text names all spells, so the
+# simulator counts every damage spell you cast. Seal hits, Holy Shield and retaliation are left out, as in the gear
+# model (unmeasured: no equipped log shows the eye on them).
 EYE_SOURCES = frozenset(("white", "holy_strike", "judgement", "consecration", "exorcism", "hammer", "holy_shock",
                          "holy_wrath"))
 GROUND_SOURCES = frozenset(("seal", "judgement", "holy_strike", "consecration", "holy_shield", "hammer", "exorcism",

@@ -187,7 +187,7 @@ class PullInit(PullState):
     def _init_start(self, start):
         """Your state when the pull opens: mana, cooldowns, seal, buffs and absorbs from start."""
         setup = self.setup
-        self.mana = min(start.mana, self.max_mana)
+        self.mana = min(start.mana + start.item_mana, self.max_mana)
         self.paid = 0.0
         self.last_spend = -start.since_spend if start.since_spend is not None else -math.inf
         self.gcd_ready = start.gcd_left

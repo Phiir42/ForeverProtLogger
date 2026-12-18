@@ -296,17 +296,17 @@ class ItemRates(unittest.TestCase):
         seen = []
 
         def play(trials):
-            case, enc, _ = trials[0][1]
+            case, _, start = trials[0][1]
             changed = {k: v for k, v in case.values.items() if base.values.get(k) != v}
-            if enc.mana_events:
-                changed["mana"] = enc.mana_events
+            if start.item_mana:
+                changed["mana"] = start.item_mana
             seen.append(changed)
             if "ITEM_DPS_HOLY" in changed:
                 raise ValueError("Unfinished encounter at 300s.")
             return dict(survival=0. if "ITEM_DPS_MAGIC" in changed else 1., value=1.)
         rates = gear_trials.item_rates(cases, play, lambda row, step: (step, 0.))
         expected = [{key: step + (18. if key == "SPIKE_DMG" else 0.)}
-                    for key, step in gear_trials.ITEM_RATES.values()] + [{"mana": ((0.0, gear_trials.MANA_STEP),)}]
+                    for key, step in gear_trials.ITEM_RATES.values()] + [{"mana": gear_trials.MANA_STEP}]
         self.assertEqual(seen, expected)
         # An unfinished run or one with no time to death leaves only that channel unpriced.
         missing = {"Item Holy damage per s", "Item magic damage per s"}
@@ -343,6 +343,7 @@ class ItemRates(unittest.TestCase):
         self.assertAlmostEqual(water, -8 * 100 / 133 * (0.5 + 2 * 0.25))
 
     def test_self_damage_and_healing_stay_with_the_gear_model(self):
+        self.assertFalse({"Use healing per s", "Use healing per pull"} & set(gear_trials.ITEM_RATES))
         d = inputs()
         d["event_weights"]["survival"]["Item magic damage per s"] = 3
         d["event_weights"]["threat"]["Item magic damage per s"] = 0
