@@ -316,6 +316,48 @@ class ItemRates(unittest.TestCase):
         self.assertAlmostEqual(values["trinket"], 6 + 2)
         self.assertAlmostEqual(survival["trinket"], 6 + 2)
 
+    def item_runs(self, hp, extra, party=None, dps=10.):
+        """The same pull with and without unrelated wake events at `extra` seconds."""
+        party = party or ps.PartyDamage((0.5, 2.0), (10.0, 100.0), 2.0, 0.0)
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), party=party, hp=hp, leave=None), max_seconds=2,
+                           heal_per_second=0, top_threat_share=1.0)
+        sheet = setup(values=dict(ITEM_DPS_MAGIC=dps))
+        runs = []
+        for times in ((), extra):
+            sim = ps.Pull(sheet, enc, ps.Start(mana=0, seal=None, health=1000))
+            for t in times:
+                sim.schedule(t, ps.EV_WAKE, "test")
+            runs.append(sim.run())
+        return runs
+
+    def test_item_damage_before_a_lethal_party_hit_counts_however_events_split_the_time(self):
+        for extra in ((0.5,), tuple(k / 10 for k in range(1, 20))):
+            plain, split = self.item_runs(100, extra)
+            # Your swings and 10 a second of item damage kill it at 1.9 s, before the party's lethal step.
+            self.assertEqual((plain.seconds, split.seconds), (1.9, 1.9))
+            self.assertAlmostEqual(plain.damage_by_source["item"], 19)
+            self.assertAlmostEqual(split.damage_by_source["item"], 19)
+            self.assertAlmostEqual(plain.threat, split.threat)
+        plain, split = self.item_runs(10 ** 4, (0.5,), ps.PartyDamage((0.5, 2.0), (10.0, 9990.0), 2.0, 0.0))
+        self.assertEqual(plain.seconds, 2)
+        self.assertAlmostEqual(plain.damage_by_source["item"], 20)   # all of it came before the step at 2 s
+
+    def test_item_threat_counts_in_the_group_exposure_within_an_interval(self):
+        for extra in ((0.5,), tuple(k / 10 for k in range(1, 20))):
+            # 300 item damage a second overtakes the group's 500 threat during the pull.
+            plain, split = self.item_runs(10 ** 5, extra, ps.PartyDamage((0.1,), (500.0,), 2.0, 0.0), dps=300.)
+            self.assertAlmostEqual(plain.damage_by_source["item"], 600)
+            self.assertGreater(plain.at_risk, 0)
+            self.assertAlmostEqual(plain.at_risk, split.at_risk)
+            self.assertAlmostEqual(plain.threat, split.threat)
+
+    def test_item_damage_moves_the_enemys_death_forward(self):
+        party = ps.PartyDamage((1.0,), (50.0,), 10.0, 0.0)
+        self.assertEqual(party.lethal_time(80.0, 0.0, 10.0), 3.0)     # 50 at 1 s, then 10 a second
+        self.assertEqual(party.lethal_time(55.0, 0.0, 10.0), 1.0)     # the step at 1 s reaches it
+        self.assertEqual(party.lethal_time(5.0, 0.0, 10.0), 0.5)      # before the step
+        self.assertEqual(party.lethal_time(80.0), math.inf)
+
     def test_simulator_deals_and_heals_at_the_item_rates(self):
         enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), leave=10, armor=0), max_seconds=10, heal_per_second=0)
         start = ps.Start(mana=0, seal=None, health=500)

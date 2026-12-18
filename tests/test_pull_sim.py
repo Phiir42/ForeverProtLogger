@@ -330,17 +330,19 @@ class Rules(unittest.TestCase):
         party = ps.PartyDamage((2.0, 5.5, 7.0), (300.0, 900.0, 1000.0), 8.0, 40.0)
         rival = ps.PartyDamage((1.0, 4.0, 6.5), (100.0, 600.0, 800.0), 9.0, 120.0)
         share, now, to = 0.6, 0.5, 14.0
-        for threat in (0.0, 600.0, 1200.0, 2500.0):
+        # Your own threat grows only with steady item damage (here 0 or 300 a second), which can make the excess fall.
+        for threat, mine in ((t, y) for t in (0.0, 600.0, 1200.0, 2500.0) for y in (0.0, 300.0)):
             sim = SimpleNamespace(mobs=[SimpleNamespace(party=party, rival=rival)], group_threat=[150.0],
-                                  threat=[threat], rate=[20.0], enc=SimpleNamespace(rival_tps=5.0))
+                                  threat=[threat], rate=[20.0], enc=SimpleNamespace(rival_tps=5.0),
+                                  item_rate=[1.0 if mine else 0.0], _item_rates=lambda i, m=mine: (1.0, m))
             exact = ps.Pull._seconds_above(sim, 0, now, to, share)
             step, n = 1e-4, int((to - now) / 1e-4)
 
-            def excess(t):
+            def excess(t, threat=threat, mine=mine):
                 return (150.0 + share * (party.delivered(t) - party.delivered(now)) + rival.delivered(t)
-                        + (5.0 + 20.0 * share) * (t - now) - 1.1 * threat)
+                        + (5.0 + 20.0 * share) * (t - now) - 1.1 * (threat + mine * (t - now)))
             sampled = sum(step for k in range(n) if excess(now + (k + 0.5) * step) > 0)
-            self.assertAlmostEqual(exact, sampled, delta=1e-3, msg=threat)
+            self.assertAlmostEqual(exact, sampled, delta=1e-3, msg=(threat, mine))
 
     def test_ogre_stacks_move_the_healers_maximum(self):
         from types import SimpleNamespace

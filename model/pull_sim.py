@@ -302,12 +302,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.mana_gained["regen"] += self.mana - before
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.max_hp, self.health + self.enc.heal_per_second * dt)
-        if self.item_hps and self.health is not None and self.died_at is None:
-            healed = min(self.max_hp - self.health, self.item_hps * dt)
-            self.healing["item"] += self.item_hps * dt
-            self.healing["item_over"] += self.item_hps * dt - healed
-            self.health += healed
         if not self.engaged:
+            self._item_heal(dt)
             return
         self.engaged_seconds += dt
         self.enemy_seconds += self.engaged * dt
@@ -315,15 +311,45 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._continuous_damage(now, to)
             if self.over:
                 return
+        self._item_heal(dt)
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
             self._group_risk(now, to)
         f = self.focus
         if f is not None and self.const_dps:
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
-        if f is not None and any(self.item_dps):
-            physical, holy, magic = self.item_dps
-            self._deal(f, (physical * self.armor_out[f] + magic) * dt, "item", now + dt / 2)
-            self._deal(f, holy * dt, "item_holy", now + dt / 2)
+        if f is not None and self.item_rate[f]:
+            self._group(f, to)
+
+    def _item_heal(self, dt):
+        """Steady item healing over dt. After the interval's steady damage, so the cap at maximum health gives the
+        same total however events split the time, unless that damage kills you within it."""
+        if self.item_hps and self.health is not None and self.died_at is None:
+            healed = min(self.max_hp - self.health, self.item_hps * dt)
+            self.healing["item"] += self.item_hps * dt
+            self.healing["item_over"] += self.item_hps * dt - healed
+            self.health += healed
+
+    def _item_rates(self, i):
+        """(enemy health, your threat) per second from steady item damage on enemy i: physical through its armor,
+        magic with physical threat, as the gear model counts them. Damage-reducing immunity windows don't apply."""
+        physical, holy, magic = self.item_dps
+        plain = physical * self.armor_out[i] + magic
+        return plain + holy, plain * self.mult["item"] + holy * self.mult["item_holy"]
+
+    def _item_damage(self, i, start, end):
+        """Steady item damage on enemy i over [start, end], credited like its group damage in _group: it adds up
+        the same however events split the time, and _schedule_death includes it in the enemy's time of death."""
+        physical, holy, magic = self.item_dps
+        dt = end - start
+        for amount, source in (((physical * self.armor_out[i] + magic) * dt, "item"), (holy * dt, "item_holy")):
+            if amount:
+                threat = amount * self.mult[source]
+                self.dmg[source] += amount
+                self.thr[source] += threat
+                self.threat[i] += threat
+                self.early += threat * (start + end) / 2
+        if self.hp[i] is not None:
+            self.hp[i] -= self.item_rate[i] * dt
 
     def _continuous_damage(self, now, to):
         # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
@@ -353,13 +379,15 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         p0 = party.delivered(now) if party else 0.0
         r0 = rival.delivered(now) if rival else 0.0
         start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
-        steady = self.enc.rival_tps + self.rate[i] * share
-        # Your threat is constant here and every group term only grows, so the excess never falls: none at the
-        # end means none in the interval, and some at the start means all of it.
-        if start > 0:
+        # Your threat grows only with steady item damage on this enemy; the group's terms only grow.
+        mine = 1.1 * self._item_rates(i)[1] if self.item_rate[i] else 0.0
+        steady = self.enc.rival_tps + self.rate[i] * share - mine
+        # With your threat constant the excess never falls: none at the end means none in the interval, and some
+        # at the start means all of it.
+        if not mine and start > 0:
             return to - now
-        if (start + share * ((party.delivered(to) if party else 0.0) - p0)
-                + ((rival.delivered(to) if rival else 0.0) - r0) + steady * (to - now)) <= 0:
+        if not mine and (start + share * ((party.delivered(to) if party else 0.0) - p0)
+                         + ((rival.delivered(to) if rival else 0.0) - r0) + steady * (to - now)) <= 0:
             return 0.0
         knots = {to}
         for curve in (party, rival):
@@ -375,7 +403,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             slope = (steady + (share * party.tail_dps if party and a >= party.end else 0.0)
                      + (rival.tail_dps if rival and a >= rival.end else 0.0))
             if excess > 0:
-                seconds += b - a
+                seconds += b - a if slope >= 0 else min(b - a, excess / -slope)
             elif slope > 0:
                 seconds += max(0.0, b - a + excess / slope)
             a = b
@@ -398,6 +426,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 if self.hp[i] is not None:
                     self.hp[i] -= rate * dt
                 self.group_threat[i] += rate * dt * self.enc.top_threat_share
+            if self.item_rate[i]:
+                self._item_damage(i, self.hp_t[i], to)
             self.hp_t[i] = to
 
     def _set_rates(self):
@@ -410,17 +440,19 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 continue
             self._group(i, now)
             self.rate[i] = (enc.group_dps if i == self.focus else enc.group_cleave_dps) if on else 0.0
+            self.item_rate[i] = self._item_rates(i)[0] if i == self.focus and self.item_dps else 0.0
             self._schedule_death(i)
 
     def _schedule_death(self, i):
         self.ver[i] += 1
         party = self.mobs[i].party
         if party:
-            when = party.lethal_time(self.hp[i] + self.party_paid[i])
+            when = party.lethal_time(self.hp[i] + self.party_paid[i], self.now, self.item_rate[i])
             if math.isfinite(when):
                 self.schedule(max(self.now, when), EV_DIE, (i, self.ver[i]))
-        elif self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] > 0:
-            self.schedule(self.now + max(0.0, self.hp[i]) / self.rate[i], EV_DIE, (i, self.ver[i]))
+        elif self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] + self.item_rate[i] > 0:
+            rate = self.rate[i] + self.item_rate[i]
+            self.schedule(self.now + max(0.0, self.hp[i]) / rate, EV_DIE, (i, self.ver[i]))
 
     # ----- cast results -----
 

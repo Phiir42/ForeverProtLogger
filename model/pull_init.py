@@ -171,6 +171,7 @@ class PullInit(PullState):
         # (gear_trials.ITEM_RATES): physical damage meets the enemy's armor, magic damage makes physical threat.
         self.item_dps = tuple(a.get(key, 0.0) for key in ITEM_RATE_KEYS[:3])
         self.item_hps = a.get(ITEM_RATE_KEYS[3], 0.0)
+        self.item_rate = [0.0] * len(mobs)   # enemy health per second from steady item damage (_set_rates)
 
     def _init_start(self, start):
         """Your state when the pull opens: mana, cooldowns, seal, buffs and absorbs from start."""

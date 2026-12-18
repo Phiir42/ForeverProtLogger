@@ -6,7 +6,10 @@
   band's trials with 10 physical, Holy or magic damage per second added to your target, or 5 healing per second
   to you (`pull_rules.ITEM_RATE_KEYS`), and prices "Item physical damage per s", "Item Holy damage per s", "Item
   magic damage per s" and "Use healing per s" from the change. Physical item damage meets the enemy's armor and
-  magic item damage makes physical threat, as in the gear model. A "Health" effect is priced as Stamina per point
+  magic item damage makes physical threat, as in the gear model. The item damage is credited with the group's
+  steady damage (`Pull._group`), the enemy's time of death includes it (`PartyDamage.lethal_time` with a rate),
+  and the group exposure count follows your threat rising with it, so none of these depend on how events split
+  the time. A "Health" effect is priced as Stamina per point
   of health. The rate model still prices the other effect channels. Measurements are remade once
   (`event-orders-7`).
 - Ogre Dominance stacks that expire at a second come off before any heal or hit at that second, not only before

@@ -517,12 +517,26 @@ class PartyDamage:
         n = bisect_right(self.times, when)
         return (self.totals[n-1] if n else 0) + max(0, when - self.end) * self.tail_dps
 
-    def lethal_time(self, required):
-        n = bisect_left(self.totals, required)
-        if n < len(self.times):
-            return self.times[n]
-        if self.tail_dps > 0:
-            return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+    def lethal_time(self, required, now=0.0, rate=0.0):
+        """When the recorded damage plus `rate` per second from `now` first reaches `required` (cumulative)."""
+        if rate <= 0:
+            n = bisect_left(self.totals, required)
+            if n < len(self.times):
+                return self.times[n]
+            if self.tail_dps > 0:
+                return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+            return math.inf
+        # Between recorded steps the total grows at rate (and the tail after the recording); check each stretch.
+        knots = sorted({*self.times[bisect_right(self.times, now):], *([self.end] if self.end > now else [])})
+        a = now
+        for b in [*knots, math.inf]:
+            reached = self.delivered(a) + rate * (a - now)
+            if reached >= required:
+                return a
+            crossing = a + (required - reached) / (rate + (self.tail_dps if a >= self.end else 0.0))
+            if crossing < b:
+                return crossing
+            a = b
         return math.inf
 
 
