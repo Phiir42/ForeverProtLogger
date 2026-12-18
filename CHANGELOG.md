@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.150 (2026-12-18)
+
+- Mana sets must stay within both survival and threat limits relative to worn gear.
+
 ## 2026-12-18
 
 - Complete gear sets use measured item effects when every candidate has measurements. The comparison

@@ -461,6 +461,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
+    weights["stamina_log_cost"] = stamina
     # The reference pulls' outcomes, which the gear set search's percent goals divide by.
     weights["reference"] = dict(zip(OUTCOMES, outcome_change(dict(threat=0., dps=0., taken=0., seconds=1., spend=0.),
                                                             reference, 1.)))

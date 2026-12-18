@@ -156,8 +156,9 @@ Read the plan with these limits in mind. Every score is for your current level a
 lacks a measured value or outcome, the search starts again from the worn gear on the recorded pull shapes.
 Each slot can keep its worn item. The search excludes hypothetical loot and checks copy and equip
 limits on the resulting set. It recomputes set thresholds, weapon speed, enchants and supported effects together.
-Unknown effects stay in the caveats. The mana objective maximizes mean ending mana subject to retaining 95%
-of equipped threat on average. Measured sets use Stamina equivalents for balanced and survival, and percent
+Unknown effects stay in the caveats. The mana objective maximizes mean ending mana with at most a 1% drop in threat
+and a 2% increase in survival cost against worn gear. The fallback limits the mean decline in time to death
+to 2% and preserves fully covered pulls. These decision margins are conservative limits within replay error. Measured sets use Stamina equivalents for balanced and survival, and percent
 changes from reference DPS and TPS for damage and threat. The fallback compares survival by pulls with
 no net damage, then percentage change in time to death on the other pulls.
 

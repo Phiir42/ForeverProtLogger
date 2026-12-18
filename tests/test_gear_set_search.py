@@ -115,13 +115,32 @@ class CandidateRanking(unittest.TestCase):
 
     def test_mana_keeps_a_feasible_plan_at_the_threat_floor(self):
         def metrics(ids):
-            return [dict(mana=90, threat=-6), dict(mana=60, threat=-5.000000000000004),
-                    dict(mana=0, threat=10), dict(mana=10, threat=0)][ids[0]]
+            return [dict(mana=90, threat=-1.01, survival=2), dict(mana=60, threat=-1.000000000000004, survival=-2),
+                    dict(mana=0, threat=10, survival=-3), dict(mana=10, threat=0, survival=0)][ids[0]]
         plans = self.limited([option(i, 15) for i in range(3)] + [option(3, 3)], metrics)
         self.assertIn((1, 3), plans)
         self.assertIn((2, 3), plans)
 
-    def test_final_mana_choice_accepts_exactly_95_percent_of_threat(self):
+    def test_mana_requires_both_margins_and_a_survival_comparison(self):
+        for threat, survival, ok in [(-1, -2, True), (-1.01, 5, False), (5, -2.01, False), (1, 1, True)]:
+            self.assertEqual(gs.meets_floor("mana", dict(threat=threat, survival=survival)), ok)
+        self.assertFalse(gs.meets_floor("mana", dict(threat=0)))
+        self.assertFalse(gs.meets_floor("mana", dict(threat=-.1, survival=-1, measured=True)))
+        self.assertTrue(gs.meets_floor("damage", dict(threat=-20, survival=-30)))
+
+    def test_final_mana_choice_rejects_loss_of_full_coverage(self):
+        data = inputs_file()
+        data["items"]["bags"] = [item("Lose coverage", "INVTYPE_CLOAK", Stamina=1)]
+
+        def model(*, swaps=None, **kwargs):
+            return dict(swaps={k: dict(threat=100, mana_left=100 if v else 0, net_dtps=1 if v else 0, dps=100)
+                               for k, v in swaps.items()})
+
+        with patch.object(m, "model", model):
+            plan = score_profile(m, data, {}, [(.8, 35)], sets_only=True)
+        self.assertEqual(plan["objectives"]["mana"]["slots"], [])
+
+    def test_final_mana_choice_accepts_exactly_99_percent_of_threat(self):
         data = inputs_file()
         data["items"]["bags"] = [item("At floor", "INVTYPE_CLOAK", Stamina=1),
                                  item("Below floor", "INVTYPE_CLOAK", item_id=2, Stamina=2)]
@@ -129,7 +148,7 @@ class CandidateRanking(unittest.TestCase):
         def model(*, swaps=None, **kwargs):
             def result(stats):
                 n = stats.get("Stamina", 0)
-                return dict(threat=[100, 95, 94.999][n], mana_left=n * 100, net_dtps=0, dps=100)
+                return dict(threat=[100, 99, 98.999][n], mana_left=n * 100, net_dtps=0, dps=100)
             return dict(swaps={k: result(stats) for k, stats in swaps.items()})
 
         with patch.object(m, "model", model):
@@ -177,6 +196,20 @@ class MeasuredRanking(unittest.TestCase):
 
     def score(self):
         return score_profile(m, self.data, {}, [(.8, 16)], sets_only=True)
+
+    def test_measured_mana_compares_survival_cost_instead_of_raw_stamina(self):
+        import math
+        table = self.data["_event_weights"]
+        table["outcomes"]["Use healing per pull"] = [0, 0, 0, -.014]
+        self.items["bags"][0]["stats"] = {"Stamina": -44}
+        # Losing 34 Stamina equivalents at the measured rate increases survival cost by exactly 2%.
+        table["stamina_log_cost"] = 100 * math.log1p(.02) / 34
+        self.assertEqual(self.score()["objectives"]["mana"]["slots"], [13])
+        table["stamina_log_cost"] *= 1.001
+        rejected = self.score()
+        self.assertEqual(rejected["objectives"]["mana"]["slots"], [])
+        self.assertNotIn("mana", rejected["selected"])
+        self.assertFalse(any(r["goal"] == "mana" for r in rejected["copies"]))
 
     def test_simulator_measures_the_entire_set_including_healing(self):
         from pipeline import score_tables

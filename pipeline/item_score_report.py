@@ -142,7 +142,7 @@ def _set_lines(cache, loadouts):
     rows = []
     if loadouts:
         rows += ["", "## Best gear sets", "", "Changes from equipped gear on land. Mana maximizes ending mana "
-                 "while retaining at least 95% of equipped threat on average. Bank locations are from the last scan."]
+                 "within 2% survival and 1% threat loss. Bank locations are from the last scan."]
         for p in loadouts:
             plan = p["gear"]
             search = "exhaustive" if plan.get("exact") else "limited search"

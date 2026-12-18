@@ -170,7 +170,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertNotIn("Twilight Commander", survival)
         self.assertIn("Old Drape -> New Drape", survival)
         self.assertIn("No recorded encounter", " ".join(game.slash("/fpl gear damage missing")))
-        self.assertIn("95%", " ".join(game.slash("/fpl gear mana")))
+        self.assertIn("survival and threat", " ".join(game.slash("/fpl gear mana")))
         game.lua.execute("""
             local cache = FPLGearScores
             cache.extra_sets = {{label="2-4 attackers", samples=2, gear={tested=3, exact=false,
