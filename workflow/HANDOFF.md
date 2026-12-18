@@ -35,11 +35,23 @@ measured and fallback values mix. Verify proc healing with log timestamps. Clari
 message in `ItemScores.lua` and document why self-damage uses the negative of a measured positive absorb.
 
 Complete loadouts now use the reference field for percentage changes and restart the whole search on
-missing measurements. The retained trinket regression covers both cases from the
+missing measurements. The retained trinket regression covers both fallback cases from the
 [third review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845119150).
 The [last review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845503231) flagged
 aura comparisons that mix gross damage prevented with net damage prevented after healing. Check how often
 that changes the ranking on incomplete trials.
+
+[PR 412](https://github.com/Phiir42/ForeverProtLogger/pull/412) at `87b76a22` passed the gate, Windows
+suite (2,587 tests, nine skips), all 19 accuracy checks and [review](https://github.com/Phiir42/ForeverProtLogger/pull/412#issuecomment-7846174884).
+Local comparison on two items and 13 profiles preserved individual, balanced and survival choices.
+Check these assumptions before changing the scores again.
+
+- The measured reference omits worn trinket use healing. Correct the `_MeasuredPlans` docstring and test
+  a worn heal with measured prices. Compare extra healing against a pool that already covers the damage.
+  Missing-trial tests check equality with the fallback, including a restart after pruning.
+- Measured mana compares equal absolute starts. The fallback starts at equal fractions. Check the effect on
+  Intellect against recorded pulls. In the copy report, label the two starting assumptions, distinguish
+  reference percentages from means over cases and clarify that measured rankings do not use the case count.
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
