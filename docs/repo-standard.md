@@ -86,7 +86,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/pc-tools.md` | Index of the script pages. |
 | `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
-| The [archive](https://github.com/Phiir42/ForeverProtLogger-archive) (private) | History: dated validation records, older changelog pages, review records, the text-change record and the December research reference. A comment that cites `archive validation/<date>.md` means that file there. Never read it as current fact. |
+| The [archive](archive/README.md) | History: dated validation records, older changelog pages, review records, the text-change record and the December research reference. A comment that cites `archive validation/<date>.md` means that file there. Never read it as current fact. |
 | `config/facts.yaml`, `docs/facts.md` | The register of current game facts, with confidence, evidence and what would change each; the page is generated from the register. |
 | `docs/findings.md`, `docs/parser-validation.md` | Client observations and current measurements. |
 | `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. Older pages are in the archive. |
@@ -135,7 +135,7 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
 2,367 KB at 0.5.68.
 
 The PC archive retains older snapshots. The addon keeps 30 and has no dedicated mana recorder.
-See the [0.5.127 mock comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#addon-work-per-minute).
+See the [0.5.127 mock comparison](archive/validation/2026-12-16.md#addon-work-per-minute).
 
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and

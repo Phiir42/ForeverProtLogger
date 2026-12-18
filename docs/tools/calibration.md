@@ -34,14 +34,14 @@ Run `.\.venv\Scripts\python.exe pipeline\dungeon_history.py` to rebuild the loca
 
 The swing school comes from damaging swings of the same creature ID. Missed attempts have no
 school field. The event simulator treats unknown or conflicting schools as physical. See the
-[elemental swing comparison](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#elemental-swings-15-december-2026).
+[elemental swing comparison](../archive/validation/2026-12-15.md#elemental-swings-15-december-2026).
 
-Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/auto/enemy-kinds.json` and `enemy-kinds.md` by hand; the watcher runs it after the dungeon history. It reads every current and archived combat log, keeps what it read per file in `inputs/auto/enemy-scan.json` and reads a file again only when its size or modification time changes. Each kind of enemy (NPC ID) gets its hit before armor relative to the level curve, spread, seconds between swings, swings at you per second of contact, spell damage per second by school, lifetime and health, each shrunk toward the pooled value by its sample. The report also gives the held-out check: each log predicted from the others. Evidence: [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#enemy-kinds-by-npc-id-14-december-2026).
+Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/auto/enemy-kinds.json` and `enemy-kinds.md` by hand; the watcher runs it after the dungeon history. It reads every current and archived combat log, keeps what it read per file in `inputs/auto/enemy-scan.json` and reads a file again only when its size or modification time changes. Each kind of enemy (NPC ID) gets its hit before armor relative to the level curve, spread, seconds between swings, swings at you per second of contact, spell damage per second by school, lifetime and health, each shrunk toward the pooled value by its sample. The report also gives the held-out check: each log predicted from the others. Evidence: [parser validation](../archive/validation/2026-12-14.md#enemy-kinds-by-npc-id-14-december-2026).
 
 
 ## Projected dungeons (`upcoming_dungeons.py`)
 
-The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". Each recorded enemy keeps its class: elites become the dungeon's elite trash and ordinary adds its ordinary creatures, drawn in proportion to how often each is placed in the dungeon (`config/dungeon_spawns.txt`), and some enemies switch class so that the projected share of ordinary enemies follows the dungeon's share of ordinary placements. Alcaz Prison and Blackmaw Hold have no classic placements: their creatures are drawn equally and the ordinary share follows the share of ordinary creatures the catalog lists. To add a dungeon, add its zone id to `ZONES` and its creatures to the list, with ordinary ones of 1,000 health or more, then rebuild the placements. Evidence: [parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-14.md#projected-dungeons-14-december-2026), [spawn counts](../parser-validation.md#spawn-counts-in-projected-dungeons-17-december-2026).
+The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". Each recorded enemy keeps its class: elites become the dungeon's elite trash and ordinary adds its ordinary creatures, drawn in proportion to how often each is placed in the dungeon (`config/dungeon_spawns.txt`), and some enemies switch class so that the projected share of ordinary enemies follows the dungeon's share of ordinary placements. Alcaz Prison and Blackmaw Hold have no classic placements: their creatures are drawn equally and the ordinary share follows the share of ordinary creatures the catalog lists. To add a dungeon, add its zone id to `ZONES` and its creatures to the list, with ordinary ones of 1,000 health or more, then rebuild the placements. Evidence: [parser validation](../archive/validation/2026-12-14.md#projected-dungeons-14-december-2026), [spawn counts](../parser-validation.md#spawn-counts-in-projected-dungeons-17-december-2026).
 
 ## Dungeon casters (`dungeon_mana_build.py`)
 
@@ -58,8 +58,8 @@ file does not list keeps the template boss's spell damage moved by level. Each b
 first casts each one, how often it repeats it, the chance the cast reaches the tank and the damage of each part. A
 boss in the classic data that the logs have not met also gets a melee hit: the dungeon's projected elite trash hit
 times the classic ratio of the boss's melee to the trash's (`melee_ratio`, times `melee_adjust` from level 40).
-Evidence: [boss spells](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#boss-spells) and
-[boss spells from logs and scripts](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-16.md#boss-spells-from-logs-and-scripts).
+Evidence: [boss spells](../archive/validation/2026-12-16.md#boss-spells) and
+[boss spells from logs and scripts](../archive/validation/2026-12-16.md#boss-spells-from-logs-and-scripts).
 
 The background refresh keeps the file current without the classic sources. `fpl_refresh.refresh_boss_spells` scans
 new or grown logs into `inputs/auto/boss-spell-scan.json` (one entry per log, so the log the game is writing is
@@ -148,7 +148,7 @@ The historical reconstruction estimates passive mana from adjacent pulls at the 
 It separates small continuous gains from periodic Mana Well ticks. The listed spell price and
 the applicable talent discount take precedence over a session estimate for verified instant
 spells. Cast-time spells use their full price. See the
-[comparison with recorded payments](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-15.md#archived-mana-income-and-prices-15-december-2026).
+[comparison with recorded payments](../archive/validation/2026-12-15.md#archived-mana-income-and-prices-15-december-2026).
 
 `pipeline/log_sheet_replays.py` replays dungeon pulls from combat logs that have no addon record. It
 reads the character sheet from COMBATANT_INFO and estimates missing stats from other pulls of

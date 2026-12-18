@@ -63,10 +63,7 @@ Next, in order:
    bare hands, eye) and for `stat_weights` measuring bare hands without Holy Strike.
 2. Raise the TOC version (read master's first; `ItemEstimate.lua` and `ItemScores.lua` changed) with a changelog
    heading.
-3. Run the before/after build in the cloud: the private release asset `score-inputs-2026-12-18` on the archive
-   repository, unpacked to a stage folder, then `python tools/score_compare.py --stage STAGE --out DIR master
-   claude/rate-model-rest` (about 10 minutes for both on 4 cores). A trace wrapper that counts rate model calls
-   by caller is a quick check that the build makes none with measurements present.
+3. Compare the two commits locally with `tools/score_compare.py` on the same private staged inputs.
 4. Run `python tests/accuracy_benchmark.py`, open the PR for review (`sh tools/review.sh codex 406` is for Claude
    PRs; Codex taking it over asks for a Claude review), and merge on a clean round.
 5. Then delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
@@ -89,10 +86,10 @@ Next, in order:
 
 Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auction prices path), 384 (REVIEW.md,
 `tools/review.sh`, AGENTS.md trim, Cleanse rule), 385 (`tests/baseline_guard.py`, `tests/test_owner_rules.py`),
-386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the private
-[archive](https://github.com/Phiir42/ForeverProtLogger-archive)). Earlier handoff sections, including the
+386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the
+[archive](../docs/archive/README.md)). Earlier handoff sections, including the
 17 December overnight report, are in the archive's
-[handoff to 17 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/e25cafe23254c7443f4e072ee9e4335727ea0a67/handoff-to-2026-12-17.md).
+[handoff to 17 December](../docs/archive/handoff-to-2026-12-17.md).
 
 Open, in order:
 
@@ -140,7 +137,7 @@ Open, in order:
 ## Open items from review 7, 17 December 2026
 
 Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
-service task runs this code since 05:01 UTC. The [review 7 report](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/reviews/review-7-2026-12-17.md) (an independent
+service task runs this code since 05:01 UTC. The [review 7 report](../docs/archive/reviews/review-7-2026-12-17.md) (an independent
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 

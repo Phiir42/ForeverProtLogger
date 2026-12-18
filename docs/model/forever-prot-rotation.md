@@ -55,7 +55,7 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 
 - Holy Shield's threat includes the Reckoning extra attacks and Shield Spike damage its blocks set off.
 - The Consecration figures and the threat tables below use ×2 Consecration crits. The log shows ×1.5, which lowers Consecration by about 5% and the "everything on cooldown" totals by about 1–2%. The priorities don't change.
-- Holy Strike's per-cast figure uses a 0.36 spell power coefficient and the weapon's attack power at its own speed. The measured formula is 0.1875 per spell power with attack power over a 2.4 s swing ([parser validation](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/validation/2026-12-08-to-11.md#holy-strike)).
+- Holy Strike's per-cast figure uses a 0.36 spell power coefficient and the weapon's attack power at its own speed. The measured formula is 0.1875 per spell power with attack power over a 2.4 s swing ([parser validation](../archive/validation/2026-12-08-to-11.md#holy-strike)).
 - Exorcism and Hammer of Wrath come from your rank 4 and rank 1 tooltips, assuming ×1.5 spell crits.
 
 ## Judgement of the Crusader

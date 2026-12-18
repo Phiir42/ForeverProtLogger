@@ -108,8 +108,7 @@
   list up to 17 December moved to the archive. `workflow/HANDOFF.md` keeps only open work; earlier reports moved to
   the archive.
 - Dated validation records, older changelog pages, review records, the text-change record and the December
-  paladin research reference moved to the private archive repository (Phiir42/ForeverProtLogger-archive). Links
-  point to a fixed commit there; code comments cite `archive validation/<date>.md`.
+  paladin research reference are in the [archive](docs/archive/README.md).
 - `config/facts.yaml` registers 48 game facts the model uses, each with its confidence (A to E), evidence, the
   code that holds it and what would change it; `pipeline/facts.py` writes `docs/facts.md` from it, and
   `tests/test_facts.py` fails when a registered constant changes without its entry.
@@ -649,6 +648,6 @@
 
 ## Earlier entries
 
-- [16 December through 0.5.124](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-16-through-124.md)
-- [15 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-15.md)
-- [14 December and earlier](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/changelog/2026-12-08-to-14.md)
+- [16 December through 0.5.124](docs/archive/changelog/2026-12-16-through-124.md)
+- [15 December](docs/archive/changelog/2026-12-15.md)
+- [14 December and earlier](docs/archive/changelog/2026-12-08-to-14.md)

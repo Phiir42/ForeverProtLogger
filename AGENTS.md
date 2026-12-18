@@ -33,8 +33,8 @@ This applies to every rule and constant in the rotation advice, the gear scores 
   entry gives its confidence (A to E), evidence, the code that uses it and what would change it. Read it before
   researching a fact. A change to a registered value updates its entry in the same change and regenerates the
   page with `python pipeline/facts.py`; `tests/test_facts.py` fails otherwise. Dated research is history, kept in
-  the private [archive](https://github.com/Phiir42/ForeverProtLogger-archive) (a comment citing
-  `archive validation/<date>.md` means that file there); never read it as current fact.
+  the [archive](docs/archive/README.md). A citation to `archive validation/<date>.md` points to
+  `docs/archive/validation/<date>.md`. Use the register for current values.
 - The advice follows one objective in this order: survival, then holding threat, then damage. Survival covers
   your lowest health, the healer's work and the damage the rest of the group takes, weighted by what each costs
   the healer on the same pulls (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's
@@ -154,8 +154,12 @@ the pull request opening, and small changes merged within 15 minutes.
   the diff, with no independent review and no score build. Full route: a change to the advice, a score or the addon's
   Lua gets the independent review and one before/after score build. A Python change under `model/` or `pipeline/`
   takes the light route only when the before/after build shows identical tables; say so in the pull request.
-- Run before/after score builds in the cloud on the staged inputs, beside the review, not on the PC
-  (`tools/score_compare.py`).
+- Run before/after score comparisons locally on the PC with `tools/score_compare.py` and the same staged
+  inputs for both commits. Keep the stage and output under the ignored `inputs/local-comparisons/` folder.
+  Keep logs, saves, generated tables and private comparisons off GitHub and out of cloud sessions.
+  Report only aggregate changes and anonymised examples on pull requests. Run from the main checkout with
+  `python tools/score_compare.py --stage inputs/local-comparisons/stage --out inputs/local-comparisons/PR-HEAD BASE HEAD`
+  using the exact base and head revisions and a separate output folder for each comparison.
 - Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
   request that it fails without the fix. This includes every failure a review reports.
 - A change to a simulator, scoring or data-format mechanic ships with tests of its invariants before the pull request

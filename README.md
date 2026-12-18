@@ -50,7 +50,7 @@ After a dungeon run, type `/reload`. The background refresh (`tools\install-refr
 
 - [SavedVariables schema](docs/savedvariables-schema.md): every field the addon saves, and how API calls are marked confirmed or assumed.
 - [What the Forever client showed](docs/findings.md): the API probe and the first dungeon run.
-- [Game facts](docs/facts.md): the game facts the model uses, how sure each is and what would change it. The December research reference they came from is in the private [archive](https://github.com/Phiir42/ForeverProtLogger-archive).
+- [Game facts](docs/facts.md): the game facts the model uses, how sure each is and what would change it. The December research reference they came from is in the [archive](docs/archive/README.md).
 - [Addon design](docs/addon-design.md), [parser validation](docs/parser-validation.md) and the [project vision](docs/project-vision.md).
 
 ## Tests
