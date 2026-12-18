@@ -292,6 +292,20 @@ class Rules(unittest.TestCase):
         self.assertIsNone(with_bonus.died_at)
         self.assertEqual(one(setup(char=dict(HP=1000)), enc, start).died_at, 3)
 
+    def test_ogre_stack_from_a_contact_at_zero_seconds_counts(self):
+        r = self.ogre_run(1000, swing_times=(0,), other_hits=((2, 1005),))
+        self.assertIsNone(r.died_at)
+
+    def test_ogre_stack_expiring_at_the_second_of_a_hit_no_longer_protects(self):
+        # The stack from 1 s expires at 31 s; damage at that second meets the base maximum.
+        self.assertEqual(self.ogre_run(1000, other_hits=((31, 1005),), seconds=40).died_at, 31)
+
+    def test_dead_enemy_special_contacts_give_no_stack(self):
+        alive, dead = mobs(swing=0, swing_times=(), leave=4), mobs(swing=0, swing_times=(), leave=1, contacts=(2,))
+        enc = ps.Encounter(mobs=alive + dead, max_seconds=4, heal_per_second=0, other_hits=((3, 1005),))
+        r = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, ps.Start(mana=0, seal=None, health=1000))
+        self.assertEqual((r.counts["ogre_gains"], r.died_at), (0, 3))
+
     def test_ogre_stacks_move_the_healers_maximum(self):
         from types import SimpleNamespace
         from model.pull_incoming import EnemyActions

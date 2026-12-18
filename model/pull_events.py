@@ -7,6 +7,6 @@
     EV_OGRE_EXPIRE
 ) = range(27)
 # Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
-RECORDED_ARGS = {EV_MOB_SWING: 2, EV_HEAL: 3, EV_OTHER: 2, EV_MAGIC: 3}
+RECORDED_ARGS = {EV_MOB_SWING: 2, EV_HEAL: 3, EV_OTHER: 2, EV_MAGIC: 3, EV_SPECIAL_CONTACT: 1}
 # Tolerance for comparing simulated times and amounts that come from sums of floats.
 EPS = 1e-9

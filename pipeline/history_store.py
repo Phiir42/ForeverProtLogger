@@ -361,18 +361,19 @@ def _update_sessions(cfg, zones, sessions):
 
 
 def refresh(cfg, db, sv, root=ROOT):
-    """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 4), enemy-
-    profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
-    matched to each row. Returns the rows."""
+    """Rescan the combat logs that changed and write, under root, dungeon-history.json
+    (rotation_cumulative.HISTORY_VERSION), enemy-profiles.json and .md, forecast-validation.json and accuracy.md.
+    Threat per second comes from the addon's pulls matched to each row. Returns the rows."""
     from pipeline import defense_observations
     from pipeline import wisdom_observations
+    from pipeline.rotation_cumulative import HISTORY_VERSION
     guid = cfg["character"]["guid"]
     cache = root/"dungeon-history.json"
     try:
         old = json.loads(cache.read_text(encoding="utf8")) if cache.exists() else {}
     except json.JSONDecodeError:
         old = {}
-    sessions = old.get("sessions", {}) if old.get("guid") == guid and old.get("version") == 4 else {}
+    sessions = old.get("sessions", {}) if old.get("guid") == guid and old.get("version") == HISTORY_VERSION else {}
     addons = [a for a in fpl_sv.recorded_pulls(db) if isinstance(a.get("instance"),dict)
               and a["instance"].get("type") in ("party","raid") and a["instance"].get("name")]
     zones = {a["instance"]["name"] for a in addons} | {r["zone"] for s in sessions.values() for r in s["rows"]}
@@ -395,7 +396,7 @@ def refresh(cfg, db, sv, root=ROOT):
             value = threat_rate(matches[id(row)], row)
             if value is not None:
                 row["threat"] = value
-    write_atomic(cache,json.dumps(dict(version=4,guid=guid,sessions=sessions),allow_nan=False)+"\n")
+    write_atomic(cache,json.dumps(dict(version=HISTORY_VERSION,guid=guid,sessions=sessions),allow_nan=False)+"\n")
     entries = profiles(rows)
     write_atomic(root/"enemy-profiles.json",json.dumps(dict(guid=guid,enemies=entries),allow_nan=False)+"\n")
     write_atomic(root/"enemy-profiles.md",describe_profiles(entries))

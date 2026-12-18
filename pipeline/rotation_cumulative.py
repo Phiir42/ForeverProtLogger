@@ -11,6 +11,11 @@ from pipeline.pull_bands import ABOVE, BANDS, LEVEL_SCALE, PACKS, PROFILE_BANDS,
 from model.pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 from pipeline import upcoming_dungeons
 
+# dungeon-history.json's format (history_store.refresh writes HISTORY_VERSION). Version 3 has no special-contact
+# times (Mob.contacts) and still reads, so a history written before them keeps working until its rescan.
+HISTORY_VERSION = 4
+HISTORY_READABLE = (3, 4)
+
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
@@ -167,7 +172,7 @@ def history_sessions(path, guid):
         archive = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if archive.get("guid") != guid or archive.get("version") != 3:
+    if archive.get("guid") != guid or archive.get("version") not in HISTORY_READABLE:
         return None
     from pipeline import enemy_observations
     kinds = enemy_observations.load_kinds(path.with_name("enemy-kinds.json"), guid)

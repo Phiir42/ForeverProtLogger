@@ -289,12 +289,15 @@ class RotationComparison(unittest.TestCase):
         rows = [row, row, row, dict(row, cap=700), dict(row, zone="Other"), dict(row, enemies=row["enemies"]*2)]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "history.json"
-            path.write_text(json.dumps(dict(version=3, guid="A", sessions={"one": dict(rows=rows)})))
+            path.write_text(json.dumps(dict(version=4, guid="A", sessions={"one": dict(rows=rows)})))
             self.assertEqual(rd.enemy_history(path, "B", 2000), {})
             history = rd.enemy_history(path, "A", 2000)
             self.assertEqual(list(history), ["BFD"])
             self.assertEqual(history["BFD"][4887]["samples"], 3)
             self.assertEqual(history["BFD"][4887]["fraction"], .25)
+            for version, read in ((3, True), (2, False)):   # version 3, before special contacts, still reads
+                path.write_text(json.dumps(dict(version=version, guid="A", sessions={"one": dict(rows=rows)})))
+                self.assertEqual(bool(rd.enemy_history(path, "A", 2000)), read)
 
     def test_opener_uses_isolated_lifetime_only_for_one_known_boss(self):
         profile = dict(npcs=[6243], pulls=[dict(duration=101), dict(duration=29)])

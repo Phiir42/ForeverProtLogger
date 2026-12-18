@@ -743,8 +743,16 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._redoubt()
 
     def _on_special_contact(self, when, arg):
+        """A physical special attack: arg is (enemy index, ...) for one from the enemy history, which comes only
+        from a living enemy and waits out its stuns like its damage, or 0 for a replay's recorded contact."""
+        if isinstance(arg, tuple):
+            if self._held(arg[0], when, EV_SPECIAL_CONTACT, arg):
+                return _HELD
+            if self.state[arg[0]] != 1:
+                return None
         if self.died_at is None:
             self._ogre_contact(self.now)
+        return None
 
     def _on_finish(self, when, arg):
         if self.casting is not None and arg == self.casting[2]:

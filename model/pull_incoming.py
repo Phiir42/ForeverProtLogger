@@ -85,10 +85,11 @@ class EnemyActions(PullState):
         trial starts with no stacks; replays carry recorded stacks into the pull."""
         ogre = self.ogre
         assert ogre is not None
-        expires = ogre.expires
+        gains, expires = ogre.gains, ogre.expires
         ogre.contact(now)
-        # A contact at the 20-stack cap refreshes the duration without a gain; either one moves the expiry.
-        if ogre.effect.health and ogre.expires != expires:
+        # A gain can leave the expiry where it was (a first contact at 0 s); a refresh at the 20-stack cap moves it
+        # without a gain.
+        if ogre.effect.health and (ogre.gains > gains or ogre.expires != expires):
             self._ogre_health(now)
             self.schedule(ogre.expires, EV_OGRE_EXPIRE, None)
 
@@ -111,6 +112,8 @@ class EnemyActions(PullState):
             self.healer.max_hp = health
 
     def _take(self, amount, kind, when):
+        if self.ogre and self.ogre.counted and when >= self.ogre.expires:
+            self._ogre_health(when)   # stacks expiring at this second go before the damage queued with them
         if amount <= 0:
             return
         if self.casting is not None and self.cast_pushes is not None:
