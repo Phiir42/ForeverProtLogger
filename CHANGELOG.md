@@ -7,6 +7,9 @@
   changes Python under `model/` or `pipeline/` without a test change or a `No-test-change:` reason
   (`tests/change_guard.py`). `tools/review.sh` gives the reviewer the earlier reviews of the pull request, and
   REVIEW.md asks it to mark failures that a later fix caused.
+- `tests/test_sim_invariants.py` checks, on 40 generated pulls at two health levels (under a second), that an event
+  changing nothing leaves every field of the simulator's result as it was, and that a set bonus with no effect plays
+  the same pull.
 - Steady item damage in gear scores comes from the event simulator: `gear_trials.item_rates` plays each band's
   trials with 10 physical, Holy or magic damage per second added to your target (`pull_rules.ITEM_RATE_KEYS`), and
   prices "Item physical damage per s", "Item Holy damage per s" and "Item magic damage per s" from the change. Physical item damage meets the enemy's armor and
