@@ -2,7 +2,7 @@
 import unittest
 
 from harness import Game
-from test_encounter_scores import item, measured_items
+from test_encounter_scores import item
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file, m
 from test_score_pipeline import LIVE_CHARACTER
@@ -27,33 +27,40 @@ class GearSetDisplay(unittest.TestCase):
     def gear(self, args=""):
         return "\n".join(self.game.slash("/fpl gear " + args))
 
-    def profile(self, *, with_bank=False):
-        data = measured_items(inputs_file())
+    def profile(self, *, finite=False):
+        data = inputs_file()
         data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
         limit = dict(group="shared", count=1)
         healing = dict(item("Healing trinket", "INVTYPE_TRINKET", item_id=10), equip_limit=limit,
                        use_effect=dict(cooldown_s=1, heal=1000))
         data["items"]["bags"] = [healing]
-        if with_bank:
+        if finite:
             data["items"]["bank"] = [dict(item("Stamina trinket", "INVTYPE_TRINKET", item_id=11, Stamina=20),
                                           equip_limit=limit, bag=6, bag_slot=4)]
         plan = score_profile(m, data, {}, [(0.8, 10), (0.8, 40)], sets_only=True)
         return dict(label="2-4 attackers", samples=2, gear=plan)
 
-    def test_healing_uses_the_measured_survival_value(self):
+    def test_covered_survival_is_scored_even_when_no_balanced_swap_is_finite(self):
         self.load([self.profile()])
-        for goal in ("balanced", "survival"):
-            output = self.gear(goal + " 2-4")
-            self.assertIn("Healing trinket (bags)", output)
-            self.assertIn("survival +10.00", output)
-            self.assertNotIn("No net damage", output)
+        balanced = self.gear()
+        self.assertNotIn("Keep equipped gear", balanced)
+        self.assertNotIn("saved bank", balanced)
+        self.assertIn("No tested loadout has a finite balanced score", balanced)
+        self.assertIn("/fpl gear survival 2-4 attackers", balanced)
+        survival = self.gear("survival 2-4")
+        self.assertIn("No net damage on 1 of 2 modeled pulls", survival)
+        self.assertIn("Time to death on remaining pulls", survival)
+        self.assertIn("Healing trinket (bags)", survival)
+        self.assertNotIn("without finite survival scores", survival)
 
-    def test_bank_stamina_beats_the_healing_trinket(self):
-        self.load([self.profile(with_bank=True)], bank_time=1234)
+    def test_partial_exclusions_apply_only_to_balanced(self):
+        self.load([self.profile(finite=True)], bank_time=1234)
         balanced = self.gear("balanced 2-4 mobs")
         self.assertIn("saved bank", balanced)
         self.assertIn("Stamina trinket (bank 6, slot 4)", balanced)
-        self.assertNotIn("Healing trinket", balanced)
+        self.assertIn("2 of 4 loadouts", balanced)
+        self.assertNotIn("2 of 4 loadouts", self.gear("survival"))
+        self.assertNotIn("2 of 4 loadouts", self.gear("damage"))
 
     def test_empty_inventory_retains_no_eligible_swaps_message(self):
         plan = score_profile(m, inputs_file(), {}, [(0.8, 10)], sets_only=True)

@@ -19,8 +19,8 @@ groups back into the current config's groups. Open:
 
 ## Rate model retirement, 18 December 2026
 
-[PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406) moves the remaining measured gear comparisons,
-gear sets, aura and blessing effects to event trials. Check the PR for review and local comparison results.
+[PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406) moves individual gear comparisons, aura and
+blessing effects to event trials. Check the PR for review and local comparison results.
 The rate model still fills missing trials. Before removing it, cover incomplete measurements and move rotation
 calibration, consumable values and command-line weights to event trials. Use the same local stage for both builds.
 
@@ -33,6 +33,11 @@ The [second review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuec
 also suggests checking the profile weights used for missing aura bands and comparing gear rankings where
 measured and fallback values mix. Verify proc healing with log timestamps. Clarify the balanced exclusion
 message in `ItemScores.lua` and document why self-damage uses the negative of a measured positive absorb.
+
+The [third review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845119150) found that
+the measured loadout branch missed retained trinket healing. Loadout ranking stays on the existing model here.
+In the separate loadout change, keep all sets in a comparison on the same model. Preserve worn uses, the
+coverage count and the percentage units on remaining pulls in both the guide and the copy report.
 
 ## Aura change cost, 18 December 2026 (PR 401)
 

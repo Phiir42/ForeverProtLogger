@@ -37,24 +37,12 @@ class InventoryReview(unittest.TestCase):
         self.assertIn("damage | +40.00% | +40.00% | <0.01 pp", text)
         self.assertIn("mana | +0.10 | +0.00 (worn) | 0.10", text)
 
-    def test_set_loss_uses_stamina_for_survival_and_marks_limited_searches(self):
-        row = dict(name="Hat|Helm", source="bank", bag=5, slot=2, label="Solo", pulls=75, samples=3, exact=False,
-                   goal="survival", best=60, fallback=40, swaps=1)
-        text = "\n".join(review.copy_lines([row, dict(row, goal="damage", best=40.001),
-                                           dict(row, goal="mana", best=0.1, fallback=0, swaps=0)]))
-        self.assertIn("Hat&#124;Helm | bank 5, slot 2 | Solo | 75 | 3 | Limited | survival | +60.00 "
-                      "| +40.00 | 20.00", text)
-        self.assertIn("damage | +40.00% | +40.00% | <0.01 pp", text)
-        self.assertIn("mana | +0.10 | +0.00 (worn) | 0.10", text)
-
     def test_tooltip_contribution_is_the_gain_over_the_best_alternative_for_each_goal(self):
-        row = dict(link=self.item["link"], exact=True, goal="mana", best=200, fallback=199.96)
+        row = dict(link=self.item["link"], exact=True, goal="mana", best=200, fallback=199.96, covered=0)
         inventory = dict(bags=[self.item], copies=[row, dict(row, fallback=199.99),
-                                                 dict(row, goal="survival", best=4, fallback=2),
                                                  dict(row, goal="threat", best=2, fallback=.75)])
         notes = review.contribution_text(self.cache, inventory, scores.item_key)
         self.assertIn("0.04 ending mana", notes[self.key])
-        self.assertIn("2.00 survival Stamina equivalents", notes[self.key])
         self.assertIn("1.25% of equipped threat", notes[self.key])
         self.assertNotIn("200", notes[self.key])
         for changed in (dict(bank=[self.item]), dict(copies=[dict(row, exact=False)]),

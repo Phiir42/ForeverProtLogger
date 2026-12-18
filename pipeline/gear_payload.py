@@ -11,10 +11,11 @@ def _profile(profile):
                             for n, phase in row["add_auras"].items()}
     gear = row.get("gear")
     if gear and gear.get("objectives"):
-        # /fpl gear prints the prepared lines.
+        # /fpl gear prints the prepared lines. Only covered_pulls affects its suggestion
+        # to check survival when a balanced comparison has no finite value.
         row["gear"] = {k: gear[k] for k in ("tested", "exact", "excluded") if k in gear}
         row["gear"]["objectives"] = {
-            goal: {k: choice[k] for k in ("lines",) if k in choice}
+            goal: {k: choice[k] for k in ("lines", "covered_pulls") if k in choice}
             for goal, choice in gear["objectives"].items()
         }
     return row

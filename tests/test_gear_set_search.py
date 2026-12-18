@@ -2,11 +2,11 @@
 import unittest
 from unittest.mock import patch
 
-from test_encounter_scores import item, measured_items
+from test_encounter_scores import item
 from test_model_modes import inputs_file, m
+from pipeline.generated import lua
 from model.encounter_scores import score_profile
 from model import gear_sets as gs
-from pipeline.generated import lua
 
 
 def option(index, slot, **fields):
@@ -15,6 +15,21 @@ def option(index, slot, **fields):
 
 def indices(plan):
     return tuple(o["i"] for o in plan)
+
+
+# These cases pin incoming damage close to what absorbs and healing cover. Touch of the Grave's heal is left out
+# (as for a character without the racial) so each case tests its own mechanism; tests/test_touch_heal.py covers it.
+_no_grave = None
+
+
+def setUpModule():
+    global _no_grave
+    _no_grave = patch.dict(m.ASSUMPTIONS, GRAVE=False)
+    _no_grave.start()
+
+
+def tearDownModule():
+    _no_grave.stop()
 
 
 class EquipmentLimits(unittest.TestCase):
@@ -111,19 +126,23 @@ class CandidateRanking(unittest.TestCase):
         data["items"]["bags"] = [item("At floor", "INVTYPE_CLOAK", Stamina=1),
                                  item("Below floor", "INVTYPE_CLOAK", item_id=2, Stamina=2)]
 
-        weights = measured_items(data)["_event_weights"]
-        weights["outcome_curves"] = {"Stamina": [(0, 0, 0, 0, 0), (1, -5, 0, 0, -100),
-                                               (2, -5.001, 0, 0, -200)]}
-        plan = score_profile(m, data, {}, [(0.8, 35)], sets_only=True)
+        def model(*, swaps=None, **kwargs):
+            def result(stats):
+                n = stats.get("Stamina", 0)
+                return dict(threat=[100, 95, 94.999][n], mana_left=n * 100, net_dtps=0, dps=100)
+            return dict(swaps={k: result(stats) for k, stats in swaps.items()})
+
+        with patch.object(m, "model", model):
+            plan = score_profile(m, data, {}, [(0.8, 35)], sets_only=True)
         self.assertIn("At floor", " ".join(plan["objectives"]["mana"]["lines"]))
 
     def test_tied_partial_plans_use_inventory_index_before_traversal_order(self):
         plans = self.limited([option(1, 15), option(0, 15), option(2, 3)], lambda _: dict(damage=1))
         self.assertIn((0, 2), plans)
 
-    def test_best_partial_survival_plan_survives_pruning(self):
+    def test_partial_survival_plan_with_covered_pull_survives_pruning(self):
         def metrics(ids):
-            return dict(survival=55) if ids[0] == 1 else dict(survival=50)
+            return dict(survival=-5, covered_pulls=1) if ids[0] == 1 else dict(survival=50)
 
         plans = self.limited([option(0, 15), option(1, 15), option(2, 3)], metrics)
         self.assertIn((1, 2), plans)
@@ -146,8 +165,25 @@ class CandidateRanking(unittest.TestCase):
         self.assertNotIn((19, 19), plans)
 
 
-@patch.dict(m.ASSUMPTIONS, GRAVE=False)
-class UnmeasuredSurvivalRanking(unittest.TestCase):
+class SurvivalRanking(unittest.TestCase):
+    def test_retained_heal_combines_with_second_trinket(self):
+        base = m.model(T_PULL=16, START_MANA=.8, swaps_only=True, swaps={0: {}})["swaps"][0]
+        damage = 16 * base["net_dtps"]
+        for worn, extra in ((.9, .15), (.97, .05)):
+            data = inputs_file()
+            data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
+            limit = dict(group="one", count=1)
+            data["items"].update(equipped=[dict(item("Worn", "INVTYPE_TRINKET", 13, item_id=1),
+                                                use_effect=dict(cooldown_s=1, heal=damage * worn))],
+                                 bags=[dict(item("Small heal", "INVTYPE_TRINKET", item_id=2), equip_limit=limit,
+                                            use_effect=dict(cooldown_s=1, heal=damage * extra)),
+                                       dict(item("Stamina", "INVTYPE_TRINKET", item_id=3, Stamina=80),
+                                            equip_limit=limit)])
+            plan = score_profile(m, data, {}, [(.8, 16)], sets_only=True)
+            choice = plan["objectives"]["survival"]
+            self.assertIn("Small heal", " ".join(choice["lines"]))
+            self.assertEqual(choice["covered_pulls"], 1)
+
     def score(self, heals, lengths):
         data = inputs_file()
         data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
@@ -170,14 +206,6 @@ class UnmeasuredSurvivalRanking(unittest.TestCase):
         self.assertNotIn("remaining_survival_pct", choice)
         self.assertIn("No net damage on the modeled pull", lua(plan))
 
-    def test_selected_loadout_shows_coverage_without_stamina_units(self):
-        from pipeline import score_tables
-        plan = self.score([1000, 1500], [10, 40])
-        plan["selected"] = {"survival": [("item:3", "Heal 3")]}
-        entry, = score_tables.selected_loadouts([dict(label="Pack", gear=plan)]).values()
-        self.assertIn("no net damage on 1 of 2 modeled pulls", entry["details"][0])
-        self.assertNotIn("Stamina equivalents", entry["details"][0])
-
     def test_mixed_pulls_use_finite_time_to_death_to_break_coverage_tie(self):
         plan = self.score([1000, 1500], [10, 40])
         choice = plan["objectives"]["survival"]
@@ -196,38 +224,9 @@ class UnmeasuredSurvivalRanking(unittest.TestCase):
         self.assertIn("Heal 3", " ".join(choice["lines"]))
 
 
-class SurvivalRanking(unittest.TestCase):
-    def score(self, heals, lengths):
-        data = inputs_file()
-        data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
-        limit = dict(group="test", count=1)
-        trinkets = [dict(item("Stamina", "INVTYPE_TRINKET", Stamina=20), equip_limit=limit)]
-        for i, heal in enumerate(heals, 2):
-            trinkets.append(dict(item(f"Heal {i}", "INVTYPE_TRINKET", item_id=i), equip_limit=limit,
-                                 use_effect=dict(cooldown_s=1, heal=heal)))
-        data["items"]["bags"] = trinkets
-        return score_profile(m, measured_items(data), {}, [(0.8, t) for t in lengths], sets_only=True)
-
-    def test_measured_healing_competes_with_stamina(self):
-        for heal, expected in [(1000, "Stamina"), (3000, "Heal 2")]:
-            plan = self.score([heal], [16])
-            for goal in ("balanced", "survival"):
-                choice = plan["objectives"][goal]
-                self.assertIn(expected, " ".join(choice["lines"]))
-                self.assertEqual(choice["survival"], max(20, heal * .01))
-                self.assertNotIn("covered_pulls", choice)
-
-    def test_limited_search_ranks_by_measured_healing(self):
-        with patch.object(gs, "EXACT_LIMIT", 1), patch.object(gs, "BEAM_PER_GOAL", 1):
-            plan = self.score([2800, 3000], [10, 40])
-        choice = plan["objectives"]["survival"]
-        self.assertEqual(choice["survival"], 30)
-        self.assertIn("Heal 3", " ".join(choice["lines"]))
-
-
 class EquippedUseEffects(unittest.TestCase):
     def setUp(self):
-        self.data = measured_items(inputs_file())
+        self.data = inputs_file()
         self.items = self.data["items"]
         self.items["slots"]["INVTYPE_TRINKET"] = [13, 14]
 
@@ -239,35 +238,52 @@ class EquippedUseEffects(unittest.TestCase):
     def score(self, length):
         return score_profile(m, self.data, {"PULL_INTERVAL": 60}, [(0.8, length)], sets_only=True)
 
-    def test_replacing_healing_trinket_counts_only_the_difference(self):
+    def test_replacing_healing_trinket_can_cover_damage(self):
         self.items.update(equipped=[self.trinket(13, 800)], bags=[self.trinket(None, 1300)])
         plan = self.score(16)
         self.assertEqual(plan["tested"], 1)
-        self.assertEqual(plan["objectives"]["survival"]["survival"], 5)
-        self.assertEqual(plan["objectives"]["balanced"]["slots"], [13])
+        self.assertEqual(plan["objectives"]["survival"]["covered_pulls"], 1)
+        self.assertEqual(plan["objectives"]["balanced"]["slots"], [])
 
-    def test_replacement_applies_each_cooldown_before_subtracting(self):
+    def test_replacement_uses_absolute_healing_and_mana_on_each_side(self):
         self.items.update(equipped=[self.trinket(13, 160, 376, 120)], bags=[self.trinket(None, 160, 376)])
+        swaps = {"worn": {"Use healing per pull": 80, "Use mana per pull": 188},
+                 "new": {"Use healing per pull": 160, "Use mana per pull": 376}}
+        swaps["stamina"] = dict(swaps["worn"], Stamina=10)
+        rows = m.model(T_PULL=40, START_MANA=0.8, swaps_only=True, swaps=swaps)["swaps"]
+        before, after = rows["worn"], rows["new"]
         choice = self.score(40)["objectives"]["mana"]
         self.assertEqual(choice["slots"], [13])
-        self.assertAlmostEqual(choice["survival"], .8)
-        self.assertEqual(choice["ending_mana_change"], 188)
-        self.assertIn("ending mana +188", " ".join(choice["lines"]))
+        self.assertAlmostEqual(choice["survival_pct"], 100 * (before["net_dtps"] / after["net_dtps"] - 1))
+        self.assertAlmostEqual(choice["threat_pct"], 100 * (after["threat"] / before["threat"] - 1))
+        weight = (rows["stamina"]["ln_ttd"] - before["ln_ttd"]) / 10
+        value = (after["ln_ttd"] - before["ln_ttd"] + m.ASSUMPTIONS["LAM"] * choice["threat_pct"]) / weight
+        self.assertAlmostEqual(choice["delta"], value)
+        self.assertIn(f"ending mana {after['mana_left'] - before['mana_left']:+.0f}", " ".join(choice["lines"]))
 
-    def test_unchanged_trinkets_cancel_in_an_armor_swap(self):
+    def test_unchanged_trinkets_contribute_once_each_to_an_armor_swap(self):
         retained = self.trinket(14, 600, cooldown=120)
         retained["equip_limit"] = False
         self.items.update(equipped=[self.trinket(13, 200), retained],
                           bags=[item("Armor", "INVTYPE_CLOAK", Armor=200)])
+        rows = m.model(T_PULL=16, START_MANA=0.8, swaps_only=True, swaps={
+            0: {"Use healing per pull": 500}, 1: {"Use healing per pull": 500, "Armor": 200}})["swaps"]
+        expected = 100 * (rows[0]["net_dtps"] / rows[1]["net_dtps"] - 1)
         choice = self.score(16)["objectives"]["survival"]
-        self.assertAlmostEqual(choice["survival"], 8)
+        self.assertAlmostEqual(choice["survival_pct"], expected)
         self.assertEqual(choice["lines"].count("Use effect averaged over pulls"), 1)
 
-    def test_worn_healing_does_not_hide_an_unrelated_upgrade(self):
-        self.items.update(equipped=[self.trinket(13, 5000)], bags=[item("Back", "INVTYPE_CLOAK", Stamina=10)])
-        objectives = self.score(14.309)["objectives"]
-        self.assertEqual(objectives["balanced"]["delta"], 10)
-        self.assertEqual(objectives["survival"]["survival"], 10)
+    def test_roundoff_at_full_healing_counts_as_covered_for_either_loadout(self):
+        length = 14.309
+        base = m.model(T_PULL=length, START_MANA=0.8, swaps_only=True, swaps={0: {}})["swaps"][0]
+        heal = base["net_dtps"] * length
+        self.items["bags"] = [self.trinket(None, heal)]
+        self.assertEqual(self.score(length)["objectives"]["survival"]["covered_pulls"], 1)
+        self.items.update(equipped=[self.trinket(13, heal)], bags=[item("Back", "INVTYPE_CLOAK", Stamina=10)])
+        objectives = self.score(length)["objectives"]
+        self.assertNotIn("balanced", objectives)
+        self.assertNotIn("survival", objectives)
+        self.assertIn("damage", objectives)
 
 
 class PartialSetRecords(unittest.TestCase):

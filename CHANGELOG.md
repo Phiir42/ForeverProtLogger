@@ -2,8 +2,7 @@
 
 ## 0.5.149 (2026-12-18)
 
-- Gear plans show survival in Stamina equivalents. Threat, damage, mana, blessing and aura comparisons use
-  the event simulator's measured changes where available. Missing trials use the rate model.
+- Blessing and aura comparisons use measured changes from the event simulator where available.
 - Gear scores account separately for healing, absorbs, Cursed Murloc Eye damage and removing a weapon.
 - Before a pull, the panel skips auras another paladin supplies when listing the choices by pull size.
 

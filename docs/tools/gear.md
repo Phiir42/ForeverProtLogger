@@ -152,12 +152,12 @@ Read the plan with these limits in mind. Every score is for your current level a
 
 ## Complete inventory sets
 
-`model/gear_sets.py` combines the simulated changes for each supported land loadout on the recorded pulls.
-Each slot can keep its worn item. The search excludes hypothetical loot and checks copy and equip
+`model/gear_sets.py` replays each supported land loadout on the encounter's starting mana fractions and
+durations. Each slot can keep its worn item. The search excludes hypothetical loot and checks copy and equip
 limits on the resulting set. It recomputes set thresholds, weapon speed, enchants and supported effects together.
 Unknown effects stay in the caveats. The mana objective maximizes mean ending mana subject to retaining 95%
-of equipped threat on average. Balanced and survival use Stamina equivalents. Survival counts only the defensive
-part of a swap. Damage and threat compare the measured changes in DPS and TPS to the same pulls in worn gear.
+of equipped threat on average. Balanced uses Stamina equivalents. Survival maximizes mean relative change
+in time to death. Damage and threat use mean percentage changes in DPS and TPS.
 
 The generator enumerates up to 16,384 raw combinations and 65,536 combination and sample pairs per encounter.
 For larger inventories it retains the equipped set and up to ten leaders per goal as each slot is considered.

@@ -19,7 +19,7 @@ class GearPayload(unittest.TestCase):
     def test_only_pc_fields_are_removed(self):
         gear = dict(tested=6, exact=False, excluded=2, lines=["fallback"], slots=[7],
                     objectives=dict(survival=dict(lines=["survival"], covered_pulls=1, slots=[7]),
-                                    threat=dict(lines=["threat"], threat=3.1)))
+                                    threat=dict(lines=["threat"], threat_pct=3.1)))
         p = dict(label="Pack", samples=3, enemy_history=dict(pulls=120), pulls=[3, 4, 5], fight=dict(armor=500),
                  gear=gear, weights={"Stamina": 1}, survival_weights={"Stamina": 1.2},
                  add_auras={3: dict(auras={"Armor per point": 0}, aura_effects={}, seconds=30, swings=15)})
@@ -29,7 +29,7 @@ class GearPayload(unittest.TestCase):
         for group in ("profiles", "extra_sets"):
             row, = payload[group]
             self.assertEqual(row["gear"], dict(tested=6, exact=False, excluded=2,
-                                               objectives=dict(survival=dict(lines=["survival"]),
+                                               objectives=dict(survival=dict(lines=["survival"], covered_pulls=1),
                                                                threat=dict(lines=["threat"]))))
             self.assertEqual(row["samples"], 3)
             self.assertEqual(row["survival_weights"], p["survival_weights"])

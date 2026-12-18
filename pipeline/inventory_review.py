@@ -70,11 +70,12 @@ def contribution_text(cache, inventory, key_for):
         variant = key(row)
         if variant and counts[variant] == 1:
             groups[variant].append(row)
-    labels = {"balanced": " Stamina equivalents", "survival": " survival Stamina equivalents",
+    labels = {"balanced": " Stamina equivalents", "survival": "% of equipped time to death",
               "threat": "% of equipped threat", "damage": "% of equipped damage", "mana": " ending mana"}
     notes = {}
     for variant, rows in groups.items():
-        if any(not r["exact"] or r.get("covered") for r in rows):
+        # Coverage outranks time to death and cannot be summarized as a percentage.
+        if any(not r["exact"] or r["covered"] for r in rows):
             continue
         parts = []
         for goal, unit in labels.items():
@@ -100,26 +101,26 @@ def copy_lines(copies):
             "Each row excludes one saved copy from every slot and compares the best tested sets for the same goal. "
             "The fallback can keep the worn gear. Both scores are changes from worn gear. "
             "Pulls count the records behind the encounter. Cases count the modeled starting mana and duration pairs. "
-            "Balanced and survival use Stamina equivalents. Mana uses ending mana with at most 5% threat loss. "
-            "Threat and damage use percent changes. Losses between percentages are percentage points (pp). "
-            "If healing covers incoming damage, survival compares covered cases first, then the percent change "
-            "in time to death on the remaining cases. Limited searches can miss alternatives. "
+            "Balanced uses Stamina equivalents, mana uses ending mana with at most 5% threat loss, "
+            "and other goals use percent changes. Losses between percentages are percentage points (pp). "
+            "Survival first counts cases where healing and absorbs cover incoming damage, then compares time "
+            "to death on remaining cases. Limited searches can miss alternatives. "
             "Losses use unrounded scores. Small differences can be below model error. "
             "A tie can depend on keeping another copy. Do not add losses across items.", "",
             "| Item | Saved location | Encounter | Pulls | Cases | Search | Goal | With | Without | Loss |",
             "|---|---|---|---:|---:|---|---|---:|---:|---:|"]
     for row in sorted(copies, key=lambda r: (r["name"], r["source"], str(r["bag"]), str(r["slot"]), r["goal"])):
         goal = row["goal"]
-        suffix = "" if goal in ("balanced", "survival", "mana") else "%"
+        suffix = "" if goal in ("balanced", "mana") else "%"
         best, fallback = row["best"], row["fallback"]
         diff = round(best, 9) - round(fallback, 9)
         loss = "Tie" if not diff else ("<0.01" if diff < .01 else f"{diff:.2f}") + (" pp" if suffix else "")
         left, right = f"{best:+.2f}{suffix}", f"{fallback:+.2f}{suffix}"
-        if row.get("covered", 0) > row.get("without", 0):
+        if row["covered"] > row["without"]:
             left, right = (f"{row[key]} covered" for key in ("covered", "without"))
             loss = f"{row['covered'] - row['without']} covered"
-        elif row.get("covered"):
-            goal = f"survival ({row['covered']} covered, remaining time to death %)"
+        elif row["covered"]:
+            goal = f"survival ({row['covered']} covered)"
             if row["covered"] == row["samples"]:
                 left = right = "All covered"
         if not row["swaps"]:
