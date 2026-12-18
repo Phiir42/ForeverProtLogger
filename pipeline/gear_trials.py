@@ -6,6 +6,7 @@ from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
 from pipeline import enemy_lifetimes
 from pipeline import live_encounters
+from model.item_lines import EYE_HIT
 
 ps, rt = replay.ps, replay.theory
 
@@ -216,21 +217,44 @@ def weapon_curves(cases, play, effects):
     when a step leaves a run with no time to death."""
     curves = {}
     for axis in ("damage", "speed"):
-        points = [(0., 0., 0.)]
+        points = [(0.,) * (3 + len(OUTCOMES))]
         for amount in WEAPON_STEPS:
             row = play([(w, (weapon_sheet(case, **{axis: amount}), enc, start)) for w, (case, enc, start) in cases])
             if row["survival"] <= 0:
                 return None
-            survival, threat = effects(row, 1.)
-            points.append((amount, survival, threat))
+            points.append((amount, *effects(row, 1.)))
         curves[axis] = sorted(points)
     return curves
 
 
+def bare_sheet(case):
+    """case with the main hand taken off: model_modes.UNARMED's damage and swing time, the sheet's attack power part
+    (attack power / 14 per second of swing, which the sheet's weapon damage carries at the unhasted weapon speed)
+    moved to the unarmed swing time and its haste kept, as in model_modes.weapon_char."""
+    from model.model_modes import UNARMED
+    c = case.char
+    worn = c.get("W_SPEED") or c["SPEED"]
+    f = UNARMED["speed"] / worn
+    power = (c.get("AP") or 0.0) / 14 * worn * f
+    char = dict(c, W_MIN=UNARMED["min"] + power, W_MAX=UNARMED["max"] + power, SPEED=c["SPEED"] * f,
+                W_SPEED=UNARMED["speed"])
+    return replace(case, char=char)
+
+
+def bare_hands(cases, play_without_strike, effects):
+    """(survival, threat) of fighting with bare hands against the worn main hand, in the units of stat_weights'
+    effects, or None when a run has no time to death. Holy Strike needs a weapon, so the order is played without
+    it. A whole change, priced once per band, which event_weights.swaps adds to a sheet that model_modes.weapon_char
+    made with UNARMED."""
+    row = play_without_strike([(w, (bare_sheet(case), enc, start)) for w, (case, enc, start) in cases])
+    return effects(row, 1.) if row["survival"] > 0 else None
+
+
 RETRIBUTION = "Retribution Aura"
+BARE_HANDS = "bare_hands"
 
 
-def retribution_aura(cases, play, reference, worn):
+def retribution_aura(cases, play, reference, worn, effects):
     """(survival, threat) of Retribution Aura against no aura on the same trials, in the units of stat_weights'
     effects, or None when a run has no time to death or the sheet's own aura can't be taken off (worn None,
     live_encounters.worn_devotion). The aura is whole, so the step is one: switched off when the sheets run it, on
@@ -248,9 +272,7 @@ def retribution_aura(cases, play, reference, worn):
     row = play(toggled)
     if reference["survival"] <= 0 or row["survival"] <= 0 or reference["value"] <= 0:
         return None
-    step = -1. if running else 1.
-    return (100 * math.log(reference["survival"] / row["survival"]) / step,
-            100 * (row["value"] / reference["value"] - 1) / step)
+    return effects(row, -1. if running else 1., reference)
 
 
 STACKING = "Stacking Stamina"
@@ -272,9 +294,10 @@ def ogre_dominance(cases, play, effects):
 
 # Item effect channels (item_effects.equivalents) priced on the trials: each adds its step to a sheet value the
 # simulator reads (pull_init, "Item effects that gear trials price"), at the step of encounter_scores.EFFECT_UNITS
-# where it has one. "Use healing per s" stays with the gear model: it mixes proc heals already discounted for
-# overhealing, absorbs and self-damage, which the trials would have to tell apart.
-# Swim speed is priced as run speed (event_weights.SAME_AS).
+# where it has one. "Use healing per s" is gross healing that the simulator applies to missing health, so what full
+# health can't take is lost there; "Absorb per s" and "Use healing per pull" are banked and spent on the hits that
+# reach you. "Cursed Murloc Eye hit" is one point of Shadow damage on each eligible hit; event_weights turns it into
+# an eye's value at each profile's share of hits on Murlocs. Swim speed is priced as run speed (event_weights.SAME_AS).
 ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
               "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.),
@@ -283,7 +306,11 @@ ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Enemy armor": ("ENEMY_ARMOR", -100.),
               "Extra attack chance": ("EXTRA_ATTACK", .05),
               "Shield spike damage": ("SPIKE_DMG", 10.),
-              "Movement speed (%)": ("MOVE_BONUS", 10.)}
+              "Movement speed (%)": ("MOVE_BONUS", 10.),
+              "Use healing per s": ("ITEM_HEAL", 5.),
+              "Absorb per s": ("ITEM_ABSORB", 5.),
+              "Use healing per pull": ("ITEM_POOL", 200.),
+              EYE_HIT: ("CURSED_EYE", 2.)}
 MANA_STEP = 200.       # "Use mana per pull": mana restored at the start of each trial
 
 
@@ -318,24 +345,48 @@ def _unless_unfinished(measure, *args):
         return None
 
 
+# What each measured change does to the simulated pulls besides survival and threat net of mana, per unit, in the
+# order of outcome_change: threat per second, damage per second, damage taken per second and mana spent per pull.
+# The gear set search's goals and the aura and blessing rows the addon shows for its manual objectives read them
+# (event_weights.outcomes).
+OUTCOMES = ("threat", "dps", "taken", "spend")
+
+
+def outcome_change(reference, row, step):
+    """The change of each of OUTCOMES from reference to row, per unit of a step of step."""
+    def value(r, key):
+        return r["taken"] / r["seconds"] if key == "taken" else r[key]
+    return tuple((value(row, k) - value(reference, k)) / step for k in OUTCOMES)
+
+
 def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
-    return dict(survival={n: x / stamina for n, (x, _) in measured.items()},
-                threat={n: y / (scale * stamina) for n, (_, y) in measured.items()},
-                curves={name: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+    """Survival and threat in Stamina units; the other outcomes (OUTCOMES) as measured, per unit."""
+    return dict(survival={n: x[0] / stamina for n, x in measured.items()},
+                threat={n: x[1] / (scale * stamina) for n, x in measured.items()},
+                outcomes={n: list(x[2:]) for n, x in measured.items()},
+                curves={name: [(p[0], p[1] / stamina, p[2] / (scale * stamina)) for p in points]
                         for name, points in curves.items()},
+                outcome_curves={name: [(p[0], *p[3:]) for p in points] for name, points in curves.items()},
                 pulls=pulls, shapes=shapes, runs=runs, scale=scale)
 
 
-def _whole_effects(weights, aura, ogre, weapon, stamina, scale):
-    """weights with the measured aura, set bonus and weapon curves in Stamina units. One left as None keeps the gear
-    model's own value (event_weights.swaps)."""
+def _whole_effects(weights, aura, ogre, weapon, stamina, scale, bare=None):
+    """weights with the measured aura, set bonus, weapon curves and bare hands in Stamina units. One left as None
+    keeps the gear model's own value (event_weights.swaps)."""
+    outcomes = weights["outcomes"]
+    if bare is not None:
+        weights["bare_hands"] = (bare[0] / stamina, bare[1] / (scale * stamina))
+        outcomes[BARE_HANDS] = list(bare[2:])
     if aura is not None:
         weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+        outcomes[RETRIBUTION] = list(aura[2:])
     if ogre is not None:
         weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / (scale * stamina))}
+        outcomes[STACKING] = list(ogre[2:])
     if weapon is not None:
-        weights["weapon"] = {axis: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+        weights["weapon"] = {axis: [(p[0], p[1] / stamina, p[2] / (scale * stamina)) for p in points]
                              for axis, points in weapon.items()}
+        weights["weapon_outcomes"] = {axis: [(p[0], *p[3:]) for p in points] for axis, points in weapon.items()}
     return weights
 
 
@@ -363,9 +414,11 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
         return None
 
-    def effects(row, step):
-        return (100 * math.log(reference["survival"] / row["survival"]) / step,
-                100 * (row["value"] / reference["value"] - 1) / step)
+    def effects(row, step, against=None):
+        """(survival, threat net of mana, *OUTCOMES) of row against the reference, per unit of step."""
+        ref = against or reference
+        return (100 * math.log(ref["survival"] / row["survival"]) / step,
+                100 * (row["value"] / ref["value"] - 1) / step, *outcome_change(ref, row, step))
 
     measured, curves = {}, {}
     for name, (delta, step) in ch.model.stat_steps(base.char, {}, base.talents, base.values).items():
@@ -374,27 +427,32 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
         points = []
         for amount in steps:
             if not amount:
-                points.append((0., 0., 0.))
+                points.append((0.,) * (3 + len(OUTCOMES)))
                 continue
             trials = [(w, (changed(case, delta, amount), enc, start)) for w, (case, enc, start) in cases]
             result = play(trials)
             if result["survival"] <= 0:
                 return None
             if field:
-                survival, threat = effects(result, 1.)
-                points.append((amount, survival, threat))
+                points.append((amount, *effects(result, 1.)))
             else:
                 measured[name] = effects(result, amount)
         if field:
             curves[name] = points
             # A gain above the last breakpoint has exactly the value at the cap.
-            _, survival, threat = next((p for p in points if p[0] >= 1.), points[-1])
-            measured[name] = survival, threat
+            measured[name] = next((p for p in points if p[0] >= 1.), points[-1])[1:]
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
     weapon = _unless_unfinished(weapon_curves, cases, play, effects) if base.char.get("W_MIN") else None
-    aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base))
+    bare = None
+    if base.char.get("W_MIN"):
+        unarmed = tuple(n for n in order[0] if n != replay.ps.STRIKE), order[1]
+        bare = _unless_unfinished(bare_hands, cases,
+                                  lambda trials: live_encounters.measure(trials, unarmed, mana_value, runs, seed),
+                                  effects)
+    aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base),
+                              effects)
     ogre = _unless_unfinished(ogre_dominance, cases, play, effects)
     measured.update(item_rates(cases, play, effects))
     for key in ("swings", "spells"):
@@ -403,7 +461,10 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
-    return _whole_effects(weights, aura, ogre, weapon, stamina, scale)
+    # The reference pulls' outcomes, which the gear set search's percent goals divide by.
+    weights["reference"] = dict(zip(OUTCOMES, outcome_change(dict(threat=0., dps=0., taken=0., seconds=1., spend=0.),
+                                                            reference, 1.)))
+    return _whole_effects(weights, aura, ogre, weapon, stamina, scale, bare)
 
 
 def pack_measurements(ch, sessions, corrections=True, installed=None, held=None):

@@ -1,6 +1,9 @@
 """Apply measured marginal item values to the table, bag comparisons and the gear plan."""
 import math
 
+from model import item_lines
+from model.item_lines import EYE_HIT
+
 
 def resistance_value(model, char, fight, school, response, amount):
     """Convert the two simulated damage responses to a resistance change, including losses at the cap."""
@@ -37,13 +40,13 @@ def change_at(points, amount):
     for right in points[1:]:
         if amount <= right[0]:
             fraction = max(0., (amount - left[0]) / (right[0] - left[0]))
-            return tuple(left[i] + fraction * (right[i] - left[i]) for i in (1, 2))
+            return tuple(left[i] + fraction * (right[i] - left[i]) for i in range(1, len(left)))
         left = right
-    return left[1], left[2]
+    return tuple(left[1:])
 
 
 # Channels priced as another: swim speed counts as run speed in a fight in water (model_modes.in_water).
-SAME_AS = {"Swim speed (%)": "Movement speed (%)"}
+SAME_AS = {"Proc healing per s": "Use healing per s", "Swim speed (%)": "Movement speed (%)"}
 
 
 def _as_measured(name, amount, inputs, total):
@@ -57,6 +60,10 @@ def _as_measured(name, amount, inputs, total):
         return channel, amount * 100 / a.get("MOVE_PCT", 100.0)
     if channel in total:
         return channel, amount
+    if name == "Cursed Murloc Eye" and EYE_HIT in total:
+        # The measured price is per point of Shadow damage on each eligible hit; this profile's mix of Murloc hits
+        # sets the eye's mean damage per hit.
+        return EYE_HIT, amount * item_lines.eye_damage(a.get("MURLOC_SHARE", 0.0))
     if name == "Health":
         # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
         return "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])
@@ -76,12 +83,18 @@ def weapon_change(char, new):
     return math.log((new["W_MIN"] + new["W_MAX"]) / (char["W_MIN"] + char["W_MAX"])) - speed, speed
 
 
+def _bare_hands(char, new):
+    """Whether new is char with the main hand taken off (model_modes.weapon_char with UNARMED) and nothing else."""
+    return bool(new.get("UNARMED")) and not any(new.get(k) != char.get(k) for k in set(new) | set(char)
+                                                if k not in WEAPON_FIELDS | {"UNARMED"})
+
+
 def along(points, amount):
     """Interpolate (survival, threat) on sorted (step, survival, threat) points, extending the outer segments."""
     i = next((i for i in range(1, len(points) - 1) if amount <= points[i][0]), len(points) - 1)
     left, right = points[i - 1], points[i]
     fraction = (amount - left[0]) / (right[0] - left[0])
-    return tuple(left[j] + fraction * (right[j] - left[j]) for j in (1, 2))
+    return tuple(left[j] + fraction * (right[j] - left[j]) for j in range(1, len(left)))
 
 
 def swaps(model, inputs, pulls, changes, chars, survival, remaining):
@@ -121,7 +134,12 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
             else:
                 rest[name] = amount
         move = weapon_change(inputs["CHAR"], chars[key]) if curves and key in chars else None
-        if move:
+        bare = measured.get("bare_hands") if key in chars and _bare_hands(inputs["CHAR"], chars[key]) else None
+        if bare:
+            s, t = bare
+            value += s + inputs["ASSUMPTIONS"]["LAM"] * t
+            cost += s
+        elif move:
             for axis, amount in zip(("damage", "speed"), move):
                 s, t = along(curves[axis], amount)
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
@@ -140,3 +158,63 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
     if survival is not None:
         survival.update(health)
     return values
+
+
+BARE_HANDS = "bare_hands"     # gear_trials.BARE_HANDS: the outcomes key of the bare-hands measurement
+
+
+def _weapon_outcomes(char, new, measured, table):
+    if _bare_hands(char, new):
+        return [table.get(BARE_HANDS)]
+    move = weapon_change(char, new)
+    curves = measured.get("weapon_outcomes")
+    if not move or not curves:
+        return [None]
+    return [along(curves[axis], amount) for axis, amount in zip(("damage", "speed"), move)]
+
+
+def outcomes(model, inputs, changes, chars=None):
+    """{key: [threat per s, damage per s, damage taken per s, mana spent per pull]}: what each change does to the
+    simulated pulls, from the same measurements and conversions as swaps, summed linearly (gear_trials.OUTCOMES). A
+    change with a part the measurements don't cover is left out."""
+    measured = inputs.get("event_weights") or {}
+    table = measured.get("outcomes") or {}
+    a, char, fight = inputs["ASSUMPTIONS"], inputs["CHAR"], inputs["FIGHT"]
+    fixed = a.get("FIXED_STACKS")
+    out = {}
+    outcome_curves = measured.get("outcome_curves") or {}
+    chars = chars or {}
+
+    def scaled(name, amount):
+        return [amount * x for x in table[name]] if name in table else None
+
+    def resistance(school, amount):
+        if "spells" not in table or "swings" not in table:
+            return None
+        by_spells = resistance_value(model, char, fight, school, dict(spells=1, swings=0), amount)
+        by_swings = resistance_value(model, char, fight, school, dict(spells=0, swings=1), amount)
+        return [by_spells * x + by_swings * y for x, y in zip(table["spells"], table["swings"])]
+
+    for key, delta in changes.items():
+        parts = []
+        for name, amount in delta.items():
+            school = model.RES_BY_STAT.get(name)
+            if school:
+                parts.append(resistance(school, amount))
+            elif name == "Stacking Stamina" and fixed is not None:
+                parts.append(scaled("Stamina", amount * fixed))
+            elif name in table and (name in measured.get("auras", {}) or name in measured.get("bonuses", {})):
+                parts.append(scaled(name, amount))
+            elif points := outcome_curves.get(name):
+                parts.append(list(change_at(points, amount)))
+            elif priced := _as_measured(name, amount, inputs, table):
+                channel, per = priced
+                parts.append(scaled(channel, per))
+            else:
+                parts.append(None)
+        new = chars.get(key)
+        if new is not None:
+            parts.extend(_weapon_outcomes(char, new, measured, table))
+        if all(p is not None for p in parts):
+            out[key] = [sum(p[i] for p in parts) for i in range(4)] if parts else [0.0] * 4
+    return out

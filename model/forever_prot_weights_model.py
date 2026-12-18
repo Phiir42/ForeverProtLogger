@@ -700,8 +700,9 @@ class _Profile:
             if name == 'Extra attack chance':     # per swing, as a fraction: Flurry Axe, Ironfoe and the like
                 st['XA'] += amount
                 continue
-            if name == 'Use healing per s':
-                st['HEAL_PS'] += amount
+            if name in ('Use healing per s', 'Proc healing per s', 'Absorb per s'):
+                # 40% overheal across 395 heals since 8 December. Only the simulator caps heals at missing health.
+                st['HEAL_PS'] += amount * (0.60 if name == 'Proc healing per s' else 1)
                 continue
             item_channel = ITEM_CHANNELS.get(name)
             if item_channel:

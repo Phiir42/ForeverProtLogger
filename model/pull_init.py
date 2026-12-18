@@ -170,6 +170,16 @@ class PullInit(PullState):
         self.incoming_pct = 1 + a.get("INC_PCT", 0.0) / 100
         self.move_time = 100 / (100 + a.get("MOVE_BONUS", 0.0))
         self.extra_attack = a.get("EXTRA_ATTACK", 0.0)
+        # ITEM_HEAL: healing per second to you, gross, applied to missing health as time passes (what full health
+        # can't take is lost). ITEM_ABSORB: damage per second that items take off the hits that reach you, banked
+        # as time passes and spent on the next hit. ITEM_POOL: health per pull from use effects, banked at the
+        # pull's start: a use effect is spent when needed, so none of it is lost to full health.
+        self.item_heal = a.get("ITEM_HEAL", 0.0)
+        self.item_absorb = a.get("ITEM_ABSORB", 0.0)
+        self.item_bank = a.get("ITEM_POOL", 0.0)
+        # Cursed Murloc Eyes worn: CURSED_EYE is the Shadow damage each eligible hit adds (pull_attacks.EYE_SOURCES),
+        # 2 a hit and 8 on Murlocs (item_lines.EYE_LINE); event_weights prices a profile's share of Murloc hits.
+        self.cursed_eye = a.get("CURSED_EYE", 0.0)
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
         self.engaged = 0

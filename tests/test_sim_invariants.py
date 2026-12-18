@@ -20,6 +20,9 @@ from test_pull_sim import mobs, setup
 SEEDS = range(40)
 # Counts that record the set's own stacks rather than the pull; they exist only when the set is worn.
 SET_RECORDS = {".counts.ogre_gains", ".counts.ogre_seconds"}
+# Item effect channels that change with time between events (pull_init): steady healing, a banked absorb and a
+# use effect's pool, with Cursed Murloc Eye's extra hits.
+ITEM_CHANNELS = dict(ITEM_HEAL=25.0, ITEM_ABSORB=8.0, ITEM_POOL=200.0, CURSED_EYE=2.0)
 HEALTHS = (3000, 500)  # 500 makes about half the generated pulls end in your death, so died_at is compared too
 
 
@@ -86,9 +89,11 @@ class Invariants(unittest.TestCase):
         for seed in SEEDS:
             rng = random.Random(seed + 1000)
             wakes = tuple(round(rng.uniform(0, 30), 3) for _ in range(15))
-            for ogre, heal in ((None, 0.0), (ps.Ogre(3, health=15), 0.0), (None, 40.0)):
+            for ogre, heal, items in ((None, 0.0, {}), (ps.Ogre(3, health=15), 0.0, {}), (None, 40.0, {}),
+                                      (None, 0.0, ITEM_CHANNELS)):
                 for health in HEALTHS:
                     sheet, enc = generated(seed, ogre, heal, health)
+                    sheet = replace(sheet, values=dict(sheet.values, **items))
                     plain = outcome(sheet, enc, seed, health=health)
                     self.assertSameOutcome(plain, outcome(sheet, enc, seed, wakes, health),
                                            (seed, ogre is not None, heal, health))

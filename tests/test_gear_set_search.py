@@ -166,6 +166,24 @@ class CandidateRanking(unittest.TestCase):
 
 
 class SurvivalRanking(unittest.TestCase):
+    def test_retained_heal_combines_with_second_trinket(self):
+        base = m.model(T_PULL=16, START_MANA=.8, swaps_only=True, swaps={0: {}})["swaps"][0]
+        damage = 16 * base["net_dtps"]
+        for worn, extra in ((.9, .15), (.97, .05)):
+            data = inputs_file()
+            data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
+            limit = dict(group="one", count=1)
+            data["items"].update(equipped=[dict(item("Worn", "INVTYPE_TRINKET", 13, item_id=1),
+                                                use_effect=dict(cooldown_s=1, heal=damage * worn))],
+                                 bags=[dict(item("Small heal", "INVTYPE_TRINKET", item_id=2), equip_limit=limit,
+                                            use_effect=dict(cooldown_s=1, heal=damage * extra)),
+                                       dict(item("Stamina", "INVTYPE_TRINKET", item_id=3, Stamina=80),
+                                            equip_limit=limit)])
+            plan = score_profile(m, data, {}, [(.8, 16)], sets_only=True)
+            choice = plan["objectives"]["survival"]
+            self.assertIn("Small heal", " ".join(choice["lines"]))
+            self.assertEqual(choice["covered_pulls"], 1)
+
     def score(self, heals, lengths):
         data = inputs_file()
         data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]

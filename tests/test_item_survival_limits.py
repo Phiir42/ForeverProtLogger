@@ -52,6 +52,7 @@ class ItemSurvivalLimits(unittest.TestCase):
         self.assertAlmostEqual(row["delta"], expected["swaps"][11]["value"])
         self.assertEqual(result["gear"]["objectives"]["balanced"]["slots"], [11])
         self.assertEqual(result["gear"]["objectives"]["damage"]["slots"], [12])
+        self.assertEqual(result["gear"]["objectives"]["survival"]["slots"], [12])
 
     def test_healing_covers_only_the_short_pull(self):
         self.fight = dict(N_MOBS=1)
@@ -122,6 +123,7 @@ class ItemSurvivalLimits(unittest.TestCase):
             self.profile()
 
     def test_covered_baseline_still_requires_the_sets_only_fallback(self):
+        self.items["bags"] = [item("Cape", "INVTYPE_CLOAK", Stamina=5)]
         self.fight["ABSORB_EFF"] = 100
         with self.assertRaises(m.SurvivalRateError):
             self.profile()

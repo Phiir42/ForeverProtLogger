@@ -171,6 +171,24 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True, survival=None):
     return _unmeasured_swaps(m, d, pulls, swaps, chars or {}, general=general, survival=survival)
 
 
+def item_values(model, inputs, pulls, swaps, chars=None, *, general=False, survival=None):
+    """Keep only swaps with a finite survival score on every pull."""
+    try:
+        return swap_values(model, inputs, pulls, swaps, chars, general=general, survival=survival)
+    except model.SurvivalRateError:
+        if len(swaps) <= 1:
+            return {}
+    # Retrying one item at a time would recompute the equipped character for every candidate.
+    keys = list(swaps)
+    mid = len(keys) // 2
+    values = {}
+    for group in (keys[:mid], keys[mid:]):
+        batch = {k: swaps[k] for k in group}
+        sheets = {k: chars[k] for k in group if chars and k in chars}
+        values.update(item_values(model, inputs, pulls, batch, sheets, general=general, survival=survival))
+    return values
+
+
 def _unmeasured_swaps(m, d, pulls, swaps, chars, *, general, survival):
     plain = {k: v for k, v in swaps.items() if k not in chars}
     tot: collections.defaultdict[object, float] = collections.defaultdict(float)

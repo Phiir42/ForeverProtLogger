@@ -2,6 +2,7 @@
 
 from model import enchant_values
 from model import enchants
+from model import event_weights
 from model import item_effects
 from model import line_values
 from model import model_modes
@@ -116,24 +117,6 @@ def type_shares(data):
     return {k: v / total for k, v in counts.items()} if total else {}
 
 
-def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False, survival=None):
-    """Keep only swaps with a finite survival score on every pull."""
-    try:
-        return model_modes.swap_values(model, inputs, pulls, swaps, chars, general=general, survival=survival)
-    except model.SurvivalRateError:
-        if len(swaps) <= 1:
-            return {}
-    # Retrying one item at a time would recompute the equipped character for every candidate.
-    keys = list(swaps)
-    mid = len(keys) // 2
-    values = {}
-    for group in (keys[:mid], keys[mid:]):
-        batch = {k: swaps[k] for k in group}
-        sheets = {k: chars[k] for k in group if chars and k in chars}
-        values.update(_item_values(model, inputs, pulls, batch, sheets, general=general, survival=survival))
-    return values
-
-
 def _plain_replacements(items):
     """Copies without set bonuses, unscored effects, procs or hit for the tooltip comparison."""
     proxies = []
@@ -168,7 +151,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     inventory: list[dict] = []
     evaluated = model_modes.evaluate_gear(model_module, {**data, "items": candidates}, inputs, pulls,
                                           general=False, inventory=inventory, options_only=sets_only,
-                                          score_swaps=_item_values)
+                                          score_swaps=model_modes.item_values)
     plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
     if sets_only:
         return plan
@@ -194,7 +177,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
                 curves={name: [[x, s + inputs["ASSUMPTIONS"]["LAM"] * t, s] for x, s, t in points]
                         for name, points in inputs.get("event_weights", {}).get("curves", {}).items()},
                 weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
-                enchants=enchant_values.values(model_module, data, inputs, pulls, errors, _item_values),
+                enchants=enchant_values.values(model_module, data, inputs, pulls, errors, model_modes.item_values),
                 worn=worn_values(model_module, data, inputs, pulls, errors, table["Attack power"]),
                 auras=aura_values(model_module, data, inputs, pulls),
                 effect_rates=effect_rates(inputs), effect_weights=channels,
@@ -204,8 +187,9 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
 # the model's rounding and small against the fight (Stamina equivalents are per unit).
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
-                "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0, "Incoming damage (%)": -1.0,
-                "Enemy armor": -100.0, "Health": 100.0}
+                "Proc healing per s": 5.0, "Use healing per s": 5.0,
+                "Absorb per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0,
+                "Incoming damage (%)": -1.0, "Enemy armor": -100.0, "Health": 100.0}
 RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval",
              "n_mobs", "feared_s",
              "fear_pulls", "boss")
@@ -220,7 +204,7 @@ def effect_rates(inputs):
 def effect_weights(model, inputs, pulls):
     """Stamina equivalents of one unit of each item channel in EFFECT_UNITS, for the addon's estimates."""
     swaps = {k: {k: u} for k, u in EFFECT_UNITS.items()}
-    vals = _item_values(model, inputs, pulls, swaps)
+    vals = model_modes.item_values(model, inputs, pulls, swaps)
     return {k: round(vals[k] / EFFECT_UNITS[k], 4) for k in swaps if k in vals}
 
 
@@ -318,7 +302,7 @@ def _worn_loss(worn, data, inputs, sets, resolve, zero_misses):
 def _removal_scores(model_module, inputs, pulls, removals, chars, swaps, caveats):
     """Score removals on the original sheet and weapon changes against their own sheets."""
     survival: dict[object, float] = {}
-    vals = _item_values(model_module, inputs, pulls, removals, survival=survival)
+    vals = model_modes.item_values(model_module, inputs, pulls, removals, survival=survival)
     for key, c1 in chars.items():
         try:
             vals[key] = model_modes.swap_values(model_module, inputs, pulls, {key: swaps[key]}, {key: c1},
@@ -366,7 +350,8 @@ def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEA
                          if errors is not None else {}))
            for slot in removals if slot in vals}
     _add_summons(worn_items, vals, out)
-    for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
+    scenarios = model_modes.stack_values(model_module, inputs, pulls, removals, chars, model_modes.item_values)
+    for label, values in scenarios:
         for slot, value in values.items():
             if slot in out:
                 out[slot].setdefault("scenarios", []).append(dict(label=label, value=-value - out[slot]["value"]))
@@ -410,6 +395,9 @@ def _add_water_values(model_module, data, inputs, pulls, out, removal):
             label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
 
 
+PRIMARY = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
+
+
 def _fresh_blessings(d, swaps, pulls, result, costs):
     """Include fresh casts only when the same pulls can afford every blessing."""
     caps = {}
@@ -424,11 +412,7 @@ def _fresh_blessings(d, swaps, pulls, result, costs):
     return paid, caps
 
 
-def blessing_effects(model_module, data, fight, pulls, choices, costs=None):
-    """Mean changes against no blessing, including pulls with no finite survival time."""
-    if not pulls or not choices:
-        return {}
-    d = without_missing_spike(data, encounter_inputs(model_module, data, fight))
+def _unmeasured_blessings(model_module, d, pulls, choices, costs):
     swaps = {name: delta for name, (_, delta) in choices.items()}
     result = {name: dict(spell_id=spell, threat=0, speed=0, sustain=0)
               for name, (spell, _) in choices.items() if name != "off"}
@@ -462,17 +446,8 @@ def blessing_effects(model_module, data, fight, pulls, choices, costs=None):
     return result
 
 
-def aura_effects(model_module, data, fight, pulls, learned):
-    """Mean changes per second against no aura for the recorded fights, without a survival-time denominator."""
-    inputs = encounter_inputs(model_module, data, fight)
-    d = without_no_aura(data, without_missing_spike(data, inputs))
-    if not learned or not pulls or d is None:
-        return {}
-    swaps: dict[str, dict[str, float]] = {"off": {}}
-    for name, (spell_id, stat, points) in learned.items():
-        if stat == "Armor":
-            points /= d["TALENTS"].get("TOUGHNESS", 1) or 1
-        swaps[name] = {stat: points}
+def _unmeasured_auras(model_module, d, pulls, learned, swaps):
+    swaps = {"off": {}, **swaps}
     effects = {name: dict(spell_id=entry[0], threat=0, speed=0, survival=0) for name, entry in learned.items()}
     for start, duration in pulls:
         a = dict(d["ASSUMPTIONS"], RET=False, START_MANA=start, T_PULL=duration)
@@ -486,6 +461,62 @@ def aura_effects(model_module, data, fight, pulls, learned):
             # Do not award survival credit for increasing an existing healing surplus.
             row["survival"] += (max(0, off["net_dtps"]) - max(0, on["net_dtps"])) / len(pulls)
     return effects
+
+
+def _as_points(change, kings):
+    """A blessing's change in sheet stats as item points: the measured price of a primary stat point carries
+    Blessing of Kings' multiplier (stat_changes.stat_steps), which a sheet value already holds."""
+    return {k: v / kings if k in PRIMARY else v for k, v in change.items()}
+
+
+def blessing_effects(model_module, data, fight, pulls, choices, costs=None):
+    """Each learned blessing's change against no blessing on the encounter's simulator measurements: threat and
+    damage per second (threat, speed) and mana left at a pull's end (sustain). With every cast's cost known and the
+    recorded pulls' starting mana enough for each, also the same with the cast paid from that mana (fresh), priced
+    with the measured value of mana at the pull's start ("Use mana per pull")."""
+    if not pulls or not choices or "off" not in choices:
+        return {}
+    d = without_missing_spike(data, encounter_inputs(model_module, data, fight))
+    kings = d["ASSUMPTIONS"].get("KINGS") or 1.0
+    swaps = {name: _as_points(delta, kings) for name, (_, delta) in choices.items()}
+    moved = event_weights.outcomes(model_module, d, swaps)
+    mana = event_weights.outcomes(model_module, d, {"cast": {"Use mana per pull": -1.0}}).get("cast")
+    if moved.keys() != choices.keys() or (costs and mana is None):
+        return _unmeasured_blessings(model_module, d, pulls, choices, costs)
+    off = moved["off"]
+    result = {}
+    for name, (spell, _) in choices.items():
+        if name == "off":
+            continue
+        threat, dps, _, spend = (x - y for x, y in zip(moved[name], off))
+        result[name] = dict(spell_id=spell, threat=threat, speed=dps, sustain=-spend)
+    if (mana is not None and costs and result and all(costs.get(name, 0) > 0 for name in result)
+            and min(start for start, _ in pulls) * d["CHAR"]["MANA"] >= max(costs[n] for n in result)):
+        for name, row in result.items():
+            paid = [costs[name] * x for x in mana]
+            row["fresh"] = dict(cost=costs[name], threat=row["threat"] + paid[0], speed=row["speed"] + paid[1],
+                                sustain=row["sustain"] - paid[3])
+    return result
+
+
+def aura_effects(model_module, data, fight, pulls, learned):
+    """Each learned aura's change against no aura on the encounter's simulator measurements, per second: threat,
+    damage (speed) and damage taken removed (survival)."""
+    inputs = encounter_inputs(model_module, data, fight)
+    d = without_no_aura(data, without_missing_spike(data, inputs))
+    if not learned or d is None or not pulls:
+        return {}
+    swaps: dict[str, dict[str, float]] = {}
+    for name, (_, stat, points) in learned.items():
+        if stat == "Armor":
+            points /= d["TALENTS"].get("TOUGHNESS", 1) or 1
+        swaps[name] = {stat: points}
+    moved = event_weights.outcomes(model_module, d, swaps)
+    missing = {k: swaps[k] for k in learned if k not in moved}
+    result = _unmeasured_auras(model_module, d, pulls, {k: learned[k] for k in missing}, missing) if missing else {}
+    result.update({name: dict(spell_id=learned[name][0], threat=row[0], speed=row[1], survival=-row[2])
+                   for name, row in moved.items()})
+    return result
 
 
 def aura_values(model_module, data, inputs, pulls):

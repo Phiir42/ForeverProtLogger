@@ -169,10 +169,19 @@ def apply_overlap(fight, activity):
     fight["N_MOBS"] = count
 
 
-def add_aura_scores(model, scored, fight, windows, learned):
-    """Use the incoming swing rate for each observed count and the group's damage mix."""
+def count_band(n):
+    """The pack band of n attackers (pull_bands.PACKS)."""
+    return PACKS[0] if n <= 1 else PACKS[1] if n <= 4 else PACKS[2]
+
+
+def add_aura_scores(model, scored, fight, windows, learned, measured=None):
+    """Use each pack band's measured outcomes. The count's swing rate and damage mix price missing outcomes
+    and resistance changes."""
     result = {}
+    profile = scored
     for count, spans in windows.items():
+        band = (measured or {}).get(count_band(count))
+        scored = dict(profile, _event_weights=band) if band else profile
         seconds = sum(t for _, t, _ in spans)
         swings = sum(n for _, _, n in spans)
         # One isolated swing cannot establish a useful incoming attack rate.
@@ -727,7 +736,8 @@ class _ProfileTables:
         scored = _scored_data(self.data, model, self.snap, fight, self.formulas, response if history else None)
         if measured:
             scored = dict(scored, _event_weights=measured)
-        phases = add_aura_scores(model, scored, fight, windows, self.learned) if windows else {}
+        phases = (add_aura_scores(model, scored, fight, windows, self.learned,
+                                  None if self.adjust_fight else event_weights) if windows else {})
         effects = encounter_scores.aura_effects(model, scored, fight, samples, self.learned)
         choices = encounter_scores.blessing_effects(model, scored, fight, samples, self.blessings,
                                                     self.blessing_costs)
@@ -776,7 +786,7 @@ def measurement_key(data, guid, sessions, corrections=True, installed=None, held
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
     picks = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (held or {}).items())
-    for part in ("event-orders-8", data, corrections, guid, *sessions.items(), orders, *([picks] if picks else [])):
+    for part in ("event-orders-9", data, corrections, guid, *sessions.items(), orders, *([picks] if picks else [])):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 

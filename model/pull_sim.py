@@ -308,6 +308,14 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.mana_gained["regen"] += self.mana - before
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.max_hp, self.health + self.enc.heal_per_second * dt)
+        if self.item_absorb:
+            self.item_bank += self.item_absorb * dt
+        if self.item_heal and self.health is not None and self.died_at is None:
+            # Steady healing with no damage between two events: capping at the end of a step is the same as
+            # capping at each instant, so where the clock stops doesn't change the result.
+            gained = min(self.max_hp - self.health, self.item_heal * dt)
+            self.health += gained
+            self.healing["item_steady"] = self.healing.get("item_steady", 0.0) + gained
         if not self.engaged:
             return
         self.engaged_seconds += dt

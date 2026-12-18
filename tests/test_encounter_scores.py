@@ -12,16 +12,55 @@ def item(name, location, slot=None, *, item_id=1, unscored=None, **stats):
                 stats=stats, enchant={}, unscored=unscored or [])
 
 
+def measured_items(data):
+    """Synthetic trial responses per unit, with a 100 TPS and DPS reference."""
+    survival = {"Stamina": 1, "Armor": .04, "Use healing per pull": .01, "Use mana per pull": 0,
+                "Spell power": 0, "spells": 0, "swings": 0}
+    outcomes = {k: [0, 0, 0, 0] for k in survival}
+    outcomes.update({"Use mana per pull": [0, 0, 0, -1], "Spell power": [2, 1, 0, 0]})
+    data["_event_weights"] = dict(survival=survival, threat=dict.fromkeys(survival, 0), outcomes=outcomes,
+                                  reference=dict(threat=100, dps=100))
+    return data
+
+
 class EncounterScores(unittest.TestCase):
+    def test_blessings_require_an_unbuffed_reference(self):
+        from model.encounter_scores import blessing_effects
+        choices = {"Test": (1, {"Spell power": 5})}
+        self.assertEqual(blessing_effects(m, measured_items(inputs_file()), {}, [(.8, 30)], choices), {})
+
+    def test_missing_measurements_keep_learned_choices(self):
+        from model.encounter_scores import aura_effects, blessing_effects
+        learned = {"Devotion": (1032, "Armor", 505), "Ret": (10300, "Retribution Aura", 1)}
+        choices = {"off": (None, {}), "Might": (1, {"Attack power": 83})}
+        for data in (inputs_file(), measured_items(inputs_file())):
+            rows = aura_effects(m, data, {}, [(.8, 30)], learned)
+            self.assertEqual(set(rows), set(learned))
+            self.assertGreater(rows["Ret"]["threat"], 0)
+            blessings = blessing_effects(m, data, {}, [(.8, 30)], choices, {"Might": 50})
+            self.assertGreater(blessings["Might"]["threat"], 0)
+            self.assertIn("fresh", blessings["Might"])
+
+    def test_proc_overheal_only_applies_without_measurements(self):
+        from model import item_effects, event_weights
+        proc = item_effects._heal({"amount": 10}, {"types": {}}, 1)
+        rows = m.model(swaps={"proc": proc, "regen": {"Use healing per s": 6}})["swaps"]
+        self.assertAlmostEqual(rows["proc"]["value"], rows["regen"]["value"])
+        d = dict(CHAR={}, FIGHT={}, ASSUMPTIONS={},
+                 event_weights={"outcomes": {"Use healing per s": [0, 0, -1, 0]}})
+        self.assertEqual(event_weights.outcomes(m, d, {"proc": proc})["proc"][2], -10)
+
     def test_fresh_blessings_pay_before_spending_and_share_an_absolute_balance(self):
         from model.encounter_scores import blessing_effects
-        data = inputs_file()
+        data = measured_items(inputs_file())
+        data["_event_weights"]["outcomes"].update({"Intellect": [0, 0, 0, -15], "Attack power": [2, 1, 0, 0],
+                                                  "MP5": [0, 0, 0, -3]})
         choices = {"off": (None, {}), "Kings": (1, {"Intellect": 10}), "Might": (2, {"Attack power": 83})}
         costs = {"Kings": 70, "Might": 62}
         result = blessing_effects(m, data, {}, [(1, 1)], choices, costs)
         self.assertAlmostEqual(result["Might"]["fresh"]["sustain"], -62)
         self.assertAlmostEqual(result["Kings"]["sustain"] - result["Kings"]["fresh"]["sustain"],
-                               70 + 10 * m.ASSUMPTIONS["MANA_PER_INT"])
+                               70)
         for samples, prices in [([(1, 1), (0, 4)], costs), ([(1, 1)], {"Might": 62})]:
             rows = blessing_effects(m, data, {}, samples, choices, prices)
             self.assertTrue(all("fresh" not in row for row in rows.values()))
@@ -47,17 +86,17 @@ class EncounterScores(unittest.TestCase):
         snap["stats"]["UnitStat"] = []
         self.assertEqual(blessing_swaps(snap, data), {})
 
-    def test_blessings_use_average_of_each_pulls_changes(self):
+    def test_blessings_use_the_band_measurement(self):
         from model.encounter_scores import blessing_effects
-        data = inputs_file()
+        data = measured_items(inputs_file())
+        data["_event_weights"]["outcomes"].update({"Intellect": [0, 0, 0, -15], "Attack power": [2, 1, 0, 0],
+                                                  "MP5": [0, 0, 0, -3]})
         choices = {"off": (None, {}), "Might": (19837, {"Attack power": 83}), "Wisdom": (19853, {"MP5": 30})}
         pulls = [(.2, 60), (1, 12)]
         results = blessing_effects(m, data, {}, pulls, choices)
-        individual = [blessing_effects(m, data, {}, [p], choices) for p in pulls]
-        self.assertGreater(results["Might"]["speed"], 0)
-        for name in results:
-            for key in ("speed", "threat", "sustain"):
-                self.assertAlmostEqual(results[name][key], sum(r[name][key] for r in individual) / 2)
+        self.assertEqual(results["Might"]["speed"], 83)
+        self.assertEqual(results["Might"]["threat"], 166)
+        self.assertEqual(results["Wisdom"]["sustain"], 90)
 
     def test_isolated_encounter_uses_its_stats_and_pull_samples(self):
         data = inputs_file()
@@ -210,7 +249,8 @@ class WornValues(unittest.TestCase):
 
     def test_learned_ranks_report_damage_and_prevention_independently(self):
         from model.encounter_scores import aura_effects
-        data = inputs_file()
+        data = measured_items(inputs_file())
+        data["_event_weights"]["outcomes"].update({"Armor": [0, 0, -.01, 0], "Retribution Aura": [3, 2, 0, 0]})
         learned = {"Devotion Aura": (1032, "Armor", 505), "Retribution Aura": (10300, "Retribution Aura", 1)}
         effects = aura_effects(m, data, {"N_MOBS": 3}, [(.5, 30), (.8, 20)], learned)
         self.assertGreater(effects["Devotion Aura"]["survival"], 0)

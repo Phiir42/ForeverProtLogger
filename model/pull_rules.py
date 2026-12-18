@@ -228,7 +228,7 @@ LEVEL_CRIT_PER_POINT = 0.04
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock",
-           "holy_wrath", "party")
+           "holy_wrath", "party", "cursed_eye")
 
 
 
@@ -498,7 +498,8 @@ def threat_multipliers(setup, active):
                 hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
                 item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy, holy_wrath=holy,
                 # Group buffs that deal damage in your name (Windfury Totem's attacks, Thorns): Physical and Nature.
-                party=phys)
+                # Cursed Murloc Eye's Shadow hits take the all-damage bonus only, like Touch of the Grave.
+                party=phys, cursed_eye=phys)
 
 
 def regen(setup):

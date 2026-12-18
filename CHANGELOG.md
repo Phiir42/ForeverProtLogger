@@ -2,6 +2,8 @@
 
 ## 0.5.149 (2026-12-18)
 
+- Blessing and aura comparisons use measured changes from the event simulator where available.
+- Gear scores account separately for healing, absorbs, Cursed Murloc Eye damage and removing a weapon.
 - Before a pull, the panel skips auras another paladin supplies when listing the choices by pull size.
 
 ## 0.5.148 (2026-12-18)

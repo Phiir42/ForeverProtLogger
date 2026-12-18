@@ -548,7 +548,6 @@ DEFAULTS = dict(
     spell_chance=0.10,    # judgement: "chance on harmful spellcast" with no number
     attack_chance=0.05,   # judgement: "dealing damage has a chance" / "chance on melee autoattack and spellcast"
     block_chance=1.0,     # "Chance on block" with no number: every block (Krol'dok Resolve, measured 31.5 per block)
-    heal_efficiency=0.60,  # LOG: Touch of the Grave's heals were 40% overhealing (395 heals since 8 December)
     buff_seconds=30.0,    # judgement: a buff with no duration
     # LOG, the 12 fears on Phiir of 7 Nov - 15 Dec (constants fears): your damage done per second while feared
     # against the 10 s before, weighted by fear length, fell by 0.78 (21.4 feared seconds; fears lasted 0.4 to 4.0 s,
@@ -730,7 +729,7 @@ def _equivalents(effect, r):
         return {}
     if kind == "bleed_resist":
         # Bloodclot Band tooltip. Assume preventing an application saves its share of recorded tick damage.
-        return {"Use healing per s": effect["share"] * conditions.bleed_dps(r)}
+        return {"Absorb per s": effect["share"] * conditions.bleed_dps(r)}
     if kind == "fear_immunity":
         return fear_immunity(effect, r)
     if kind == "stats":
@@ -786,14 +785,17 @@ def _damage(effect, r, rate):
         school, "Item magic damage per s")
     out = {name: per * rate}
     if effect.get("self_share"):
-        out["Use healing per s"] = -effect["amount"] * effect["self_share"] * rate
+        # Damage the effect deals to you counts as an absorb with its sign turned: both change the damage that
+        # reaches you whatever your health is.
+        out["Absorb per s"] = -effect["amount"] * effect["self_share"] * rate
     return out
 
 
 def _heal(effect, r, rate):
-    """Healing per second."""
-    return {"Use healing per s": effect["amount"] * _type_factor(effect, r) * rate *
-            (1.0 if effect.get("per_s") else r["defaults"]["heal_efficiency"])}
+    """Healing per second, gross: the simulator applies it to missing health, so the share that full health can't
+    take is lost there (gear_trials.ITEM_RATES)."""
+    channel = "Use healing per s" if effect.get("per_s") else "Proc healing per s"
+    return {channel: effect["amount"] * _type_factor(effect, r) * rate}
 
 
 def _mana(effect, r, rate):
@@ -806,7 +808,7 @@ def _mana(effect, r, rate):
 
 
 def _absorb(effect, r, rate):
-    """Damage absorbed per second, as healing: per hit, or a shield's size up to what comes in while it lasts."""
+    """Damage absorbed per second: per hit, or a shield's size up to what comes in while it lasts."""
     school = effect.get("school") or "All"
     if school == "Physical":
         incoming, hits = r["phys_dps"], r["struck"]
@@ -822,11 +824,11 @@ def _absorb(effect, r, rate):
         per_hit = effect["absorb_per_hit"]
         per_hit = min(per_hit, r["landed_hit"]) if per_hit > 0 else per_hit
         if effect["trigger"] == "equip":
-            return {"Use healing per s": per_hit * hits}
-        return {"Use healing per s": per_hit * hits * uptime(effect, r)}
+            return {"Absorb per s": per_hit * hits}
+        return {"Absorb per s": per_hit * hits * uptime(effect, r)}
     # a shield takes what comes in while it lasts, up to its size
     held = min(effect["amount"], incoming * secs) if secs else effect["amount"]
-    return {"Use healing per s": held * rate}
+    return {"Absorb per s": held * rate}
 
 
 def _extra_attacks(effect, r, rate):

@@ -8,6 +8,7 @@ import checkout_paths  # noqa: F401
 from pipeline import score_tables
 from model import encounter_scores
 from model import event_weights
+from model import item_lines
 from model import forever_prot_weights_model as model
 from pipeline import gear_trials
 from model import model_modes
@@ -20,6 +21,36 @@ def inputs():
     threat = dict(Stamina=0, Armor=.01, swings=0, spells=0)
     return dict(CHAR=dict(RES_FIRE=100), FIGHT=dict(MOB_LVL=50, MAG_FIRE=.5),
                 ASSUMPTIONS=dict(LAM=2), event_weights=dict(survival=survival, threat=threat))
+
+
+class OutcomeChanges(unittest.TestCase):
+    def test_resistance_curve_eye_and_missing_measurements(self):
+        d = inputs()
+        d["ASSUMPTIONS"]["MURLOC_SHARE"] = .25
+        d["event_weights"].update(outcomes={"spells": [0, 0, -100, 0], "swings": [0, 0, -50, 0],
+                                            item_lines.EYE_HIT: [2, 1, 0, 0]},
+                                  outcome_curves={"Hit (1%)": [(0, 0, 0, 0, 0), (2, 4, 2, 0, 6)]})
+        changes = {"all": {"Fire resistance": 20, "Hit (1%)": 1, "Cursed Murloc Eye": 1},
+                   "partial": {"Hit (1%)": 1, "missing": 1}}
+        result = event_weights.outcomes(model, d, changes)
+        self.assertEqual(set(result), {"all"})
+        threat, damage, taken, spent = result["all"]
+        self.assertEqual((threat, damage, spent), (9, 4.5, 3))
+        before = model.resist_mean(100, 50)
+        self.assertAlmostEqual(taken, -50 * (model.resist_mean(120, 50) - before) / (1 - before))
+
+    def test_weapon_and_bare_hands_add_to_stat_changes(self):
+        d = inputs()
+        char = d["CHAR"]
+        char.update(W_MIN=40, W_MAX=60, SPEED=2)
+        d["event_weights"].update(outcomes={"Stamina": [0, 0, -1, 0], "bare_hands": [-9, -8, 0, -4]},
+                                  weapon_outcomes=dict(damage=[(0, 0, 0, 0, 0), (1, 2, 1, 0, 0)],
+                                                       speed=[(0, 0, 0, 0, 0), (1, 0, 0, 0, 2)]))
+        sheets = {1: dict(char, W_MIN=120, W_MAX=180, SPEED=4), 2: dict(char, UNARMED=True)}
+        result = event_weights.outcomes(model, d, {k: {"Stamina": 2} for k in sheets}, sheets)
+        self.assertEqual(result[2], [-9, -8, -2, -4])
+        for got, expected in zip(result[1], [2 * math.log(1.5), math.log(1.5), -2, 2 * math.log(2)]):
+            self.assertAlmostEqual(got, expected)
 
 
 class Prices(unittest.TestCase):
@@ -147,6 +178,12 @@ class Prices(unittest.TestCase):
 
 
 
+def against(row, step, reference):
+    """stat_weights' effects without the other outcomes: survival and threat of row against reference."""
+    return (100 * math.log(reference["survival"] / row["survival"]) / step,
+            100 * (row["value"] / reference["value"] - 1) / step)
+
+
 class RetributionAura(unittest.TestCase):
     def test_aura_is_priced_from_its_event_measurement(self):
         d = inputs()
@@ -169,7 +206,7 @@ class RetributionAura(unittest.TestCase):
                 seen.extend(case.values["RET"] for _, (case, _, _) in trials)
                 return dict(survival=1.0, value=6.0)
             cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
-            survival, threat = gear_trials.retribution_aura(cases, play, reference, 0)
+            survival, threat = gear_trials.retribution_aura(cases, play, reference, 0, against)
             self.assertAlmostEqual(survival, 100 * math.log(2.0) / step)
             self.assertAlmostEqual(threat, 20 / step)
             self.assertEqual(seen, [not running])
@@ -185,9 +222,9 @@ class RetributionAura(unittest.TestCase):
             seen.append((case.char["ARMOR"], case.values["RET"]))
             return dict(survival=1.0, value=1.0)
         cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
-        gear_trials.retribution_aura(cases, play, dict(survival=9.0, value=9.0), 505)
+        gear_trials.retribution_aura(cases, play, dict(survival=9.0, value=9.0), 505, against)
         self.assertEqual(seen, [(armor - 505, False), (armor - 505, True)])
-        self.assertIsNone(gear_trials.retribution_aura(cases, play, dict(survival=1.0, value=1.0), None))
+        self.assertIsNone(gear_trials.retribution_aura(cases, play, dict(survival=1.0, value=1.0), None, against))
 
 
 class WeaponCurves(unittest.TestCase):
@@ -204,10 +241,66 @@ class WeaponCurves(unittest.TestCase):
         # The measurement scales both ends alike, so only the mean damage per swing matches the swapped weapon's.
         self.assertAlmostEqual(sheet.char["W_MIN"] + sheet.char["W_MAX"], char["W_MIN"] + char["W_MAX"])
 
-    def test_bare_hands_and_other_sheet_changes_stay_with_the_gear_model(self):
+    def test_bare_hands_is_not_a_step_on_the_weapon_curves(self):
         bare = model_modes.weapon_char(self.CHAR, dict(min=50, max=90, speed=2.0), model_modes.UNARMED)
         self.assertIsNone(event_weights.weapon_change(self.CHAR, bare))
         self.assertIsNone(event_weights.weapon_change(self.CHAR, dict(self.CHAR, AP=510)))
+
+    def test_bare_hands_is_priced_from_its_own_measurement(self):
+        """Taking the main hand off is one measured change (gear_trials.bare_hands), added to the item's stats."""
+        d = inputs()
+        d["CHAR"].update(self.CHAR)
+        d["event_weights"].update(bare_hands=(-6., -3.), weapon={"damage": [(0, 0, 0), (.3, 1, 1)],
+                                                                 "speed": [(0, 0, 0), (.3, 1, 1)]})
+        bare = model_modes.weapon_char(d["CHAR"], dict(min=50, max=90, speed=2.0), model_modes.UNARMED)
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], {"sword": {"Stamina": -10}}, {"sword": bare},
+                                             general=False, survival=survival)
+        self.assertAlmostEqual(survival["sword"], -10 - 6)
+        self.assertAlmostEqual(values["sword"], -10 - 6 + 2 * -3)
+
+    def test_bare_sheet_matches_the_gear_models_unarmed_character(self):
+        worn = dict(min=50, max=90, speed=2.5)
+        char = dict(self.CHAR, W_MIN=50 + 500 / 14 * 2.5, W_MAX=90 + 500 / 14 * 2.5, SPEED=2.5 / 1.1, W_SPEED=2.5)
+        expected = model_modes.weapon_char(char, worn, model_modes.UNARMED)
+        sheet = gear_trials.bare_sheet(replace(setup(), char=dict(char))).char
+        for key in ("W_MIN", "W_MAX", "SPEED", "W_SPEED"):
+            self.assertAlmostEqual(sheet[key], expected[key], msg=key)
+
+    def test_stat_weights_removes_only_holy_strike_for_the_unarmed_trial(self):
+        from types import SimpleNamespace
+        case = replace(setup(), char=dict(setup().char, **self.CHAR))
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
+        choice = dict(priority=[ps.STRIKE, "other"], reserve=42)
+        live = gear_trials.live_encounters
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", return_value=trial),
+              patch.object(live, "measure", side_effect=[row, dict(row, survival=.9), dict(row, dps=.5)]),
+              patch.object(gear_trials, "_damage_share", return_value=1),
+              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10)}),
+              patch.object(gear_trials, "weapon_curves", return_value=None),
+              patch.object(live, "worn_devotion", return_value=0),
+              patch.object(gear_trials, "retribution_aura", side_effect=StopIteration)):
+            with self.assertRaises(StopIteration):
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}]}, {}, case, choice, 1)
+            normal, stamina, bare = live.measure.call_args_list
+            self.assertEqual(normal.args[1], ((ps.STRIKE, "other"), 42))
+            self.assertEqual(stamina.args[1:], normal.args[1:])
+            self.assertEqual(bare.args[1], (("other",), 42))
+            self.assertEqual(bare.args[2:], normal.args[2:])
+
+    def test_bare_hands_uses_unarmed_speed(self):
+        orders = []
+
+        def play(trials):
+            orders.append(trials[0][1][0].char["W_SPEED"])
+            return dict(survival=0.5, value=1.)
+        case = replace(setup(), char=dict(self.CHAR))
+        cases = [(1., (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100)))]
+        self.assertEqual(gear_trials.bare_hands(cases, play, lambda row, step: (row["survival"], step)), (0.5, 1.))
+        self.assertEqual(orders, [model_modes.UNARMED["speed"]])
 
     def test_points_interpolate_and_extend_the_outer_segments(self):
         points = [(-.3, -3., -6.), (0., 0., 0.), (.3, 2., 4.)]
@@ -342,32 +435,39 @@ class ItemRates(unittest.TestCase):
         self.assertAlmostEqual(land, -8 * (0.5 + 2 * 0.25))
         self.assertAlmostEqual(water, -8 * 100 / 133 * (0.5 + 2 * 0.25))
 
-    def test_self_damage_and_healing_stay_with_the_gear_model(self):
-        self.assertFalse({"Use healing per s", "Use healing per pull"} & set(gear_trials.ITEM_RATES))
+    def test_healing_absorbs_and_self_damage_are_priced_from_their_measurements(self):
+        """Healing, absorbs and a use effect's healing each have their own simulator channel; damage an effect deals
+        to you is a negative absorb (item_effects._damage)."""
+        self.assertLessEqual({"Use healing per s", "Absorb per s", "Use healing per pull"}, set(gear_trials.ITEM_RATES))
         d = inputs()
-        d["event_weights"]["survival"]["Item magic damage per s"] = 3
-        d["event_weights"]["threat"]["Item magic damage per s"] = 0
-        def remainder(m, data, pulls, changes, chars, *, general, survival):
-            self.assertEqual(changes, {"cloak": {"Use healing per s": -2}})
-            survival["cloak"] = -4
-            return {"cloak": -4}
+        for name, (s, t) in {"Use healing per s": (2, 0), "Absorb per s": (3, 0.5),
+                             "Use healing per pull": (0.01, 0)}.items():
+            d["event_weights"]["survival"][name] = s
+            d["event_weights"]["threat"][name] = t
+        changes = {"cloak": {"Use healing per s": 1.5, "Absorb per s": -2, "Use healing per pull": 300}}
         survival = {}
-        values = event_weights.swaps(model, d, [], {"cloak": {"Item magic damage per s": 2, "Use healing per s": -2}},
-                                     {}, survival, remainder)
-        self.assertAlmostEqual(values["cloak"], 6 - 4)
-        self.assertAlmostEqual(survival["cloak"], 6 - 4)
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], changes, general=False, survival=survival)
+        self.assertAlmostEqual(survival["cloak"], 1.5 * 2 - 2 * 3 + 300 * 0.01)
+        self.assertAlmostEqual(values["cloak"], survival["cloak"] + 2 * (-2 * 0.5))
 
-    def test_cursed_eye_stays_with_the_gear_model(self):
-        # One band-wide measurement would drop each profile's Murloc share, which the gear model prices per profile
-        # (tests/test_cursed_eye.py; review of PR 403).
-        self.assertNotIn("Cursed Murloc Eye", gear_trials.ITEM_RATES)
-        d = inputs()
-        def remainder(m, data, pulls, changes, chars, *, general, survival):
-            self.assertEqual(changes, {"eye": {"Cursed Murloc Eye": 1}})
-            survival["eye"] = 5.0
-            return {"eye": 5.0}
-        self.assertEqual(event_weights.swaps(model, d, [], {"eye": {"Cursed Murloc Eye": 1}}, {}, {}, remainder),
-                         {"eye": 5.0})
+    def test_cursed_eye_is_priced_at_each_profiles_murloc_share(self):
+        """One simulator price per point of Shadow damage on each eligible hit; the profile's share of hits on
+        Murlocs sets the eye's damage per hit (2, or 8 on a Murloc), so profiles keep their own value (review of
+        PR 403)."""
+        self.assertEqual(gear_trials.ITEM_RATES[item_lines.EYE_HIT], ("CURSED_EYE", 2.))
+        values = []
+        for share in (0., .25, 1.):
+            d = inputs()
+            d["ASSUMPTIONS"]["MURLOC_SHARE"] = share
+            d["event_weights"]["survival"][item_lines.EYE_HIT] = 0.
+            d["event_weights"]["threat"][item_lines.EYE_HIT] = 0.5
+            with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+                values.append(model_modes.swap_values(model, d, [], {"eye": {"Cursed Murloc Eye": 1}},
+                                                      general=False)["eye"])
+        self.assertAlmostEqual(values[0], 2 * 2 * 0.5)
+        self.assertAlmostEqual(values[1], 1.75 * values[0])
+        self.assertAlmostEqual(values[2], 4 * values[0])
 
     def item_runs(self, hp, extra, party=None, dps=10.):
         """The same pull with and without unrelated wake events at `extra` seconds."""

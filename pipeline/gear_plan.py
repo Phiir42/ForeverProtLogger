@@ -111,7 +111,7 @@ def stats_text(rec, per_block=None):
         if k in stats:
             parts.append(f"{stats.pop(k):g} {STAT_SHORT[k]}")
     for k, v in stats.items():
-        if k == "Use healing per s":
+        if k in ("Use healing per s", "Proc healing per s"):
             parts.append(f"{v * 5:g} health/5s")
         elif k.endswith(" (1%)"):
             parts.append(f"{v:g}% {k[:-5].lower()}")
