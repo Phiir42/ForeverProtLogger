@@ -41,6 +41,9 @@ Open, in order:
    effect channels, the set search, enchants and consumables to paired event trials one at a time,
    each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
    defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
+   Steady enemy damage (`Mob.other_dps`, no live trial sets it) is still split-dependent: an extra event changes
+   lowest health with a steady healer rate and the group exposure count (`tests/test_sim_invariants.py` leaves it
+   out); make `_continuous_damage` and steady healing exact before any trial uses it.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).

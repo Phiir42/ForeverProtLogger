@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+- `tests/test_sim_invariants.py` checks, on 40 generated pulls (under a second), that an event changing nothing
+  leaves every simulator result as it was, and that a set bonus with no effect plays the same pull.
 - Ogre Dominance stacks that expire at a second come off before any heal or hit at that second, not only before
   damage. An enemy's physical special attack held by a stun waits for the release without adding to the enemy's
   stun delay, so runs with and without Ogre Dominance delay the enemy's other actions alike. The exact group
