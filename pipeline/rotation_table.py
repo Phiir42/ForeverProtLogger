@@ -76,6 +76,8 @@ def _profile_entry(name, profile, used):
         used.add(HOLY_WRATH)
     if profile.get("aura"):
         entry["aura"] = profile["aura"]
+        if profile.get("aura_swap") is not None:
+            entry["aura_swap"] = profile["aura_swap"]
     if profile.get("theory"):
         entry.update(theory=True, generic=name == "Single boss",
                      model_seconds=profile["model_seconds"], model_mobs=profile["model_mobs"])

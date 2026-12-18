@@ -192,6 +192,9 @@ def _apply_band_orders(result, character, enemies, cumulative, bands, profiles):
             aura = checks.get("aura")
             if aura and aura["pick"] in character.spells:
                 profiles[name]["aura"] = aura["pick"]
+                # Pull seconds left from which changing to it in combat pays for its global cooldown.
+                if aura.get("swap_seconds") is not None:
+                    profiles[name]["aura_swap"] = aura["swap_seconds"]
 
 
 def ground_plan_report(result):

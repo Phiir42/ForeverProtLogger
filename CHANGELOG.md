@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.148 (2026-12-18)
+
+- Changing aura takes a global cooldown and no mana. The event simulator models it (`Setup.aura_swap`,
+  `pull_rules.AURA_GCD`): the change waits for the first free global cooldown and takes it.
+  `live_encounters.aura_check` plays each band's pulls a third time, opened on the other aura with a change to the
+  pick at the first global cooldown, and `swap_seconds` gives the pull time left from which the change pays for that
+  global cooldown, on the measure that decided the pick (survival cost, else threat net of mana, else damage). It
+  goes into RotationData as each profile's `aura_swap`; a pick made by the tie rule gets none.
+- In a pull the panel suggests a change to the band's aura only when the pull's expected time left (the target's
+  recorded lifetime, else the pull's forecast, else the profile's recorded or modeled length) is at least
+  `aura_swap`. A profile without `aura_swap` never suggests a change in combat.
+- Before a pull the panel shows the aura for each pull size when the sizes take different auras ("Aura by pull
+  size: Retribution 1;  Devotion 2-4, 5+").
+
 ## 2026-12-18
 
 - AGENTS.md "Fixing bugs": each pull request says what it changes in game, and changes take one of two routes. Docs,

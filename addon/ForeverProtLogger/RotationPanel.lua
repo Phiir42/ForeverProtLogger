@@ -216,6 +216,24 @@ function R.auraCast(id)
     end
 end
 
+-- A change of aura takes a global cooldown and no mana (pull_sim AURA_GCD). In a pull the event simulator's pick is
+-- suggested only when the pull's expected time left reaches the profile's aura_swap: the seconds of pull from which
+-- the change pays for that global cooldown (live_encounters.swap_seconds). A profile without aura_swap never pays.
+-- The time left is the target's recorded lifetime, else the pull's forecast, else the profile's median recorded
+-- pull or its modeled length; with none of these the pick is suggested as before.
+local function swapPays(profile, name)
+    if name ~= profile.aura then return true end
+    local need = profile.aura_swap
+    if not plainNumber(need) then return false end
+    local p = R.pull
+    local elapsed = GetTime() - p.began
+    local total = profile.label == p.opening and plainNumber(p.forecastSeconds) and p.forecastSeconds
+        or plainNumber(profile.seconds) and profile.seconds
+        or plainNumber(profile.model_seconds) and profile.model_seconds
+    local left = plainNumber(R.left) and R.left or total and total - elapsed
+    return not left or left >= need
+end
+
 local function combatAura(profile, why)
     local p = R.pull
     local count, boss
@@ -245,7 +263,11 @@ local function combatAura(profile, why)
             if not success then note("combat_aura", "error") end
         end
     end
-    if R.aura and R.aura.name ~= R.aura.running then return R.aura.name end
+    R.auraWait = nil
+    if R.aura and R.aura.name ~= R.aura.running then
+        if swapPays(profile, R.aura.name) then return R.aura.name end
+        R.auraWait = true
+    end
 end
 
 -- Before a pull the player's buffs are readable: take the active seal and its time left from them, so a seal
@@ -676,7 +698,8 @@ function R.refresh()
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
-        auraName(R.aura), auraRunning(R.aura)
+        not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
+    st.auraSizes = not R.pull and R.auraSplit(d) or nil
     st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
     draw(st)
