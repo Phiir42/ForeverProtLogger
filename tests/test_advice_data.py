@@ -220,9 +220,13 @@ class MainTest(unittest.TestCase):
             armor = groups[0]
             self.assertEqual([armor["items"][i].item for i in (1, 2)], [13445, 10305])
             self.assertEqual((armor.kind, armor.buy), ("elixir", 13445))
-        # an item the config no longer lists keeps its stored group
-        self.assertEqual([g["group"] for g in ad.regroup(kept["consumables"], [])],
-                         ["armor", "scroll armor", "food"])
+        # without a config (it did not load) the renamed groups still merge
+        self.assertEqual([g["group"] for g in ad.regroup(kept["consumables"], [])], ["armor", "food"])
+        with mock.patch.object(ad.cs, "load_config", side_effect=OSError("no config")):
+            self.assertEqual([g["group"] for g in ad.regrouped(kept["consumables"])], ["armor", "food"])
+        # an item the config no longer lists, in a group that was not renamed, keeps its stored group
+        self.assertEqual([g["group"] for g in ad.regroup([dict(kept["consumables"][2], group="fish")], [])],
+                         ["fish"])
 
 
 class CheckedPlan(unittest.TestCase):
