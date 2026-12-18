@@ -24,6 +24,32 @@ def measured_items(data):
 
 
 class EncounterScores(unittest.TestCase):
+    def test_blessings_require_an_unbuffed_reference(self):
+        from model.encounter_scores import blessing_effects
+        choices = {"Test": (1, {"Spell power": 5})}
+        self.assertEqual(blessing_effects(m, measured_items(inputs_file()), {}, [(.8, 30)], choices), {})
+
+    def test_missing_measurements_keep_learned_choices(self):
+        from model.encounter_scores import aura_effects, blessing_effects
+        learned = {"Devotion": (1032, "Armor", 505), "Ret": (10300, "Retribution Aura", 1)}
+        choices = {"off": (None, {}), "Might": (1, {"Attack power": 83})}
+        for data in (inputs_file(), measured_items(inputs_file())):
+            rows = aura_effects(m, data, {}, [(.8, 30)], learned)
+            self.assertEqual(set(rows), set(learned))
+            self.assertGreater(rows["Ret"]["threat"], 0)
+            blessings = blessing_effects(m, data, {}, [(.8, 30)], choices, {"Might": 50})
+            self.assertGreater(blessings["Might"]["threat"], 0)
+            self.assertIn("fresh", blessings["Might"])
+
+    def test_proc_overheal_only_applies_without_measurements(self):
+        from model import item_effects, event_weights
+        proc = item_effects._heal({"amount": 10}, {"types": {}}, 1)
+        rows = m.model(swaps={"proc": proc, "regen": {"Use healing per s": 6}})["swaps"]
+        self.assertAlmostEqual(rows["proc"]["value"], rows["regen"]["value"])
+        d = dict(CHAR={}, FIGHT={}, ASSUMPTIONS={},
+                 event_weights={"outcomes": {"Use healing per s": [0, 0, -1, 0]}})
+        self.assertEqual(event_weights.outcomes(m, d, {"proc": proc})["proc"][2], -10)
+
     def test_fresh_blessings_pay_before_spending_and_share_an_absolute_balance(self):
         from model.encounter_scores import blessing_effects
         data = measured_items(inputs_file())

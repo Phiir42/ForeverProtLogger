@@ -175,8 +175,8 @@ def count_band(n):
 
 
 def add_aura_scores(model, scored, fight, windows, learned, measured=None):
-    """Use the incoming swing rate for each observed count and the group's damage mix, with the simulator
-    measurements of the count's pack band (measured, by band) where there are some."""
+    """Use each pack band's measured outcomes. The count's swing rate and damage mix price missing outcomes
+    and resistance changes."""
     result = {}
     profile = scored
     for count, spans in windows.items():

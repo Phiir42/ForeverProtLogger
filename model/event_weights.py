@@ -46,7 +46,7 @@ def change_at(points, amount):
 
 
 # Channels priced as another: swim speed counts as run speed in a fight in water (model_modes.in_water).
-SAME_AS = {"Swim speed (%)": "Movement speed (%)"}
+SAME_AS = {"Proc healing per s": "Use healing per s", "Swim speed (%)": "Movement speed (%)"}
 
 
 def _as_measured(name, amount, inputs, total):

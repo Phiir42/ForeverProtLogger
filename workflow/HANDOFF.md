@@ -21,7 +21,13 @@ groups back into the current config's groups. Open:
 
 [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406) moves the remaining measured gear comparisons,
 gear sets, aura and blessing effects to event trials. Check the PR for review and local comparison results.
-Keep the other migration work separate. Use the same local stage for both builds as described in AGENTS.md.
+The rate model still fills missing trials. Before removing it, cover incomplete measurements and move rotation
+calibration, consumable values and command-line weights to event trials. Use the same local stage for both builds.
+
+The [review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7843541198) also suggests
+measuring a mana deduction for fresh blessings near the mana cap, checking whether Vengeance should affect
+Cursed Murloc Eye and limiting absorb accumulation before engagement. Compare steady and burst healing on
+the same pulls. Plans now reuse weapon sheets and the fallback groups swaps by weapon.
 
 ## Aura change cost, 18 December 2026 (PR 401)
 

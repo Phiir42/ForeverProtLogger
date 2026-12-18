@@ -644,7 +644,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache.profiles[i].effect_rates = self.game.to_lua(dict(base, **rates))
         self.cache.profiles[i].effect_weights = self.game.to_lua({
             "Item physical damage per s": 0.5, "Item Holy damage per s": 0.6, "Item magic damage per s": 0.5,
-            "Use healing per s": 0.8, "Extra attack chance": 40})
+            "Use healing per s": 0.8, "Proc healing per s": 0.8, "Extra attack chance": 40})
         self.cache.effect_defaults = self.game.to_lua(dict(hit_ppm=1.0, struck_chance=0.05, spell_chance=0.1,
                                                            attack_chance=0.05, block_chance=1.0,
                                                            heal_efficiency=0.6, buff_seconds=30))
@@ -735,6 +735,9 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Proc sword", "Equip: Chance on block to heal yourself for 40."])
         # The measured weight already includes overhealing.
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.8 - 3, places=1)
+        self.cache.profiles[1].effect_weights["Proc healing per s"] = None
+        lines = self.render(link, texts=["Proc sword", "Equip: Chance on block to heal yourself for 40."])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.8 * 0.6 - 3, places=1)
         lines = self.render(link, texts=["Proc sword", "Use: Increases Stamina by 40 for 20 sec. (2 Min Cooldown)"])
         # used in 80/120 of pulls, up 20 of 40 s
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * (80 / 120) * 0.5 - 3, places=1)

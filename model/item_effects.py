@@ -794,7 +794,8 @@ def _damage(effect, r, rate):
 def _heal(effect, r, rate):
     """Healing per second, gross: the simulator applies it to missing health, so the share that full health can't
     take is lost there (gear_trials.ITEM_RATES)."""
-    return {"Use healing per s": effect["amount"] * _type_factor(effect, r) * rate}
+    channel = "Use healing per s" if effect.get("per_s") else "Proc healing per s"
+    return {channel: effect["amount"] * _type_factor(effect, r) * rate}
 
 
 def _mana(effect, r, rate):

@@ -320,8 +320,12 @@ local function effectValue(e, profile, cache, stats)
     local channel, amount = nil, e.amount * rate
     if e.kind == "damage" then channel = CHANNEL[e.school] or "Item magic damage per s"
     elseif e.kind == "heal" then
-        -- gross healing: its measured weight already loses what full health can't take
-        channel = "Use healing per s"
+        channel = "Proc healing per s"
+        if not w[channel] then
+            -- Older tables price net healing and supply the logged effective fraction separately.
+            channel = "Use healing per s"
+            amount = amount * (tonumber(d.heal_efficiency) or 1)
+        end
     elseif e.kind == "extra" then
         local hits = tonumber(r.hits) or 0
         channel, amount = "Extra attack chance", hits > 0 and e.amount * rate / hits or 0

@@ -3,7 +3,7 @@
 ## 0.5.149 (2026-12-18)
 
 - Gear plans show survival in Stamina equivalents. Threat, damage, mana, blessing and aura comparisons use
-  the event simulator's measured changes.
+  the event simulator's measured changes where available. Missing trials use the rate model.
 - Gear scores account separately for healing, absorbs, Cursed Murloc Eye damage and removing a weapon.
 
 ## 0.5.148 (2026-12-18)

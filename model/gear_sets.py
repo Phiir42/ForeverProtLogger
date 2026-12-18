@@ -207,8 +207,8 @@ class _PlanScorer:
     """Scores plans (lists of swaps) with the encounter's simulator measurements (event_weights): each plan's whole
     change, its set bonuses and weapon included, priced as the item rows are. Calling it returns
     [(plan, {goal: score})]: balanced and survival in Stamina equivalents, threat and damage in percent of the
-    reference pulls' threat and damage per second, and mana as the change in mana left at the end of a pull. A goal
-    whose measurements don't cover a plan is left out of that plan's scores."""
+    reference pulls' threat and damage per second, and mana as the change in mana left at the end of a pull. Missing
+    outcomes use the same pulls with the rate model."""
 
     def __init__(self, model, data, inputs, worn, chars, pulls):
         self.model, self.data, self.inputs, self.worn = model, data, inputs, worn
@@ -216,19 +216,60 @@ class _PlanScorer:
         self.reference = (inputs.get("event_weights") or {}).get("reference") or {}
 
     def __call__(self, plans):
-        changes, sheets = {}, {}
+        changes, sheets, keys = {}, {}, {}
         for k, plan in enumerate(plans):
             bonus, _ = set_delta(self.worn, plan, self.data, self.inputs["ASSUMPTIONS"])
             weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
             changes[k] = mm.plus(bonus, *(o["net"] for o in plan))
+            keys[k] = weapon["i"] if weapon else None
             if weapon is not None:
-                sheets[k] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
+                if keys[k] not in self.chars:
+                    self.chars[keys[k]] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"],
+                                                         weapon["item"]["weapon"])
+                sheets[k] = self.chars[keys[k]]
         survival: dict[object, float] = {}
         values = mm.item_values(self.model, self.inputs, self.pulls, changes, sheets, general=False,
                                survival=survival) if changes else {}
         moved = event_weights.outcomes(self.model, self.inputs, changes, sheets) if changes else {}
-        return [(plan, _metrics(values.get(k), survival.get(k), moved.get(k), self.reference))
-                for k, plan in enumerate(plans)]
+        scores = {k: _metrics(values.get(k), survival.get(k), moved.get(k), self.reference) for k in changes}
+        missing = [k for k, row in scores.items() if not {"threat", "damage", "mana"} <= row.keys()]
+        if missing:
+            self._complete_goals(scores, changes, keys, missing)
+        return [(plan, scores[k]) for k, plan in enumerate(plans)]
+
+    def _complete_goals(self, scores, changes, keys, missing):
+        """Compare each weapon group with the worn sheet on the same starting mana and pull lengths."""
+        uses = mm.plus(*(mm.use_effect_stats(item, self.inputs["ASSUMPTIONS"]) for item in self.worn.values()))
+        groups: defaultdict[int | None, dict] = defaultdict(dict)
+        for k in missing:
+            groups[keys[k]][k] = mm.plus(uses, changes[k])
+        pulls = self.pulls or [(None, None)]
+        totals = {k: dict(threat=0., damage=0., mana=0.) for k in missing}
+        for start, length in pulls:
+            a = dict(self.inputs["ASSUMPTIONS"])
+            if start is not None:
+                a.update(START_MANA=start, T_PULL=length)
+            args = dict(f=self.inputs["FIGHT"], t=self.inputs["TALENTS"], a=a, swaps_only=True, threat_only=True)
+            base = self.model.model(c=self.chars[None], **args, swaps={0: uses})["swaps"][0]
+            for key, swaps in groups.items():
+                rows = self.model.model(c=self.chars[key], **args, swaps=swaps)["swaps"]
+                for k, row in rows.items():
+                    _add_outcomes(totals[k], row, base)
+        for k, goals in totals.items():
+            for goal, total in goals.items():
+                scores[k].setdefault(goal, total / len(pulls))
+
+
+def _add_outcomes(total, row, base):
+    for goal, field in (("threat", "threat"), ("damage", "dps")):
+        if not base[field]:
+            total.pop(goal, None)
+        elif goal in total:
+            total[goal] += 100 * (row[field] / base[field] - 1)
+    if row["mana_left"] is None or base["mana_left"] is None:
+        total.pop("mana", None)
+    elif "mana" in total:
+        total["mana"] += row["mana_left"] - base["mana_left"]
 
 
 def _metrics(value, survival, moved, reference):

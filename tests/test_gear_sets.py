@@ -63,13 +63,11 @@ class GearSets(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertTrue(all(r["fallback"] == 0 and r["best"] == plan["delta"] for r in rows))
 
-    def test_missing_outcomes_do_not_claim_zero_threat_change(self):
-        from pipeline import score_tables
-        self.back.update(link="item:12", stats={"Stamina": 10})
-        plan = self.score()
-        uses = score_tables.selected_loadouts([dict(label="Boss", gear=plan)])
-        line = uses[score_tables.item_key("item:12")]["details"][0]
-        self.assertIn("threat unavailable", line)
+    def test_missing_outcomes_retain_all_gear_goals(self):
+        self.back.update(link="item:12", stats={"Spell power": 30, "Stamina": 10})
+        goals = self.score()["objectives"]
+        self.assertEqual(set(goals), {"balanced", "survival", "mana", "damage", "threat"})
+        self.assertEqual(goals["threat"]["slots"], [15])
 
     def test_small_mana_changes_retain_the_sign(self):
         from model import gear_sets
@@ -167,6 +165,6 @@ class GearSets(unittest.TestCase):
         d = mm.merged(m, self.data, "buff_independent")[0]
         char = mm.weapon_char(d["CHAR"], old["weapon"], new["weapon"])
         self.assertEqual(plan["slots"], [15, 16])
-        self.assertNotIn("threat", plan["objectives"])
+        self.assertGreater(plan["objectives"]["threat"]["threat"], 0)
         self.assertAlmostEqual(plan["delta"], mm.swap_values(
             m, d, self.pulls, {0: {"Stamina": 7}}, {0: char}, general=False)[0])

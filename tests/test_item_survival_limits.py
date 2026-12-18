@@ -51,7 +51,7 @@ class ItemSurvivalLimits(unittest.TestCase):
         expected = m.model(**self.fight, START_MANA=0.8, T_PULL=10, swaps={11: {"Spell power": 10}})
         self.assertAlmostEqual(row["delta"], expected["swaps"][11]["value"])
         self.assertEqual(result["gear"]["objectives"]["balanced"]["slots"], [11])
-        self.assertNotIn("damage", result["gear"]["objectives"])
+        self.assertEqual(result["gear"]["objectives"]["damage"]["slots"], [12])
 
     def test_healing_covers_only_the_short_pull(self):
         self.fight = dict(N_MOBS=1)
