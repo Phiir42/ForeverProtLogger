@@ -557,13 +557,3 @@ class EnemyActions(PullState):
             self.schedule(self.stunned_until[i], kind, (*arg[:n], applied + wait if passive else self.delay[i]))
             return True
         return False
-        n = RECORDED_ARGS[kind]
-        applied = arg[n] if len(arg) > n else 0.0
-        if self.delay[i] > applied + EPS:
-            self.schedule(when + self.delay[i] - applied, kind, (*arg[:n], self.delay[i]))
-            return True
-        if self.state[i] == 1 and self.stunned_until[i] > when + EPS:
-            self.delay[i] += self.stunned_until[i] - when
-            self.schedule(self.stunned_until[i], kind, (*arg[:n], self.delay[i]))
-            return True
-        return False

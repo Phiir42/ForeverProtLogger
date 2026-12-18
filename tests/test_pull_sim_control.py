@@ -115,6 +115,7 @@ class Stun(unittest.TestCase):
             runs = [one(replace(sheet, ogre=ogre), enc, ps.Start(mana=2000, seal=None, health=1000),
                         casts=[(0.5, ps.JUSTICE, 0)]) for ogre in (None, ps.Ogre(3))]
         self.assertEqual(runs[1].counts["ogre_gains"], 1)
+        self.assertEqual(runs[1].counts["ogre_seconds"], 9 - 6.5)   # the stack starts at the release
         self.assertEqual(runs[0].taken["other"], 500)
         self.assertEqual(runs[1].taken["other"], 500)
 
