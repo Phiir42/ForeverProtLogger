@@ -357,6 +357,18 @@ class ItemRates(unittest.TestCase):
         self.assertAlmostEqual(values["cloak"], 6 - 4)
         self.assertAlmostEqual(survival["cloak"], 6 - 4)
 
+    def test_cursed_eye_stays_with_the_gear_model(self):
+        # One band-wide measurement would drop each profile's Murloc share, which the gear model prices per profile
+        # (tests/test_cursed_eye.py; review of PR 403).
+        self.assertNotIn("Cursed Murloc Eye", gear_trials.ITEM_RATES)
+        d = inputs()
+        def remainder(m, data, pulls, changes, chars, *, general, survival):
+            self.assertEqual(changes, {"eye": {"Cursed Murloc Eye": 1}})
+            survival["eye"] = 5.0
+            return {"eye": 5.0}
+        self.assertEqual(event_weights.swaps(model, d, [], {"eye": {"Cursed Murloc Eye": 1}}, {}, {}, remainder),
+                         {"eye": 5.0})
+
     def item_runs(self, hp, extra, party=None, dps=10.):
         """The same pull with and without unrelated wake events at `extra` seconds."""
         party = party or ps.PartyDamage((0.5, 2.0), (10.0, 100.0), 2.0, 0.0)

@@ -3,13 +3,12 @@
 ## 2026-12-18
 
 - Item effect channels priced on the event simulator (`gear_trials.ITEM_RATES`): "Threat (%)", "Incoming damage
-  (%)", "Enemy armor", "Extra attack chance", "Shield spike damage", "Movement speed (%)" (swim speed in water),
-  "Cursed Murloc Eye" and "Use mana per pull" (mana restored at the pull's start, within the cap). The simulator
+  (%)", "Enemy armor", "Extra attack chance", "Shield spike damage", "Movement speed (%)" (swim speed in water)
+  and "Use mana per pull" (mana restored before the first cast, within the cap: `Start.item_mana`). The simulator
   reads each as a sheet value that is 0 on a plain sheet (`pull_init`): a threat multiplier, a multiplier on all
-  damage you take (`_absorb`), armor taken off each enemy, a chance of an extra melee attack per swing, shorter
-  movement stretches, and Cursed Murloc Eye's Shadow hit on your attacks and damage spells (also when worn).
-  Measurements are remade once (`event-orders-8`). The gear model still prices "Use healing per s" and "Use healing
-  per pull", bare-hands weapon sheets, and a channel whose trial leaves a run unfinished or measures no positive Stamina
+  damage you take (`_absorb`), armor taken off each enemy, a chance of an extra melee attack per swing and shorter
+  movement stretches. Measurements are remade once (`event-orders-8`). The gear model still prices "Use healing per
+  s", "Use healing per pull", Cursed Murloc Eye, bare-hands weapon sheets, and a channel whose trial leaves a run unfinished or measures no positive Stamina
   survival cost. Speed changes are priced against your worn speed: in water, worn swim speed adds to it
   (`event_weights._as_measured`).
 - `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does

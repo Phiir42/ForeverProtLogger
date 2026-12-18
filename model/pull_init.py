@@ -167,9 +167,6 @@ class PullInit(PullState):
         self.incoming_pct = 1 + a.get("INC_PCT", 0.0) / 100
         self.move_time = 100 / (100 + a.get("MOVE_BONUS", 0.0))
         self.extra_attack = a.get("EXTRA_ATTACK", 0.0)
-        # Cursed Murloc Eyes worn (model_modes sets CURSED_EYE from the export): 2 Shadow damage a hit, 4 times as
-        # much against Murlocs (MURLOC_SHARE of hits on recognised Murlocs).
-        self.cursed_eye = a.get("CURSED_EYE", 0) * (2 + 6 * a.get("MURLOC_SHARE", 0.0))
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
         self.engaged = 0

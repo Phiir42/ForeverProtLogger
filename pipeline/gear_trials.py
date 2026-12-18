@@ -283,8 +283,7 @@ ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Enemy armor": ("ENEMY_ARMOR", -100.),
               "Extra attack chance": ("EXTRA_ATTACK", .05),
               "Shield spike damage": ("SPIKE_DMG", 10.),
-              "Movement speed (%)": ("MOVE_BONUS", 10.),
-              "Cursed Murloc Eye": ("CURSED_EYE", 1.)}
+              "Movement speed (%)": ("MOVE_BONUS", 10.)}
 MANA_STEP = 200.       # "Use mana per pull": mana restored at the start of each trial
 
 

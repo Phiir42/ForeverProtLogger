@@ -134,7 +134,6 @@ if TYPE_CHECKING:
         incoming_pct: float
         move_time: float
         extra_attack: float
-        cursed_eye: float
         lf_end: float
         health: float | None
         max_hp: float

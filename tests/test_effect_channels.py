@@ -10,7 +10,7 @@ from test_pull_sim import mobs, setup
 from test_sim_invariants import SEEDS, flat, generated
 
 KEYS = {"THREAT_PCT": 10.0, "INC_PCT": -10.0, "ENEMY_ARMOR": -300.0, "EXTRA_ATTACK": 0.2,
-        "MOVE_BONUS": 20.0, "CURSED_EYE": 1}
+        "MOVE_BONUS": 20.0}
 
 
 def played(sheet, enc, seed, **values):
@@ -62,15 +62,6 @@ class Channels(unittest.TestCase):
         enc = ps.Encounter(mobs=mobs(hp=10 ** 8, leave=None), max_seconds=600, move_share=0.2, move_seconds=3.0)
         a, b = played(sheet, enc, 6), played(sheet, enc, 6, MOVE_BONUS=50.0)
         self.assertGreater(b.counts["swings_out"], a.counts["swings_out"])
-
-
-    def test_cursed_eye_adds_a_shadow_hit_to_each_landed_attack(self):
-        sheet = setup(char=dict(HP=10 ** 6))
-        enc = ps.Encounter(mobs=mobs(hp=10 ** 7, leave=None), max_seconds=60)
-        a, b = played(sheet, enc, 7), played(sheet, enc, 7, CURSED_EYE=1)
-        landed = a.counts["swings_out"] - sum(a.counts["out_" + k] for k in ("miss", "dodge", "parry"))
-        self.assertGreaterEqual(b.damage_by_source["cursed_eye"], 2 * landed)
-        self.assertEqual(a.damage_by_source["cursed_eye"], 0.0)
 
 
     def test_item_mana_at_full_mana_costs_nothing(self):

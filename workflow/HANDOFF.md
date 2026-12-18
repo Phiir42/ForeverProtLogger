@@ -27,6 +27,9 @@ Open, in order:
      (`item_effects._heal`), absorbs and self-damage as negative healing; on the simulator proc heals need gross
      amounts applied to missing health, absorbs a pool, and self-damage hits
      (PR 403 review: an absorb pool built from heals at full health hid hits and Retribution Aura);
+   - Cursed Murloc Eye: a band-wide simulator measurement loses each profile's Murloc share, which the gear model
+     prices per profile (`tests/test_cursed_eye.py`; PR 403 review). On the simulator it needs the share per
+     encounter profile, and `combatlog_pulls`' count of hits that can trigger it should name the same attacks;
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
    - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the
      `--general` weights (`swap_values(general=True)`);
