@@ -31,12 +31,23 @@ the same pulls. Plans now reuse weapon sheets and the fallback groups swaps by w
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
-- `live_encounters.swap_seconds` spreads an aura's gain evenly over the pull. Check that against recorded pulls (the
-  gain falls as enemies die) before reading the thresholds as measured break-even times.
-- `R.auraSplit` lists the event simulator's picks by pull size before a pull without checking whether another
-  paladin already runs one of those auras (`R.bestAura` skips those).
-- `pull_rules.AURA_GCD` (1.5 s, hasted like other spells) comes from Chris's observation; measure an aura cast's
-  global cooldown in the logs.
+[PR 408](https://github.com/Phiir42/ForeverProtLogger/pull/408) filters the pre-pull list on each new aura scan. The mock client passed the regression test
+and the ten-minute scenario without errors. The [log check](../docs/parser-validation.md#aura-cast-timing-and-damage-over-a-pull-18-december-2026)
+supports the hasted global cooldown. Compare delayed swaps on paired replays before changing the even spread in
+`live_encounters.swap_seconds`. The logged late damage share varies by pack size.
+
+The [aura review](https://github.com/Phiir42/ForeverProtLogger/pull/408#issuecomment-7844039671) suggests
+updating the source comment for `AURA_GCD` to cite the timing check. Verify party attribution before expanding
+the Retribution sample beyond the player's own `DAMAGE_SHIELD` events. Profile the pre-pull list if rebuilding
+it on each scan becomes costly.
+
+## Review follow-ups, 18 December 2026
+
+- [PR 409](https://github.com/Phiir42/ForeverProtLogger/pull/409) accepts Water Walking without adding stats.
+  Identify its source from a Forever item tooltip or a matching cast before naming a consumable in the facts.
+- Before deleting the rate model, check the remaining callers in `model_modes`, `weights_cli`, `seal_planner`,
+  `consumable_values`, `rotation_calibration` and `talent_path`. Preserve the shared stat steps, resistance,
+  armor and block formulas and the defaults used by the simulator and fixtures.
 
 ## Repository audit, 17 December 2026
 

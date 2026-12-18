@@ -303,6 +303,8 @@ buffs:
   # "In a Forest or Grassland area, damage and healing done by magical spells and effects increased by an additional
   # 16." Zone-bound; spell power it adds outside the gear is caught by the unexplained spell power check.
   1318002: {name: "Stolen Power", kind: world, effects: {}}
+  # Forever tooltip in three snapshots: "Allows walking over water and water-like surfaces."
+  11319: {name: "Water Walking", kind: none, effects: {}}
   1297774: {name: "Magical Awareness", kind: none, effects: {}}   # "Allows the acquisition of Motes of Unstable Magic."
   1309410: {name: "Night Watchman's Torch", kind: none, effects: {}}   # a held item; ends on entering combat
   10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
