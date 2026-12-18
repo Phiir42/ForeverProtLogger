@@ -127,7 +127,7 @@ class ConsumablesTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     """main() with the export, the talent search and the stat model replaced."""
 
-    def run_main(self, d, *extra, orders=None, rows=None):
+    def run_main(self, d, *extra, orders=None, rows=None, config=()):
         out = Path(d) / "AdviceData.lua"
         snap = snapshot()
         ctx = mock.Mock()
@@ -143,7 +143,7 @@ class MainTest(unittest.TestCase):
                    mock.patch.object(ad.fpl_sv, "level_of", return_value=48),
                    mock.patch.object(ad.recordings, "saved_character", return_value=(snap, None, None)),
                    mock.patch.object(ad.tp, "orders", orders),
-                   mock.patch.object(ad.cs, "load_config", return_value=[]),
+                   mock.patch.object(ad.cs, "load_config", return_value=list(config)),
                    mock.patch.object(ad.cs, "rows", rows or mock.Mock(return_value=ConsumablesTest.TABLE)),
                    mock.patch.object(sys, "argv", ["advice_data.py", "--inputs", "x.json", "--out", str(out), *extra]),
                    mock.patch("builtins.print")]
@@ -200,6 +200,33 @@ class MainTest(unittest.TestCase):
             self.assertEqual(raised.exception.code, 2)
             self.assertFalse((Path(d) / "AdviceData.lua").exists())
 
+
+    def test_kept_groups_are_regrouped_by_the_current_config(self):
+        # groups kept by a build whose config had the Protection scroll in a group of its own ("scroll armor")
+        kept = dict(schema=ad.SCHEMA, character_guid=GUID, level=48, budget=0.5, consumables=[
+            dict(group="armor", kind="elixir", buy=13445, items=[dict(item=13445, name="Greater Defense", level=43,
+                                                                      value=28.2, buff=11348)]),
+            dict(group="scroll armor", kind="scroll", buy=10305, items=[dict(item=10305, name="Protection IV",
+                                                                             level=45, value=14.6, buff=12175)]),
+            dict(group="food", kind="food", items=[dict(item=6887, name="Yellowtail", level=35, value=9.0)])])
+        config = [dict(item=13445, group="armor"), dict(item=10305, group="armor"), dict(item=6887, group="food")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "kept.json"
+            path.write_text(json.dumps(kept), encoding="utf-8")
+            failing = mock.Mock(side_effect=ValueError("no values from this export"))
+            table, _ = self.run_main(d, "--kept", str(path), rows=failing, config=config)
+            groups = [table.consumables[i] for i in range(1, len(table.consumables) + 1)]
+            self.assertEqual([g.group for g in groups], ["armor", "food"])
+            armor = groups[0]
+            self.assertEqual([armor["items"][i].item for i in (1, 2)], [13445, 10305])
+            self.assertEqual((armor.kind, armor.buy), ("elixir", 13445))
+        # without a config (it did not load) the renamed groups still merge
+        self.assertEqual([g["group"] for g in ad.regroup(kept["consumables"], [])], ["armor", "food"])
+        with mock.patch.object(ad.cs, "load_config", side_effect=OSError("no config")):
+            self.assertEqual([g["group"] for g in ad.regrouped(kept["consumables"])], ["armor", "food"])
+        # an item the config no longer lists, in a group that was not renamed, keeps its stored group
+        self.assertEqual([g["group"] for g in ad.regroup([dict(kept["consumables"][2], group="fish")], [])],
+                         ["fish"])
 
 
 class CheckedPlan(unittest.TestCase):

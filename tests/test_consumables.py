@@ -162,6 +162,29 @@ class ConsumablesTest(unittest.TestCase):
         self.assertEqual(cs.swap(dict(effect={"Strength": 18, "Stamina": 18}, blocked={"Stamina": "x"}), inputs),
                          {"Strength": 18})
 
+    def test_a_scroll_shares_the_group_of_the_elixirs_of_its_stat(self):
+        # Chris, in game 2026-12-18: Scroll of Protection IV does not stack with Elixir of Greater Defense.
+        # wowsims/forever counts every scroll with the elixirs of its stat, the stronger alone.
+        group = {e["name"]: e["group"] for e in self.entries}
+        for scroll, elixir in (("Scroll of Protection IV", "Elixir of Greater Defense"),
+                               ("Scroll of Protection III", "Elixir of Defense"),
+                               ("Scroll of Strength IV", "Elixir of Greater Strength"),
+                               ("Scroll of Agility IV", "Elixir of Greater Agility"),
+                               ("Scroll of Intellect IV", "Elixir of Greater Intellect")):
+            self.assertEqual(group[scroll], group[elixir], scroll)
+        # every scroll whose one stat an elixir gives alone sits in that elixir's group
+        single = {next(iter(e["effect"])): e["group"] for e in self.entries
+                  if e["kind"] == "elixir" and len(e["effect"]) == 1}
+        for e in self.entries:
+            if e["kind"] == "scroll" and len(e["effect"]) == 1 and next(iter(e["effect"])) in single:
+                self.assertEqual(e["group"], single[next(iter(e["effect"]))], e["name"])
+        # the buying order takes the cheap scroll first, then puts the elixir in its place instead of adding it
+        scroll, elixir = (self.row(n, group[n], v, cost) for n, v, cost in
+                          (("Scroll of Protection IV", 14.6, 0.1), ("Elixir of Greater Defense", 28.2, 1.0)))
+        steps = cs.ladder([scroll, elixir], 48)
+        self.assertEqual([(s["row"]["name"], s["replaces"] and s["replaces"]["name"]) for s in steps],
+                         [("Scroll of Protection IV", None), ("Elixir of Greater Defense", "Scroll of Protection IV")])
+
     def test_a_bad_entry_stops_the_load(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "c.yaml"
