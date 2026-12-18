@@ -350,6 +350,17 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         """Seconds in [now, to) that enemy i's group threat (top member plus recorded rival) exceeds 110% of yours."""
         mob = self.mobs[i]
         party, rival = mob.party, mob.rival
+        p0 = party.delivered(now) if party else 0.0
+        r0 = rival.delivered(now) if rival else 0.0
+        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
+        steady = self.enc.rival_tps + self.rate[i] * share
+        # Your threat is constant here and every group term only grows, so the excess never falls: none at the
+        # end means none in the interval, and some at the start means all of it.
+        if start > 0:
+            return to - now
+        if (start + share * ((party.delivered(to) if party else 0.0) - p0)
+                + ((rival.delivered(to) if rival else 0.0) - r0) + steady * (to - now)) <= 0:
+            return 0.0
         knots = {to}
         for curve in (party, rival):
             if curve:
@@ -357,10 +368,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 knots.update(curve.times[bisect_right(curve.times, now):bisect_left(curve.times, to)])
                 if now < curve.end < to:
                     knots.add(curve.end)
-        p0 = party.delivered(now) if party else 0.0
-        r0 = rival.delivered(now) if rival else 0.0
-        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
-        steady = self.enc.rival_tps + self.rate[i] * share
         seconds, a = 0.0, now
         for b in sorted(knots):
             excess = (start + share * ((party.delivered(a) if party else 0.0) - p0)
