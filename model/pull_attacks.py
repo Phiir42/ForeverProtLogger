@@ -54,7 +54,7 @@ class YourAttacks(PullState):
             self.hp[i] -= amount
             if self.hp[i] <= 0:
                 self._gone(i, died=True)
-            elif self.rate[i] > 0 or self.mobs[i].party:
+            elif self.rate[i] > 0 or self.item_rate[i] or self.mobs[i].party:
                 self._schedule_death(i)
     # ----- swings and seals -----
     def _bonus(self, i):

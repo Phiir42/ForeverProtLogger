@@ -270,6 +270,27 @@ def ogre_dominance(cases, play, effects):
     return effects(row, 1.) if row["survival"] > 0 else None
 
 
+# The gear model's steady item damage channels (item_effects.equivalents), each priced by adding that rate to the
+# trials (pull_rules.ITEM_RATE_KEYS), with the step of encounter_scores.EFFECT_UNITS. "Use healing per s" stays
+# with the gear model: it holds proc heals already discounted for overhealing, and self-damage as negative healing.
+ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
+              "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
+              "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.)}
+
+
+def item_rates(cases, play, effects):
+    """{channel: (survival, threat)} per unit of each ITEM_RATES channel, in the units of stat_weights' effects.
+    A channel whose step leaves a run unfinished or with no time to death is left out and keeps the gear model's
+    price."""
+    out = {}
+    for name, (key, step) in ITEM_RATES.items():
+        row = _unless_unfinished(play, [(w, (replace(case, values=dict(case.values, **{key: step})), enc, start))
+                                        for w, (case, enc, start) in cases])
+        if row is not None and row["survival"] > 0:
+            out[name] = effects(row, step)
+    return out
+
+
 def _unless_unfinished(measure, *args):
     """measure(*args), or None when a switched sheet leaves a pull unfinished: that one value keeps the gear model's
     price and the band keeps its other weights."""
@@ -287,6 +308,19 @@ def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
                 curves={name: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
                         for name, points in curves.items()},
                 pulls=pulls, shapes=shapes, runs=runs, scale=scale)
+
+
+def _whole_effects(weights, aura, ogre, weapon, stamina, scale):
+    """weights with the measured aura, set bonus and weapon curves in Stamina units. One left as None keeps the gear
+    model's own value (event_weights.swaps)."""
+    if aura is not None:
+        weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+    if ogre is not None:
+        weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / (scale * stamina))}
+    if weapon is not None:
+        weights["weapon"] = {axis: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+                             for axis, points in weapon.items()}
+    return weights
 
 
 def _damage_share(cases, reference, base):
@@ -346,20 +380,14 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     weapon = _unless_unfinished(weapon_curves, cases, play, effects) if base.char.get("W_MIN") else None
     aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base))
     ogre = _unless_unfinished(ogre_dominance, cases, play, effects)
+    measured.update(item_rates(cases, play, effects))
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
             return None
         measured[key] = effects(reduced, REDUCTION_STEP)
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
-    if aura is not None:  # otherwise the gear model's own value stands (event_weights.swaps)
-        weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
-    if ogre is not None:
-        weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / (scale * stamina))}
-    if weapon is not None:  # otherwise weapon changes keep the gear model's value
-        weights["weapon"] = {axis: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
-                             for axis, points in weapon.items()}
-    return weights
+    return _whole_effects(weights, aura, ogre, weapon, stamina, scale)
 
 
 def pack_measurements(ch, sessions, corrections=True, installed=None, held=None):
