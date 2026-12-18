@@ -558,6 +558,7 @@ class Mob:
     focus_at: float | None = None  # first recorded white attempt against this target
     retarget: tuple = ()  # later switches back to this enemy
     other_hits: tuple = ()
+    contacts: tuple = ()  # seconds of its physical special attacks that can give an Ogre Dominance stack
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
     stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
     creature_type: str | None = None

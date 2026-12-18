@@ -81,12 +81,14 @@ class EnemyActions(PullState):
 
     def _ogre_contact(self, now):
         """A contact that can gain an Ogre Dominance stack. With health per stack set (a priced gear trial), maximum
-        health follows the stacks that are up, and each gained stack schedules the check at its expiry."""
+        health follows the stacks that are up, and each gain or refresh schedules the check at its expiry. A priced
+        trial starts with no stacks; replays carry recorded stacks into the pull."""
         ogre = self.ogre
         assert ogre is not None
-        gains = ogre.gains
+        expires = ogre.expires
         ogre.contact(now)
-        if ogre.effect.health and ogre.gains > gains:
+        # A contact at the 20-stack cap refreshes the duration without a gain; either one moves the expiry.
+        if ogre.effect.health and ogre.expires != expires:
             self._ogre_health(now)
             self.schedule(ogre.expires, EV_OGRE_EXPIRE, None)
 

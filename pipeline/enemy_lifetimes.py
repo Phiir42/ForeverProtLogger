@@ -70,7 +70,8 @@ def finite(mob, unit, index, melee_only=False):
                    behind=tuple(unit.get("sides", ())), swing_bases=tuple(unit.get("swing_bases", ())),
                    swing_times=tuple(t for t in unit["swing_times"] if t <= party.end),
                    magic_hits=() if melee_only else tuple(map(tuple, unit.get("magic", ()))),
-                   other_hits=() if melee_only else tuple(map(tuple, unit["other"])))
+                   other_hits=() if melee_only else tuple(map(tuple, unit["other"])),
+                   contacts=() if melee_only else tuple(unit.get("contacts", ())))
 
 
 def limit_for(mobs):

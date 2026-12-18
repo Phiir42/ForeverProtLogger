@@ -82,6 +82,12 @@ def _health_events(trace, enemy):
     return indices, heals, events, corrections
 
 
+def special_contacts(trace, guid):
+    """Seconds of the enemy's physical special attacks that can give an Ogre Dominance stack
+    (rotation_observations.ogre_contact)."""
+    return [e["t"] for e in trace.get("incoming_damage", ()) if e["target"] == guid and e.get("ogre_contact")]
+
+
 def health_record(trace, guid, enemy):
     """The per-enemy fields the replay needs from one pull: health readings with their corrections, heals, the swings
     aimed at you (times, sides, unarmored bases), target switches and other hits."""
@@ -103,6 +109,7 @@ def health_record(trace, guid, enemy):
                 first=enemy["first"], focus=switches[0] if switches else None, switches=switches,
                 level=enemy.get("level"),
                 swing_times=[e["t"] for e in swings], raw=mean(bases) if bases else None,
+                contacts=special_contacts(trace, guid),
                 other=other, magic=magic.get(guid, ()))
 
 
@@ -354,7 +361,7 @@ def _update_sessions(cfg, zones, sessions):
 
 
 def refresh(cfg, db, sv, root=ROOT):
-    """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
+    """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 4), enemy-
     profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
     matched to each row. Returns the rows."""
     from pipeline import defense_observations
@@ -365,7 +372,7 @@ def refresh(cfg, db, sv, root=ROOT):
         old = json.loads(cache.read_text(encoding="utf8")) if cache.exists() else {}
     except json.JSONDecodeError:
         old = {}
-    sessions = old.get("sessions", {}) if old.get("guid") == guid and old.get("version") == 3 else {}
+    sessions = old.get("sessions", {}) if old.get("guid") == guid and old.get("version") == 4 else {}
     addons = [a for a in fpl_sv.recorded_pulls(db) if isinstance(a.get("instance"),dict)
               and a["instance"].get("type") in ("party","raid") and a["instance"].get("name")]
     zones = {a["instance"]["name"] for a in addons} | {r["zone"] for s in sessions.values() for r in s["rows"]}
@@ -388,7 +395,7 @@ def refresh(cfg, db, sv, root=ROOT):
             value = threat_rate(matches[id(row)], row)
             if value is not None:
                 row["threat"] = value
-    write_atomic(cache,json.dumps(dict(version=3,guid=guid,sessions=sessions),allow_nan=False)+"\n")
+    write_atomic(cache,json.dumps(dict(version=4,guid=guid,sessions=sessions),allow_nan=False)+"\n")
     entries = profiles(rows)
     write_atomic(root/"enemy-profiles.json",json.dumps(dict(guid=guid,enemies=entries),allow_nan=False)+"\n")
     write_atomic(root/"enemy-profiles.md",describe_profiles(entries))

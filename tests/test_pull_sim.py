@@ -254,7 +254,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(state.stack_seconds(36), 19 + 33 * 20 + 1)
 
     def ogre_run(self, health, *, ogre_health=15, swing_times=(1,), other_hits=(), seconds=8, healer=None):
-        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=swing_times, swing_outcomes=("hit",) * len(swing_times)),
+        enc = ps.Encounter(mobs=mobs(swing=0, leave=seconds, swing_times=swing_times,
+                                     swing_outcomes=("hit",) * len(swing_times)),
                            max_seconds=seconds, heal_per_second=0, other_hits=other_hits)
         ogre = ps.Ogre(3, health=ogre_health) if ogre_health is not None else None
         return one(setup(char=dict(HP=1000), ogre=ogre), enc, ps.Start(mana=0, seal=None, health=health))
@@ -275,6 +276,21 @@ class Rules(unittest.TestCase):
         # The stack from 1 s expires at 31 s, before the 1,005 damage at 33 s with no melee contact between.
         r = self.ogre_run(1000, other_hits=((33, 1005),), seconds=40)
         self.assertEqual(r.died_at, 33)
+
+    def test_ogre_refreshed_at_the_cap_expires_thirty_seconds_after_the_last_contact(self):
+        # 21 contacts 3 s apart from 1 s: 20 stacks, the last one refreshes them to expire at 91 s.
+        r = self.ogre_run(1000, swing_times=tuple(range(1, 64, 3)), other_hits=((93, 1005),), seconds=100)
+        self.assertEqual(r.counts["ogre_gains"], 20)
+        self.assertEqual(r.died_at, 93)
+
+    def test_enemy_special_contacts_give_stacks_in_a_priced_trial(self):
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), contacts=(1,)), max_seconds=4, heal_per_second=0,
+                           other_hits=((3, 1005),))
+        start = ps.Start(mana=0, seal=None, health=1000)
+        with_bonus = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, start)
+        self.assertEqual(with_bonus.counts["ogre_gains"], 1)
+        self.assertIsNone(with_bonus.died_at)
+        self.assertEqual(one(setup(char=dict(HP=1000)), enc, start).died_at, 3)
 
     def test_ogre_stacks_move_the_healers_maximum(self):
         from types import SimpleNamespace

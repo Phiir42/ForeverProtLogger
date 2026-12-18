@@ -136,6 +136,9 @@ class KindProfiles(unittest.TestCase):
         swing = rotation_observations._swing(event, WOLF)
         trace = dict(incoming=[dict(swing, t=0)], targets={WOLF: {}})
         self.assertTrue(history_store.health_record(trace, WOLF, dict(first=0))["offhand"])
+        trace["incoming_damage"] = [dict(t=2, target=WOLF, ogre_contact=True), dict(t=3, target=WOLF),
+                                    dict(t=4, target="other", ogre_contact=True)]
+        self.assertEqual(history_store.special_contacts(trace, WOLF), [2])
         event.sfx = ["ABSORB", "nil", "1", "100", "1"]
         self.assertFalse(rotation_observations._swing(event, WOLF).get("offhand"))
 

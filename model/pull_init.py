@@ -422,6 +422,9 @@ class PullInit(PullState):
                     self.schedule(when, EV_MAGIC, (i, amount, (roll(), roll(), roll())))
             for when, amount in m.other_hits:
                 self.schedule(when, EV_OTHER, (i, amount))
+            if self.ogre:
+                for when in m.contacts:
+                    self.schedule(when, EV_SPECIAL_CONTACT, None)
             for when in m.swing_times or ():
                 self.schedule(when, EV_MOB_SWING, (i, -1))
 
