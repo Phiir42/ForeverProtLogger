@@ -161,6 +161,11 @@ of equipped threat on average. Measured sets use Stamina equivalents for balance
 changes from reference DPS and TPS for damage and threat. The fallback compares survival by pulls with
 no net damage, then percentage change in time to death on the other pulls.
 
+Measured mana holds starting mana constant in points. The fallback holds the starting fraction constant,
+so Intellect can increase the starting balance. Measured healing uses a linear change from the reference
+pulls. The reference excludes healing from worn trinket uses. An extra heal can therefore score too highly
+when the worn heal already covers the damage. The fallback includes worn uses on both sides.
+
 The generator enumerates up to 16,384 raw combinations and 65,536 combination and sample pairs per encounter.
 For larger inventories it retains the equipped set and up to ten leaders per goal as each slot is considered.
 This can miss a later set bonus or a swap that resolves an equip restriction. The report and addon label these
