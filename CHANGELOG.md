@@ -2,6 +2,9 @@
 
 ## 2026-12-18
 
+- The simulator counts the seconds a group member out-threatens you exactly between events: the group's
+  recorded damage steps and its linear rates are followed inside each interval, so an event that changes nothing
+  else no longer changes the count. The accuracy benchmark is unchanged.
 - Krol'dok Battlegear's five-piece bonus (Stacking Stamina) is priced on the event simulator:
   `gear_trials.ogre_dominance` plays each band's trials with Ogre Dominance added, its 1 Stamina a stack applied to
   maximum and current health as stacks rise and expire (`Ogre.health`; replays leave it 0 because their recorded

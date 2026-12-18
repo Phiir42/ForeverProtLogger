@@ -306,6 +306,17 @@ class Rules(unittest.TestCase):
         r = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, ps.Start(mana=0, seal=None, health=1000))
         self.assertEqual((r.counts["ogre_gains"], r.died_at), (0, 3))
 
+    def test_group_risk_does_not_depend_on_unrelated_events(self):
+        # Contacts and an expiry add events at 1.1, 4.1 and 34.1 s to the run with Ogre Dominance only.
+        party = ps.PartyDamage((1.2, 31.2), (400.0, 800.0), 31.2, 0.0)
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), contacts=(1.1, 4.1), party=party, leave=None, hp=10 ** 6),
+                           max_seconds=40, heal_per_second=0, top_threat_share=1.0)
+        start = ps.Start(mana=0, seal=None, health=1000)
+        runs = [one(setup(char=dict(HP=1000), ogre=ogre), enc, start) for ogre in (None, ps.Ogre(3, health=15))]
+        self.assertEqual(runs[1].counts["ogre_gains"], 2)
+        self.assertGreater(runs[0].at_risk, 0)
+        self.assertAlmostEqual(runs[0].at_risk, runs[1].at_risk)
+
     def test_ogre_stacks_move_the_healers_maximum(self):
         from types import SimpleNamespace
         from model.pull_incoming import EnemyActions

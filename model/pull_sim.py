@@ -326,18 +326,40 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             left = right
 
     def _group_risk(self, now, to, dt):
-        """Count enemy seconds above the melee aggro threshold assuming linear threat between events."""
+        """Count enemy seconds above the melee aggro threshold between two events. Your threat is constant there;
+        the group's follows its recorded steps and its linear rates exactly, so the count does not depend on where
+        unrelated events split the time."""
+        share = self.enc.top_threat_share
         for i in range(self.n):
             if self.state[i] == 1:
+                self._group(i, now)
+                self.at_risk += self._seconds_above(i, now, to, share)
                 self._group(i, to)
-                rival = self.mobs[i].rival
-                recorded = rival.delivered(to) if rival else 0.0
-                excess = self.group_threat[i] + recorded - 1.1 * self.threat[i]
-                if excess > 0:
-                    rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
-                    if rival:
-                        rate += (recorded - rival.delivered(now)) / dt
-                    self.at_risk += min(dt, excess / rate) if rate else dt
+
+    def _seconds_above(self, i, now, to, share):
+        """Seconds in [now, to) that enemy i's group threat (top member plus recorded rival) exceeds 110% of yours."""
+        mob = self.mobs[i]
+        party, rival = mob.party, mob.rival
+        knots = {to}
+        for curve in (party, rival):
+            if curve:
+                knots.update(t for t in (*curve.times, curve.end) if now < t < to)
+        p0 = party.delivered(now) if party else 0.0
+        r0 = rival.delivered(now) if rival else 0.0
+        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
+        steady = self.enc.rival_tps + self.rate[i] * share
+        seconds, a = 0.0, now
+        for b in sorted(knots):
+            excess = (start + share * ((party.delivered(a) if party else 0.0) - p0)
+                      + ((rival.delivered(a) if rival else 0.0) - r0) + steady * (a - now))
+            slope = (steady + (share * party.tail_dps if party and a >= party.end else 0.0)
+                     + (rival.tail_dps if rival and a >= rival.end else 0.0))
+            if excess > 0:
+                seconds += b - a
+            elif slope > 0:
+                seconds += max(0.0, b - a + excess / slope)
+            a = b
+        return seconds
 
     def _group(self, i, to):
         """Bring enemy i's health and group threat up to `to` at its current group damage rate."""

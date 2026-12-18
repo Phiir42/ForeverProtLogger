@@ -215,9 +215,6 @@ class KindProfiles(unittest.TestCase):
         self.assertIn("| 1 (1) |", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class HistoryRefresh(unittest.TestCase):
     def test_special_contacts_are_the_enemys_flagged_hits(self):
@@ -257,3 +254,7 @@ class HistoryRefresh(unittest.TestCase):
                     cfg = dict(character=dict(guid="G"), export=dict(match_tolerance_s=1, min_match_cover=0))
                     history_store.refresh(cfg, {}, None, Path(folder))
         self.assertEqual(set(seen), {500, None})
+
+
+if __name__ == "__main__":
+    unittest.main()
