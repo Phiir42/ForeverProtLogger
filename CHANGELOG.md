@@ -4,8 +4,10 @@
 
 - Ogre Dominance stacks that expire at a second come off before any heal or hit at that second, not only before
   damage. An enemy's physical special attack held by a stun waits for the release without adding to the enemy's
-  stun delay, so runs with and without Ogre Dominance delay the enemy's other actions alike. The accuracy
-  benchmark is unchanged.
+  stun delay, so runs with and without Ogre Dominance delay the enemy's other actions alike. The exact group
+  exposure count skips an interval in one step when the group is above or below your threat for all of it (the
+  excess only grows between events), which took a fifth off a three-enemy test pull. The accuracy benchmark is
+  unchanged.
 - The simulator counts the seconds a group member out-threatens you exactly between events: the group's
   recorded damage steps and its linear rates are followed inside each interval, so an event that changes nothing
   else no longer changes the count. The accuracy benchmark is unchanged.
