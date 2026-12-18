@@ -60,6 +60,11 @@ Workflow:
 - Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
   passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
 - Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
+- Never sit idle waiting on a PC job or a review. When you start a job on the PC or wait on a review, record it in
+  the same step with the task you do meanwhile: `python tools/pending_jobs.py add "<job>" --meanwhile "<task>"`.
+  Claude Code's Stop hook (`.claude/settings.json`) refuses to end a turn while a recorded job is open, until you
+  mark it `done`, or record with `idle` why nothing independent is left (one stop per reason). Codex has no hook and
+  follows the same rule by hand. Chris asked for this on 18 December because threads went quiet during score builds.
 - Run at most two agent threads at a time, each on its own branch and files.
 - Batch addon releases: collect Lua changes into one version per play session rather than one per pull request,
   so the in-game checks cover a stable build. Read the TOC version on master just before merging a Lua change.
