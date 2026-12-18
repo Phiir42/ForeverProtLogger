@@ -9,7 +9,9 @@
   damage you take (`_absorb`), armor taken off each enemy, a chance of an extra melee attack per swing, shorter
   movement stretches, and Cursed Murloc Eye's Shadow hit on your attacks and damage spells (also when worn).
   Measurements are remade once (`event-orders-8`). The gear model still prices "Use healing per s" and "Use healing
-  per pull", bare-hands weapon sheets, and a channel whose trial leaves a run unfinished.
+  per pull", bare-hands weapon sheets, and a channel whose trial leaves a run unfinished or measures no positive Stamina
+  survival cost. Speed changes are priced against your worn speed: in water, worn swim speed adds to it
+  (`event_weights._as_measured`).
 - `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does
   meanwhile, in `.claude/pending-jobs.json` (not committed). The Stop hook in `.claude/settings.json` runs it and
   refuses to end a turn while a recorded job is open, unless the thread recorded why nothing independent is left.

@@ -329,6 +329,33 @@ class ItemRates(unittest.TestCase):
         # Swim speed is priced as run speed.
         self.assertAlmostEqual(values["boots"], 10 * (0.5 + 2 * 0.25))
 
+    def test_speed_is_priced_against_the_worn_speed_on_land_and_in_water(self):
+        # The simulator scales the recorded movement by 100 / (100 + step). A change of x points at worn speed S
+        # takes S / (S + x) as long, which is the measured step at 100 * x / S.
+        d = inputs()
+        d["event_weights"]["survival"]["Movement speed (%)"] = 0.5
+        d["event_weights"]["threat"]["Movement speed (%)"] = 0.25
+        changes = {"boots": {"Movement speed (%)": -8}}
+        land = model_modes.swap_values(model, d, [], changes, general=False)["boots"]
+        d["ASSUMPTIONS"]["MOVE_PCT"] = 133.0
+        water = model_modes.swap_values(model, d, [], changes, general=False)["boots"]
+        self.assertAlmostEqual(land, -8 * (0.5 + 2 * 0.25))
+        self.assertAlmostEqual(water, -8 * 100 / 133 * (0.5 + 2 * 0.25))
+
+    def test_self_damage_and_healing_stay_with_the_gear_model(self):
+        d = inputs()
+        d["event_weights"]["survival"]["Item magic damage per s"] = 3
+        d["event_weights"]["threat"]["Item magic damage per s"] = 0
+        def remainder(m, data, pulls, changes, chars, *, general, survival):
+            self.assertEqual(changes, {"cloak": {"Use healing per s": -2}})
+            survival["cloak"] = -4
+            return {"cloak": -4}
+        survival = {}
+        values = event_weights.swaps(model, d, [], {"cloak": {"Item magic damage per s": 2, "Use healing per s": -2}},
+                                     {}, survival, remainder)
+        self.assertAlmostEqual(values["cloak"], 6 - 4)
+        self.assertAlmostEqual(survival["cloak"], 6 - 4)
+
     def item_runs(self, hp, extra, party=None, dps=10.):
         """The same pull with and without unrelated wake events at `extra` seconds."""
         party = party or ps.PartyDamage((0.5, 2.0), (10.0, 100.0), 2.0, 0.0)

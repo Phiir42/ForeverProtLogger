@@ -22,9 +22,10 @@ Open, in order:
    curves, Stacking Stamina and the item effect channels in `gear_trials.ITEM_RATES` on it (`event_weights.swaps`).
    The rate model still does this:
    - "Use healing per s" and "Use healing per pull", bare-hands weapon comparisons and a channel whose trial leaves a
-     run unfinished (`event_weights.swaps` hands them to `model_modes._unmeasured_swaps`). Healing mixes proc heals
-     already discounted by `heal_efficiency` (`item_effects._heal`), absorbs and self-damage as negative healing; on
-     the simulator proc heals need gross amounts applied to missing health, absorbs a pool, and self-damage hits
+     run unfinished or measures no positive Stamina survival cost (`event_weights.swaps` hands them to
+     `model_modes._unmeasured_swaps`). Healing mixes proc heals already discounted by `heal_efficiency`
+     (`item_effects._heal`), absorbs and self-damage as negative healing; on the simulator proc heals need gross
+     amounts applied to missing health, absorbs a pool, and self-damage hits
      (PR 403 review: an absorb pool built from heals at full health hid hits and Retribution Aura);
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
    - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the

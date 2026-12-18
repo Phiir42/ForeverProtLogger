@@ -49,10 +49,14 @@ SAME_AS = {"Swim speed (%)": "Movement speed (%)"}
 def _as_measured(name, amount, inputs, total):
     """(measured channel, amount in its units) for a change priced from a measured channel, or None."""
     a = inputs["ASSUMPTIONS"]
-    if name in total:
-        return name, amount
-    if name in SAME_AS and SAME_AS[name] in total:
-        return SAME_AS[name], amount
+    channel = name if name in total else SAME_AS.get(name)
+    if channel == "Movement speed (%)" and channel in total:
+        # gear_trials measures speed as a step over the recorded movement, which the simulator scales by
+        # 100 / (100 + step). At worn speed MOVE_PCT (land, or land plus swim speed in water: model_modes.in_water)
+        # a change of x points takes MOVE_PCT / (MOVE_PCT + x) as long, the measured step at 100 * x / MOVE_PCT.
+        return channel, amount * 100 / a.get("MOVE_PCT", 100.0)
+    if channel in total:
+        return channel, amount
     if name == "Health":
         # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
         return "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])

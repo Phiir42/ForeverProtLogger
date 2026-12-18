@@ -158,9 +158,10 @@ class PullInit(PullState):
         self.crus_end = [0.0] * n
         self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
         self.light_end = [0.0] * n                      # end of your Judgement of Light on each enemy
-        # Item effects that gear trials price (gear_trials.effect_channels); all are 0 on a plain sheet.
+        # Item effects that gear trials price (gear_trials.item_rates); all are 0 on a plain sheet.
         # ENEMY_ARMOR: armor your items take off each enemy (negative). INC_PCT: change to all damage you take, %.
-        # MOVE_BONUS: run speed over normal from the item, %. EXTRA_ATTACK: extra melee attacks per swing.
+        # MOVE_BONUS: run speed over the recorded speed from the item, % (event_weights._as_measured converts
+        # worn-speed points). EXTRA_ATTACK: extra melee attacks per swing.
         armor = a.get("ENEMY_ARMOR", 0.0)
         self.armor_out = [physical_share(max(0.0, (m.armor or 0) + armor), self.level) for m in mobs]
         self.incoming_pct = 1 + a.get("INC_PCT", 0.0) / 100

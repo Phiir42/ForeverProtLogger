@@ -1,4 +1,4 @@
-"""Item effect channels played by the event simulator (gear_trials.effect_channels): each sheet key changes only
+"""Item effect channels played by the event simulator (gear_trials.item_rates): each sheet key changes only
 what it names, and a key at 0 plays the same pull as no key."""
 from dataclasses import replace
 import unittest
