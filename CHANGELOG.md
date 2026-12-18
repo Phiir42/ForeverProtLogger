@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.149 (2026-12-18)
+
+- Before a pull, the panel skips auras another paladin supplies when listing the choices by pull size.
+
 ## 0.5.148 (2026-12-18)
 
 - Changing aura takes a global cooldown and no mana. The event simulator models it (`Setup.aura_swap`,

@@ -8,6 +8,37 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the private archive and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Aura cast timing and damage over a pull, 18 December 2026
+
+Run `python -m tools.aura_timing --level 52` with the PC's dungeon history, native logs and save.
+
+In 43 logs, 114 aura casts had a subsequent successful cast of a spell on the global cooldown in the same
+file. The gap includes player delay. For a haste estimate I matched the nearest of 300 saved pull starts within
+30 seconds, a judgment about buff duration. I used the 30 ms tolerance from `recorded_encounters.weapon_timing`.
+
+| Warchief's Blessing at pull start | Matches | Shortest gap | Expected | Within 30 ms |
+|---|---:|---:|---:|---:|
+| Absent | 17 | 1.484 s | 1.500 s | 8 |
+| Present | 40 | 1.284 s | 1.304 s | 12 |
+
+With a 10-second window, 1 of 6 and 5 of 19 respectively were within tolerance. Neither group had a gap more
+than 30 ms short. This supports the current 1.5 seconds divided by haste. Buff state at cast time is uncertain.
+
+For each pull with Retribution Aura hits, I summed the logged damage less overkill, weighted by
+`rotation_cumulative.weigh` at level 52. The columns give the share of damage still to come at each point.
+
+| Attackers | Pulls | Hits | After 25% | After 50% | After 75% |
+|---|---:|---:|---:|---:|---:|
+| 1 | 134 | 536 | 71.41% | 53.42% | 29.32% |
+| 2–4 | 376 | 8,766 | 71.34% | 43.03% | 17.33% |
+| 5+ | 359 | 23,916 | 73.84% | 44.98% | 16.50% |
+| Boss | 129 | 4,184 | 73.84% | 42.89% | 21.59% |
+| All | 998 | 37,402 | 73.35% | 44.44% | 17.26% |
+
+The even spread in `live_encounters.swap_seconds` predicts 25% left in the last quarter. It overestimates
+late Retribution damage in packs. These observations include aura changes and time out of range. They cannot
+measure Devotion's survival benefit or isolate the cost of a delayed swap. The threshold remains an estimate.
+
 ## Archive index
 
 ### 17 December 2026

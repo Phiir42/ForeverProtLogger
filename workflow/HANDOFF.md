@@ -6,6 +6,18 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Codex takeover, 18 December 2026
+
+- Draft [#406](https://github.com/Phiir42/ForeverProtLogger/pull/406), `claude/rate-model-rest` at `5a0e961`,
+  includes master `4c264e4`. The gate passed, all 19 accuracy rows matched, Ruff and Luacheck passed, and the
+  Windows suite ran 2,572 tests with nine skips (seven local fixtures and two radon checks). The Git service tests
+  ran first to preserve empty environment values. The first review attempt stopped at Claude authentication.
+  Retry `sh tools/review.sh claude 406` after sign-in. The private archive's Actions run 50262592995 never
+  started. Retry that run when private runners are available. The draft still needs both results.
+- The aura display branch `codex/aura-split-party` starts at master `4c264e4`. It and #406 propose 0.5.149.
+  Combine the changelog entries for the same play session and check master's TOC before merging. Each draft
+  needs its own review and private score comparison. The PC service has installed #405, version 0.5.148.
+
 ## Scrolls and elixirs of one stat, 18 December 2026 (PR 405)
 
 Each single-stat scroll sits in its stat's elixir group (`config/consumables.yaml`; facts
@@ -19,10 +31,7 @@ groups back into the current config's groups. Open:
 
 ## Rate model retirement, 18 December 2026 (draft PR 406)
 
-Claude thread "Retire the rest of the rate model", stopped at 07:10 UTC for the Codex handoff. Branch
-`claude/rate-model-rest`, commit `1c52126`, draft [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406),
-based on master `ccaf091`. Nothing from it is merged or installed. It is the first part of item 1 under "Repository
-audit" below; it does not delete the rate model.
+The current draft moves the measured gear paths. The rate model itself remains.
 
 What a traced score build on the staged 18 December inputs still sent to the rate model with measurements present
 (`model_modes._unmeasured_swaps` and direct `model()` calls): "Use healing per s", "Use healing per pull", Cursed
@@ -49,27 +58,7 @@ each of these:
   `score_tables.add_aura_scores` uses each attacker count's band measurement. The measurement key is
   `event-orders-9`. `covered_pulls` is gone from the gear plans and `/fpl gear` (`ItemScores.lua`).
 
-Checked: the new tests in `test_effect_channels`, `test_sim_invariants` and `test_event_weights` pass; the
-simulator ones fail without the simulator change. Not checked: no score build, no accuracy benchmark, no review.
-The full suite in the cloud container ended with 3 failures and 83 errors; most errors are Lua test modules that
-failed to import there (container setup), the rest are tests that still expect the rate model: `test_gear_sets`,
-`test_encounter_scores`, `test_cursed_eye`, `test_item_scores`, the blessing and aura rows, and
-`test_complexity` (`test_functions_under_limit`).
-
-Next, in order:
-
-1. Update those tests to the simulator behaviour (gear plan goals have no covered pulls; aura and blessing rows
-   need `event_weights` with `outcomes`), and add tests for `event_weights.outcomes` (resistance, curve, weapon,
-   bare hands, eye) and for `stat_weights` measuring bare hands without Holy Strike.
-2. Raise the TOC version (read master's first; `ItemEstimate.lua` and `ItemScores.lua` changed) with a changelog
-   heading.
-3. Run the before/after build in the cloud: the private release asset `score-inputs-2026-12-18` on the archive
-   repository, unpacked to a stage folder, then `python tools/score_compare.py --stage STAGE --out DIR master
-   claude/rate-model-rest` (about 10 minutes for both on 4 cores). A trace wrapper that counts rate model calls
-   by caller is a quick check that the build makes none with measurements present.
-4. Run `python tests/accuracy_benchmark.py`, open the PR for review (`sh tools/review.sh codex 406` is for Claude
-   PRs; Codex taking it over asks for a Claude review), and merge on a clean round.
-5. Then delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
+After #406, delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
    `_unmeasured_swaps` (the fallback for a band or channel without a measurement: price it from another band's
    measurement, never blank), `weights_cli.py`, `pipeline/consumable_values.py` (`general=True`),
    `seal_planner.gear_table`, `model/rotation_calibration.py` (used by `rotation_character` and `recorded_casts`
@@ -78,12 +67,10 @@ Next, in order:
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
-- `live_encounters.swap_seconds` spreads an aura's gain evenly over the pull. Check that against recorded pulls (the
-  gain falls as enemies die) before reading the thresholds as measured break-even times.
-- `R.auraSplit` lists the event simulator's picks by pull size before a pull without checking whether another
-  paladin already runs one of those auras (`R.bestAura` skips those).
-- `pull_rules.AURA_GCD` (1.5 s, hasted like other spells) comes from Chris's observation; measure an aura cast's
-  global cooldown in the logs.
+The aura branch filters the pre-pull list on each new aura scan. The mock client passed the regression test
+and the ten-minute scenario without errors. The [log check](../docs/parser-validation.md#aura-cast-timing-and-damage-over-a-pull-18-december-2026)
+supports the hasted global cooldown. Compare delayed swaps on paired replays before changing the even spread in
+`live_encounters.swap_seconds`. The logged late damage share varies by pack size.
 
 ## Repository audit, 17 December 2026
 
