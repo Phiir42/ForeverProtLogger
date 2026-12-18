@@ -272,7 +272,8 @@ def ogre_dominance(cases, play, effects):
 
 # Item effect channels (item_effects.equivalents) priced on the trials: each adds its step to a sheet value the
 # simulator reads (pull_init, "Item effects that gear trials price"), at the step of encounter_scores.EFFECT_UNITS
-# where it has one. "Use healing per s" is the item's gross healing; the trials discount overhealing themselves.
+# where it has one. "Use healing per s" stays with the gear model: it mixes proc heals already discounted for
+# overhealing, absorbs and self-damage, which the trials would have to tell apart.
 # Swim speed is priced as run speed (event_weights.SAME_AS).
 ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
@@ -281,11 +282,10 @@ ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Incoming damage (%)": ("INC_PCT", -1.),
               "Enemy armor": ("ENEMY_ARMOR", -100.),
               "Extra attack chance": ("EXTRA_ATTACK", .05),
-              "Use healing per s": ("HEAL_PS", 5.),
               "Shield spike damage": ("SPIKE_DMG", 10.),
               "Movement speed (%)": ("MOVE_BONUS", 10.),
               "Cursed Murloc Eye": ("CURSED_EYE", 1.)}
-MANA_STEP = 200.       # "Use mana per pull": mana added at the start of each trial
+MANA_STEP = 200.       # "Use mana per pull": mana restored at the start of each trial
 
 
 def item_rates(cases, play, effects):
@@ -299,7 +299,9 @@ def item_rates(cases, play, effects):
                                         for w, (case, enc, start) in cases])
         if row is not None and row["survival"] > 0:
             out[name] = effects(row, step)
-    row = _unless_unfinished(play, [(w, (case, enc, replace(start, mana=start.mana + MANA_STEP)))
+    # Restored mana arrives as a gain at the pull's start, so the cap discards what does not fit and spending still
+    # counts from the starting balance (live_encounters.measure).
+    row = _unless_unfinished(play, [(w, (case, replace(enc, mana_events=((0.0, MANA_STEP), *enc.mana_events)), start))
                                     for w, (case, enc, start) in cases])
     if row is not None and row["survival"] > 0:
         out["Use mana per pull"] = effects(row, MANA_STEP)

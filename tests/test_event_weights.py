@@ -296,17 +296,17 @@ class ItemRates(unittest.TestCase):
         seen = []
 
         def play(trials):
-            case, _, start = trials[0][1]
+            case, enc, _ = trials[0][1]
             changed = {k: v for k, v in case.values.items() if base.values.get(k) != v}
-            if start.mana != 100:
-                changed["mana"] = start.mana
+            if enc.mana_events:
+                changed["mana"] = enc.mana_events
             seen.append(changed)
             if "ITEM_DPS_HOLY" in changed:
                 raise ValueError("Unfinished encounter at 300s.")
             return dict(survival=0. if "ITEM_DPS_MAGIC" in changed else 1., value=1.)
         rates = gear_trials.item_rates(cases, play, lambda row, step: (step, 0.))
         expected = [{key: step + (18. if key == "SPIKE_DMG" else 0.)}
-                    for key, step in gear_trials.ITEM_RATES.values()] + [{"mana": 100 + gear_trials.MANA_STEP}]
+                    for key, step in gear_trials.ITEM_RATES.values()] + [{"mana": ((0.0, gear_trials.MANA_STEP),)}]
         self.assertEqual(seen, expected)
         # An unfinished run or one with no time to death leaves only that channel unpriced.
         missing = {"Item Holy damage per s", "Item magic damage per s"}
@@ -315,21 +315,17 @@ class ItemRates(unittest.TestCase):
 
     def test_measured_channels_and_health_skip_the_gear_model(self):
         d = inputs()
-        d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1, T_PULL=40.)
-        for name, (s, t) in {"Item magic damage per s": (3, 1), "Use healing per s": (2, 0),
-                             "Movement speed (%)": (0.5, 0.25)}.items():
+        d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1)
+        for name, (s, t) in {"Item magic damage per s": (3, 1), "Movement speed (%)": (0.5, 0.25)}.items():
             d["event_weights"]["survival"][name] = s
             d["event_weights"]["threat"][name] = t
         changes = {"trinket": {"Item magic damage per s": 2, "Health": 22},
-                   "cloak": {"Use healing per s": -2, "Use healing per pull": 80},
                    "boots": {"Swim speed (%)": 10}}
         survival = {}
         with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
             values = model_modes.swap_values(model, d, [], changes, general=False, survival=survival)
         self.assertAlmostEqual(values["trinket"], 2 * (3 + 2 * 1) + 2)
         self.assertAlmostEqual(survival["trinket"], 6 + 2)
-        # Healing once a pull is spread over T_PULL; self-damage is negative healing.
-        self.assertAlmostEqual(values["cloak"], -2 * 2 + 80 / 40 * 2)
         # Swim speed is priced as run speed.
         self.assertAlmostEqual(values["boots"], 10 * (0.5 + 2 * 0.25))
 

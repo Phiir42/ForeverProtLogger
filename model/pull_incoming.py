@@ -78,13 +78,6 @@ class EnemyActions(PullState):
             self.bulwark_pool -= used
             self.taken["bulwark"] += used
             amount -= used
-        if self.item_pool > 0 and amount > 0:
-            # An item's healing per second ("Use healing per s") is the healing that lands, already net of
-            # overhealing (item_effects), so it builds a pool that takes damage off as it comes.
-            used = min(amount, self.item_pool)
-            self.item_pool -= used
-            self.healing["item"] = self.healing.get("item", 0.0) + used
-            amount -= used
         return amount
 
     def _ogre_contact(self, now):

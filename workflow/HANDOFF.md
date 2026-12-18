@@ -19,9 +19,13 @@ Open, in order:
 
 1. Finish retiring the rate model (`model/forever_prot_weights_model.py`, Chris's 17 December approval). Rotation
    advice runs on the event simulator, and gear scores price measured stats, the Retribution Aura, main-hand
-   curves, Stacking Stamina and every item effect channel on it (`gear_trials.ITEM_RATES`, `event_weights.swaps`).
+   curves, Stacking Stamina and the item effect channels in `gear_trials.ITEM_RATES` on it (`event_weights.swaps`).
    The rate model still does this:
-   - bare-hands weapon comparisons (`event_weights.swaps` hands them to `model_modes._unmeasured_swaps`);
+   - "Use healing per s" and "Use healing per pull", bare-hands weapon comparisons and a channel whose trial leaves a
+     run unfinished (`event_weights.swaps` hands them to `model_modes._unmeasured_swaps`). Healing mixes proc heals
+     already discounted by `heal_efficiency` (`item_effects._heal`), absorbs and self-damage as negative healing; on
+     the simulator proc heals need gross amounts applied to missing health, absorbs a pool, and self-damage hits
+     (PR 403 review: an absorb pool built from heals at full health hid hits and Retribution Aura);
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
    - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the
      `--general` weights (`swap_values(general=True)`);
@@ -30,8 +34,7 @@ Open, in order:
      `pull_replay`, `gear_trials`, `live_encounters`, `rotation_character`).
    Move each to paired event trials with a before and after score table (Chris, 16 December) and an unchanged
    accuracy benchmark; then move the defaults into register-backed config and delete the module. `talent_path.py`
-   goes with its talent fights. "Use healing per s" is landed healing (item_effects discounts proc heals by
-   `heal_efficiency`), which the simulator takes off later damage. Steady enemy damage (`Mob.other_dps`, no live
+   goes with its talent fights. Steady enemy damage (`Mob.other_dps`, no live
    trial sets it) is still split-dependent: an extra event changes lowest health with a steady healer rate and the
    group exposure count (`tests/test_sim_invariants.py` leaves it out); make `_continuous_damage` and steady
    healing exact before any trial uses it.

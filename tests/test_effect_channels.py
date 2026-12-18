@@ -9,7 +9,7 @@ from model.ability_formulas import physical_share
 from test_pull_sim import mobs, setup
 from test_sim_invariants import SEEDS, flat, generated
 
-KEYS = {"THREAT_PCT": 10.0, "INC_PCT": -10.0, "ENEMY_ARMOR": -300.0, "EXTRA_ATTACK": 0.2, "HEAL_PS": 5.0,
+KEYS = {"THREAT_PCT": 10.0, "INC_PCT": -10.0, "ENEMY_ARMOR": -300.0, "EXTRA_ATTACK": 0.2,
         "MOVE_BONUS": 20.0, "CURSED_EYE": 1}
 
 
@@ -57,24 +57,6 @@ class Channels(unittest.TestCase):
         self.assertEqual(regular, a.counts["swings_out"] - a.counts["extra_attacks"])
         self.assertAlmostEqual(b.counts["item_extra_attacks"] / regular, 0.2, delta=0.05)
 
-    def test_landed_item_healing_takes_its_amount_off_damage_taken(self):
-        sheet, enc = generated(5, health=10 ** 6)
-        a, b = played(sheet, enc, 5), played(sheet, enc, 5, HEAL_PS=2.0)
-
-        def taken(r):
-            return r.taken["melee"] + r.taken["other"]
-        # Healing that lands is never wasted (item_effects already discounts overhealing): with more damage than
-        # healing, all of it comes off.
-        self.assertAlmostEqual(taken(a) - taken(b), b.healing["item"], delta=1e-6)
-        self.assertAlmostEqual(b.healing["item"], 2.0 * int(b.seconds), delta=2.0)
-        self.assertGreaterEqual(b.health_min, a.health_min)
-
-    def test_steady_self_damage_lowers_health(self):
-        sheet, enc = generated(5, health=2000)
-        a, b = played(sheet, enc, 5), played(sheet, enc, 5, HEAL_PS=-20.0)
-        self.assertGreater(b.taken["other"], a.taken["other"])
-        self.assertLess(b.health_min, a.health_min)
-
     def test_faster_movement_shortens_time_away_from_melee(self):
         sheet = setup(char=dict(HP=10 ** 6))
         enc = ps.Encounter(mobs=mobs(hp=10 ** 8, leave=None), max_seconds=600, move_share=0.2, move_seconds=3.0)
@@ -89,6 +71,25 @@ class Channels(unittest.TestCase):
         landed = a.counts["swings_out"] - sum(a.counts["out_" + k] for k in ("miss", "dodge", "parry"))
         self.assertGreaterEqual(b.damage_by_source["cursed_eye"], 2 * landed)
         self.assertEqual(a.damage_by_source["cursed_eye"], 0.0)
+
+
+    def test_item_mana_at_full_mana_costs_nothing(self):
+        """A mana channel step is mana restored, counted against the starting balance, so mana that the cap discards
+        is worth nothing rather than a cost (review of PR 403)."""
+        from pipeline import gear_trials
+        sheet, enc = generated(8, health=10 ** 6)
+        full = sheet.char["MANA"]
+        spent = []
+
+        def play(trials):
+            (_, (case, e, start)), = trials
+            r = ps.Pull(case, e, start, seed=8).run()
+            spent.append(start.mana - r.mana_end)
+            return dict(survival=1., value=1.)
+        gear_trials.item_rates([(1., (sheet, enc, ps.Start(mana=full, seal=None, health=10 ** 6)))], play,
+                               lambda row, step: (0., 0.))
+        base = ps.Pull(sheet, enc, ps.Start(mana=full, seal=None, health=10 ** 6), seed=8).run()
+        self.assertLessEqual(spent[-1], full - base.mana_end + 1e-9)
 
 
 if __name__ == "__main__":

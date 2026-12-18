@@ -53,9 +53,6 @@ def _as_measured(name, amount, inputs, total):
         return name, amount
     if name in SAME_AS and SAME_AS[name] in total:
         return SAME_AS[name], amount
-    if name == "Use healing per pull" and "Use healing per s" in total:
-        # A use effect's healing once a pull, spread over the pull's length as the gear model did.
-        return "Use healing per s", amount / a["T_PULL"]
     if name == "Health":
         # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
         return "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])

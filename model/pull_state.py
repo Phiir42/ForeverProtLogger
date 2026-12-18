@@ -131,7 +131,6 @@ if TYPE_CHECKING:
         bulwark_pool: float
         bulwark_end: float
         lf_pool: float
-        item_pool: float
         incoming_pct: float
         move_time: float
         extra_attack: float

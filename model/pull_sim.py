@@ -40,7 +40,7 @@ from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
     EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
-    EV_OGRE_EXPIRE, EV_ITEM_HEAL,
+    EV_OGRE_EXPIRE,
 )
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
@@ -806,14 +806,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
     def _on_self_heal(self, when, arg):
         self._healed("self", arg)
 
-    def _on_item_heal(self, when, arg):
-        """One second of an item's healing that lands (arg > 0, taken off later damage in _absorb) or of the damage
-        an item does to you (arg < 0)."""
-        if arg > 0:
-            self.item_pool += arg
-        else:
-            self._take(-arg, "other", when)
-
     def _on_special_block(self, when, arg):
         self._special_block(arg, when)
 
@@ -969,5 +961,5 @@ _EVENT_HANDLERS = {
     EV_SPECIAL_BLOCK: Pull._on_special_block, EV_SPECIAL_REDOUBT: Pull._on_special_redoubt,
     EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
     EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
-    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire, EV_ITEM_HEAL: Pull._on_item_heal,
+    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire,
 }

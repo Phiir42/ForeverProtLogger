@@ -2,15 +2,14 @@
 
 ## 2026-12-18
 
-- The remaining item effect channels are priced on the event simulator (`gear_trials.ITEM_RATES`): "Threat (%)",
-  "Incoming damage (%)", "Enemy armor", "Extra attack chance", "Use healing per s" (and per pull, spread over
-  T_PULL), "Shield spike damage", "Movement speed (%)" (swim speed in water), "Cursed Murloc Eye" and "Use mana per
-  pull" (mana at the pull's start). The simulator reads each as a sheet value that is 0 on a plain sheet
-  (`pull_init`): a threat multiplier, a multiplier on all damage you take (`_absorb`), armor taken off each enemy,
-  a chance of an extra melee attack per swing, landed item healing as a pool that takes damage off as it comes (item
-  damage to you as one-second hits), shorter movement stretches, and Cursed Murloc Eye's Shadow hit on your attacks
-  and damage spells (also when worn). Measurements are remade once (`event-orders-8`). Only bare-hands weapon
-  sheets still use the gear model in gear scores.
+- Item effect channels priced on the event simulator (`gear_trials.ITEM_RATES`): "Threat (%)", "Incoming damage
+  (%)", "Enemy armor", "Extra attack chance", "Shield spike damage", "Movement speed (%)" (swim speed in water),
+  "Cursed Murloc Eye" and "Use mana per pull" (mana restored at the pull's start, within the cap). The simulator
+  reads each as a sheet value that is 0 on a plain sheet (`pull_init`): a threat multiplier, a multiplier on all
+  damage you take (`_absorb`), armor taken off each enemy, a chance of an extra melee attack per swing, shorter
+  movement stretches, and Cursed Murloc Eye's Shadow hit on your attacks and damage spells (also when worn).
+  Measurements are remade once (`event-orders-8`). The gear model still prices "Use healing per s" and "Use healing
+  per pull", bare-hands weapon sheets, and a channel whose trial leaves a run unfinished.
 - `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does
   meanwhile, in `.claude/pending-jobs.json` (not committed). The Stop hook in `.claude/settings.json` runs it and
   refuses to end a turn while a recorded job is open, unless the thread recorded why nothing independent is left.

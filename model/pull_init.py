@@ -8,7 +8,7 @@ from collections import deque
 from model.ability_formulas import physical_share
 from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_MOB_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_EXTRA, EV_OTHER, EV_END, EV_HEAL,
-    EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_ITEM_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK,
+    EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK,
     EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
 from model.pull_healer import attacked_chance
@@ -166,7 +166,6 @@ class PullInit(PullState):
         self.incoming_pct = 1 + a.get("INC_PCT", 0.0) / 100
         self.move_time = 100 / (100 + a.get("MOVE_BONUS", 0.0))
         self.extra_attack = a.get("EXTRA_ATTACK", 0.0)
-        self.item_pool = 0.0
         # Cursed Murloc Eyes worn (model_modes sets CURSED_EYE from the export): 2 Shadow damage a hit, 4 times as
         # much against Murlocs (MURLOC_SHARE of hits on recognised Murlocs).
         self.cursed_eye = a.get("CURSED_EYE", 0) * (2 + 6 * a.get("MURLOC_SHARE", 0.0))
@@ -327,11 +326,6 @@ class PullInit(PullState):
         self._queue_mobs()
         for when, amount in encounter.mana_events:
             self.schedule(when, EV_MANA, amount)
-        heal = self.a.get("HEAL_PS", 0.0)
-        if heal:
-            # An item's steady healing (or damage to you, negative), per second, in one-second ticks.
-            for second in range(1, int(encounter.max_seconds) + 1):
-                self.schedule(float(second), EV_ITEM_HEAL, heal)
         if self.healer:
             # A pull that opens with health missing gets a look from the healer before the first hit.
             self.schedule(0.0, EV_HEALER, ("free", 0.0))
