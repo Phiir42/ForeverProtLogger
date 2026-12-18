@@ -75,12 +75,10 @@ Next, in order:
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
-- `live_encounters.swap_seconds` spreads an aura's gain evenly over the pull. Check that against recorded pulls (the
-  gain falls as enemies die) before reading the thresholds as measured break-even times.
-- `R.auraSplit` lists the event simulator's picks by pull size before a pull without checking whether another
-  paladin already runs one of those auras (`R.bestAura` skips those).
-- `pull_rules.AURA_GCD` (1.5 s, hasted like other spells) comes from Chris's observation; measure an aura cast's
-  global cooldown in the logs.
+[PR 408](https://github.com/Phiir42/ForeverProtLogger/pull/408) filters the pre-pull list on each new aura scan. The mock client passed the regression test
+and the ten-minute scenario without errors. The [log check](../docs/parser-validation.md#aura-cast-timing-and-damage-over-a-pull-18-december-2026)
+supports the hasted global cooldown. Compare delayed swaps on paired replays before changing the even spread in
+`live_encounters.swap_seconds`. The logged late damage share varies by pack size.
 
 ## Repository audit, 17 December 2026
 

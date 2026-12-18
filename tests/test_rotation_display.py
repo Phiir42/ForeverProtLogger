@@ -1579,6 +1579,21 @@ class RotationDisplay(Base):
             g.leave_combat()
         self.assertEqual(g.errors, [])
 
+    def test_aura_split_tracks_other_paladins_on_the_same_table(self):
+        g = self.start()
+        r = g.ns.rotation.R
+        self.event_auras(10)
+        data = g.lua.eval("{profiles = Mock.addon.rotation.R.d.profiles}")
+        both = "Retribution 1;  Devotion 2-4, 5+"
+        r.lastAuras = g.to_lua([dict(name="Devotion Aura", mine=True)])
+        self.assertEqual(r.auraSplit(data), both)
+        for name in ("Devotion Aura", "Retribution Aura"):
+            r.lastAuras = g.to_lua([dict(name=name, mine=False)])
+            self.assertIsNone(r.auraSplit(data))
+            r.lastAuras = g.to_lua([dict(name="Fire Resistance Aura", mine=False)])
+            self.assertEqual(r.auraSplit(data), both)
+        self.assertEqual(g.errors, [])
+
     def test_aura_by_pull_size(self):
         g = self.start()
         R = g.ns.rotation.R

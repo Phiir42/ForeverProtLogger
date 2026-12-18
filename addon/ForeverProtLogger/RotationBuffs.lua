@@ -271,16 +271,25 @@ end
 
 -- The event simulator's aura for each pull size, for the panel before a pull ("Retribution 1;  Devotion 2-4, 5+"),
 -- or nil when every size takes the same one. A change in combat costs a global cooldown, so the choice is made before
--- the pull. Built once per installed table.
-local splitFor, splitText
+-- the pull. A new aura scan replaces R.lastAuras even when the installed profiles stay the same.
+local splitFor, splitAuras, splitText
 function R.auraSplit(d)
     if type(d) ~= "table" or type(d.profiles) ~= "table" then return nil end
-    if splitFor == d then return splitText end
-    splitFor, splitText = d, nil
+    if splitFor == d and splitAuras == R.lastAuras then return splitText end
+    splitFor, splitAuras, splitText = d, R.lastAuras, nil
+    local taken
+    if splitAuras then
+        for _, a in ipairs(splitAuras) do
+            if not a.mine and ALL_AURAS[a.name] then
+                taken = taken or {}
+                taken[a.name] = true
+            end
+        end
+    end
     local sizes, order = {}, {}
     for _, p in ipairs(d.profiles) do
         local name = type(p) == "table" and p.kind == "pack" and p.aura
-        if plainString(name) and plainNumber(p.min) and plainNumber(p.max) then
+        if plainString(name) and not (taken and taken[name]) and plainNumber(p.min) and plainNumber(p.max) then
             local size = p.min == p.max and tostring(p.min) or p.max >= 99 and p.min .. "+" or p.min .. "-" .. p.max
             if not sizes[name] then sizes[name], order[#order + 1] = {}, name end
             sizes[name][#sizes[name] + 1] = size
