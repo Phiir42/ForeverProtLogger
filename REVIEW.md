@@ -18,11 +18,15 @@ sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
 sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
 ```
 
-The script checks the pull request's head out in its own worktree (`C:\CharacterExport-review-<number>`), so the PC
-service's checkout never changes, gives the reviewer the prompt below, and posts the report as a comment on the pull
-request (the report is also kept in `inputs/review/pr-<number>.md`). A Codex review takes about 4 minutes (up to 8 in
-December); run it in the background. After the merge, `sh tools/review.sh --cleanup <number>` removes the worktree. The author fixes every
-failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
+The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
+on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes
+about 4 minutes (up to 8 in December). Run it in the background.
+
+The script removes its worktree on exit, including failed reviews and handled interruptions. If the folder
+remains, check for a running review and save any edits before running `sh tools/review.sh --cleanup <number>`.
+It keeps a checkout whose commit changed and refuses to reuse an existing folder.
+
+The author fixes every failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
 ## What counts as a failure
 

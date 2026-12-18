@@ -17,55 +17,11 @@ groups back into the current config's groups. Open:
 - The prep list counts a group as up while any of its buffs is on, so a Protection scroll up hides the stronger
   Elixir of Greater Defense until the scroll ends.
 
-## Rate model retirement, 18 December 2026 (draft PR 406)
+## Rate model retirement, 18 December 2026
 
-Claude thread "Retire the rest of the rate model", stopped at 07:10 UTC for the Codex handoff. Branch
-`claude/rate-model-rest`, commit `1c52126`, draft [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406),
-based on master `ccaf091`. Nothing from it is merged or installed. It is the first part of item 1 under "Repository
-audit" below; it does not delete the rate model.
-
-What a traced score build on the staged 18 December inputs still sent to the rate model with measurements present
-(`model_modes._unmeasured_swaps` and direct `model()` calls): "Use healing per s", "Use healing per pull", Cursed
-Murloc Eye, bare-hands weapon sheets, the gear set search (`gear_sets._plan_samples` and `_PlanScorer`), and
-`encounter_scores.aura_effects` and `blessing_effects`. No `general=True` call happens in the build. The PR moves
-each of these:
-
-- Simulator sheet values (`pull_init`, `pull_sim._advance`, `pull_incoming._absorb`): `ITEM_HEAL` steady gross
-  healing applied to missing health (exact however events split the time), `ITEM_ABSORB` absorb banked per second
-  and spent on the next discrete hit, `ITEM_POOL` a use effect's healing banked at the pull's start, `CURSED_EYE`
-  Shadow damage on each hit in `pull_attacks.EYE_SOURCES` (restored from PR 403's earlier rounds).
-- `gear_trials.ITEM_RATES` measures "Use healing per s", "Absorb per s", "Use healing per pull" and "Cursed Murloc
-  Eye hit" (per point of damage per hit); `event_weights._as_measured` prices an eye at the profile's
-  `MURLOC_SHARE` through `item_lines.eye_damage`, which keeps each profile's share (the PR 403 review failure).
-- `item_effects`: proc heals are gross (`heal_efficiency` removed, also in `ItemEstimate.lua`); absorbs, Bloodclot
-  Band's bleed resistance and self damage (as a negative absorb) go to "Absorb per s". The steady heal is a
-  judgement: a burst proc overheals more than a steady rate does.
-- `gear_trials.bare_hands`: one bare-hands change per band (`bare_sheet`, order played without Holy Strike);
-  `event_weights.swaps` adds it to a sheet that `model_modes.weapon_char` made with `UNARMED`.
-- `gear_trials` now stores, per measured change, `outcomes` (threat per s, damage per s, damage taken per s, mana
-  spent per pull: `OUTCOMES`), `outcome_curves`, `weapon_outcomes` and the reference pulls' values (`reference`).
-  `event_weights.outcomes` sums them for a change. `gear_sets` (goals: balanced and survival in Stamina
-  equivalents, threat and damage in percent, mana left), `aura_effects` and `blessing_effects` read them;
-  `score_tables.add_aura_scores` uses each attacker count's band measurement. The measurement key is
-  `event-orders-9`. `covered_pulls` is gone from the gear plans and `/fpl gear` (`ItemScores.lua`).
-
-Codex resumed on `codex/finish406` from `1c52126` with master `4c264e4`. The draft targets 0.5.149.
-The tests now cover measured gear goals, bare hands without Holy Strike, aura and blessing outcomes and the
-inventory report. One unpriced fallback no longer stops the other comparisons. The mock client ran ten minutes
-without errors. All 19 benchmark rows matched baseline. Check the PR for the latest gate and review results.
-The PC service installed #405 at 0.5.148. No live save has verified the draft.
-
-Next steps for [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406):
-
-1. On a green gate run `sh tools/review.sh claude 406`. Compare the reviewed head to master with
-   `tools/score_compare.py` in the cloud on the archive release `score-inputs-2026-12-18`. Keep the inputs private.
-2. Merge after checking the score changes and resolving review failures.
-3. Then delete the rate model in its own PR. Its other readers: `model_modes.run`, `general_weights` and
-   `_unmeasured_swaps` (the fallback for a band or channel without a measurement: price it from another band's
-   measurement, never blank), `weights_cli.py`, `pipeline/consumable_values.py` (`general=True`),
-   `seal_planner.gear_table`, `model/rotation_calibration.py` (used by `rotation_character` and `recorded_casts`
-   for the rotation table), `talent_path.py`, `stat_steps`, `resist_mean`, `armor_constant`, `block_response`,
-   and the `CHAR`, `FIGHT`, `TALENTS` and `ASSUMPTIONS` defaults (also the test fixtures in `test_pull_sim.mobs`).
+[PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406) moves the remaining measured gear comparisons,
+gear sets, aura and blessing effects to event trials. Check the PR for review and local comparison results.
+Keep the other migration work separate. Use the same local stage for both builds as described in AGENTS.md.
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
@@ -80,40 +36,26 @@ Next steps for [PR 406](https://github.com/Phiir42/ForeverProtLogger/pull/406):
 
 Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auction prices path), 384 (REVIEW.md,
 `tools/review.sh`, AGENTS.md trim, Cleanse rule), 385 (`tests/baseline_guard.py`, `tests/test_owner_rules.py`),
-386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the private
-[archive](https://github.com/Phiir42/ForeverProtLogger-archive)). Earlier handoff sections, including the
+386 (service deploy note), 387 (facts register `config/facts.yaml`), 388 (dated research moved to the
+[archive](../docs/archive/README.md)). Earlier handoff sections, including the
 17 December overnight report, are in the archive's
-[handoff to 17 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/e25cafe23254c7443f4e072ee9e4335727ea0a67/handoff-to-2026-12-17.md).
+[handoff to 17 December](../docs/archive/handoff-to-2026-12-17.md).
 
 Open, in order:
 
-1. Finish retiring the rate model (`model/forever_prot_weights_model.py`, Chris's 17 December approval). Rotation
-   advice runs on the event simulator, and gear scores price measured stats, the Retribution Aura, main-hand
-   curves, Stacking Stamina and the item effect channels in `gear_trials.ITEM_RATES` on it (`event_weights.swaps`).
-   The rate model still does this:
-   - "Use healing per s" and "Use healing per pull", bare-hands weapon comparisons and a channel whose trial leaves a
-     run unfinished or measures no positive Stamina survival cost (`event_weights.swaps` hands them to
-     `model_modes._unmeasured_swaps`). Healing mixes proc heals already discounted by `heal_efficiency`
-     (`item_effects._heal`), absorbs and self-damage as negative healing; on the simulator proc heals need gross
-     amounts applied to missing health, absorbs a pool, and self-damage hits
-     (PR 403 review: an absorb pool built from heals at full health hid hits and Retribution Aura);
-   - Cursed Murloc Eye: a band-wide simulator measurement loses each profile's Murloc share, which the gear model
-     prices per profile (`tests/test_cursed_eye.py`; PR 403 review). On the simulator it needs the share per
-     encounter profile, and `combatlog_pulls`' count of hits that can trigger it should name the same attacks;
-   - "Use mana per pull" is measured as one 200-mana step (`gear_trials.MANA_STEP`) and priced linearly; near the
-     mana cap an item's own amount (Satchel of Potions: 188) would price it exactly (PR 403 review suggestion);
-   - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
-   - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the
-     `--general` weights (`swap_values(general=True)`);
-   - the shield calibration baseline (`model/rotation_calibration.py`) and `gear_trials`' rate rows;
-   - defaults that other modules read from `ASSUMPTIONS`, `TALENTS` and `FIGHT` (`fpl_sections`, `fpl_build`,
-     `pull_replay`, `gear_trials`, `live_encounters`, `rotation_character`).
-   Move each to paired event trials with a before and after score table (Chris, 16 December) and an unchanged
-   accuracy benchmark; then move the defaults into register-backed config and delete the module. `talent_path.py`
-   goes with its talent fights. Steady enemy damage (`Mob.other_dps`, no live
-   trial sets it) is still split-dependent: an extra event changes lowest health with a steady healer rate and the
-   group exposure count (`tests/test_sim_invariants.py` leaves it out); make `_continuous_damage` and steady
-   healing exact before any trial uses it.
+1. Retire `model/forever_prot_weights_model.py` after #406. Migrate the following readers before deletion.
+   - `model/rotation_calibration.py` measures Holy Shield and Crusader combinations for both
+     `rotation_character` and `recorded_casts`. Check refunds, absorbs and per-cast effects.
+   - `pipeline/consumable_values.py` prices ordinary items with general weights and healing separately.
+     Cover both the advice table and the CLI. The mana curve still uses one 200-mana step.
+   - `weights_cli`, `model_modes.run`, `general_weights` and `_unmeasured_swaps` still need event replacements.
+     Preserve scores for missing bands and whole weapon changes. Check gear, enchant and underwater comparisons.
+   - Check `gear_trials` comparison rows and `fpl_build.load_model`, which loads the model by path.
+     `stat_changes` already owns `stat_steps` and the resistance mappings. `ability_formulas` owns
+     `armor_constant` and `resist_mean`. Move `block_response` and the remaining sheet and fight defaults.
+     Verify the talent and seal planners and the replay fixtures against the benchmark.
+   - Before any trial uses steady enemy damage, remove the dependence on extra events in `_continuous_damage`
+     and steady healing. Check lowest health and group exposure on identical pulls.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
@@ -131,7 +73,7 @@ Open, in order:
 ## Open items from review 7, 17 December 2026
 
 Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
-service task runs this code since 05:01 UTC. The [review 7 report](https://github.com/Phiir42/ForeverProtLogger-archive/blob/2ba07cdb92654ced05ef1740f1769ec2369342c1/reviews/review-7-2026-12-17.md) (an independent
+service task runs this code since 05:01 UTC. The [review 7 report](../docs/archive/reviews/review-7-2026-12-17.md) (an independent
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 
