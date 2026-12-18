@@ -47,16 +47,21 @@ def _row(item, cache, key_for):
         return "Incomplete swap coverage", result
     if not round(best[0], 2):
         return "Tied at displayed precision", result
+    return _other_uses(item, scores, cache, key), result
+
+
+def _other_uses(item, scores, cache, key):
+    """Why a negative swap may still be worth keeping."""
     if item.get("set_id") or item.get("set_name"):
-        return "Check other set combinations", result
+        return "Check other set combinations"
     if (item.get("unscored") or item.get("use_effect") or item.get("enchant_partial")
             or any(s.get("caveats") or s.get("scenarios") for s in scores.values())):
-        return "Check special uses", result
-    if not all((p.get("gear") or {}).get("exact") for p in profiles):
-        return "Set search incomplete", result
+        return "Check special uses"
+    if not all((p.get("gear") or {}).get("exact") for p in cache["profiles"]):
+        return "Set search incomplete"
     if any(worn.get("key") == key for worn in cache["equipped"].values()):
-        return "Same variant as equipped", result
-    return "No gain in tested swaps or winning sets", result
+        return "Same variant as equipped"
+    return "No gain in tested swaps or winning sets"
 
 
 def _goal_unit(row):

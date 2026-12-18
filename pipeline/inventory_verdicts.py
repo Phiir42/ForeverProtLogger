@@ -119,6 +119,21 @@ def _in_balanced_set(cache, key):
     return any(", balanced set" in d or ", survival set" in d for d in (uses or {}).get("details") or ())
 
 
+def _combat_use(item, cache, scores, level):
+    """Which fights warrant keeping or wearing this scored item, if any."""
+    profiles = cache.get("profiles") or []
+    fights, scenarios, _best = _wins(scores, profiles, _off_type(item, level))
+    bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
+    if bands and all(label in fights for label in bands) or fights and not bands:
+        worn = _worn_name(cache, scores)
+        return "Wear", f"replaces {worn}" if worn else "beats worn gear"
+    if fights:
+        return "Keep", ", ".join(_short(label) for label in fights)
+    if scenarios:
+        return "Keep", ", ".join(scenarios)
+    return None
+
+
 def verdict(item, cache, key):
     """(verdict, why) for one saved bag or bank item: Wear, Keep or Sell, and the situation or vendor price."""
     if profession := PROFESSION_ONLY.get(item.get("item_id")):
@@ -132,16 +147,9 @@ def verdict(item, cache, key):
     utility = _utility(item)
     scores = ((cache.get("items") or {}).get(key) or {}).get("scores") if key else None
     if item.get("usable") and scores:
-        profiles = cache.get("profiles") or []
-        fights, scenarios, _best = _wins(scores, profiles, _off_type(item, level))
-        bands = [label for label in BANDS if any(p["label"] == label for p in profiles)]
-        if bands and all(label in fights for label in bands) or fights and not bands:
-            worn = _worn_name(cache, scores)
-            return "Wear", f"replaces {worn}" if worn else "beats worn gear"
-        if fights:
-            return "Keep", ", ".join(_short(label) for label in fights)
-        if scenarios:
-            return "Keep", ", ".join(scenarios)
+        use = _combat_use(item, cache, scores, level)
+        if use:
+            return use
     if _in_balanced_set(cache, key):
         return "Keep", "part of a best set (/fpl gear)"
     if utility:
