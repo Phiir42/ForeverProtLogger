@@ -169,8 +169,8 @@ class EnemyActions(PullState):
             return
         key = "healer" if kind == "heal" else "hot" if kind == "tick" else kind
         over = max(0.0, self.health + amount - self.max_hp)
-        self.healing[key] = self.healing.get(key, 0.0) + amount
-        self.healing[key + "_over"] = self.healing.get(key + "_over", 0.0) + over
+        self.healing[key] += amount
+        self.healing[key + "_over"] += over
         self.health += amount - over
         if self.healer:
             self._healer_acts(self.now)

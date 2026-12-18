@@ -39,6 +39,8 @@ Open, in order:
    - Cursed Murloc Eye: a band-wide simulator measurement loses each profile's Murloc share, which the gear model
      prices per profile (`tests/test_cursed_eye.py`; PR 403 review). On the simulator it needs the share per
      encounter profile, and `combatlog_pulls`' count of hits that can trigger it should name the same attacks;
+   - "Use mana per pull" is measured as one 200-mana step (`gear_trials.MANA_STEP`) and priced linearly; near the
+     mana cap an item's own amount (Satchel of Potions: 188) would price it exactly (PR 403 review suggestion);
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
    - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the
      `--general` weights (`swap_values(general=True)`);
