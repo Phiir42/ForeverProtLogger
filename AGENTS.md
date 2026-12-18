@@ -130,8 +130,18 @@ and lowest health are the survival scores.
 
 ## Fixing bugs
 
-These rules exist because review rounds on the PC take up to an hour each, and in December most repeated rounds
-found bugs that the previous fix had introduced. The target is one review round per pull request.
+In December five model pull requests took 18 review rounds and 15 to 122 minutes from opening to merge, and most
+repeated rounds found bugs that the previous fix had introduced. A review itself takes about 4 minutes; the time went
+into waiting and repeated fixes. The targets are one or two review rounds, a review that starts within a minute of
+the pull request opening, and small changes merged within 15 minutes.
+
+- Launch the review as soon as the pull request opens. Never hold it back for a timing or score build: those run
+  beside the review or later.
+- Only failures block a merge. Fix a suggestion in the same pull request only when it takes minutes and needs no new
+  mechanic; otherwise record it in the [handoff](workflow/HANDOFF.md). After a round with no failure, merge without
+  another review.
+- One complete mechanic per pull request, branched from master. Don't start a pull request on top of one still in
+  review.
 
 - Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
   request that it fails without the fix. This includes every failure a review reports.

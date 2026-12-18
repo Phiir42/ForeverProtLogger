@@ -98,6 +98,11 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
             elif name in total:
                 value += amount * total[name]
                 cost += amount * defensive[name]
+            elif name == "Health":
+                # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
+                per = amount / (inputs["ASSUMPTIONS"]["HP_PER_STA"] * inputs["ASSUMPTIONS"]["KINGS"])
+                value += per * total["Stamina"]
+                cost += per * defensive["Stamina"]
             else:
                 rest[name] = amount
         move = weapon_change(inputs["CHAR"], chars[key]) if curves and key in chars else None

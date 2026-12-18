@@ -71,6 +71,7 @@ if TYPE_CHECKING:
         hp: list[float | None]
         hp_t: list[float]
         rate: list[float]
+        item_rate: list[float]
         ver: list[int]
         threat: list[float]
         delay: list[float]
