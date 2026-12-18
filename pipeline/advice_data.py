@@ -155,7 +155,7 @@ def regroup(groups: list[dict], entries: list[dict]) -> list[dict[str, Any]]:
 
 
 def regrouped(groups: list[dict]) -> list[dict[str, Any]]:
-    """regroup on the current config; a config that does not load leaves the stored groups as they are."""
+    """regroup on the current config; when the config does not load, only RENAMED_GROUPS moves stored items."""
     try:
         entries = cs.load_config()
     except (ValueError, OSError, KeyError):
