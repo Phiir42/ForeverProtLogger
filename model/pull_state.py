@@ -48,6 +48,7 @@ if TYPE_CHECKING:
         rng_behind: list[Random]
         rng_env: Random
         rng_out: Random
+        rng_extra: Random
         rng_heal: Random
         rng_grave: Random
         rng_talent: Random
@@ -132,6 +133,9 @@ if TYPE_CHECKING:
         bulwark_pool: float
         bulwark_end: float
         lf_pool: float
+        incoming_pct: float
+        move_time: float
+        extra_attack: float
         lf_end: float
         health: float | None
         max_hp: float

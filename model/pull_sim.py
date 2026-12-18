@@ -100,7 +100,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.mana_gained["events"] += self.mana - before
 
     def _set_fury(self, active):
-        self.mult = threat_multipliers(self.setup, active)
+        # THREAT_PCT: an item effect on all your threat, in percent.
+        threat = 1 + self.a.get("THREAT_PCT", 0.0) / 100
+        self.mult = {k: v * threat for k, v in threat_multipliers(self.setup, active).items()}
         self.taken_mult = 1 - (self.t["IMP_RF"] if active else 0.0)
         self.creed = self.setup.iron_creed if active else 0.0
         self.incoming = [self._incoming_table(m) for m in self.enc.mobs]
@@ -110,6 +112,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         for start, end in enc.no_melee:
             if end > start:
                 self.schedule(start, EV_MOVE, 1)
+                end = start + (end - start) * self.move_time
                 if end < enc.max_seconds:        # a stretch that runs to the end of the pull never ends
                     self.schedule(end, EV_MOVE, -1)
         if enc.move_share <= 0 or enc.no_melee:
@@ -120,9 +123,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         first = min((m.arrive for m in self.mobs), default=0.0)
         t = first + self.rng_env.expovariate(1 / gap)
         while t < enc.max_seconds:
+            # A faster run speed (MOVE_BONUS, percent over normal from an item) covers the same ground in less time.
+            # The stretches start where they would at normal speed.
             length = self.rng_env.expovariate(1 / enc.move_seconds)
             self.schedule(t, EV_MOVE, 1)
-            self.schedule(t + length, EV_MOVE, -1)
+            self.schedule(t + length * self.move_time, EV_MOVE, -1)
             t += length + self.rng_env.expovariate(1 / gap)
 
     def schedule(self, when, kind, arg):

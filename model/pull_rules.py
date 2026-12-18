@@ -694,6 +694,9 @@ class Start:
     redoubt_left: float = 0.0
     redoubt_charges: int | None = None
     spell_block_left: float = 0.0
+    # Mana an item restores as the pull opens, before the first cast; the cap discards what does not fit, and
+    # spending still counts from mana (gear_trials.item_rates, live_encounters.measure).
+    item_mana: float = 0.0
 
 
 @dataclass
