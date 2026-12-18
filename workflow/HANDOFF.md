@@ -38,7 +38,9 @@ Open, in order:
    modes is still the rate model's) main-hand damage and speed second (`gear_trials.weapon_curves`) and Krol'dok's Stacking Stamina
    third (`gear_trials.ogre_dominance`). On 18 December the rate model gave 30% of the absolute score value, most
    of the rest in use healing and item damage procs (`repo-audit/rate_channels.py`), which moved fourth with
-   Health (`gear_trials.item_rates`); then move the other
+   Health (`gear_trials.item_rates`; proc heals enter "Use healing per s" already discounted by
+   `heal_efficiency` in `item_effects._heal`, and the trial caps them again at maximum health, so price them per
+   gross heal or drop one discount); then move the other
    effect channels, the set search, enchants and consumables to paired event trials one at a time,
    each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
    defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
