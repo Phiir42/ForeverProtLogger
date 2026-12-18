@@ -233,7 +233,7 @@ class _PlanScorer:
 
 def _metrics(value, survival, moved, reference):
     """A plan's goal scores (see _PlanScorer) from its priced value, survival part and outcome changes."""
-    scores = {}
+    scores: dict[str, float] = {}
     if value is not None:
         scores.update(balanced=value, survival=survival)
     if moved is not None:
