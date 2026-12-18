@@ -119,6 +119,18 @@ class Stun(unittest.TestCase):
         self.assertEqual(runs[0].taken["other"], 500)
         self.assertEqual(runs[1].taken["other"], 500)
 
+    def test_a_held_contact_takes_an_earlier_delay_and_waits_out_a_later_stun_without_adding(self):
+        sim = ps.Pull(self.sheet, ps.Encounter(mobs=mobs(1), max_seconds=20), ps.Start(mana=2000))
+        sim.state = [1]
+        sim.delay[0] = 2.0          # an earlier stun moved this enemy's actions 2 s
+        sim.stunned_until[0] = 5.0
+        self.assertTrue(sim._held(0, 1.0, ps.EV_SPECIAL_CONTACT, (0,), passive=True))
+        self.assertTrue(sim._held(0, 3.0, ps.EV_SPECIAL_CONTACT, (0, 2.0), passive=True))
+        self.assertFalse(sim._held(0, 5.0, ps.EV_SPECIAL_CONTACT, (0, 4.0), passive=True))
+        moved = sorted((e[0], e[3]) for e in sim.heap if e[2] == ps.EV_SPECIAL_CONTACT)
+        self.assertEqual(moved, [(3.0, (0, 2.0)), (5.0, (0, 4.0))])
+        self.assertEqual(sim.delay[0], 2.0)
+
     def test_active_debuff_suppresses_avoidance_but_not_misses(self):
         enc = ps.Encounter(mobs=mobs(stuns=((1, 3),)), max_seconds=5)
         for result in ("mob_parry", "mob_dodge", "own_miss"):
