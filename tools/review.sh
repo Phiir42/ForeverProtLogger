@@ -5,7 +5,7 @@
 #   sh tools/review.sh --cleanup <pull request number>
 # codex: Codex CLI, GPT-6.3 Astra at medium effort, reviews a pull request Claude wrote.
 # claude: Claude Code CLI, Opus 5.5 at medium effort, reviews a pull request Codex wrote.
-# The reviewer works in its own worktree at the pull request's head (C:/CharacterExport-review-<N>), so the PC
+# The reviewer works in its own worktree at the pull request's head ($HOME/CharacterExport-files/Reviews/pr-<N>), so the PC
 # service's checkout is never changed. The prompt is REVIEW.md's, the report goes to inputs/review/pr-<N>.md (ignored
 # by git), and gh posts it as a comment when gh is installed and signed in.
 # Why Codex resumes: in `codex exec` a reviewer can end its first turn with a partial report although nothing is near
@@ -13,25 +13,51 @@
 # finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
 USAGE="usage: sh tools/review.sh <codex|claude|--cleanup> <pull request number>"
 case "$2" in ''|*[!0-9]*) echo "$USAGE"; exit 2;; esac
-if [ "$1" = "--cleanup" ]; then
-  REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
-  WT="$REPO-review-$2"
-  # Without --force, git refuses to remove a worktree that holds changes.
-  git -C "$REPO" worktree remove "$WT" && git -C "$REPO" branch -D -q "review-pr-$2" && echo "removed $WT"
-  exit
-fi
 AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
-case "$AGENT" in codex|claude) ;; *) echo "$USAGE"; exit 2;; esac
-# REPO is the main checkout (C:/CharacterExport) even when this script runs from a linked worktree: the .venv and the
-# reports live there.
-REPO=$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && (pwd -W 2>/dev/null || pwd))
-WT="$REPO-review-$PR"
-OUT="$REPO/inputs/review"; mkdir -p "$OUT"; REPORT="$OUT/pr-$PR.md"; LOG="$OUT/pr-$PR.log"
-git -C "$REPO" fetch -q origin "+refs/pull/$PR/head:refs/heads/review-pr-$PR" master || exit 1
-[ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" "review-pr-$PR" || exit 1
-git -C "$WT" checkout -q --detach "review-pr-$PR" || { echo "could not check out pull request $PR in $WT"; exit 1; }
-[ "$(git -C "$WT" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse "review-pr-$PR")" ] || {
-  echo "$WT is not at pull request $PR's head"; exit 1; }
+case "$AGENT" in codex|claude|--cleanup) ;; *) echo "$USAGE"; exit 2;; esac
+# Reports and the shared virtual environment belong to the main checkout even from a linked worktree.
+COMMON=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir) || exit 1
+REPO=$(cd "$(dirname "$COMMON")" && (pwd -W 2>/dev/null || pwd)) || exit 1
+ROOT="${HOME:?HOME must point to your user profile}/CharacterExport-files/Reviews"
+WT="$ROOT/pr-$PR"
+
+REVIEW_HEAD=
+cleanup() {
+  # Windows cannot remove the shell's working directory. Git refuses dirty or locked worktrees.
+  cd "$REPO" || return 1
+  # Git considers a detached checkout clean even after a reviewer makes a local commit.
+  if [ -n "$REVIEW_HEAD" ] && [ "$(git -C "$WT" rev-parse HEAD)" != "$REVIEW_HEAD" ]; then
+    echo "Kept $WT because its commit changed. Save the commit before cleanup." >&2
+    return 1
+  fi
+  if ! git worktree remove "$WT"; then
+    echo "Kept $WT. Check for edits, then run sh tools/review.sh --cleanup $PR." >&2
+    return 1
+  fi
+}
+
+if [ "$AGENT" = "--cleanup" ]; then
+  [ -e "$WT" ] || exit 0
+  cleanup
+  exit $?
+fi
+OUT="$REPO/inputs/review"
+mkdir -p "$ROOT" "$OUT" || exit 1
+REPORT="$OUT/pr-$PR.md"; LOG="$OUT/pr-$PR.log"
+# Only the run that created this directory may remove it on exit.
+if [ -e "$WT" ]; then
+  echo "$WT already exists. Check the earlier review before running sh tools/review.sh --cleanup $PR." >&2
+  exit 1
+fi
+git -C "$REPO" worktree add -q --detach "$WT" HEAD || exit 1
+trap 'cleanup' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# FETCH_HEAD belongs to this worktree. Concurrent reviews need no temporary branches.
+git -C "$WT" fetch -q origin "refs/pull/$PR/head" master || exit 1
+git -C "$WT" checkout -q --detach FETCH_HEAD || exit 1
+REVIEW_HEAD=$(git -C "$WT" rev-parse HEAD) || exit 1
 HEAD=$(git -C "$WT" rev-parse --short HEAD); BASE=$(git -C "$WT" merge-base HEAD origin/master | cut -c1-7)
 # Earlier reviews of this pull request, so the reviewer can say which failures a later fix caused (REVIEW.md).
 EARLIER="${REPORT%.md}-earlier.md"
@@ -83,4 +109,4 @@ if ! { command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/Forev
 then
   echo "gh did not post the review; post $REPORT.post on pull request $PR"; exit 1
 fi
-echo "posted the review on pull request $PR; report: $REPORT; once the pull request is merged: sh tools/review.sh --cleanup $PR"
+echo "posted the review on pull request $PR; report: $REPORT"
