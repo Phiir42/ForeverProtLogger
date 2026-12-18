@@ -111,6 +111,15 @@ class SwapSeconds(unittest.TestCase):
         self.assertIsNone(le.swap_seconds(rows, 0, row(value=490.0, taken=130.0)))
         self.assertEqual(le.swap_seconds(rows, 0, row(value=490.0, taken=101.0)), 3.0)
 
+    def test_a_change_that_ties_on_survival_and_loses_on_threat_never_pays(self):
+        # The second review's three-attacker run: Devotion wins the full pulls on survival, but with the global
+        # cooldown charged the change only ties staying on Retribution for survival and loses on net threat.
+        def surv(cost, value, dps):
+            return row(survival=cost, survival_se=0.003, value=value, dps=dps)
+        rows = [surv(0.09754, 554.55, 217.01), surv(0.08808, 447.16, 189.48)]
+        self.assertIsNone(le.swap_seconds(rows, 1, surv(0.09086, 466.99, 181.56)))
+        self.assertIsNotNone(le.swap_seconds(rows, 1, surv(0.08850, 446.0, 189.0)))
+
     def test_a_change_that_costs_nothing_pays_at_once(self):
         self.assertEqual(le.swap_seconds([row(taken=130.0), row(taken=100.0)], 1, row(taken=99.0)), 0.0)
 
