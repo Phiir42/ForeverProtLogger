@@ -104,6 +104,33 @@ class Stun(unittest.TestCase):
         # Seed zero puts the first swing at 14.28 seconds.
         self.assertEqual(one(self.sheet, slow, casts=[(0, ps.JUSTICE, 0)]).counts["swings_in"], 0)
 
+    def test_a_held_ogre_contact_leaves_the_enemys_later_delays_alone(self):
+        # Hammer of Justice at 0.5 s stuns until 6.5 s. The contact at 1 s waits for the release, but the hit at
+        # 7 s, already after it, lands at 7 s with or without Ogre Dominance and its contact events.
+        sheet = replace(self.sheet, spells={**self.sheet.spells, ps.JUSTICE: ps.Spell(cost=68, cooldown=60,
+                                                                                         stun_seconds=6)})
+        enc = ps.Encounter(mobs=mobs(swing_times=(), contacts=(1,), other_hits=((7, 500),), leave=9),
+                           max_seconds=10, heal_per_second=0)
+        with mock.patch.object(ps, "JUSTICE_MISS", 0), mock.patch.object(ps, "JUSTICE_HALF", 0):
+            runs = [one(replace(sheet, ogre=ogre), enc, ps.Start(mana=2000, seal=None, health=1000),
+                        casts=[(0.5, ps.JUSTICE, 0)]) for ogre in (None, ps.Ogre(3))]
+        self.assertEqual(runs[1].counts["ogre_gains"], 1)
+        self.assertEqual(runs[1].counts["ogre_seconds"], 9 - 6.5)   # the stack starts at the release
+        self.assertEqual(runs[0].taken["other"], 500)
+        self.assertEqual(runs[1].taken["other"], 500)
+
+    def test_a_held_contact_takes_an_earlier_delay_and_waits_out_a_later_stun_without_adding(self):
+        sim = ps.Pull(self.sheet, ps.Encounter(mobs=mobs(1), max_seconds=20), ps.Start(mana=2000))
+        sim.state = [1]
+        sim.delay[0] = 2.0          # an earlier stun moved this enemy's actions 2 s
+        sim.stunned_until[0] = 5.0
+        self.assertTrue(sim._held(0, 1.0, ps.EV_SPECIAL_CONTACT, (0,), passive=True))
+        self.assertTrue(sim._held(0, 3.0, ps.EV_SPECIAL_CONTACT, (0, 2.0), passive=True))
+        self.assertFalse(sim._held(0, 5.0, ps.EV_SPECIAL_CONTACT, (0, 4.0), passive=True))
+        moved = sorted((e[0], e[3]) for e in sim.heap if e[2] == ps.EV_SPECIAL_CONTACT)
+        self.assertEqual(moved, [(3.0, (0, 2.0)), (5.0, (0, 4.0))])
+        self.assertEqual(sim.delay[0], 2.0)
+
     def test_active_debuff_suppresses_avoidance_but_not_misses(self):
         enc = ps.Encounter(mobs=mobs(stuns=((1, 3),)), max_seconds=5)
         for result in ("mob_parry", "mob_dodge", "own_miss"):

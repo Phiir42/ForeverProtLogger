@@ -539,9 +539,10 @@ class EnemyActions(PullState):
         self.redoubt_end, self.redoubt_charges = self.now + REDOUBT_SECONDS, REDOUBT_BLOCKS
         self.counts["redoubt"] += 1
 
-    def _held(self, i, when, kind, arg):
+    def _held(self, i, when, kind, arg, passive=False):
         """Move a recorded action of enemy i (a swing, a spell hit or a heal it casts) past its stuns. True when
-        the action was pushed to later. A moved action's arg ends with the delay already added to its time."""
+        the action was pushed to later. A moved action's arg ends with the delay already added to its time. A
+        passive action follows the delay but doesn't add to it, so runs with and without it delay the rest alike."""
         if not self.stunned_until:
             return False
         n = RECORDED_ARGS[kind]
@@ -550,7 +551,9 @@ class EnemyActions(PullState):
             self.schedule(when + self.delay[i] - applied, kind, (*arg[:n], self.delay[i]))
             return True
         if self.state[i] == 1 and self.stunned_until[i] > when + EPS:
-            self.delay[i] += self.stunned_until[i] - when
-            self.schedule(self.stunned_until[i], kind, (*arg[:n], self.delay[i]))
+            wait = self.stunned_until[i] - when
+            if not passive:
+                self.delay[i] += wait
+            self.schedule(self.stunned_until[i], kind, (*arg[:n], applied + wait if passive else self.delay[i]))
             return True
         return False

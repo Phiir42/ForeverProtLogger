@@ -311,7 +311,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             if self.over:
                 return
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
-            self._group_risk(now, to, dt)
+            self._group_risk(now, to)
         f = self.focus
         if f is not None and self.const_dps:
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
@@ -326,7 +326,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 return
             left = right
 
-    def _group_risk(self, now, to, dt):
+    def _group_risk(self, now, to):
         """Count enemy seconds above the melee aggro threshold between two events. Your threat is constant there;
         the group's follows its recorded steps and its linear rates exactly, so the count does not depend on where
         unrelated events split the time."""
@@ -341,6 +341,17 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         """Seconds in [now, to) that enemy i's group threat (top member plus recorded rival) exceeds 110% of yours."""
         mob = self.mobs[i]
         party, rival = mob.party, mob.rival
+        p0 = party.delivered(now) if party else 0.0
+        r0 = rival.delivered(now) if rival else 0.0
+        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
+        steady = self.enc.rival_tps + self.rate[i] * share
+        # Your threat is constant here and every group term only grows, so the excess never falls: none at the
+        # end means none in the interval, and some at the start means all of it.
+        if start > 0:
+            return to - now
+        if (start + share * ((party.delivered(to) if party else 0.0) - p0)
+                + ((rival.delivered(to) if rival else 0.0) - r0) + steady * (to - now)) <= 0:
+            return 0.0
         knots = {to}
         for curve in (party, rival):
             if curve:
@@ -348,10 +359,6 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 knots.update(curve.times[bisect_right(curve.times, now):bisect_left(curve.times, to)])
                 if now < curve.end < to:
                     knots.add(curve.end)
-        p0 = party.delivered(now) if party else 0.0
-        r0 = rival.delivered(now) if rival else 0.0
-        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
-        steady = self.enc.rival_tps + self.rate[i] * share
         seconds, a = 0.0, now
         for b in sorted(knots):
             excess = (start + share * ((party.delivered(a) if party else 0.0) - p0)
@@ -680,6 +687,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._advance(when)
             if self.over or kind == EV_END:
                 break
+            ogre = self.ogre
+            if ogre is not None and ogre.counted and when >= ogre.expires:
+                self._ogre_health(when)   # stacks expiring at this second go before any heal or hit at it
             if handlers[kind](self, when, arg) is _HELD:
                 continue
             if not self.over and self.policy is not None and self.engaged:
@@ -770,9 +780,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_special_contact(self, when, arg):
         """A physical special attack: arg is (enemy index, ...) for one from the enemy history, which comes only
-        from a living enemy and waits out its stuns like its damage, or 0 for a replay's recorded contact."""
+        from a living enemy and waits out its stuns like its damage, or 0 for a replay's recorded contact. Only
+        runs with Ogre Dominance have these events, so a stun that holds one doesn't lengthen the enemy's later
+        delays."""
         if isinstance(arg, tuple):
-            if self._held(arg[0], when, EV_SPECIAL_CONTACT, arg):
+            if self._held(arg[0], when, EV_SPECIAL_CONTACT, arg, passive=True):
                 return _HELD
             if self.state[arg[0]] != 1:
                 return None
