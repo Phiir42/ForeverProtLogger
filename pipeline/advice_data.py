@@ -147,6 +147,15 @@ def regroup(groups: list[dict], entries: list[dict]) -> list[dict[str, Any]]:
     return sorted(out.values(), key=lambda g: (-g["items"][0]["value"], g["group"]))
 
 
+def regrouped(groups: list[dict]) -> list[dict[str, Any]]:
+    """regroup on the current config; a config that does not load leaves the stored groups as they are."""
+    try:
+        entries = cs.load_config()
+    except (ValueError, OSError, KeyError):
+        entries = []
+    return regroup(groups, entries)
+
+
 def load_plan(path: Path) -> Any:
     """The stored plan, or None when there is none that reads."""
     try:
@@ -305,11 +314,7 @@ def main() -> None:
         # groups of the last export that had values stand in, so the addon's prep list is not emptied.
         kept: Any = load_plan(args.kept) if args.kept else None
         if kept_usable(kept, guid, level):
-            try:
-                entries = cs.load_config()
-            except (ValueError, OSError, KeyError):
-                entries = []        # a config that does not load leaves the stored groups as they are
-            table["consumables"], table["budget"] = regroup(kept["consumables"], entries), kept["budget"]
+            table["consumables"], table["budget"] = regrouped(kept["consumables"]), kept["budget"]
             notes.append(f"consumables kept from {args.kept.name} (level {kept['level']}): no values from this export "
                          f"({exc!r})")
         else:
