@@ -4,9 +4,8 @@ from itertools import product
 import math
 import re
 
+from model import event_weights, item_lines
 from model import model_modes as mm
-
-from model import item_lines
 
 
 # Search sizes, a judgement on run time rather than a measurement: up to EXACT_LIMIT loadouts (and 65,536 loadout
@@ -204,7 +203,8 @@ def compare_copies(goal, plan, metrics, candidates):
         yield dict(name=item["name"], link=item.get("link"), source=option["where"],
                    bag=item.get("bag"), slot=item.get("bag_slot"),
                    goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), covered=covered,
-                   without=without, swaps=len(other))
+                   without=without, swaps=len(other),
+                   **({"measured": True} if goal == "survival" and metrics.get("measured") else {}))
 
 
 class _PlanScorer:
@@ -247,6 +247,61 @@ class _PlanScorer:
                 self.chars[key] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
             groups[key][k] = mm.plus(self.uses, bonus, *(o["net"] for o in plan))
         return groups
+
+
+class _IncompleteTrials(Exception):
+    """One missing measurement invalidates comparisons across the entire search."""
+
+
+def _missing_trial(*args, **kwargs):
+    raise _IncompleteTrials
+
+
+class _MeasuredPlans(_PlanScorer):
+    """Use net changes from worn gear. Trials already include the effects of the worn items."""
+
+    def __call__(self, plans):
+        if not plans:
+            return []
+        changes, sheets = {}, {}
+        for key, group in self._weapon_groups(plans).items():
+            changes.update(group)
+            if key is not None:
+                sheets.update(dict.fromkeys(group, self.chars[key]))
+        survival: dict[int, float] = {}
+        values = event_weights.swaps(self.model, self.inputs, self.samples, changes, sheets, survival, _missing_trial)
+        outcomes = event_weights.outcomes(self.model, self.inputs, changes, sheets)
+        if outcomes.keys() != changes.keys():
+            raise _IncompleteTrials
+        reference = self.inputs["event_weights"]["reference"]
+        scores = []
+        for k, plan in enumerate(plans):
+            threat, damage, _, spent = outcomes[k]
+            scores.append((plan, dict(balanced=values[k], survival=survival[k], measured=True,
+                                      threat=100 * threat / reference["threat"],
+                                      damage=100 * damage / reference["dps"], mana=-spent)))
+        return scores
+
+
+def _rank_plans(model, data, inputs, pulls, inventory, worn):
+    """Restart from all candidates if a later group needs the fallback, including any pruned earlier sets."""
+    trials = inputs.get("event_weights") or {}
+    ref = trials.get("reference") or {}
+    chars = {None: inputs["CHAR"]}
+    count = max(1, len(pulls or ()))
+    defense = trials.get("survival") or {}
+    if (ref.get("threat") and ref.get("dps") and trials.get("outcomes")
+            and {"Stamina", "spells", "swings"} <= defense.keys() <= (trials.get("threat") or {}).keys()):
+        measured = _MeasuredPlans(model, data, inputs, worn, {}, chars, pulls, GOALS)
+        try:
+            return search(inventory, worn, measured, count), GOALS
+        except _IncompleteTrials:
+            pass
+    # The rate model starts from a sheet without use effects. Include them on both sides of each comparison.
+    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
+    samples, available = _plan_samples(model, inputs, pulls, chars, uses)
+    evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
+    return search(inventory, worn, evaluate, len(samples)), available
 
 
 def _add_score(score, result, base, args, weight, scale):
@@ -307,20 +362,15 @@ def best_plan(model, data, inputs, pulls, inventory):
     links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
     the pulls cannot score it."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    # The character sheet excludes item uses. Each option's net stats include only the change in uses.
-    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
-    chars = {None: inputs["CHAR"]}
-    samples, available = _plan_samples(model, inputs, pulls, chars, uses)
-    evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
-
-    results, exact = search(inventory, worn, evaluate, len(samples))
+    (results, exact), available = _rank_plans(model, data, inputs, pulls, inventory, worn)
     goals, selected = {}, {}
     review: dict[str, list[dict]] = {"copies": []} if data.get("_compare_copies") else {}
+    count = max(1, len(pulls or ()))
     for goal in available:
         candidates = [(p, m) for p, m in results if meets_floor(goal, m)
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
-        goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), len(samples))
+        goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), count)
         if plan:
             selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
             if review:
@@ -371,7 +421,11 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
     values = dict(delta=delta, survival_pct=ttd)
     lines = []
     if plan:
-        if covered:
+        if metrics.get("measured"):
+            values = dict(delta=delta, survival=ttd)
+            lines.append(f"{delta:+.2f} Stamina equivalents, survival {ttd:+.2f} Stamina equivalents, "
+                         f"threat {tps:+.1f}%")
+        elif covered:
             values = dict(covered_pulls=covered)
             pulls = "the modeled pull" if samples == 1 else f"{covered} of {samples} modeled pulls"
             lines.append(f"No net damage on {pulls}, threat {tps:+.1f}%")

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from test_encounter_scores import item
+from test_encounter_scores import item, measured_items
 from test_model_modes import inputs_file, m
 from pipeline.generated import lua
 from model.encounter_scores import score_profile
@@ -163,6 +163,51 @@ class CandidateRanking(unittest.TestCase):
         self.assertEqual(sum(len(plan) == 2 for plan in plans), 19)
         self.assertIn((19, 18), plans)
         self.assertNotIn((19, 19), plans)
+
+
+class MeasuredRanking(unittest.TestCase):
+    def setUp(self):
+        self.data = measured_items(inputs_file())
+        self.items = self.data["items"]
+        self.items["slots"]["INVTYPE_TRINKET"] = [13]
+        self.items["bags"] = [dict(item("Heal", "INVTYPE_TRINKET", item_id=2),
+                                   link="item:2", use_effect=dict(cooldown_s=1, heal=1000)),
+                              item("Stamina", "INVTYPE_TRINKET", item_id=3, Stamina=20)]
+        self.data["_compare_copies"] = True
+
+    def score(self):
+        return score_profile(m, self.data, {}, [(.8, 16)], sets_only=True)
+
+    def test_simulator_measures_the_entire_set_including_healing(self):
+        from pipeline import score_tables
+        plan = self.score()
+        self.assertEqual(plan["objectives"]["survival"]["survival"], 20)
+        self.data["_event_weights"]["survival"]["Use healing per pull"] = .03
+        plan = self.score()
+        choice = plan["objectives"]["survival"]
+        self.assertEqual(choice["survival"], 30)
+        self.assertNotIn("survival_pct", choice)
+        self.assertIn("Heal", " ".join(choice["lines"]))
+        self.assertIn("survival +30.00 Stamina equivalents", " ".join(choice["lines"]))
+        entry, = score_tables.selected_loadouts([dict(label="Pack", gear=plan)]).values()
+        self.assertIn("survival +30.00 Stamina equivalents", entry["details"][0])
+        self.assertTrue(any(row.get("measured") for row in plan["copies"] if row["goal"] == "survival"))
+
+    def test_partial_measurements_repeat_the_whole_search_on_the_same_basis(self):
+        table = self.data.pop("_event_weights")
+        baseline = self.score()
+        self.data["_event_weights"] = table
+        for field in ("survival", "outcomes", "threat"):
+            saved = table[field].pop("Use healing per pull")
+            self.assertEqual(self.score(), baseline)
+            table[field]["Use healing per pull"] = saved
+
+    def test_missing_weapon_or_stat_in_late_search_restarts_pruning(self):
+        self.items["bank"] = [item("Back", "INVTYPE_CLOAK", item_id=4, Agility=10)]
+        with patch.object(gs, "EXACT_LIMIT", 1), patch.object(gs, "BEAM_PER_GOAL", 1):
+            actual = self.score()
+            self.data.pop("_event_weights")
+            self.assertEqual(actual, self.score())
 
 
 class SurvivalRanking(unittest.TestCase):

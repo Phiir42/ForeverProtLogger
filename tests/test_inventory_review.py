@@ -26,6 +26,16 @@ class InventoryReview(unittest.TestCase):
         self.assertIn("+1.00 for Pack, undead", self.text())
         self.assertIn("Compare for this encounter", self.text())
 
+    def test_measured_and_fallback_survival_gains_keep_separate_units(self):
+        row = dict(name="Hat", source="bank", bag=5, slot=2, label="Solo", pulls=75, samples=3, exact=True,
+                   goal="survival", covered=0, without=0, best=5, fallback=2, swaps=1, link=self.item["link"])
+        copies = [row, dict(row, measured=True, best=4)]
+        text = "\n".join(review.copy_lines(copies))
+        self.assertIn("survival (Stamina equivalents) | +4.00 | +2.00 | 2.00", text)
+        notes = review.contribution_text(self.cache, dict(bags=[self.item], copies=copies), scores.item_key)
+        self.assertIn("2.00 survival Stamina equivalents", notes[self.key])
+        self.assertIn("3.00% of equipped time to death", notes[self.key])
+
     def test_set_loss_uses_coverage_before_survival_and_marks_limited_searches(self):
         row = dict(name="Hat|Helm", source="bank", bag=5, slot=2, label="Solo", pulls=75, samples=3, exact=False,
                    goal="survival", covered=2, without=1, best=-20, fallback=40, swaps=1)

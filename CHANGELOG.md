@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-18
+
+- Complete gear sets use measured item effects when every candidate has measurements. The comparison
+  uses the recorded pull lengths for all sets when any measurement is missing.
+
 ## 0.5.149 (2026-12-18)
 
 - Blessing and aura comparisons use measured changes from the event simulator where available.

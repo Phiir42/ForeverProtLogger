@@ -34,10 +34,12 @@ also suggests checking the profile weights used for missing aura bands and compa
 measured and fallback values mix. Verify proc healing with log timestamps. Clarify the balanced exclusion
 message in `ItemScores.lua` and document why self-damage uses the negative of a measured positive absorb.
 
-The [third review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845119150) found that
-the measured loadout branch missed retained trinket healing. Loadout ranking stays on the existing model here.
-In the separate loadout change, keep all sets in a comparison on the same model. Preserve worn uses, the
-coverage count and the percentage units on remaining pulls in both the guide and the copy report.
+Complete loadouts now use the reference field for percentage changes and restart the whole search on
+missing measurements. The retained trinket regression covers both cases from the
+[third review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845119150).
+The [last review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7845503231) flagged
+aura comparisons that mix gross damage prevented with net damage prevented after healing. Check how often
+that changes the ranking on incomplete trials.
 
 ## Aura change cost, 18 December 2026 (PR 401)
 
