@@ -318,7 +318,7 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(runs[0].at_risk, runs[1].at_risk)
 
     def test_ogre_expiry_comes_before_a_heal_at_the_same_second(self):
-        # The stack from 1 s ends at 31 s: the heal then fills the 1,000 maximum, and 3 health is left at 32 s.
+        # The stack from 1 s ends at 31 s, before the heal at 31 s takes 500 health to 900; 3 is left after 897.
         enc = ps.Encounter(mobs=mobs(swing=0, leave=34, swing_times=(1,), swing_outcomes=("hit",)), max_seconds=34,
                            heal_per_second=0, other_hits=((32, 897),), party_heals=((31, 400),))
         r = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, ps.Start(mana=0, seal=None, health=500))
