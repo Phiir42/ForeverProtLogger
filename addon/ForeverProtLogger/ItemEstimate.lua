@@ -638,5 +638,10 @@ local function unpackEntry(cache, entry)
     return memo
 end
 
-ns.itemEstimate = { plain = plain, read = read, itemKey = itemKey, approximate = approximate,
-    unpackEntry = unpackEntry }
+-- The owner's profession-only rule applies before the next bag scan, including enchanted variants.
+local function professionOnly(key)
+    if plain(key, "string") and key:find("item:5199:", 1, true) == 1 then return "smelting" end
+end
+
+ns.itemEstimate = { professionOnly = professionOnly, plain = plain, read = read, itemKey = itemKey,
+    approximate = approximate, unpackEntry = unpackEntry }

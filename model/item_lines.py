@@ -4,6 +4,10 @@ import collections
 import re
 
 
+# Owner's gear rule. The Forever tooltip for Smelting Pants lists faster smelting.
+PROFESSION_ONLY = {5199: "smelting"}
+
+
 # whole lines only, so that a condition ("Mounted movement speed", "while stealthed") leaves the line unscored
 MOVEMENT = (
     (re.compile(r"Equip: (?:Movement|Run) speed (increased|reduced) by (\d+)%\.?", re.I), "Movement speed (%)"),

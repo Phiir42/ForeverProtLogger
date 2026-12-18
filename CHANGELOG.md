@@ -2,6 +2,7 @@
 
 ## 0.5.150 (2026-12-18)
 
+- Smelting Pants are kept for smelting and excluded from combat upgrades and loadouts.
 - Mana sets must stay within both survival and threat limits relative to worn gear.
 
 ## 2026-12-18

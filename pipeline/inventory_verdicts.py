@@ -2,6 +2,8 @@
 per-encounter swap deltas. The table and the addon's /fpl gear list and tooltip line read the same verdicts."""
 import re
 
+from model.item_lines import PROFESSION_ONLY
+
 # Band profiles: the item must win all three present to be worn everywhere.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 SHORT = {"1 attacker": "single target", "2-4 attackers": "2-4 mobs", "5+ attackers": "5+ mobs"}
@@ -119,6 +121,8 @@ def _in_balanced_set(cache, key):
 
 def verdict(item, cache, key):
     """(verdict, why) for one saved bag or bank item: Wear, Keep or Sell, and the situation or vendor price."""
+    if profession := PROFESSION_ONLY.get(item.get("item_id")):
+        return "Keep", profession
     level = cache.get("level")
     why_not = item.get("why_not") or ""
     req = item.get("req_level") or 0

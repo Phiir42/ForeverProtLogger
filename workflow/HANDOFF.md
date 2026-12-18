@@ -6,6 +6,16 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Mana gear checks, 18 December 2026
+
+[PR 415](https://github.com/Phiir42/ForeverProtLogger/pull/415) at `a6396177` passed 2,591 Windows tests
+with nine skips, the accuracy benchmark and the gate. Its [review](https://github.com/Phiir42/ForeverProtLogger/pull/415#issuecomment-7850810880)
+suggested clarifying the limits in the reports and comments. The 2% and 1% caps are conservative decisions
+within replay error. The measured comparison limits the rise in survival cost. The fallback limits the mean
+drop in time to death (`mana_survival`), treating newly covered pulls as zero gain. Describe both in the
+reports, the addon and the scorer docstring when revisiting those files. Wrap the long line in the gear guide.
+The new scale invalidates the previous measurement cache once.
+
 ## Scrolls and elixirs of one stat, 18 December 2026 (PR 405)
 
 Each single-stat scroll sits in its stat's elixir group (`config/consumables.yaml`; facts

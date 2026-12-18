@@ -1,6 +1,8 @@
 """Summarize saved inventory against the scored swaps and complete sets for a PC gear report."""
 from collections import Counter, defaultdict
 
+from model.item_lines import PROFESSION_ONLY
+
 
 def _cell(value):
     return " ".join(str(value).split()).replace("|", "&#124;")
@@ -18,6 +20,8 @@ def _comparisons(scores, profiles):
 def _row(item, cache, key_for):
     """(verdict, comparison) for one bag item: whether a tested set wears it and why not, and its best score change
     against worn gear for any profile. An item whose link has no known variant gets "Unknown variant"."""
+    if profession := PROFESSION_ONLY.get(item.get("item_id")):
+        return f"Keep for {profession}", "No combat comparison"
     try:
         key = key_for(item.get("link"))
     except ValueError:

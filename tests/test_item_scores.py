@@ -86,6 +86,12 @@ class ItemScoresTest(unittest.TestCase):
                  g[f"{name}TextRight{i}"].GetText(g[f"{name}TextRight{i}"]))
                 for i in range(1, tip.NumLines(tip) + 1)]
 
+    def test_smelting_pants_have_no_combat_upgrade_prompt(self):
+        link = self.link.replace("20001", "5199")
+        self.cache["items"][variant(link)] = self.cache["items"][variant(self.link)]
+        self.assertEqual(self.render(link), [("Native item", None)])
+        self.assertGreater(len(self.render(self.link)), 1)
+
     def shift(self, down):
         self.game.lua.execute("IsShiftKeyDown = function() return %s end" % ("true" if down else "false"))
 
