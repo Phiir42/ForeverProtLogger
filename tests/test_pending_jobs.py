@@ -64,6 +64,14 @@ class Decide(unittest.TestCase):
         self.assertIsNone(pending_jobs.decide(state, NOW, True))
         self.assertEqual(state["blocks"], 0)
 
+    def test_a_stop_the_refusal_limit_allows_uses_up_idle_reasons(self):
+        state = {"jobs": [job(idle="final report"), job(id=2)], "blocks": pending_jobs.MAX_BLOCKS}
+        self.assertIsNone(pending_jobs.decide(state, NOW, True))
+        self.assertIsNone(state["jobs"][0]["idle"])
+
+    def test_a_start_time_with_no_utc_offset_is_ignored(self):
+        self.assertIsNone(pending_jobs.decide({"jobs": [job(started="2026-12-18T05:00:00")], "blocks": 0}, NOW, False))
+
     def test_a_stop_that_was_not_a_hook_continuation_resets_the_count(self):
         state = {"jobs": [job()], "blocks": pending_jobs.MAX_BLOCKS}
         self.assertIsNotNone(pending_jobs.decide(state, NOW, False))

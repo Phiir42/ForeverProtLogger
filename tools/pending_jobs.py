@@ -11,7 +11,8 @@ next one. The thread can still stop when it records why nothing independent rema
 stop, or when the job is finished (`done`). The hook gives way after MAX_BLOCKS refusals in a row within one stop
 and ignores jobs older than MAX_AGE_HOURS, so a forgotten record cannot hold a thread forever.
 
-The record is `.claude/pending-jobs.json` in this checkout. It is local to the thread's machine and not committed."""
+The record is `.claude/pending-jobs.json` in this checkout. It is local to the thread's machine and not committed.
+Two sessions that share one checkout share the record and block each other; give each its own worktree."""
 import argparse
 import json
 import sys
@@ -49,7 +50,8 @@ def _open(job: dict, now: datetime) -> bool:
         started = datetime.fromisoformat(job["started"])
     except (KeyError, TypeError, ValueError):
         return False
-    return now - started <= timedelta(hours=MAX_AGE_HOURS)
+    # The commands write UTC times with an offset; a time without one was edited by hand and cannot be compared.
+    return started.tzinfo is not None and now - started <= timedelta(hours=MAX_AGE_HOURS)
 
 
 def _ask(job: dict) -> str:
@@ -66,13 +68,10 @@ def decide(state: dict, now: datetime, continuing: bool) -> str | None:
     the turn already went on because of this hook. Updates state's refusal count and uses up idle reasons."""
     waiting = [j for j in state["jobs"] if _open(j, now)]
     idle = [j for j in waiting if j.get("idle")]
-    if len(idle) == len(waiting):
+    state["blocks"] = state.get("blocks", 0) + 1 if continuing else 1
+    if len(idle) == len(waiting) or state["blocks"] > MAX_BLOCKS:
         for job in idle:
             job["idle"] = None
-        state["blocks"] = 0
-        return None
-    state["blocks"] = state.get("blocks", 0) + 1 if continuing else 1
-    if state["blocks"] > MAX_BLOCKS:
         state["blocks"] = 0
         return None
     asks = [_ask(j) for j in waiting if j not in idle]
