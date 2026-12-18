@@ -16,6 +16,11 @@
 #   elixir (Elixir of Holy Power) is its own group on top of Greater Arcane Elixir. Elixir of the Phalanx conflicts
 #   with both the health and the armor group; it is listed under armor. Only one 2% crit bonus from elixirs counts
 #   (Mongoose, Grizzly); that overlap is not modelled.
+#   A scroll counts with the elixirs of its stat, the stronger alone (fact consumable.scroll_with_elixir: Chris saw
+#   Scroll of Protection IV and Elixir of Greater Defense not stack in game, 2026-12-18; wowsims/forever's
+#   consumable_stats_test.go pins the same for Strength, Agility, Intellect and Armor). So each scroll whose one stat
+#   an elixir group gives sits in that group. Scroll of Spirit keeps its own group: Elixir of the Sages also gives
+#   Spirit, and that partial overlap is not modelled. Scroll of Stamina keeps its own group; Fortitude blocks it.
 # class_buffs (below): stats a group member's class buff gives. An elixir or scroll that gives the same stat adds
 #   nothing for that stat (Wowhead's table names Fortitude, Arcane Intellect and Divine Spirit for elixirs; scrolls
 #   are taken to follow the same rule, unconfirmed), so consumables.py leaves that part of the effect out.
@@ -140,19 +145,19 @@ consumables:
      effect: {}, text: "10% chance of casting Frostbolt at the opponent when it hits. Lasts 30 minutes.",
      note: "a damage proc: not valued"}
   # ---- Scrolls (30 min) ----
-  - {name: Scroll of Protection IV, item: 10305, buff: 12175, level: 45, kind: scroll, group: scroll armor,
+  - {name: Scroll of Protection IV, item: 10305, buff: 12175, level: 45, kind: scroll, group: armor,
      minutes: 30, effect: {armor: 240}, text: "Increases the target's Armor by 240 for 30 min."}
-  - {name: Scroll of Protection III, item: 4421, buff: 8095, level: 30, kind: scroll, group: scroll armor,
+  - {name: Scroll of Protection III, item: 4421, buff: 8095, level: 30, kind: scroll, group: armor,
      minutes: 30, effect: {armor: 180}, text: "Increases the target's Armor by 180 for 30 min."}
   - {name: Scroll of Stamina IV, item: 10307, buff: 12178, level: 50, kind: scroll, group: scroll stamina,
      minutes: 30, effect: {Stamina: 16}, text: "Increases the target's Stamina by 16 for 30 min."}
   - {name: Scroll of Stamina III, item: 4422, buff: 8101, level: 35, kind: scroll, group: scroll stamina,
      minutes: 30, effect: {Stamina: 12}, text: "Increases the target's Stamina by 12 for 30 min."}
-  - {name: Scroll of Strength IV, item: 10310, buff: 12179, level: 55, kind: scroll, group: scroll strength,
+  - {name: Scroll of Strength IV, item: 10310, buff: 12179, level: 55, kind: scroll, group: strength,
      minutes: 30, effect: {Strength: 17}, text: "Increases the target's Strength by 17 for 30 min."}
-  - {name: Scroll of Agility IV, item: 10309, buff: 12174, level: 55, kind: scroll, group: scroll agility,
+  - {name: Scroll of Agility IV, item: 10309, buff: 12174, level: 55, kind: scroll, group: agility,
      minutes: 30, effect: {Agility: 17}, text: "Increases the target's Agility by 17 for 30 min."}
-  - {name: Scroll of Intellect IV, item: 10308, buff: 12176, level: 50, kind: scroll, group: scroll intellect,
+  - {name: Scroll of Intellect IV, item: 10308, buff: 12176, level: 50, kind: scroll, group: intellect,
      minutes: 30, effect: {Intellect: 16}, text: "Increases the target's Intellect by 16 for 30 min."}
   - {name: Scroll of Spirit IV, item: 10306, buff: 12177, level: 45, kind: scroll, group: scroll spirit,
      minutes: 30, effect: {Spirit: 15}, text: "Increases the target's Spirit by 15 for 30 min."}

@@ -16,6 +16,10 @@
 
 ## 2026-12-18
 
+- A scroll now shares the consumable group of the elixirs of its stat (`config/consumables.yaml`): Scroll of
+  Protection III and IV with the armor elixirs, Scroll of Strength IV, Agility IV and Intellect IV with their stat's
+  elixirs. The prep list names one armor buff instead of an armor elixir and a Protection scroll, and the buying
+  order holds one of them. Fact `consumable.scroll_with_elixir`.
 - The event simulator's trials in `live_encounters.measure` (97% of the item score build, profiled on the staged
   18 December inputs) run on worker processes (`pipeline/sim_pool.py`): one fewer than the CPUs, at most 8, or
   `FPL_SIM_WORKERS`. The runs of each call are cut into pieces of consecutive seeds and come back in order, so every

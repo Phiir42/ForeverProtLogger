@@ -162,6 +162,29 @@ class ConsumablesTest(unittest.TestCase):
         self.assertEqual(cs.swap(dict(effect={"Strength": 18, "Stamina": 18}, blocked={"Stamina": "x"}), inputs),
                          {"Strength": 18})
 
+    def test_a_scroll_shares_the_group_of_the_elixirs_of_its_stat(self):
+        # Chris, in game 2026-12-18: Scroll of Protection IV does not stack with Elixir of Greater Defense.
+        # wowsims/forever counts every scroll with the elixirs of its stat, the stronger alone.
+        group = {e["name"]: e["group"] for e in self.entries}
+        for scroll, elixir in (("Scroll of Protection IV", "Elixir of Greater Defense"),
+                               ("Scroll of Protection III", "Elixir of Defense"),
+                               ("Scroll of Strength IV", "Elixir of Greater Strength"),
+                               ("Scroll of Agility IV", "Elixir of Greater Agility"),
+                               ("Scroll of Intellect IV", "Elixir of Greater Intellect")):
+            self.assertEqual(group[scroll], group[elixir], scroll)
+        # every scroll whose one stat an elixir gives alone sits in that elixir's group
+        single = {next(iter(e["effect"])): e["group"] for e in self.entries
+                  if e["kind"] == "elixir" and len(e["effect"]) == 1}
+        for e in self.entries:
+            if e["kind"] == "scroll" and len(e["effect"]) == 1 and next(iter(e["effect"])) in single:
+                self.assertEqual(e["group"], single[next(iter(e["effect"]))], e["name"])
+        # the buying order holds one armor buff: the scroll and the elixir replace each other
+        held: dict[str, str] = {}
+        for step in cs.ladder(self.table, 55):
+            held[step["row"]["group"]] = step["row"]["name"]
+        armor = [n for n in held.values() if n in ("Scroll of Protection IV", "Elixir of Greater Defense")]
+        self.assertLessEqual(len(armor), 1, held)
+
     def test_a_bad_entry_stops_the_load(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "c.yaml"
