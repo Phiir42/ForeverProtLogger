@@ -243,3 +243,16 @@ class WeaponCurves(unittest.TestCase):
         self.assertEqual(seen[0], (round(30 * math.exp(-.3), 6), 2.0))
         self.assertAlmostEqual(seen[4][0], 30.)
         self.assertAlmostEqual(seen[4][1], 2.0 * math.exp(-.3))
+
+    def test_unfinished_weapon_step_keeps_the_band_and_drops_only_the_weapon_curves(self):
+        sheet = replace(setup(), char=dict(setup().char, **self.CHAR))
+        cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+
+        def play(trials):
+            raise ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
+        self.assertIsNone(gear_trials._weapon_or_none(sheet, cases, play, lambda row, step: (0., 0.)))
+
+        def broken(trials):
+            raise ValueError("broken data")
+        with self.assertRaisesRegex(ValueError, "broken data"):
+            gear_trials._weapon_or_none(sheet, cases, broken, lambda row, step: (0., 0.))

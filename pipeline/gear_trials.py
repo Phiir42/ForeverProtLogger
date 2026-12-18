@@ -194,8 +194,8 @@ def cap_steps(cases, field):
     return sorted(steps)
 
 
-# Natural-log steps of the main hand's damage per second and swing time. A judgement: they span the swaps seen in
-# bag comparisons (most within 30%); event_weights.along extends the outer segments for larger ones.
+# Natural-log steps of the main hand's damage per second and swing time: e**0.3 is 35% more, e**-0.3 26% less. A
+# judgement that they span most bag comparisons; event_weights.along extends the outer segments for larger ones.
 WEAPON_STEPS = (-.3, -.1, .1, .3)
 
 
@@ -251,6 +251,19 @@ def retribution_aura(cases, play, reference, worn):
     step = -1. if running else 1.
     return (100 * math.log(reference["survival"] / row["survival"]) / step,
             100 * (row["value"] / reference["value"] - 1) / step)
+
+
+def _weapon_or_none(base, cases, play, effects):
+    """weapon_curves, or None without a weapon on the sheet or when a step leaves a pull unfinished (weapon changes
+    then keep the gear model's value and the band keeps its other weights)."""
+    if not base.char.get("W_MIN"):
+        return None
+    try:
+        return weapon_curves(cases, play, effects)
+    except ValueError as error:
+        if "Unfinished encounter" not in str(error):
+            raise
+        return None
 
 
 def _aura_or_none(ch, base, cases, play, reference):
@@ -325,7 +338,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
-    weapon = weapon_curves(cases, play, effects) if base.char.get("W_MIN") else None
+    weapon = _weapon_or_none(base, cases, play, effects)
     aura = _aura_or_none(ch, base, cases, play, reference)
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
