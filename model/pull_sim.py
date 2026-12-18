@@ -45,7 +45,8 @@ from model.pull_events import (
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
 from model.pull_rules import (
-    CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
+    AURA_GCD, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY,
+    FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH, EPS, JUSTICE_MISS, JUSTICE_HALF, TURN,
     WISDOM_JUDGED_CHANCE, threat_multipliers, Result, Priority, WISDOM as WISDOM, REPENTANCE, HOLY_SHOCK, HOLY_WRATH,
 )
@@ -165,7 +166,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         now = self.now
         if self.casting is not None:
             return False
-        if spell.gcd and self.gcd_ready > now + EPS:
+        if spell.gcd and (self.gcd_ready > now + EPS or now + EPS >= self.swap_due):
             return False
         if self.ready.get(spell.family or name, 0.0) > now + EPS:
             return False
@@ -727,6 +728,8 @@ class Pull(PullInit, YourAttacks, EnemyActions):
                 self._ogre_health(when)   # stacks expiring at this second go before any heal or hit at it
             if handlers[kind](self, when, arg) is _HELD:
                 continue
+            if when + EPS >= self.swap_due:
+                self._swap_aura(when)
             if not self.over and self.policy is not None and self.engaged:
                 self.policy(self)
         return self._result(end)
@@ -774,6 +777,21 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_ret_change(self, when, arg):
         self.ret_on = arg
+
+    def _swap_aura(self, now):
+        """Setup.aura_swap at the first free global cooldown: Retribution Aura on or off, the armor change, and the
+        global cooldown it takes."""
+        if self.casting is not None or self.gcd_ready > now + EPS:
+            return
+        swap = self.setup.aura_swap
+        assert swap is not None   # swap_due is finite only with a change set
+        _, ret, armor = swap
+        self.swap_due, self.aura_swapped_at, self.ret_on = math.inf, now, bool(ret)
+        if armor:
+            self.c = dict(self.c, ARMOR=self.c["ARMOR"] + armor)
+            self.incoming = [self._incoming_table(m) for m in self.enc.mobs]
+        self.gcd_ready = now + AURA_GCD * self.gcd_scale
+        self.schedule(self.gcd_ready, EV_WAKE, "gcd")
 
     def _on_fury_change(self, when, arg):
         self._set_fury(arg)

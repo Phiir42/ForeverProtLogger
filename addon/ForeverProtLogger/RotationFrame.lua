@@ -546,7 +546,7 @@ local function same(st, last)
         or st.groundKey ~= last.groundKey or st.blockedKey ~= last.blockedKey or st.groundHelp ~= last.groundHelp
         or st.left ~= last.left or st.mode ~= last.mode
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
-        or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
+        or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.auraSizes ~= last.auraSizes or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
         or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
@@ -718,6 +718,8 @@ local function fillRows(st, ui, rows, notes)
         notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
             .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
     end
+    -- Before a pull, the aura for each pull size when they differ: a change in combat costs a global cooldown.
+    if st.auraSizes then notes[#notes + 1] = { "aura", "Aura by pull size: " .. st.auraSizes } end
     -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
     if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
     -- Show only carried items. Keep the original order for equal or unknown values.

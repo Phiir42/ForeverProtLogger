@@ -34,6 +34,8 @@ if TYPE_CHECKING:
         crusader_hit: float
         creed: float
         ret_on: bool
+        swap_due: float
+        aura_swapped_at: float | None
         thorns: float
         grave_chance: float
         grave_ready: float

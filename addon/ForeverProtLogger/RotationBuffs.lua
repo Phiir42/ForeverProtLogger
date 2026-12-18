@@ -269,6 +269,29 @@ local function prePullAura(running, taken)
     return best
 end
 
+-- The event simulator's aura for each pull size, for the panel before a pull ("Retribution 1;  Devotion 2-4, 5+"),
+-- or nil when every size takes the same one. A change in combat costs a global cooldown, so the choice is made before
+-- the pull. Built once per installed table.
+local splitFor, splitText
+function R.auraSplit(d)
+    if type(d) ~= "table" or type(d.profiles) ~= "table" then return nil end
+    if splitFor == d then return splitText end
+    splitFor, splitText = d, nil
+    local sizes, order = {}, {}
+    for _, p in ipairs(d.profiles) do
+        local name = type(p) == "table" and p.kind == "pack" and p.aura
+        if plainString(name) and plainNumber(p.min) and plainNumber(p.max) then
+            local size = p.min == p.max and tostring(p.min) or p.max >= 99 and p.min .. "+" or p.min .. "-" .. p.max
+            if not sizes[name] then sizes[name], order[#order + 1] = {}, name end
+            sizes[name][#sizes[name] + 1] = size
+        end
+    end
+    if #order < 2 then return nil end
+    for i, name in ipairs(order) do order[i] = name:gsub(" Aura$", "") .. " " .. table.concat(sizes[name], ", ") end
+    splitText = table.concat(order, ";  ")
+    return splitText
+end
+
 function R.bestAura(profile, auras, boss, attackers)
     local taken, mine, active, running = {}, nil, false, nil
     for _, a in ipairs(auras) do

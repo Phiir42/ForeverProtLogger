@@ -6,6 +6,15 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Aura change cost, 18 December 2026 (PR 401)
+
+- `live_encounters.swap_seconds` spreads an aura's gain evenly over the pull. Check that against recorded pulls (the
+  gain falls as enemies die) before reading the thresholds as measured break-even times.
+- `R.auraSplit` lists the event simulator's picks by pull size before a pull without checking whether another
+  paladin already runs one of those auras (`R.bestAura` skips those).
+- `pull_rules.AURA_GCD` (1.5 s, hasted like other spells) comes from Chris's observation; measure an aura cast's
+  global cooldown in the logs.
+
 ## Repository audit, 17 December 2026
 
 Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auction prices path), 384 (REVIEW.md,

@@ -82,6 +82,9 @@ HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
 REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
+# An aura's global cooldown before haste, as every paladin spell's but Holy Strike's (Spell.gcd). Changing aura costs
+# no mana but takes the global cooldown (owner's observation, 18 December 2026); not measured in the logs yet.
+AURA_GCD = 1.5
 FIVE_SECONDS = 5.0
 # Spirit regeneration after the five-second rule (docs/parser-validation.md, "Spirit regeneration timing").
 # Mana accrues continuously, not in 2 s ticks: a gain between two readings is the rate times the time since the
@@ -435,6 +438,10 @@ class Setup:
     light_seconds: float = WISDOM_JUDGED_SECONDS
     justice_stun_seconds: float = 0.0  # Seal of Justice's stun (tooltip); 0 models none
     ret_changes: tuple = ()  # (seconds, active) from the player's native Retribution Aura events
+    # (seconds, Retribution Aura on after it, armor it adds) for a change of aura in the pull: it waits for the first
+    # free global cooldown from then and takes that global cooldown with no mana (an aura is a spell on the global
+    # cooldown, Chris 18 December 2026). The policy casts nothing on the global cooldown while it waits. None: none.
+    aura_swap: tuple | None = None
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     # The maximum health the hp_changes were recorded under. A sheet with another maximum (a build or item with more
