@@ -31,6 +31,7 @@ The module does no file reading. pipeline/pull_sim_report.py builds a Setup from
 """
 from collections.abc import Callable, Iterable
 import heapq
+from bisect import bisect_left, bisect_right
 import math
 from typing import cast
 
@@ -343,7 +344,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         knots = {to}
         for curve in (party, rival):
             if curve:
-                knots.update(t for t in (*curve.times, curve.end) if now < t < to)
+                # The recorded steps inside (now, to): times are sorted, so cut the slice rather than scan them all.
+                knots.update(curve.times[bisect_right(curve.times, now):bisect_left(curve.times, to)])
+                if now < curve.end < to:
+                    knots.add(curve.end)
         p0 = party.delivered(now) if party else 0.0
         r0 = rival.delivered(now) if rival else 0.0
         start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
