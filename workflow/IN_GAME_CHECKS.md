@@ -13,7 +13,7 @@ behaviour itself during normal play (`SelfCheck.lua`), and each refresh writes t
 What still needs Chris is below: things only a person can see, or that need a particular action in game. Each is
 one check on the current build. Tell the thread what you saw, or tick the box. Checks named by older builds, and
 what the saves showed for them, are in the archive's
-[in-game checks to 17 December](https://github.com/Phiir42/ForeverProtLogger-archive/blob/30e5dcc096429f77c07f4554834bcc883f8889f0/in-game-checks-to-2026-12-17.md).
+[in-game checks to 17 December](../docs/archive/in-game-checks-to-2026-12-17.md).
 
 ## How it looks
 
