@@ -16,11 +16,12 @@
 #   elixir (Elixir of Holy Power) is its own group on top of Greater Arcane Elixir. Elixir of the Phalanx conflicts
 #   with both the health and the armor group; it is listed under armor. Only one 2% crit bonus from elixirs counts
 #   (Mongoose, Grizzly); that overlap is not modelled.
-#   A scroll counts with the elixirs of its stat, the stronger alone (fact consumable.scroll_with_elixir: Chris saw
-#   Scroll of Protection IV and Elixir of Greater Defense not stack in game, 2026-12-18; wowsims/forever's
-#   consumable_stats_test.go pins the same for Strength, Agility, Intellect and Armor). So each scroll whose one stat
-#   an elixir group gives sits in that group. Scroll of Spirit keeps its own group: Elixir of the Sages also gives
-#   Spirit, and that partial overlap is not modelled. Scroll of Stamina keeps its own group; Fortitude blocks it.
+#   A scroll counts with the elixirs of its stat, the stronger alone (facts consumable.armor_scroll_with_elixir and
+#   consumable.stat_scroll_with_elixir: Chris saw Scroll of Protection IV and Elixir of Greater Defense not stack in
+#   game, 2026-12-18; wowsims/forever's consumable_stats_test.go pins the same for Strength, Agility, Intellect and
+#   Armor). So each scroll whose one stat an elixir group gives sits in that group. Scroll of Spirit keeps its own
+#   group: Elixir of the Sages also gives Spirit, and that partial overlap is not modelled. Scroll of Stamina keeps
+#   its own group; Fortitude blocks it.
 # class_buffs (below): stats a group member's class buff gives. An elixir or scroll that gives the same stat adds
 #   nothing for that stat (Wowhead's table names Fortitude, Arcane Intellect and Divine Spirit for elixirs; scrolls
 #   are taken to follow the same rule, unconfirmed), so consumables.py leaves that part of the effect out.

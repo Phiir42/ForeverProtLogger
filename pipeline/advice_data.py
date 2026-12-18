@@ -126,6 +126,27 @@ def kept_usable(kept: Any, guid: str, level: int) -> bool:
         return False
 
 
+def regroup(groups: list[dict], entries: list[dict]) -> list[dict[str, Any]]:
+    """Stored consumable groups put back into the groups the current config gives their items, so groups kept
+    from an earlier config never name two consumables that do not stack. An item the config no longer lists keeps
+    its stored group. A merged group takes the kind of its first stored group (stored groups are best first) and
+    the buy of its most valuable item that was a buy."""
+    current = {e["item"]: e["group"] for e in entries}
+    out: dict[str, dict[str, Any]] = {}
+    buys: dict[str, list[dict]] = {}
+    for g in groups:
+        for item in g["items"]:
+            name = current.get(item["item"], g["group"])
+            out.setdefault(name, dict(group=name, kind=g["kind"], items=[]))["items"].append(item)
+            if item["item"] == g.get("buy"):
+                buys.setdefault(name, []).append(item)
+    for name, g in out.items():
+        g["items"].sort(key=lambda i: (-i["value"], i["name"]))
+        if name in buys:
+            g["buy"] = max(buys[name], key=lambda i: i["value"])["item"]
+    return sorted(out.values(), key=lambda g: (-g["items"][0]["value"], g["group"]))
+
+
 def load_plan(path: Path) -> Any:
     """The stored plan, or None when there is none that reads."""
     try:
@@ -284,7 +305,11 @@ def main() -> None:
         # groups of the last export that had values stand in, so the addon's prep list is not emptied.
         kept: Any = load_plan(args.kept) if args.kept else None
         if kept_usable(kept, guid, level):
-            table["consumables"], table["budget"] = kept["consumables"], kept["budget"]
+            try:
+                entries = cs.load_config()
+            except (ValueError, OSError, KeyError):
+                entries = []        # a config that does not load leaves the stored groups as they are
+            table["consumables"], table["budget"] = regroup(kept["consumables"], entries), kept["budget"]
             notes.append(f"consumables kept from {args.kept.name} (level {kept['level']}): no values from this export "
                          f"({exc!r})")
         else:

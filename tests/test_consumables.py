@@ -178,12 +178,12 @@ class ConsumablesTest(unittest.TestCase):
         for e in self.entries:
             if e["kind"] == "scroll" and len(e["effect"]) == 1 and next(iter(e["effect"])) in single:
                 self.assertEqual(e["group"], single[next(iter(e["effect"]))], e["name"])
-        # the buying order holds one armor buff: the scroll and the elixir replace each other
-        held: dict[str, str] = {}
-        for step in cs.ladder(self.table, 55):
-            held[step["row"]["group"]] = step["row"]["name"]
-        armor = [n for n in held.values() if n in ("Scroll of Protection IV", "Elixir of Greater Defense")]
-        self.assertLessEqual(len(armor), 1, held)
+        # the buying order takes the cheap scroll first, then puts the elixir in its place instead of adding it
+        scroll, elixir = (self.row(n, group[n], v, cost) for n, v, cost in
+                          (("Scroll of Protection IV", 14.6, 0.1), ("Elixir of Greater Defense", 28.2, 1.0)))
+        steps = cs.ladder([scroll, elixir], 48)
+        self.assertEqual([(s["row"]["name"], s["replaces"] and s["replaces"]["name"]) for s in steps],
+                         [("Scroll of Protection IV", None), ("Elixir of Greater Defense", "Scroll of Protection IV")])
 
     def test_a_bad_entry_stops_the_load(self):
         with tempfile.TemporaryDirectory() as folder:
