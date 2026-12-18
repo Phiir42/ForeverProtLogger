@@ -607,9 +607,9 @@ def swap_seconds(rows, picked, swapped):
     threat net of mana per pull when it was not tied, else damage per pull when it was more than TOLERANCE behind.
     A pick made by the tie rule never pays for a global cooldown, and neither does a change whose run (`swapped`,
     the pick with its first global cooldown spent on the change) loses to staying on the other aura under the
-    whole objective (select, staying as the incumbent). The gain per second is the picked row's lead over the other row spread evenly over the pull's mean
-    length; the change costs the picked row's lead over `swapped`. An even spread is an assumption: an enemy that
-    dies early takes its share of the gain with it."""
+    whole objective (select, staying as the incumbent). The gain per second is the picked row's lead over the other
+    row spread evenly over the pull's mean length; the change costs the picked row's lead over `swapped`. An even
+    spread is an assumption: an enemy that dies early takes its share of the gain with it."""
     best, other = rows[picked], rows[1 - picked]
     safe = safe_rows(rows)
     top = max(r["value"] for r in safe)
