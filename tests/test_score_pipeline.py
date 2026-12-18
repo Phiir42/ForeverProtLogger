@@ -97,6 +97,10 @@ class ScorePipeline(unittest.TestCase):
                 manifest.write("\nItemScoreData.lua\n")
 
     def python(self, script, *args):
+        if script == "build_item_scores.py":
+            # The PC service has live dungeon history. Synthetic gear must only use this test's files.
+            self.assertIn("--history", args)
+            self.assertEqual(Path(args[args.index("--history") + 1]).parent, self.out.parent)
         result = subprocess.run([sys.executable, str(ROOT / "pipeline" / script), *map(str, args)],
                                 capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"})
@@ -146,7 +150,7 @@ class ScorePipeline(unittest.TestCase):
                           "equip_loc: INVTYPE_CLOAK, stats: {Stamina: 20}}\n",
                           encoding="utf-8")
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--logs", log,
-                    "--out", self.score_file, "--candidates", listed)
+                    "--out", self.score_file, "--candidates", listed, "--history", root / "absent-history.json")
         self.install()
         game = self.game(snap)
         self.assertEqual(game.lua.eval("FPLGearScores.catalog[300006].name"), "Listed Drape")

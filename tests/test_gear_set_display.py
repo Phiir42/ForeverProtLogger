@@ -2,7 +2,7 @@
 import unittest
 
 from harness import Game
-from test_encounter_scores import item
+from test_encounter_scores import item, measured_items
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file, m
 from test_score_pipeline import LIVE_CHARACTER
@@ -39,6 +39,16 @@ class GearSetDisplay(unittest.TestCase):
                                           equip_limit=limit, bag=6, bag_slot=4)]
         plan = score_profile(m, data, {}, [(0.8, 10), (0.8, 40)], sets_only=True)
         return dict(label="2-4 attackers", samples=2, gear=plan)
+
+    def test_measured_survival_displays_stamina_equivalents(self):
+        data = measured_items(inputs_file())
+        data["items"]["bags"] = [item("Drape", "INVTYPE_CLOAK", item_id=10, Stamina=13)]
+        plan = score_profile(m, data, {}, [(.8, 16)], sets_only=True)
+        self.load([dict(label="Pack", samples=1, gear=plan)])
+        for goal in ("balanced", "survival"):
+            text = self.gear(goal)
+            self.assertIn("survival +13.00 Stamina equivalents", text)
+            self.assertNotIn("time to death", text)
 
     def test_covered_survival_is_scored_even_when_no_balanced_swap_is_finite(self):
         self.load([self.profile()])
