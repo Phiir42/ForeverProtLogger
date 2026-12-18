@@ -1208,6 +1208,28 @@ class StyledDisplay(StyledBase):
         g.lua.execute("Mock.addon.rotation.R.aura = nil")
         self.assertEqual(notes(), [])
 
+    def test_aura_by_pull_size_note_before_a_pull(self):
+        g = self.start()
+        g.setTarget({})
+        def notes():
+            st = self.state()
+            return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
+        self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
+        g.lua.execute("""
+            local R = Mock.addon.rotation.R
+            for _, p in ipairs(R.d.profiles) do
+                if p.kind == "pack" then p.aura = p.min == 1 and "Retribution Aura" or "Devotion Aura" end
+            end
+            R.d = setmetatable({}, {__index = R.d})          -- a new table, as a rebuild makes
+        """)
+        self.assertIn("Aura by pull size: Retribution 1;  Devotion 2-4, 5+", notes())
+        g.slash("/fpl rotation objective threat")       # Threat picks its aura by its own values
+        self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
+        g.slash("/fpl rotation objective auto")
+        g.enter_combat()
+        self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
+        self.assertEqual(g.errors, [])
+
     def test_ellesmereui_style(self):
         g = self.start("""
             EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },

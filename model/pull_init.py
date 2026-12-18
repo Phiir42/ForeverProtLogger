@@ -108,7 +108,10 @@ class PullInit(PullState):
         if setup.recorded_block_value is not None:
             self.block_value = setup.recorded_block_value
         self.ret_on = bool(a["RET"])
-        can_retaliate = self.ret_on or setup.ret_changes
+        swap = setup.aura_swap
+        self.swap_due = swap[0] if swap else math.inf
+        self.aura_swapped_at = None
+        can_retaliate = self.ret_on or setup.ret_changes or (swap and swap[1])
         self.melee_specials = dict(encounter.melee_specials) if can_retaliate and encounter.melee_specials else None
         if self.melee_specials:
             # Additional aura rolls must not change the swing rolls in paired trials.
@@ -339,6 +342,8 @@ class PullInit(PullState):
             self.schedule(when, EV_PRIEST_SHIELD, (pool, end))
         for when, active in setup.ret_changes:
             self.schedule(when, EV_RET_CHANGE, active)
+        if setup.aura_swap:
+            self.schedule(setup.aura_swap[0], EV_WAKE, "aura")
         for when, active in setup.fury_changes:
             self.schedule(when, EV_FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:

@@ -1498,6 +1498,99 @@ class RotationDisplay(Base):
         self.g.lua.execute("FPLGearScores = { character_guid = %s, level = %s, profiles = { %s } }" % (
             '"%s"' % guid if guid else 'UnitGUID("player")', level or 'UnitLevel("player")', profiles))
 
+    def event_auras(self, swap):
+        """RotationData aura picks from the event simulator: Retribution solo, Devotion on packs, with `swap` as the
+        packs' aura_swap (None leaves it out) and 30 s recorded pulls."""
+        self.g.lua.execute("""
+            local swap = %s
+            for _, list in ipairs({FPLRotationData.profiles, Mock.addon.rotation.R.d.profiles}) do
+                for _, p in ipairs(list) do
+                    if p.kind == "pack" then
+                        p.aura = p.min == 1 and "Retribution Aura" or "Devotion Aura"
+                        p.seconds = 30
+                        if p.min > 1 then p.aura_swap = swap end
+                    end
+                end
+            end
+        """ % ("nil" if swap is None else swap))
+
+    def in_pack(self, count):
+        r = self.g.ns.rotation.R
+        r.pull.attackers, r.pull.uncertain = count, False
+        r.engaged_time = self.g.G.GetTime()
+        r.dirty = True
+        return 2 in self.buff_glow()
+
+    def test_an_aura_change_in_combat_waits_for_enough_pull_time_left(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(10)
+        g.setTarget({})
+        g.enter_combat()
+        r = g.ns.rotation.R
+        self.assertTrue(self.in_pack(3))                  # 30 s left of a 30 s pull: the change pays from 10 s
+        self.assertEqual(r.aura.name, "Devotion Aura")
+        g.advance(21)                                     # 9 s left: a global cooldown costs more than it gains
+        self.assertFalse(self.in_pack(3))
+        self.assertTrue(r.auraWait)
+        self.assertEqual(g.errors, [])
+
+    def test_an_aura_change_in_combat_needs_the_tables_swap_time(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(None)                            # a pick by the tie rule: never worth a global cooldown
+        g.setTarget({})
+        g.enter_combat()
+        self.assertFalse(self.in_pack(3))
+        self.assertEqual(g.ns.rotation.R.aura.name, "Devotion Aura")
+        self.assertEqual(g.errors, [])
+
+    def test_a_dying_target_does_not_hold_back_a_pack_aura(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(10)
+        g.lua.execute("Mock.addon.rotation.R.lifetime = function() return 2 end")   # the target dies in 2 s
+        g.setTarget({})
+        g.enter_combat()
+        self.assertTrue(self.in_pack(3))                  # the aura serves the other attackers for the 30 s pull
+        self.assertEqual(g.errors, [])
+
+    def test_a_pull_that_grew_uses_its_revised_forecast(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(10)                              # 30 s recorded median, change pays from 10 s
+        g.setTarget({})
+        g.enter_combat()
+        r = g.ns.rotation.R
+        def revised(predicted, elapsed):
+            r.pull.accuracy = r.pull.accuracy or {}
+            r.pull.accuracy.revised = {"predicted": predicted, "at": 1, "profile": "2-4 attackers"}
+            r.pull.began = g.G.GetTime() - elapsed
+            return self.in_pack(3)
+        self.assertFalse(revised(24, 17.2))                # 6.8 s left of the revised pull: stay
+        self.assertTrue(revised(36, 22.2))                 # 13.8 s left: change
+        self.assertEqual(g.errors, [])
+
+    def test_threat_and_speed_keep_their_own_aura(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.event_auras(None)                            # the event pick never pays in combat under Auto
+        self.aura_weights(ret=20, armor=0.05)             # the manual values pick Devotion too
+        for mode in ("threat", "speed"):
+            g.slash("/fpl rotation objective " + mode)
+            g.setTarget({})
+            g.enter_combat()
+            self.assertTrue(self.in_pack(3), mode)
+            g.leave_combat()
+        self.assertEqual(g.errors, [])
+
+    def test_aura_by_pull_size(self):
+        g = self.start()
+        R = g.ns.rotation.R
+        self.assertIsNone(R.auraSplit(R.d))
+        self.event_auras(10)
+        fresh = g.lua.eval("{profiles = Mock.addon.rotation.R.d.profiles}")     # a new table: not the cached one
+        self.assertEqual(R.auraSplit(fresh), "Retribution 1;  Devotion 2-4, 5+")
+        self.assertIsNone(R.auraSplit(g.lua.eval(
+            '{profiles = {{kind="pack", min=1, max=1, aura="Devotion Aura"}, {kind="pack", min=2, max=99, '
+            'aura="Devotion Aura"}}}')))
+        self.assertEqual(g.errors, [])
+
     def test_known_action_ids_still_glow_when_names_are_secret(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         self.aura_weights(ret=20, armor=.05)

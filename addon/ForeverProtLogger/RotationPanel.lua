@@ -216,6 +216,29 @@ function R.auraCast(id)
     end
 end
 
+-- A change of aura takes a global cooldown and no mana (pull_sim AURA_GCD). In a pull the event simulator's pick is
+-- suggested only when the pull's expected time left reaches the profile's aura_swap: the seconds of pull from which
+-- the change pays for that global cooldown (live_encounters.swap_seconds). A profile without aura_swap never pays.
+-- The time left is the target's recorded lifetime when it is the only attacker (the aura serves the whole pull), else
+-- the pull's forecast (revised when the pull grew into this profile, as RotationAdvice's advise reads it), else the profile's median recorded pull or its modeled length; with none of these the pick is
+-- suggested as before. Speed and Threat pick their aura by their own values (R.bestAura) and keep it.
+local EVENT_MODES = { auto = true, sustain = true, survival = true }
+local function swapPays(profile, name)
+    if name ~= profile.aura or not EVENT_MODES[settings().objective or "auto"] then return true end
+    local need = profile.aura_swap
+    if not plainNumber(need) then return false end
+    local p = R.pull
+    local elapsed = GetTime() - p.began
+    local revised = p.accuracy and p.accuracy.revised
+    local total = revised and profile.label == revised.profile and plainNumber(revised.predicted) and revised.predicted
+        or profile.label == p.opening and plainNumber(p.forecastSeconds) and p.forecastSeconds
+        or plainNumber(profile.seconds) and profile.seconds
+        or plainNumber(profile.model_seconds) and profile.model_seconds
+    local single = p.attackers == 1 and not p.uncertain
+    local left = single and plainNumber(R.left) and R.left or total and total - elapsed
+    return not left or left >= need
+end
+
 local function combatAura(profile, why)
     local p = R.pull
     local count, boss
@@ -245,7 +268,11 @@ local function combatAura(profile, why)
             if not success then note("combat_aura", "error") end
         end
     end
-    if R.aura and R.aura.name ~= R.aura.running then return R.aura.name end
+    R.auraWait = nil
+    if R.aura and R.aura.name ~= R.aura.running then
+        if swapPays(profile, R.aura.name) then return R.aura.name end
+        R.auraWait = true
+    end
 end
 
 -- Before a pull the player's buffs are readable: take the active seal and its time left from them, so a seal
@@ -676,7 +703,8 @@ function R.refresh()
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
-        auraName(R.aura), auraRunning(R.aura)
+        not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
+    st.auraSizes = not R.pull and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
     st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
     draw(st)

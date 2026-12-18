@@ -106,6 +106,12 @@ def check_lines(checks):
                f"{aura['armor']} armor: {aura['pick']}.")
         for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
             yield row_line(label, r)
+        if aura.get("swapped"):
+            yield row_line(f"{aura['pick']} after changing to it at the first global cooldown", aura["swapped"])
+            seconds = aura.get("swap_seconds")
+            yield ("Changing to it in combat pays from "
+                   + (f"{seconds:g} s of pull left." if seconds is not None
+                      else "no pull length: it is never worth a global cooldown."))
     turn = checks.get("turn")
     if turn:
         labels = ("Without Turn Undead", "Turn Undead first", "Turn Undead last",
