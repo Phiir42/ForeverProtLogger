@@ -351,9 +351,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             left = right
 
     def _group_risk(self, now, to):
-        """Count enemy seconds above the melee aggro threshold between two events. Your threat is constant there;
-        the group's follows its recorded steps and its linear rates exactly, so the count does not depend on where
-        unrelated events split the time."""
+        """Count enemy seconds above the melee aggro threshold between two events. Your threat there rises only with
+        steady item damage, at its rate; the group's follows its recorded steps and its linear rates exactly, so the
+        count does not depend on where unrelated events split the time."""
         share = self.enc.top_threat_share
         for i in range(self.n):
             if self.state[i] == 1:
