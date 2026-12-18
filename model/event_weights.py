@@ -1,4 +1,5 @@
 """Apply measured marginal item values to the table, bag comparisons and the gear plan."""
+import math
 
 
 def resistance_value(model, char, fight, school, response, amount):
@@ -41,11 +42,36 @@ def change_at(points, amount):
     return left[1], left[2]
 
 
+WEAPON_FIELDS = {"W_MIN", "W_MAX", "SPEED", "W_SPEED"}
+
+
+def weapon_change(char, new):
+    """(damage, speed) steps of a sheet that differs from char only in its main hand, in the natural-log units of
+    gear_trials.weapon_sheet, or None for any other change and for bare hands (no Holy Strike, which the measured
+    curves keep)."""
+    if new.get("UNARMED") or not char.get("W_MIN"):
+        return None
+    if any(new.get(k) != char.get(k) for k in set(new) | set(char) if k not in WEAPON_FIELDS | {"UNARMED"}):
+        return None
+    speed = math.log((new.get("W_SPEED") or new["SPEED"]) / (char.get("W_SPEED") or char["SPEED"]))
+    return math.log((new["W_MIN"] + new["W_MAX"]) / (char["W_MIN"] + char["W_MAX"])) - speed, speed
+
+
+def along(points, amount):
+    """Interpolate (survival, threat) on sorted (step, survival, threat) points, extending the outer segments."""
+    i = next((i for i in range(1, len(points) - 1) if amount <= points[i][0]), len(points) - 1)
+    left, right = points[i - 1], points[i]
+    fraction = (amount - left[0]) / (right[0] - left[0])
+    return tuple(left[j] + fraction * (right[j] - left[j]) for j in (1, 2))
+
+
 def swaps(model, inputs, pulls, changes, chars, survival, remaining):
-    """Price measured stats once. Pass only weapon changes and unmeasured effect channels to the item evaluator."""
+    """Price measured stats and main-hand changes once. Pass unmeasured effect channels, and weapon sheets the
+    weapon curves don't cover, to the item evaluator."""
     total, defensive = prices(model, inputs)
-    values, health, extra = {}, {}, {}
+    values, health, extra, sheets = {}, {}, {}, {}
     measured = inputs["event_weights"]
+    curves = measured.get("weapon")
     for key, delta in changes.items():
         value = cost = 0.0
         rest = {}
@@ -69,12 +95,20 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
                 cost += amount * defensive[name]
             else:
                 rest[name] = amount
+        move = weapon_change(inputs["CHAR"], chars[key]) if curves and key in chars else None
+        if move:
+            for axis, amount in zip(("damage", "speed"), move):
+                s, t = along(curves[axis], amount)
+                value += s + inputs["ASSUMPTIONS"]["LAM"] * t
+                cost += s
+        elif key in chars:
+            sheets[key] = chars[key]
         values[key], health[key] = value, cost
-        if rest or key in chars:
+        if rest or key in sheets:
             extra[key] = rest
     if extra:
         extra_health: dict[object, float] = {}
-        other = remaining(model, inputs, pulls, extra, chars, general=False, survival=extra_health)
+        other = remaining(model, inputs, pulls, extra, sheets, general=False, survival=extra_health)
         for key in extra:
             values[key] += other[key]
             health[key] += extra_health[key]

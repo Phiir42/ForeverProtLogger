@@ -20,7 +20,7 @@ Open, in order:
 1. Finish retiring the rate model (`model/forever_prot_weights_model.py`, Chris's 17 December approval). Rotation
    advice already runs on the event simulator, and gear scores price measured stats with `event_weights`. The rate
    model still does this, found 17 December:
-   - weapon damage and speed changes, and item effect channels with no event curve (`event_weights.swaps` hands
+   - item effect channels with no event curve, and bare-hands weapon comparisons (`event_weights.swaps` hands
      them to `model_modes._unmeasured_swaps`, which calls `model()`);
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
    - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), enchant values
@@ -35,7 +35,8 @@ Open, in order:
    and Threat modes and when a profile has no event pick). Without the aura it gives 50%; weapon damage and speed
    (`:wpn`) are priced wholly by it, and on many items its part and the event part have opposite signs.
    Order: Retribution Aura's Stamina value moved first (its per-second `aura_effects` for Speed and Threat
-   modes is still the rate model's); then move weapons, effect channels, the set search, enchants and consumables to paired event trials one at a time,
+   modes is still the rate model's) and main-hand damage and speed second (`gear_trials.weapon_curves`); then move
+   effect channels, the set search, enchants and consumables to paired event trials one at a time,
    each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
    defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in

@@ -188,3 +188,71 @@ class RetributionAura(unittest.TestCase):
         gear_trials.retribution_aura(cases, play, dict(survival=9.0, value=9.0), 505)
         self.assertEqual(seen, [(armor - 505, False), (armor - 505, True)])
         self.assertIsNone(gear_trials.retribution_aura(cases, play, dict(survival=1.0, value=1.0), None))
+
+
+class WeaponCurves(unittest.TestCase):
+    CHAR = dict(W_MIN=60., W_MAX=100., SPEED=2.0, W_SPEED=2.0, AP=500)
+
+    def test_weapon_change_splits_damage_per_second_from_swing_time(self):
+        old, new = dict(min=50, max=90, speed=2.0), dict(min=90, max=150, speed=3.0)
+        char = model_modes.weapon_char(self.CHAR, old, new)
+        damage, speed = event_weights.weapon_change(self.CHAR, char)
+        self.assertAlmostEqual(speed, math.log(1.5))
+        sheet = gear_trials.weapon_sheet(replace(setup(), char=dict(self.CHAR)), damage, speed)
+        for key in ("SPEED", "W_SPEED"):
+            self.assertAlmostEqual(sheet.char[key], char[key], msg=key)
+        # The measurement scales both ends alike, so only the mean damage per swing matches the swapped weapon's.
+        self.assertAlmostEqual(sheet.char["W_MIN"] + sheet.char["W_MAX"], char["W_MIN"] + char["W_MAX"])
+
+    def test_bare_hands_and_other_sheet_changes_stay_with_the_gear_model(self):
+        bare = model_modes.weapon_char(self.CHAR, dict(min=50, max=90, speed=2.0), model_modes.UNARMED)
+        self.assertIsNone(event_weights.weapon_change(self.CHAR, bare))
+        self.assertIsNone(event_weights.weapon_change(self.CHAR, dict(self.CHAR, AP=510)))
+
+    def test_points_interpolate_and_extend_the_outer_segments(self):
+        points = [(-.3, -3., -6.), (0., 0., 0.), (.3, 2., 4.)]
+        self.assertEqual(event_weights.along(points, .15), (1., 2.))
+        self.assertAlmostEqual(event_weights.along(points, .6)[0], 4.)
+        self.assertAlmostEqual(event_weights.along(points, -.6)[1], -12.)
+
+    def test_weapon_swap_is_priced_from_the_curves_without_the_gear_model(self):
+        d = inputs()
+        d["CHAR"].update(self.CHAR)
+        d["event_weights"]["weapon"] = dict(damage=[(-.3, -3., -3.), (0., 0., 0.), (.3, 3., 3.)],
+                                            speed=[(-.3, 0., 0.), (0., 0., 0.), (.3, 0., 0.)])
+        char = dict(d["CHAR"], W_MIN=66., W_MAX=110.)   # 10% more damage at the same speed
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = event_weights.swaps(model, d, [], {"w": {"Stamina": 1}}, {"w": char}, survival,
+                                         model_modes._unmeasured_swaps)
+        step = math.log(1.1)
+        self.assertAlmostEqual(values["w"], 1 + 10 * step * 3)
+        self.assertAlmostEqual(survival["w"], 1 + 10 * step)
+
+    def test_measurement_scales_damage_and_swing_time_on_every_case(self):
+        sheet = replace(setup(), char=dict(setup().char, **self.CHAR))
+        cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+        seen = []
+
+        def play(trials):
+            (_, (case, _, _)), = trials
+            seen.append((round(case.char["W_MIN"] / case.char["SPEED"], 6), case.char["W_SPEED"]))
+            return dict(survival=1.0, value=1.0)
+        curves = gear_trials.weapon_curves(cases, play, lambda row, step: (0., 0.))
+        self.assertEqual([p[0] for p in curves["damage"]], [-.3, -.1, 0., .1, .3])
+        self.assertEqual(seen[0], (round(30 * math.exp(-.3), 6), 2.0))
+        self.assertAlmostEqual(seen[4][0], 30.)
+        self.assertAlmostEqual(seen[4][1], 2.0 * math.exp(-.3))
+
+    def test_unfinished_weapon_step_keeps_the_band_and_drops_only_the_weapon_curves(self):
+        sheet = replace(setup(), char=dict(setup().char, **self.CHAR))
+        cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+
+        def play(trials):
+            raise ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
+        self.assertIsNone(gear_trials._weapon_or_none(sheet, cases, play, lambda row, step: (0., 0.)))
+
+        def broken(trials):
+            raise ValueError("broken data")
+        with self.assertRaisesRegex(ValueError, "broken data"):
+            gear_trials._weapon_or_none(sheet, cases, broken, lambda row, step: (0., 0.))

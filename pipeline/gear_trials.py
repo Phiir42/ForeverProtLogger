@@ -194,6 +194,39 @@ def cap_steps(cases, field):
     return sorted(steps)
 
 
+# Natural-log steps of the main hand's damage per second and swing time: e**0.3 is 35% more, e**-0.3 26% less. A
+# judgement that they span most bag comparisons; event_weights.along extends the outer segments for larger ones.
+WEAPON_STEPS = (-.3, -.1, .1, .3)
+
+
+def weapon_sheet(case, damage=0., speed=0.):
+    """case with the main hand's damage per swing scaled so its damage per second is e**damage times as much, and
+    its swing time e**speed times as long at the same damage per second. The sheet's weapon damage carries attack
+    power at the weapon's swing time, so both parts scale, as in model_modes.weapon_char."""
+    c, f = case.char, math.exp(speed)
+    per_swing = math.exp(damage) * f
+    char = dict(c, W_MIN=c["W_MIN"] * per_swing, W_MAX=c["W_MAX"] * per_swing, SPEED=c["SPEED"] * f)
+    if c.get("W_SPEED"):
+        char["W_SPEED"] = c["W_SPEED"] * f
+    return replace(case, char=char)
+
+
+def weapon_curves(cases, play, effects):
+    """{"damage": points, "speed": points} of (step, survival, threat) along each weapon axis (weapon_sheet), or None
+    when a step leaves a run with no time to death."""
+    curves = {}
+    for axis in ("damage", "speed"):
+        points = [(0., 0., 0.)]
+        for amount in WEAPON_STEPS:
+            row = play([(w, (weapon_sheet(case, **{axis: amount}), enc, start)) for w, (case, enc, start) in cases])
+            if row["survival"] <= 0:
+                return None
+            survival, threat = effects(row, 1.)
+            points.append((amount, survival, threat))
+        curves[axis] = sorted(points)
+    return curves
+
+
 RETRIBUTION = "Retribution Aura"
 
 
@@ -218,6 +251,29 @@ def retribution_aura(cases, play, reference, worn):
     step = -1. if running else 1.
     return (100 * math.log(reference["survival"] / row["survival"]) / step,
             100 * (row["value"] / reference["value"] - 1) / step)
+
+
+def _weapon_or_none(base, cases, play, effects):
+    """weapon_curves, or None without a weapon on the sheet or when a step leaves a pull unfinished (weapon changes
+    then keep the gear model's value and the band keeps its other weights)."""
+    if not base.char.get("W_MIN"):
+        return None
+    try:
+        return weapon_curves(cases, play, effects)
+    except ValueError as error:
+        if "Unfinished encounter" not in str(error):
+            raise
+        return None
+
+
+def _aura_or_none(ch, base, cases, play, reference):
+    """retribution_aura, or None when switching the aura leaves a pull unfinished (the gear model's value stands)."""
+    try:
+        return retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
+    except ValueError as error:
+        if "Unfinished encounter" not in str(error):
+            raise
+        return None
 
 
 def _normalized_weights(measured, curves, stamina, scale, pulls, shapes, runs):
@@ -282,12 +338,8 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
-    try:
-        aura = retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
-    except ValueError as error:  # a switched aura that leaves a pull unfinished keeps the gear model's value
-        if "Unfinished encounter" not in str(error):
-            raise
-        aura = None
+    weapon = _weapon_or_none(base, cases, play, effects)
+    aura = _aura_or_none(ch, base, cases, play, reference)
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
@@ -296,6 +348,9 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
     if aura is not None:  # otherwise the gear model's own value stands (event_weights.swaps)
         weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+    if weapon is not None:  # otherwise weapon changes keep the gear model's value
+        weights["weapon"] = {axis: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
+                             for axis, points in weapon.items()}
     return weights
 
 

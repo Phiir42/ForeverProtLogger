@@ -2,6 +2,11 @@
 
 ## 2026-12-17
 
+- Main-hand damage and speed changes in gear scores, enchant values and the weapon preview come from the event
+  simulator: `gear_trials.weapon_curves` plays each band's trials with the weapon's damage per second and its swing
+  time each moved up to 35% up and 26% down (natural-log steps of 0.1 and 0.3), and `event_weights.swaps` prices a
+  weapon swap from the two curves. A step that leaves a pull unfinished drops only the weapon curves. The rate model still prices comparisons against bare hands, which also lose Holy Strike. Measurements are remade once
+  (`event-orders-5`).
 - Retribution Aura's value in the gear tables comes from the event simulator: `gear_trials.stat_weights` plays
   each band's trials with the aura switched and stores it beside the stat weights, in the same Stamina units as
   Devotion Aura's armor. The rate model priced it with its own Stamina weight, which falls near zero in fights where
