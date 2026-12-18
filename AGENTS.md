@@ -50,7 +50,7 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 ## Owner's standing rules
 
 Chris owns the project and plays the character. These rules come from his decisions in the project chat between
-10 and 17 December 2026. Ask him before changing one, and ask him only for decisions about gameplay goals.
+10 and 18 December 2026. Ask him before changing one, and ask him only for decisions about gameplay goals.
 
 Workflow:
 
@@ -82,6 +82,9 @@ Advice and scores:
   the healer's and group's burden), then threat, then damage, with weights justified by data.
 - Never blank or withhold a gear score or rotation advice because of a new item, a level up or stale inputs.
   Show the value from the cumulative model and refine it at the next reload, logout or background refresh.
+- Recommend a mana set only if survival and threat stay within the simulator's error margins relative to
+  worn gear. Use the conservative limits in `model/gear_limits.py` for both checks.
+- Smelting Pants (item 5199) are for smelting only. Keep them out of combat upgrades and sets.
 - Gear scores penalise armor of another class's type to avoid taking other players' loot: cloth very heavily,
   leather heavily, mail less. This is a loot rule, not a stat effect.
 - Model every item effect, proc and conditional bonus in the Forever item database. For an unknown proc rate use

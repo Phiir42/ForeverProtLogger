@@ -13,8 +13,12 @@ with nine skips, the accuracy benchmark and the gate. Its [review](https://githu
 suggested clarifying the limits in the reports and comments. The 2% and 1% caps are conservative decisions
 within replay error. The measured comparison limits the rise in survival cost. The fallback limits the mean
 drop in time to death (`mana_survival`), treating newly covered pulls as zero gain. Describe both in the
-reports, the addon and the scorer docstring when revisiting those files. Wrap the long line in the gear guide.
-The new scale invalidates the previous measurement cache once.
+reports, the addon and the scorer docstring when revisiting those files.
+
+[PR 416](https://github.com/Phiir42/ForeverProtLogger/pull/416) keeps Smelting Pants out of combat sets
+and tooltip scores even when worn. The [review](https://github.com/Phiir42/ForeverProtLogger/pull/416#issuecomment-7851285502)
+suggested keeping the Python and Lua rules in sync. Run `test_inventory_verdicts` whenever changing either.
+The local comparison kept every other item's scores and all loadout choices unchanged.
 
 ## Scrolls and elixirs of one stat, 18 December 2026 (PR 405)
 
