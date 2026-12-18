@@ -39,6 +39,7 @@ from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
     EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
+    EV_OGRE_EXPIRE,
 )
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
@@ -708,6 +709,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if not arg:
             self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
 
+    def _on_ogre_expire(self, when, arg):
+        self._ogre_health(when)
+
     def _on_max_health(self, when, arg):
         self._max_health(arg)
 
@@ -800,13 +804,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _max_health(self, health):
         """A recorded change of your maximum health."""
-        # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
-        health += self.hp_shift
-        if self.health is not None and self.died_at is None:
-            self.health *= health / self.max_hp
-        self.max_hp = health
-        if self.healer:
-            self.healer.max_hp = health
+        self._set_max_health(health + self.hp_shift)
 
     def _special_block(self, arg, when):
         """A recorded block of a special attack: arg is (enemy index, shield spike follows) or None to resolve."""
@@ -882,5 +880,5 @@ _EVENT_HANDLERS = {
     EV_SPECIAL_BLOCK: Pull._on_special_block, EV_SPECIAL_REDOUBT: Pull._on_special_redoubt,
     EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
     EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
-    EV_WAKE: Pull._on_wake,
+    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire,
 }
