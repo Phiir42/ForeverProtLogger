@@ -700,7 +700,7 @@ class _Profile:
             if name == 'Extra attack chance':     # per swing, as a fraction: Flurry Axe, Ironfoe and the like
                 st['XA'] += amount
                 continue
-            if name == 'Use healing per s':
+            if name in ('Use healing per s', 'Absorb per s'):
                 st['HEAL_PS'] += amount
                 continue
             item_channel = ITEM_CHANNELS.get(name)

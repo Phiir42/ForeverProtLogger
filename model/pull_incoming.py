@@ -60,6 +60,11 @@ class EnemyActions(PullState):
             saved = min(amount, reduction)
             self.taken["item"] = self.taken.get("item", 0.0) + saved
             amount -= saved
+        if discrete and self.item_bank > 0:
+            used = min(amount, self.item_bank)
+            self.item_bank -= used
+            self.taken["item"] = self.taken.get("item", 0.0) + used
+            amount -= used
         # Light's Fury precedes Bulwark in all 282 split hits in 32 native logs.
         if self.lf_pool > 0 and self.lf_end > when:
             used = min(amount, self.lf_pool)

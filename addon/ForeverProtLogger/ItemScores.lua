@@ -271,18 +271,15 @@ function ns.showGear(say, goal, encounter)
         end
         say(profile.label .. " (" .. count .. (count == 1 and " pull)" or " pulls)")
             .. ", loadouts scored: " .. plan.tested .. (plan.exact == false and " (limited search)" or ""))
-        -- Exclusions count missing balanced scores. Survival still ranks sets with zero net damage.
+        -- Exclusions count loadouts with a part the simulator measurements don't price.
         local excluded = goal == "balanced" and plan.excluded or 0
         if excluded > 0 and excluded == plan.tested then
-            say("  No tested loadout has a finite balanced score.")
+            say("  No tested loadout has a balanced score.")
         else
             for _, line in ipairs(choice.lines) do say("  " .. line) end
             if excluded > 0 then
-                say("  " .. excluded .. " of " .. plan.tested .. " loadouts had no finite balanced score.")
+                say("  " .. excluded .. " of " .. plan.tested .. " loadouts had no balanced score.")
             end
-        end
-        if excluded > 0 and choices.survival and choices.survival.covered_pulls then
-            say("  To see the survival set, use /fpl gear survival " .. profile.label .. ".")
         end
     end
     for _, profile in ipairs(profiles) do show(profile) end

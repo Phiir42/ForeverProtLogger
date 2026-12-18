@@ -2,6 +2,7 @@
 
 from model import enchant_values
 from model import enchants
+from model import event_weights
 from model import item_effects
 from model import line_values
 from model import model_modes
@@ -204,7 +205,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
 # the model's rounding and small against the fight (Stamina equivalents are per unit).
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
-                "Use healing per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0, "Incoming damage (%)": -1.0,
+                "Use healing per s": 5.0, "Absorb per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0, "Incoming damage (%)": -1.0,
                 "Enemy armor": -100.0, "Health": 100.0}
 RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval",
              "n_mobs", "feared_s",
@@ -410,82 +411,62 @@ def _add_water_values(model_module, data, inputs, pulls, out, removal):
             label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
 
 
-def _fresh_blessings(d, swaps, pulls, result, costs):
-    """Include fresh casts only when the same pulls can afford every blessing."""
-    caps = {}
-    paid = {}
-    if costs and all(costs.get(name, 0) > 0 for name in result):
-        caps = {name: d["CHAR"]["MANA"] + delta.get("Intellect", 0) * d["ASSUMPTIONS"]["MANA_PER_INT"]
-                for name, delta in swaps.items()}
-        # Keep the same pulls for all choices. A larger mana pool is not a free refill.
-        if min(caps.values()) > 0 and min(s for s, _ in pulls) * caps["off"] >= max(costs[n] for n in result):
-            paid = {name: dict(cost=costs[name], threat=0, speed=0, sustain=0) for name in result}
+PRIMARY = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
 
-    return paid, caps
+
+def _as_points(change, kings):
+    """A blessing's change in sheet stats as item points: the measured price of a primary stat point carries
+    Blessing of Kings' multiplier (stat_changes.stat_steps), which a sheet value already holds."""
+    return {k: v / kings if k in PRIMARY else v for k, v in change.items()}
 
 
 def blessing_effects(model_module, data, fight, pulls, choices, costs=None):
-    """Mean changes against no blessing, including pulls with no finite survival time."""
+    """Each learned blessing's change against no blessing on the encounter's simulator measurements: threat and
+    damage per second (threat, speed) and mana left at a pull's end (sustain). With every cast's cost known and the
+    recorded pulls' starting mana enough for each, also the same with the cast paid from that mana (fresh), priced
+    with the measured value of mana at the pull's start ("Use mana per pull")."""
     if not pulls or not choices:
         return {}
     d = without_missing_spike(data, encounter_inputs(model_module, data, fight))
-    swaps = {name: delta for name, (_, delta) in choices.items()}
-    result = {name: dict(spell_id=spell, threat=0, speed=0, sustain=0)
-              for name, (spell, _) in choices.items() if name != "off"}
-    paid, caps = _fresh_blessings(d, swaps, pulls, result, costs)
-
-    def accumulate(effect, on, off):
-        effect["threat"] += (on["threat"] - off["threat"]) / len(pulls)
-        effect["speed"] += (on["dps"] - off["dps"]) / len(pulls)
-        if on["mana_left"] is None or off["mana_left"] is None:
-            effect.pop("sustain", None)
-        elif "sustain" in effect:
-            effect["sustain"] += (on["mana_left"] - off["mana_left"]) / len(pulls)
-
-    for start, duration in pulls:
-        # Primary stat changes already include Kings, unlike raw item points.
-        a = dict(d["ASSUMPTIONS"], KINGS=1, START_MANA=start, T_PULL=duration)
-        rows = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a,
-                                  swaps=swaps, swaps_only=True, threat_only=True)["swaps"]
-        off = rows["off"]
-        for name, effect in result.items():
-            accumulate(effect, rows[name], off)
-            if paid and off["mana_left"] is not None:
-                fraction = (start * caps["off"] - costs[name]) / caps[name]
-                fresh = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"],
-                                           a=dict(a, START_MANA=min(1, fraction)), swaps={name: swaps[name]},
-                                           swaps_only=True, threat_only=True)["swaps"][name]
-                accumulate(paid[name], fresh, off)
-    if all("sustain" in row for row in result.values()):
-        for name, values in paid.items():
-            result[name]["fresh"] = values
+    if not d.get("event_weights"):
+        return {}
+    kings = d["ASSUMPTIONS"].get("KINGS") or 1.0
+    swaps = {name: _as_points(delta, kings) for name, (_, delta) in choices.items()}
+    moved = event_weights.outcomes(model_module, d, swaps)
+    if "off" not in moved:
+        return {}
+    off = moved["off"]
+    result = {}
+    for name, (spell, _) in choices.items():
+        if name == "off" or name not in moved:
+            continue
+        threat, dps, _, spend = (x - y for x, y in zip(moved[name], off))
+        result[name] = dict(spell_id=spell, threat=threat, speed=dps, sustain=-spend)
+    mana = event_weights.outcomes(model_module, d, {"cast": {"Use mana per pull": -1.0}}).get("cast")
+    if (mana is not None and costs and result and all(costs.get(name, 0) > 0 for name in result)
+            and min(start for start, _ in pulls) * d["CHAR"]["MANA"] >= max(costs[n] for n in result)):
+        for name, row in result.items():
+            paid = [costs[name] * x for x in mana]
+            row["fresh"] = dict(cost=costs[name], threat=row["threat"] + paid[0], speed=row["speed"] + paid[1],
+                                sustain=row["sustain"] - paid[3])
     return result
 
 
 def aura_effects(model_module, data, fight, pulls, learned):
-    """Mean changes per second against no aura for the recorded fights, without a survival-time denominator."""
+    """Each learned aura's change against no aura on the encounter's simulator measurements, per second: threat,
+    damage (speed) and damage taken removed (survival)."""
     inputs = encounter_inputs(model_module, data, fight)
     d = without_no_aura(data, without_missing_spike(data, inputs))
-    if not learned or not pulls or d is None:
+    if not learned or d is None or not d.get("event_weights"):
         return {}
-    swaps: dict[str, dict[str, float]] = {"off": {}}
-    for name, (spell_id, stat, points) in learned.items():
+    swaps: dict[str, dict[str, float]] = {}
+    for name, (_, stat, points) in learned.items():
         if stat == "Armor":
             points /= d["TALENTS"].get("TOUGHNESS", 1) or 1
         swaps[name] = {stat: points}
-    effects = {name: dict(spell_id=entry[0], threat=0, speed=0, survival=0) for name, entry in learned.items()}
-    for start, duration in pulls:
-        a = dict(d["ASSUMPTIONS"], RET=False, START_MANA=start, T_PULL=duration)
-        results = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a,
-                                     swaps=swaps, swaps_only=True, threat_only=True)["swaps"]
-        off = results["off"]
-        for name, row in effects.items():
-            on = results[name]
-            row["threat"] += (on["threat"] - off["threat"]) / len(pulls)
-            row["speed"] += (on["dps"] - off["dps"]) / len(pulls)
-            # Do not award survival credit for increasing an existing healing surplus.
-            row["survival"] += (max(0, off["net_dtps"]) - max(0, on["net_dtps"])) / len(pulls)
-    return effects
+    moved = event_weights.outcomes(model_module, d, swaps)
+    return {name: dict(spell_id=learned[name][0], threat=row[0], speed=row[1], survival=-row[2])
+            for name, row in moved.items()}
 
 
 def aura_values(model_module, data, inputs, pulls):

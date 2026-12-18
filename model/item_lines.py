@@ -38,6 +38,18 @@ def movement_stats(r):
 EYE_LINE = "Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."
 
 
+# The eye's Shadow damage per eligible hit (EYE_LINE): 2, and 4 times as much against Murlocs. The simulator prices
+# one point of it on each eligible hit (EYE_HIT, gear_trials.ITEM_RATES); a profile's eye is that price times
+# eye_damage at the profile's share of hits on Murlocs (fpl_logvalues MURLOC_SHARE).
+EYE_DAMAGE, EYE_MURLOC_FACTOR = 2.0, 4.0
+EYE_HIT = "Cursed Murloc Eye hit"
+
+
+def eye_damage(share):
+    """Mean Shadow damage per eligible hit of one eye when share of those hits are on Murlocs."""
+    return EYE_DAMAGE * (1 + (EYE_MURLOC_FACTOR - 1) * share)
+
+
 def has_eye(item):
     return bool(item and item.get("item_id") == 273840 and EYE_LINE in (item.get("unscored") or []))
 

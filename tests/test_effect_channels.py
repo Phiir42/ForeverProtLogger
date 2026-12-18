@@ -10,7 +10,7 @@ from test_pull_sim import mobs, setup
 from test_sim_invariants import SEEDS, flat, generated
 
 KEYS = {"THREAT_PCT": 10.0, "INC_PCT": -10.0, "ENEMY_ARMOR": -300.0, "EXTRA_ATTACK": 0.2,
-        "MOVE_BONUS": 20.0}
+        "MOVE_BONUS": 20.0, "ITEM_HEAL": 20.0, "ITEM_ABSORB": 20.0, "ITEM_POOL": 300.0, "CURSED_EYE": 2.0}
 
 
 def played(sheet, enc, seed, **values):
@@ -62,6 +62,36 @@ class Channels(unittest.TestCase):
         enc = ps.Encounter(mobs=mobs(hp=10 ** 8, leave=None), max_seconds=600, move_share=0.2, move_seconds=3.0)
         a, b = played(sheet, enc, 6), played(sheet, enc, 6, MOVE_BONUS=50.0)
         self.assertGreater(b.counts["swings_out"], a.counts["swings_out"])
+
+    def test_cursed_eye_adds_a_shadow_hit_to_each_landed_attack(self):
+        sheet = setup(char=dict(HP=10 ** 6))
+        enc = ps.Encounter(mobs=mobs(hp=10 ** 7, leave=None), max_seconds=60)
+        a, b = played(sheet, enc, 7), played(sheet, enc, 7, CURSED_EYE=2.0)
+        landed = a.counts["swings_out"] - sum(a.counts["out_" + k] for k in ("miss", "dodge", "parry"))
+        self.assertGreaterEqual(b.damage_by_source["cursed_eye"], 2 * landed)
+        self.assertEqual(a.damage_by_source["cursed_eye"], 0.0)
+
+    def test_steady_item_healing_fills_missing_health_and_is_lost_at_full_health(self):
+        sheet, enc = generated(5, health=1500)
+        a, b = played(sheet, enc, 5), played(sheet, enc, 5, ITEM_HEAL=20.0)
+        self.assertGreater(b.health_min, a.health_min)
+        self.assertLessEqual(b.healing["item_steady"], 20.0 * b.seconds + 1e-6)
+        # A pull you take no damage in gains nothing: full health takes none of it.
+        quiet = ps.Encounter(mobs=mobs(hp=10 ** 7, leave=None, swing=0.0), max_seconds=30)
+        self.assertEqual(played(sheet, quiet, 5, ITEM_HEAL=20.0).healing.get("item_steady", 0.0), 0.0)
+
+    def test_item_absorbs_take_damage_off_the_hits_that_reach_you(self):
+        sheet, enc = generated(4, health=10 ** 6)
+        a = played(sheet, enc, 4)
+        for key, value in (("ITEM_ABSORB", 5.0), ("ITEM_POOL", 300.0)):
+            b = played(sheet, enc, 4, **{key: value})
+            saved = b.taken["item"]
+            self.assertGreater(saved, 0.0, key)
+            taken = lambda r: r.taken["melee"] + r.taken["other"]
+            # Damage the bank takes first can leave Light's Fury's pool for a later hit, so the drop is near saved.
+            self.assertAlmostEqual(taken(a) - taken(b), saved, delta=0.05 * saved, msg=key)
+            limit = value * b.seconds if key == "ITEM_ABSORB" else value
+            self.assertLessEqual(saved, limit + 1e-6, key)
 
 
     def test_item_mana_at_full_mana_costs_nothing(self):

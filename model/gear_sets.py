@@ -4,6 +4,7 @@ from itertools import product
 import math
 import re
 
+from model import event_weights
 from model import model_modes as mm
 
 from model import item_lines
@@ -16,7 +17,6 @@ from model import item_lines
 EXACT_LIMIT = 16384
 BEAM_PER_GOAL = 10
 JOINT_LIMIT = 256
-NET_DTPS_EPSILON = 1e-9  # The model clamps net damage per second to this value before taking its logarithm.
 GOALS = ("balanced", "survival", "threat", "damage", "mana")
 
 
@@ -34,13 +34,12 @@ def legal(plan, worn):
 
 def meets_floor(goal, metrics):
     # A ratio of 0.95 gives -5.000000000000004 percent in floating point.
-    return goal != "mana" or round(metrics["threat"], 9) >= -5
+    return goal != "mana" or round(metrics.get("threat", -100.0), 9) >= -5
 
 
 def rank(goal, pair):
     plan, metrics = pair
-    covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
-    return (meets_floor(goal, metrics), covered, round(metrics[goal], 9), -len(plan),
+    return (goal in metrics, meets_floor(goal, metrics), round(metrics.get(goal, 0.0), 9), -len(plan),
             tuple(sorted(((-o["i"], -o["slot"]) for o in plan), reverse=True)))
 
 
@@ -199,134 +198,77 @@ def compare_copies(goal, plan, metrics, candidates):
         empty: dict[str, float] = {}
         other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), empty))
         item = option["item"]
-        covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
-        without = fallback.get("covered_pulls", 0) if goal == "survival" else 0
         yield dict(name=item["name"], link=item.get("link"), source=option["where"],
                    bag=item.get("bag"), slot=item.get("bag_slot"),
-                   goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), covered=covered,
-                   without=without, swaps=len(other))
+                   goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), swaps=len(other))
 
 
 class _PlanScorer:
-    """Scores plans (lists of swaps) on every sample pull, grouped by the weapon each wields. Calling it returns
-    [(plan, {goal: weighted percent change})] and counts the pulls where healing and absorbs cover all incoming
-    damage under covered_pulls."""
+    """Scores plans (lists of swaps) with the encounter's simulator measurements (event_weights): each plan's whole
+    change, its set bonuses and weapon included, priced as the item rows are. Calling it returns
+    [(plan, {goal: score})]: balanced and survival in Stamina equivalents, threat and damage in percent of the
+    reference pulls' threat and damage per second, and mana as the change in mana left at the end of a pull. A goal
+    whose measurements don't cover a plan is left out of that plan's scores."""
 
-    def __init__(self, model, data, inputs, worn, uses, chars, samples, available):
-        self.model, self.data, self.inputs, self.worn, self.uses = model, data, inputs, worn, uses
-        self.chars, self.samples, self.available = chars, samples, available
+    def __init__(self, model, data, inputs, worn, chars, pulls):
+        self.model, self.data, self.inputs, self.worn = model, data, inputs, worn
+        self.chars, self.pulls = chars, pulls
+        self.reference = (inputs.get("event_weights") or {}).get("reference") or {}
 
     def __call__(self, plans):
-        groups = self._weapon_groups(plans)
-        scores = [dict.fromkeys(self.available, 0.) for _ in plans]
-        covered = [0] * len(plans)
-        for args, base, weight, scale in self.samples:
-            for key, swaps in groups.items():
-                rows = self.model.model(c=self.chars[key], **args, swaps_only=True, threat_only=True,
-                                        swaps=swaps)["swaps"]
-                for k, result in rows.items():
-                    covered[k] += _add_score(scores[k], result, base, args, weight, scale)
-        for k, score in enumerate(scores):
-            for goal in score:
-                count = len(self.samples) - covered[k] if goal == "survival" else len(self.samples)
-                if count:
-                    score[goal] /= count
-            if covered[k]:
-                score["covered_pulls"] = covered[k]
-        return list(zip(plans, scores))
-
-    def _weapon_groups(self, plans):
-        """{weapon key: {plan index: summed stat change}}, with each new weapon's character added to chars."""
-        groups: defaultdict[int | None, dict[int, dict[str, float]]] = defaultdict(dict)
+        changes, sheets = {}, {}
         for k, plan in enumerate(plans):
             bonus, _ = set_delta(self.worn, plan, self.data, self.inputs["ASSUMPTIONS"])
             weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
-            key = weapon["i"] if weapon else None
-            if key not in self.chars:
-                assert weapon is not None  # The worn weapon already has the None key.
-                self.chars[key] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
-            groups[key][k] = mm.plus(self.uses, bonus, *(o["net"] for o in plan))
-        return groups
+            changes[k] = mm.plus(bonus, *(o["net"] for o in plan))
+            if weapon is not None:
+                sheets[k] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
+        survival: dict[object, float] = {}
+        values = mm.swap_values(self.model, self.inputs, self.pulls, changes, sheets, general=False,
+                                survival=survival) if changes else {}
+        moved = event_weights.outcomes(self.model, self.inputs, changes, sheets) if changes else {}
+        return [(plan, _metrics(values.get(k), survival.get(k), moved.get(k), self.reference))
+                for k, plan in enumerate(plans)]
 
 
-def _add_score(score, result, base, args, weight, scale):
-    """Add one pull's result to a plan's goal scores; returns 1 when healing and absorbs cover all incoming damage
-    (time to death has no finite value then), else 0."""
-    pct = 100 * (result["threat"] / base["threat"] - 1)
-    score["threat"] += pct
-    score["damage"] += 100 * (result["dps"] / base["dps"] - 1)
-    if result["mana_left"] is None:
-        score.pop("mana", None)
-    elif "mana" in score:
-        score["mana"] += result["mana_left"] - base["mana_left"]
-    if "survival" not in score:
-        return 0
-    if result["net_dtps"] <= NET_DTPS_EPSILON:
-        score.pop("balanced", None)
-        return 1
-    diff = result["ln_ttd"] - base["ln_ttd"]
-    score["survival"] += 100 * math.expm1(diff / 100)
-    if "balanced" in score:
-        # the Stamina weight carries the model's survival scale, so the difference takes it too
-        score["balanced"] += (scale * diff + args["a"]["LAM"] * pct) / weight
-    return 0
-
-
-def _plan_samples(model, inputs, pulls, chars, uses):
-    """Baseline and Stamina normalization for each pull and the goals supported on all of them."""
-    samples = []
-    for start, length in pulls or [(None, None)]:
-        a = dict(inputs["ASSUMPTIONS"])
-        if start is not None:
-            a.update(START_MANA=start, T_PULL=length)
-        args = dict(f=inputs["FIGHT"], t=inputs["TALENTS"], a=a)
-        base = model.model(c=chars[None], **args, swaps_only=True, threat_only=True, swaps={0: uses})["swaps"][0]
-        weight, scale = None, 1.0
-        if base["net_dtps"] > NET_DTPS_EPSILON:
-            try:
-                # Stamina changes only health, so the same net damage cancels in the log difference.
-                stamina = model.model(c=chars[None], **args, only_stamina_weight=True)
-                weight, scale = stamina["eff"]["Stamina"][0], stamina.get("survival_scale", 1.0)
-            except model.SurvivalRateError:
-                pass
-        samples.append((args, base, weight, scale))
-
-    available = list(GOALS)
-    if not all(weight for _, _, weight, _ in samples):
-        available.remove("balanced")
-    if any(base["net_dtps"] <= NET_DTPS_EPSILON for _, base, _, _ in samples):
-        available.remove("survival")
-    if any(base["mana_left"] is None for _, base, _, _ in samples):
-        available.remove("mana")
-
-    return samples, available
+def _metrics(value, survival, moved, reference):
+    """A plan's goal scores (see _PlanScorer) from its priced value, survival part and outcome changes."""
+    scores = {}
+    if value is not None:
+        scores.update(balanced=value, survival=survival)
+    if moved is not None:
+        threat, dps, _, spend = moved
+        if reference.get("threat"):
+            scores["threat"] = 100 * threat / reference["threat"]
+        if reference.get("dps"):
+            scores["damage"] = 100 * dps / reference["dps"]
+        scores["mana"] = -spend
+    return scores
 
 
 def best_plan(model, data, inputs, pulls, inventory):
     """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
-    links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
-    the pulls cannot score it."""
+    links}: the best swaps from the inventory for each goal in GOALS, priced on the encounter's simulator
+    measurements. A goal no tested plan can be scored on is left out."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
-    # The character sheet excludes item uses. Each option's net stats include only the change in uses.
-    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
     chars = {None: inputs["CHAR"]}
-    samples, available = _plan_samples(model, inputs, pulls, chars, uses)
-    evaluate = _PlanScorer(model, data, inputs, worn, uses, chars, samples, available)
+    evaluate = _PlanScorer(model, data, inputs, worn, chars, pulls)
 
-    results, exact = search(inventory, worn, evaluate, len(samples))
+    results, exact = search(inventory, worn, evaluate, max(1, len(pulls or ())))
     goals, selected = {}, {}
     review: dict[str, list[dict]] = {"copies": []} if data.get("_compare_copies") else {}
-    for goal in available:
-        candidates = [(p, m) for p, m in results if meets_floor(goal, m)
-                      and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
+    for goal in GOALS:
+        if results and not any(goal in m for _, m in results):
+            continue
+        candidates = [(p, m) for p, m in results if goal in m and meets_floor(goal, m) and m[goal] > 1e-9]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
-        goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), len(samples))
+        goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results))
         if plan:
             selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
             if review:
                 review["copies"].extend(compare_copies(goal, plan, metrics, candidates))
     excluded = sum("balanced" not in m for _, m in results)
-    main = goals.get("balanced") or goals["damage"]
+    main = goals.get("balanced") or goals.get("damage") or describe((), {}, worn, data, inputs["ASSUMPTIONS"], False)
     return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals,
                 selected=selected, **review)
 
@@ -363,34 +305,26 @@ def _swap_lines(plan, worn, data, a):
     return lines
 
 
-def describe(plan, metrics, worn, data, a, has_candidates, samples):
-    """Summary of a plan's metrics for the report and the addon: the percent changes in balanced score, time to death
-    and threat, the pulls with no net damage when any are, the slots swapped and the lines to show."""
-    delta, ttd, tps = (metrics.get(key, 0) for key in ("balanced", "survival", "threat"))
-    covered = metrics.get("covered_pulls", 0)
-    values = dict(delta=delta, survival_pct=ttd)
+def describe(plan, metrics, worn, data, a, has_candidates):
+    """Summary of a plan's metrics for the report and the addon: the balanced score and its survival part in Stamina
+    equivalents, the percent changes in threat and damage, the change in mana left, the slots swapped and the lines
+    to show."""
+    values = {k: metrics[k] for k in ("balanced", "survival", "threat", "damage") if k in metrics}
+    values = dict({"delta": values.pop("balanced")} if "balanced" in values else {}, **values)
     lines = []
     if plan:
-        if covered:
-            values = dict(covered_pulls=covered)
-            pulls = "the modeled pull" if samples == 1 else f"{covered} of {samples} modeled pulls"
-            lines.append(f"No net damage on {pulls}, threat {tps:+.1f}%")
-            if covered < samples:
-                values["remaining_survival_pct"] = ttd
-                lines.append(f"Time to death on remaining pulls {ttd:+.1f}%")
-        elif "balanced" in metrics:
-            lines.append(f"{delta:+.2f} Stamina equivalents, time to death {ttd:+.1f}%, threat {tps:+.1f}%")
-        elif "survival" in metrics:
-            values.pop("delta")
-            lines.append(f"Time to death {ttd:+.1f}%, threat {tps:+.1f}%")
-        else:
-            values = {}
-            lines.append(f"Threat {tps:+.1f}%, survival unavailable")
+        parts = []
+        if "delta" in values:
+            parts.append(f"{values['delta']:+.2f} Stamina equivalents, survival {values['survival']:+.2f}")
+        if "threat" in values:
+            parts.append(f"threat {values['threat']:+.1f}%")
+        lines.append(", ".join(parts) if parts else "Not priced on the simulator measurements")
+        if "damage" in metrics or "mana" in metrics:
+            lines.append(", ".join(([f"Damage {metrics['damage']:+.1f}%"] if "damage" in metrics else [])
+                                   + ([f"ending mana {mana_change(metrics['mana'])}"] if "mana" in metrics else [])))
         if "mana" in metrics:
             values["ending_mana_change"] = metrics["mana"]
-        lines.append(f"Damage {metrics['damage']:+.1f}%" +
-                     (f", ending mana {mana_change(metrics['mana'])}" if "mana" in metrics else ""))
         lines.extend(_swap_lines(plan, worn, data, a))
     else:
         lines.append("Keep equipped gear." if has_candidates else "No eligible swaps.")
-    return dict(**values, threat_pct=tps, slots=[o["slot"] for o in plan], lines=lines)
+    return dict(**values, threat_pct=values.get("threat", 0.0), slots=[o["slot"] for o in plan], lines=lines)
