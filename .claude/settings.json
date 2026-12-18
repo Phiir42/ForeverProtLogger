@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/pending_jobs.py\" hook || python \"$CLAUDE_PROJECT_DIR/tools/pending_jobs.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

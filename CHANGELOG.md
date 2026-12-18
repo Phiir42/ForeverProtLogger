@@ -2,6 +2,10 @@
 
 ## 2026-12-18
 
+- `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does
+  meanwhile, in `.claude/pending-jobs.json` (not committed). The Stop hook in `.claude/settings.json` runs it and
+  refuses to end a turn while a recorded job is open, unless the thread recorded why nothing independent is left.
+  It gives way after three refusals in one stop and ignores records older than 12 hours.
 - AGENTS.md "Fixing bugs": each pull request says what it changes in game, and changes take one of two routes. Docs,
   tests, tools and code changes whose generated tables stay byte-identical merge on `gate` and the author's review;
   changes to advice, scores or Lua get the independent review and one before/after score build, run in the cloud.
