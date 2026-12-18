@@ -250,9 +250,40 @@ class WeaponCurves(unittest.TestCase):
 
         def play(trials):
             raise ValueError("Unfinished encounter at 300s. Cannot rank partial damage.")
-        self.assertIsNone(gear_trials._weapon_or_none(sheet, cases, play, lambda row, step: (0., 0.)))
+        self.assertIsNone(gear_trials._unless_unfinished(gear_trials.weapon_curves, cases, play,
+                                                         lambda row, step: (0., 0.)))
 
         def broken(trials):
             raise ValueError("broken data")
         with self.assertRaisesRegex(ValueError, "broken data"):
-            gear_trials._weapon_or_none(sheet, cases, broken, lambda row, step: (0., 0.))
+            gear_trials._unless_unfinished(gear_trials.weapon_curves, cases, broken, lambda row, step: (0., 0.))
+
+
+class OgreDominance(unittest.TestCase):
+    def test_bonus_is_priced_from_its_event_measurement(self):
+        d = inputs()
+        d["event_weights"]["bonuses"] = {"Stacking Stamina": (2., 1.)}
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], {"set": {"Stacking Stamina": -1}}, general=False,
+                                             survival=survival)
+        self.assertAlmostEqual(values["set"], -4)
+        self.assertAlmostEqual(survival["set"], -2)
+
+    def test_fixed_stack_scenario_prices_the_stacks_as_stamina(self):
+        d = inputs()
+        d["event_weights"]["bonuses"] = {"Stacking Stamina": (2., 1.)}
+        d["ASSUMPTIONS"]["FIXED_STACKS"] = 20
+        values = model_modes.swap_values(model, d, [], {"set": {"Stacking Stamina": 1}}, general=False)
+        self.assertAlmostEqual(values["set"], 20)
+
+    def test_measurement_adds_the_bonus_to_every_case(self):
+        sheet = setup()
+        cases = [(1., (sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0)))] * 2
+        seen = []
+
+        def play(trials):
+            seen.extend(case.ogre for _, (case, _, _) in trials)
+            return dict(survival=1.0, value=1.0)
+        self.assertEqual(gear_trials.ogre_dominance(cases, play, lambda row, step: (step, 0.)), (1., 0.))
+        self.assertEqual([(o.cooldown, o.stacks) for o in seen], [(3.0, 0)] * 2)

@@ -776,7 +776,7 @@ def measurement_key(data, guid, sessions, corrections=True, installed=None, held
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
     picks = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (held or {}).items())
-    for part in ("event-orders-5", data, corrections, guid, *sessions.items(), orders, *([picks] if picks else [])):
+    for part in ("event-orders-6", data, corrections, guid, *sessions.items(), orders, *([picks] if picks else [])):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 

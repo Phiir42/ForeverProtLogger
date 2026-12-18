@@ -72,6 +72,8 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
     values, health, extra, sheets = {}, {}, {}, {}
     measured = inputs["event_weights"]
     curves = measured.get("weapon")
+    # A scenario row with a fixed stack count (model_modes.stack_values) prices the bonus as that much Stamina.
+    fixed = inputs["ASSUMPTIONS"].get("FIXED_STACKS")
     for key, delta in changes.items():
         value = cost = 0.0
         rest = {}
@@ -82,7 +84,10 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
                         for k in ("survival", "threat"))
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
                 cost += s
-            elif aura := measured.get("auras", {}).get(name):
+            elif name == "Stacking Stamina" and fixed is not None:
+                value += amount * fixed * total["Stamina"]
+                cost += amount * fixed * defensive["Stamina"]
+            elif aura := measured.get("auras", {}).get(name) or measured.get("bonuses", {}).get(name):
                 s, t = aura
                 value += amount * (s + inputs["ASSUMPTIONS"]["LAM"] * t)
                 cost += amount * s
