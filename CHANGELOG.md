@@ -7,9 +7,9 @@
   maximum and current health as stacks rise and expire (`Ogre.health`; replays leave it 0 because their recorded
   maximum health already has the stacks). Stacks keep the health fraction, move the healer's maximum, and come off
   30 s after the last gain or refresh. Enemies' physical special attacks give stacks in these trials too: the
-  enemy history keeps their times (`dungeon-history.json` version 4, rebuilt once from the logs). It was 69% of
-  what the rate model still priced in gear scores. The tooltip rows at 0 and 20 stacks price the stacks as that
-  much Stamina. Measurements are remade once (`event-orders-6`).
+  enemy history keeps their times (each log is rescanned once; a session whose log is gone keeps its rows without
+  them). It was 69% of what the rate model still priced in gear scores. The tooltip rows at 0 and 20 stacks price
+  the stacks as that much Stamina. Measurements are remade once (`event-orders-6`).
 
 ## 2026-12-17
 

@@ -28,7 +28,7 @@ def enemy_history(path, guid, cap):
         archive = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    if archive.get("guid") != guid or archive.get("version") not in rotation_cumulative.HISTORY_READABLE:
+    if archive.get("guid") != guid or archive.get("version") != 3:
         return {}
     groups: dict[tuple[str, int], list[dict]] = {}
     for session in archive["sessions"].values():

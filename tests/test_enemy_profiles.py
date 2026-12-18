@@ -139,6 +139,12 @@ class KindProfiles(unittest.TestCase):
         trace["incoming_damage"] = [dict(t=2, target=WOLF, ogre_contact=True), dict(t=3, target=WOLF),
                                     dict(t=4, target="other", ogre_contact=True)]
         self.assertEqual(history_store.special_contacts(trace, WOLF), [2])
+        # A session whose log is gone keeps its rows when the fingerprint changes.
+        from unittest.mock import patch
+        kept = {"2026-12-01T10:00:00": dict(fingerprint=["old"], rows=[dict(zone="BFD")])}
+        with patch.object(history_store.fpl_logs, "find_logs", return_value=[]):
+            history_store._update_sessions({}, {"BFD"}, kept)
+        self.assertEqual(kept["2026-12-01T10:00:00"]["rows"], [dict(zone="BFD")])
         event.sfx = ["ABSORB", "nil", "1", "100", "1"]
         self.assertFalse(rotation_observations._swing(event, WOLF).get("offhand"))
 
