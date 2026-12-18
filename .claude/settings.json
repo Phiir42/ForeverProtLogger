@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/pending_jobs.py\" hook || python \"$CLAUDE_PROJECT_DIR/tools/pending_jobs.py\" hook",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/tools/pending_jobs.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/tools/pending_jobs.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" hook || python \"$f\" hook",
             "timeout": 10
           }
         ]

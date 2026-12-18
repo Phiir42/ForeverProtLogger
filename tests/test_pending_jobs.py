@@ -74,7 +74,7 @@ class Settings(unittest.TestCase):
     def test_the_stop_hook_runs_this_script(self):
         settings = json.loads((Path(__file__).resolve().parents[1] / ".claude" / "settings.json").read_text())
         commands = [h["command"] for group in settings["hooks"]["Stop"] for h in group["hooks"]]
-        self.assertTrue(any("tools/pending_jobs.py\" hook" in c for c in commands), commands)
+        self.assertTrue(any("tools/pending_jobs.py" in c and '"$f" hook' in c for c in commands), commands)
 
 
 class Commands(unittest.TestCase):
