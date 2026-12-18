@@ -8,8 +8,8 @@ from collections import deque
 from model.ability_formulas import physical_share
 from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_MOB_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_EXTRA, EV_OTHER, EV_END, EV_HEAL,
-    EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT,
-    EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
+    EV_TARGET, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_ITEM_HEAL, EV_MAX_HEALTH, EV_SPECIAL_BLOCK,
+    EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
 )
 from model.pull_healer import attacked_chance
 from model.pull_state import PullState
@@ -55,6 +55,7 @@ class PullInit(PullState):
                         if m.name in FLEE_RATES and m.hp and m.leave is None and not m.boss
                         and random_stream(seed, "flee", i).random() < FLEE_RATES[m.name]}
         self.rng_out = random_stream(seed, "out")
+        self.rng_extra = random_stream(seed, "extra attack")
         self.rng_env = random_stream(seed, "env")
         # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
         self.rng_grave = random_stream(seed, "grave")
@@ -157,7 +158,18 @@ class PullInit(PullState):
         self.crus_end = [0.0] * n
         self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
         self.light_end = [0.0] * n                      # end of your Judgement of Light on each enemy
-        self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
+        # Item effects that gear trials price (gear_trials.effect_channels); all are 0 on a plain sheet.
+        # ENEMY_ARMOR: armor your items take off each enemy (negative). INC_PCT: change to all damage you take, %.
+        # MOVE_BONUS: run speed over normal from the item, %. EXTRA_ATTACK: extra melee attacks per swing.
+        armor = a.get("ENEMY_ARMOR", 0.0)
+        self.armor_out = [physical_share(max(0.0, (m.armor or 0) + armor), self.level) for m in mobs]
+        self.incoming_pct = 1 + a.get("INC_PCT", 0.0) / 100
+        self.move_time = 100 / (100 + a.get("MOVE_BONUS", 0.0))
+        self.extra_attack = a.get("EXTRA_ATTACK", 0.0)
+        self.item_pool = 0.0
+        # Cursed Murloc Eyes worn (model_modes sets CURSED_EYE from the export): 2 Shadow damage a hit, 4 times as
+        # much against Murlocs (MURLOC_SHARE of hits on recognised Murlocs).
+        self.cursed_eye = a.get("CURSED_EYE", 0) * (2 + 6 * a.get("MURLOC_SHARE", 0.0))
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
         self.engaged = 0
@@ -237,8 +249,8 @@ class PullInit(PullState):
         self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0,
                            crit=0, crush=0, hit=0, swings_out=0, out_miss=0, out_dodge=0,
                            out_parry=0, out_glance=0, out_crit=0, out_hit=0,
-                           extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, strike_refunds=0,
-                           seal_hits=0,
+                           extra_attacks=0, item_extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0,
+                           strike_refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
                            cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0,
                            item_procs=0, spell_blocks=0, spell_attempts=0)
@@ -315,6 +327,11 @@ class PullInit(PullState):
         self._queue_mobs()
         for when, amount in encounter.mana_events:
             self.schedule(when, EV_MANA, amount)
+        heal = self.a.get("HEAL_PS", 0.0)
+        if heal:
+            # An item's steady healing (or damage to you, negative), per second, in one-second ticks.
+            for second in range(1, int(encounter.max_seconds) + 1):
+                self.schedule(float(second), EV_ITEM_HEAL, heal)
         if self.healer:
             # A pull that opens with health missing gets a look from the healer before the first hit.
             self.schedule(0.0, EV_HEALER, ("free", 0.0))

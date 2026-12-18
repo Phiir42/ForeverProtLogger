@@ -270,24 +270,39 @@ def ogre_dominance(cases, play, effects):
     return effects(row, 1.) if row["survival"] > 0 else None
 
 
-# The gear model's steady item damage channels (item_effects.equivalents), each priced by adding that rate to the
-# trials (pull_rules.ITEM_RATE_KEYS), with the step of encounter_scores.EFFECT_UNITS. "Use healing per s" stays
-# with the gear model: it holds proc heals already discounted for overhealing, and self-damage as negative healing.
+# Item effect channels (item_effects.equivalents) priced on the trials: each adds its step to a sheet value the
+# simulator reads (pull_init, "Item effects that gear trials price"), at the step of encounter_scores.EFFECT_UNITS
+# where it has one. "Use healing per s" is the item's gross healing; the trials discount overhealing themselves.
+# Swim speed is priced as run speed (event_weights.SAME_AS).
 ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
-              "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.)}
+              "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.),
+              "Threat (%)": ("THREAT_PCT", 1.),
+              "Incoming damage (%)": ("INC_PCT", -1.),
+              "Enemy armor": ("ENEMY_ARMOR", -100.),
+              "Extra attack chance": ("EXTRA_ATTACK", .05),
+              "Use healing per s": ("HEAL_PS", 5.),
+              "Shield spike damage": ("SPIKE_DMG", 10.),
+              "Movement speed (%)": ("MOVE_BONUS", 10.),
+              "Cursed Murloc Eye": ("CURSED_EYE", 1.)}
+MANA_STEP = 200.       # "Use mana per pull": mana added at the start of each trial
 
 
 def item_rates(cases, play, effects):
-    """{channel: (survival, threat)} per unit of each ITEM_RATES channel, in the units of stat_weights' effects.
-    A channel whose step leaves a run unfinished or with no time to death is left out and keeps the gear model's
-    price."""
+    """{channel: (survival, threat)} per unit of each ITEM_RATES channel and of mana at the pull's start, in the units
+    of stat_weights' effects. A channel whose step leaves a run unfinished or with no time to death is left out and
+    keeps the gear model's price."""
     out = {}
     for name, (key, step) in ITEM_RATES.items():
-        row = _unless_unfinished(play, [(w, (replace(case, values=dict(case.values, **{key: step})), enc, start))
+        row = _unless_unfinished(play, [(w, (replace(case, values=dict(case.values, **{key: case.values.get(key, 0.)
+                                                                                             + step})), enc, start))
                                         for w, (case, enc, start) in cases])
         if row is not None and row["survival"] > 0:
             out[name] = effects(row, step)
+    row = _unless_unfinished(play, [(w, (case, enc, replace(start, mana=start.mana + MANA_STEP)))
+                                    for w, (case, enc, start) in cases])
+    if row is not None and row["survival"] > 0:
+        out["Use mana per pull"] = effects(row, MANA_STEP)
     return out
 
 

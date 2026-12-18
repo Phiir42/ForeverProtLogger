@@ -52,6 +52,7 @@ class EnemyActions(PullState):
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
     # ----- damage taken and healing -----
     def _absorb(self, amount, when, *, discrete=True):
+        amount *= self.incoming_pct          # INC_PCT: an item effect on all damage you take (pull_init)
         # Judgement pending worn logs: flat reductions follow armor and block and precede shield pools.
         # A continuous damage rate has no hit count. Never subtract a per-hit amount on each scheduler step.
         if discrete and self.item_reductions:
@@ -76,6 +77,13 @@ class EnemyActions(PullState):
             used = min(amount, self.bulwark_pool)
             self.bulwark_pool -= used
             self.taken["bulwark"] += used
+            amount -= used
+        if self.item_pool > 0 and amount > 0:
+            # An item's healing per second ("Use healing per s") is the healing that lands, already net of
+            # overhealing (item_effects), so it builds a pool that takes damage off as it comes.
+            used = min(amount, self.item_pool)
+            self.item_pool -= used
+            self.healing["item"] = self.healing.get("item", 0.0) + used
             amount -= used
         return amount
 
@@ -168,8 +176,8 @@ class EnemyActions(PullState):
             return
         key = "healer" if kind == "heal" else "hot" if kind == "tick" else kind
         over = max(0.0, self.health + amount - self.max_hp)
-        self.healing[key] += amount
-        self.healing[key + "_over"] += over
+        self.healing[key] = self.healing.get(key, 0.0) + amount
+        self.healing[key + "_over"] = self.healing.get(key + "_over", 0.0) + over
         self.health += amount - over
         if self.healer:
             self._healer_acts(self.now)

@@ -2,6 +2,15 @@
 
 ## 2026-12-18
 
+- The remaining item effect channels are priced on the event simulator (`gear_trials.ITEM_RATES`): "Threat (%)",
+  "Incoming damage (%)", "Enemy armor", "Extra attack chance", "Use healing per s" (and per pull, spread over
+  T_PULL), "Shield spike damage", "Movement speed (%)" (swim speed in water), "Cursed Murloc Eye" and "Use mana per
+  pull" (mana at the pull's start). The simulator reads each as a sheet value that is 0 on a plain sheet
+  (`pull_init`): a threat multiplier, a multiplier on all damage you take (`_absorb`), armor taken off each enemy,
+  a chance of an extra melee attack per swing, landed item healing as a pool that takes damage off as it comes (item
+  damage to you as one-second hits), shorter movement stretches, and Cursed Murloc Eye's Shadow hit on your attacks
+  and damage spells (also when worn). Measurements are remade once (`event-orders-8`). Only bare-hands weapon
+  sheets still use the gear model in gear scores.
 - AGENTS.md "Fixing bugs": each pull request says what it changes in game, and changes take one of two routes. Docs,
   tests, tools and code changes whose generated tables stay byte-identical merge on `gate` and the author's review;
   changes to advice, scores or Lua get the independent review and one before/after score build, run in the cloud.

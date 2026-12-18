@@ -19,6 +19,11 @@ from model.pull_rules import (
 
 
 # Holy spell damage Consecrated Ground raises (its text: "your Holy spells").
+# Your attacks and offensive spell hits that each bring Cursed Murloc Eye's Shadow hit (item_lines.EYE_LINE: "Spells and
+# attacks deal 2 Shadow damage"), as the gear model counted them: swings, Holy Strike, Judgement, Consecration ticks,
+# and the other damage spells you cast.
+EYE_SOURCES = frozenset(("white", "holy_strike", "judgement", "consecration", "exorcism", "hammer", "holy_shock",
+                         "holy_wrath"))
 GROUND_SOURCES = frozenset(("seal", "judgement", "holy_strike", "consecration", "holy_shield", "hammer", "exorcism",
                             "command", "holy_shock", "holy_wrath"))
 
@@ -56,6 +61,8 @@ class YourAttacks(PullState):
                 self._gone(i, died=True)
             elif self.rate[i] > 0 or self.item_rate[i] or self.mobs[i].party:
                 self._schedule_death(i)
+        if self.cursed_eye and source in EYE_SOURCES:
+            self._deal(i, self.cursed_eye, "cursed_eye", when)
     # ----- swings and seals -----
     def _bonus(self, i):
         return self.setup.crusader_power if self.crus_end[i] > self.now + EPS else 0.0
@@ -243,8 +250,10 @@ class YourAttacks(PullState):
             self.swing_waiting = True
             return
         self.swing_waiting = False
-        attacks = 1 + self.reck
+        extra = 1 if self.extra_attack and self.rng_extra.random() < self.extra_attack else 0
+        attacks = 1 + self.reck + extra
         self.counts["extra_attacks"] += self.reck
+        self.counts["item_extra_attacks"] += extra
         self.reck = 0
         landed = None
         for _ in range(attacks):

@@ -40,7 +40,7 @@ from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
     EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
-    EV_OGRE_EXPIRE,
+    EV_OGRE_EXPIRE, EV_ITEM_HEAL,
 )
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
@@ -99,7 +99,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         self.mana_gained["events"] += self.mana - before
 
     def _set_fury(self, active):
-        self.mult = threat_multipliers(self.setup, active)
+        # THREAT_PCT: an item effect on all your threat, in percent.
+        threat = 1 + self.a.get("THREAT_PCT", 0.0) / 100
+        self.mult = {k: v * threat for k, v in threat_multipliers(self.setup, active).items()}
         self.taken_mult = 1 - (self.t["IMP_RF"] if active else 0.0)
         self.creed = self.setup.iron_creed if active else 0.0
         self.incoming = [self._incoming_table(m) for m in self.enc.mobs]
@@ -109,6 +111,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         for start, end in enc.no_melee:
             if end > start:
                 self.schedule(start, EV_MOVE, 1)
+                end = start + (end - start) * self.move_time
                 if end < enc.max_seconds:        # a stretch that runs to the end of the pull never ends
                     self.schedule(end, EV_MOVE, -1)
         if enc.move_share <= 0 or enc.no_melee:
@@ -119,9 +122,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         first = min((m.arrive for m in self.mobs), default=0.0)
         t = first + self.rng_env.expovariate(1 / gap)
         while t < enc.max_seconds:
+            # A faster run speed (MOVE_BONUS, percent over normal from an item) covers the same ground in less time.
+            # The stretches start where they would at normal speed.
             length = self.rng_env.expovariate(1 / enc.move_seconds)
             self.schedule(t, EV_MOVE, 1)
-            self.schedule(t + length, EV_MOVE, -1)
+            self.schedule(t + length * self.move_time, EV_MOVE, -1)
             t += length + self.rng_env.expovariate(1 / gap)
 
     def schedule(self, when, kind, arg):
@@ -801,6 +806,14 @@ class Pull(PullInit, YourAttacks, EnemyActions):
     def _on_self_heal(self, when, arg):
         self._healed("self", arg)
 
+    def _on_item_heal(self, when, arg):
+        """One second of an item's healing that lands (arg > 0, taken off later damage in _absorb) or of the damage
+        an item does to you (arg < 0)."""
+        if arg > 0:
+            self.item_pool += arg
+        else:
+            self._take(-arg, "other", when)
+
     def _on_special_block(self, when, arg):
         self._special_block(arg, when)
 
@@ -956,5 +969,5 @@ _EVENT_HANDLERS = {
     EV_SPECIAL_BLOCK: Pull._on_special_block, EV_SPECIAL_REDOUBT: Pull._on_special_redoubt,
     EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
     EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
-    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire,
+    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire, EV_ITEM_HEAL: Pull._on_item_heal,
 }

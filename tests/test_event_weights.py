@@ -290,45 +290,48 @@ class OgreDominance(unittest.TestCase):
 
 
 class ItemRates(unittest.TestCase):
-    def test_each_channel_is_measured_with_its_rate_added(self):
-        cases = [(1., (setup(), ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+    def test_each_channel_is_measured_with_its_step_added(self):
+        base = setup(values=dict(SPIKE_DMG=18.))
+        cases = [(1., (base, ps.Encounter(mobs=mobs()), ps.Start(mana=100)))]
         seen = []
 
         def play(trials):
-            seen.append({k: v for k, v in trials[0][1][0].values.items() if k in ps.ITEM_RATE_KEYS})
-            if "ITEM_DPS_HOLY" in seen[-1]:
+            case, _, start = trials[0][1]
+            changed = {k: v for k, v in case.values.items() if base.values.get(k) != v}
+            if start.mana != 100:
+                changed["mana"] = start.mana
+            seen.append(changed)
+            if "ITEM_DPS_HOLY" in changed:
                 raise ValueError("Unfinished encounter at 300s.")
-            return dict(survival=0. if "ITEM_DPS_MAGIC" in seen[-1] else 1., value=1.)
+            return dict(survival=0. if "ITEM_DPS_MAGIC" in changed else 1., value=1.)
         rates = gear_trials.item_rates(cases, play, lambda row, step: (step, 0.))
-        self.assertEqual(seen, [{"ITEM_DPS_PHYSICAL": 10.}, {"ITEM_DPS_HOLY": 10.}, {"ITEM_DPS_MAGIC": 10.}])
-        # An unfinished run or one with no time to death leaves only that channel to the gear model.
-        self.assertEqual(rates, {"Item physical damage per s": (10., 0.)})
+        expected = [{key: step + (18. if key == "SPIKE_DMG" else 0.)}
+                    for key, step in gear_trials.ITEM_RATES.values()] + [{"mana": 100 + gear_trials.MANA_STEP}]
+        self.assertEqual(seen, expected)
+        # An unfinished run or one with no time to death leaves only that channel unpriced.
+        missing = {"Item Holy damage per s", "Item magic damage per s"}
+        self.assertEqual(set(rates), set(gear_trials.ITEM_RATES) - missing | {"Use mana per pull"})
+        self.assertEqual(rates["Shield spike damage"], (10., 0.))
 
     def test_measured_channels_and_health_skip_the_gear_model(self):
         d = inputs()
-        d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1)
-        d["event_weights"]["survival"]["Item magic damage per s"] = 3
-        d["event_weights"]["threat"]["Item magic damage per s"] = 1
+        d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1, T_PULL=40.)
+        for name, (s, t) in {"Item magic damage per s": (3, 1), "Use healing per s": (2, 0),
+                             "Movement speed (%)": (0.5, 0.25)}.items():
+            d["event_weights"]["survival"][name] = s
+            d["event_weights"]["threat"][name] = t
+        changes = {"trinket": {"Item magic damage per s": 2, "Health": 22},
+                   "cloak": {"Use healing per s": -2, "Use healing per pull": 80},
+                   "boots": {"Swim speed (%)": 10}}
         survival = {}
         with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
-            values = model_modes.swap_values(model, d, [], {"trinket": {"Item magic damage per s": 2, "Health": 22}},
-                                             general=False, survival=survival)
+            values = model_modes.swap_values(model, d, [], changes, general=False, survival=survival)
         self.assertAlmostEqual(values["trinket"], 2 * (3 + 2 * 1) + 2)
         self.assertAlmostEqual(survival["trinket"], 6 + 2)
-
-    def test_self_damage_and_healing_stay_with_the_gear_model(self):
-        d = inputs()
-        d["event_weights"]["survival"]["Item magic damage per s"] = 3
-        d["event_weights"]["threat"]["Item magic damage per s"] = 0
-        def remainder(m, data, pulls, changes, chars, *, general, survival):
-            self.assertEqual(changes, {"cloak": {"Use healing per s": -2}})
-            survival["cloak"] = -4
-            return {"cloak": -4}
-        survival = {}
-        values = event_weights.swaps(model, d, [], {"cloak": {"Item magic damage per s": 2, "Use healing per s": -2}},
-                                     {}, survival, remainder)
-        self.assertAlmostEqual(values["cloak"], 6 - 4)
-        self.assertAlmostEqual(survival["cloak"], 6 - 4)
+        # Healing once a pull is spread over T_PULL; self-damage is negative healing.
+        self.assertAlmostEqual(values["cloak"], -2 * 2 + 80 / 40 * 2)
+        # Swim speed is priced as run speed.
+        self.assertAlmostEqual(values["boots"], 10 * (0.5 + 2 * 0.25))
 
     def item_runs(self, hp, extra, party=None, dps=10.):
         """The same pull with and without unrelated wake events at `extra` seconds."""

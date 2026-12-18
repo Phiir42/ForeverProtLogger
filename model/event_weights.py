@@ -42,6 +42,24 @@ def change_at(points, amount):
     return left[1], left[2]
 
 
+# Channels priced as another: swim speed counts as run speed in a fight in water (model_modes.in_water).
+SAME_AS = {"Swim speed (%)": "Movement speed (%)"}
+
+
+def _as_measured(name, amount, inputs, total):
+    """(measured channel, amount in its units) for a change priced from a measured channel, or None."""
+    a = inputs["ASSUMPTIONS"]
+    if name in total:
+        return name, amount
+    if name in SAME_AS and SAME_AS[name] in total:
+        return SAME_AS[name], amount
+    if name == "Use healing per pull" and "Use healing per s" in total:
+        # A use effect's healing once a pull, spread over the pull's length as the gear model did.
+        return "Use healing per s", amount / a["T_PULL"]
+    if name == "Health":
+        # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
+        return "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])
+    return None
 WEAPON_FIELDS = {"W_MIN", "W_MAX", "SPEED", "W_SPEED"}
 
 
@@ -95,14 +113,10 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
                 s, t = change_at(points, amount)
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
                 cost += s
-            elif name in total:
-                value += amount * total[name]
-                cost += amount * defensive[name]
-            elif name == "Health":
-                # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
-                per = amount / (inputs["ASSUMPTIONS"]["HP_PER_STA"] * inputs["ASSUMPTIONS"]["KINGS"])
-                value += per * total["Stamina"]
-                cost += per * defensive["Stamina"]
+            elif priced := _as_measured(name, amount, inputs, total):
+                channel, per = priced
+                value += per * total[channel]
+                cost += per * defensive[channel]
             else:
                 rest[name] = amount
         move = weapon_change(inputs["CHAR"], chars[key]) if curves and key in chars else None
