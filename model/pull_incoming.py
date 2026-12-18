@@ -6,7 +6,7 @@ Pull inherits these methods. They read and change the Pull's state and are not u
 import math
 
 from model.ability_formulas import enemy_crit, physical_share
-from model.pull_events import EV_FINISH, EV_HEALER, EV_MOB_SWING, RECORDED_ARGS, EV_WAKE
+from model.pull_events import EV_FINISH, EV_HEALER, EV_MOB_SWING, EV_OGRE_EXPIRE, RECORDED_ARGS, EV_WAKE
 from model.pull_state import PullState
 from model.pull_rules import (
     DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_LOCKOUT,
@@ -79,7 +79,41 @@ class EnemyActions(PullState):
             amount -= used
         return amount
 
+    def _ogre_contact(self, now):
+        """A contact that can gain an Ogre Dominance stack. With health per stack set (a priced gear trial), maximum
+        health follows the stacks that are up, and each gain or refresh schedules the check at its expiry. A priced
+        trial starts with no stacks; replays carry recorded stacks into the pull."""
+        ogre = self.ogre
+        assert ogre is not None
+        gains, expires = ogre.gains, ogre.expires
+        ogre.contact(now)
+        # A gain can leave the expiry where it was (a first contact at 0 s); a refresh at the 20-stack cap moves it
+        # without a gain.
+        if ogre.effect.health and (ogre.gains > gains or ogre.expires != expires):
+            self._ogre_health(now)
+            self.schedule(ogre.expires, EV_OGRE_EXPIRE, None)
+
+    def _ogre_health(self, now):
+        """Set maximum health to the stacks up at now; an expiry that a later stack refreshed changes nothing."""
+        ogre = self.ogre
+        assert ogre is not None
+        up = ogre.stacks if now < ogre.expires else 0
+        change, ogre.counted = up - ogre.counted, up
+        if change:
+            self._set_max_health(self.max_hp + ogre.effect.health * change)
+
+    def _set_max_health(self, health):
+        """A change of your maximum health. Current health keeps its fraction of the maximum, which fit 321
+        observed Ogre Dominance increases best (parser validation), and the healer sees the new maximum."""
+        if self.health is not None and self.died_at is None:
+            self.health *= health / self.max_hp
+        self.max_hp = health
+        if self.healer:
+            self.healer.max_hp = health
+
     def _take(self, amount, kind, when):
+        if self.ogre and self.ogre.counted and when >= self.ogre.expires:
+            self._ogre_health(when)   # stacks expiring at this second go before the damage queued with them
         if amount <= 0:
             return
         if self.casting is not None and self.cast_pushes is not None:
@@ -375,7 +409,7 @@ class EnemyActions(PullState):
         if outcome == "crit" and self.setup.crit_reflect and amount > 0:
             self._deal(i, min(self.setup.crit_reflect * amount, 0.5 * self.max_hp), "eye")
         if self.ogre and self.died_at is None:
-            self.ogre.contact(now)
+            self._ogre_contact(now)
         if blocked and self.setup.resolve:
             self._resolve()
         mine["taken"] += amount

@@ -271,7 +271,9 @@ class PullInit(PullState):
                    or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
-        self.lowest_share = self.health / self.max_hp if self.health is not None and setup.hp_changes else None
+        # A changing maximum needs the share tracked as it goes: recorded changes, or Ogre stacks in a priced trial.
+        changing = setup.hp_changes or (setup.ogre and setup.ogre.health)
+        self.lowest_share = self.health / self.max_hp if self.health is not None and changing else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
         if setup.item_procs:
@@ -420,6 +422,9 @@ class PullInit(PullState):
                     self.schedule(when, EV_MAGIC, (i, amount, (roll(), roll(), roll())))
             for when, amount in m.other_hits:
                 self.schedule(when, EV_OTHER, (i, amount))
+            if self.ogre:
+                for when in m.contacts:
+                    self.schedule(when, EV_SPECIAL_CONTACT, (i,))
             for when in m.swing_times or ():
                 self.schedule(when, EV_MOB_SWING, (i, -1))
 

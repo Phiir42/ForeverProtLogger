@@ -286,7 +286,7 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             tracked = False
             continue
         # Lowest health as a share of maximum, a pull's mean over its runs weighted as the pull.
-        h = ps.run_stats([max(0.0, r.health_min) / sheet.char["HP"] for r in results])
+        h = ps.run_stats([lowest_share(r, sheet.char["HP"]) for r in results])
         low += weight * h["mean"]
         low_var += (weight * h["se"]) ** 2
     if seconds <= 0:

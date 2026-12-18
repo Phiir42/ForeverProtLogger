@@ -253,6 +253,84 @@ class Rules(unittest.TestCase):
         self.assertEqual((state.stacks, state.gains), (1, 2))
         self.assertEqual(state.stack_seconds(36), 19 + 33 * 20 + 1)
 
+    def ogre_run(self, health, *, ogre_health=15, swing_times=(1,), other_hits=(), seconds=8, healer=None):
+        enc = ps.Encounter(mobs=mobs(swing=0, leave=seconds, swing_times=swing_times,
+                                     swing_outcomes=("hit",) * len(swing_times)),
+                           max_seconds=seconds, heal_per_second=0, other_hits=other_hits)
+        ogre = ps.Ogre(3, health=ogre_health) if ogre_health is not None else None
+        return one(setup(char=dict(HP=1000), ogre=ogre), enc, ps.Start(mana=0, seal=None, health=health))
+
+    def test_ogre_stack_at_full_health_costs_no_lowest_share(self):
+        r = self.ogre_run(1000)
+        self.assertEqual(r.counts["ogre_gains"], 1)
+        self.assertAlmostEqual(r.lowest_share, 1.0)
+
+    def test_ogre_stack_keeps_the_health_fraction(self):
+        # 500/1000 -> 507.5/1015 after the stack at 1 s; the 100 damage at 2 s leaves 407.5.
+        r = self.ogre_run(500, other_hits=((2, 100),))
+        self.assertAlmostEqual(r.health_min, 407.5)
+        # Replays (health 0 per stack) keep their recorded maximum.
+        self.assertAlmostEqual(self.ogre_run(500, ogre_health=0, other_hits=((2, 100),)).health_min, 400)
+
+    def test_expired_ogre_stack_no_longer_protects_against_later_damage(self):
+        # The stack from 1 s expires at 31 s, before the 1,005 damage at 33 s with no melee contact between.
+        r = self.ogre_run(1000, other_hits=((33, 1005),), seconds=40)
+        self.assertEqual(r.died_at, 33)
+
+    def test_ogre_refreshed_at_the_cap_expires_thirty_seconds_after_the_last_contact(self):
+        # 21 contacts 3 s apart from 1 s: 20 stacks, the last one refreshes them to expire at 91 s.
+        r = self.ogre_run(1000, swing_times=tuple(range(1, 64, 3)), other_hits=((93, 1005),), seconds=100)
+        self.assertEqual(r.counts["ogre_gains"], 20)
+        self.assertEqual(r.died_at, 93)
+
+    def test_enemy_special_contacts_give_stacks_in_a_priced_trial(self):
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), contacts=(1,)), max_seconds=4, heal_per_second=0,
+                           other_hits=((3, 1005),))
+        start = ps.Start(mana=0, seal=None, health=1000)
+        with_bonus = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, start)
+        self.assertEqual(with_bonus.counts["ogre_gains"], 1)
+        self.assertIsNone(with_bonus.died_at)
+        self.assertEqual(one(setup(char=dict(HP=1000)), enc, start).died_at, 3)
+
+    def test_ogre_stack_from_a_contact_at_zero_seconds_counts(self):
+        r = self.ogre_run(1000, swing_times=(0,), other_hits=((2, 1005),))
+        self.assertIsNone(r.died_at)
+
+    def test_ogre_stack_expiring_at_the_second_of_a_hit_no_longer_protects(self):
+        # The stack from 1 s expires at 31 s; damage at that second meets the base maximum.
+        self.assertEqual(self.ogre_run(1000, other_hits=((31, 1005),), seconds=40).died_at, 31)
+
+    def test_dead_enemy_special_contacts_give_no_stack(self):
+        alive, dead = mobs(swing=0, swing_times=(), leave=4), mobs(swing=0, swing_times=(), leave=1, contacts=(2,))
+        enc = ps.Encounter(mobs=alive + dead, max_seconds=4, heal_per_second=0, other_hits=((3, 1005),))
+        r = one(setup(char=dict(HP=1000), ogre=ps.Ogre(3, health=15)), enc, ps.Start(mana=0, seal=None, health=1000))
+        self.assertEqual((r.counts["ogre_gains"], r.died_at), (0, 3))
+
+    def test_group_risk_does_not_depend_on_unrelated_events(self):
+        # Contacts and an expiry add events at 1.1, 4.1 and 34.1 s to the run with Ogre Dominance only.
+        party = ps.PartyDamage((1.2, 31.2), (400.0, 800.0), 31.2, 0.0)
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), contacts=(1.1, 4.1), party=party, leave=None, hp=10 ** 6),
+                           max_seconds=40, heal_per_second=0, top_threat_share=1.0)
+        start = ps.Start(mana=0, seal=None, health=1000)
+        runs = [one(setup(char=dict(HP=1000), ogre=ogre), enc, start) for ogre in (None, ps.Ogre(3, health=15))]
+        self.assertEqual(runs[1].counts["ogre_gains"], 2)
+        self.assertGreater(runs[0].at_risk, 0)
+        self.assertAlmostEqual(runs[0].at_risk, runs[1].at_risk)
+
+    def test_ogre_stacks_move_the_healers_maximum(self):
+        from types import SimpleNamespace
+        from model.pull_incoming import EnemyActions
+        healer = SimpleNamespace(max_hp=1000)
+        sim = SimpleNamespace(ogre=ps.OgreState(ps.Ogre(3, health=15)), max_hp=1000, health=1000, died_at=None,
+                              healer=healer, schedule=lambda *a: None)
+        for name in ("_ogre_health", "_set_max_health"):
+            setattr(sim, name, getattr(EnemyActions, name).__get__(sim))
+        EnemyActions._ogre_contact(sim, 1)
+        self.assertEqual((sim.max_hp, healer.max_hp), (1015, 1015))
+        self.assertAlmostEqual(sim.health, 1015)
+        EnemyActions._ogre_health(sim, 31)
+        self.assertEqual((sim.max_hp, healer.max_hp), (1000, 1000))
+
     def test_ogre_counts_a_full_block_and_physical_special_but_not_a_parry(self):
         s = setup(ogre=ps.Ogre(3))
         enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 4, 7), swing_outcomes=("block", "parry", "hit")),

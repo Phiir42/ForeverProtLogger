@@ -253,23 +253,28 @@ def retribution_aura(cases, play, reference, worn):
             100 * (row["value"] / reference["value"] - 1) / step)
 
 
-def _weapon_or_none(base, cases, play, effects):
-    """weapon_curves, or None without a weapon on the sheet or when a step leaves a pull unfinished (weapon changes
-    then keep the gear model's value and the band keeps its other weights)."""
-    if not base.char.get("W_MIN"):
-        return None
-    try:
-        return weapon_curves(cases, play, effects)
-    except ValueError as error:
-        if "Unfinished encounter" not in str(error):
-            raise
-        return None
+STACKING = "Stacking Stamina"
 
 
-def _aura_or_none(ch, base, cases, play, reference):
-    """retribution_aura, or None when switching the aura leaves a pull unfinished (the gear model's value stands)."""
+def ogre_dominance(cases, play, effects):
+    """(survival, threat) of Krol'dok Battlegear's five-piece bonus, Ogre Dominance (1 Stamina a stack, its health
+    applied as stacks rise and expire in EnemyActions._ogre_contact), added to sheets without it, in the units of
+    stat_weights' effects, or None when a run has no time to death. The live sheets never carry the bonus, so a swap
+    that loses it is priced as the same gain with its sign turned."""
+    from pipeline.defense_observations import OGRE_ICD_MS
+
+    def worn(case):
+        health = case.values["HP_PER_STA"] * case.values["KINGS"]
+        return replace(case, ogre=ps.Ogre(OGRE_ICD_MS / 1000, health=health))
+    row = play([(w, (worn(case), enc, start)) for w, (case, enc, start) in cases])
+    return effects(row, 1.) if row["survival"] > 0 else None
+
+
+def _unless_unfinished(measure, *args):
+    """measure(*args), or None when a switched sheet leaves a pull unfinished: that one value keeps the gear model's
+    price and the band keeps its other weights."""
     try:
-        return retribution_aura(cases, play, reference, live_encounters.worn_devotion(ch, base))
+        return measure(*args)
     except ValueError as error:
         if "Unfinished encounter" not in str(error):
             raise
@@ -338,8 +343,9 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     stamina = measured["Stamina"][0]
     if stamina <= 0:
         return None
-    weapon = _weapon_or_none(base, cases, play, effects)
-    aura = _aura_or_none(ch, base, cases, play, reference)
+    weapon = _unless_unfinished(weapon_curves, cases, play, effects) if base.char.get("W_MIN") else None
+    aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base))
+    ogre = _unless_unfinished(ogre_dominance, cases, play, effects)
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))
         if reduced["survival"] <= 0:
@@ -348,6 +354,8 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     weights = _normalized_weights(measured, curves, stamina, scale, summary["pulls"], len(cases), runs)
     if aura is not None:  # otherwise the gear model's own value stands (event_weights.swaps)
         weights["auras"] = {RETRIBUTION: (aura[0] / stamina, aura[1] / (scale * stamina))}
+    if ogre is not None:
+        weights["bonuses"] = {STACKING: (ogre[0] / stamina, ogre[1] / (scale * stamina))}
     if weapon is not None:  # otherwise weapon changes keep the gear model's value
         weights["weapon"] = {axis: [(x, s / stamina, t / (scale * stamina)) for x, s, t in points]
                              for axis, points in weapon.items()}

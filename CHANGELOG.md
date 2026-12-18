@@ -1,11 +1,26 @@
 # Changelog
 
+## 2026-12-18
+
+- The simulator counts the seconds a group member out-threatens you exactly between events: the group's
+  recorded damage steps and its linear rates are followed inside each interval, so an event that changes nothing
+  else no longer changes the count. The accuracy benchmark is unchanged.
+- Krol'dok Battlegear's five-piece bonus (Stacking Stamina) is priced on the event simulator:
+  `gear_trials.ogre_dominance` plays each band's trials with Ogre Dominance added, its 1 Stamina a stack applied to
+  maximum and current health as stacks rise and expire (`Ogre.health`; replays leave it 0 because their recorded
+  maximum health already has the stacks). Stacks keep the health fraction, move the healer's maximum, and come off
+  30 s after the last gain or refresh. Enemies' physical special attacks give stacks in these trials too: the
+  enemy history keeps their times (each log is rescanned once; a session whose log is gone keeps its rows without
+  them). It was 69% of what the rate model still priced in gear scores. The tooltip rows at 0 and 20 stacks price
+  the stacks as that much Stamina. Measurements are remade once (`event-orders-6`).
+
 ## 2026-12-17
 
 - Main-hand damage and speed changes in gear scores, enchant values and the weapon preview come from the event
   simulator: `gear_trials.weapon_curves` plays each band's trials with the weapon's damage per second and its swing
   time each moved up to 35% up and 26% down (natural-log steps of 0.1 and 0.3), and `event_weights.swaps` prices a
-  weapon swap from the two curves. A step that leaves a pull unfinished drops only the weapon curves. The rate model still prices comparisons against bare hands, which also lose Holy Strike. Measurements are remade once
+  weapon swap from the two curves. A step that leaves a pull unfinished drops only the weapon curves. The rate
+  model still prices comparisons against bare hands, which also lose Holy Strike. Measurements are remade once
   (`event-orders-5`).
 - Retribution Aura's value in the gear tables comes from the event simulator: `gear_trials.stat_weights` plays
   each band's trials with the aura switched and stores it beside the stat weights, in the same Stamina units as

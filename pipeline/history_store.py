@@ -82,6 +82,12 @@ def _health_events(trace, enemy):
     return indices, heals, events, corrections
 
 
+def special_contacts(trace, guid):
+    """Seconds of the enemy's physical special attacks that can give an Ogre Dominance stack
+    (rotation_observations.ogre_contact)."""
+    return [e["t"] for e in trace.get("incoming_damage", ()) if e["target"] == guid and e.get("ogre_contact")]
+
+
 def health_record(trace, guid, enemy):
     """The per-enemy fields the replay needs from one pull: health readings with their corrections, heals, the swings
     aimed at you (times, sides, unarmored bases), target switches and other hits."""
@@ -103,6 +109,7 @@ def health_record(trace, guid, enemy):
                 first=enemy["first"], focus=switches[0] if switches else None, switches=switches,
                 level=enemy.get("level"),
                 swing_times=[e["t"] for e in swings], raw=mean(bases) if bases else None,
+                contacts=special_contacts(trace, guid),
                 other=other, magic=magic.get(guid, ()))
 
 
@@ -343,7 +350,9 @@ def _update_sessions(cfg, zones, sessions):
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
         fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
-                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1"]
+                       "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1",
+                       # A session whose log is gone keeps its rows; those have no special contacts (Mob.contacts).
+                       "special-contacts-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue
@@ -372,7 +381,7 @@ def refresh(cfg, db, sv, root=ROOT):
     _update_sessions(cfg, zones, sessions)
     for session in sessions.values():
         # Archived logs may no longer be available to verify the final cost.
-        if session["fingerprint"][-1] != "mana-boundaries-1":
+        if "mana-boundaries-1" not in session["fingerprint"]:
             for row in session["rows"]:
                 row["end"] = None
     rows = [r for s in sessions.values() for r in s["rows"]]

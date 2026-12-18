@@ -31,6 +31,7 @@ The module does no file reading. pipeline/pull_sim_report.py builds a Setup from
 """
 from collections.abc import Callable, Iterable
 import heapq
+from bisect import bisect_left, bisect_right
 import math
 from typing import cast
 
@@ -39,6 +40,7 @@ from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
     EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
+    EV_OGRE_EXPIRE,
 )
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
@@ -325,18 +327,43 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             left = right
 
     def _group_risk(self, now, to, dt):
-        """Count enemy seconds above the melee aggro threshold assuming linear threat between events."""
+        """Count enemy seconds above the melee aggro threshold between two events. Your threat is constant there;
+        the group's follows its recorded steps and its linear rates exactly, so the count does not depend on where
+        unrelated events split the time."""
+        share = self.enc.top_threat_share
         for i in range(self.n):
             if self.state[i] == 1:
+                self._group(i, now)
+                self.at_risk += self._seconds_above(i, now, to, share)
                 self._group(i, to)
-                rival = self.mobs[i].rival
-                recorded = rival.delivered(to) if rival else 0.0
-                excess = self.group_threat[i] + recorded - 1.1 * self.threat[i]
-                if excess > 0:
-                    rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
-                    if rival:
-                        rate += (recorded - rival.delivered(now)) / dt
-                    self.at_risk += min(dt, excess / rate) if rate else dt
+
+    def _seconds_above(self, i, now, to, share):
+        """Seconds in [now, to) that enemy i's group threat (top member plus recorded rival) exceeds 110% of yours."""
+        mob = self.mobs[i]
+        party, rival = mob.party, mob.rival
+        knots = {to}
+        for curve in (party, rival):
+            if curve:
+                # The recorded steps inside (now, to): times are sorted, so cut the slice rather than scan them all.
+                knots.update(curve.times[bisect_right(curve.times, now):bisect_left(curve.times, to)])
+                if now < curve.end < to:
+                    knots.add(curve.end)
+        p0 = party.delivered(now) if party else 0.0
+        r0 = rival.delivered(now) if rival else 0.0
+        start = self.group_threat[i] + r0 - 1.1 * self.threat[i]
+        steady = self.enc.rival_tps + self.rate[i] * share
+        seconds, a = 0.0, now
+        for b in sorted(knots):
+            excess = (start + share * ((party.delivered(a) if party else 0.0) - p0)
+                      + ((rival.delivered(a) if rival else 0.0) - r0) + steady * (a - now))
+            slope = (steady + (share * party.tail_dps if party and a >= party.end else 0.0)
+                     + (rival.tail_dps if rival and a >= rival.end else 0.0))
+            if excess > 0:
+                seconds += b - a
+            elif slope > 0:
+                seconds += max(0.0, b - a + excess / slope)
+            a = b
+        return seconds
 
     def _group(self, i, to):
         """Bring enemy i's health and group threat up to `to` at its current group damage rate."""
@@ -708,6 +735,9 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         if not arg:
             self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
 
+    def _on_ogre_expire(self, when, arg):
+        self._ogre_health(when)
+
     def _on_max_health(self, when, arg):
         self._max_health(arg)
 
@@ -739,9 +769,16 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._redoubt()
 
     def _on_special_contact(self, when, arg):
+        """A physical special attack: arg is (enemy index, ...) for one from the enemy history, which comes only
+        from a living enemy and waits out its stuns like its damage, or 0 for a replay's recorded contact."""
+        if isinstance(arg, tuple):
+            if self._held(arg[0], when, EV_SPECIAL_CONTACT, arg):
+                return _HELD
+            if self.state[arg[0]] != 1:
+                return None
         if self.died_at is None:
-            assert self.ogre is not None
-            self.ogre.contact(self.now)
+            self._ogre_contact(self.now)
+        return None
 
     def _on_finish(self, when, arg):
         if self.casting is not None and arg == self.casting[2]:
@@ -801,13 +838,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _max_health(self, health):
         """A recorded change of your maximum health."""
-        # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
-        health += self.hp_shift
-        if self.health is not None and self.died_at is None:
-            self.health *= health / self.max_hp
-        self.max_hp = health
-        if self.healer:
-            self.healer.max_hp = health
+        self._set_max_health(health + self.hp_shift)
 
     def _special_block(self, arg, when):
         """A recorded block of a special attack: arg is (enemy index, shield spike follows) or None to resolve."""
@@ -883,5 +914,5 @@ _EVENT_HANDLERS = {
     EV_SPECIAL_BLOCK: Pull._on_special_block, EV_SPECIAL_REDOUBT: Pull._on_special_redoubt,
     EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
     EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
-    EV_WAKE: Pull._on_wake,
+    EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire,
 }
