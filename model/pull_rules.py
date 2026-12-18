@@ -135,6 +135,9 @@ JUSTICE_SEAL_PPM = 5.0
 # since). The count of instants to the next drain is geometric. A swing's seal damage, Consecration,
 # Retribution Aura, Holy Shield and the shield spike drew none, and a swing that lands with Reckoning's extra
 # attacks rolls once (86 of 383 such instants since 6 December, 22.5%).
+# Setup.values keys of steady item damage per second (physical, Holy, magic) on your target. Gear trials set them
+# to price the gear model's effect channels of the same names (gear_trials.ITEM_RATES).
+ITEM_RATE_KEYS = ("ITEM_DPS_PHYSICAL", "ITEM_DPS_HOLY", "ITEM_DPS_MAGIC")
 GRAVE_CHANCE = 0.20
 GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 logs is 14.99
 # Spell 1260198's tooltip: Shadow damage of 4% and a heal of 5% of your maximum health. Logs since
@@ -514,12 +517,26 @@ class PartyDamage:
         n = bisect_right(self.times, when)
         return (self.totals[n-1] if n else 0) + max(0, when - self.end) * self.tail_dps
 
-    def lethal_time(self, required):
-        n = bisect_left(self.totals, required)
-        if n < len(self.times):
-            return self.times[n]
-        if self.tail_dps > 0:
-            return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+    def lethal_time(self, required, now=0.0, rate=0.0):
+        """When the recorded damage plus `rate` per second from `now` first reaches `required` (cumulative)."""
+        if rate <= 0:
+            n = bisect_left(self.totals, required)
+            if n < len(self.times):
+                return self.times[n]
+            if self.tail_dps > 0:
+                return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+            return math.inf
+        # Between recorded steps the total grows at rate (and the tail after the recording); check each stretch.
+        knots = sorted({*self.times[bisect_right(self.times, now):], *([self.end] if self.end > now else [])})
+        a = now
+        for b in [*knots, math.inf]:
+            reached = self.delivered(a) + rate * (a - now)
+            if reached >= required:
+                return a
+            crossing = a + (required - reached) / (rate + (self.tail_dps if a >= self.end else 0.0))
+            if crossing < b:
+                return crossing
+            a = b
         return math.inf
 
 

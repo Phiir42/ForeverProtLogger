@@ -14,8 +14,8 @@ from model.pull_events import (
 from model.pull_healer import attacked_chance
 from model.pull_state import PullState
 from model.pull_rules import (
-    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
-    SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
+    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, ITEM_RATE_KEYS, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE,
+    REPENTANCE, SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
 )
 
 
@@ -167,6 +167,10 @@ class PullInit(PullState):
         # The buff-independent CONST_DPS is Touch of the Grave's average (config const_dps): a setup that rolls
         # the drain leaves it out.
         self.const_dps = 0.0 if setup.grave_chance else a["CONST_DPS"]
+        # Steady item damage per second, only in gear trials that price those effect channels
+        # (gear_trials.ITEM_RATES): physical damage meets the enemy's armor, magic damage makes physical threat.
+        self.item_dps = tuple(a.get(key, 0.0) for key in ITEM_RATE_KEYS)
+        self.item_rate = [0.0] * len(mobs)   # enemy health per second from steady item damage (_set_rates)
 
     def _init_start(self, start):
         """Your state when the pull opens: mana, cooldowns, seal, buffs and absorbs from start."""

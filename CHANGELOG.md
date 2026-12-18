@@ -2,6 +2,16 @@
 
 ## 2026-12-18
 
+- Steady item damage in gear scores comes from the event simulator: `gear_trials.item_rates` plays each band's
+  trials with 10 physical, Holy or magic damage per second added to your target (`pull_rules.ITEM_RATE_KEYS`), and
+  prices "Item physical damage per s", "Item Holy damage per s" and "Item magic damage per s" from the change. Physical item damage meets the enemy's armor and
+  magic item damage makes physical threat, as in the gear model. The item damage is credited with the group's
+  steady damage (`Pull._group`), the enemy's time of death includes it (`PartyDamage.lethal_time` with a rate),
+  and the group exposure count follows your threat rising with it, so none of these depend on how events split
+  the time. A "Health" effect is priced as Stamina per point
+  of health. The rate model still prices "Use healing per s" (proc heals already discounted for overhealing, and
+  self-damage as negative healing) and the other effect channels. Measurements are remade once
+  (`event-orders-7`).
 - Ogre Dominance stacks that expire at a second come off before any heal or hit at that second, not only before
   damage. An enemy's physical special attack held by a stun waits for the release without adding to the enemy's
   stun delay, so runs with and without Ogre Dominance delay the enemy's other actions alike. The exact group
