@@ -20,6 +20,15 @@
   18 December inputs) run on worker processes (`pipeline/sim_pool.py`): one fewer than the CPUs, at most 8, or
   `FPL_SIM_WORKERS`. The runs of each call are cut into pieces of consecutive seeds and come back in order, so every
   result is the same as before. The hit tables are classes instead of closures so that a sheet pickles.
+- Item effect channels priced on the event simulator (`gear_trials.ITEM_RATES`): "Threat (%)", "Incoming damage
+  (%)", "Enemy armor", "Extra attack chance", "Shield spike damage", "Movement speed (%)" (swim speed in water)
+  and "Use mana per pull" (mana restored before the first cast, within the cap: `Start.item_mana`). The simulator
+  reads each as a sheet value that is 0 on a plain sheet (`pull_init`): a threat multiplier, a multiplier on all
+  damage you take (`_absorb`), armor taken off each enemy, a chance of an extra melee attack per swing and shorter
+  movement stretches. Measurements are remade once (`event-orders-8`). The gear model still prices "Use healing per
+  s", "Use healing per pull", Cursed Murloc Eye, bare-hands weapon sheets, and a channel whose trial leaves a run
+  unfinished or measures no positive Stamina survival cost. Speed changes are priced against your worn speed: in water, worn swim speed adds to it
+  (`event_weights._as_measured`).
 - `tools/pending_jobs.py` records the PC jobs and reviews a Claude Code thread waits on, with the task it does
   meanwhile, in `.claude/pending-jobs.json` (not committed). The Stop hook in `.claude/settings.json` runs it and
   refuses to end a turn while a recorded job is open, unless the thread recorded why nothing independent is left.

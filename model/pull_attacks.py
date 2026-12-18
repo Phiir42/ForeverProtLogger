@@ -243,8 +243,10 @@ class YourAttacks(PullState):
             self.swing_waiting = True
             return
         self.swing_waiting = False
-        attacks = 1 + self.reck
+        extra = 1 if self.extra_attack and self.rng_extra.random() < self.extra_attack else 0
+        attacks = 1 + self.reck + extra
         self.counts["extra_attacks"] += self.reck
+        self.counts["item_extra_attacks"] += extra
         self.reck = 0
         landed = None
         for _ in range(attacks):

@@ -52,6 +52,7 @@ class EnemyActions(PullState):
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
     # ----- damage taken and healing -----
     def _absorb(self, amount, when, *, discrete=True):
+        amount *= self.incoming_pct          # INC_PCT: an item effect on all damage you take (pull_init)
         # Judgement pending worn logs: flat reductions follow armor and block and precede shield pools.
         # A continuous damage rate has no hit count. Never subtract a per-hit amount on each scheduler step.
         if discrete and self.item_reductions:

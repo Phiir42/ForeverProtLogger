@@ -27,36 +27,32 @@ Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auctio
 Open, in order:
 
 1. Finish retiring the rate model (`model/forever_prot_weights_model.py`, Chris's 17 December approval). Rotation
-   advice already runs on the event simulator, and gear scores price measured stats with `event_weights`. The rate
-   model still does this, found 17 December:
-   - item effect channels with no event curve, and bare-hands weapon comparisons (`event_weights.swaps` hands
-     them to `model_modes._unmeasured_swaps`, which calls `model()`);
+   advice runs on the event simulator, and gear scores price measured stats, the Retribution Aura, main-hand
+   curves, Stacking Stamina and the item effect channels in `gear_trials.ITEM_RATES` on it (`event_weights.swaps`).
+   The rate model still does this:
+   - "Use healing per s" and "Use healing per pull", bare-hands weapon comparisons and a channel whose trial leaves a
+     run unfinished or measures no positive Stamina survival cost (`event_weights.swaps` hands them to
+     `model_modes._unmeasured_swaps`). Healing mixes proc heals already discounted by `heal_efficiency`
+     (`item_effects._heal`), absorbs and self-damage as negative healing; on the simulator proc heals need gross
+     amounts applied to missing health, absorbs a pool, and self-damage hits
+     (PR 403 review: an absorb pool built from heals at full health hid hits and Retribution Aura);
+   - Cursed Murloc Eye: a band-wide simulator measurement loses each profile's Murloc share, which the gear model
+     prices per profile (`tests/test_cursed_eye.py`; PR 403 review). On the simulator it needs the share per
+     encounter profile, and `combatlog_pulls`' count of hits that can trigger it should name the same attacks;
+   - "Use mana per pull" is measured as one 200-mana step (`gear_trials.MANA_STEP`) and priced linearly; near the
+     mana cap an item's own amount (Satchel of Potions: 188) would price it exactly (PR 403 review suggestion);
    - the gear set search (`model/gear_sets.py`: threat-only swaps and the Stamina weight);
-   - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), enchant values
-     (`model/enchant_values.py`), consumable values and the `--general` weights;
+   - stat weights when an export has no `event_weights` (`model/encounter_scores.py`), consumable values and the
+     `--general` weights (`swap_values(general=True)`);
    - the shield calibration baseline (`model/rotation_calibration.py`) and `gear_trials`' rate rows;
    - defaults that other modules read from `ASSUMPTIONS`, `TALENTS` and `FIGHT` (`fpl_sections`, `fpl_build`,
      `pull_replay`, `gear_trials`, `live_encounters`, `rotation_character`).
-   Measured 17 December on the refresh's inputs (Maraudon snapshot 280 pooled with 36 Alcaz Prison pulls, 18,161
-   priced swaps over 13 profiles; `repo-audit/rate_share.py` in the project files wraps `event_weights.swaps`): the
-   rate model gives 93% of the absolute score value, 87% of it the Retribution Aura comparison alone (173 swaps,
-   values up to 242,798 Stamina equivalents, so its survival term breaks down; the addon uses these only in Speed
-   and Threat modes and when a profile has no event pick). Without the aura it gives 50%; weapon damage and speed
-   (`:wpn`) are priced wholly by it, and on many items its part and the event part have opposite signs.
-   Order: Retribution Aura's Stamina value moved first (its per-second `aura_effects` for Speed and Threat
-   modes is still the rate model's) main-hand damage and speed second (`gear_trials.weapon_curves`) and Krol'dok's Stacking Stamina
-   third (`gear_trials.ogre_dominance`). On 18 December the rate model gave 30% of the absolute score value, most
-   of the rest in use healing and item damage procs (`repo-audit/rate_channels.py`), which moved fourth with
-   Health (`gear_trials.item_rates`). "Use healing per s" stays with the rate model for now: it mixes proc heals
-   already discounted by `heal_efficiency` (`item_effects._heal`), equip healing, absorbs and self-damage as
-   negative healing, so moving it needs gross proc heals, self-damage as damage taken and steady healing applied
-   against continuous damage in the simulator. Then move the other
-   effect channels, the set search, enchants and consumables to paired event trials one at a time,
-   each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
-   defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.
-   Steady enemy damage (`Mob.other_dps`, no live trial sets it) is still split-dependent: an extra event changes
-   lowest health with a steady healer rate and the group exposure count (`tests/test_sim_invariants.py` leaves it
-   out); make `_continuous_damage` and steady healing exact before any trial uses it.
+   Move each to paired event trials with a before and after score table (Chris, 16 December) and an unchanged
+   accuracy benchmark; then move the defaults into register-backed config and delete the module. `talent_path.py`
+   goes with its talent fights. Steady enemy damage (`Mob.other_dps`, no live
+   trial sets it) is still split-dependent: an extra event changes lowest health with a steady healer rate and the
+   group exposure count (`tests/test_sim_invariants.py` leaves it out); make `_continuous_damage` and steady
+   healing exact before any trial uses it.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).

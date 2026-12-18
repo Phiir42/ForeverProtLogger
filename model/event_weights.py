@@ -42,6 +42,25 @@ def change_at(points, amount):
     return left[1], left[2]
 
 
+# Channels priced as another: swim speed counts as run speed in a fight in water (model_modes.in_water).
+SAME_AS = {"Swim speed (%)": "Movement speed (%)"}
+
+
+def _as_measured(name, amount, inputs, total):
+    """(measured channel, amount in its units) for a change priced from a measured channel, or None."""
+    a = inputs["ASSUMPTIONS"]
+    channel = name if name in total else SAME_AS.get(name)
+    if channel == "Movement speed (%)" and channel in total:
+        # gear_trials measures speed as a step over the recorded movement, which the simulator scales by
+        # 100 / (100 + step). At worn speed MOVE_PCT (land, or land plus swim speed in water: model_modes.in_water)
+        # a change of x points takes MOVE_PCT / (MOVE_PCT + x) as long, the measured step at 100 * x / MOVE_PCT.
+        return channel, amount * 100 / a.get("MOVE_PCT", 100.0)
+    if channel in total:
+        return channel, amount
+    if name == "Health":
+        # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
+        return "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])
+    return None
 WEAPON_FIELDS = {"W_MIN", "W_MAX", "SPEED", "W_SPEED"}
 
 
@@ -95,14 +114,10 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
                 s, t = change_at(points, amount)
                 value += s + inputs["ASSUMPTIONS"]["LAM"] * t
                 cost += s
-            elif name in total:
-                value += amount * total[name]
-                cost += amount * defensive[name]
-            elif name == "Health":
-                # Stamina's measured price per point of the health it gives (stat_changes.stat_steps).
-                per = amount / (inputs["ASSUMPTIONS"]["HP_PER_STA"] * inputs["ASSUMPTIONS"]["KINGS"])
-                value += per * total["Stamina"]
-                cost += per * defensive["Stamina"]
+            elif priced := _as_measured(name, amount, inputs, total):
+                channel, per = priced
+                value += per * total[channel]
+                cost += per * defensive[channel]
             else:
                 rest[name] = amount
         move = weapon_change(inputs["CHAR"], chars[key]) if curves and key in chars else None
