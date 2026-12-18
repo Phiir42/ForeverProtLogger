@@ -79,6 +79,22 @@ class EnemyActions(PullState):
             amount -= used
         return amount
 
+    def _ogre_contact(self, now):
+        """A contact that can gain an Ogre Dominance stack. With health per stack set, maximum health follows the
+        stacks that are up: a gained stack adds to maximum and current health, and stacks that expired come off at
+        the next contact (within seconds while enemies swing), with current health kept at or below the maximum."""
+        ogre = self.ogre
+        assert ogre is not None
+        ogre.contact(now)
+        per = ogre.effect.health
+        if not per:
+            return
+        up = ogre.stacks if now < ogre.expires else 0
+        change, ogre.counted = up - ogre.counted, up
+        self.max_hp += per * change
+        if self.health is not None:
+            self.health = min(self.max_hp, self.health + per * max(0, change))
+
     def _take(self, amount, kind, when):
         if amount <= 0:
             return
@@ -375,7 +391,7 @@ class EnemyActions(PullState):
         if outcome == "crit" and self.setup.crit_reflect and amount > 0:
             self._deal(i, min(self.setup.crit_reflect * amount, 0.5 * self.max_hp), "eye")
         if self.ogre and self.died_at is None:
-            self.ogre.contact(now)
+            self._ogre_contact(now)
         if blocked and self.setup.resolve:
             self._resolve()
         mine["taken"] += amount

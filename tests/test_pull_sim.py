@@ -253,6 +253,30 @@ class Rules(unittest.TestCase):
         self.assertEqual((state.stacks, state.gains), (1, 2))
         self.assertEqual(state.stack_seconds(36), 19 + 33 * 20 + 1)
 
+    def test_ogre_health_per_stack_raises_health_only_when_set(self):
+        enc = ps.Encounter(mobs=mobs(swing_times=(1, 4, 7), swing_outcomes=("hit",) * 3), max_seconds=8,
+                           heal_per_second=0)
+        start = ps.Start(mana=0, seal=None, health=1000)
+        runs = [one(setup(char=dict(HP=1000), ogre=ogre), enc, start)
+                for ogre in (None, ps.Ogre(3), ps.Ogre(3, health=15))]
+        # Replays (health 0) keep the recorded maximum; a priced trial gains 15 per stack after each hit lands.
+        self.assertEqual(runs[1].health_min, runs[0].health_min)
+        self.assertAlmostEqual(runs[2].health_min - runs[0].health_min, 30)
+        self.assertEqual(runs[2].counts["ogre_gains"], 3)
+
+    def test_expired_ogre_stacks_take_their_health_off_at_the_next_contact(self):
+        from types import SimpleNamespace
+        from model.pull_incoming import EnemyActions
+        sim = SimpleNamespace(ogre=ps.OgreState(ps.Ogre(3, health=15)), max_hp=1000, health=1000)
+        for now in (1, 4):
+            EnemyActions._ogre_contact(sim, now)
+        self.assertEqual((sim.max_hp, sim.health), (1030, 1030))
+        EnemyActions._ogre_contact(sim, 40)          # both stacks expired at 34; this contact starts one
+        self.assertEqual((sim.max_hp, sim.health), (1015, 1015))
+        sim.health = 500
+        EnemyActions._ogre_contact(sim, 41)          # on the 3 s cooldown: nothing changes
+        self.assertEqual((sim.max_hp, sim.health), (1015, 500))
+
     def test_ogre_counts_a_full_block_and_physical_special_but_not_a_parry(self):
         s = setup(ogre=ps.Ogre(3))
         enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 4, 7), swing_outcomes=("block", "parry", "hit")),

@@ -349,12 +349,15 @@ def item_procs(effects, weapon_speed, defaults=None):
 
 @dataclass(frozen=True)
 class Ogre:
-    """Ogre Dominance at pull start. The five-piece tooltip gives 30 seconds and 20 stacks."""
+    """Ogre Dominance at pull start. The five-piece tooltip gives 30 seconds and 20 stacks. health is the maximum
+    health one stack adds (1 Stamina); replays leave it 0 because their recorded maximum health already has the
+    stacks, and a priced gear trial sets it (gear_trials.ogre_dominance)."""
     cooldown: float
     stacks: int = 0
     age: float = 0.0
     duration: float = 30.0
     cap: int = 20
+    health: float = 0.0
 
 
 class OgreState:
@@ -367,6 +370,7 @@ class OgreState:
         self.expires = effect.duration - effect.age
         self.last = self.area = 0.0
         self.gains = 0
+        self.counted = effect.stacks if effect.health else 0   # stacks in maximum health (EnemyActions._ogre_contact)
 
     def stack_seconds(self, now):
         return self.area + self.stacks * max(0.0, min(now, self.expires) - self.last)

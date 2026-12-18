@@ -740,8 +740,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _on_special_contact(self, when, arg):
         if self.died_at is None:
-            assert self.ogre is not None
-            self.ogre.contact(self.now)
+            self._ogre_contact(self.now)
 
     def _on_finish(self, when, arg):
         if self.casting is not None and arg == self.casting[2]:

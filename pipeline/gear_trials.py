@@ -257,11 +257,16 @@ STACKING = "Stacking Stamina"
 
 
 def ogre_dominance(cases, play, effects):
-    """(survival, threat) of Krol'dok Battlegear's five-piece bonus, Ogre Dominance (1 Stamina a stack, OgreState),
-    added to sheets without it, in the units of stat_weights' effects, or None when a run has no time to death. The
-    live sheets never carry the bonus, so a swap that loses it is priced as the same gain with its sign turned."""
+    """(survival, threat) of Krol'dok Battlegear's five-piece bonus, Ogre Dominance (1 Stamina a stack, its health
+    applied as stacks rise and expire in EnemyActions._ogre_contact), added to sheets without it, in the units of
+    stat_weights' effects, or None when a run has no time to death. The live sheets never carry the bonus, so a swap
+    that loses it is priced as the same gain with its sign turned."""
     from pipeline.defense_observations import OGRE_ICD_MS
-    row = play([(w, (replace(case, ogre=ps.Ogre(OGRE_ICD_MS / 1000)), enc, start)) for w, (case, enc, start) in cases])
+
+    def worn(case):
+        health = case.values["HP_PER_STA"] * case.values["KINGS"]
+        return replace(case, ogre=ps.Ogre(OGRE_ICD_MS / 1000, health=health))
+    row = play([(w, (worn(case), enc, start)) for w, (case, enc, start) in cases])
     return effects(row, 1.) if row["survival"] > 0 else None
 
 
