@@ -54,8 +54,8 @@ Chris owns the project and plays the character. These rules come from his decisi
 
 Workflow:
 
-- Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and
-  the [independent review](REVIEW.md) found no failure left open. Report what was merged afterwards. Don't post
+- Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
+  on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what was merged afterwards. Don't post
   approval requests for merges.
 - Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
   passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
@@ -142,6 +142,14 @@ the pull request opening, and small changes merged within 15 minutes.
   another review.
 - One complete mechanic per pull request, branched from master. Don't start a pull request on top of one still in
   review.
+- Say in the pull request what it changes in game: which advice, score or display, and on what evidence. Work that
+  changes nothing in game takes the light route below or waits behind work that does.
+- Pick the route by what the change can affect. Light route: docs, tests, CI, tools, and model or pipeline changes
+  whose generated tables come out byte-identical on the staged inputs; these merge on `gate` and your own review of
+  the diff, with no independent review and no score build. Full route: a change to the advice, a score or the addon's
+  Lua gets the independent review and one before/after score build. A Python change under `model/` or `pipeline/`
+  takes the light route only when the before/after build shows identical tables; say so in the pull request.
+- Run before/after score builds in the cloud on the staged inputs, beside the review, not on the PC.
 
 - Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
   request that it fails without the fix. This includes every failure a review reports.
@@ -159,7 +167,7 @@ the pull request opening, and small changes merged within 15 minutes.
 
 ## Review
 
-Every pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex
+Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex
 (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews Codex's.
 The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
 on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure.

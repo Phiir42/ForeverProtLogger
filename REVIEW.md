@@ -1,6 +1,7 @@
 # Reviewing a pull request
 
-Every pull request into `master` gets one independent review before it merges. The reviewer is a fresh agent of the
+Every pull request on the full route ([AGENTS.md](AGENTS.md), "Fixing bugs") gets one independent review before it
+merges; a light-route change merges on `gate` and the author's own review. The reviewer is a fresh agent of the
 other kind, given only the pull request, so it reads the code without the author's reasoning:
 
 | Author | Reviewer |
@@ -19,8 +20,8 @@ sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
 
 The script checks the pull request's head out in its own worktree (`C:\CharacterExport-review-<number>`), so the PC
 service's checkout never changes, gives the reviewer the prompt below, and posts the report as a comment on the pull
-request (the report is also kept in `inputs/review/pr-<number>.md`). A Codex review can take half an hour; run it in
-the background. After the merge, `sh tools/review.sh --cleanup <number>` removes the worktree. The author fixes every
+request (the report is also kept in `inputs/review/pr-<number>.md`). A Codex review takes about 4 minutes (up to 8 in
+December); run it in the background. After the merge, `sh tools/review.sh --cleanup <number>` removes the worktree. The author fixes every
 failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
 ## What counts as a failure

@@ -35,13 +35,16 @@ git -C "$WT" checkout -q --detach "review-pr-$PR" || { echo "could not check out
 HEAD=$(git -C "$WT" rev-parse --short HEAD); BASE=$(git -C "$WT" merge-base HEAD origin/master | cut -c1-7)
 # Earlier reviews of this pull request, so the reviewer can say which failures a later fix caused (REVIEW.md).
 EARLIER="${REPORT%.md}-earlier.md"
-gh api "repos/Phiir42/ForeverProtLogger/issues/$PR/comments?per_page=100" \
-  --jq '.[] | select(.body | startswith("Independent review of")) | .body + "\n\n---\n"' > "$EARLIER" 2>/dev/null \
-  || : > "$EARLIER"
-if [ -s "$EARLIER" ]; then
-  SEEN="The earlier reviews of this pull request are in $EARLIER."
+if gh api --paginate "repos/Phiir42/ForeverProtLogger/issues/$PR/comments?per_page=100" \
+  --jq '.[] | select(.body | startswith("Independent review of")) | .body + "\n\n---\n"' > "$EARLIER"; then
+  if [ -s "$EARLIER" ]; then
+    SEEN="The earlier reviews of this pull request are in $EARLIER."
+  else
+    SEEN="This pull request has no earlier review."
+  fi
 else
-  SEEN="This pull request has no earlier review."
+  : > "$EARLIER"
+  SEEN="The earlier reviews of this pull request could not be read from GitHub; treat every failure as new."
 fi
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
 in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md

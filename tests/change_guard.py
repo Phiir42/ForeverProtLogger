@@ -16,8 +16,20 @@ CODE = ("model/", "pipeline/")
 TRAILER = "No-test-change:"
 
 
-def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+def git(*args, root=ROOT):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
+
+
+def changes(base, root=ROOT):
+    """(changed paths, commit messages) from base to HEAD. Paths are read NUL-separated, so names with spaces or
+    non-ASCII letters arrive whole. A failed git command raises RuntimeError rather than reading as no change."""
+    out = []
+    for args in (("diff", "--name-only", "-z", f"{base}...HEAD"), ("log", "--format=%B%x00", f"{base}..HEAD")):
+        result = git(*args, root=root)
+        if result.returncode:
+            raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+        out.append([part for part in result.stdout.split("\0") if part.strip()])
+    return out[0], out[1]
 
 
 def missing_tests(paths, messages):
@@ -43,8 +55,11 @@ def main(argv):
     if git("cat-file", "-e", f"{base}^{{commit}}").returncode:
         print(f"Base commit {base} is not in this checkout; cannot check the change.")
         return 1
-    paths = git("diff", "--name-only", f"{base}...HEAD").stdout.split()
-    messages = git("log", "--format=%B%x00", f"{base}..HEAD").stdout.split("\0")
+    try:
+        paths, messages = changes(base)
+    except RuntimeError as exc:
+        print(exc)
+        return 1
     code = missing_tests(paths, messages)
     for path in code:
         print(f"{path} changed with no test change and no '{TRAILER} <reason>' line in a commit message")

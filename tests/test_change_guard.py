@@ -1,5 +1,8 @@
 """tests/change_guard.py: model and script changes come with a test change or a stated reason."""
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import checkout_paths  # noqa: F401
 import change_guard as cg
@@ -18,6 +21,36 @@ class ChangeGuard(unittest.TestCase):
 
     def test_other_files_need_nothing(self):
         self.assertEqual(cg.missing_tests(["docs/x.md", "addon/ForeverProtLogger/Core.lua", "model/x.yaml"], []), [])
+
+
+class ChangedPaths(unittest.TestCase):
+    def repo(self):
+        root = Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(["git", *a], cwd=root, check=True, capture_output=True)
+        run("init", "-q")
+        run("config", "user.email", "t@example.invalid")
+        run("config", "user.name", "t")
+        (root / "a.txt").write_text("a")
+        run("add", ".")
+        run("commit", "-qm", "base")
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+        (root / "pipeline").mkdir()
+        (root / "pipeline" / "a b.py").write_text("x = 1\n")
+        (root / "pipeline" / "caf\u00e9.py").write_text("x = 1\n")
+        run("add", ".")
+        run("commit", "-qm", "change")
+        return root, base
+
+    def test_names_with_spaces_and_other_letters_are_read_whole(self):
+        root, base = self.repo()
+        paths, _ = cg.changes(base, root)
+        self.assertEqual(sorted(paths), ["pipeline/a b.py", "pipeline/caf\u00e9.py"])
+        self.assertEqual(cg.missing_tests(paths, ["change"]), sorted(paths))
+
+    def test_a_failed_git_command_stops_the_check(self):
+        root, _ = self.repo()
+        with self.assertRaises(RuntimeError):
+            cg.changes("0123456789abcdef0123456789abcdef01234567", root)
 
 
 if __name__ == "__main__":
