@@ -128,6 +128,25 @@ and lowest health are the survival scores.
 - Keep local game logs, SavedVariables and generated `inputs/` data out of commits and review packets: the repository
   is public. Tests use the anonymised fixtures under `tests/fixtures/`.
 
+## Fixing bugs
+
+These rules exist because review rounds on the PC take up to an hour each, and in December most repeated rounds
+found bugs that the previous fix had introduced. The target is one review round per pull request.
+
+- Write the test first. A bug fix starts with a test that fails on the current code; say in the commit or pull
+  request that it fails without the fix. This includes every failure a review reports.
+- A change to a simulator, scoring or data-format mechanic ships with tests of its invariants before the pull request
+  opens: unrelated events (an extra wake) leave every result unchanged; paired trials with and without the change
+  differ only by it; a new data format keeps the rows the old one had; a value that a cache stores is rebuilt when
+  its inputs change.
+- Before pushing a fix, list every reader of each field or function the fix changes and check each one, and look for
+  the same kind of bug in the rest of the mechanic, not only the reported case.
+- When a part of a pull request keeps failing review, take it out into its own pull request instead of patching it
+  again.
+- CI refuses a pull request that changes Python under `model/` or `pipeline/` without changing a file under `tests/`,
+  unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
+- Run the before/after score build on the PC once per pull request, on the head the review passed.
+
 ## Review
 
 Every pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md): Codex

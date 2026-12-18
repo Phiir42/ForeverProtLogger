@@ -2,6 +2,11 @@
 
 ## 2026-12-18
 
+- AGENTS.md "Fixing bugs": a fix starts with a test that fails without it, a changed mechanic ships with tests of its
+  invariants, and a part that keeps failing review moves to its own pull request. CI refuses a pull request that
+  changes Python under `model/` or `pipeline/` without a test change or a `No-test-change:` reason
+  (`tests/change_guard.py`). `tools/review.sh` gives the reviewer the earlier reviews of the pull request, and
+  REVIEW.md asks it to mark failures that a later fix caused.
 - Ogre Dominance stacks that expire at a second come off before any heal or hit at that second, not only before
   damage. An enemy's physical special attack held by a stun waits for the release without adding to the enemy's
   stun delay, so runs with and without Ogre Dominance delay the enemy's other actions alike. The exact group

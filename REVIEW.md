@@ -46,6 +46,11 @@ not hold up a merge.
   changed.
 - Report each failure with its file and line, the input or situation that triggers it, and what happens. A failure
   with no file and line, or no way to trigger it, is a suggestion.
+- When an earlier review of the same pull request exists, say for each failure whether a fix made after that review
+  caused it. Mark it "Caused by an earlier fix" with the commit. It is a failure of the author's process as well as
+  of the code ([AGENTS.md](AGENTS.md#fixing-bugs)), and the repeat-bug audit counts it.
+- Check that every failure fixed since an earlier review came with a test that fails without the fix, and that a
+  `No-test-change:` reason in a commit message is true.
 - List what was run and its result, and what could not be checked (in-game behaviour, the PC's game data).
 - Do not edit the branch. The author makes the changes.
 
