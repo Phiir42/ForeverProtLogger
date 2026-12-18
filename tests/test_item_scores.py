@@ -733,8 +733,8 @@ class ItemScoresTest(unittest.TestCase):
         # 1/30 procs a second x 112 = 3.73 magic damage a second x 0.5
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 / 30 * 0.5 - 3, places=1)
         lines = self.render(link, texts=["Proc sword", "Equip: Chance on block to heal yourself for 40."])
-        # every block (0.3 a second) x 40 x 60% x 0.8
-        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.6 * 0.8 - 3, places=1)
+        # The measured weight already includes overhealing.
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.8 - 3, places=1)
         lines = self.render(link, texts=["Proc sword", "Use: Increases Stamina by 40 for 20 sec. (2 Min Cooldown)"])
         # used in 80/120 of pulls, up 20 of 40 s
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * (80 / 120) * 0.5 - 3, places=1)

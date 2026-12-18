@@ -23,6 +23,36 @@ def inputs():
                 ASSUMPTIONS=dict(LAM=2), event_weights=dict(survival=survival, threat=threat))
 
 
+class OutcomeChanges(unittest.TestCase):
+    def test_resistance_curve_eye_and_missing_measurements(self):
+        d = inputs()
+        d["ASSUMPTIONS"]["MURLOC_SHARE"] = .25
+        d["event_weights"].update(outcomes={"spells": [0, 0, -100, 0], "swings": [0, 0, -50, 0],
+                                            item_lines.EYE_HIT: [2, 1, 0, 0]},
+                                  outcome_curves={"Hit (1%)": [(0, 0, 0, 0, 0), (2, 4, 2, 0, 6)]})
+        changes = {"all": {"Fire resistance": 20, "Hit (1%)": 1, "Cursed Murloc Eye": 1},
+                   "partial": {"Hit (1%)": 1, "missing": 1}}
+        result = event_weights.outcomes(model, d, changes)
+        self.assertEqual(set(result), {"all"})
+        threat, damage, taken, spent = result["all"]
+        self.assertEqual((threat, damage, spent), (9, 4.5, 3))
+        before = model.resist_mean(100, 50)
+        self.assertAlmostEqual(taken, -50 * (model.resist_mean(120, 50) - before) / (1 - before))
+
+    def test_weapon_and_bare_hands_add_to_stat_changes(self):
+        d = inputs()
+        char = d["CHAR"]
+        char.update(W_MIN=40, W_MAX=60, SPEED=2)
+        d["event_weights"].update(outcomes={"Stamina": [0, 0, -1, 0], "bare_hands": [-9, -8, 0, -4]},
+                                  weapon_outcomes=dict(damage=[(0, 0, 0, 0, 0), (1, 2, 1, 0, 0)],
+                                                       speed=[(0, 0, 0, 0, 0), (1, 0, 0, 0, 2)]))
+        sheets = {1: dict(char, W_MIN=120, W_MAX=180, SPEED=4), 2: dict(char, UNARMED=True)}
+        result = event_weights.outcomes(model, d, {k: {"Stamina": 2} for k in sheets}, sheets)
+        self.assertEqual(result[2], [-9, -8, -2, -4])
+        for got, expected in zip(result[1], [2 * math.log(1.5), math.log(1.5), -2, 2 * math.log(2)]):
+            self.assertAlmostEqual(got, expected)
+
+
 class Prices(unittest.TestCase):
     def test_only_unfinished_encounters_fall_back_to_cumulative_analytical_scores(self):
         from types import SimpleNamespace
@@ -238,7 +268,30 @@ class WeaponCurves(unittest.TestCase):
         for key in ("W_MIN", "W_MAX", "SPEED", "W_SPEED"):
             self.assertAlmostEqual(sheet[key], expected[key], msg=key)
 
-    def test_bare_hands_is_measured_without_holy_strike(self):
+    def test_stat_weights_removes_only_holy_strike_for_the_unarmed_trial(self):
+        from types import SimpleNamespace
+        case = replace(setup(), char=dict(setup().char, **self.CHAR))
+        trial = (case, ps.Encounter(mobs=mobs()), ps.Start(mana=100))
+        row = dict(survival=1, value=1, threat=1, dps=1, taken=1, seconds=1, spend=1)
+        choice = dict(priority=[ps.STRIKE, "other"], reserve=42)
+        live = gear_trials.live_encounters
+        with (patch.object(gear_trials.enemy_lifetimes, "dynamic_case", return_value=trial),
+              patch.object(live, "healed", return_value=trial),
+              patch.object(live, "measure", side_effect=[row, dict(row, survival=.9), dict(row, dps=.5)]),
+              patch.object(gear_trials, "_damage_share", return_value=1),
+              patch.object(model, "stat_steps", return_value={"Stamina": ({"HP": 10}, 10)}),
+              patch.object(gear_trials, "weapon_curves", return_value=None),
+              patch.object(live, "worn_devotion", return_value=0),
+              patch.object(gear_trials, "retribution_aura", side_effect=StopIteration)):
+            with self.assertRaises(StopIteration):
+                gear_trials.stat_weights(SimpleNamespace(model=model), {"shapes": [{}]}, {}, case, choice, 1)
+            normal, stamina, bare = live.measure.call_args_list
+            self.assertEqual(normal.args[1], ((ps.STRIKE, "other"), 42))
+            self.assertEqual(stamina.args[1:], normal.args[1:])
+            self.assertEqual(bare.args[1], (("other",), 42))
+            self.assertEqual(bare.args[2:], normal.args[2:])
+
+    def test_bare_hands_uses_unarmed_speed(self):
         orders = []
 
         def play(trials):

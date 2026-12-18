@@ -1,8 +1,7 @@
-"""Compare the optimizer with independent whole-loadout model runs."""
-import math
+"""Check complete loadouts against measured changes and the unmeasured fallback."""
 import unittest
 
-from test_encounter_scores import item
+from test_encounter_scores import item, measured_items
 from test_model_modes import inputs_file, m
 from model.encounter_scores import score_profile
 from model import model_modes as mm
@@ -45,6 +44,7 @@ class GearSets(unittest.TestCase):
         for candidate in [*self.items["bags"], *self.items["bank"]]:
             candidate.update(link=f"item:{candidate['item_id']}", set_id=77, set_name="Test", set_lines=[
                 dict(text="(3) Set: Stamina", stats={"Stamina": 20})])
+        measured_items(self.data)
         plan = self.score()
         self.assertTrue(plan["exact"])
         self.assertEqual(plan["tested"], 7)
@@ -62,6 +62,14 @@ class GearSets(unittest.TestCase):
         rows = [r for r in self.score()["copies"] if r["goal"] == "balanced"]
         self.assertEqual(len(rows), 3)
         self.assertTrue(all(r["fallback"] == 0 and r["best"] == plan["delta"] for r in rows))
+
+    def test_missing_outcomes_do_not_claim_zero_threat_change(self):
+        from pipeline import score_tables
+        self.back.update(link="item:12", stats={"Stamina": 10})
+        plan = self.score()
+        uses = score_tables.selected_loadouts([dict(label="Boss", gear=plan)])
+        line = uses[score_tables.item_key("item:12")]["details"][0]
+        self.assertIn("threat unavailable", line)
 
     def test_small_mana_changes_retain_the_sign(self):
         from model import gear_sets
@@ -92,12 +100,12 @@ class GearSets(unittest.TestCase):
         row, = plan["copies"]
         self.assertEqual((row["goal"], row["best"], row["fallback"]), ("mana", 30, 15))
 
-    def test_nonfinite_survival_still_compares_damage(self):
+    def test_measured_damage_is_independent_of_rate_model_absorbs(self):
         self.back["stats"] = {"Spell power": 30}
-        plan = score_profile(m, self.data, {"ABSORB_EFF": 100, "PHYS_SHARE": 1},
+        plan = score_profile(m, measured_items(self.data), {"ABSORB_EFF": 100, "PHYS_SHARE": 1},
                              self.pulls, sets_only=True)
-        self.assertNotIn("balanced", plan["objectives"])
-        self.assertNotIn("survival", plan["objectives"])
+        self.assertEqual(plan["objectives"]["balanced"]["slots"], [])
+        self.assertEqual(plan["objectives"]["survival"]["slots"], [])
         self.assertEqual(plan["objectives"]["damage"]["slots"], [15])
         self.assertEqual(plan["objectives"]["threat"]["slots"], [15])
 
@@ -106,21 +114,14 @@ class GearSets(unittest.TestCase):
             candidate.update(set_id=77, set_name="Test", set_lines=[
                 dict(text="(2) Set: Stamina", stats={"Stamina": 14}),
                 dict(text="(2) Set: Proc")])
+        measured_items(self.data)
         plan = self.score()
         self.assertEqual(plan["tested"], 3)
         self.assertEqual(plan["slots"], [15, 3])
         self.assertIn("Gain Test (2) Set: Proc (outside score)", plan["lines"])
         self.assertIn("Mantle (bank)", " ".join(plan["lines"]))
-        expected, ttd = [], []
-        d = mm.merged(m, self.data, "buff_independent")[0]
-        for start, length in self.pulls:
-            base = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=d["ASSUMPTIONS"],
-                           START_MANA=start, T_PULL=length, swaps={"pair": {"Stamina": 12}})
-            pair = base["swaps"]["pair"]
-            expected.append(pair["value"])
-            ttd.append(100 * math.expm1((pair["ln_ttd"] - base["ln_ttd"]) / 100))
-        self.assertAlmostEqual(plan["delta"], sum(expected) / 2)
-        self.assertAlmostEqual(plan["survival_pct"], sum(ttd) / 2)
+        self.assertAlmostEqual(plan["delta"], 12)
+        self.assertAlmostEqual(plan["survival"], 12)
 
     def test_pair_loses_two_thresholds(self):
         for old in self.items["equipped"]:
@@ -166,6 +167,6 @@ class GearSets(unittest.TestCase):
         d = mm.merged(m, self.data, "buff_independent")[0]
         char = mm.weapon_char(d["CHAR"], old["weapon"], new["weapon"])
         self.assertEqual(plan["slots"], [15, 16])
-        self.assertGreater(plan["threat_pct"], 0)
+        self.assertNotIn("threat", plan["objectives"])
         self.assertAlmostEqual(plan["delta"], mm.swap_values(
             m, d, self.pulls, {0: {"Stamina": 7}}, {0: char}, general=False)[0])

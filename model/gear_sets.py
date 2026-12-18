@@ -224,8 +224,8 @@ class _PlanScorer:
             if weapon is not None:
                 sheets[k] = mm.weapon_char(self.chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
         survival: dict[object, float] = {}
-        values = mm.swap_values(self.model, self.inputs, self.pulls, changes, sheets, general=False,
-                                survival=survival) if changes else {}
+        values = mm.item_values(self.model, self.inputs, self.pulls, changes, sheets, general=False,
+                               survival=survival) if changes else {}
         moved = event_weights.outcomes(self.model, self.inputs, changes, sheets) if changes else {}
         return [(plan, _metrics(values.get(k), survival.get(k), moved.get(k), self.reference))
                 for k, plan in enumerate(plans)]
@@ -327,4 +327,4 @@ def describe(plan, metrics, worn, data, a, has_candidates):
         lines.extend(_swap_lines(plan, worn, data, a))
     else:
         lines.append("Keep equipped gear." if has_candidates else "No eligible swaps.")
-    return dict(**values, threat_pct=values.get("threat", 0.0), slots=[o["slot"] for o in plan], lines=lines)
+    return dict(**values, slots=[o["slot"] for o in plan], lines=lines)

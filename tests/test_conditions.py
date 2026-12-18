@@ -56,8 +56,8 @@ class Value(unittest.TestCase):
         self.assertEqual(measured["bleed_dps"]["Single boss"], 75 / 12.5)
         conditions.load(measured)
         line = ie.parse("Equip: Reduces the hit chance of Bleed effects against you by 10%.")
-        self.assertAlmostEqual(ie.stats_for(line, {"boss": True})["Use healing per s"], .6)
-        self.assertFalse(ie.stats_for(line, {"boss": False}).get("Use healing per s"))
+        self.assertAlmostEqual(ie.stats_for(line, {"boss": True})["Absorb per s"], .6)
+        self.assertFalse(ie.stats_for(line, {"boss": False}).get("Absorb per s"))
 
     def test_nothing_measured_counts_nothing(self):
         conditions.load({})

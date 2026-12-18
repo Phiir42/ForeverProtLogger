@@ -159,7 +159,7 @@ class ScorePipeline(unittest.TestCase):
         gear = "\n".join(game.slash("/fpl gear"))
         self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
         self.assertIn("Old Drape -> New Drape (bags)", gear)
-        self.assertIn("time to death", gear)
+        self.assertIn("Stamina equivalents, survival", gear)
         self.assertIn("loadouts scored: 1", gear)
         survival = " ".join(game.slash("/fpl gear survival overseer mugg"))
         self.assertIn("Overseer Mugg", survival)

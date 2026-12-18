@@ -432,7 +432,7 @@ def selected_loadouts(profiles):
                 line += f", survival {choice['survival']:+.2f} Stamina equivalents"
             else:
                 line += ", survival unavailable"
-            line += f", threat {choice['threat_pct']:+.1f}%"
+            line += f", threat {choice['threat']:+.1f}%" if "threat" in choice else ", threat unavailable"
             if not gear["exact"]:
                 line += " (limited search)"
             for link, name in pieces:

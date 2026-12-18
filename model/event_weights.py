@@ -163,6 +163,16 @@ def swaps(model, inputs, pulls, changes, chars, survival, remaining):
 BARE_HANDS = "bare_hands"     # gear_trials.BARE_HANDS: the outcomes key of the bare-hands measurement
 
 
+def _weapon_outcomes(char, new, measured, table):
+    if _bare_hands(char, new):
+        return [table.get(BARE_HANDS)]
+    move = weapon_change(char, new)
+    curves = measured.get("weapon_outcomes")
+    if not move or not curves:
+        return [None]
+    return [along(curves[axis], amount) for axis, amount in zip(("damage", "speed"), move)]
+
+
 def outcomes(model, inputs, changes, chars=None):
     """{key: [threat per s, damage per s, damage taken per s, mana spent per pull]}: what each change does to the
     simulated pulls, from the same measurements and conversions as swaps, summed linearly (gear_trials.OUTCOMES). A
@@ -170,9 +180,10 @@ def outcomes(model, inputs, changes, chars=None):
     measured = inputs.get("event_weights") or {}
     table = measured.get("outcomes") or {}
     a, char, fight = inputs["ASSUMPTIONS"], inputs["CHAR"], inputs["FIGHT"]
-    total = {k: None for k in table}
     fixed = a.get("FIXED_STACKS")
     out = {}
+    outcome_curves = measured.get("outcome_curves") or {}
+    chars = chars or {}
 
     def scaled(name, amount):
         return [amount * x for x in table[name]] if name in table else None
@@ -194,22 +205,16 @@ def outcomes(model, inputs, changes, chars=None):
                 parts.append(scaled("Stamina", amount * fixed))
             elif name in table and (name in measured.get("auras", {}) or name in measured.get("bonuses", {})):
                 parts.append(scaled(name, amount))
-            elif points := (measured.get("outcome_curves") or {}).get(name):
+            elif points := outcome_curves.get(name):
                 parts.append(list(change_at(points, amount)))
-            elif priced := _as_measured(name, amount, inputs, total):
+            elif priced := _as_measured(name, amount, inputs, table):
                 channel, per = priced
                 parts.append(scaled(channel, per))
             else:
                 parts.append(None)
-        new = (chars or {}).get(key)
+        new = chars.get(key)
         if new is not None:
-            if _bare_hands(char, new):
-                parts.append(scaled(BARE_HANDS, 1.))
-            elif (move := weapon_change(char, new)) and measured.get("weapon_outcomes"):
-                for axis, amount in zip(("damage", "speed"), move):
-                    parts.append(list(along(measured["weapon_outcomes"][axis], amount)))
-            else:
-                parts.append(None)
+            parts.extend(_weapon_outcomes(char, new, measured, table))
         if all(p is not None for p in parts):
             out[key] = [sum(p[i] for p in parts) for i in range(4)] if parts else [0.0] * 4
     return out

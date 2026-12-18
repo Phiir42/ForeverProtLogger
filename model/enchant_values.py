@@ -102,7 +102,7 @@ def _score_swaps(model, base, pulls, swaps, chars, score):
 
 def values(model, data, inputs, pulls, errors, score):
     """{key: dict(name, worn, value, caveats, ...)} for every enchant parts() finds. score is
-    encounter_scores._item_values. Weapon damage counts on your worn main hand (_weapon_parts); a slaying enchant
+    model_modes.item_values. Weapon damage counts on your worn main hand (_weapon_parts); a slaying enchant
     gets a "vs <type>s" scenario, since it counts against that creature type only."""
     found = parts(data)
     if not found:

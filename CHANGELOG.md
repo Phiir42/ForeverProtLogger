@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.149 (2026-12-18)
+
+- Gear plans show survival in Stamina equivalents. Threat, damage, mana, blessing and aura comparisons use
+  the event simulator's measured changes.
+- Gear scores account separately for healing, absorbs, Cursed Murloc Eye damage and removing a weapon.
+
 ## 0.5.148 (2026-12-18)
 
 - Changing aura takes a global cooldown and no mana. The event simulator models it (`Setup.aura_swap`,
@@ -16,6 +22,12 @@
 
 ## 2026-12-18
 
+- A scroll now shares the consumable group of the elixirs of its stat (`config/consumables.yaml`): Scroll of
+  Protection III and IV with the armor elixirs, Scroll of Strength IV, Agility IV and Intellect IV with their stat's
+  elixirs. The prep list names one armor buff instead of an armor elixir and a Protection scroll, and the buying
+  order holds one of them. Facts `consumable.armor_scroll_with_elixir` and `consumable.stat_scroll_with_elixir`.
+- Consumable groups kept from an earlier refresh are put back into the current config's groups before they stand in
+  for a refresh that cannot value consumables (`advice_data.regroup`).
 - The event simulator's trials in `live_encounters.measure` (97% of the item score build, profiled on the staged
   18 December inputs) run on worker processes (`pipeline/sim_pool.py`): one fewer than the CPUs, at most 8, or
   `FPL_SIM_WORKERS`. The runs of each call are cut into pieces of consecutive seeds and come back in order, so every
