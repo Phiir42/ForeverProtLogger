@@ -14,8 +14,8 @@ from model.pull_events import (
 from model.pull_healer import attacked_chance
 from model.pull_state import PullState
 from model.pull_rules import (
-    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE, REPENTANCE,
-    SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
+    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, ITEM_RATE_KEYS, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE,
+    REPENTANCE, SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
 )
 
 
@@ -167,6 +167,10 @@ class PullInit(PullState):
         # The buff-independent CONST_DPS is Touch of the Grave's average (config const_dps): a setup that rolls
         # the drain leaves it out.
         self.const_dps = 0.0 if setup.grave_chance else a["CONST_DPS"]
+        # Steady item damage and healing per second, only in gear trials that price those effect channels
+        # (gear_trials.ITEM_RATES): physical damage meets the enemy's armor, magic damage makes physical threat.
+        self.item_dps = tuple(a.get(key, 0.0) for key in ITEM_RATE_KEYS[:3])
+        self.item_hps = a.get(ITEM_RATE_KEYS[3], 0.0)
 
     def _init_start(self, start):
         """Your state when the pull opens: mana, cooldowns, seal, buffs and absorbs from start."""
@@ -276,7 +280,7 @@ class PullInit(PullState):
         self.lowest_share = self.health / self.max_hp if self.health is not None and changing else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
-        if setup.item_procs:
+        if setup.item_procs or setup.values.get(ITEM_RATE_KEYS[3]):
             self.healing.update(item=0.0, item_over=0.0)
         self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:

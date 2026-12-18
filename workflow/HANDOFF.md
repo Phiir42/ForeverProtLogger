@@ -37,7 +37,8 @@ Open, in order:
    Order: Retribution Aura's Stamina value moved first (its per-second `aura_effects` for Speed and Threat
    modes is still the rate model's) main-hand damage and speed second (`gear_trials.weapon_curves`) and Krol'dok's Stacking Stamina
    third (`gear_trials.ogre_dominance`). On 18 December the rate model gave 30% of the absolute score value, most
-   of the rest in use healing and item damage procs (`repo-audit/rate_channels.py`); then move the other
+   of the rest in use healing and item damage procs (`repo-audit/rate_channels.py`), which moved fourth with
+   Health (`gear_trials.item_rates`); then move the other
    effect channels, the set search, enchants and consumables to paired event trials one at a time,
    each with a before and after score table (Chris, 16 December) and an unchanged accuracy benchmark; then move the
    defaults into register-backed config and delete the module. `talent_path.py` goes with its talent fights.

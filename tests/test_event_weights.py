@@ -287,3 +287,41 @@ class OgreDominance(unittest.TestCase):
             return dict(survival=1.0, value=1.0)
         self.assertEqual(gear_trials.ogre_dominance(cases, play, lambda row, step: (step, 0.)), (1., 0.))
         self.assertEqual([(o.cooldown, o.stacks) for o in seen], [(3.0, 0)] * 2)
+
+
+class ItemRates(unittest.TestCase):
+    def test_each_channel_is_measured_with_its_rate_added(self):
+        cases = [(1., (setup(), ps.Encounter(mobs=mobs()), ps.Start(mana=0)))]
+        seen = []
+
+        def play(trials):
+            seen.append({k: v for k, v in trials[0][1][0].values.items() if k in ps.ITEM_RATE_KEYS})
+            return dict(survival=0. if "ITEM_DPS_MAGIC" in seen[-1] else 1., value=1.)
+        rates = gear_trials.item_rates(cases, play, lambda row, step: (step, 0.))
+        self.assertEqual(seen, [{"ITEM_DPS_PHYSICAL": 10.}, {"ITEM_DPS_HOLY": 10.}, {"ITEM_DPS_MAGIC": 10.},
+                                {"ITEM_HPS": 5.}])
+        # A step with no time to death leaves that channel to the gear model.
+        self.assertEqual(rates, {"Item physical damage per s": (10., 0.), "Item Holy damage per s": (10., 0.),
+                                 "Use healing per s": (5., 0.)})
+
+    def test_measured_channels_and_health_skip_the_gear_model(self):
+        d = inputs()
+        d["ASSUMPTIONS"].update(HP_PER_STA=10, KINGS=1.1)
+        d["event_weights"]["survival"]["Use healing per s"] = 3
+        d["event_weights"]["threat"]["Use healing per s"] = 0
+        survival = {}
+        with patch.object(model, "model", side_effect=AssertionError("unexpected rate evaluation")):
+            values = model_modes.swap_values(model, d, [], {"trinket": {"Use healing per s": 2, "Health": 22}},
+                                             general=False, survival=survival)
+        self.assertAlmostEqual(values["trinket"], 6 + 2)
+        self.assertAlmostEqual(survival["trinket"], 6 + 2)
+
+    def test_simulator_deals_and_heals_at_the_item_rates(self):
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(), leave=10, armor=0), max_seconds=10, heal_per_second=0)
+        start = ps.Start(mana=0, seal=None, health=500)
+        values = dict(ITEM_DPS_PHYSICAL=4., ITEM_DPS_HOLY=2., ITEM_DPS_MAGIC=1., ITEM_HPS=30.)
+        r = ps.Pull(setup(char=dict(HP=1000), values=values), enc, start).run()
+        self.assertAlmostEqual(r.damage_by_source["item"], 50)
+        self.assertAlmostEqual(r.damage_by_source["item_holy"], 20)
+        self.assertAlmostEqual(r.healing["item"], 300)
+        self.assertAlmostEqual(r.healing["item_over"], 0)

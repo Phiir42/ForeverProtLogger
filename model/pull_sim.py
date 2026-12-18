@@ -66,7 +66,7 @@ from model.pull_rules import (
     band_behind, pull_behind as pull_behind, formula_table as formula_table, swings_lost as swings_lost, move_share_for
     as move_share_for, item_procs as item_procs, run_stats as run_stats, summarize as summarize, COMMAND as COMMAND,
     COMMAND_PPM as COMMAND_PPM, REDOUBT_BLOCKS as REDOUBT_BLOCKS, JUSTICE_SEAL as JUSTICE_SEAL, SOURCES as SOURCES,
-    gcd_scale as gcd_scale, OgreState as OgreState, HealerState as HealerState,
+    gcd_scale as gcd_scale, OgreState as OgreState, HealerState as HealerState, ITEM_RATE_KEYS as ITEM_RATE_KEYS,
 )
 
 
@@ -302,6 +302,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self.mana_gained["regen"] += self.mana - before
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.max_hp, self.health + self.enc.heal_per_second * dt)
+        if self.item_hps and self.health is not None and self.died_at is None:
+            healed = min(self.max_hp - self.health, self.item_hps * dt)
+            self.healing["item"] += self.item_hps * dt
+            self.healing["item_over"] += self.item_hps * dt - healed
+            self.health += healed
         if not self.engaged:
             return
         self.engaged_seconds += dt
@@ -315,6 +320,10 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         f = self.focus
         if f is not None and self.const_dps:
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
+        if f is not None and any(self.item_dps):
+            physical, holy, magic = self.item_dps
+            self._deal(f, (physical * self.armor_out[f] + magic) * dt, "item", now + dt / 2)
+            self._deal(f, holy * dt, "item_holy", now + dt / 2)
 
     def _continuous_damage(self, now, to):
         # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
