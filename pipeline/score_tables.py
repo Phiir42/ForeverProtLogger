@@ -428,7 +428,9 @@ def selected_loadouts(profiles):
                 line += f" ({len(choice['slots'])} swaps)"
             if goal == "mana" and "ending_mana_change" in choice:
                 line += ", ending mana " + gear_sets.mana_change(choice["ending_mana_change"])
-            if "survival" in choice:
+            if choice.get("covered_pulls"):
+                line += f", no net damage on {choice['covered_pulls']} of {choice['samples']} modeled pulls"
+            elif "survival" in choice:
                 line += f", survival {choice['survival']:+.2f} Stamina equivalents"
             else:
                 line += ", survival unavailable"

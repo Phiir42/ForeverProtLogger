@@ -29,6 +29,11 @@ measuring a mana deduction for fresh blessings near the mana cap, checking wheth
 Cursed Murloc Eye and limiting absorb accumulation before engagement. Compare steady and burst healing on
 the same pulls. Plans now reuse weapon sheets and the fallback groups swaps by weapon.
 
+The [second review](https://github.com/Phiir42/ForeverProtLogger/pull/406#issuecomment-7844611837)
+also suggests checking the profile weights used for missing aura bands and comparing gear rankings where
+measured and fallback values mix. Verify proc healing with log timestamps. Clarify the balanced exclusion
+message in `ItemScores.lua` and document why self-damage uses the negative of a measured positive absorb.
+
 ## Aura change cost, 18 December 2026 (PR 401)
 
 [PR 408](https://github.com/Phiir42/ForeverProtLogger/pull/408) filters the pre-pull list on each new aura scan. The mock client passed the regression test

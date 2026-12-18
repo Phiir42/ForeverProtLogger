@@ -39,7 +39,8 @@ def meets_floor(goal, metrics):
 
 def rank(goal, pair):
     plan, metrics = pair
-    return (goal in metrics, meets_floor(goal, metrics), round(metrics.get(goal, 0.0), 9), -len(plan),
+    covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
+    return (goal in metrics, meets_floor(goal, metrics), covered, round(metrics.get(goal, 0.0), 9), -len(plan),
             tuple(sorted(((-o["i"], -o["slot"]) for o in plan), reverse=True)))
 
 
@@ -198,9 +199,12 @@ def compare_copies(goal, plan, metrics, candidates):
         empty: dict[str, float] = {}
         other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), empty))
         item = option["item"]
+        covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
+        without = fallback.get("covered_pulls", 0) if goal == "survival" else 0
         yield dict(name=item["name"], link=item.get("link"), source=option["where"],
                    bag=item.get("bag"), slot=item.get("bag_slot"),
-                   goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), swaps=len(other))
+                   goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), covered=covered,
+                   without=without, swaps=len(other))
 
 
 class _PlanScorer:
@@ -208,7 +212,8 @@ class _PlanScorer:
     change, its set bonuses and weapon included, priced as the item rows are. Calling it returns
     [(plan, {goal: score})]: balanced and survival in Stamina equivalents, threat and damage in percent of the
     reference pulls' threat and damage per second, and mana as the change in mana left at the end of a pull. Missing
-    outcomes use the same pulls with the rate model."""
+    outcomes use the same pulls with the rate model. A covered plan ranks by covered pulls, then time to
+    death on the rest, since its survival cannot be expressed in Stamina equivalents."""
 
     def __init__(self, model, data, inputs, worn, chars, pulls):
         self.model, self.data, self.inputs, self.worn = model, data, inputs, worn
@@ -232,7 +237,7 @@ class _PlanScorer:
                                survival=survival) if changes else {}
         moved = event_weights.outcomes(self.model, self.inputs, changes, sheets) if changes else {}
         scores = {k: _metrics(values.get(k), survival.get(k), moved.get(k), self.reference) for k in changes}
-        missing = [k for k, row in scores.items() if not {"threat", "damage", "mana"} <= row.keys()]
+        missing = [k for k, row in scores.items() if not {"threat", "damage", "mana", "survival"} <= row.keys()]
         if missing:
             self._complete_goals(scores, changes, keys, missing)
         return [(plan, scores[k]) for k, plan in enumerate(plans)]
@@ -245,6 +250,7 @@ class _PlanScorer:
             groups[keys[k]][k] = mm.plus(uses, changes[k])
         pulls = self.pulls or [(None, None)]
         totals = {k: dict(threat=0., damage=0., mana=0.) for k in missing}
+        coverage: dict[int, list[tuple[dict, dict]]] = {k: [] for k in missing if "survival" not in scores[k]}
         for start, length in pulls:
             a = dict(self.inputs["ASSUMPTIONS"])
             if start is not None:
@@ -255,9 +261,25 @@ class _PlanScorer:
                 rows = self.model.model(c=self.chars[key], **args, swaps=swaps)["swaps"]
                 for k, row in rows.items():
                     _add_outcomes(totals[k], row, base)
+                    if k in coverage:
+                        coverage[k].append((row, base))
+        for k, samples in coverage.items():
+            _rank_covered(scores[k], samples)
         for k, goals in totals.items():
             for goal, total in goals.items():
                 scores[k].setdefault(goal, total / len(pulls))
+
+
+def _rank_covered(scores, samples):
+    """When time to death is infinite, rank by pulls covered, then percent gain on the other pulls."""
+    floor = 1e-9  # forever_prot_weights_model clamps net damage per second here for log time to death.
+    if any(base["net_dtps"] <= floor for _, base in samples):
+        return
+    finite = [100 * math.expm1((row["ln_ttd"] - base["ln_ttd"]) / 100)
+              for row, base in samples if row["net_dtps"] > floor]
+    covered = len(samples) - len(finite)
+    if covered:
+        scores.update(covered_pulls=covered, samples=len(samples), survival=sum(finite) / max(1, len(finite)))
 
 
 def _add_outcomes(total, row, base):
@@ -301,7 +323,8 @@ def best_plan(model, data, inputs, pulls, inventory):
     for goal in GOALS:
         if results and not any(goal in m for _, m in results):
             continue
-        candidates = [(p, m) for p, m in results if goal in m and meets_floor(goal, m) and m[goal] > 1e-9]
+        candidates = [(p, m) for p, m in results if goal in m and meets_floor(goal, m)
+                      and (m[goal] > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
         goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results))
         if plan:
@@ -355,6 +378,15 @@ def describe(plan, metrics, worn, data, a, has_candidates):
     lines = []
     if plan:
         parts = []
+        if covered := metrics.get("covered_pulls"):
+            samples = metrics["samples"]
+            values.update(covered_pulls=covered, samples=samples)
+            values.pop("survival")
+            pulls = "the modeled pull" if samples == 1 else f"{covered} of {samples} modeled pulls"
+            parts.append(f"No net damage on {pulls}")
+            if covered < samples:
+                values["remaining_survival_pct"] = metrics["survival"]
+                parts.append(f"time to death on remaining pulls {metrics['survival']:+.1f}%")
         if "delta" in values:
             parts.append(f"{values['delta']:+.2f} Stamina equivalents, survival {values['survival']:+.2f}")
         if "threat" in values:

@@ -74,7 +74,7 @@ def contribution_text(cache, inventory, key_for):
               "threat": "% of equipped threat", "damage": "% of equipped damage", "mana": " ending mana"}
     notes = {}
     for variant, rows in groups.items():
-        if any(not r["exact"] for r in rows):
+        if any(not r["exact"] or r.get("covered") for r in rows):
             continue
         parts = []
         for goal, unit in labels.items():
@@ -102,7 +102,8 @@ def copy_lines(copies):
             "Pulls count the records behind the encounter. Cases count the modeled starting mana and duration pairs. "
             "Balanced and survival use Stamina equivalents. Mana uses ending mana with at most 5% threat loss. "
             "Threat and damage use percent changes. Losses between percentages are percentage points (pp). "
-            "Limited searches can miss alternatives. "
+            "If healing covers incoming damage, survival compares covered cases first, then the percent change "
+            "in time to death on the remaining cases. Limited searches can miss alternatives. "
             "Losses use unrounded scores. Small differences can be below model error. "
             "A tie can depend on keeping another copy. Do not add losses across items.", "",
             "| Item | Saved location | Encounter | Pulls | Cases | Search | Goal | With | Without | Loss |",
@@ -114,6 +115,13 @@ def copy_lines(copies):
         diff = round(best, 9) - round(fallback, 9)
         loss = "Tie" if not diff else ("<0.01" if diff < .01 else f"{diff:.2f}") + (" pp" if suffix else "")
         left, right = f"{best:+.2f}{suffix}", f"{fallback:+.2f}{suffix}"
+        if row.get("covered", 0) > row.get("without", 0):
+            left, right = (f"{row[key]} covered" for key in ("covered", "without"))
+            loss = f"{row['covered'] - row['without']} covered"
+        elif row.get("covered"):
+            goal = f"survival ({row['covered']} covered, remaining time to death %)"
+            if row["covered"] == row["samples"]:
+                left = right = "All covered"
         if not row["swaps"]:
             right += " (worn)"
         where = f"{row['source']} {row['bag']}, slot {row['slot']}"

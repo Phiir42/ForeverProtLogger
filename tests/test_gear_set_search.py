@@ -6,6 +6,7 @@ from test_encounter_scores import item, measured_items
 from test_model_modes import inputs_file, m
 from model.encounter_scores import score_profile
 from model import gear_sets as gs
+from pipeline.generated import lua
 
 
 def option(index, slot, **fields):
@@ -143,6 +144,56 @@ class CandidateRanking(unittest.TestCase):
         self.assertEqual(sum(len(plan) == 2 for plan in plans), 19)
         self.assertIn((19, 18), plans)
         self.assertNotIn((19, 19), plans)
+
+
+@patch.dict(m.ASSUMPTIONS, GRAVE=False)
+class UnmeasuredSurvivalRanking(unittest.TestCase):
+    def score(self, heals, lengths):
+        data = inputs_file()
+        data["items"]["slots"]["INVTYPE_TRINKET"] = [13, 14]
+        limit = dict(group="test", count=1)
+        trinkets = [dict(item("Stamina", "INVTYPE_TRINKET", Stamina=20), equip_limit=limit)]
+        for i, heal in enumerate(heals, 2):
+            trinkets.append(dict(item(f"Heal {i}", "INVTYPE_TRINKET", item_id=i), equip_limit=limit,
+                                 use_effect=dict(cooldown_s=1, heal=heal)))
+        data["items"]["bags"] = trinkets
+        return score_profile(m, data, {}, [(0.8, t) for t in lengths], sets_only=True)
+
+    def test_zero_net_damage_outranks_finite_survival_without_infinite_scores(self):
+        base = m.model(T_PULL=16, START_MANA=0.8, swaps_only=True, swaps={0: {}})["swaps"][0]
+        plan = self.score([16 * base["net_dtps"]], [16])
+        choice = plan["objectives"]["survival"]
+        self.assertIn("Heal 2", " ".join(choice["lines"]))
+        self.assertIn("Stamina (bags)", " ".join(plan["objectives"]["balanced"]["lines"]))
+        self.assertEqual(choice["covered_pulls"], 1)
+        self.assertNotIn("survival_pct", choice)
+        self.assertNotIn("remaining_survival_pct", choice)
+        self.assertIn("No net damage on the modeled pull", lua(plan))
+
+    def test_selected_loadout_shows_coverage_without_stamina_units(self):
+        from pipeline import score_tables
+        plan = self.score([1000, 1500], [10, 40])
+        plan["selected"] = {"survival": [("item:3", "Heal 3")]}
+        entry, = score_tables.selected_loadouts([dict(label="Pack", gear=plan)]).values()
+        self.assertIn("no net damage on 1 of 2 modeled pulls", entry["details"][0])
+        self.assertNotIn("Stamina equivalents", entry["details"][0])
+
+    def test_mixed_pulls_use_finite_time_to_death_to_break_coverage_tie(self):
+        plan = self.score([1000, 1500], [10, 40])
+        choice = plan["objectives"]["survival"]
+        self.assertIn("Heal 3", " ".join(choice["lines"]))
+        self.assertIn("No net damage on 1 of 2 modeled pulls", lua(plan))
+        self.assertNotIn("survival_pct", choice)
+        base = m.model(T_PULL=40, START_MANA=0.8, swaps_only=True, swaps={0: {}})["swaps"][0]
+        expected = 100 * (base["net_dtps"] / (base["net_dtps"] - 1500 / 40) - 1)
+        self.assertAlmostEqual(choice["remaining_survival_pct"], expected)
+
+    def test_coverage_count_precedes_finite_percent_in_limited_search(self):
+        with patch.object(gs, "EXACT_LIMIT", 1), patch.object(gs, "BEAM_PER_GOAL", 1):
+            plan = self.score([2800, 3000], [10, 40])
+        choice = plan["objectives"]["survival"]
+        self.assertEqual(choice["covered_pulls"], 2)
+        self.assertIn("Heal 3", " ".join(choice["lines"]))
 
 
 class SurvivalRanking(unittest.TestCase):
