@@ -33,7 +33,8 @@ ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blac
          16554: "Blackmaw Hold", 16620: "Alcaz Prison"}
 # The instance names the game reports where they differ from the catalog's. The combat log of 18 December 2026 entered
 # "The Temple of Atal'Hakkar" (ZONE_CHANGE 109), Wowhead's WoW Forever name for zone 1477; the catalog and the classic
-# map call it Sunken Temple. Every comparison of a recorded zone with the catalog goes through catalog_name.
+# map call it Sunken Temple. The planner (recorded_zones) and the held-out forecast (holdout_trials.predictions) compare
+# recorded zones with the catalog through catalog_name; boss_auras.trash_hits, a report script, still uses the raw name.
 GAME_NAMES = {"The Temple of Atal'Hakkar": "Sunken Temple"}
 # Bosses Wowhead's listing does not flag (all of Scholomance's, and the last boss of two others). From the dungeon
 # journal of the original game.
