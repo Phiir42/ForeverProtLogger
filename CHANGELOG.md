@@ -7,6 +7,9 @@
   from the contacts before it in the same log (3 s cooldown, 30 s duration, 20 stacks), and a priced trial adds
   them to maximum health until they lapse. Swaps that break the five-piece set, such as Avenguard Helm for the
   Krol'dok helmet, now lose the bonus at its value on chained pulls.
+- `pipeline/cooldown_runs.py` compares ways of spending a long cooldown over whole recorded dungeon visits:
+  saving it for bosses, using it on cooldown, a threshold on what the use looks worth from what you can see at
+  the moment, and the hindsight-best plan. It changes no advice or score yet.
 - Dragon's Call's Emerald Dragon Whelp is played in the pull simulator and priced in gear scores. The proc rolls
   4.5 times a minute on landed hits behind its 45 s cooldown (wowsims/forever EV-0021), the cooldown carries between
   the pulls of a whole run, and the whelp casts Acid Spit and swings at its level 57 values with no threat of

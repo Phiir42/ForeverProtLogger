@@ -6,6 +6,16 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Long cooldowns over whole runs, 19 December 2026
+
+ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold
+policy and the hindsight-best plan on the recorded dungeon visits ([validation](../docs/parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026)).
+For Chained Essence of Eranikus the threshold policy (trash: four enemies in reach that look to live the full 20 s;
+boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. Next: replace
+`BOSS_READY` in `item_effects.uses_per_pull` for area uses with the measured uses per pull by band and damage a use
+(full route, score build), then a live cue for the moment (the addon reads no positions in instances; the number of
+enemies attacking you is the readable stand-in, untested).
+
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
