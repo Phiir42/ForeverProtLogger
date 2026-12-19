@@ -83,7 +83,8 @@ def log_period(rows, at, event, text, plan):
 
 
 def readings(at, rows):
-    data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused())
+    data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused(),
+                           usage.load_periods(meter_dir() / "periods.jsonl"))
     for info in data["providers"].values():
         if info.pop("last_error", None) is not None:
             info.update(allowed=0, why="latest reading failed")

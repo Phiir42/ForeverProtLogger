@@ -45,14 +45,22 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # development, 20% for Chris's interactive use, Victoria's work and other projects, and 10% for contingency.
 DAILY_POINTS = 14
 WEEK_S = 7 * 86400
+AUTONOMOUS = 70.0
 PERSONAL = 20.0
 CONTINGENCY = 10.0
-# Judgement: the last half of the contingency stays unspent until the reset, for interactive use late in the week.
-FLOOR = CONTINGENCY / 2
+# Personal capacity nobody used is released only over the last RELEASE_H hours before the reset (Chris, 19 December:
+# keep more for him in the first five days, release genuine surplus more generously at the end).
+RELEASE_H = 48
+# Judgement: closing work already started (review fixes, a failing check) may use up to CLOSING points a period when
+# new work is restricted, but never the last CLOSING_FLOOR points of the week.
+CLOSING = 1.0
+CLOSING_FLOOR = CONTINGENCY / 2
 # (most points ahead of the pace, mode, most points one period may start). The points are ceilings, never quotas:
 # 2.5 a period over four periods is the ~10 points a day of autonomous work the 70% share gives.
 BANDS = ((-10.0, "surplus", 4.0), (-5.0, "flexible", 3.0), (5.0, "normal", 2.5), (10.0, "reduced", 1.0),
          (float("inf"), "suspended", 0.0))
+# Both meters print whole percents, so one reading pair is good to about a point.
+RESOLUTION = 1.0
 # Judgement: a reading older than this does not describe the period; the PC service records every 15 minutes.
 RECORD_S = 900
 STALE_S = 1800
@@ -110,8 +118,9 @@ def parse_claude(text: str, now: datetime) -> dict:
     week = WEEK.search(text)
     if not week:
         raise ValueError("no 'Current week (all models)' line in /usage")
+    # Every Claude subscription has a 5-hour window, so a missing line is a failed reading, not an absent window.
     reading = {"week": float(week.group(1)), "resets_at": reset_time(week.group(2), now),
-               "reset_text": week.group(2).strip()}
+               "reset_text": week.group(2).strip(), "session_window": True}
     session = SESSION.search(text)
     if session:
         reading["session"] = float(session.group(1))
@@ -148,8 +157,10 @@ def parse_codex(result: dict) -> dict:
     week = next((w for w in windows if w.get("windowDurationMins") == WEEK_MINUTES), None)
     if week is None:
         raise ValueError("no 7-day window in account/rateLimits/read")
-    reading = {"week": float(week["usedPercent"]), "resets_at": week.get("resetsAt")}
     short = next((w for w in windows if w is not week), None)
+    # Pro Lite reports no short window at all (secondary null); other plans report one beside the week.
+    reading = {"week": float(week["usedPercent"]), "resets_at": week.get("resetsAt"),
+               "session_window": short is not None}
     if short is not None:
         reading["session"] = float(short["usedPercent"])
         reading["session_resets_at"] = short.get("resetsAt")
@@ -225,27 +236,39 @@ def spent_since(readings: list[dict], start: float) -> tuple[float, bool]:
     return total, bool(base)
 
 
-def pace(latest: dict, now: datetime) -> dict | None:
-    """Where the week stands against the pace: points used, the pace by now, how far ahead (+) or behind (-), the
-    band, and the reserve still held back. None without a reset time to place the week."""
+def pace(latest: dict, now: datetime, autonomous: float | None = None) -> dict | None:
+    """Where the week stands: points used, the pace by now, how far ahead (+) or behind (-), the band, and the
+    ceiling that total use may reach by now. None without a current reset time.
+
+    The ceiling is AUTONOMOUS points times the share of the week gone, plus the personal use seen so far up to
+    PERSONAL times that share, plus, over the last RELEASE_H hours, a growing part of the personal share nobody
+    used. Personal use cannot be measured directly (the meters are account-wide), so it is taken as the week's use
+    less the autonomous upper bound from the period log: a lower bound, which keeps the ceiling conservative.
+    Without a period log (autonomous None) personal use counts as zero. The contingency is never released."""
     reset = latest.get("resets_at")
-    if reset is None:
+    if reset is None or reset <= now.timestamp():
         return None
-    left = min(1.0, max(0.0, (reset - now.timestamp()) / WEEK_S))     # share of the week still to come
-    expected = DAILY_POINTS * 7 * (1 - left)
+    left = min(1.0, (reset - now.timestamp()) / WEEK_S)     # share of the week still to come
+    gone = 1 - left
+    hours = left * WEEK_S / 3600
+    expected = DAILY_POINTS * 7 * gone
     ahead = latest["week"] - expected
     mode, cap = next((m, c) for limit, m, c in BANDS if ahead <= limit)
-    # The personal share is released as the week passes; the contingency's last half stays until the reset.
-    reserve = PERSONAL * left + max(FLOOR, CONTINGENCY * left)
+    personal = 0.0 if autonomous is None else max(0.0, latest["week"] - autonomous)
+    personal_share = min(personal, PERSONAL * gone)
+    release = min(1.0, max(0.0, (RELEASE_H - hours) / RELEASE_H)) * max(0.0, PERSONAL - personal_share)
+    ceiling = AUTONOMOUS * gone + personal_share + release
     return {"used": latest["week"], "expected": round(expected, 1), "ahead": round(ahead, 1), "mode": mode,
-            "period_cap": cap, "reserve": round(reserve, 1), "hours_to_reset": round(left * WEEK_S / 3600, 1)}
+            "period_cap": cap, "ceiling": round(ceiling, 1), "personal_seen": round(personal, 1),
+            "hours_to_reset": round(hours, 1)}
 
 
-def allowance(latest: dict | None, now: datetime, paused: bool) -> dict:
-    """The most points one period may start for one provider, with the reason when it is zero. A ceiling, not a
-    goal: a period spends only on work worth doing, and nothing at all is fine."""
-    def none(why: str) -> dict:
-        return {"allowed": 0.0, "why": why}
+def allowance(latest: dict | None, now: datetime, paused: bool, autonomous: float | None = None) -> dict:
+    """The most points one period may start on new work (`allowed`) and on closing work already started
+    (`closing`), with the reason when new work gets none. Ceilings, not goals: a period spends only on work worth
+    doing, and nothing at all is fine."""
+    def none(why: str, closing: float = 0.0) -> dict:
+        return {"allowed": 0.0, "closing": closing, "why": why}
 
     if paused:
         return none("paused: inputs/auto/usage/PAUSE exists")
@@ -254,20 +277,30 @@ def allowance(latest: dict | None, now: datetime, paused: bool) -> dict:
     age = now.timestamp() - latest["t"]
     if age > STALE_S:
         return none(f"latest reading is {age / 60:.0f} min old")
-    if latest.get("session", 0) >= SESSION_LIMIT:
-        return none(f"5-hour window at {latest['session']:.0f}%")
-    week = pace(latest, now)
-    if week is None:
+    reset = latest.get("resets_at")
+    if reset is None:
         return none("no weekly reset time to pace against")
+    if reset <= now.timestamp():
+        return none("the reading's weekly reset time has passed, so it describes an ended window")
+    if latest.get("session_window", True) and latest.get("session") is None:
+        return none("5-hour window reading missing")
+    if latest.get("session") is not None and latest["session"] >= SESSION_LIMIT:
+        return none(f"5-hour window at {latest['session']:.0f}%")
+    week = pace(latest, now, autonomous)
+    assert week is not None
+    closing = round(max(0.0, min(CLOSING, 100.0 - CLOSING_FLOOR - latest["week"])), 1)
     if week["period_cap"] == 0:
-        return none(f"{week['ahead']:.0f} points ahead of the weekly pace")
-    headroom = 100.0 - latest["week"] - week["reserve"]
+        return none(f"{week['ahead']:.0f} points ahead of the weekly pace", closing)
+    headroom = week["ceiling"] - latest["week"]
     if headroom <= 0:
-        return none(f"only the reserve of {week['reserve']:.0f} points is left this week")
-    return {"allowed": round(min(week["period_cap"], headroom), 1), "why": ""}
+        return none(f"week at {latest['week']:.0f}% has reached this point's ceiling of {week['ceiling']:.0f}",
+                    closing)
+    return {"allowed": round(min(week["period_cap"], headroom), 1), "closing": closing, "why": ""}
 
 
-def summarize(readings: list[dict], now: datetime, paused: bool) -> dict:
+def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[dict] | None = None) -> dict:
+    """Per provider the latest reading, today's use, the pace and the allowance. periods (the period log) gives the
+    autonomous upper bound that separates personal use; without it personal use counts as zero."""
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     out = {"time": now.isoformat(timespec="seconds"), "paused": paused, "providers": {}}
     for name in PROVIDERS:
@@ -277,6 +310,10 @@ def summarize(readings: list[dict], now: datetime, paused: bool) -> dict:
         last_error = next((r["error"] for r in sorted(rows, key=lambda r: -r["t"]) if "error" in r), None)
         spent, known = spent_since(good, midnight)
         today = [r for r in good if r["t"] > midnight]
+        autonomous = None
+        if periods is not None and latest and latest.get("resets_at"):
+            done = [p for p in periods_since(periods, latest["resets_at"] - WEEK_S) if p.get("ended")]
+            autonomous = sum(p["measured"].get(name) or 0.0 for p in done)
         out["providers"][name] = {
             "week_used": latest["week"] if latest else None,
             "week_resets": (datetime.fromtimestamp(latest["resets_at"]).isoformat(timespec="minutes")
@@ -286,8 +323,8 @@ def summarize(readings: list[dict], now: datetime, paused: bool) -> dict:
             "first_today": today[0]["week"] if today else None,
             "spent_today": round(spent, 1) if known else None,
             "last_error": last_error if rows and "error" in max(rows, key=lambda r: r["t"]) else None,
-            "pace": pace(latest, now) if latest else None,
-            **allowance(latest, now, paused),
+            "pace": pace(latest, now, autonomous) if latest else None,
+            **allowance(latest, now, paused, autonomous),
         }
     return out
 
@@ -354,10 +391,12 @@ def periods_since(periods: list[dict], start: float) -> list[dict]:
         elif row.get("event") == "end" and out and not out[-1].get("ended"):
             period = out[-1]
             period["ended"], period["result"] = True, row.get("text", "")
-            for name, after in row.get("readings", {}).items():
-                before = period["start"].get(name)
-                if before and "week" in before and "week" in after:
-                    period["measured"][name] = round(week_change(before, after), 1)
+            names = set(row.get("readings", {})) | set(period["start"]) | set(period["planned"])
+            for name in sorted(names):
+                before, after = period["start"].get(name) or {}, row.get("readings", {}).get(name) or {}
+                # A failed reading at either end leaves the period's use unknown, never zero.
+                period["measured"][name] = (round(week_change(before, after), 1)
+                                            if "week" in before and "week" in after else None)
     for period in out:
         period.pop("start", None)
     return out
@@ -401,12 +440,15 @@ def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = 
         if all_periods is not None and now is not None and info.get("week_resets"):
             start = datetime.fromisoformat(info["week_resets"]).timestamp() - WEEK_S
             done = [p for p in periods_since(all_periods, start) if p.get("ended")]
-            measured = sum(p["measured"].get(name, 0.0) for p in done)
-            lines.append(f"  {len(done)} periods this week measured {measured:.1f} points, an upper bound that "
-                         f"includes other use during them (70% share by now: "
-                         f"{0.7 * week['expected']:.0f}).")
+            known = [p["measured"][name] for p in done if p["measured"].get(name) is not None]
+            missing = sum(1 for p in done if name in p["measured"] and p["measured"][name] is None)
+            lines.append(f"  {len(known)} periods this week measured {sum(known):.1f} points (each ±{RESOLUTION:.0f}), "
+                         f"an upper bound that includes other use during them"
+                         + (f"; {missing} incomplete, their use unknown" if missing else "")
+                         + f". Ceiling by now {week['ceiling']:.0f}.")
     for p in periods:
-        lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {p['measured'] or '-'}"
+        measured = {k: ("unknown" if v is None else v) for k, v in p["measured"].items()}
+        lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {measured or '-'}"
                      + (f"; {p['result']}" if p.get("result") else "") + ".")
     return "\n".join(lines)
 
@@ -441,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "record" or args.fresh:
         record(now)
     now = datetime.now().astimezone()
-    summary = summarize(load(), now, PAUSE.exists())
+    summary = summarize(load(), now, PAUSE.exists(), load_periods())
     write_summary(summary)
     if args.command in ("status", "log"):
         print(json.dumps(summary, indent=2))

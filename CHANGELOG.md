@@ -2,6 +2,10 @@
 
 ## 2026-12-19
 
+- The coordinator's pacing ceiling keeps personal capacity through the first five days and releases unused
+  personal capacity only over the last 48 hours; the contingency is never released. A reading with a passed reset
+  time or a missing Claude 5-hour figure starts nothing, and a period whose closing reading failed reports its use
+  as unknown. Closing work on an open PR may use up to one point when new work is restricted.
 - `tools/usage_meter.py` reads the Claude and Codex subscription meters on the PC without a model turn and works
   out the most points a coordinator period may start from each provider's weekly pace and reserve
   (workflow/COORDINATOR.md). Periods log their plan and measured points (`log`, `report`). The PC service records a reading every

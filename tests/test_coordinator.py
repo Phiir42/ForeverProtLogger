@@ -30,7 +30,9 @@ class Coordinator(unittest.TestCase):
 
     def record(self, who="codex", used=31, at=NOW, **extra):
         with (self.root / "readings.jsonl").open("a") as f:
-            print(c.json.dumps(dict(provider=who, week=used, t=at, resets_at=NOW+4.8*86400, **extra)), file=f)
+            # 36 h before the reset, so the synthetic weeks sit under the pacing ceiling (usage_meter.pace).
+            row = dict(provider=who, week=used, t=at, resets_at=NOW+1.5*86400, session_window=False)
+            print(c.json.dumps({**row, **extra}), file=f)
 
     def prime(self):
         for who in ("codex", "claude"):
@@ -113,8 +115,8 @@ class Coordinator(unittest.TestCase):
 
     def test_blocked_provider_cannot_be_charged_and_neither_can_an_empty_estimate(self):
         self.prime()
-        self.record("claude", 45)
-        for a, b in [(0, 0), (0, 1), (1, 1), (4, 0), (-1, 0), (float("nan"), 0)]:
+        self.record("claude", 75)   # above the ceiling of about 72 points 36 h before the reset
+        for a, b in [(0, 0), (0, 1), (1, 1), (4.5, 0), (-1, 0), (float("nan"), 0)]:
             with self.assertRaises(ValueError):
                 c.reserve(self.db, "bad", "codex", a, b, NOW)
         c.reserve(self.db, "ok", "codex", 1, 0, NOW)

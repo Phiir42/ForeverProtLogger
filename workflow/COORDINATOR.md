@@ -61,11 +61,20 @@ always takes priority. Compare the weekly figure with the pace by now:
 | 5 to 10 points ahead | reduced | 1 |
 | More than 10 points ahead | suspended: no discretionary autonomous work | 0 |
 
-The personal and contingency shares are held back as a reserve that shrinks as the reset approaches: 20 points
-times the share of the week left, plus 10 times that share but never less than 5 until the reset. A period never
-starts work that would reach into the reserve. Unused personal capacity is released gradually this way, late in
-the week. A 5-hour window at 80% or more also stops new work until it resets. Heavy use elsewhere moves the week
-ahead of the pace, which slows or suspends autonomous work by itself on the following periods.
+A ceiling on the week's total use protects personal capacity: 70 points times the share of the week gone, plus the
+personal use seen so far up to 20 times that share, plus, over the last 48 hours only, a growing part of the
+personal share nobody used. The contingency's 10 points are never released, so the ceiling ends at 90 or less. A
+period never starts new work above the ceiling. With no personal use at all, autonomous work can reach about 45%
+after five days and about 76% by the reset. Personal use is not measured directly: it is the week's use less the
+autonomous upper bound from the period log, a lower bound that keeps the ceiling conservative. At the 14-point pace
+the ceiling is already reached, so autonomous work runs only while the week is below it. A 5-hour window at 80% or
+more, or a 5-hour reading that is missing when the plan has that window, stops new work until it resets. A reading
+whose weekly reset time has passed starts nothing. Heavy use elsewhere moves the week ahead of the pace and over
+the ceiling, which slows or suspends autonomous work by itself on the following periods.
+
+Closing work already started (review fixes, a failing check on an open PR) may use `closing`, up to one point a
+period, when new work is restricted, but never the last 5 points of the week. Finishing a PR is cheaper than leaving
+it half done, and an unattended correction loop is still not allowed.
 
 The four checkpoints (8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time) are chances to work, not quotas. Skip a
 missed period. Before substantial work, estimate the whole cycle per provider: implementation, the independent
@@ -78,15 +87,20 @@ speculative changes and work with no measurable benefit.
   C:\CharacterExport. Neither reading starts a model turn (Claude: `claude -p "/usage"`; Codex: the app-server's
   `account/rateLimits/read`). The PC service also records them every 15 minutes in `inputs/auto/usage/`, the
   private record carried between periods; it never leaves the PC. Per provider the summary gives the weekly figure,
-  the pace (`expected`, `ahead`, `mode`, `reserve`, `hours_to_reset`), points used today account-wide, and
-  `allowed`, the most this period may start, with `why` when it is zero. A period starts no work for a provider
+  the pace (`expected`, `ahead`, `mode`, `ceiling`, `personal_seen`, `hours_to_reset`), points used today
+  account-wide, `allowed`, the most this period may start on new work, with `why` when it is zero, and `closing`. A period starts no work for a provider
   whose `allowed` is zero, and none at all when the PC cannot be reached. A file `inputs/auto/usage/PAUSE` makes
   every `allowed` zero.
 - Reservations record the plan and `finish` records the outcome. Do not also run the manual log commands.
   `python tools/usage_meter.py report` prints weekly pacing and planned against measured points.
-- Attribution is approximate. Both meters are account-wide: a period's measured points include anything else that
-  ran meanwhile (Chris, Victoria, other projects, the Duet audit), so they are an upper bound on the period's own
-  cost. Never treat all use during a period as the period's. Remaining capacity always comes from the meters.
+- Attribution is approximate. Both meters are account-wide and print whole percents, so one start-to-end pair is
+  good to about a point, and a short period may read 0 or 1 whatever it cost. A period's measured points include
+  anything else that ran meanwhile (Chris, Victoria, other projects, the Duet audit), so they are an upper bound on
+  its own cost. A failed reading at either end makes the period's use unknown, reported as such, never zero. Not
+  measured at all: the coordinator's own reading and planning before a reservation, periods that start no work,
+  and work after a period ends (PR watchers, late reviews). Estimate those from Project settings > Usage (tokens by
+  thread, which Chris can open) over the trial, not from single periods. Remaining capacity always comes from the
+  meters.
 - Check each provider's own usage meter before dispatch, before expensive work or review, and at the
   end. Allow room for completion. Stop starting work if the remaining cost is uncertain or cannot fit.
   Prefer one worker at a time. Count the coordinator and independent reviewer toward the two-thread limit.
@@ -136,7 +150,10 @@ at each step.
 
 Send one short end-of-day summary when there is progress, from the last period of the day (8:52 pm). End it with
 the weekly pacing lines from `tools/usage_meter.py report`: per provider the share used, ahead of or behind the
-pace, time to the reset, planned against measured points for today's periods, and any proposed adjustment. Include what changed in game, evidence, merged
+pace, the ceiling, time to the reset, planned against measured points for today's periods (unknown where a reading
+failed), and any proposed adjustment. Reading the meters and writing the report costs no new-work budget, so the
+8:52 pm period writes it even when `allowed` is zero. On a day with no work and no change it posts nothing, and the
+next summary covers the gap. Include what changed in game, evidence, merged
 or draft PRs, installed version, remaining checks, usage by provider if known and the next task. Interrupt
 sooner for a decision, broken installation or material risk. A routine checkpoint with no change needs no
 message. On "pause", stop new work, disable the project's scheduled task, stop watching PRs, disconnect PC threads and
