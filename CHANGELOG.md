@@ -34,9 +34,11 @@
 
 - Holy Wrath can be cast before the pull. The pull simulator plays a cast made before the pull
   (`Start.holy_wrath_before`): it lands on the Undead and Demon enemies there as the pull opens, with no pushback and
-  no swing during the cast, costs its mana and starts its cooldown. The PC's Holy Wrath check compares it with the
-  three places in the order, and when a pack size picks it the panel suggests Holy Wrath before the pull against an
-  Undead or Demon target, after the seal. `tools/holy_wrath_casts.py` lists each logged cast against the pushback
+  no swing during the cast, needs and costs its mana and starts its cooldown. The PC's Holy Wrath check compares it
+  with the three places in the order on pack sizes (not bosses). When it wins, the table marks the pack size with
+  `holy_wrath_before` and keeps the best place in the order for combat, and the panel suggests Holy Wrath before
+  the pull against an Undead or Demon target, after the seal and before the opening Judgement, also beside the
+  dungeon's prepull seal. `tools/holy_wrath_casts.py` lists each logged cast against the pushback
   rule.
 
 ## 0.5.150 (2026-12-18)

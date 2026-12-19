@@ -20,7 +20,7 @@ QUIET = 6.0            # seconds without damage to or from you before a cast mad
 
 
 def amount(f):
-    """Damage after armor, absorbs and blocks in the advanced log fields (8 base fields, 19 advanced)."""
+    """Damage after armor, absorbs and blocks in the advanced log fields (9 base fields, 19 advanced)."""
     i = 28 if f[0] == "SWING_DAMAGE" else 31
     try:
         return int(f[i])

@@ -90,7 +90,8 @@ class HolyWrath(unittest.TestCase):
         cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
         res = le.holy_wrath_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, self.spell, (exorcism, "early"))
         self.assertEqual(len(res["rows"]), 2 + len(le.HOLY_WRATH_PLACES))
-        self.assertIn(res["place"], (None, *le.HOLY_WRATH_PLACES, le.HOLY_WRATH_BEFORE))
+        self.assertIn(res["place"], (None, *le.HOLY_WRATH_PLACES))
+        self.assertIsInstance(res["before"], bool)
         self.assertTrue(all(ps.EXORCISM in r["priority"] for r in res["rows"]))
         self.assertNotIn(ps.HOLY_WRATH, res["rows"][0]["priority"])
         self.assertLess(res["rows"][1]["seconds"], res["rows"][0]["seconds"])
@@ -98,6 +99,34 @@ class HolyWrath(unittest.TestCase):
         self.assertNotIn(ps.HOLY_WRATH, before["priority"])      # cast before the pull, not in the order
         self.assertLess(before["seconds"], res["rows"][0]["seconds"])
         self.assertLessEqual(before["taken"], first["taken"])    # no swing lands during a cast made before the pull
+
+    def test_place_stays_an_order_place_when_the_cast_before_the_pull_wins(self):
+        # The in-combat place is kept as the fallback when the cast before the pull is not made; "before" is its own
+        # flag, so a band that picks it still shows Holy Wrath in combat (review of PR 438, failure 1).
+        enc = ps.Encounter(mobs=mobs(5, creature_type="Undead", leave=None, hp=4000), max_seconds=120,
+                           heal_per_second=0)
+        cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
+        strong = replace(self.spell, holy_range=(3000, 3000))     # strong enough that every place beats none
+        res = le.holy_wrath_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, strong)
+        self.assertTrue(res["before"])
+        self.assertIs(le.exorcism_choice(res["rows"]), res["rows"][-1])
+        in_order = le.exorcism_choice(res["rows"][:-1])
+        self.assertEqual(res["place"], le.HOLY_WRATH_PLACES[res["rows"].index(in_order) - 1])
+
+    def test_boss_band_has_no_cast_before_the_pull(self):
+        # The addon offers the cast before the pull on packs only (review of PR 438, failure 2).
+        enc = ps.Encounter(mobs=mobs(3, creature_type="Undead", leave=None, hp=4000), max_seconds=120,
+                           heal_per_second=0)
+        cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
+        res = le.holy_wrath_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, self.spell, before=False)
+        self.assertEqual(len(res["rows"]), 1 + len(le.HOLY_WRATH_PLACES))
+        self.assertFalse(res["before"])
+
+    def test_cast_before_the_pull_needs_its_mana_and_cooldown(self):
+        enc = ps.Encounter(mobs=mobs(2, creature_type="Undead"), max_seconds=5)
+        self.assertEqual(self.before(enc, mana=100).damage_by_source["holy_wrath"], 0)
+        start = ps.Start(self.sheet.char["MANA"], holy_wrath_before=True, cooldowns={ps.HOLY_WRATH: 30.0})
+        self.assertEqual(one(self.sheet, enc, start=start).damage_by_source["holy_wrath"], 0)
 
     def before(self, enc, policy=None, mana=None):
         start = ps.Start(self.sheet.char["MANA"] if mana is None else mana, holy_wrath_before=True)

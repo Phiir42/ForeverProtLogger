@@ -253,9 +253,10 @@ function R.rebuild()
             end
         end
     end
-    -- A profile with an Exorcism or Holy Wrath place uses it against Undead and Demon targets (RotationAdvice.lua).
+    -- A profile with an Exorcism or Holy Wrath place, or Holy Wrath before the pull, uses it against Undead and Demon
+    -- targets (RotationAdvice.lua).
     for _, profile in ipairs(source) do
-        for field, name in pairs({ exorcism = EXORCISM, holy_wrath = HOLY_WRATH }) do
+        for field, name in pairs({ exorcism = EXORCISM, holy_wrath = HOLY_WRATH, holy_wrath_before = HOLY_WRATH }) do
             if profile[field] and base.spells[name] and (not book or book[name]) then
                 spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
             end
@@ -285,10 +286,10 @@ function R.rebuild()
         end
         table.sort(new)
     end
-    -- The pack sizes whose check prefers Holy Wrath cast before the pull, for R.pick's line before a pull.
+    -- The pack sizes whose check prefers Holy Wrath cast before the pull, for the line before a pull (R.wrathBefore).
     local before = {}
     for _, profile in ipairs(profiles) do
-        if profile.kind == "pack" and profile.holy_wrath == "before" then
+        if profile.kind == "pack" and profile.holy_wrath_before then
             before[#before + 1] = profile.label
         end
     end

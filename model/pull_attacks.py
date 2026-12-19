@@ -448,20 +448,23 @@ class YourAttacks(PullState):
     def _holy_wrath_before(self):
         """Holy Wrath cast before the pull (Start.holy_wrath_before). The cast ends as the pull opens, so no hit sets
         it back and no swing lands during it; it hits and stuns the Undead and Demon enemies there at 0 s, and enemies
-        that join later are not hit. It costs its mana and starts its cooldown at 0 s. Sunken Temple, 19 December 2026:
-        three such casts took 1.75 s with no pushback and hit 3 to 5 enemies (docs/parser-validation.md, "Holy
-        Wrath before and after the pull")."""
+        that join later are not hit. It needs its mana and its cooldown ready, costs the mana and starts the cooldown
+        at 0 s. Sunken Temple, 19 December 2026: three such casts took 1.75 s with no pushback and hit 3 to 5 enemies
+        (docs/parser-validation.md, "Holy Wrath before and after the pull")."""
         self.wrath_before = False
         spell = self.spells.get(HOLY_WRATH)
         if spell is None or spell.holy_range is None or not self.holy_wrath_targets():
             return
+        family = spell.family or HOLY_WRATH
+        # A cooldown carried in (Start.cooldowns) or too little mana means no cast before this pull.
+        if self.ready.get(family, 0.0) > self.now or spell.cost > self.mana:
+            return
         if spell.cost > 0:
-            self.paid += min(spell.cost, self.mana)
-            self.mana = max(0.0, self.mana - spell.cost)
+            self.paid += spell.cost
+            self.mana -= spell.cost
             self.last_spend = self.now
             self.mana_min = min(self.mana_min, self.mana)
         if spell.cooldown > 0:
-            family = spell.family or HOLY_WRATH
             self.ready[family] = self.now + spell.cooldown
             self.schedule(self.ready[family], EV_WAKE, family)
         self._holy_wrath(spell)

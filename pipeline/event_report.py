@@ -90,7 +90,8 @@ def check_lines(checks):
         labels = ("Without Holy Wrath", "Holy Wrath first", "Holy Wrath early", "Holy Wrath last",
                   "Holy Wrath before the pull")
         yield (f"Holy Wrath against Undead and Demon enemies, {wrath['pulls']} pulls with {wrath['runs']} trials "
-               f"each: " + ("left out." if wrath["place"] is None else f"{wrath['place']}."))
+               f"each: " + ("left out" if wrath["place"] is None else wrath["place"])
+               + ("; cast before the pull." if wrath.get("before") else "."))
         for label, r in zip(labels, wrath["rows"]):
             yield row_line(label, r)
     justice = checks.get("justice")

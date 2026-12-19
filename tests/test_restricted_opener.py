@@ -59,6 +59,31 @@ class RestrictedOpener(StyledBase):
         self.assertNotEqual(self.state().name, CRUSADER)
         self.assertEqual(g.errors, [])
 
+    def test_dungeon_trash_shows_holy_wrath_before_the_pull_beside_the_prepull_seal(self):
+        # With the PC's prepull seal and a trash plan the panel takes the opener's line, not R.pick; the cast of Holy
+        # Wrath before the pull must still show there (review of PR 438, failure 1).
+        g = self.boss(2000)
+        g.lua.execute("""
+            local d = Mock.addon.rotation.R.d
+            d.reserve = 200
+            d.prepull_seal = "Seal of the Crusader"
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "2-4 attackers"
+            UnitName = function() return Mock.secret("string", "target") end
+            UnitCreatureType = function() return creatureKind end
+        """)
+        g.lua.execute('Mock.setInstance("Sunken Temple")')
+        g.G.creatureKind = "Undead"
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertIn("Holy Wrath", self.state().sub)
+        self.cast(CRUSADER)
+        self.assertEqual(self.state().name, "Holy Wrath")
+        self.assertIn("20 yards (2-4 attackers)", self.state().sub)
+        g.G.creatureKind = "Beast"
+        self.assertNotEqual(self.state().name, "Holy Wrath")
+        self.assertEqual(g.errors, [])
+
     def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
         g = self.boss(500)
         g.lua.execute("""

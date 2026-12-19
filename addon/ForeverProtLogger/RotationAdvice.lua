@@ -89,8 +89,7 @@ end
 local function undeadOrder(profile, d)
     local order = profile.priority
     local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
-    -- "before" is a cast before the pull (R.pick), not a place in the order.
-    local wrath = profile.holy_wrath ~= "before" and profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
+    local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
     if not exorcism and not wrath then return order end
     if not exorcismTarget(d) then return order end
     local cached = withUndead[order]
@@ -855,6 +854,16 @@ local function nextCasts(profile, d, now, c, forced)
     return pick
 end
 
+-- Holy Wrath from up to 20 yards before a pull, when the PC's check prefers that cast on Undead and Demon packs
+-- (live_encounters.holy_wrath_check "before", Rotation.lua R.d.wrathBefore): out of combat no hit sets the cast back.
+-- Returns the spell and the reason, or nil.
+function R.wrathBefore(d, now)
+    local rule = not R.pull and d.wrathBefore and d.spells[HOLY_WRATH]
+    if not rule or usable(rule) == false or onCooldown(HOLY_WRATH, rule, now) then return end
+    if not hasTarget() or not exorcismTarget(d) then return end
+    return HOLY_WRATH, "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
+end
+
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
@@ -881,12 +890,10 @@ function R.pick(profile, d, now)
             end
         end
     end
-    -- Then Holy Wrath from up to 20 yards when the PC's check prefers it cast before the pull on Undead and Demon
-    -- packs (live_encounters.HOLY_WRATH_BEFORE): out of combat no hit sets the cast back.
-    local wrath = not R.pull and pkTarget and d.wrathBefore and d.spells[HOLY_WRATH]
-    if wrath and affordable(wrath) and not onCooldown(HOLY_WRATH, wrath, now) and exorcismTarget(d) then
-        R.reason = "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
-        return HOLY_WRATH
+    local wrath, why = R.wrathBefore(d, now)
+    if wrath then
+        R.reason = why
+        return wrath
     end
     local hold
     pkDesired = nil
