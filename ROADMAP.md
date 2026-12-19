@@ -2,17 +2,30 @@
 
 Chris plays a protection paladin in WoW: Forever, levelling through dungeons with a group healer. The addon and the
 PC tools exist to make those runs safer and faster: score gear for the situation, suggest the next cast, and prepare
-and review each dungeon run. The [project vision](docs/project-vision.md) describes the full scope.
+and review each dungeon run. The project has two purposes of equal standing: lower the attention Chris spends on
+routine casts so he can make the interesting decisions, and build a simulator accurate enough to explain the game
+and surprise him with results that hold up on later pulls. The [project vision](docs/project-vision.md) describes
+the full scope.
 
 This file lists the current milestones in order. Each has a measure that says when it is done. Work that serves no
-milestone waits. Update this file when a milestone is done or Chris changes its order.
+milestone and not the situational decision support below waits. Update this file when a milestone is done or Chris
+changes its order.
 
 ## How progress is measured
 
 Measure outcomes in play and the simulator's error against the logs, not the code review score. The numbers come
 from the [accuracy benchmark](AGENTS.md#accuracy-benchmark) in CI, the replay and holdout reports in
 [parser validation](docs/parser-validation.md), and the after-run report the PC writes for each dungeon run
-(`pipeline/after_run.py`).
+(`pipeline/after_run.py`). Accuracy on encounters the simulator has not seen counts most: each new run is scored
+against the prediction saved before it.
+
+Judge the advice by the outcomes it predicts on later pulls, not by how often it matches Chris's casts. A
+disagreement between his play and the advice is a question, not a mistake: it may show information the model lacks,
+something he anticipated, a tie within error, an error in his judgment or an error in the model. Keep what the log
+shows apart from what the simulator estimates, and don't count the simulator's estimate of its own suggestion as
+independent proof that the suggestion was right.
+
+Understanding a mechanic or improving prediction can justify work even when the change in play is small.
 
 Two rotation orders that differ by less than the simulator's measured error are tied. Don't spend work separating
 them. A refactor that does not change results needs a reason from a milestone below, such as a file that blocks
@@ -25,11 +38,22 @@ pull (see [handoff](workflow/HANDOFF.md), "Dungeon mob identification"). Advice 
 out of combat: a per-dungeon card before the run (which mobs live long enough for Crusader and Judgement, which
 are Undead or Demon for Exorcism, which flee, which cast) and a report after it.
 
+The after-run report reviews disagreements rather than listing Chris's departures from the advice as losses. For
+each one it shows what the log recorded at that moment (an enemy cast, an interrupt, a target change, the healer
+under attack), the simulator's estimate for Chris's action and for the advice, and which explanation the evidence
+supports: information the model lacks, something Chris anticipated, a tie within the measured error, a likely
+misplay or a model error, or that the evidence can't separate them. Disagreements carry over between runs, so a
+repeated one points to a missing mechanic.
+
 Done when, for three consecutive dungeon runs without manual steps:
 
 - the dungeon card and the pre-pull seal advice are in game before the first pull;
-- the after-run report is written within 15 minutes of the run's last pull and lists the three largest
-  differences between Chris's play and the advice, each with its measured cost in health, threat or mana;
+- the after-run report scores the run against the prediction made only from data recorded before the run (today a manual step, `pipeline/pull_sim_report.py --validate`);
+- the after-run report is written within 15 minutes of the run's last pull and reviews the three largest
+  disagreements between Chris's play and the advice as above, each with its measured or estimated difference in
+  health, threat or mana and a label saying which;
+- a running record across runs lists the situations where Chris's choice did better than the simulator predicted
+  for its advice, and the reverse, separating outcomes the log shows from counterfactual estimates;
 - the Ragefire Chasm identity probe has been read, and each signal it found plain is either used or recorded as
   unusable (`workflow/IN_GAME_CHECKS.md`, "Mob identity reads in a dungeon").
 
@@ -57,7 +81,21 @@ Done when:
 - predicted deaths across the healer replays are within a factor of 1.5 of the logged deaths;
 - the full replays of Alcaz Prison and Maraudon stay within the accuracy benchmark's tolerance in CI.
 
-## 3. Prepare for level 60 content
+## 3. Explain and stress-test recommendations
+
+A recommendation is worth more when the simulator can say why it holds and what would change it. The comparison of
+Devotion and Retribution Aura by enemy count is the model: the same fights with each choice, the group damage
+avoided, the healing needed, the change in threat and damage, and the enemy count and attack timing varied apart.
+
+Done when:
+
+- the installed aura, the pre-pull seal, the ability order for each pull size and the top gear pick each have a
+  report that varies one assumption at a time (enemy count, enemy swing timing, healer model, proc rates, kill
+  time) and gives the value at which the choice changes, beside the measured error;
+- the PC refresh rebuilds those reports with the tables, and a choice whose margin is inside the error is shown
+  as a tie.
+
+## 4. Prepare for level 60 content
 
 Use the latest verified snapshot for Chris's current level. For dungeons he hasn't visited yet, the simulator
 uses projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
@@ -77,7 +115,7 @@ Done when:
 - the gear plan and talent order run to level 60 on the event simulator, refreshed by the PC at each level;
 - each dungeon from level 52 to 60 has a prep card before Chris first enters it.
 
-## 4. Keep the advice running unattended
+## 5. Keep the advice running unattended
 
 The PC service already installs merged code, rebuilds tables, checks the addon in game, restarts itself on new
 service code, retries refused renames, and shows a failed update or build, stale tables or a stopped service on the
@@ -90,8 +128,24 @@ minimap button. Remaining work:
 
 Done when a week of play passes with no install, table build or self-check failure that needs an agent or Chris.
 
+## Situational decision support
+
+This continues alongside the milestones. The addon keeps three functions apart: information (brief, unobtrusive
+cues about what is happening, such as the Cleanse overlay's colour by dispel type), recommendation (the best action
+the model can justify from what is readable, including situational utility) and decision (Chris decides and presses
+every button). Develop all three wherever the Forever API, the evidence and Blizzard's addon policy allow, and add a
+cue only when it is worth the screen space.
+
+- Keep the Cleanse overlay. Model whom to Cleanse, how urgently and whether it is worth the global cooldown.
+- Build the planned Hammer of Justice cue from enemy cast bars (handoff, "Dungeon mob identification" item 5) if the
+  cast bars prove readable. In the simulator, compare using Hammer of Justice at once on the primary target with
+  holding it for another enemy's Polymorph or Hex, give the cost of each and name what changes the answer.
+- Target switching, interrupts and dispels stay open for future recommendations.
+- No mechanic is left out of the model because Chris can judge it himself. Where the live API blocks an accurate
+  recommendation in combat, study the decision offline with simulation, encounter history and counterfactuals
+  after the run.
+
 ## Not planned
 
 - Raising the code review score for its own sake.
 - Rotation differences smaller than the simulator's measured error.
-- A dispel or Cleanse cue (Chris uses EllesmereUI's).
