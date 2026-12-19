@@ -90,8 +90,9 @@ Done when:
 
 Saving long cooldowns and trinket use effects for bosses is a habit, not a constraint (Chris, 19 December). The gear
 scores count a use on the share of pulls where a rule that knows only the run so far spends it
-(`model/item_effects.USE_POLICY`, `pipeline/cooldown_runs.py`). Choose each use over the whole run, with the usual objective, from cooldown readiness, encounter timing, target
-positions, remaining enemy lifetimes, later chances and uncertainty about the pulls to come. This ranks above the
+(`model/item_effects.USE_POLICY`, `pipeline/cooldown_runs.py`). Choose each use over the whole run, with the usual
+objective, from cooldown readiness, encounter timing, target positions, remaining enemy lifetimes, later chances
+and uncertainty about the pulls to come. This ranks above the
 milestones after it because it changes what the game recommends for survival on every run, on evidence already
 recorded.
 
