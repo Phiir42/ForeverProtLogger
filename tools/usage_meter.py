@@ -141,6 +141,8 @@ WEEK_MINUTES = 7 * 24 * 60
 def parse_codex(result: dict) -> dict:
     """The weekly window from an `account/rateLimits/read` result. Pro Lite has one window, reported as primary;
     plans with a 5-hour window report it as primary and the week as secondary, so pick by length."""
+    if result.get("ordinaryUsageAllowed") is False:
+        raise ValueError("Codex account does not allow ordinary usage")
     limits = result.get("rateLimits", result)
     windows = [w for w in (limits.get("primary"), limits.get("secondary")) if isinstance(w, dict)]
     week = next((w for w in windows if w.get("windowDurationMins") == WEEK_MINUTES), None)
@@ -367,11 +369,16 @@ def periods_today(periods: list[dict], now: datetime) -> list[dict]:
 
 def log_period(event: str, text: str, plan: dict[str, float], now: datetime) -> dict:
     """Append a period's start or end, with a fresh reading of each meter, to PERIODS."""
-    readings = {r["provider"]: {k: v for k, v in r.items() if k != "provider"} for r in record(now)}
+    return append_period(PERIODS, event, text, plan, now, record(now))
+
+
+def append_period(path: Path, event: str, text: str, plan: dict, now: datetime, samples: list[dict]) -> dict:
+    """Use the same readings for the dispatch decision and the period report."""
+    readings = {r["provider"]: {k: v for k, v in r.items() if k != "provider"} for r in samples}
     row = {"t": now.timestamp(), "event": event, "text": text, "readings": readings}
     if plan:
         row["plan"] = plan
-    with PERIODS.open("a", encoding="utf-8") as f:
+    with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
     return row
 

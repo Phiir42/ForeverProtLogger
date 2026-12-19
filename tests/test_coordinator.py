@@ -1,0 +1,214 @@
+"""The local budget ledger and work reservation use synthetic account readings and no model calls."""
+import io
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import coordinator as c
+import usage_meter as u
+
+NOW = datetime(2026, 12, 18, 13).timestamp()
+
+
+class Coordinator(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.db = c.connect(self.root)
+        self.addCleanup(self.db.close)
+        for mock in (patch.object(c, "meter_dir", return_value=self.root),
+                     patch.object(c.time, "time", return_value=NOW)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def record(self, who="codex", used=31, at=NOW, **extra):
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider=who, week=used, t=at, resets_at=NOW+4.8*86400, **extra)), file=f)
+
+    def prime(self):
+        for who in ("codex", "claude"):
+            self.record(who, 30, NOW-14*3600)
+            self.record(who, at=NOW-1)
+
+    def test_scheduled_windows_include_the_first_eight_minutes(self):
+        for hour in (9, 13, 17, 21):
+            start = datetime(2026, 12, 18, hour-1, 52)
+            self.assertEqual(c.period(start.timestamp()), f"2026-12-18-{hour}")
+            self.assertNotEqual(c.period(start.timestamp()-60), c.period(start.timestamp()))
+            self.assertEqual(c.period(start.timestamp()), c.period(start.timestamp()+480))
+
+    def test_account_block_stops_dispatch_even_with_weekly_room(self):
+        result = dict(ordinaryUsageAllowed=False,
+                      rateLimits=dict(primary=dict(windowDurationMins=10080, usedPercent=33)))
+        with self.assertRaises(ValueError):
+            u.parse_codex(result)
+
+    def test_claim_and_finish_feed_one_shared_period_report(self):
+        self.prime()
+        c.reserve(self.db, "reports", "claude", 0.5, 1, NOW)
+        self.record("claude", 32)
+        c.finish(self.db, "reports", "done")
+        rows = [c.json.loads(line) for line in (self.root / "periods.jsonl").read_text().splitlines()]
+        self.assertEqual([row["event"] for row in rows], ["start", "end"])
+        report, = u.periods_today(rows, datetime.fromtimestamp(NOW))
+        self.assertEqual(report["planned"], {"claude": 1, "codex": 0.5})
+        self.assertEqual(report["measured"], {"claude": 1, "codex": 0})
+
+    def test_first_day_does_not_launch_a_model(self):
+        (self.root / "enabled").touch()
+        self.record()
+        self.record("claude")
+        self.assertFalse(c.status(self.db)["can_start"])
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh,
+              patch.object(c, "worker") as worker, patch.object(sys, "stdin", io.StringIO("work"))):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                c.main(c.parser().parse_args(["delegate", "first", "--codex", "1"]))
+            refresh.assert_called_once()
+            worker.assert_not_called()
+            self.assertIsNone(c.active(self.db))
+
+    def test_shared_pause_and_last_failure_block_dispatch(self):
+        self.prime()
+        pause = self.root / "PAUSE"
+        pause.touch()
+        with self.assertRaises(ValueError):
+            c.reserve(self.db, "no", "codex", 1, 0, NOW)
+        pause.unlink()
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="private")), file=f)
+        with self.assertRaises(ValueError):
+            c.reserve(self.db, "no", "codex", 1, 0, NOW)
+        self.assertNotIn("private", str(c.status(self.db)))
+
+    def test_late_refresh_cannot_refill_a_spent_period(self):
+        self.prime()
+        c.reserve(self.db, "first", "claude", 0, 1, NOW)
+        c.finish(self.db, "first", "done")
+        self.assertFalse(c.status(self.db)["can_start"])
+
+    def test_same_task_cannot_be_taken_by_another_worker_or_repeated(self):
+        self.prime()
+        other = c.connect(self.root)
+        self.addCleanup(other.close)
+        c.reserve(self.db, "gear-9", "claude", 1, 1, NOW)
+        with self.assertRaises(ValueError):
+            c.reserve(other, "gear-9", "codex", 1, 1, NOW)
+        with self.assertRaises(ValueError):
+            c.reserve(other, "unrelated", "codex", 1, 1, NOW)
+        c.finish(self.db, "gear-9", "done")
+        with self.assertRaises(ValueError):
+            c.reserve(other, "another", "codex", 1, 1, NOW)
+        later = NOW+4*3600
+        self.record(at=later)
+        with self.assertRaises(ValueError):
+            c.reserve(other, "gear-9", "codex", 1, 0, later)
+        c.reserve(other, "another", "codex", 1, 0, later)
+
+    def test_blocked_provider_cannot_be_charged_and_neither_can_an_empty_estimate(self):
+        self.prime()
+        self.record("claude", 45)
+        for a, b in [(0, 0), (0, 1), (1, 1), (4, 0), (-1, 0), (float("nan"), 0)]:
+            with self.assertRaises(ValueError):
+                c.reserve(self.db, "bad", "codex", a, b, NOW)
+        c.reserve(self.db, "ok", "codex", 1, 0, NOW)
+
+    def test_reserved_windows_devices_cannot_be_report_names(self):
+        self.prime()
+        for key in ("con", "nul", "lpt1", "com9", "prn", "aux"):
+            with self.assertRaises(ValueError):
+                c.reserve(self.db, key, "codex", 1, 0, NOW)
+
+    def test_invalid_keys_and_running_jobs(self):
+        self.prime()
+        for key in ("../x", "-arg", "two words", "a/b", "Mixed", "."):
+            with self.assertRaises(ValueError):
+                c.reserve(self.db, key, "codex", 1, 0, NOW)
+        c.reserve(self.db, "probe", "codex", 1, 0, NOW)
+        with self.assertRaises(ValueError):
+            c.finish(self.db, "probe", "done")
+
+    def test_worker_in_isolated_checkout_and_private_result(self):
+        self.prime()
+        c.reserve(self.db, "probe", "codex", 1, 0, NOW)
+        calls = []
+        def run(args, **kwargs):
+            calls.append((args, kwargs))
+            if "exec" in args:
+                self.assertNotIn("synthetic assignment", args)
+                self.assertIn("synthetic assignment", kwargs["input"])
+                self.assertIn("workspace-write", args)
+                self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", args)
+                Path(args[args.index("--output-last-message")+1]).write_text("ok")
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        with patch.object(c, "run", run), patch.object(c, "executable", return_value="codex"):
+            c.worker(self.db, self.root, "probe", "synthetic assignment")
+        self.assertEqual(c.active(self.db)["state"], "ready")
+        self.assertTrue(any("worktree" in argv and "add" in argv for argv, _ in calls))
+        self.assertEqual((self.root/"probe.txt").read_text(), "ok")
+        c.finish(self.db, "probe", "done")
+
+    @unittest.skipUnless(shutil.which("git"), "Git required")
+    def test_real_worktree_with_stubbed_model_only(self):
+        origin, local = self.root / "origin", self.root / "local"
+        checkout = self.root / "checked-out"
+        def git(*args):
+            subprocess.run(["git", *map(str, args)], check=True, capture_output=True)
+        git("init", "-b", "master", origin)
+        (origin / "fixture").write_text("before")
+        git("-C", origin, "add", "fixture")
+        git("-C", origin, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+            "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
+        git("clone", origin, local)
+        self.prime()
+        c.reserve(self.db, "fixture", "codex", 1, 0, NOW)
+
+        def dispatch(argv, **kwargs):
+            if argv[0] == "git":
+                return subprocess.run(argv, **kwargs)
+            self.assertEqual(kwargs["cwd"], checkout)
+            self.assertEqual((checkout / "fixture").read_text(), "before")
+            (checkout / "fixture").write_text("after")
+            Path(argv[argv.index("--output-last-message")+1]).write_text("ready")
+
+        with (patch.object(c, "ROOT", local), patch.object(c, "worktree", return_value=checkout),
+              patch.object(c, "executable", return_value="stub"), patch.object(c, "run", dispatch)):
+            c.worker(self.db, self.root, "fixture", "edit fixture")
+            common = c.local_dir()
+            with patch.object(c, "ROOT", checkout):
+                self.assertEqual(c.local_dir(), common)
+        self.assertEqual((local / "fixture").read_text(), "before")
+        self.assertEqual((checkout / "fixture").read_text(), "after")
+        self.assertEqual(c.active(self.db)["state"], "ready")
+
+    def test_other_clone_cannot_dispatch_a_second_worker(self):
+        with patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh:
+            with self.assertRaisesRegex(ValueError, "designated PC"):
+                c.main(c.parser().parse_args(["claim", "duplicate", "--claude", "1"]))
+            refresh.assert_not_called()
+
+    def test_worker_cannot_start_from_a_paused_queue(self):
+        self.prime()
+        c.reserve(self.db, "probe", "codex", 1, 0, NOW)
+        (self.root / "PAUSE").touch()
+        with patch.object(c, "run") as invoke:
+            with self.assertRaisesRegex(ValueError, "Paused"):
+                c.worker(self.db, self.root, "probe", "work")
+            invoke.assert_not_called()
+        self.assertEqual(c.active(self.db)["state"], "failed")
+
+    def test_failure_remains_visible_and_blocks_duplicate(self):
+        self.prime()
+        c.reserve(self.db, "probe", "codex", 1, 0, NOW)
+        with patch.object(c, "run", side_effect=OSError("failed")):
+            with self.assertRaises(OSError):
+                c.worker(self.db, self.root, "probe", "work")
+        self.assertEqual(c.active(self.db)["state"], "failed")
+        with self.assertRaises(ValueError):
+            c.reserve(self.db, "probe", "codex", 1, 0, NOW)

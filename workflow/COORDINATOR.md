@@ -9,7 +9,9 @@ ordinary conversation never becomes a coordinator just by reading this page.
 1. Read [AGENTS.md](../AGENTS.md), [REVIEW.md](../REVIEW.md), the [roadmap](../ROADMAP.md) and
    [open work](HANDOFF.md) on current master. Consult the [vision](../docs/project-vision.md),
    [repository standard](../docs/repo-standard.md) and [client checks](IN_GAME_CHECKS.md) as needed.
-2. Check the time, both budgets, existing threads, branches, worktrees, open PRs, CI and pending jobs.
+2. Use the [PC delegation guide](DELEGATION.md). Run `python tools/coordinator.py status --fresh` on the
+   designated PC. Check the time, both budgets, existing threads, branches, worktrees, open PRs, CI
+   and pending jobs. After choosing work, reserve it once with `claim` for Claude or `delegate` for Codex.
    Check the PC service's last update, refresh and self-checks when available. Distinguish merged,
    installed and verified in game. If another coordinator is active, leave it in charge.
 3. Finish an outstanding fix or review before opening new work. Otherwise choose the smallest useful
@@ -27,11 +29,13 @@ the task. Work through them in order and stop at the first that says stop.
 1. Overlap: list the project's threads. If another coordinator period is still working, stop.
 2. Pause: if Chris said "pause" in the project chat since his last "resume", stop.
 3. Budget: start a Remote Control session in C:\CharacterExport and run
-   `python tools/usage_meter.py status --fresh`. If the PC cannot be reached or every provider's `allowed` is 0,
+   `python tools/coordinator.py status --fresh`. Inspect `active` first. Continue or close existing work
+   only within budget. If the PC cannot be reached or `can_start` is false and no work needs closing,
    add one line with the reason to project memory (`/usage-pacing.md`) and stop without messaging Chris.
-4. Work: follow "Start a work period" below with at most one bounded task whose whole cycle fits each provider's
-   `allowed` (see "Pace both subscriptions"). Run `usage_meter.py log start "<task>" --plan claude=N codex=N`
-   before it and `log end "<result>"` after it. At most two sessions, this one included.
+4. Work: follow "Start a work period" above with at most one bounded task whose whole cycle fits each provider's
+   `allowed` (see "Pace both subscriptions"). Use [PC delegation](DELEGATION.md) once with a stable task ID
+   and both cost estimates. Use `claim` for Claude or `delegate` for Codex, then `finish` after inspection.
+   At most two sessions, this one included.
 5. Report: post only a result, a decision or a broken install. The 8:52 pm period ends with the day's summary
    (see "Check in without blocking routine work") when anything changed today.
 
@@ -70,7 +74,7 @@ otherwise pick a smaller step or do nothing. Prefer thoroughly researched, teste
 improvements that advance the vision and roadmap. Avoid refactoring for its own sake, repeated audits,
 speculative changes and work with no measurable benefit.
 
-- Read both meters from the PC: `python tools/usage_meter.py status --fresh` over Remote Control in
+- Read both meters from the PC: `python tools/coordinator.py status --fresh` over Remote Control in
   C:\CharacterExport. Neither reading starts a model turn (Claude: `claude -p "/usage"`; Codex: the app-server's
   `account/rateLimits/read`). The PC service also records them every 15 minutes in `inputs/auto/usage/`, the
   private record carried between periods; it never leaves the PC. Per provider the summary gives the weekly figure,
@@ -78,9 +82,8 @@ speculative changes and work with no measurable benefit.
   `allowed`, the most this period may start, with `why` when it is zero. A period starts no work for a provider
   whose `allowed` is zero, and none at all when the PC cannot be reached. A file `inputs/auto/usage/PAUSE` makes
   every `allowed` zero.
-- Record each period that does work: `python tools/usage_meter.py log start "<task>" --plan claude=N codex=N`
-  before it starts and `log end "<result>"` when it stops. Both take fresh readings. `report` prints the weekly
-  pacing lines and today's periods with planned against measured points for the day's summary.
+- Reservations record the plan and `finish` records the outcome. Do not also run the manual log commands.
+  `python tools/usage_meter.py report` prints weekly pacing and planned against measured points.
 - Attribution is approximate. Both meters are account-wide: a period's measured points include anything else that
   ran meanwhile (Chris, Victoria, other projects, the Duet audit), so they are an upper bound on the period's own
   cost. Never treat all use during a period as the period's. Remaining capacity always comes from the meters.
@@ -161,7 +164,8 @@ Propose one schedule, a private way to carry readings between runs, a way to pau
 Ask once before enabling recurring work. Prefer one recurring task with the agreed checkpoints where
 supported. Use a single coordinator and avoid overlapping runs.
 The scheduled instruction is "Read workflow/COORDINATOR.md on master. Check for overlap, pause requests
-and available budget first. Continue for one work period only if eligible. Do not reschedule yourself."
+and available budget on the designated PC first. Continue for one work period only if eligible.
+Do not reschedule yourself."
 
 If usage cannot be checked, propose
 manual starts or a reminder instead of recurring implementation. Verify the first run and adjust the
@@ -177,6 +181,7 @@ to revoke access. Obtain Chris's approval before any transfer.
 Paste this once under Project settings > General > Project instructions with ForeverProtLogger attached.
 
 > The project conversation coordinates ForeverProtLogger. Read workflow/COORDINATOR.md and AGENTS.md
-> from current master before dispatching work. Follow the pacing and check-in rules there. Treat each
+> from current master before dispatching work. Use workflow/DELEGATION.md on the connected PC for
+> account readings and a single shared task reservation. Follow the pacing and check-in rules there. Treat each
 > scheduled checkpoint as one bounded work period. Worker and reviewer threads do only their assigned
 > task, including required checks, and never schedule additional work. Do not start work just because a thread opened.
