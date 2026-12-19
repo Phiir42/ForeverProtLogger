@@ -9,10 +9,15 @@
 #   id          short stable name; code comments may point to it
 #   fact        the rule in one sentence
 #   value       the number or formula the code uses
-#   source      logs, Forever client, Wowhead Forever, wowsims/forever, classic data, inferred, judgement
+#   source      logs, Forever client, Wowhead Forever, wowsims/forever, Warcraft Logs Forever, classic data,
+#               inferred, judgement
 #   confidence  A measured in Chris's logs, large sample, narrow interval, at the levels he plays
-#               B measured in his logs, but a small sample, a wide interval or other levels than now
-#               C from a Forever source (client, Wowhead Forever, wowsims/forever), not yet checked in the logs
+#               B measured in his logs, but a small sample, a wide interval or other levels than now; or counted by
+#                 our scripts on public Warcraft Logs Forever reports: 5 or more independent players, a 95% interval
+#                 within 10% either side, and no sampling bias, conflicting observation, patch difference or
+#                 unexplained variation between players left open
+#               C from a Forever source (client, Wowhead Forever, a wowsims/forever measurement we have not
+#                 recounted, a Warcraft Logs count short of B), not yet checked in the logs
 #               D a classic formula or classic data, not checked on Forever
 #               E a judgement or an inference, named as one
 #   evidence    sample size and dates
