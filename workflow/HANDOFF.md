@@ -10,9 +10,10 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
 `item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
-profile's attackers listed in `config/creature_races.txt`, which holds only Atal'alarion and Jammal'an the Prophet,
-the two creatures seen taking 280 a tick. Trash Trolls in Sunken Temple and later dungeons
-are not listed until a log shows a doubled tick on them. Ticks can crit (2 of 19 at 1.5 times) and are counted without
+profile's attackers listed in `config/creature_races.txt`, written from creature models by
+`pipeline/creature_races_build.py` (422 creatures). The model rule matches the four creatures the log shows in a
+cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whether Forever doubles damage on them is
+unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
 crits, about 5% of the cloud's damage.
 
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)

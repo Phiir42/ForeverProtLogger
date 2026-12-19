@@ -6,6 +6,7 @@ from test_parse_combatlog import LogTest, MINI_LOG
 from model import encounter_scores
 from model import item_effects
 from pipeline import creature_races
+from pipeline import creature_races_build as crb
 from pipeline import fpl_common
 from pipeline.score_tables import _profile_fight
 
@@ -18,11 +19,48 @@ def pull(*npc_ids):
     return {"attackers": {f"Creature-0-1-1-1-{n}-{i:010X}": {"npc_id": n} for i, n in enumerate(npc_ids)}}
 
 
+DUMP = """CREATE TABLE `creature_template` (
+  `Entry` mediumint unsigned NOT NULL,
+  `Name` char(100) NOT NULL,
+  `ModelId1` mediumint unsigned NOT NULL,
+  `ModelId2` mediumint unsigned NOT NULL,
+  `ModelId3` mediumint unsigned NOT NULL,
+  `ModelId4` mediumint unsigned NOT NULL
+) ENGINE=MyISAM;
+INSERT INTO `creature_template` VALUES (8580,'Dire',1,0,0,0),(11,'Priest',2,3,0,0),(12,'Mixed',2,4,0,0),
+(13,'Worm',4,0,0,0);
+"""
+DISPLAYS = [dict(ID="1", ModelID="971", ExtendedDisplayInfoID="0"),
+            dict(ID="2", ModelID="185", ExtendedDisplayInfoID="0"),
+            dict(ID="3", ModelID="7", ExtendedDisplayInfoID="9"), dict(ID="4", ModelID="5", ExtendedDisplayInfoID="0")]
+EXTRAS = [dict(ID="9", DisplayRaceID="8")]
+MODELS = [dict(ID="971", ModelName="Creature\\TrollDire\\TrollDire.mdx"),
+          dict(ID="185", ModelName="Character\\Troll\\Male\\TrollMale.mdx"),
+          dict(ID="7", ModelName="Character\\Unknown\\Unknown.mdx"), dict(ID="5", ModelName="Creature\\Worm\\Worm.mdx")]
+
+
+class Build(unittest.TestCase):
+    def test_every_model_must_show_a_troll(self):
+        displays = crb.troll_displays(DISPLAYS, EXTRAS, MODELS)
+        self.assertEqual(sorted(displays), [1, 2, 3])
+        rows = crb.trolls(crb.creature_models(DUMP), displays,
+                          {"Temple": [dict(id=211, name="Priest"), dict(id=300, name="Forever Only")]})
+        self.assertEqual([(i, n) for i, n, _ in rows], [(11, "Priest"), (211, "Priest"), (8580, "Dire")])
+        self.assertTrue(rows[2][2].startswith("Sunken Temple log"))   # a measured creature keeps its log evidence
+        self.assertIn("classic namesake", rows[1][2])
+
+
 class Table(unittest.TestCase):
     def test_measured_trolls_are_listed(self):
         table = creature_races.load()
         self.assertEqual(table[8580], "Troll")       # Atal'alarion
         self.assertEqual(table[5710], "Troll")       # Jammal'an the Prophet
+
+    def test_log_checked_non_trolls_are_not_listed(self):
+        table = creature_races.load()
+        self.assertNotIn(8384, table)                # Deep Lurker took the plain 140 tick
+        self.assertNotIn(5226, table)                # Murk Worm took the plain 140 tick
+        self.assertEqual(table[5256], "Troll")       # Atal'ai Warrior, the same TrollDire model as Atal'alarion
 
     def test_share_of_attackers(self):
         table = {8580: "Troll"}

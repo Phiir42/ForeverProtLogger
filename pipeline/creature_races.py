@@ -2,8 +2,9 @@
 Trolls"), from the creature IDs in config/creature_races.txt.
 
 Races are not creature types, and the addon reads no creature types inside instances, so the item scores would
-count such a multiplier as never applying. The shares go into the profile's fight as RACE_SHARES, and
-model/encounter_scores.py adds them to TYPE_SHARES, which item_effects._type_factor reads.
+count such a multiplier as never applying. The shares go into the profile's fight as RACE_SHARES;
+model/encounter_scores.py passes them into the assumptions, and item_effects._type_factor reads them beside the type
+shares. pipeline/creature_races_build.py writes the table from creature models.
 """
 from pathlib import Path
 
