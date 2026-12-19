@@ -87,7 +87,10 @@ already know. It compares the spellbook with the PC level table. The trainer
 can confirm availability. Take a new snapshot after learning a rank.
 
 Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
-the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`.
+the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`. The addon
+prints nothing to chat on its own: when the button turns red, its tooltip and `/fpl status` list what needs
+attention, such as Lua errors this session, combat logging that could not be switched, advanced combat
+logging off, or a PC service problem.
 
 ### Reading the panel
 

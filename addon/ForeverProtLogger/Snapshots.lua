@@ -672,7 +672,7 @@ function Snap.take(reason, opts)
             local extra = rec.complete and ""
                 or string.format(" (incomplete: %d part(s) unreadable, listed under missing)", #rec.missing)
             local line = string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote())
-            if opts.manual or DB.detached then U.say(line) else U.dbg(line) end   -- automatic ones stay out of chat
+            if opts.manual then U.say(line) else U.dbg(line) end   -- automatic ones stay out of chat
         end
     elseif status == "duplicate" then
         if opts.manual then
@@ -782,12 +782,12 @@ function Bank.scan(announce)
                     consumables = res.consumables, missing = notes,
                     layout_source = "assumed: Enum.BagIndex entries whose key contains 'Bank'" }
         if announce then
-            U.say(string.format("bank scanned: %d gear item(s) in %d container(s). %s",
+            U.dbg(string.format("bank scanned: %d gear item(s) in %d container(s). %s",
                 #res.gear, #res.scanned, U.diskNote()))
         end
     else
         Snap.retryWanted = not Bank.retried
-        if announce then U.say("no bank containers were readable; retrying once.") end
+        if announce then U.dbg("no bank containers were readable; retrying once.") end
     end
     if Snap.retryWanted and Bank.open and not Bank.retried then
         Bank.retried = true
