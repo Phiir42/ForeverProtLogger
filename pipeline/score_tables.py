@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from model import encounter_scores
 from model import enchants
+from pipeline import creature_races
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_items
@@ -22,7 +23,7 @@ from model import line_values
 from pipeline import mana_order
 from pipeline.generated import write_atomic
 from pipeline.recordings import (encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone,
-                                 saved_character)
+                                 saved_character, use_band)
 from pipeline.rotation_cumulative import PACKS
 from model import model_modes
 from model import item_lines
@@ -405,11 +406,17 @@ def history_enemies(sessions, level):
     from model import ability_formulas
     from pipeline import rotation_cumulative
     out = {}
-    for band, summary in rotation_cumulative.summarize(rotation_cumulative.weigh(sessions or {}, level), level).items():
+    weighted = rotation_cumulative.weigh(sessions or {}, level)
+    for band, summary in rotation_cumulative.summarize(weighted, level).items():
         enemy = summary["fight"]
         if band in PACKS and summary["shapes"] and None not in enemy.values():
+            # The race share follows the same near-level pulls as the enemy (summarize's fight).
+            in_band = [(w, r) for w, r in weighted if rotation_cumulative.band_of(r) == band]
+            near = rotation_cumulative.near_levels(in_band)
+            races = creature_races.history_shares(near)
             out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"],
-                                        MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
+                                        MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"]),
+                                        **({"RACE_SHARES": races} if races else {})),
                              samples=[(shape["start"], shape["seconds"]) for shape in summary["shapes"]],
                              pulls=summary["pulls"], weight=round(summary["weight"], 1))
     return out
@@ -508,15 +515,20 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
     attackers' overlap, the dungeon history's enemy and adjust_fight applied."""
     if not group:
         # No casts or damage school sample for this zone and size. It is a trash profile even in a boss run.
-        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0)
+        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0, USE_BAND=use_band(label))
         return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
+    races = creature_races.shares([p for _, p in group])
+    if races:
+        fight["RACE_SHARES"] = races
     mix = boss_mixes.get((group[0][1].get("zone"), label))
     if mix:
         fight["swing_mix"] = mix
     if activity:
         apply_overlap(fight, activity)
     if history:
+        # A pack profile takes its enemy, race share included, from the cumulative history, never the export alone.
+        fight.pop("RACE_SHARES", None)
         fight = {**fight, **history["fight"]}
         samples = history["samples"]
     if adjust_fight:
@@ -624,7 +636,8 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
     if consts.get("struck_cooldowns"):
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
     # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
-    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
+    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"],
+                                    use_policy=item_effects.addon_use_policy())
     extra["proc_rates"], extra["line_reasons"] = (item_effects.addon_rates(),
                                                   line_values.line_reasons(fpl_sv.level_of(snap)))
     return extra

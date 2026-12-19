@@ -93,6 +93,8 @@ def encounter_inputs(model_module, data, fight_overrides):
         if key == "swing_mix":
             inputs["FIGHT"][key] = value
             continue
+        if key == "RACE_SHARES":
+            continue
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
                 inputs[section][key] = value
@@ -100,6 +102,10 @@ def encounter_inputs(model_module, data, fight_overrides):
         else:
             raise ValueError(f"Unknown encounter input: {key}")
     inputs["ASSUMPTIONS"]["TYPE_SHARES"] = type_shares(data)
+    # Races an item line names (Trolls) are not creature types; pipeline/creature_races.py measures their share of
+    # the profile's attackers by creature ID.
+    if fight_overrides.get("RACE_SHARES"):
+        inputs["ASSUMPTIONS"]["RACE_SHARES"] = dict(fight_overrides["RACE_SHARES"])
     inputs["ASSUMPTIONS"]["ITEM_RATES"] = item_effects.rates(inputs)
     return inputs
 
@@ -199,7 +205,10 @@ RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t
 def effect_rates(inputs):
     """The event rates of item_effects.rates the addon needs, rounded for the data file."""
     r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
-    return {k: round(float(r[k]), 4) for k in RATE_KEYS}
+    out = {k: round(float(r[k]), 4) for k in RATE_KEYS}
+    if r.get("use_band"):
+        out["use_band"] = r["use_band"]
+    return out
 
 
 def effect_weights(model, inputs, pulls):

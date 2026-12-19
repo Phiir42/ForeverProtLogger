@@ -549,17 +549,26 @@ def summon_value(item, vals):
     return total
 
 
+def _use_per_pull(use, assumptions):
+    """Uses a pull of a use effect (fpl_export's use_effect): item_effects.uses_per_pull with the profile's boss flag
+    and attacker count (ITEM_RATES), as a defensive use when it heals and a use on your target otherwise."""
+    r = assumptions.get("ITEM_RATES") or {}
+    return item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
+                                      assumptions.get("BOSS_PROFILE"), kind="defensive" if use.get("heal") else
+                                      "target", n_mobs=r.get("n_mobs") or 1,
+                                      band=assumptions.get("USE_BAND") or r.get("use_band"))
+
+
 def use_effect_stats(item, assumptions):
-    """A trinket's use effect (fpl_export's use_effect) as model stats: item_effects.uses_per_pull uses a pull (a
-    long cooldown is unused on trash and ready on the measured share of boss pulls, a shorter one is spread over the
-    pulls). The model divides the amount by each pull's own length. The item's other effects (procs, auras, use
-    effects the tooltip describes) are added at their rates (effect_stats)."""
+    """A trinket's use effect (fpl_export's use_effect) as model stats: _use_per_pull uses a pull (a long cooldown
+    on the pulls where the whole-run rule spends it, a shorter one spread over the pulls). The model divides the
+    amount by each pull's own length. The item's other effects (procs, auras, use effects the tooltip describes) are
+    added at their rates (effect_stats)."""
     out = effect_stats(item, assumptions)
     use = (item or {}).get("use_effect")
     if not use or not use.get("cooldown_s"):
         return out
-    per_pull = item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
-                                          assumptions.get("BOSS_PROFILE"))
+    per_pull = _use_per_pull(use, assumptions)
     if use.get("heal"):
         out["Use healing per pull"] = use["heal"] * per_pull
     if use.get("mana"):
@@ -568,15 +577,13 @@ def use_effect_stats(item, assumptions):
 
 
 def use_effect_text(item, assumptions):
-    """One line describing a use effect: health and mana per use and the share of pulls it is ready for."""
+    """One line describing a use effect: health and mana per use and the share of pulls it is used on."""
     use = item["use_effect"]
-    per_pull = item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
-                                          assumptions.get("BOSS_PROFILE"))
+    per_pull = _use_per_pull(use, assumptions)
     parts = [f"{use[k]:g} {label}" for k, label in (("heal", "health"), ("mana", "mana")) if use.get(k)]
     if use["cooldown_s"] >= item_effects.DEFAULTS["long_use_s"]:
-        return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, "
-                + (f"ready for {per_pull:.0%} of boss pulls" if per_pull else "saved for bosses, so none on trash")
-                + f" (a {use['cooldown_s'] / 60:g} min cooldown)")
+        return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, used on {per_pull:.0%} of these pulls "
+                f"by the whole-run rule (a {use['cooldown_s'] / 60:g} min cooldown)")
     return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, ready in {per_pull:.0%} of pulls "
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 

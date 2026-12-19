@@ -567,6 +567,70 @@ class ItemScoresTest(unittest.TestCase):
             self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def test_healing_and_damage_line_counts_spell_power_and_names_the_extra_healing(self):
+        """Dragon's Eye (10829): "Increases healing done by up to 13 and damage done by up to 4". The 4 is spell
+        power; the other 9 raise only heals you cast, which no scored pull casts on yourself."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("""
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_SPELL_HEALING_DONE_SHORT=13, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=4 }
+            end
+        """)
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:10829|h[Dragon's Eye]|h"
+        effect = ("Equip: Increases healing done by up to 13 and damage done by up to 4 for all magical spells and "
+                  "effects.")
+        self.shift(True)
+        lines = self.render(link, texts=["Dragon's Eye", effect])
+        self.assertFalse(any(t.startswith("Not counted") for t, _ in lines), lines)
+        self.assertIn(("No fight value: +9 healing beyond spell power (the scored pulls cast no heals on yourself)",
+                       None), lines)
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 - 3)
+
+    def test_conditional_healing_and_damage_lines_in_and_out_of_their_biome(self):
+        """Girdle of Living Granite (278268): 13 spell power listed, 6 more in Mountainous areas. Black Horn
+        Necklace (279863): 4 spell power, doubled in Strongholds and Cities (the line has no "areas")."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        granite = ("Equip: Increases healing done by up to 18 and damage done by up to 6 for all magical spells and "
+                   "effects while in Mountainous areas.")
+        horn = ("Equip: Increases healing done by up to 11 and damage done by up to 4 for all magical spells and "
+                "effects. This effect is doubled in Strongholds and Cities.")
+        cases = (("Maraudon", ["marsh and swamp"], 13 * 0.5 - 3, 4 * 0.5 - 3),
+                 ("Elsewhere", ["mountainous", "stronghold or city"], 19 * 0.5 - 3, 8 * 0.5 - 3))
+        for zone, biomes, girdle, necklace in cases:
+            for listed, line, expected in ((13, granite, girdle), (4, horn, necklace)):
+                with self.subTest(zone=zone, listed=listed):
+                    self.cache.zone = zone
+                    self.cache.biomes = self.game.to_lua(biomes)
+                    self.game.lua.execute(
+                        "C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=%d } end" % listed)
+                    lines = self.render(link, texts=["Vendor belt", line])
+                    self.assertAlmostEqual(float(dict(lines)["  Boss"]), expected)
+                    self.assertFalse(any(t.startswith("Not counted") for t, _ in lines))
+
+    def test_biome_sentence_before_a_cooldown_names_only_the_biome(self):
+        """Mark of Tyranny (13966): "... This effect is doubled in Strongholds and Cities. (5 Min Cooldown)". The
+        cooldown is not part of the biome's name, so no "Base value only" note names it."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        uses = ("Use: Increases maximum health by 620 for 15 sec.",          # Mark of Tyranny
+                "Use: Increases your Block chance by 8% for 15 sec.",        # Defender's Grip Stabilizer (272440)
+                "Use: Increases your chance to Dodge by 3% for 20 sec.")     # Toy Soldier (274386)
+        for use in uses:
+            line = use + " This effect is doubled in Strongholds and Cities. (5 Min Cooldown)"
+            for zone, biomes in (("Scarlet Monastery", ["stronghold or city"]), ("Maraudon", ["marsh and swamp"])):
+                with self.subTest(use=use, zone=zone):
+                    self.cache.zone = zone
+                    self.cache.biomes = self.game.to_lua(biomes)
+                    lines = self.render("|Hitem:13966|h[Trinket]|h", texts=["Trinket", line])
+                    self.assertFalse(any("Cooldown) areas" in t for t, _ in lines), lines)
+
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
         guide)."""
@@ -729,6 +793,45 @@ class ItemScoresTest(unittest.TestCase):
         self.shift(True)
         self.assertIn(("Not counted: stats for Boss (no fear threat weight)", None),
                       self.render(link, texts=["Glimmering Mithril Insignia", effect]))
+
+    def test_long_cooldowns_follow_the_whole_run_rule(self):
+        # With the table's use_policy (item_effects.addon_use_policy), a 10 min Stamina use is a defensive use: on a
+        # 5+ pack profile it is used on item_effects.policy_uses(600, "defensive", "5+") of the pulls, on a single
+        # attacker on none, as in Python.
+        from model import item_effects as ie
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        link = "|Hitem:20201|h[Stout charm]|h"
+        effect = "Use: Increases Stamina by 40 for 20 sec. (10 Min Cooldown)"
+        for n_mobs, band in ((6, "5+"), (1, "1"), (3, "2-4")):
+            self.effect_profile(1, boss=0, n_mobs=n_mobs)
+            self.cache.effect_defaults.long_use_s = 300
+            self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+            lines = self.render(link, texts=["Stout charm", effect])
+            uses = ie.policy_uses(600, "defensive", band)
+            self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1, msg=band)
+        # The profile's band, when the table gives it, wins over its mean attacker count (5+ with n_mobs 4).
+        self.effect_profile(1, boss=0, n_mobs=4, use_band="5+")
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+        lines = self.render(link, texts=["Stout charm", effect])
+        uses = ie.policy_uses(600, "defensive", "5+")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1)
+        # A damage use on a boss profile follows the target row.
+        self.effect_profile(1, boss=1)
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+        lines = self.render(link, texts=["Stout charm", "Use: Deals 300 Fire damage. (15 Min Cooldown)"])
+        uses = ie.policy_uses(900, "target", "boss")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 300 * uses / 40 * 0.5 - 3, places=1)
+        # A damage use on several enemies follows the area row, as item_effects.use_kind does (targets > 1).
+        area = ("Use: Flick the lighter, dealing 3000 Fire damage to all enemies in a cone in front of you. "
+                "(10 Min Cooldown)")
+        python_effect = ie.parse(area)[0]
+        self.assertEqual(ie.use_kind(python_effect), "area")
+        lines = self.render(link, texts=["Stout charm", area])
+        uses = ie.policy_uses(600, "area", "boss")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 3000 * uses / 40 * 0.5 - 3, places=1)
 
     def test_damage_heal_and_use_effects_count_through_the_channels(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -990,6 +1093,26 @@ class ItemScoresTest(unittest.TestCase):
         self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
         lines = self.worn(16)
         self.assertIn(("  Boss", "+0.4 A Very Long Shield Nam..."), lines)
+
+    def test_smelting_pants_are_never_the_best_upgrade(self):
+        # A table built before the profession rule (model_modes._gear_options) can still score Smelting Pants.
+        # The tooltip on the pants shows no score, so the worn legs' best upgrade must not name them either.
+        items = self.cache["items"]
+        items["item:5199:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="Smelting Pants", scores=[dict(delta=5.0, slot=7), dict(delta=5.0, slot=7)]))
+        items["item:30002:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="Leggings", scores=[dict(delta=0.5, slot=7), dict(delta=-0.2, slot=7)]))
+        for shift in (False, True):
+            lines = self.worn(7, shift=shift)
+            self.assertNotIn("Smelting Pants", " ".join(str(right) for _, right in lines))
+            self.assertIn(("  Boss", "+0.5 Leggings"), lines)
+        # With the pants as the only scored legs, the slot has no upgrade. The lookup is cached per table, so
+        # replace the table as a /reload would.
+        items["item:30002:0:0:0:0:0:0"] = None
+        self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
+        lines = self.worn(7)
+        self.assertNotIn("Smelting Pants", " ".join(str(right) for _, right in lines))
+        self.assertIn(("  Boss", "no upgrade"), lines)
 
     def test_equipped_item_value_layout(self):
         g = self.game.G

@@ -134,7 +134,10 @@ local function inBiome(name, cache)
     return false
 end
 local function biomeFactor(t, cache)
-    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (.-) areas%.?$")
+    -- "areas" is left out of some lines ("This effect is doubled in Strongholds and Cities.", Black Horn Necklace).
+    -- The name holds only letters, so a line that goes on past the sentence ("(5 Min Cooldown)") is not read here.
+    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (%u[%a' ]-)%.?$")
+    if biome then biome = biome:gsub(" areas$", "") end
     if base and BIOME_MULT[how] then
         local inside = inBiome(biome, cache)
         return base, inside and BIOME_MULT[how] or 1, biome, how, inside
@@ -211,6 +214,9 @@ local function readEffect(t, id, cache)
     end
     if low and not rest:find("every") then
         e.kind, e.school = "damage", school
+        -- Damage on several enemies ("nearby enemies", "all enemies in a cone") is an area use, as item_effects
+        -- gives those lines targets > 1.
+        e.area = rest:lower():find("enemies", 1, true) ~= nil
         e.amount = high and (tonumber(low) + tonumber(high)) / 2 or tonumber(low)
         return e
     end
@@ -238,12 +244,59 @@ end
 local OPPORTUNITY = { hit = "hits", attack = "attacks", spell = "spells", struck = "struck", block = "blocks" }
 local FALLBACK = { attack = "attack_chance", spell = "spell_chance", struck = "struck_chance", block = "block_chance" }
 
--- Uses a pull, as item_effects.uses_per_pull: a long cooldown is ready on a boss profile and unused on trash, a
--- shorter one is spread over the pulls. A table without the boss flag or the cutoff spreads every use.
-local function usesPerPull(e, r, d)
+-- Which row of the whole-run use table a use effect follows, as item_effects.use_kind: damage on several enemies is
+-- an area use, other damage and buffs count as uses on your target.
+local DEFENSIVE_STATS = { "Armor", "Stamina", "Health", "Dodge", "Parry", "Block", "Defense", "Resist", "resist",
+    "damage taken" }
+local function useKind(e)
+    if e.kind == "damage" and e.area then return "area" end
+    if e.kind == "heal" or e.kind == "fear" then return "defensive" end
+    if e.kind == "stats" then
+        for _, stat in ipairs(e.stats or {}) do
+            for _, word in ipairs(DEFENSIVE_STATS) do
+                if stat:find(word, 1, true) then return "defensive" end
+            end
+        end
+    end
+    return "target"
+end
+
+-- The profile's band for the table, as item_effects.use_band: the exported band wins over the mean attacker count
+-- (the 5+ attackers profile has n_mobs near 4).
+local function useBand(r)
+    if (tonumber(r.boss) or 0) > 0 then return "boss" end
+    local band = r.use_band
+    if band == "1" or band == "2-4" or band == "5+" then return band end
+    local n = tonumber(r.n_mobs) or 1
+    return n < 1.5 and "1" or n < 4.5 and "2-4" or "5+"
+end
+
+-- Uses a pull from the table's rows ({cooldown, boss, ["1"], ["2-4"], ["5+"]}), linear between cooldowns, as
+-- item_effects.policy_uses.
+local function policyUses(rows, cooldown, band)
+    local first, last = rows[1], rows[#rows]
+    if cooldown <= first.cooldown then return tonumber(first[band]) or 0 end
+    for i = 2, #rows do
+        local a, b = rows[i - 1], rows[i]
+        if cooldown <= b.cooldown then
+            local x, y = tonumber(a[band]) or 0, tonumber(b[band]) or 0
+            return x + (y - x) * (cooldown - a.cooldown) / (b.cooldown - a.cooldown)
+        end
+    end
+    return tonumber(last[band]) or 0
+end
+
+-- Uses a pull, as item_effects.uses_per_pull: a long cooldown is spent where the whole-run rule spends it
+-- (effect_defaults.use_policy, by the effect's kind and the profile's band), a shorter one is spread over the pulls.
+-- A table without the policy keeps the older rule: ready on a boss profile and unused on trash.
+local function usesPerPull(e, r, d, kind)
     if e.cooldown <= 0 then return 0 end
     local long = tonumber(d.long_use_s)
-    if long and r.boss ~= nil and e.cooldown >= long then return (tonumber(r.boss) or 0) > 0 and 1 or 0 end
+    if long and r.boss ~= nil and e.cooldown >= long then
+        local rows = type(d.use_policy) == "table" and d.use_policy[kind or useKind(e)]
+        if type(rows) == "table" and rows[1] then return policyUses(rows, e.cooldown, useBand(r)) end
+        return (tonumber(r.boss) or 0) > 0 and 1 or 0
+    end
     return math.min(1, (tonumber(r.interval) or 92) / e.cooldown)
 end
 
@@ -279,7 +332,7 @@ local function fearThreat(e, r, d)
     if feared <= 0 or share <= 0 or not e.fear or e.cooldown <= 0 then return 0 end
     local t = tonumber(r.t_pull) or 37
     local long = tonumber(d.long_use_s)
-    local ready = long and r.boss ~= nil and e.cooldown >= long and usesPerPull(e, r, d)
+    local ready = long and r.boss ~= nil and e.cooldown >= long and usesPerPull(e, r, d, "defensive")
         or math.min(1, (tonumber(r.interval) or 92) / (e.cooldown * share))
     return 100 * (tonumber(d.fear_lost_share) or 0) * feared * ready * math.min(1, e.fear / t) / t
 end
@@ -339,14 +392,36 @@ local function note(notes, seen, t)
     if not seen[t] then notes[#notes+1], seen[t] = t, true end
 end
 
-local function previewEffect(t, id, cache, printed, effects, notes, seen)
+local function previewEffect(t, id, cache, printed, added, effects, notes, seen)
     local found
     local line, mult, biome, how, inside = biomeFactor(t, cache)
     if biome and not inside then
         note(notes, seen, how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
             or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
     end
-    if line:find("^Equip:") then
+    -- "healing done by up to H and damage done by up to D": D is spell power, as model/item_effects.py reads it.
+    -- The other H - D raises only heals you cast, and the simulated pulls behind every score cast none on
+    -- yourself (the rotation orders hold no heal; recorded heals replay as recorded), so it is worth nothing in
+    -- these scores. A multiplied line ("doubled in ...") replaces the item's listed D, as the stat patterns below
+    -- do; a line that works only in a biome ("while in Mountainous areas") is spell power on top of the item's
+    -- listed stats (Girdle of Living Granite lists 13 and adds 6).
+    local heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by "
+        .. "[%a ]-up to (%d+) for all magical spells and effects%.?$")
+    if not heal and how == "only" then
+        heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by "
+            .. "[%a ]-up to (%d+) for all magical spells and effects while$")
+    end
+    if heal then
+        heal, damage = tonumber(heal), tonumber(damage)
+        local into = how == "only" and added or printed
+        into["Spell power"] = (into["Spell power"] or 0) + damage * mult
+        if heal > damage and mult > 0 then
+            note(notes, seen, "No fight value: +" .. (heal - damage) * mult
+                .. " healing beyond spell power (the scored pulls cast no heals on yourself)")
+        end
+        -- the item's healing stat token says the same thing as this line
+        return true
+    elseif line:find("^Equip:") then
         for _, pair in ipairs(equipPatterns) do
             local v = tonumber((line:match(pair[1] .. "%.?$")))
             if v then
@@ -397,7 +472,7 @@ local function previewStats(link, data, cache)
     if not plain(raw, "table") then return nil, "unsaved" end
     local id, _, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
-    local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
+    local stats, printed, added, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}, {}
     if plain(level, "number") and level > cache.level then note(notes, seen, "Requires level " .. level) end
     if plain(setID, "number") and setID > 0 then note(notes, seen, "Not counted: candidate set bonuses (requires a full set comparison)") end
     if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note(notes, seen, "Gem stats may already be included in item totals") end
@@ -425,7 +500,9 @@ local function previewStats(link, data, cache)
         elseif t:find("[Ss]ocket") then note(notes, seen, "Socket stats may already be in item totals: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
-            previewEffect(t, id, cache, printed, effects, notes, seen)
+            if previewEffect(t, id, cache, printed, added, effects, notes, seen) then
+                twice.ITEM_MOD_SPELL_HEALING_DONE_SHORT = true
+            end
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
@@ -444,6 +521,7 @@ local function previewStats(link, data, cache)
         end
     end
     for stat, v in pairs(printed) do stats[stat] = v end
+    for stat, v in pairs(added) do stats[stat] = (stats[stat] or 0) + v end
     if block then stats["Block value"] = (stats["Block value"] or 0) + block end
     if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
     if matched then note(notes, seen, "Not counted: " .. preview.text .. " (preview requires an exact match)") end

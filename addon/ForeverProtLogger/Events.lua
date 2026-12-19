@@ -116,8 +116,8 @@ function Ev.login()
         -- A file from a newer version is left exactly as it is: this session records
         -- into a table that is never saved.  Its settings are copied, so autolog off
         -- stays off.
-        U.say(string.format("|cffff6060SavedVariables are from a newer version (schema %d).|r "
-            .. "Nothing will be saved this session; install the newer addon again.", from))
+        U.notice("detached", string.format("SavedVariables are from a newer version (schema %d): not saving this "
+            .. "session. Install the newer addon again.", from))
         DB = { debug = ForeverProtLoggerDB.debug == true, settings = {}, detached = true }
         if type(ForeverProtLoggerDB.settings) == "table" then
             for k, v in pairs(ForeverProtLoggerDB.settings) do DB.settings[k] = v end
@@ -150,8 +150,9 @@ Ev.frame:SetScript("OnEvent", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
         local ok, err = pcall(Ev.login)
         if not ok then
-            U.say("|cffff6060failed to start:|r " .. tostring(err))
+            U.notice("start", "Failed to start: " .. tostring(err))
             if DB then U.error("login", err) end
+            U.after(Ev.START_CHECK_S, Ev.startFailed, "start check")
         end
         return
     end
@@ -164,6 +165,17 @@ Ev.frame:SetScript("OnEvent", function(self, event, ...)
         if not ok then U.error(event, err) end
     end
 end)
+
+-- The one chat line outside debug mode (Chris, 19 December 2026): when the addon failed to start and its own status
+-- display can't show it, because the minimap button was not built or is hidden. The launcher builds at PLAYER_LOGIN
+-- after this file's handler, so the check waits START_CHECK_S.
+Ev.START_CHECK_S = 1
+function Ev.startFailed()
+    local launcher = FPLLauncher
+    local shown = type(launcher) == "table" and launcher.built and not launcher.error and launcher.shown
+        and launcher.shown()
+    if not shown then U.say("|cffff6060failed to start:|r " .. tostring(U.notices[U.noticeAt.start])) end
+end
 
 local function onForbidden(event, addon, func)
     if U.isSecret(addon) or addon ~= ADDON_NAME then return end

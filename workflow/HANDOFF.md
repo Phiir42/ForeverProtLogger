@@ -1,5 +1,7 @@
 # Project handoff
 
+Chris decides which work to resume. Entries here record evidence and possible next steps.
+
 Use this file when another agent needs to resume unfinished work. Include the
 objective, branch or worktree, commit, and any uncommitted paths. Record what
 was checked, what remains open, and the next action. Link to the relevant
@@ -49,6 +51,44 @@ Deferred, not started:
   master after PR 438 merges, resolve `undeadOrder` in RotationAdvice.lua, and open it as its own PR under 0.5.151
   or the next version.
 
+## Carried Ogre Dominance stacks, 19 December 2026 (PR 443)
+
+`history_store.scan` takes Ogre Dominance contacts only from the pulls it keeps (at least `min_pull_s`, with
+attackers, in a dungeon zone), so the opening stacks after a skipped pull can be low. Collecting contacts from every
+pull of a log, apart from which pulls are kept, would remove that. The 14 December check validated a chain within
+one zone that breaks at a pull without contact; `ogre_openings` has not been recounted against the aura events.
+
+## Process cleanup failures after a timeout, 19 December 2026 (PR 447)
+
+The Codex review of PR 447 found no failure and left one suggestion. `pipeline/child_process.end_tree` ignores a
+`taskkill` that exits nonzero or can't start. It then ends only the process it started, and the processes below that
+one can keep running with nothing recorded. The fix is to return the cleanup's outcome, or add it to the
+`TimeoutExpired` text, and have `fpl_refresh.step` and `fpl_service.run` write it to the build log and `service.log`.
+A test is needed in which `taskkill` fails.
+
+## Sunken Temple advice with accurate encounters, 19 December 2026 (open)
+
+Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the
+encounters correctly, with the original forecast kept as held-out evidence. Done: on the PC, gear scores, gear plan
+and rotation were built at 145ae2e (the prep sheet's code) from the 137 projected pulls (A) and from the 40 real pulls
+that replay (B, recorded session, `enemy_lifetimes.require_kill` relaxed so unfinished pulls score at their recorded
+end). Results are in `C:\CharacterExport\inputs\local-comparisons\st-cf\out\A` and `out\B` (worktree `st-cf\wt`;
+outputs stay on the PC). Findings are in the Sunken Temple forecast doc, section "What the overprediction changed in
+the advice": no gear verdict, set or ability order changes; Consecration on 5+ attackers is cast at low opening mana
+with the real pulls (28 s fights, mana carried over).
+
+Two questions remain open.
+
+1. Boss advice. Both builds take their seven boss profiles from the Alcaz export, so boss gear and boss rotation were
+   not compared. B also has no 1-attacker or single-boss pulls that replay, so its 1-attacker gear profile is missing
+   and its single-target plans fall back to defaults. Next: rebuild with the Sunken Temple boss pulls (Jammal'an,
+   Atal'alarion, Eranikus and the others in the 18 December log) as boss profiles in both A and B, so the comparison
+   covers boss gear and openers.
+2. Cooldowns (ROADMAP milestone 3). The 145ae2e build does not rank Divine Protection, Lay on Hands, emergency
+   thresholds, trinket timing or potions. In the run Chris used none of the defensives or potions and Templar's
+   Bulwark 8 times. Next: run `pipeline/cooldown_runs.py` on the forecast run and on the real run and compare which
+   uses each policy picks.
+
 ## Dungeon names the game reports, 19 December 2026 (PR 439)
 
 `upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the
@@ -62,21 +102,45 @@ stored under the catalog name would not count as seen (no such visit is stored).
 ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold
 policy and the hindsight-best plan on the recorded dungeon visits ([validation](../docs/parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026)).
 For Chained Essence of Eranikus the threshold policy (trash: four enemies in reach that look to live the full 20 s;
-boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. Next: replace
-`BOSS_READY` in `item_effects.uses_per_pull` for area uses with the measured uses per pull by band and damage a use
-(full route, score build), then a live cue for the moment (the addon reads no positions in instances; the number of
-enemies attacking you is the readable stand-in, untested).
+boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. `model/item_effects.USE_POLICY` now
+replaces `BOSS_READY` in gear scores and the addon (uses per pull by use kind, cooldown and band). Open: on trash the
+Essence gains only +0.9 to +1.6 against the Jewel although it is now used on 20% of 5+ pulls; the trash profiles put
+little weight on item damage, so check that weight against the cloud's 4,439 damage a use before trusting the trash
+verdict. Next: a live cue for the moment (the addon reads no positions in instances; the number of enemies attacking
+you is the readable stand-in, untested).
+
+State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to finish only essential work):
+
+- 19 December 22:30Z: resumed. The objective check ran on the PC (docs/parser-validation.md, "Long cooldowns over
+  whole runs"): the rates stay, labelled preliminary. Open from it: the defensive rows depend on the survival score
+  (fitted on the full cost, the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026); a refit of
+  `USE_POLICY` on the full cost needs more visits first, because the fitted rows are noisy (5 min defensive boss 0.039
+  against 10 min 0.184).
+- PR 444 review round 2 (Codex, 93d459a) found that `ItemEstimate.lua` classed area damage uses as single-target;
+  fixed with a test that fails without it. Score build 93d459a against master 8e753ea: gear-measurements identical;
+  Chained Essence against the Jewel on 5+ attackers -5.2 to +26.5 (margin 22.4), bosses about a quarter of before.
+  Open suggestions: the study counts enemies the group fought while profiles count attackers on you.
+- Chris asked (08:19Z) to check the optimizer's score (damage you would not have taken + 0.001 x damage) against
+  the full survival cost (healer pools for you and the group, lowest health) before calling results validated,
+  and to report hindsight's 1.34x damage and 2.57x survival over the estimate policy separately. An unfinished
+  check (`full`, `score_full`, `agreement` in `cooldown_runs.py`, with tests) is saved as
+  `/mnt/project-files/cooldown-runs/objective-check.patch` in the project files; `agreement` needs splitting for
+  `test_complexity`, and it has not run on the logs. Deferred by the coordinator for pacing.
 
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
-`item.chained_essence_cloud`, `tools/cloud_check.py`). Two parts are left out of its score. (1) Inside dungeons the
-addon reads no creature types, so `encounter_scores.type_shares` is empty and "twice as much damage to Trolls" counts
-nothing, although Atal'alarion and Jammal'an the Prophet took 280 a tick; the boss profiles of those two read about
-half their cloud value. Counting it needs a list of the Forever creatures that count as Trolls, by creature ID. (2)
-Ticks can crit (2 of 19 at 1.5 times) and are counted without crits, about 5% of the cloud's damage. Neither changes
-the advice: the trinket already wins every Sunken Temple boss profile and loses on trash, where its 10 minute
-cooldown is saved for bosses.
+`item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
+profile's attackers listed in `config/creature_races.txt`, written from creature models by
+`pipeline/creature_races_build.py` (422 creatures). The model rule matches the four creatures the log shows in a
+cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whether Forever doubles damage on them is
+unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
+crits, about 5% of the cloud's damage.
+
+
+Left from the review of PR 440: Forever-only catalog creatures with no classic namesake get no race (Atal'ai
+Ritualist 221426 is a troll by name and unlisted); boss profiles and packs without history count the export's
+attackers while packs with history count the history's enemies.
 
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 
@@ -91,16 +155,18 @@ gear channel prices the logged 2.94 (about 7% apart, in `docs/parser-validation.
 hit counts may already exclude misses. Open evidence: whelp level for owners 52 to 54, whelp survivability, which
 paladin attacks roll the proc, and per-summon spit counts in more logs (see `item.emerald_whelp` in the facts register).
 
-## Duet audit of 19 December 2026 (addon 0.5.151)
+## Addon 0.5.151 follow-ups (warnings out of chat)
 
-[PR 421](https://github.com/Phiir42/ForeverProtLogger/pull/421) (Duet, Smelting Pants out of the worn item's best
-upgrade) and [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) (warnings out of chat) are one release,
-0.5.151. Both are correct in the coordinator's own review and wait for their Codex reviews, which the meter
-refused on 18 December at 21:46 (Codex week at 92%, over its ceiling of 81, until the reset on 19 December at
-17:39). Under the fallback rule (REVIEW.md, "Fallback reviewer") they get Claude fallback reviews once Claude's
-`allowed` covers them (`sh tools/review.sh claude <n> --fallback "<reason>"`), otherwise Codex reviews after the
-reset. Neither needs a score build (both are on the allowlist in `tools/changed_parts.py`). Merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
-or self-check from the Forever client for the new status lines.
+0.5.151 merged with PRs 421 and 424. Check a save or self-check from the Forever client for the new status lines.
+The Codex review of [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) found no failure and left
+three suggestions, each reproduced in the mock client:
+
+- `Events.lua` login failure: with neither the minimap nor LibDBIcon available, `launcher.built` is set although no
+  button exists, so the one chat line is suppressed and `/fpl status` says "still loading". Check for a button.
+- `Autolog.lua`: after a failed switch, turning logging on by hand leaves the "type /combatlog" instruction in
+  status, and following it would turn logging off. Clear the notice when logging is in the wanted state.
+- `Events.lua` newer schema: `U.notice` runs before `C.setDB`, so with debug on in that file no debug line
+  appears. Raise the notice after the database is set.
 
 ## Mana gear checks, 18 December 2026
 
@@ -207,7 +273,7 @@ Open, in order:
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
-4. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
+4. Repeat-bug audit when assigned by Chris ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 
