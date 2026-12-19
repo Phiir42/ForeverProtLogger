@@ -107,8 +107,9 @@ everything in the cloud at once.
 Agreed by Chris on 19 December 2026. One scheduled task in the Claude Project, "Coordinator work period", runs
 at 8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time, each in a fresh thread with the scheduled instruction
 below. It began with a trial of the 12:52 pm and 4:52 pm runs on 19 December. Account settings are Chris's:
-"Continue threads automatically when usage limits reset" is off for the project, Claude's paid overage is off,
-and Codex holds no credits. No setting enforces the daily budget; the meter's `allowed` is the check.
+Claude's paid overage is off, Codex holds no credits, and he decides whether the project's "Continue threads
+automatically when usage limits reset" stays on. With it on, a thread stopped at a limit resumes at the reset
+without a meter check, so a period that finds one resumed counts its use toward today. No setting enforces the daily budget; the meter's `allowed` is the check.
 
 ## Set up pacing once
 
