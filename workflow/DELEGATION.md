@@ -10,28 +10,21 @@ missing, leave the assignment pending. Do not start an independent queue in the 
 Run from the main checkout. Commands below use PowerShell.
 
 ```powershell
-.\.venv\Scripts\python.exe tools/coordinator.py status
+.\.venv\Scripts\python.exe tools/coordinator.py status --fresh
 ```
 
-This queries the signed-in [Codex app server](https://learn.chatgpt.com/docs/app-server) over standard
-input and output. It sends no model prompt. The weekly window is identified by duration, whether the
-account reports it first or second. The optional five-hour figure is separate. No API key is required.
-
-Claude Code's [local status line](https://code.claude.com/docs/en/statusline) passes the project's
-`claude-line` command the subscription reading when available. The command records only weekly and
-short-window percentages, reset and observation times and the daily estimate. It never records the
-input payload. A cloud thread alone does not update the local status line. Project token totals are
-not account percentages. Never read credentials to fill a missing meter.
+The [PC meter](../tools/usage_meter.py) reads both signed-in accounts. Without `--fresh` the command
+uses the same private readings that the PC service records. The coordinator stores only assignments
+and cost estimates in its database. Never infer account usage from tokens or read credentials.
 
 - Check `active`, `recent`, `period_task`, open PRs, pending jobs, branches and existing threads before
   choosing an assignment. Use the same stable lowercase ID for the same work. The ledger cannot recognize
   equivalent prose or see unrelated sessions that bypass it.
-- `used` and `remaining` are weekly percentage points. `reset` is Unix time in seconds. `today` estimates
-  account-wide use since the last reading before midnight. It can include late activity from the prior
-  evening. A missing starting reading, a gap over 24 hours, a reset or a decrease makes today's estimate
-  unknown. Readings older than 15 minutes cannot authorize a start. A failed live Codex query does not
-  authorize a Codex start even when an old reading exists.
-- Check `can_start` and each provider's `available` against the expected cost, including any required
+- Read `providers.codex` and `providers.claude` separately. Each shows `week_used`, `week_resets`,
+  `session_used` when available, `spent_today`, `allowed` and `why`. A missing midnight baseline,
+  a stale reading or a failed latest check blocks work for that provider. Each assignment refreshes
+  the meters before checking the estimates.
+- Check `can_start` and each provider's `allowed` against the expected cost, including any required
   cross-review. Use the [daily pacing rules](COORDINATOR.md#pace-both-subscriptions). Estimates are in
   weekly points. Only omit an estimate for a provider that will do no work. If a reading is missing, leave unattended
   work using that provider for a later checkpoint. There is no reset purchase, paid overage switch or
@@ -77,6 +70,7 @@ partial edits. Preserve changes before retiring a worktree. Once finished, close
 ```
 
 Use `cancelled` instead of `done` for abandoned work. `pause` blocks new starts, `resume` permits them again.
+Both use the meter's shared `inputs/auto/usage/PAUSE` file. Only resume on Chris's request.
 Neither command kills a running process or changes a schedule. A running assignment cannot be closed.
 After a crash, check the process and worktree before recovering a stuck reservation. Do not delete the
 ledger to clear a lock.
@@ -85,6 +79,4 @@ ledger to clear a lock.
 
 The private directory is `fpl-coordinator` under `git rev-parse --git-common-dir`. It holds the local
 `enabled` marker, `state.sqlite` and each Codex worker's `<id>.txt` report. Keep all three off GitHub.
-Only the designated PC should have the marker. The PC's ignored `.claude/settings.local.json` may point
-`statusLine.command` to the main checkout's Python and `tools/coordinator.py claude-line`. Preserve any
-existing user customization. No background schedule is installed by this tool.
+Only the designated PC should have the marker. No background schedule is installed by this tool.

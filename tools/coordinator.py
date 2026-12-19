@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 from subprocess import run
 import subprocess
@@ -13,12 +14,22 @@ import sys
 import time
 
 if __package__:
-    from . import coordinator_usage as usage
+    from . import usage_meter as usage
 else:
-    import coordinator_usage as usage
+    import usage_meter as usage
 
-executable = usage.executable
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def executable():
+    """Use a native executable on Windows so no task arguments pass through cmd.exe."""
+    binary = shutil.which("codex.exe" if os.name == "nt" else "codex")
+    if not binary and os.name == "nt":
+        npm = Path(os.environ["APPDATA"]) / "npm/node_modules/@openai/codex/node_modules/@openai"
+        binary = next(npm.glob("codex-win32-*/vendor/*/bin/codex.exe"), None)
+    if not binary:
+        raise ValueError("Codex CLI not found")
+    return str(binary)
 
 
 def local_dir():
@@ -33,11 +44,8 @@ def connect(folder):
     db = sqlite3.connect(folder / "state.sqlite", timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript("""
-        CREATE TABLE IF NOT EXISTS meters(provider TEXT PRIMARY KEY, stamp REAL, used REAL, reset REAL,
-                                          short REAL, today REAL);
         CREATE TABLE IF NOT EXISTS tasks(key TEXT PRIMARY KEY, owner TEXT, period TEXT UNIQUE,
                                          state TEXT, codex REAL, claude REAL, started TEXT);
-        CREATE TABLE IF NOT EXISTS control(name TEXT PRIMARY KEY);
     """)
     return db
 
@@ -47,29 +55,45 @@ def active(db):
     return dict(row) if row else None
 
 
-def paused(db):
-    return bool(db.execute("SELECT 1 FROM control WHERE name='paused'").fetchone())
+def meter_dir():
+    return local_dir().parents[1] / "inputs/auto/usage"
+
+
+def paused():
+    return (meter_dir() / "PAUSE").exists()
 
 
 def period(at):
-    return f"{usage.day(at)}-{usage.checkpoint(at)}"
+    now = datetime.fromtimestamp(at)
+    target = usage.checkpoint_target(now)
+    return f"{now.date()}-{target[0]}" if target else None
+
+
+def readings(at):
+    rows = usage.load(meter_dir() / "readings.jsonl")
+    data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused())
+    for info in data["providers"].values():
+        if info.pop("last_error", None) is not None:
+            info.update(allowed=0, why="latest reading failed")
+    return data
 
 
 def reserve(db, key, owner, codex, claude, at):
     """Serialize decisions across terminals. The claim remains active until the coordinator accepts the result."""
-    if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", key):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", key) or re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", key):
         raise ValueError("Use a short lowercase task ID with letters, digits and hyphens")
     costs = dict(codex=codex, claude=claude)
     if owner not in costs or not costs[owner] > 0:
         raise ValueError("Estimate a positive cost for the assigned worker")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if paused(db) or active(db):
+        if paused() or active(db):
             raise ValueError("Paused or existing assignment. Check status first")
         if db.execute("SELECT 1 FROM tasks WHERE key=? OR period=?", (key, period(at))).fetchone():
             raise ValueError("Task or checkpoint already taken")
+        providers = readings(at)["providers"]
         for who, amount in costs.items():
-            if not 0 <= amount <= usage.budget(db, who, at)["available"]:
+            if not 0 <= amount <= providers[who]["allowed"]:
                 raise ValueError(f"{who} budget unavailable or insufficient")
         state = "running" if owner == "codex" else "claimed"
         db.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",
@@ -97,7 +121,7 @@ def worker(db, folder, key, assignment):
     result = folder / (key + ".txt")
     state = "failed"
     try:
-        if paused(db):
+        if paused():
             raise ValueError("Paused before checkout")
         for args in (["fetch", "origin", "master"],
                      ["worktree", "add", "-b", "codex/" + key, str(path), "origin/master"]):
@@ -109,13 +133,13 @@ def worker(db, folder, key, assignment):
             "Do not change the coordinator ledger. Do not access private game data. Stop after one bounded step. "
             "Return a short summary of changes, tests, risks and next action to the coordinator. "
             "The coordinator owns publication and the required independent review. Shared Python: "
-            + str(ROOT / ".venv/Scripts/python.exe") + "\n\n" + assignment
+            + str(folder.parents[1] / ".venv/Scripts/python.exe") + "\n\n" + assignment
         )
         args = [executable(), "exec", "--ephemeral", "--sandbox", "workspace-write",
                 "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"',
                 "--output-last-message", str(result), "-"]
         env = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "CODEX_API_KEY")}
-        if paused(db):
+        if paused():
             raise ValueError("Paused before dispatch")
         run(args, input=prompt, text=True, encoding="utf8", cwd=path, env=env, timeout=900, check=True,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -127,48 +151,30 @@ def worker(db, folder, key, assignment):
             db.execute("UPDATE tasks SET state=? WHERE key=? AND state='running'", (state, key))
 
 
-def refresh(db):
-    at = time.time()
-    try:
-        sample = usage.read_codex(at)
-        usage.record(db, "codex", sample, at)
-        return True
-    except (ValueError, OSError, subprocess.SubprocessError, AttributeError, TypeError):
-        return False
+def refresh():
+    pc = local_dir().parents[1]
+    run([sys.executable, "tools/usage_meter.py", "record"], cwd=pc, timeout=180, check=True, capture_output=True)
 
 
-def status(db, live):
+def status(db):
     at = time.time()
-    out = {who: usage.budget(db, who, at) for who in ("codex", "claude")}
-    if not live:
-        out["codex"].update(available=0, reason="live read failed, last reading only")
+    out = readings(at)
     taken = db.execute("SELECT key FROM tasks WHERE period=?", (period(at),)).fetchone()
     recent = db.execute("SELECT key,owner,state FROM tasks ORDER BY rowid DESC LIMIT 5")
-    out.update(paused=paused(db), period=period(at), period_task=taken[0] if taken else None, active=active(db),
+    out.update(period=period(at), period_task=taken[0] if taken else None, active=active(db),
                recent=[dict(r) for r in recent])
     out["can_start"] = (not out["paused"] and not taken and not out["active"]
-                        and any(out[who]["available"] > 0 for who in ("claude", "codex")))
+                        and any(out["providers"][who]["allowed"] > 0 for who in ("claude", "codex")))
     if out["active"] and out["active"]["owner"] == "codex":
         out["worktree"] = str(worktree(out["active"]["key"]))
     return out
 
 
-def claude_line(db):
-    """Claude Code supplies this payload on stdin. Never save it or query Codex on a redraw."""
-    try:
-        at = time.time()
-        sample = usage.claude_sample(json.load(sys.stdin), at)
-        usage.record(db, "claude", sample, at)
-    except (ValueError, TypeError, AttributeError):
-        print("Claude weekly usage unavailable")
-        return
-    print(f"Claude weekly {sample['used']:g}% used")
-
-
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     actions = p.add_subparsers(dest="action", required=True)
-    for name in ("status", "claude-line", "pause", "resume"):
+    actions.add_parser("status").add_argument("--fresh", action="store_true")
+    for name in ("pause", "resume"):
         actions.add_parser(name)
     for name in ("delegate", "claim"):
         sub = actions.add_parser(name)
@@ -187,30 +193,33 @@ def main(args):
         raise ValueError("Run on the designated PC checkout through Remote Control")
     with closing(connect(folder)) as db:
         action = args.action
-        if action == "claude-line":
-            return claude_line(db)
         if action in ("pause", "resume"):
-            with db:
-                db.execute("INSERT OR IGNORE INTO control VALUES('paused')" if action == "pause"
-                           else "DELETE FROM control WHERE name='paused'")
-            print(json.dumps(dict(paused=paused(db), active=active(db))))
+            path = meter_dir() / "PAUSE"
+            if action == "pause":
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            else:
+                path.unlink(missing_ok=True)
+            print(json.dumps(dict(paused=paused(), active=active(db))))
             return
         if action == "finish":
             finish(db, args.key, args.state)
-        live = refresh(db)
+        if action == "status" and args.fresh:
+            refresh()
         if action in ("delegate", "claim"):
-            if not live and args.codex:
-                raise ValueError("Live Codex reading required")
+            if paused() or active(db):
+                raise ValueError("Paused or existing assignment. Check status first")
             assignment = sys.stdin.read(8001).strip() if action == "delegate" else ""
             if action == "delegate" and not 0 < len(assignment) <= 8000:
                 raise ValueError("Provide a bounded assignment on stdin (1 to 8000 characters)")
             owner = "codex" if action == "delegate" else "claude"
+            refresh()
             reserve(db, args.key, owner, args.codex, args.claude, time.time())
             if action == "delegate":
                 worker(db, folder, args.key, assignment)
-                live = refresh(db)
+                refresh()
                 print((folder / (args.key + ".txt")).read_text(encoding="utf8"))
-        print(json.dumps(status(db, live), indent=2))
+        print(json.dumps(status(db), indent=2))
 
 
 if __name__ == "__main__":

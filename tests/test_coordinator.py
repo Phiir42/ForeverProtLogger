@@ -1,4 +1,5 @@
 """The local budget ledger and work reservation use synthetic account readings and no model calls."""
+import io
 import shutil
 import subprocess
 import sys
@@ -10,121 +11,76 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import coordinator as c
-import coordinator_usage as u
-
+import usage_meter as u
 
 NOW = datetime(2026, 12, 18, 13).timestamp()
-RESET = int(NOW + 3 * 86400)
 
 
-def sample(used=35, reset=RESET, short=1):
-    return dict(used=used, reset=reset, short=short)
-
-
-class Meters(unittest.TestCase):
-    def test_weekly_can_be_primary_or_secondary(self):
-        week = dict(windowDurationMins=10080, usedPercent=91, resetsAt=RESET)
-        short = dict(windowDurationMins=300, usedPercent=8, resetsAt=int(NOW+500))
-        for a, b in [(week, short), (short, week), (week, None)]:
-            limits = dict(primary=a, secondary=b)
-            row = u.codex_sample(dict(rateLimitsByLimitId=dict(codex=limits), rateLimits={}), NOW)
-            self.assertEqual((row["used"], row["reset"]), (91, RESET))
-            self.assertEqual(row["short"], 8 if b else None)
-
-    def test_missing_malformed_and_expired_are_not_zero(self):
-        for used in (None, True, -1, 110, float("nan")):
-            with self.assertRaises(ValueError):
-                u.validate(sample(used), NOW)
-        with self.assertRaises(ValueError):
-            u.validate(sample(reset=NOW-1), NOW)
-        with self.assertRaises(ValueError):
-            u.codex_sample({"rateLimits": {}}, NOW)
-        with self.assertRaises(ValueError):
-            u.claude_sample({"cost": {"total_cost_usd": 1}}, NOW)
-
-    def test_claude_discards_other_fields(self):
-        data = dict(rate_limits=dict(seven_day=dict(used_percentage=42.5, resets_at=RESET)),
-                    transcript_path="sensitive", session_id="sensitive")
-        self.assertEqual(u.claude_sample(data, NOW), sample(42.5, short=None))
-
-    def test_only_account_calls(self):
-        requests = []
-        def rpc(method, params=None):
-            requests.append(method)
-            return {"rateLimits": {}}
-        u.account_limits(rpc)
-        self.assertEqual(requests, ["initialize", "initialized", "account/rateLimits/read"])
-
-
-class Coordination(unittest.TestCase):
+class Coordinator(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
         self.db = c.connect(self.root)
         self.addCleanup(self.db.close)
+        for mock in (patch.object(c, "meter_dir", return_value=self.root),
+                     patch.object(c.time, "time", return_value=NOW)):
+            mock.start()
+            self.addCleanup(mock.stop)
 
-    def record(self, who="codex", used=35, at=NOW, **kw):
-        u.record(self.db, who, sample(used, **kw), at)
+    def record(self, who="codex", used=31, at=NOW, **extra):
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider=who, week=used, t=at, **extra)), file=f)
 
     def prime(self):
-        for who in ("claude", "codex"):
-            self.record(who, 33, NOW - 14*3600)
-            self.record(who)
+        for who in ("codex", "claude"):
+            self.record(who, 30, NOW-14*3600)
+            self.record(who, at=NOW-1)
 
-    def status(self, who="codex", at=NOW):
-        return u.budget(self.db, who, at)
+    def test_scheduled_windows_include_the_first_eight_minutes(self):
+        for hour, points in ((9, 3), (13, 6), (17, 9), (21, 12)):
+            start = datetime(2026, 12, 18, hour-1, 52)
+            self.assertEqual(u.checkpoint_target(start), (hour, points))
+            self.assertNotEqual(c.period(start.timestamp()-60), c.period(start.timestamp()))
+            self.assertEqual(c.period(start.timestamp()), c.period(start.timestamp()+480))
 
-    def test_first_day_stale_and_missing_block_background_work(self):
-        self.assertEqual(self.status()["available"], 0)
+    def test_account_block_stops_dispatch_even_with_weekly_room(self):
+        result = dict(ordinaryUsageAllowed=False,
+                      rateLimits=dict(primary=dict(windowDurationMins=10080, usedPercent=33)))
+        with self.assertRaises(ValueError):
+            u.parse_codex(result)
+
+    def test_first_day_does_not_launch_a_model(self):
+        (self.root / "enabled").touch()
         self.record()
-        self.assertIsNone(self.status()["today"])
-        self.assertEqual(self.status()["available"], 0)
-        self.assertEqual(self.status(at=NOW+3600)["available"], 0)
+        self.record("claude")
+        self.assertFalse(c.status(self.db)["can_start"])
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh,
+              patch.object(c, "worker") as worker, patch.object(sys, "stdin", io.StringIO("work"))):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                c.main(c.parser().parse_args(["delegate", "first", "--codex", "1"]))
+            refresh.assert_called_once()
+            worker.assert_not_called()
+            self.assertIsNone(c.active(self.db))
 
-    def test_budgets_are_separate_and_cannot_catch_up(self):
+    def test_shared_pause_and_last_failure_block_dispatch(self):
         self.prime()
-        self.record(used=38)
-        self.assertEqual(self.status()["today"], 5)
-        self.assertEqual(self.status()["available"], 1)
-        self.assertEqual(self.status("claude")["available"], 3)
-        self.record(used=40)
-        self.assertEqual(self.status()["available"], 0)
-        self.record(used=41, at=NOW+8*3600)
-        self.assertEqual(self.status(at=NOW+8*3600)["available"], 3)
-
-    def test_resets_and_short_limits(self):
-        self.prime()
-        self.record(used=1, reset=int(NOW+7*86400))
-        self.assertEqual(self.status()["available"], 0)
-        self.record("claude", short=100)
-        self.assertEqual(self.status("claude")["available"], 0)
-
-    def test_stale_meter_pause_and_missed_checkpoints(self):
-        self.prime()
-        self.assertEqual(self.status(at=NOW+3600)["available"], 0)
-        self.db.execute("INSERT INTO control VALUES('paused')")
-        self.db.commit()
+        pause = self.root / "PAUSE"
+        pause.touch()
         with self.assertRaises(ValueError):
             c.reserve(self.db, "no", "codex", 1, 0, NOW)
-        self.assertEqual(c.status(self.db, False)["codex"]["available"], 0)
-
-    def test_limit_block_does_not_change_reported_short_usage(self):
-        week = dict(windowDurationMins=10080, usedPercent=30, resetsAt=RESET)
-        short = dict(windowDurationMins=300, usedPercent=6)
-        response = dict(ordinaryUsageAllowed=False, rateLimits=dict(primary=week, secondary=short))
+        pause.unlink()
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="private")), file=f)
         with self.assertRaises(ValueError):
-            u.codex_sample(response, NOW)
+            c.reserve(self.db, "no", "codex", 1, 0, NOW)
+        self.assertNotIn("private", str(c.status(self.db)))
 
     def test_late_refresh_cannot_refill_a_spent_period(self):
         self.prime()
         c.reserve(self.db, "first", "claude", 0, 1, NOW)
         c.finish(self.db, "first", "done")
-        self.assertFalse(c.status(self.db, True)["can_start"])
-
-    def test_weekly_remainder_is_shared_between_remaining_windows(self):
-        self.record(used=90, at=NOW-14*3600, reset=int(NOW+2*86400))
-        self.record(used=91, reset=int(NOW+2*86400))
-        self.assertGreater(self.status()["available"], 0)
-        self.assertLessEqual(self.status()["available"], 1)
+        self.assertFalse(c.status(self.db)["can_start"])
 
     def test_same_task_cannot_be_taken_by_another_worker_or_repeated(self):
         self.prime()
@@ -151,6 +107,12 @@ class Coordination(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.reserve(self.db, "bad", "codex", a, b, NOW)
         c.reserve(self.db, "ok", "codex", 1, 0, NOW)
+
+    def test_reserved_windows_devices_cannot_be_report_names(self):
+        self.prime()
+        for key in ("con", "nul", "lpt1", "com9", "prn", "aux"):
+            with self.assertRaises(ValueError):
+                c.reserve(self.db, key, "codex", 1, 0, NOW)
 
     def test_invalid_keys_and_running_jobs(self):
         self.prime()
@@ -223,8 +185,7 @@ class Coordination(unittest.TestCase):
     def test_worker_cannot_start_from_a_paused_queue(self):
         self.prime()
         c.reserve(self.db, "probe", "codex", 1, 0, NOW)
-        with self.db:
-            self.db.execute("INSERT INTO control VALUES('paused')")
+        (self.root / "PAUSE").touch()
         with patch.object(c, "run") as invoke:
             with self.assertRaisesRegex(ValueError, "Paused"):
                 c.worker(self.db, self.root, "probe", "work")
