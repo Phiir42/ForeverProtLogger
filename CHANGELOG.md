@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+- Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from
+  creature models by `pipeline/creature_races_build.py`, lists 422 troll creatures by ID, and each encounter
+  profile's share of them among its attackers scales the cloud's damage.
 - Sunken Temple pulls recorded under the game's instance name, "The Temple of Atal'Hakkar", count as the catalog's
   Sunken Temple. The temple's projection leaves the planner once it has been run, and the after-run report forecasts
   a first visit under that name from the catalog dungeon (`upcoming_dungeons.GAME_NAMES`, `catalog_name`).

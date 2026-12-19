@@ -50,13 +50,17 @@ enemies attacking you is the readable stand-in, untested).
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
-`item.chained_essence_cloud`, `tools/cloud_check.py`). Two parts are left out of its score. (1) Inside dungeons the
-addon reads no creature types, so `encounter_scores.type_shares` is empty and "twice as much damage to Trolls" counts
-nothing, although Atal'alarion and Jammal'an the Prophet took 280 a tick; the boss profiles of those two read about
-half their cloud value. Counting it needs a list of the Forever creatures that count as Trolls, by creature ID. (2)
-Ticks can crit (2 of 19 at 1.5 times) and are counted without crits, about 5% of the cloud's damage. Neither changes
-the advice: the trinket already wins every Sunken Temple boss profile and loses on trash, where its 10 minute
-cooldown is saved for bosses.
+`item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
+profile's attackers listed in `config/creature_races.txt`, written from creature models by
+`pipeline/creature_races_build.py` (422 creatures). The model rule matches the four creatures the log shows in a
+cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whether Forever doubles damage on them is
+unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
+crits, about 5% of the cloud's damage.
+
+
+Left from the review of PR 440: Forever-only catalog creatures with no classic namesake get no race (Atal'ai
+Ritualist 221426 is a troll by name and unlisted); boss profiles and packs without history count the export's
+attackers while packs with history count the history's enemies.
 
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 

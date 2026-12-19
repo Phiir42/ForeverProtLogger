@@ -1,0 +1,428 @@
+# Creatures that count as Trolls for item lines such as "Deals 2 times as much damage to Trolls", by
+# creature ID, written by pipeline/creature_races_build.py from their models (cmangos classic-db Full_DB
+# z2815 and the 1.12.1 client tables). The addon reads no creature types inside instances, and Troll is a
+# race, not a creature type, so the item scores take each profile's share of these creatures from its
+# attackers (pipeline/creature_races.py). Evidence is the model file, or a log measurement where one
+# exists.
+id|name|race|evidence
+87|Forest Troll Berserker|Troll|model Troll.mdx
+192|Ice Troll|Troll|model Troll.mdx
+587|Bloodscalp Warrior|Troll|model TrollMale.mdx
+588|Bloodscalp Scout|Troll|model TrollMale.mdx
+595|Bloodscalp Hunter|Troll|model TrollMale.mdx
+597|Bloodscalp Berserker|Troll|model TrollMale.mdx
+660|Bloodscalp Witch Doctor|Troll|model TrollMale.mdx
+667|Skullsplitter Warrior|Troll|model TrollMale.mdx
+669|Skullsplitter Hunter|Troll|model TrollMale.mdx
+670|Skullsplitter Witch Doctor|Troll|model TrollMale.mdx
+671|Bloodscalp Headhunter|Troll|model TrollMale.mdx
+672|Skullsplitter Spiritchaser|Troll|model TrollMale.mdx
+694|Bloodscalp Axe Thrower|Troll|model TrollMale.mdx
+696|Skullsplitter Axe Thrower|Troll|model TrollMale.mdx
+697|Bloodscalp Shaman|Troll|model TrollMale.mdx
+699|Bloodscalp Beastmaster|Troll|model TrollMale.mdx
+701|Bloodscalp Mystic|Troll|model TrollMale.mdx
+702|Bloodscalp Scavenger|Troll|model TrollMale.mdx
+706|Frostmane Troll Whelp|Troll|model TrollMale.mdx
+780|Skullsplitter Mystic|Troll|model TrollMale.mdx
+781|Skullsplitter Headhunter|Troll|model TrollMale.mdx
+782|Skullsplitter Scout|Troll|model TrollMale.mdx
+783|Skullsplitter Berserker|Troll|model TrollMale.mdx
+784|Skullsplitter Beastmaster|Troll|model TrollMale.mdx
+808|Grik'nir the Cold|Troll|model TrollMale.mdx
+946|Frostmane Novice|Troll|model TrollMale.mdx
+994|Nahr'ek da Howler|Troll|model TrollMelee.mdx
+1059|Ana'thek the Cruel|Troll|model TrollMale.mdx
+1060|Mogh the Undying|Troll|model TrollMale.mdx
+1061|Gan'zulah|Troll|model TrollMale.mdx
+1062|Nezzliok the Dire|Troll|model TrollMale.mdx
+1120|Frostmane Troll|Troll|model TrollMale.mdx
+1121|Frostmane Snowstrider|Troll|model TrollMale.mdx
+1122|Frostmane Hideskinner|Troll|model TrollMale.mdx
+1123|Frostmane Headhunter|Troll|model TrollMale.mdx
+1124|Frostmane Shadowcaster|Troll|model TrollMale.mdx
+1260|Great Father Arctikus|Troll|model TrollMale.mdx
+1397|Frostmane Seer|Troll|model TrollMale.mdx
+1449|Witch Doctor Unbagwa|Troll|model TrollMale.mdx
+1490|Zanzil Witch Doctor|Troll|model TrollJungleCaster.mdx
+1588|Shaman 1|Troll|model TrollJungleCaster.mdx
+1589|Shaman 5|Troll|model TrollJungleCaster.mdx
+1590|Shaman 10|Troll|model TrollJungleCaster.mdx
+1591|Shaman 15|Troll|model TrollJungleCaster.mdx
+1592|Shaman 20|Troll|model TrollJungleCaster.mdx
+1593|Shaman 30|Troll|model TrollJungleCaster.mdx
+1594|Shaman 40|Troll|model TrollJungleCaster.mdx
+2497|Nimboya|Troll|model TrollMale.mdx
+2519|Kin'weelay|Troll|model TrollMale.mdx
+2530|Yenniku|Troll|model TrollMale.mdx
+2534|Zanzil the Outcast|Troll|model TrollJungleCaster.mdx
+2552|Witherbark Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+2553|Witherbark Shadowcaster|Troll|model TrollFemale.mdx, TrollMale.mdx
+2554|Witherbark Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+2555|Witherbark Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+2556|Witherbark Headhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+2557|Witherbark Shadow Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+2558|Witherbark Berserker|Troll|model TrollFemale.mdx, TrollMale.mdx
+2605|Zalas Witherbark|Troll|model TrollMale.mdx
+2606|Nimar the Slayer|Troll|model TrollMale.mdx
+2639|Vilebranch Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+2640|Vilebranch Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+2641|Vilebranch Headhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+2642|Vilebranch Shadowcaster|Troll|model TrollFemale.mdx, TrollMale.mdx
+2643|Vilebranch Berserker|Troll|model TrollFemale.mdx, TrollMale.mdx
+2644|Vilebranch Hideskinner|Troll|model TrollFemale.mdx, TrollMale.mdx
+2645|Vilebranch Shadow Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+2646|Vilebranch Blood Drinker|Troll|model TrollFemale.mdx, TrollMale.mdx
+2647|Vilebranch Soul Eater|Troll|model TrollFemale.mdx, TrollMale.mdx
+2648|Vilebranch Aman'zasi Guard|Troll|model TrollFemale.mdx, TrollMale.mdx
+2649|Witherbark Scalper|Troll|model TrollFemale.mdx, TrollMale.mdx
+2650|Witherbark Zealot|Troll|model TrollFemale.mdx, TrollMale.mdx
+2651|Witherbark Hideskinner|Troll|model TrollFemale.mdx, TrollMale.mdx
+2652|Witherbark Venomblood|Troll|model TrollFemale.mdx, TrollMale.mdx
+2653|Witherbark Sadist|Troll|model TrollFemale.mdx, TrollMale.mdx
+2654|Witherbark Caller|Troll|model TrollFemale.mdx, TrollMale.mdx
+2703|Zengu|Troll|model TrollMale.mdx
+2704|Hanashi|Troll|model TrollMale.mdx
+2706|Tor'gan|Troll|model TrollMale.mdx
+3140|Lar Prowltusk|Troll|model TrollMale.mdx
+3154|Jen'shan|Troll|model TrollFemale.mdx
+3184|Miao'zan|Troll|model TrollMale.mdx
+3185|Mishiki|Troll|model TrollFemale.mdx
+3186|K'waii|Troll|model TrollFemale.mdx
+3187|Tai'tasi|Troll|model TrollFemale.mdx
+3188|Master Gadrin|Troll|model TrollMale.mdx
+3189|Kor'ghan|Troll|model TrollMale.mdx
+3190|Rhinag|Troll|model TrollMale.mdx
+3194|Vel'rin Fang|Troll|model TrollMale.mdx
+3205|Zalazane|Troll|model TrollMale.mdx
+3206|Voodoo Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+3207|Hexed Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+3287|Hana'zua|Troll|model TrollMale.mdx
+3289|Spirit of Minshina|Troll|model TrollMale.mdx
+3297|Sen'jin Watcher|Troll|model TrollFemale.mdx, TrollMale.mdx
+3304|Master Vornal|Troll|model TrollMale.mdx
+3399|Zamja|Troll|model TrollFemale.mdx
+3400|Xen'to|Troll|model TrollMale.mdx
+3401|Shenthul|Troll|model TrollMale.mdx
+3402|Zando'zan|Troll|model TrollMale.mdx
+3403|Sian'tsu|Troll|model TrollFemale.mdx
+3404|Jandi|Troll|model TrollFemale.mdx
+3405|Zeal'aya|Troll|model TrollFemale.mdx
+3406|Xor'juul|Troll|model TrollMale.mdx
+3407|Sian'dur|Troll|model TrollFemale.mdx
+3408|Zel'mak|Troll|model TrollMale.mdx
+3409|Zendo'jian|Troll|model TrollMale.mdx
+3410|Jin'sora|Troll|model TrollMale.mdx
+3411|Denni'ka|Troll|model TrollFemale.mdx
+3428|Korran|Troll|model TrollMale.mdx
+3431|Grenthar|Troll|model TrollMale.mdx
+3482|Tari'qa|Troll|model TrollMale.mdx
+3484|Kil'hala|Troll|model TrollMale.mdx
+3487|Kalyimah Stormcloud|Troll|model TrollMale.mdx
+3490|Hula'mahi|Troll|model TrollMale.mdx
+3706|Tai'jin|Troll|model TrollFemale.mdx
+3707|Ken'jai|Troll|model TrollMale.mdx
+3933|Hai'zan|Troll|model TrollMale.mdx
+3995|Witch Doctor Jin'Zil|Troll|model TrollMale.mdx
+4197|Ken'zigla|Troll|model TrollMale.mdx
+4443|Wazza|Troll|model TrollFemale.mdx
+4465|Vilebranch Warrior|Troll|model TrollFemale.mdx, TrollMale.mdx
+4466|Vilebranch Scalper|Troll|model TrollFemale.mdx, TrollMale.mdx
+4467|Vilebranch Soothsayer|Troll|model TrollFemale.mdx, TrollMale.mdx
+5243|Cursed Atal'ai|Troll|model TrollFemale.mdx, TrollMale.mdx
+5256|Atal'ai Warrior|Troll|model TrollDire.mdx
+5259|Atal'ai Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+5261|Enthralled Atal'ai|Troll|model TrollFemale.mdx, TrollMale.mdx
+5263|Mummified Atal'ai|Troll|model TrollFemale.mdx, TrollMale.mdx
+5267|Unliving Atal'ai|Troll|model TrollFemale.mdx, TrollMale.mdx
+5269|Atal'ai Priest|Troll|model TrollFemale.mdx, TrollMale.mdx
+5270|Atal'ai Corpse Eater|Troll|model TrollFemale.mdx, TrollMale.mdx
+5271|Atal'ai Deathwalker|Troll|model TrollFemale.mdx, TrollMale.mdx
+5273|Atal'ai High Priest|Troll|model TrollFemale.mdx, TrollMale.mdx
+5399|Veyzhak the Cannibal|Troll|model TrollMale.mdx
+5400|Zekkis|Troll|model TrollMale.mdx
+5401|Kazkaz the Unholy|Troll|model TrollMale.mdx
+5598|Atal'ai Exile|Troll|model TrollMale.mdx
+5613|Doyo'da|Troll|model TrollMale.mdx
+5645|Sandfury Hideskinner|Troll|model TrollFemale.mdx, TrollMale.mdx
+5646|Sandfury Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+5647|Sandfury Firecaller|Troll|model TrollFemale.mdx, TrollMale.mdx
+5648|Sandfury Shadowcaster|Troll|model TrollFemale.mdx, TrollMale.mdx
+5649|Sandfury Blood Drinker|Troll|model TrollFemale.mdx, TrollMale.mdx
+5650|Sandfury Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+5710|Jammal'an the Prophet|Troll|Sunken Temple log of 19 December 2026: 1 tick of 279
+5711|Ogom the Wretched|Troll|model TrollMale.mdx
+5712|Zolo|Troll|model TrollMale.mdx
+5713|Gasher|Troll|model TrollMale.mdx
+5714|Loro|Troll|model TrollMale.mdx
+5715|Hukku|Troll|model TrollMale.mdx
+5716|Zul'Lor|Troll|model TrollMale.mdx
+5717|Mijan|Troll|model TrollMale.mdx
+5818|[UNUSED] Tren'Shan|Troll|model TrollMale.mdx
+5880|Un'Thuwa|Troll|model TrollMale.mdx
+5882|Pephredo|Troll|model TrollFemale.mdx
+5883|Enyo|Troll|model TrollFemale.mdx
+5884|Mai'ah|Troll|model TrollFemale.mdx
+5885|Deino|Troll|model TrollFemale.mdx
+5887|Canaga Earthcaller|Troll|model TrollMale.mdx
+5892|Searn Firewarder|Troll|model TrollMale.mdx
+5900|Telf Joolam|Troll|model TrollMale.mdx
+5904|[UNUSED] Hurll Kans|Troll|model TrollMale.mdx
+5941|Lau'Tiki|Troll|model TrollMale.mdx
+5942|Zansoa|Troll|model TrollMale.mdx
+5958|Thuul|Troll|model TrollMale.mdx
+5965|World Troll Male Shaman Trainer|Troll|model TrollMale.mdx
+5971|World Troll Female Shaman Trainer|Troll|model TrollFemale.mdx
+5994|Zayus|Troll|model TrollMale.mdx
+6014|X'yera|Troll|model TrollMale.mdx
+6018|Ur'kyo|Troll|model TrollMale.mdx
+6113|Vejrek|Troll|model TrollMale.mdx
+6176|Bath'rah the Windwatcher|Troll|model TrollMale.mdx
+6408|Ula'elek|Troll|model TrollMale.mdx
+6494|Tazan|Troll|model TrollMale.mdx
+6868|Jarkal Mossmeld|Troll|model TrollMale.mdx
+7007|Tiev Mordune|Troll|model TrollMale.mdx
+7010|Zilzibin Drumlore|Troll|model TrollMale.mdx
+7246|Sandfury Shadowhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+7247|Sandfury Soul Eater|Troll|model TrollFemale.mdx, TrollMale.mdx
+7267|Chief Ukorz Sandscalp|Troll|model TrollMale.mdx
+7270|Sandfury Zombie|Troll|model TrollFemale.mdx, TrollMale.mdx
+7271|Witch Doctor Zum'rah|Troll|model TrollMale.mdx
+7272|Theka the Martyr|Troll|model TrollMale.mdx
+7274|Sandfury Executioner|Troll|model TrollMale.mdx
+7275|Shadowpriest Sezz'ziz|Troll|model TrollMale.mdx
+7276|Zul'Farrak Dead Hero|Troll|model TrollFemale.mdx, TrollMale.mdx
+7286|Zul'Farrak Zombie|Troll|model TrollFemale.mdx, TrollMale.mdx
+7294|Shim'la|Troll|model TrollFemale.mdx
+7311|Uthel'nay|Troll|model TrollMale.mdx
+7488|Haka'wani|Troll|model TrollFemale.mdx
+7780|Rin'ji|Troll|model TrollMale.mdx
+7787|Sandfury Slave|Troll|model TrollFemale.mdx, TrollMale.mdx
+7788|Sandfury Drudge|Troll|model TrollFemale.mdx, TrollMale.mdx
+7789|Sandfury Cretin|Troll|model TrollMale.mdx
+7791|Theka the Martyr Shapeshift|Troll|model TrollMale.mdx
+7795|Hydromancer Velratha|Troll|model TrollFemale.mdx
+7796|Nekrum Gutchewer|Troll|model TrollMale.mdx
+7797|Ruuzlu|Troll|model TrollMale.mdx
+7809|Vilebranch Ambusher|Troll|model TrollFemale.mdx, TrollMale.mdx
+7871|Se'Jib|Troll|model TrollMale.mdx
+7952|Zjolnir|Troll|model TrollMale.mdx
+7953|Xar'Ti|Troll|model TrollFemale.mdx
+7995|Vile Priestess Hexx|Troll|model TrollFemale.mdx
+7996|Qiaga the Keeper|Troll|model TrollFemale.mdx
+8017|Sen'jin Guardian|Troll|model TrollFemale.mdx, TrollMale.mdx
+8115|Witch Doctor Uzer'i|Troll|model TrollMale.mdx
+8127|Antu'sul|Troll|model TrollMale.mdx
+8199|Warleader Krazzilak|Troll|model TrollMale.mdx
+8200|Jin'Zallah the Sandbringer|Troll|model TrollMale.mdx
+8216|Retherokk the Berserker|Troll|model TrollMale.mdx
+8217|Mith'rethis the Enchanter|Troll|model TrollMale.mdx
+8218|Witherheart the Stalker|Troll|model TrollMale.mdx
+8219|Zul'arek Hatefowler|Troll|model TrollMale.mdx
+8404|Xan'tish|Troll|model TrollMale.mdx
+8505|Hex of Jammal'an|Troll|model TrollDire.mdx
+8560|Mossflayer Scout|Troll|model TrollFemale.mdx, TrollMale.mdx
+8561|Mossflayer Shadowhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+8562|Mossflayer Cannibal|Troll|model TrollFemale.mdx, TrollMale.mdx
+8579|Yeh'kinya|Troll|model TrollMale.mdx
+8580|Atal'alarion|Troll|Sunken Temple log of 19 December 2026: 2 ticks of 280
+8636|Morta'gya the Keeper|Troll|model TrollFemale.mdx
+8659|Jes'rimon|Troll|model TrollMale.mdx
+8876|Sandfury Acolyte|Troll|model TrollFemale.mdx, TrollMale.mdx
+8877|Sandfury Zealot|Troll|model TrollFemale.mdx, TrollMale.mdx
+8924|The Behemoth|Troll|model TrollDire.mdx
+9028|Grizzle|Troll|model TrollDire.mdx
+9082|Thal'trak Proudtusk|Troll|model TrollMale.mdx
+9083|Razal'blade|Troll|model TrollMale.mdx
+9136|Sha'ni Proudtusk|Troll|model TrollFemale.mdx
+9236|Shadow Hunter Vosh'gajin|Troll|model TrollFemale.mdx
+9237|War Master Voone|Troll|model TrollMale.mdx
+9239|Smolderthorn Mystic|Troll|model TrollFemale.mdx, TrollMale.mdx
+9240|Smolderthorn Shadow Priest|Troll|model TrollFemale.mdx, TrollMale.mdx
+9241|Smolderthorn Headhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+9265|Smolderthorn Shadow Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+9266|Smolderthorn Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+9267|Smolderthorn Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+9268|Smolderthorn Berserker|Troll|model TrollDire.mdx
+9269|Smolderthorn Seer|Troll|model TrollFemale.mdx, TrollMale.mdx
+9458|Horde Axe Thrower|Troll|model TrollMale.mdx
+9820|[UNUSED] [PH] Cheese Servant Floh|Troll|model TrollFemale.mdx
+9987|Shoja'my|Troll|model TrollFemale.mdx
+9988|Xon'cha|Troll|model TrollMale.mdx
+10080|Sandarr Dunereaver|Troll|model TrollMale.mdx
+10081|Dustwraith|Troll|model TrollMale.mdx
+10082|Zerillis|Troll|model TrollMale.mdx
+10088|Xao'tsu|Troll|model TrollMale.mdx
+10307|Witch Doctor Mau'ari|Troll|model TrollFemale.mdx
+10362|[UNUSED] Gethuxxuz|Troll|model TrollMale.mdx
+10365|[UNUSED] Yillixa|Troll|model TrollFemale.mdx
+10368|[UNUSED] Dat'xus|Troll|model TrollMale.mdx
+10369|Trayexir|Troll|model TrollMale.mdx
+10370|[UNUSED] Xur'gyl|Troll|model TrollMale.mdx
+10540|Vol'jin|Troll|model TrollMale.mdx
+10578|Bom'bay|Troll|model TrollMale.mdx
+10603|Hallucination|Troll|model TrollFemale.mdx, TrollMale.mdx
+10787|Orb of Deception (Troll, Male)|Troll|model TrollMale.mdx
+10788|Orb of Deception (Troll, Female)|Troll|model TrollFemale.mdx
+10802|Hitah'ya the Keeper|Troll|model TrollFemale.mdx
+10822|Warlord Thresh'jin|Troll|model TrollMale.mdx
+10823|Zul'Brin Warpbranch|Troll|model TrollMale.mdx
+10856|Argent Quartermaster Hasana|Troll|model TrollFemale.mdx
+10919|Shatterspear Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+10983|Winterax Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+10984|Winterax Berserker|Troll|model TrollDire.mdx
+11192|Kilram|Troll|model TrollMale.mdx
+11196|Shatterspear Drummer|Troll|model TrollFemale.mdx, TrollMale.mdx
+11290|Mossflayer Zombie|Troll|model TrollMale.mdx
+11291|Unliving Mossflayer|Troll|model TrollMale.mdx
+11292|Mossflayer Berserker|Troll|model TrollDire.mdx
+11317|Jinar'Zillen|Troll|model TrollMale.mdx
+11337|[UNUSED] Hakkar Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+11338|Hakkari Shadowcaster|Troll|model TrollFemale.mdx, TrollMale.mdx
+11339|Hakkari Shadow Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+11340|Hakkari Blood Priest|Troll|model TrollFemale.mdx, TrollMale.mdx
+11341|[UNUSED] Hakkar Berserker|Troll|model TrollDire.mdx
+11342|[UNUSED] Hakkar Warrior|Troll|model TrollFemale.mdx, TrollMale.mdx
+11343|[UNUSED] Hakkar Warlord|Troll|model TrollFemale.mdx, TrollMale.mdx
+11344|[UNUSED] Hakkar Blood Drinker|Troll|model TrollFemale.mdx, TrollMale.mdx
+11345|[UNUSED] Hakkar Headhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+11346|Hakkari Oracle|Troll|model TrollFemale.mdx, TrollMale.mdx
+11347|Zealot Lor'Khan|Troll|model TrollFemale.mdx
+11348|Zealot Zath|Troll|model TrollMale.mdx
+11349|[UNUSED] Gurubashi Hideskinner|Troll|model TrollFemale.mdx, TrollMale.mdx
+11350|Gurubashi Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+11351|Gurubashi Headhunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+11352|Gurubashi Berserker|Troll|model TrollDire.mdx
+11353|Gurubashi Blood Drinker|Troll|model TrollFemale.mdx, TrollMale.mdx
+11354|[UNUSED] Gurubashi Warlord|Troll|model TrollFemale.mdx, TrollMale.mdx
+11355|Gurubashi Warrior|Troll|model TrollFemale.mdx, TrollMale.mdx
+11356|Gurubashi Champion|Troll|model TrollFemale.mdx, TrollMale.mdx
+11380|Jin'do the Hexxer|Troll|model TrollMale.mdx
+11381|Jin|Troll|model TrollMale.mdx
+11382|Bloodlord Mandokir|Troll|model TrollMale.mdx
+11383|High Priestess Hai'watna|Troll|model TrollFemale.mdx
+11384|[UNUSED] Elder T'kashra|Troll|model TrollFemale.mdx
+11387|Sandfury Speaker|Troll|model TrollMale.mdx
+11388|Witherbark Speaker|Troll|model TrollMale.mdx
+11389|Bloodscalp Speaker|Troll|model TrollMale.mdx
+11390|Skullsplitter Speaker|Troll|model TrollMale.mdx
+11391|Vilebranch Speaker|Troll|model TrollMale.mdx
+11407|Var'jun|Troll|model TrollMale.mdx
+11408|Watna|Troll|model TrollMale.mdx
+11409|Jo'bu|Troll|model TrollMale.mdx
+11410|Shal'vol|Troll|model TrollFemale.mdx
+11411|Priestess Kara'van|Troll|model TrollFemale.mdx
+11679|Winterax Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+11701|Mor'vek|Troll|model TrollMale.mdx
+11702|Arin'sor|Troll|model TrollFemale.mdx
+11814|Kali Remik|Troll|model TrollFemale.mdx
+11815|Voriya|Troll|model TrollFemale.mdx
+11816|Una Ji'ro|Troll|model TrollFemale.mdx
+11817|Krah'ranik|Troll|model TrollMale.mdx
+11818|Orik'ando|Troll|model TrollMale.mdx
+11819|Jory Zaga|Troll|model TrollFemale.mdx
+11830|Hakkari Priest|Troll|model TrollFemale.mdx, TrollMale.mdx
+11831|Hakkari Witch Doctor|Troll|model TrollFemale.mdx, TrollMale.mdx
+12027|Tukk|Troll|model TrollMale.mdx
+12028|Lah'Mawhani|Troll|model TrollFemale.mdx
+12030|Malux|Troll|model TrollMale.mdx
+12031|Mai'Lahii|Troll|model TrollFemale.mdx
+12032|Lui'Mala|Troll|model TrollFemale.mdx
+12033|Wulan|Troll|model TrollMale.mdx
+12045|Hae'Wilani|Troll|model TrollFemale.mdx
+12156|Winterax Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+12157|Winterax Shadow Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+12158|Winterax Hunter|Troll|model TrollFemale.mdx, TrollMale.mdx
+12159|Korrak the Bloodrager|Troll|model TrollDire.mdx
+12248|Infiltrator Hameya|Troll|model TrollMale.mdx
+12250|Zaeldarr the Outcast|Troll|model TrollDire.mdx
+12261|Infected Mossflayer|Troll|model TrollMale.mdx
+12338|Shadowprey Guardian|Troll|model TrollFemale.mdx, TrollMale.mdx
+12340|Drulzegar Skraghook|Troll|model TrollMale.mdx
+12719|Marukai|Troll|model TrollFemale.mdx
+12720|Framnali|Troll|model TrollFemale.mdx
+12721|Mitsuwa|Troll|model TrollMale.mdx
+12736|Je'neu Sancrea|Troll|model TrollMale.mdx
+12789|Blood Guard Hini'wana|Troll|model TrollMale.mdx
+12795|First Sergeant Hola'mahi|Troll|model TrollFemale.mdx
+12816|Xen'Zilla|Troll|model TrollMale.mdx
+12867|Kuray'bin|Troll|model TrollMale.mdx
+12924|Badly Injured Soldier|Troll|model TrollMale.mdx
+12961|Kil'Hiwana|Troll|model TrollFemale.mdx
+12962|Wik'Tar|Troll|model TrollMale.mdx
+13144|Lieutenant Vol'talar|Troll|model TrollMale.mdx
+13157|Makasgar|Troll|model TrollMale.mdx
+13476|Balai Lok'Wein|Troll|model TrollFemale.mdx
+13616|Frostwolf Stable Master|Troll|model TrollFemale.mdx
+13956|Winterax Mystic|Troll|model TrollFemale.mdx, TrollMale.mdx
+13957|Winterax Warrior|Troll|model TrollFemale.mdx, TrollMale.mdx
+13958|Winterax Seer|Troll|model TrollFemale.mdx, TrollMale.mdx
+13977|Gash'nak the Cannibal|Troll|model TrollDire.mdx
+14016|Ushalac the Gloomdweller|Troll|model TrollMale.mdx
+14017|Withered Troll|Troll|model TrollFemale.mdx, TrollMale.mdx
+14018|Rezrelek|Troll|model TrollMale.mdx
+14185|Najak Hexxen|Troll|model TrollMale.mdx
+14507|High Priest Venoxis|Troll|model TrollMale.mdx
+14509|High Priest Thekal|Troll|model TrollMale.mdx
+14510|High Priestess Mar'li|Troll|model TrollFemale.mdx
+14515|High Priestess Arlokk|Troll|model TrollFemale.mdx
+14517|High Priestess Jeklik|Troll|model TrollFemale.mdx
+14527|Simone the Inconspicuous|Troll|model TrollFemale.mdx
+14727|Vehena|Troll|model TrollFemale.mdx
+14730|Revantusk Watcher|Troll|model TrollFemale.mdx, TrollMale.mdx
+14734|Revantusk Drummer|Troll|model TrollFemale.mdx, TrollMale.mdx
+14736|Primal Torntusk|Troll|model TrollFemale.mdx
+14738|Otho Moji'ko|Troll|model TrollMale.mdx
+14739|Mystic Yayo'jin|Troll|model TrollFemale.mdx
+14740|Katoom the Angler|Troll|model TrollMale.mdx
+14741|Huntsman Markhor|Troll|model TrollMale.mdx
+14748|Vilebranch Kidnapper|Troll|model TrollFemale.mdx, TrollMale.mdx
+14757|Elder Torntusk|Troll|model TrollMale.mdx
+14825|Withered Mistress|Troll|model TrollFemale.mdx
+14841|Rinling|Troll|model TrollMale.mdx
+14875|Molthor|Troll|model TrollMale.mdx
+14876|Zandalar Headshrinker|Troll|model TrollFemale.mdx, TrollMale.mdx
+14882|Atal'ai Mistress|Troll|model TrollFemale.mdx
+14902|Jin'rokh the Breaker|Troll|model TrollDire.mdx
+14903|Al'tabim the All-Seeing|Troll|model TrollMale.mdx
+14904|Maywiki of Zuldazar|Troll|model TrollFemale.mdx
+14905|Falthir the Sightless|Troll|model TrollMale.mdx
+14910|Exzhal|Troll|model TrollMale.mdx
+14911|Zandalar Enforcer|Troll|model TrollMale.mdx
+14912|Captured Hakkari Zealot|Troll|model TrollMale.mdx
+14921|Rin'wosho the Trader|Troll|model TrollMale.mdx
+14986|Shade of Jin'do|Troll|model TrollMale.mdx
+15042|Zanza the Restless|Troll|model TrollMale.mdx
+15070|Vinchaxa|Troll|model TrollMale.mdx
+15076|Zandalarian Emissary|Troll|model TrollMale.mdx
+15080|Servant of the Hand|Troll|model TrollFemale.mdx, TrollMale.mdx
+15081|Gri'lek|Troll|model TrollMale.mdx
+15082|Gri'lek|Troll|model TrollDire.mdx
+15083|Hazza'rah|Troll|model TrollMale.mdx
+15084|Renataki|Troll|model TrollMale.mdx
+15085|Wushoolay|Troll|model TrollMale.mdx
+15131|Qeeju|Troll|model TrollMale.mdx
+15469|Senior Sergeant T'kelah|Troll|model TrollFemale.mdx
+15508|Batrider Pele'keiki|Troll|model TrollMale.mdx
+15515|Skinner Jamani|Troll|model TrollFemale.mdx
+15534|Fisherman Lin'do|Troll|model TrollMale.mdx
+15615|Shadow Priestess Shai|Troll|model TrollFemale.mdx
+15617|Orgrimmar Legion Axe Thrower|Troll|model TrollFemale.mdx, TrollMale.mdx
+15704|Senior Sergeant Kai'jin|Troll|model TrollFemale.mdx
+15737|Darkspear Commendation Officer|Troll|model TrollFemale.mdx, TrollMale.mdx
+15761|Officer Vu'Shalay|Troll|model TrollMale.mdx
+15777|Christmas War Master Voone|Troll|model TrollMale.mdx
+15785|Troll Female Winter Reveler|Troll|model TrollFemale.mdx
+15792|Troll Male Winter Reveler|Troll|model TrollMale.mdx
+15843|Might of Kalimdor Priest|Troll|model TrollMale.mdx
+15863|Darkspear Shaman|Troll|model TrollFemale.mdx, TrollMale.mdx
+16055|Va'jashni|Troll|model TrollMale.mdx
+16787|Argent Outfitter|Troll|model TrollFemale.mdx
+16891|Yuree|Troll|model TrollMale.mdx
+16989|Festival Flamekeeper Costume: Troll|Troll|model TrollMale.mdx
+17050|Thunder Bluff Fireeater|Troll|model TrollFemale.mdx, TrollMale.mdx
+17598|Renn'az|Troll|model TrollMale.mdx
+224250|Atal'ai Warrior|Troll|model TrollDire.mdx (classic namesake)
+224258|Atal'ai High Priest|Troll|model TrollFemale.mdx, TrollMale.mdx (classic namesake)
+224259|Atal'ai Deathwalker|Troll|model TrollFemale.mdx, TrollMale.mdx (classic namesake)
+224260|Atal'ai Corpse Eater|Troll|model TrollFemale.mdx, TrollMale.mdx (classic namesake)
