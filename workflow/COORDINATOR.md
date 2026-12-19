@@ -19,6 +19,22 @@ ordinary conversation never becomes a coordinator just by reading this page.
    cannot fit, finish one independently verifiable part on its branch. Preserve a draft or a precise
    handoff. Never bypass a required check to fit a budget. Do not automatically start another task.
 
+## A scheduled period
+
+The project's scheduled task starts each period in a fresh thread and points here; change the steps here, not in
+the task. Work through them in order and stop at the first that says stop.
+
+1. Overlap: list the project's threads. If another coordinator period is still working, stop.
+2. Pause: if Chris said "pause" in the project chat since his last "resume", stop.
+3. Budget: start a Remote Control session in C:\CharacterExport and run
+   `python tools/usage_meter.py status --fresh`. If the PC cannot be reached or every provider's `allowed` is 0,
+   add one line with the reason to project memory (`/usage-pacing.md`) and stop without messaging Chris.
+4. Work: follow "Start a work period" below with at most one bounded task whose whole cycle fits each provider's
+   `allowed` (see "Pace both subscriptions"). Run `usage_meter.py log start "<task>" --plan claude=N codex=N`
+   before it and `log end "<result>"` after it. At most two sessions, this one included.
+5. Report: post only a result, a decision or a broken install. The 8:52 pm period ends with the day's summary
+   (see "Check in without blocking routine work") when anything changed today.
+
 ## Pace both subscriptions
 
 The goal is steady, thoughtful, high-quality autonomous development that leaves Chris confident he can use either
@@ -125,7 +141,8 @@ everything in the cloud at once.
 
 Agreed by Chris on 19 December 2026. One scheduled task in the Claude Project, "Coordinator work period", runs
 at 8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time, each in a fresh thread with the scheduled instruction
-below. It began with a trial of the 12:52 pm and 4:52 pm runs on 19 December. Account settings are Chris's:
+below and a pointer to "A scheduled period". A scheduled task that starts fresh threads cannot be edited from a
+thread: to change its times, create a replacement and delete the old one, or edit it on claude.ai. It began with a trial of the 12:52 pm and 4:52 pm runs on 19 December. Account settings are Chris's:
 Claude's paid overage is off, Codex holds no credits, and the project's "Continue threads automatically when
 usage limits reset" is off, so a thread stopped at a limit waits for a period or for Chris to resume it. No setting enforces the daily budget; the meter's `allowed` is the check.
 
