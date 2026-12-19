@@ -77,9 +77,12 @@ fi
 PY="$REPO/.venv/Scripts/python.exe"
 [ -x "$PY" ] || PY="$REPO/.venv/bin/python"
 [ -x "$PY" ] || PY=$(command -v python3 || command -v python) || { echo "Python not found for the availability check"; exit 1; }
-CHECK_FALLBACK=--fallback-ok
-[ -z "$FALLBACK$NO_FALLBACK" ] || CHECK_FALLBACK=
-DECISION=$("$PY" "$REPO/tools/coordinator.py" review-check "$AGENT" "$PR" "--$KIND" "$TASK" $CHECK_FALLBACK) || {
+# A stated fallback reason goes to the check so the launch log records it. The = form keeps a reason that begins with
+# a dash from being read as an option.
+if [ -n "$FALLBACK" ]; then CHECK_FALLBACK="--fallback=$FALLBACK"
+elif [ -n "$NO_FALLBACK" ]; then CHECK_FALLBACK=
+else CHECK_FALLBACK=--fallback-ok; fi
+DECISION=$("$PY" "$REPO/tools/coordinator.py" review-check "$AGENT" "$PR" "--$KIND" "$TASK" ${CHECK_FALLBACK:+"$CHECK_FALLBACK"}) || {
   echo "The review was not started: the availability check refused it (reason above)."; exit 3; }
 DECISION=$(printf '%s\n' "$DECISION" | tr -d '\r')
 CHOSEN=$(printf '%s\n' "$DECISION" | sed -n 1p)

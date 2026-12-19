@@ -108,7 +108,9 @@ class ReviewScript(unittest.TestCase):
         self.assertEqual(self.check_args(), "review-check codex 17 --interactive fix")
         self.assertIn("Codex CLI", self.first_posted_line())
         self.launch("claude", extra=("--interactive", "fix", "--fallback", "Codex is down"))
-        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix")
+        # The stated reason goes to the check so the launch log records it (Codex's review of PR 432). The = form
+        # keeps a reason that starts with a dash from being read as an option.
+        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix --fallback=Codex is down")
 
     def first_posted_line(self):
         return (self.home / "posted.md").read_text().splitlines()[0]
