@@ -160,7 +160,7 @@ class Periods(unittest.TestCase):
         summary = um.summarize([dict(row(-0.25, 20.0)), dict(row(21.9, 22.5))], now, False)
         text = um.report(summary, um.periods_today(rows, now), rows, now)
         self.assertIn("1 periods this week measured 2.5 points, an upper bound", text)
-        self.assertIn("13:00 task", text)
+        self.assertIn(" task: planned -, measured {'claude': 2.5}; done.", text)   # the hour is the PC's local time
 
     def test_plan_arguments(self):
         self.assertEqual(um.parse_plan(["claude=2", "codex=1.5"]), {"claude": 2.0, "codex": 1.5})
