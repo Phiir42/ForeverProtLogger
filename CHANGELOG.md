@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.151 (2026-12-19)
+
+- A worn item's tooltip no longer offers Smelting Pants as its best upgrade when the score table predates
+  the smelting rule.
+
 ## 2026-12-19
 
 - `tools/usage_meter.py` reads the Claude and Codex subscription meters on the PC without a model turn and works
