@@ -6,6 +6,23 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Carried Ogre Dominance stacks in gear scores, 19 December 2026 (PR 443, paused)
+
+Branch `claude/project-thread-w7wqsc`, head 3094f9f. The Krol'dok five-piece trial (`gear_trials.ogre_dominance`) now
+starts each pull from the stacks carried in from the pull before (`history_store.ogre_openings`, `shape["ogre"]`).
+Chris's 18 December log: 41 of 66 pulls opened with stacks (28 at 20), mean 13.9 stacks in combat against 6.1 from a
+zero start; Avenguard Helm scored +11.1 ±3.8 against the Krol'dok helmet with the old trial. The fallback review of
+651671c found one failure (opening stacks grew the healer's heal size), fixed in 3094f9f with a test that fails
+without it; the suggestions on citation, chain rule and constants are done. Paused for pacing on 19 December before
+the second review and the score build. Open: (1) the fix needs a review round (full route); (2) `tools/score_compare.py`
+gives byte-identical tables for this change because `build_item_scores` reads the staged `dungeon-history.json` without
+rescanning it, so the comparison needs a stage rescanned with the head's code (fingerprint `ogre-carry-1`); (3)
+report the corrected Avenguard Helm score to Chris; (4) contacts from pulls the scan leaves out are not counted.
+Zero-state audit (done, no change needed): item procs and proc buffs are priced at steady-state rates
+(`procs.Proc.rate`), use effects by `BOSS_READY`, Krol'dok Resolve has a 1 s cooldown, enemy debuff stacks reset with
+new enemies; talent effects that start at zero (Redoubt 10 s, Vengeance, Reckoning) are short and not gear;
+`pipeline/item_events.py` (a report tool) starts item procs ready each pull.
+
 ## Dungeon names the game reports, 19 December 2026 (PR 439)
 
 `upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the
