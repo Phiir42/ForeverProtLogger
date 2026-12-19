@@ -1,8 +1,8 @@
 """Read the Claude and Codex subscription meters on Chris's PC and work out what a coordinator period may spend.
 
-workflow/COORDINATOR.md paces autonomous work against each provider's own subscription week, with a reserve for
-Chris's interactive use, Victoria's work and other projects. Cloud threads cannot read either meter, so the PC
-service runs `record` every RECORD_S seconds and a coordinator period reads the result over Remote Control:
+Interactive assignments track usage without a spending target. Only reviewer launches check capacity.
+The period allowances below apply to disabled scheduled work. Cloud threads read the PC service's
+measurements through Remote Control.
 
     python tools/usage_meter.py record                   # one reading of each meter, then the summary
     python tools/usage_meter.py status [--fresh]         # print the summary (--fresh: read first)
@@ -306,8 +306,8 @@ def unavailable(latest: dict | None, now: datetime, paused: bool, session_waived
 
 def capacity(latest: dict | None, now: datetime, paused: bool, cost: float, waived: frozenset = frozenset()) -> str:
     """Why this provider cannot take `cost` more points now, or "": the checks in unavailable, then the week, which
-    must stay at or below 100 - CONTINGENCY after the cost. This applies to autonomous and interactive work alike;
-    the pace and the ceiling are for autonomous work only (allowance). `waived` holds the checks Chris excepted for
+    must stay at or below 100 - CONTINGENCY after the cost. Interactive tasks use this only at review launch.
+    The pace and the ceiling are for autonomous work only (allowance). `waived` holds the checks Chris excepted for
     one task: "session" (the 5-hour window) and "contingency" (the week may then reach 100)."""
     why = unavailable(latest, now, paused, "session" in waived)
     if why or latest is None:
@@ -602,7 +602,7 @@ def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = 
             lines.append(f"  {len(known)} periods this week measured {sum(known):.1f} points (each ±{RESOLUTION:.0f}), "
                          f"an upper bound that includes other use during them"
                          + (f"; {missing} incomplete, their use unknown" if missing else "")
-                         + f". Ceiling by now {week['ceiling']:.0f}.")
+                         + f". Scheduled work only. Ceiling by now {week['ceiling']:.0f}.")
     for p in periods:
         measured = {k: ("unknown" if v is None else v) for k, v in p["measured"].items()}
         lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {measured or '-'}"
@@ -611,7 +611,8 @@ def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = 
         tasks, reviews = interactive_since(all_periods, now.timestamp() - 86400)
         for t in tasks:
             measured = {k: ("unknown" if v is None else v) for k, v in t["measured"].items()}
-            lines.append(f"Interactive {t['time']} {t['task']} ({t['request']}): planned {t['planned'] or '-'}, "
+            plan = f"planned {t['planned']}, " if t["planned"] else ""
+            lines.append(f"Interactive {t['time']} {t['task']} ({t['request']}): {plan}"
                          + (f"measured {measured or '-'}; {t['result']}." if t.get("ended") else "still open."))
         for r in reviews:
             lines.append(f"Review {r['time']} PR {r['pr']} by {r['provider']}, {r['mode']} {r['task']}"

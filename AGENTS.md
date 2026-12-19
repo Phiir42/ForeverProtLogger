@@ -58,8 +58,11 @@ Workflow:
   read-only when asked. Codex may diagnose and suggest directions. Evaluate suggestions independently.
 - For an explicit implementation assignment, follow the [coordinator guide](workflow/COORDINATOR.md).
   Complete the assigned change, checks, required review and corrections, merge when eligible, report and stop.
-  Keep one interactive development task open at a time. Include reviews and fixes in the initial budget of
-  three weekly percentage points. Save progress and stop at the limit unless Chris authorizes more.
+  Keep one interactive assignment open at a time. Use only the work needed to complete it correctly.
+  There is no fixed assignment budget or implementation pacing. Monitor and report usage. Apply capacity
+  and pacing checks only when launching a reviewer, including fallback. Save progress and consult Chris
+  if costs become unexpectedly high, attempts repeatedly fail or the scope must grow. Never enable paid
+  usage without explicit permission.
 - Keep recurring development disabled. A resume, old assignment, roadmap entry or available budget grants
   no authority to start work. While paused, do not reserve, dispatch, review or resume development.
 - Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
