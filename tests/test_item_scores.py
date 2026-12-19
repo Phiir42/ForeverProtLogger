@@ -567,9 +567,9 @@ class ItemScoresTest(unittest.TestCase):
             self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
-    def test_healing_and_damage_line_counts_spell_power_and_extra_healing(self):
+    def test_healing_and_damage_line_counts_spell_power_and_names_the_extra_healing(self):
         """Dragon's Eye (10829): "Increases healing done by up to 13 and damage done by up to 4". The 4 is spell
-        power; the other 9 raise only healing (Healing power), which needs its own weight."""
+        power; the other 9 raise only heals you cast, which no scored pull casts on yourself."""
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("""
             C_Item.GetItemStats = function()
@@ -584,14 +584,10 @@ class ItemScoresTest(unittest.TestCase):
         effect = ("Equip: Increases healing done by up to 13 and damage done by up to 4 for all magical spells and "
                   "effects.")
         lines = self.render(link, texts=["Dragon's Eye", effect])
-        self.assertFalse(any(t.startswith("Not counted: Equip:") for t, _ in lines))
-        self.assertIn(("Not counted: Healing power (no stat weight)", None), lines)
+        self.assertFalse(any(t.startswith("Not counted") for t, _ in lines))
+        self.assertIn(("No fight value: +9 healing beyond spell power (the scored pulls cast no heals on yourself)",
+                       None), lines)
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 - 3)
-        for i in (1, 2):
-            self.cache.profiles[i].weights["Healing power"] = 0.1
-        lines = self.render(link, texts=["Dragon's Eye", effect])
-        self.assertNotIn(("Not counted: Healing power (no stat weight)", None), lines)
-        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 + 9 * 0.1 - 3)
 
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes

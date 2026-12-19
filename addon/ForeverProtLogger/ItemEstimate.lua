@@ -346,13 +346,17 @@ local function previewEffect(t, id, cache, printed, effects, notes, seen)
         note(notes, seen, how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
             or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
     end
-    -- "healing done by up to H and damage done by up to D": D is spell power, which raises healing too, so the
-    -- line adds H - D healing only (model/item_effects.py, "Healing power").
+    -- "healing done by up to H and damage done by up to D": D is spell power, as in model/item_effects.py. The other
+    -- H - D raises only heals you cast, and the simulated pulls behind every score cast none on yourself (the
+    -- rotation orders hold no heal; recorded heals replay as recorded), so it is worth nothing in these scores.
     local heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by [%a ]-up to (%d+)")
     if heal then
         heal, damage = tonumber(heal), tonumber(damage)
         printed["Spell power"] = (printed["Spell power"] or 0) + damage * mult
-        if heal > damage then printed["Healing power"] = (printed["Healing power"] or 0) + (heal - damage) * mult end
+        if heal > damage and mult > 0 then
+            note(notes, seen, "No fight value: +" .. (heal - damage) * mult
+                .. " healing beyond spell power (the scored pulls cast no heals on yourself)")
+        end
         found = true
     elseif line:find("^Equip:") then
         for _, pair in ipairs(equipPatterns) do
