@@ -12,24 +12,48 @@ below when that provider is unavailable):
 
 The agent that opens a pull request launches its reviewer as soon as the pull request is open, with
 [tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
-through Remote Control):
+through Remote Control). It names the kind of work the review belongs to:
 
 ```
-sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
-sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
+sh tools/review.sh codex <number> --interactive <task>    # Claude's pull request, reviewed by Codex
+sh tools/review.sh claude <number> --autonomous <task>    # Codex's pull request, reviewed by Claude
 ```
+
+## Budget check
+
+Before it creates anything, the launcher runs `tools/coordinator.py review-check`, which takes fresh meter readings
+and refuses the review, with the reason, unless the reviewer's provider passes the checks for that kind of work (Chris,
+19 December 2026). A refused launch exits with code 3 and leaves nothing behind.
+
+- Every review: no pause, a successful reading under 30 minutes old with its weekly reset still ahead, the 5-hour
+  window below 80% and present where the plan has one, and room for the review's estimated cost (`REVIEW_COST` in
+  `tools/usage_meter.py`, one point until measured) below the 10-point contingency, so the week stays at or below 90%.
+- `--autonomous <task>`: the review belongs to the coordinator's open assignment `<task>` (`claim` or `delegate` in
+  [PC delegation](workflow/DELEGATION.md)), whose reservation, with any `extend` step, holds at least the review's cost
+  for this provider, and the time is inside the scheduled checkpoints with a reading from before midnight.
+- `--interactive <task>`: the review belongs to an open interactive task `<task>` reserved with
+  `tools/coordinator.py interactive`, a task Chris asked for in his own words, including its implementation, tests,
+  review and corrections. It is not held to the checkpoints or the pace, only to the capacity checks above. An
+  unrelated improvement found during that work goes to the autonomous queue and is not reviewed under this task.
+
+An exception Chris authorizes covers one check, one provider and one open task until it finishes
+(`tools/coordinator.py except <check> --provider <p> --key <task> --authorized <link>`). The checks that take one
+are `contingency`, `session` (the 5-hour window), `checkpoint` and `reservation`. A pause and a missing, failed or
+stale reading take none. Every launch is logged with its kind, task, provider, fallback reason and exceptions, and
+`tools/usage_meter.py report` lists interactive tasks and review launches apart from the coordinator's periods.
 
 ## Fallback reviewer
 
 Cross-provider review is preferred. When the preferred reviewer is unavailable because of subscription pacing, a usage
-limit or an outage, a fresh reviewer from the author's own provider may review instead, if that provider's budget
-allows it (Chris, 19 December 2026). `tools/coordinator.py status --fresh` decides the budget: a provider whose
-`allowed` is zero, or whose reading is missing, is unavailable for this purpose too. The fallback is launched the same
-way with the reason:
+limit or an outage, a fresh reviewer from the author's own provider may review instead, if that provider passes the
+budget check (Chris, 19 December 2026). The launcher does this itself: when the named reviewer fails the check and
+the author's provider passes it, it starts the author's provider as the fallback and puts the check's reason in the
+report. `--no-fallback` refuses instead, for a change that must wait for a cross-provider review. For a reason the
+check cannot see, such as an outage, name the fallback reviewer and the reason; it still passes the budget check:
 
 ```
-sh tools/review.sh claude <number> --fallback "<reason>"   # Claude's pull request while Codex is unavailable
-sh tools/review.sh codex <number> --fallback "<reason>"    # Codex's pull request while Claude is unavailable
+sh tools/review.sh claude <number> --interactive <task> --fallback "<reason>"   # Claude's pull request, Codex down
+sh tools/review.sh codex <number> --autonomous <task> --fallback "<reason>"     # Codex's pull request, Claude down
 ```
 
 The fallback reviewer is a new session started by the script: it has no part in the implementation and inherits no

@@ -194,11 +194,12 @@ the pull request opening, and small changes merged within 15 minutes.
 Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md):
 Codex (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews
 Codex's.
-The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
-on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure. When the other provider
-is unavailable (pacing, a usage limit or an outage), a fresh reviewer from the author's provider may review with
-`--fallback "<reason>"` if that provider's budget allows it; REVIEW.md, "Fallback reviewer", gives the conditions
-(Chris, 19 December 2026).
+The agent that opens a pull request launches its reviewer right away with
+`sh tools/review.sh <codex|claude> <number> --autonomous <task>` (coordinator work) or `--interactive <task>` (a task
+Chris asked for) on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure. The
+launcher checks the budget before it starts a reviewer and hands the review to a fresh reviewer from the author's
+provider when the other provider cannot take it; REVIEW.md, "Budget check" and "Fallback reviewer", gives the
+conditions (Chris, 19 December 2026).
 
 When you hand over unfinished work, record the branch, revision, test results and next action in the
 [handoff](workflow/HANDOFF.md).
