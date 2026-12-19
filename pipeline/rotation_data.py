@@ -188,6 +188,10 @@ def _apply_band_orders(result, character, enemies, cumulative, bands, profiles):
             for field, spell in (("exorcism", EXORCISM), ("holy_wrath", HOLY_WRATH)):
                 if (checks.get(field) or {}).get("place") and spell in character.spells:
                     profiles[name][field] = checks[field]["place"]
+            # Holy Wrath cast before the pull from up to 20 yards (Start.holy_wrath_before): no pushback and no swing
+            # during the cast. The addon offers it before a pull and keeps the place above for combat.
+            if (checks.get("holy_wrath") or {}).get("before") and HOLY_WRATH in character.spells:
+                profiles[name]["holy_wrath_before"] = True
             # The aura the event simulator picks for the band (live_encounters.aura_check).
             aura = checks.get("aura")
             if aura and aura["pick"] in character.spells:

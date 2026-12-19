@@ -601,7 +601,8 @@ class Start:
     """Your state when the pull opens: mana, active seal and time left, Holy Shield's time and charges left,
     cooldowns left by ability, global cooldown left, Consecration's time left, seconds since the last mana spend,
     Shield Specialization's internal cooldown left, Iron Creed's time left and the time until Touch of the
-    Grave can drain again."""
+    Grave can drain again. holy_wrath_before: Holy Wrath cast before the pull, from up to 20 yards, landing as the
+    first enemies arrive (Pull._holy_wrath_before)."""
     mana: float
     seal: str | None = FURY
     seal_left: float | None = None
@@ -630,6 +631,7 @@ class Start:
     # Seconds left on worn item procs' internal cooldowns by ItemProc name (Dragon's Call's 45 s carries between the
     # pulls of a whole run, pipeline/carried_runs.py); a proc not named is ready.
     item_cooldowns: dict = field(default_factory=dict)
+    holy_wrath_before: bool = False
 
 
 @dataclass

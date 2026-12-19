@@ -6,6 +6,15 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Holy Wrath before the pull, 19 December 2026 (PR 438)
+
+Two review suggestions are open. (1) The line before a pull (`R.wrathBefore`) is offered when any pack size picked
+"before", whatever the profile resolved for the target; the size of a dungeon pack is unknown until it is pulled, so
+the reason names the sizes. Outdoors a lone Undead target still gets the line. Limiting it to dungeons, or to the
+resolved profile when its size is known, needs a decision on what "known" means outside instances. (2) The
+simulator assumes a cast before the pull reaches every enemy there; whether a pack is in 20 yards without aggro
+first is unmeasured beyond the 3 Sunken Temple casts.
+
 ## Dungeon names the game reports, 19 December 2026 (PR 439)
 
 `upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the

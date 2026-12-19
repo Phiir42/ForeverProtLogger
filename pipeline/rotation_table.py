@@ -74,6 +74,9 @@ def _profile_entry(name, profile, used):
     if profile.get("holy_wrath"):
         entry["holy_wrath"] = profile["holy_wrath"]
         used.add(HOLY_WRATH)
+    if profile.get("holy_wrath_before"):
+        entry["holy_wrath_before"] = True
+        used.add(HOLY_WRATH)
     if profile.get("aura"):
         entry["aura"] = profile["aura"]
         if profile.get("aura_swap") is not None:

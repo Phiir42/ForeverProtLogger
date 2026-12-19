@@ -427,6 +427,14 @@ local function nextAction(profile, why, d, plain)
         if ok then current = list or false end
     end
     if why == "target" then pick, opening = opener(profile, d, GetTime(), current) end
+    -- Holy Wrath before the pull goes after the seal and before the opening Judgement (R.wrathBefore).
+    local wrath, wrathWhy
+    if opening and not R.pull then wrath, wrathWhy = R.wrathBefore(d, GetTime()) end
+    if wrath and pick and SEALS[pick] then
+        opening = "Before pull, then Holy Wrath and Judgement"
+    elseif wrath and (pick or opening == "Seal ready, waiting for Judgement") then
+        pick, opening = wrath, wrathWhy
+    end
     -- Before a dungeon pull whose sizes take different seals, the line names both with their sizes.
     local split = not R.pull and R.prepullSplit(d)
     local sizes = split and ("  (Crusader " .. split[CRUSADER] .. " mobs, Fury " .. split[FURY] .. ")") or ""
