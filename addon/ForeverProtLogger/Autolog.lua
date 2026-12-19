@@ -88,7 +88,8 @@ function Autolog.checkAdvanced()
     local v = Autolog.cvar()
     if v ~= nil and tostring(v) ~= "1" then
         Autolog.advWarned = true
-        U.say("advanced combat logging is off; the PC log parser needs it (System > Network > Advanced Combat Logging).")
+        U.notice("advanced logging", "Advanced combat logging is off; the PC log parser needs it (System > Network > "
+            .. "Advanced Combat Logging).")
     end
 end
 
@@ -129,7 +130,7 @@ function Autolog.check(confirm)
             -- sent, but the answer is unusable: neither claim the log nor give up
         else
             Autolog.failed = true
-            U.say("|cffff6060could not switch combat logging on|r (" .. tostring(why or "state unchanged")
+            U.notice("logging on", "Could not switch combat logging on (" .. tostring(why or "state unchanged")
                 .. "). Type /combatlog yourself; FPL won't try again this session.")
         end
     elseif not want and DB.autolog_owned then
@@ -139,7 +140,7 @@ function Autolog.check(confirm)
             if ok and now == false then
                 U.dbg("combat logging off.")
             elseif not ok or now == true then
-                U.say("|cffff6060could not switch combat logging off|r (" .. tostring(why or "state unchanged")
+                U.notice("logging off", "Could not switch combat logging off (" .. tostring(why or "state unchanged")
                     .. "). Type /combatlog to stop it.")
             end
         end

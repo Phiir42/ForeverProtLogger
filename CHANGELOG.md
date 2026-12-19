@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.151 (2026-12-19)
+
+- Warnings no longer print to chat outside debug mode. Lua errors (a count and the last place), failures to switch
+  combat logging, logging without advanced combat logging and a newer SavedVariables file that isn't being saved
+  turn the minimap button red and are listed in its tooltip and in `/fpl status`. Opening the bank prints nothing.
+  Chat gets one line only when the addon failed to start and the minimap button is hidden or was not built.
+
 ## 2026-12-19
 
 - The pacing ceiling credits as personal only use outside every window in which autonomous work may have run:
