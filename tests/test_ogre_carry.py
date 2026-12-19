@@ -1,9 +1,11 @@
 """Ogre Dominance stacks carried into the next pull, and the Krol'dok five-piece trial that starts from them."""
+from dataclasses import replace
 import unittest
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import pull_sim as ps
 from pipeline import gear_trials
+from pipeline import healer_observations
 from pipeline import history_store as history
 from pipeline import rotation_cumulative as rc
 from test_pull_sim import mobs, one, setup
@@ -67,6 +69,16 @@ class PricedTrial(unittest.TestCase):
         # 500 of 1,000 is 575 of 1,150; 100 damage at 2 s leaves 475.
         r = self.run_pull(ps.Ogre(3, stacks=10, age=5, health=15), 2, health=500, amount=100)
         self.assertAlmostEqual(r.health_min, 475)
+
+    def test_the_healers_heal_size_stays_at_the_sheet_health(self):
+        # Heal size grows with maximum health only weakly (Healer.reference_hp), so carried stacks change the healer's
+        # thresholds, not its heal size: stacks that lapse at once leave the pull as it was without them.
+        enc = ps.Encounter(mobs=mobs(3, leave=60), max_seconds=60, healer=healer_observations.GROUP_HEALER)
+        sheet = setup(char=dict(HP=1000))
+        plain = one(replace(sheet, ogre=ps.Ogre(3, health=15)), enc)
+        lapsing = one(replace(sheet, ogre=ps.Ogre(3, stacks=20, age=29.999, health=15)), enc)
+        self.assertEqual(lapsing.healing["healer"], plain.healing["healer"])
+        self.assertAlmostEqual(lapsing.lowest_share, plain.lowest_share)
 
     def test_replays_with_recorded_stacks_keep_their_recorded_maximum(self):
         r = self.run_pull(ps.Ogre(3, stacks=10, age=5), 2)

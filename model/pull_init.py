@@ -324,9 +324,13 @@ class PullInit(PullState):
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, self.max_hp, random_stream(seed, "healer"),
+        self.healer = (HealerState(encounter.healer, c["HP"], random_stream(seed, "healer"),
                                    attacked=self._healer_attacked(encounter.healer, seed))
                        if encounter.healer is not None else None)
+        if self.healer and self.max_hp != c["HP"]:
+            # Opening Ogre stacks move the healer's thresholds; its heal size stays at the sheet's health, as for a
+            # stack gained during the pull (_set_max_health).
+            self.healer.max_hp = self.max_hp
         if self.healer:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
                                 healer_casts=0.0)

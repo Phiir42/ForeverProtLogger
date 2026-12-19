@@ -12,6 +12,7 @@ from pipeline import fpl_sv
 from pipeline.fpl_logs import boss_names, boss_sample_exclusion
 from pipeline import forecast_accuracy
 from pipeline import combatlog_lines
+from model import pull_sim as ps
 from pipeline import rotation_observations as ro
 from pipeline import threat_observations
 from pipeline.generated import write_atomic
@@ -209,11 +210,14 @@ def scan(path, cfg, zones):
 
 
 # Krol'dok Battlegear's five-piece bonus, Ogre Dominance: a physical contact gives a stack at most every
-# defense_observations.OGRE_ICD_MS, each stack refreshes all of them for OGRE_SECONDS, up to OGRE_CAP (tooltip). On 89
-# dungeon pulls worn with five pieces, 85 opened with exactly the count this chain predicts from the preceding pull's
-# contacts, and the mean error in average stacks per pull was 0.245, against 1.792 from a zero start (archive
-# validation/2026-12-14.md, "Ogre Dominance triggers").
-OGRE_SECONDS, OGRE_CAP = 30.0, 20
+# defense_observations.OGRE_ICD_MS, each stack refreshes all of them for 30 s, up to 20 (tooltip; the pull_rules.Ogre
+# defaults). On 89 dungeon pulls worn with five pieces, 85 opened with exactly the count a chain from the preceding
+# pull's last trigger predicted, and the mean error in average stacks per pull was 0.245, against 1.792 from a zero
+# start (archive validation/2026-12-14.md, "Stamina when replacing the fifth set piece"). That check chained only
+# within one zone and broke the chain at a pull without contact; ogre_openings chains every scanned pull of a log and
+# lets stacks under 30 s old cross a pull without contact, which that count does not validate. Pulls the scan leaves
+# out (shorter than min_pull_s, no attackers, other zones) add no contacts, so the opening after one can be low.
+OGRE_SECONDS, OGRE_CAP = ps.Ogre.duration, ps.Ogre.cap
 
 
 def ogre_contact(hit):
