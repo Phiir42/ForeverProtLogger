@@ -589,6 +589,32 @@ class ItemScoresTest(unittest.TestCase):
                        None), lines)
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 - 3)
 
+    def test_conditional_healing_and_damage_lines_in_and_out_of_their_biome(self):
+        """Girdle of Living Granite (278268): 13 spell power listed, 6 more in Mountainous areas. Black Horn
+        Necklace (279863): 4 spell power, doubled in Strongholds and Cities (the line has no "areas")."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        self.cache.item_stats_twice = self.game.to_lua(["ITEM_MOD_SPELL_HEALING_DONE_SHORT"])
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        granite = ("Equip: Increases healing done by up to 18 and damage done by up to 6 for all magical spells and "
+                   "effects while in Mountainous areas.")
+        horn = ("Equip: Increases healing done by up to 11 and damage done by up to 4 for all magical spells and "
+                "effects. This effect is doubled in Strongholds and Cities.")
+        cases = (("Maraudon", ["marsh and swamp"], 13 * 0.5 - 3, 4 * 0.5 - 3),
+                 ("Elsewhere", ["mountainous", "stronghold or city"], 19 * 0.5 - 3, 8 * 0.5 - 3))
+        for zone, biomes, girdle, necklace in cases:
+            with self.subTest(zone=zone):
+                self.cache.zone = zone
+                self.cache.biomes = self.game.to_lua(biomes)
+                for listed, line, expected in ((13, granite, girdle), (4, horn, necklace)):
+                    self.game.lua.execute(
+                        "C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=%d } end" % listed)
+                    lines = self.render(link, texts=["Vendor belt", line])
+                    self.assertAlmostEqual(float(dict(lines)["  Boss"]), expected)
+                    self.assertFalse(any(t.startswith("Not counted") for t, _ in lines))
+
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
         guide)."""

@@ -4,7 +4,9 @@
 
 - The tooltip estimate reads "Equip: Increases healing done by up to H and damage done by up to D" lines: D counts
   as spell power, and the other H - D shows as "No fight value" because the scored pulls cast no heals on yourself.
-  These lines no longer show "no matching effect rule".
+  These lines no longer show "no matching effect rule". A line that works only in one biome adds its spell power to
+  the item's listed stats there, and a biome sentence without the word "areas" ("This effect is doubled in
+  Strongholds and Cities.") now counts as a biome multiplier.
 
 ## 2026-12-19
 

@@ -134,7 +134,9 @@ local function inBiome(name, cache)
     return false
 end
 local function biomeFactor(t, cache)
-    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (.-) areas%.?$")
+    -- "areas" is left out of some lines ("This effect is doubled in Strongholds and Cities.", Black Horn Necklace).
+    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (.-)%.?$")
+    if biome then biome = biome:gsub(" areas$", "") end
     if base and BIOME_MULT[how] then
         local inside = inBiome(biome, cache)
         return base, inside and BIOME_MULT[how] or 1, biome, how, inside
@@ -339,20 +341,29 @@ local function note(notes, seen, t)
     if not seen[t] then notes[#notes+1], seen[t] = t, true end
 end
 
-local function previewEffect(t, id, cache, printed, effects, notes, seen)
+local function previewEffect(t, id, cache, printed, added, effects, notes, seen)
     local found
     local line, mult, biome, how, inside = biomeFactor(t, cache)
     if biome and not inside then
         note(notes, seen, how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
             or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
     end
-    -- "healing done by up to H and damage done by up to D": D is spell power, as in model/item_effects.py. The other
-    -- H - D raises only heals you cast, and the simulated pulls behind every score cast none on yourself (the
-    -- rotation orders hold no heal; recorded heals replay as recorded), so it is worth nothing in these scores.
-    local heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by [%a ]-up to (%d+)")
+    -- "healing done by up to H and damage done by up to D": D is spell power, as model/item_effects.py reads it.
+    -- The other H - D raises only heals you cast, and the simulated pulls behind every score cast none on
+    -- yourself (the rotation orders hold no heal; recorded heals replay as recorded), so it is worth nothing in
+    -- these scores. A multiplied line ("doubled in ...") replaces the item's listed D, as the stat patterns below
+    -- do; a line that works only in a biome ("while in Mountainous areas") is spell power on top of the item's
+    -- listed stats (Girdle of Living Granite lists 13 and adds 6).
+    local heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by "
+        .. "[%a ]-up to (%d+) for all magical spells and effects%.?$")
+    if not heal and how == "only" then
+        heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by "
+            .. "[%a ]-up to (%d+) for all magical spells and effects while$")
+    end
     if heal then
         heal, damage = tonumber(heal), tonumber(damage)
-        printed["Spell power"] = (printed["Spell power"] or 0) + damage * mult
+        local into = how == "only" and added or printed
+        into["Spell power"] = (into["Spell power"] or 0) + damage * mult
         if heal > damage and mult > 0 then
             note(notes, seen, "No fight value: +" .. (heal - damage) * mult
                 .. " healing beyond spell power (the scored pulls cast no heals on yourself)")
@@ -409,7 +420,7 @@ local function previewStats(link, data, cache)
     if not plain(raw, "table") then return nil, "unsaved" end
     local id, _, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
-    local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
+    local stats, printed, added, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}, {}
     if plain(level, "number") and level > cache.level then note(notes, seen, "Requires level " .. level) end
     if plain(setID, "number") and setID > 0 then note(notes, seen, "Not counted: candidate set bonuses (requires a full set comparison)") end
     if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note(notes, seen, "Gem stats may already be included in item totals") end
@@ -437,7 +448,7 @@ local function previewStats(link, data, cache)
         elseif t:find("[Ss]ocket") then note(notes, seen, "Socket stats may already be in item totals: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
-            previewEffect(t, id, cache, printed, effects, notes, seen)
+            previewEffect(t, id, cache, printed, added, effects, notes, seen)
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
@@ -456,6 +467,7 @@ local function previewStats(link, data, cache)
         end
     end
     for stat, v in pairs(printed) do stats[stat] = v end
+    for stat, v in pairs(added) do stats[stat] = (stats[stat] or 0) + v end
     if block then stats["Block value"] = (stats["Block value"] or 0) + block end
     if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
     if matched then note(notes, seen, "Not counted: " .. preview.text .. " (preview requires an exact match)") end
