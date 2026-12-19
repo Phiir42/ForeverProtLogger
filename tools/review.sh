@@ -1,20 +1,31 @@
 #!/bin/sh
 # Launch the independent review of one pull request on Chris's PC and post its report on the pull request.
 # Usage (Git Bash, from the checkout root):
-#   sh tools/review.sh <codex|claude> <pull request number>
+#   sh tools/review.sh <codex|claude> <pull request number> [--fallback "<reason>"]
 #   sh tools/review.sh --cleanup <pull request number>
 # codex: Codex CLI, GPT-6.3 Astra at medium effort, reviews a pull request Claude wrote.
 # claude: Claude Code CLI, Opus 5.5 at medium effort, reviews a pull request Codex wrote.
+# --fallback: the reviewer is from the author's own provider because the other one is unavailable (pacing, a usage
+# limit or an outage; REVIEW.md, "Fallback reviewer"). The reason is required and goes into the posted report's first
+# line with the reviewer's model. The review itself is the same: a new session that inherits nothing from the author.
 # The reviewer works in its own worktree at the pull request's head ($HOME/CharacterExport-files/Reviews/pr-<N>), so the PC
 # service's checkout is never changed. The prompt is REVIEW.md's, the report goes to inputs/review/pr-<N>.md (ignored
 # by git), and gh posts it as a comment when gh is installed and signed in.
 # Why Codex resumes: in `codex exec` a reviewer can end its first turn with a partial report although nothing is near
 # a limit (Chris's FireRed walkthrough, 27 October 2026). Resuming the same session with a "continue" prompt makes it
 # finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
-USAGE="usage: sh tools/review.sh <codex|claude|--cleanup> <pull request number>"
+USAGE="usage: sh tools/review.sh <codex|claude|--cleanup> <pull request number> [--fallback \"<reason>\"]"
 case "$2" in ''|*[!0-9]*) echo "$USAGE"; exit 2;; esac
 AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
 case "$AGENT" in codex|claude|--cleanup) ;; *) echo "$USAGE"; exit 2;; esac
+FALLBACK=
+case "$#:$3" in
+  2:) ;;
+  4:--fallback) FALLBACK=$(printf '%s' "$4" | tr -s '\r\n\t' '   ')
+    [ -n "$(printf '%s' "$FALLBACK" | tr -d ' ')" ] || { echo "$USAGE (the fallback needs a reason)"; exit 2; }
+    [ "$AGENT" != --cleanup ] || { echo "$USAGE"; exit 2; };;
+  *) echo "$USAGE"; exit 2;;
+esac
 # Reports and the shared virtual environment belong to the main checkout even from a linked worktree.
 COMMON=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir) || exit 1
 REPO=$(cd "$(dirname "$COMMON")" && (pwd -W 2>/dev/null || pwd)) || exit 1
@@ -104,7 +115,12 @@ fi
 [ -s "$REPORT" ] || { echo "the reviewer wrote no report; see $LOG"; exit 1; }
 # The prompt asks the reviewer to begin its final message with DONE or BLOCKED; anything else is an unfinished review.
 case "$(head -c 10 "$REPORT")" in DONE*|BLOCKED*) ;; *) echo "the review did not finish; see $REPORT and $LOG"; exit 1;; esac
-{ echo "Independent review of $HEAD by $WHO, launched by tools/review.sh."; echo; cat "$REPORT"; } > "$REPORT.post"
+if [ -n "$FALLBACK" ]; then
+  FIRST="Independent review of $HEAD by $WHO, a fallback reviewer from the author's provider (reason: $FALLBACK), launched by tools/review.sh."
+else
+  FIRST="Independent review of $HEAD by $WHO, launched by tools/review.sh."
+fi
+{ echo "$FIRST"; echo; cat "$REPORT"; } > "$REPORT.post"
 if ! { command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/ForeverProtLogger --body-file "$REPORT.post"; }
 then
   echo "gh did not post the review; post $REPORT.post on pull request $PR"; exit 1

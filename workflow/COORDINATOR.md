@@ -160,6 +160,16 @@ Validate on later runs. Leave differences smaller than measured error tied.
   Propose priority changes to Chris. Do not silently reorder his goals. Combine this with the existing
   review audit when due. Do not spend every period auditing.
 
+## Reviews when a provider is constrained
+
+Cross-provider review is preferred. When the preferred reviewer's provider has no budget for it (`allowed` zero or a
+missing reading), hits a usage limit or is down, start a fallback review from the author's provider if its `allowed`
+covers the review ([REVIEW.md](../REVIEW.md#fallback-reviewer); `sh tools/review.sh <agent> <number> --fallback
+"<reason>"`). Count it in that provider's reservation like any review. Keep cross-provider review, and wait, for a
+change whose complexity, uncertainty or consequences call for it, for example a change to the model's mechanics, the objective
+or the unattended service, or one that an earlier review found failures in. When neither provider can afford the
+review, record it in [HANDOFF.md](HANDOFF.md) and continue other eligible work.
+
 ## Duet audits
 
 Chris set this up on 19 December 2026. Claude Duet audits master once a day, independently, on its own allowance,
