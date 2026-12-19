@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-19
+
+- `tools/usage_meter.py` reads the Claude and Codex subscription meters on the PC without a model turn and works
+  out the points a coordinator period may start (workflow/COORDINATOR.md). The PC service records a reading every
+  15 minutes in `inputs/auto/usage/`.
+
 ## 0.5.150 (2026-12-18)
 
 - Smelting Pants are kept for smelting and excluded from combat upgrades and loadouts.

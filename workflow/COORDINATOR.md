@@ -42,6 +42,13 @@ Chris takes priority over background work. Respect shorter session limits and th
 If less remains than the planned work before reset, reduce the allowance across the remaining periods.
 Never assume one provider can read the other's meter.
 
+- Read both meters from the PC: `python tools/usage_meter.py status --fresh` over Remote Control in
+  C:\CharacterExport. Neither reading starts a model turn (Claude: `claude -p "/usage"`; Codex: the app-server's
+  `account/rateLimits/read`). The PC service also records them every 15 minutes in `inputs/auto/usage/`, which is
+  the private record carried between periods; it never leaves the PC. The summary gives per provider the weekly
+  figure, points spent today, and `allowed`: the points this period may start under the table above, with `why`
+  when it is zero. A period starts no work for a provider whose `allowed` is zero, and none at all when the PC
+  cannot be reached. A file `inputs/auto/usage/PAUSE` makes every `allowed` zero.
 - Check each provider's own usage meter before dispatch, before expensive work or review, and at the
   end. Allow room for completion. Stop starting work if the remaining cost is uncertain or cannot fit.
   Prefer one worker at a time. Count the coordinator and independent reviewer toward the two-thread limit.
@@ -88,10 +95,20 @@ or transferring private data. If blocked, explain the decision, your recommendat
 independently. During a period, report important findings or a change of direction. Do not ask for approval
 at each step.
 
-Send one short end-of-day summary when there is progress. Include what changed in game, evidence, merged
+Send one short end-of-day summary when there is progress, from the last period of the day (8:52 pm). Include what changed in game, evidence, merged
 or draft PRs, installed version, remaining checks, usage by provider if known and the next task. Interrupt
 sooner for a decision, broken installation or material risk. A routine checkpoint with no change needs no
-message. On "pause", stop new work and check for scheduled tasks, watchers and connected PC threads.
+message. On "pause", stop new work, disable the project's scheduled task, stop watching PRs, disconnect PC threads and
+create `inputs/auto/usage/PAUSE` on the PC; on "resume", reverse each. Project settings > Advanced > Pause stops
+everything in the cloud at once.
+
+## Current setup
+
+Agreed by Chris on 19 December 2026. One scheduled task in the Claude Project, "Coordinator work period", runs
+at 8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time, each in a fresh thread with the scheduled instruction
+below. It began with a trial of the 12:52 pm and 4:52 pm runs on 19 December. Account settings are Chris's:
+"Continue threads automatically when usage limits reset" is off for the project, Claude's paid overage is off,
+and Codex holds no credits. No setting enforces the daily budget; the meter's `allowed` is the check.
 
 ## Set up pacing once
 
