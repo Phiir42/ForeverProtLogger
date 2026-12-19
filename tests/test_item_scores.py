@@ -605,15 +605,29 @@ class ItemScoresTest(unittest.TestCase):
         cases = (("Maraudon", ["marsh and swamp"], 13 * 0.5 - 3, 4 * 0.5 - 3),
                  ("Elsewhere", ["mountainous", "stronghold or city"], 19 * 0.5 - 3, 8 * 0.5 - 3))
         for zone, biomes, girdle, necklace in cases:
-            with self.subTest(zone=zone):
-                self.cache.zone = zone
-                self.cache.biomes = self.game.to_lua(biomes)
-                for listed, line, expected in ((13, granite, girdle), (4, horn, necklace)):
+            for listed, line, expected in ((13, granite, girdle), (4, horn, necklace)):
+                with self.subTest(zone=zone, listed=listed):
+                    self.cache.zone = zone
+                    self.cache.biomes = self.game.to_lua(biomes)
                     self.game.lua.execute(
                         "C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=%d } end" % listed)
                     lines = self.render(link, texts=["Vendor belt", line])
                     self.assertAlmostEqual(float(dict(lines)["  Boss"]), expected)
                     self.assertFalse(any(t.startswith("Not counted") for t, _ in lines))
+
+    def test_biome_sentence_before_a_cooldown_names_only_the_biome(self):
+        """Mark of Tyranny (13966): "... This effect is doubled in Strongholds and Cities. (5 Min Cooldown)". The
+        cooldown is not part of the biome's name, so no "Base value only" note names it."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        line = ("Use: Increases maximum health by 620 for 15 sec. This effect is doubled in Strongholds and Cities. "
+                "(5 Min Cooldown)")
+        for zone, biomes in (("Scarlet Monastery", ["stronghold or city"]), ("Maraudon", ["marsh and swamp"])):
+            with self.subTest(zone=zone):
+                self.cache.zone = zone
+                self.cache.biomes = self.game.to_lua(biomes)
+                lines = self.render("|Hitem:13966|h[Mark of Tyranny]|h", texts=["Mark of Tyranny", line])
+                self.assertFalse(any("Cooldown) areas" in t for t, _ in lines), lines)
 
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes

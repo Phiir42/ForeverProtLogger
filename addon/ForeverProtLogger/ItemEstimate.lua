@@ -135,7 +135,8 @@ local function inBiome(name, cache)
 end
 local function biomeFactor(t, cache)
     -- "areas" is left out of some lines ("This effect is doubled in Strongholds and Cities.", Black Horn Necklace).
-    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (.-)%.?$")
+    -- The name holds only letters, so a line that goes on past the sentence ("(5 Min Cooldown)") is not read here.
+    local base, how, biome = t:match("^(.-)%.? This [%a ]- is (%a+) in (%u[%a' ]-)%.?$")
     if biome then biome = biome:gsub(" areas$", "") end
     if base and BIOME_MULT[how] then
         local inside = inBiome(biome, cache)
