@@ -567,6 +567,70 @@ class ItemScoresTest(unittest.TestCase):
             self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def test_healing_and_damage_line_counts_spell_power_and_names_the_extra_healing(self):
+        """Dragon's Eye (10829): "Increases healing done by up to 13 and damage done by up to 4". The 4 is spell
+        power; the other 9 raise only heals you cast, which no scored pull casts on yourself."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("""
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_SPELL_HEALING_DONE_SHORT=13, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=4 }
+            end
+        """)
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:10829|h[Dragon's Eye]|h"
+        effect = ("Equip: Increases healing done by up to 13 and damage done by up to 4 for all magical spells and "
+                  "effects.")
+        self.shift(True)
+        lines = self.render(link, texts=["Dragon's Eye", effect])
+        self.assertFalse(any(t.startswith("Not counted") for t, _ in lines), lines)
+        self.assertIn(("No fight value: +9 healing beyond spell power (the scored pulls cast no heals on yourself)",
+                       None), lines)
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 - 3)
+
+    def test_conditional_healing_and_damage_lines_in_and_out_of_their_biome(self):
+        """Girdle of Living Granite (278268): 13 spell power listed, 6 more in Mountainous areas. Black Horn
+        Necklace (279863): 4 spell power, doubled in Strongholds and Cities (the line has no "areas")."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        granite = ("Equip: Increases healing done by up to 18 and damage done by up to 6 for all magical spells and "
+                   "effects while in Mountainous areas.")
+        horn = ("Equip: Increases healing done by up to 11 and damage done by up to 4 for all magical spells and "
+                "effects. This effect is doubled in Strongholds and Cities.")
+        cases = (("Maraudon", ["marsh and swamp"], 13 * 0.5 - 3, 4 * 0.5 - 3),
+                 ("Elsewhere", ["mountainous", "stronghold or city"], 19 * 0.5 - 3, 8 * 0.5 - 3))
+        for zone, biomes, girdle, necklace in cases:
+            for listed, line, expected in ((13, granite, girdle), (4, horn, necklace)):
+                with self.subTest(zone=zone, listed=listed):
+                    self.cache.zone = zone
+                    self.cache.biomes = self.game.to_lua(biomes)
+                    self.game.lua.execute(
+                        "C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=%d } end" % listed)
+                    lines = self.render(link, texts=["Vendor belt", line])
+                    self.assertAlmostEqual(float(dict(lines)["  Boss"]), expected)
+                    self.assertFalse(any(t.startswith("Not counted") for t, _ in lines))
+
+    def test_biome_sentence_before_a_cooldown_names_only_the_biome(self):
+        """Mark of Tyranny (13966): "... This effect is doubled in Strongholds and Cities. (5 Min Cooldown)". The
+        cooldown is not part of the biome's name, so no "Base value only" note names it."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        uses = ("Use: Increases maximum health by 620 for 15 sec.",          # Mark of Tyranny
+                "Use: Increases your Block chance by 8% for 15 sec.",        # Defender's Grip Stabilizer (272440)
+                "Use: Increases your chance to Dodge by 3% for 20 sec.")     # Toy Soldier (274386)
+        for use in uses:
+            line = use + " This effect is doubled in Strongholds and Cities. (5 Min Cooldown)"
+            for zone, biomes in (("Scarlet Monastery", ["stronghold or city"]), ("Maraudon", ["marsh and swamp"])):
+                with self.subTest(use=use, zone=zone):
+                    self.cache.zone = zone
+                    self.cache.biomes = self.game.to_lua(biomes)
+                    lines = self.render("|Hitem:13966|h[Trinket]|h", texts=["Trinket", line])
+                    self.assertFalse(any("Cooldown) areas" in t for t, _ in lines), lines)
+
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
         guide)."""
