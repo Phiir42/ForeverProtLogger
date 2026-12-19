@@ -8,6 +8,13 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Carried Ogre Dominance stacks, 19 December 2026 (PR 443)
+
+`history_store.scan` takes Ogre Dominance contacts only from the pulls it keeps (at least `min_pull_s`, with
+attackers, in a dungeon zone), so the opening stacks after a skipped pull can be low. Collecting contacts from every
+pull of a log, apart from which pulls are kept, would remove that. The 14 December check validated a chain within
+one zone that breaks at a pull without contact; `ogre_openings` has not been recounted against the aura events.
+
 ## Process cleanup failures after a timeout, 19 December 2026 (PR 447)
 
 The Codex review of PR 447 found no failure and left one suggestion. `pipeline/child_process.end_tree` ignores a

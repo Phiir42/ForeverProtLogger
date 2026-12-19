@@ -19,6 +19,11 @@
 
 ## 2026-12-19
 
+- The gear trial that prices the Krol'dok five-piece bonus (Ogre Dominance) starts each pull from the stacks
+  carried in from the pull before, instead of from none. The dungeon history records each pull's opening stacks
+  from the contacts before it in the same log (3 s cooldown, 30 s duration, 20 stacks), and a priced trial adds
+  them to maximum health until they lapse. Swaps that break the five-piece set, such as Avenguard Helm for the
+  Krol'dok helmet, now lose the bonus at its value on chained pulls.
 - The usage summary and `coordinator.py status` report each provider as available or not by the reviewer check
   (a current reading with included usage left in the weekly and any five-hour window), and `usage_meter.py report`
   says whether a reviewer of each provider may start. The old pacing ceiling no longer appears as the reason work

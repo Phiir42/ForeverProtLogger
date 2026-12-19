@@ -298,11 +298,14 @@ class OgreState:
     def __init__(self, effect):
         self.effect = effect
         self.stacks = effect.stacks
-        self.ready = effect.cooldown - effect.age if effect.stacks else 0.0
-        self.expires = effect.duration - effect.age
+        # Rounded to the nanosecond so that carried stacks lapse at the exact time a pull's events name (0.1 s for
+        # stacks 29.9 s old, not 0.10000000000000142).
+        self.ready = round(effect.cooldown - effect.age, 9) if effect.stacks else 0.0
+        self.expires = round(effect.duration - effect.age, 9)
         self.last = self.area = 0.0
         self.gains = 0
-        self.counted = effect.stacks if effect.health else 0   # stacks in maximum health (EnemyActions._ogre_contact)
+        # Stacks in maximum health (EnemyActions._ogre_contact); a priced trial adds opening stacks (Pull._init_health).
+        self.counted = effect.stacks if effect.health and effect.age < effect.duration else 0
 
     def stack_seconds(self, now):
         return self.area + self.stacks * max(0.0, min(now, self.expires) - self.last)
