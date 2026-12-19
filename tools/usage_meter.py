@@ -1,8 +1,9 @@
-"""Read the Claude and Codex subscription meters on Chris's PC and work out what a coordinator period may spend.
+"""Read the Claude and Codex subscription meters on Chris's PC and say whether each provider is available.
 
-Interactive assignments track usage without a spending target. Only reviewer launches check capacity.
-The period allowances below apply to disabled scheduled work. Cloud threads read the PC service's
-measurements through Remote Control.
+Assigned work has no usage budget (Chris, 19 December 2026). A provider is available when its latest reading is
+current and leaves included usage in the weekly and any five-hour window (`capacity`); reviewer launches check the
+same rule. The pace, ceilings and period allowances under each provider's `schedule` apply only to the disabled
+scheduled dispatch in tools/coordinator.py. Cloud threads read the PC service's measurements through Remote Control.
 
     python tools/usage_meter.py record                   # one reading of each meter, then the summary
     python tools/usage_meter.py status [--fresh]         # print the summary (--fresh: read first)
@@ -398,15 +399,17 @@ def autonomous_bound(periods: list[dict], readings: list[dict], name: str, lates
 
 
 def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[dict] | None = None) -> dict:
-    """Per provider the latest reading, today's use, the pace and the allowance. periods (the period log) gives the
-    autonomous upper bound that separates personal use (autonomous_bound); without it personal use counts as
-    zero."""
+    """Per provider the latest reading, today's use, whether a reviewer may start (`available`, with the reason in
+    `why` when not), and under `schedule` the pace and allowance of the disabled scheduled dispatch. periods (the
+    period log) gives the autonomous upper bound that separates personal use (autonomous_bound); without it
+    personal use counts as zero."""
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     out = {"time": now.isoformat(timespec="seconds"), "paused": paused, "providers": {}}
     for name in PROVIDERS:
         rows = [r for r in readings if r.get("provider") == name]
         good = [r for r in rows if "week" in r]
-        latest = max(good, key=lambda r: r["t"]) if good else None
+        # On equal times the later row wins, as in coordinator.provider_capacity.
+        latest = max(reversed(good), key=lambda r: r["t"]) if good else None
         last_error = next((r["error"] for r in sorted(rows, key=lambda r: -r["t"]) if "error" in r), None)
         spent, known = spent_since(good, midnight)
         today = [r for r in good if r["t"] > midnight]
@@ -421,10 +424,13 @@ def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[d
             "reading_age_min": round((now.timestamp() - latest["t"]) / 60, 1) if latest else None,
             "first_today": today[0]["week"] if today else None,
             "spent_today": round(spent, 1) if known else None,
-            "last_error": last_error if rows and "error" in max(rows, key=lambda r: r["t"]) else None,
-            "pace": pace(latest, now, autonomous) if latest else None,
-            **allowance(latest, now, paused, autonomous),
+            "last_error": last_error if rows and "error" in max(reversed(rows), key=lambda r: r["t"]) else None,
         }
+        info = out["providers"][name]
+        why = "latest reading failed" if info["last_error"] is not None else capacity(latest, now, paused)
+        info.update(available=not why, why=why,
+                    schedule={"pace": pace(latest, now, autonomous) if latest else None,
+                              **allowance(latest, now, paused, autonomous)})
     return out
 
 
@@ -563,13 +569,15 @@ def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = 
     """Account usage and recorded activity. Other work can contribute to the same meter changes."""
     lines = []
     for name, info in summary["providers"].items():
-        week = info.get("pace")
+        week = info["schedule"]["pace"]
         if not week:
             lines.append(f"{name.title()}: no reading ({info.get('last_error') or info.get('why')}).")
             continue
-        lines.append(f"{name.title()}: {week['used']:.0f}% of the week used, "
+        state = "a reviewer may start" if info["available"] else f"no reviewer may start ({info['why']})"
+        lines.append(f"{name.title()}: {week['used']:g}% of the week used, "
                      f"{week['hours_to_reset']:.0f} h to the reset, "
-                     f"today {info['spent_today'] if info['spent_today'] is not None else '?'} points account-wide.")
+                     f"today {info['spent_today'] if info['spent_today'] is not None else '?'} points account-wide; "
+                     f"{state}.")
         if all_periods is not None and now is not None and info.get("week_resets"):
             start = datetime.fromisoformat(info["week_resets"]).timestamp() - WEEK_S
             done = [p for p in periods_since(all_periods, start) if p.get("ended")]

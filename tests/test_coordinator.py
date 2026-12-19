@@ -67,7 +67,7 @@ class Coordinator(unittest.TestCase):
         (self.root / "enabled").touch()
         self.record()
         self.record("claude")
-        self.assertFalse(c.status(self.db)["can_start"])
+        self.assertFalse(c.status(self.db)["schedule"]["can_start"])
         with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh,
               patch.object(c, "worker") as worker, patch.object(sys, "stdin", io.StringIO("work"))):
             with self.assertRaisesRegex(ValueError, "budget"):
@@ -93,7 +93,7 @@ class Coordinator(unittest.TestCase):
         self.prime()
         c.reserve(self.db, "first", "claude", 0, 1, NOW)
         c.finish(self.db, "first", "done")
-        self.assertFalse(c.status(self.db)["can_start"])
+        self.assertFalse(c.status(self.db)["schedule"]["can_start"])
 
     def test_same_task_cannot_be_taken_by_another_worker_or_repeated(self):
         self.prime()
@@ -123,16 +123,16 @@ class Coordinator(unittest.TestCase):
 
     def test_invalid_readings_and_pause_zero_the_closing_allowance(self):
         self.prime()
-        self.assertGreater(c.readings(NOW, c.samples())["providers"]["claude"]["closing"], 0)
+        self.assertGreater(c.readings(NOW, c.samples())["providers"]["claude"]["schedule"]["closing"], 0)
         self.assertEqual(c.readings(datetime(2026, 12, 18, 7).timestamp(), c.samples())["providers"]["claude"]
-                         ["closing"], 0)                                   # before the first checkpoint
+                         ["schedule"]["closing"], 0)                                   # before the first checkpoint
         with (self.root / "readings.jsonl").open("a") as f:
             print(c.json.dumps(dict(provider="claude", t=NOW, error="TimeoutExpired")), file=f)
-        claude = c.readings(NOW, c.samples())["providers"]["claude"]
+        claude = c.readings(NOW, c.samples())["providers"]["claude"]["schedule"]
         self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
         self.record("claude", 31, NOW + 1)
         (self.root / "PAUSE").touch()
-        claude = c.readings(NOW + 2, c.samples())["providers"]["claude"]
+        claude = c.readings(NOW + 2, c.samples())["providers"]["claude"]["schedule"]
         self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
 
     def test_closing_extends_active_work_only_within_its_allowance(self):
@@ -143,8 +143,8 @@ class Coordinator(unittest.TestCase):
         self.record("claude", 75, later)             # over the ceiling: no new work, closing still allowed
         with patch.object(c.time, "time", return_value=later):
             out = c.status(self.db)
-        self.assertEqual(out["providers"]["claude"]["allowed"], 0)
-        self.assertEqual((out["can_start"], out["can_close"]), (False, True))
+        self.assertEqual(out["providers"]["claude"]["schedule"]["allowed"], 0)
+        self.assertEqual((out["schedule"]["can_start"], out["schedule"]["can_close"]), (False, True))
         for codex, claude in ((0, 1.5), (0, 0), (-1, 1)):
             with self.assertRaises(ValueError):
                 c.extend(self.db, "fix", codex, claude, later)
@@ -157,7 +157,7 @@ class Coordinator(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.reserve(self.db, "new", "claude", 0, 1, later)   # the checkpoint went to closing work
         with patch.object(c.time, "time", return_value=later):
-            self.assertFalse(c.status(self.db)["can_close"])
+            self.assertFalse(c.status(self.db)["schedule"]["can_close"])
 
     def test_closing_never_overrides_pause_failed_readings_or_the_last_points(self):
         self.prime()
@@ -386,3 +386,48 @@ class ReviewLaunch(Coordinator):
         self.assertEqual(provider, "claude")
         self.assertIn("week", reason)
         self.assertEqual(self.logged()[0]["task"], "pr-431")
+
+    def test_status_reports_availability_not_the_disabled_schedule(self):
+        # Chris, 19 December 2026: no usage budget governs assigned work. A week past the old pacing ceiling
+        # (75% with 36 h left) leaves both providers available; only the scheduled section shows the ceiling.
+        for who in ("codex", "claude"):
+            self.record(who, 70, NOW - 14 * 3600)
+            self.record(who, 75)
+        out = c.status(self.db)
+        for who in ("claude", "codex"):
+            info = out["providers"][who]
+            self.assertEqual((info["available"], info["why"]), (True, ""), who)
+            self.assertEqual(info["schedule"]["allowed"], 0)
+            self.assertIn("ceiling", info["schedule"]["why"])
+        self.assertNotIn("can_start", out)
+        self.assertNotIn("can_close", out)
+        self.assertNotIn("ceiling", c.json.dumps({k: v for k, v in out.items() if k != "providers"}))
+
+    def test_status_marks_a_failed_or_paused_reading_unavailable(self):
+        self.record("claude", 10)
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="TimeoutExpired")), file=f)
+        providers = c.status(self.db)["providers"]
+        self.assertEqual((providers["codex"]["available"], providers["codex"]["why"]),
+                         (False, "latest reading failed"))
+        self.assertTrue(providers["claude"]["available"])
+        (self.root / "PAUSE").touch()
+        self.assertIn("paused", c.status(self.db)["providers"]["claude"]["why"])
+
+    def test_a_stated_fallback_reason_is_logged_and_checks_only_the_named_reviewer(self):
+        # Codex's review of PR 432: review.sh --fallback "<reason>" must reach the launch log.
+        (self.root / "enabled").touch()
+        self.record("claude", 1)
+        self.record("codex", 1)
+        out = io.StringIO()
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh"),
+              patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", out)):
+            c.main(c.parser().parse_args(["review-check", "claude", "431", "--fallback=-Codex is down"]))
+        self.assertEqual(out.getvalue().splitlines(), ["claude", "-Codex is down"])
+        self.assertEqual(self.logged()[0]["fallback"], "-Codex is down")
+        self.record("claude", 100)
+        with self.assertRaisesRegex(ValueError, "claude: week"):
+            c.review_check("claude", 431, "pr-431", False, NOW, reason="Codex is down")
+        self.assertEqual(len(self.logged()), 1)
+        with self.assertRaises(SystemExit), patch.object(sys, "stderr", io.StringIO()):
+            c.parser().parse_args(["review-check", "claude", "431", "--fallback-ok", "--fallback=x"])

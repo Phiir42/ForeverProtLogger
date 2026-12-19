@@ -98,11 +98,13 @@ def readings(at, rows):
     data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused(),
                            usage.load_periods(meter_dir() / "periods.jsonl"))
     for info in data["providers"].values():
-        # These stop closing work as well as new work; usage.allowance already gives neither when paused, stale,
-        # past the reset or without the 5-hour reading.
-        why = ("latest reading failed" if info.pop("last_error", None) is not None else schedule_block(info, at))
+        # The error text can hold private details; `why` already says the reading failed.
+        failed = info.pop("last_error", None) is not None
+        # These stop the disabled schedule's closing work as well as its new work; usage.allowance already gives
+        # neither when paused, stale, past the reset or without the 5-hour reading.
+        why = "latest reading failed" if failed else schedule_block(info, at)
         if why:
-            info.update(allowed=0, closing=0, why=why)
+            info["schedule"].update(allowed=0, closing=0, why=why)
     return data
 
 
@@ -129,7 +131,7 @@ def reserve(db, key, owner, codex, claude, at):
         rows = samples()
         providers = readings(at, rows)["providers"]
         for who, amount in costs.items():
-            if not 0 <= amount <= providers[who]["allowed"]:
+            if not 0 <= amount <= providers[who]["schedule"]["allowed"]:
                 raise ValueError(f"{who} budget unavailable or insufficient")
         state = "running" if owner == "codex" else "claimed"
         db.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",
@@ -155,7 +157,7 @@ def extend(db, key, codex, claude, at):
             raise ValueError("Checkpoint already taken or outside a checkpoint")
         providers = readings(at, samples())["providers"]
         for who, amount in costs.items():
-            if not 0 <= amount <= providers[who]["closing"]:
+            if not 0 <= amount <= providers[who]["schedule"]["closing"]:
                 raise ValueError(f"{who} closing budget unavailable or insufficient")
         db.execute("INSERT INTO closing VALUES(?,?,?,?,?)",
                    (key, period(at), codex, claude, datetime.fromtimestamp(at).isoformat()))
@@ -215,16 +217,18 @@ def close_waivers(db, key):
     db.execute("UPDATE exceptions SET closed=? WHERE key=? AND closed IS NULL", (datetime.now().isoformat(), key))
 
 
-def review_check(agent, pr, key, fallback_ok, at):
-    """Log the reviewer under a PR label or an existing task ID without changing task records."""
+def review_check(agent, pr, key, fallback_ok, at, reason=""):
+    """Log the reviewer under a PR label or an existing task ID without changing task records. reason is the
+    launcher's stated fallback reason (review.sh --fallback): the named reviewer is already the fallback, so only it
+    is checked and the reason goes into the log."""
     check_key(key)
     other = "claude" if agent == "codex" else "codex"
     rows = samples()
     reasons = []
-    for who in (agent, other) if fallback_ok else (agent,):
+    for who in (agent, other) if fallback_ok and not reason else (agent,):
         why = provider_capacity(rows, who, at)
         if not why:
-            fallback = "; ".join(reasons)
+            fallback = reason or "; ".join(reasons)
             log_period(rows, at, "review", key, {}, dict(mode="interactive", task=key, pr=pr, provider=who,
                                                          fallback=fallback))
             return who, fallback
@@ -301,13 +305,15 @@ def status(db):
     out = readings(at, samples())
     used = taken(db, at)
     recent = db.execute("SELECT key,owner,state FROM tasks ORDER BY rowid DESC LIMIT 5")
-    out.update(period=period(at), period_task=used, active=active(db), interactive=open_interactive(db),
-               recent=[dict(r) for r in recent])
-    out["can_start"] = (not out["paused"] and not used and not out["active"]
-                        and any(out["providers"][who]["allowed"] > 0 for who in ("claude", "codex")))
-    out["can_close"] = (not out["paused"] and not used and bool(out["active"])
-                        and out["active"]["state"] != "running"
-                        and any(out["providers"][who]["closing"] > 0 for who in ("claude", "codex")))
+    out.update(active=active(db), interactive=open_interactive(db), recent=[dict(r) for r in recent])
+    # Assigned work and reviews have no budget; each provider's `available` is the reviewer check. The schedule
+    # section describes the disabled scheduled dispatch (delegate, claim, extend) only.
+    allowed = [out["providers"][who]["schedule"] for who in ("claude", "codex")]
+    out["schedule"] = dict(
+        period=period(at), period_task=used,
+        can_start=(not out["paused"] and not used and not out["active"] and any(a["allowed"] > 0 for a in allowed)),
+        can_close=(not out["paused"] and not used and bool(out["active"]) and out["active"]["state"] != "running"
+                   and any(a["closing"] > 0 for a in allowed)))
     if out["active"] and out["active"]["owner"] == "codex":
         out["worktree"] = str(worktree(out["active"]["key"]))
     return out
@@ -344,7 +350,10 @@ def parser():
     sub.add_argument("agent", choices=usage.PROVIDERS)
     sub.add_argument("pr", type=int)
     sub.add_argument("--interactive", metavar="KEY", help="optional label for an existing task")
-    sub.add_argument("--fallback-ok", action="store_true")
+    choice = sub.add_mutually_exclusive_group()
+    choice.add_argument("--fallback-ok", action="store_true")
+    choice.add_argument("--fallback", metavar="REASON", default="",
+                        help="the named reviewer is the fallback for this stated reason; it is logged")
     return p
 
 
@@ -358,7 +367,7 @@ def main(args):
             raise ValueError("Development is paused")
         refresh()
         provider, why = review_check(args.agent, args.pr, args.interactive or f"pr-{args.pr}",
-                                     args.fallback_ok, time.time())
+                                     args.fallback_ok, time.time(), args.fallback.strip())
         print(provider)
         print(why)
         return

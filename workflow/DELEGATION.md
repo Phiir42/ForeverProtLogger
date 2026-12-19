@@ -8,10 +8,12 @@ and records the reviewer selection under the PR number. No task registration, us
 is needed. Check the review report and PR for completion. A launch record alone proves only selection.
 
 The service samples usage every 15 minutes. Run `python tools/usage_meter.py report` from the main
-checkout for account-wide usage and recent reviews. Other sessions may contribute to the totals.
-The scheduled allowances in diagnostic data do not govern assignments or reviews.
+checkout for account-wide usage, whether a reviewer of each provider may start, and recent reviews.
+Other sessions may contribute to the totals. Each provider's `available` and `why` in the status
+apply the reviewer check. The pace and allowances under `schedule` belong to the disabled scheduled
+dispatch and do not govern assignments or reviews.
 
-Use `python tools/coordinator.py status` for the PC pause and legacy task records. The commands
+Use `python tools/coordinator.py status` for the PC pause, provider availability and legacy task records. The commands
 `pause` and `resume` control the PC pause separately from Claude's cloud project. Keep recurring
 development disabled. Leave scheduled dispatch commands unused.
 

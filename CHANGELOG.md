@@ -19,6 +19,12 @@
 
 ## 2026-12-19
 
+- The usage summary and `coordinator.py status` report each provider as available or not by the reviewer check
+  (a current reading with included usage left in the weekly and any five-hour window), and `usage_meter.py report`
+  says whether a reviewer of each provider may start. The old pacing ceiling no longer appears as the reason work
+  can't start: the pace, ceilings and allowances moved under `schedule`, which only the disabled scheduled dispatch
+  reads. Several assignments may be open at once. `review.sh --fallback "<reason>"` passes the reason to
+  `review-check`, which checks only the named reviewer and records the reason in the launch log.
 - A refresh step or service command that runs past its time limit now ends every process it started, and the
   call returns. On Windows `subprocess.run` ended only the venv launcher and then waited without a limit on output
   pipes that the script's worker processes held open, so a timed-out `build_item_scores.py` kept the watcher, and

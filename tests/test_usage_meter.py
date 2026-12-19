@@ -212,10 +212,43 @@ class Summary(unittest.TestCase):
         summary = um.summarize(rows, NOW, False)
         claude, codex = summary["providers"]["claude"], summary["providers"]["codex"]
         self.assertEqual(claude["spent_today"], 2.0)
-        self.assertEqual(claude["pace"]["mode"], "surplus")       # 5% used a day and a half into the week
-        self.assertEqual(claude["allowed"], 4)
-        self.assertEqual(codex["allowed"], 0)
+        self.assertEqual(claude["schedule"]["pace"]["mode"], "surplus")   # 5% a day and a half into the week
+        self.assertEqual(claude["schedule"]["allowed"], 4)
+        self.assertEqual(codex["schedule"]["allowed"], 0)
         self.assertEqual(codex["last_error"], "FileNotFoundError: codex")
+        self.assertEqual((claude["available"], claude["why"]), (True, ""))
+        self.assertEqual((codex["available"], codex["why"]), (False, "latest reading failed"))
+
+    def test_the_old_ceiling_does_not_make_a_provider_unavailable(self):
+        # The PC's summary on 19 December 2026: 21% used with the ceiling at 17 said "reached this point's
+        # ceiling", which read as no work may start. Assigned work has no budget (Chris, 19 December 2026).
+        rows = [row(-0.25, 8.0, session=1.0, session_window=True), row(12.9, 21.0, session=18.0, session_window=True)]
+        claude = um.summarize(rows, NOW, False)["providers"]["claude"]
+        self.assertEqual((claude["available"], claude["why"]), (True, ""))
+        self.assertEqual(claude["schedule"]["allowed"], 0)
+        self.assertNotIn("pace", claude)
+        self.assertNotIn("allowed", claude)
+        text = um.report({"providers": {"claude": claude}}, [])
+        self.assertIn("a reviewer may start", text)
+        self.assertNotIn("ceiling", text)
+        claude = um.summarize(rows, NOW, True)["providers"]["claude"]
+        self.assertFalse(claude["available"])
+        self.assertIn("no reviewer may start (paused", um.report({"providers": {"claude": claude}}, []))
+
+    def test_summary_breaks_timestamp_ties_like_the_launch_check(self):
+        # Codex's review of PR 450: with a good and a failed reading at the same time, the summary took the first
+        # and called the provider available while coordinator.provider_capacity took the last and refused it.
+        good = row(12.9, 5, session=1.0, session_window=True)
+        failed = {"provider": "claude", "t": good["t"], "error": "TimeoutExpired: claude"}
+        self.assertFalse(um.summarize([good, failed], NOW, False)["providers"]["claude"]["available"])
+        self.assertTrue(um.summarize([failed, good], NOW, False)["providers"]["claude"]["available"])
+
+    def test_report_does_not_round_a_nearly_full_week_up_to_100(self):
+        # Codex's review of PR 450: 99.8% printed as "100% of the week used" beside "a reviewer may start".
+        rows = [row(-0.25, 90.0, session=1.0, session_window=True), row(12.9, 99.8, session=1.0, session_window=True)]
+        text = um.report(um.summarize(rows, NOW, False), [])
+        self.assertIn("99.8% of the week used", text)
+        self.assertIn("a reviewer may start", text)
 
 
 if __name__ == "__main__":
@@ -281,7 +314,7 @@ class IncompleteAttribution(unittest.TestCase):
 
     def claude(self, readings: list[dict], periods: list[dict]) -> dict:
         rows = [{"provider": "claude", **r} for r in readings]
-        return um.summarize(rows, self.now, False, periods)["providers"]["claude"]
+        return um.summarize(rows, self.now, False, periods)["providers"]["claude"]["schedule"]
 
     def test_codex_case_failed_closing_reading(self):
         # 30% used: 27 measured over complete periods, then a 3-point assignment whose closing reading failed.
