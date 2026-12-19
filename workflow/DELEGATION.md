@@ -12,22 +12,19 @@ the cloud. If the connection is missing, leave the task pending. Keep the ledger
 .\.venv\Scripts\python.exe tools/pending_jobs.py list
 ```
 
-Check for a pause, active assignments, open interactive reservations and overlapping threads. Check the
-report even if `active` is empty. Keep one interactive development task open at a time. Check this manually
-because distinct task IDs can coexist. A worker or reviewer stays within the original assignment.
-
-Read each provider's weekly and session use separately. A failed, stale or missing required reading blocks
-that provider. Apply the [capacity checks](../REVIEW.md#budget-check) before starting. Never infer capacity
-from tokens. The service records readings every 15 minutes without a model turn.
+Check the pause, both ledgers (`active` and `interactive`), pending jobs and overlapping threads.
+The PC allows one open interactive assignment. A pause blocks registration and review.
+Monitor both providers and report usage gaps. Missing readings, session limits and weekly pacing
+affect reviewer selection at launch. They do not set an implementation budget. Never enable paid
+usage without Chris's explicit permission.
 
 ## Reserve and finish
 
-Use a unique lowercase task ID and the HTTPS link to Chris's request. Replace the examples below with
-the real request, estimates in weekly percentage points and pull request number. Estimate each provider
-that will do work. This example allows two points for Claude and one for Codex review.
+Use a unique lowercase task ID and the HTTPS link to Chris's request or the local Codex thread link
+(`codex://threads/<uuid>`). Register the assignment before development. No cost estimate is required.
 
 ```powershell
-.\.venv\Scripts\python.exe tools/coordinator.py interactive tooltip-fix --request https://claude.ai/... --claude 2 --codex 1
+.\.venv\Scripts\python.exe tools/coordinator.py interactive tooltip-fix --request https://claude.ai/...
 ```
 
 For a full-route pull request by Claude, launch the review on the PC in Git Bash. For a Codex author,
@@ -37,8 +34,8 @@ substitute `claude` for `codex`. Light-route changes need only the author's revi
 sh tools/review.sh codex 431 --interactive tooltip-fix
 ```
 
-Check measured changes against the task budget throughout. The reservation checks capacity at launch.
-It cannot stop a running turn. Report gaps or concurrent usage that make attribution uncertain.
+Monitor usage and report gaps or concurrent use that make attribution uncertain. Stop and consult
+Chris if costs become unexpectedly high, attempts repeatedly fail or the scope must grow.
 When all work has stopped, close the reservation and verify the report.
 
 ```powershell
@@ -58,5 +55,5 @@ The old checkpoint, claim, delegate and extend commands and the meter's `allowed
 belong to scheduled work. Do not use them for interactive tasks. A positive reading never grants permission.
 
 Only record an [exception](../REVIEW.md#budget-check) that Chris explicitly authorized for one check,
-provider and task. A pause or unknown reading cannot be waived. Keep the private `fpl-coordinator`
+provider and task. A pause or unknown reviewer reading cannot be waived. Keep the private `fpl-coordinator`
 directory under the common Git directory off GitHub. Only the designated PC should have its `enabled` marker.

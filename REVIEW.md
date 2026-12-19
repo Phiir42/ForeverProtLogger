@@ -29,7 +29,8 @@ and refuses the review, with the reason, unless the reviewer's provider passes t
   window below 80% and present where the plan has one, and room for the review's estimated cost (`REVIEW_COST` in
   `tools/usage_meter.py`, one point until measured) below the 10-point contingency, so the week stays at or below 90%.
 - Use `--interactive <task>` for the [PC reservation](workflow/DELEGATION.md) covering implementation,
-  tests, review and corrections. Check the remaining task budget before each launch, including fallback.
+  tests, review and corrections. Apply pacing only when launching each reviewer, including fallback.
+  Registering the task requires no estimate and sets no spending target or limit.
   Report unrelated improvements to Chris. Keep scheduled reviews disabled.
 
 An exception Chris authorizes covers one check, one provider and one open task until it finishes
