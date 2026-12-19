@@ -1,12 +1,14 @@
 # Project handoff
 
+Chris decides which work to resume. Entries here record evidence and possible next steps.
+
 Use this file when another agent needs to resume unfinished work. Include the
 objective, branch or worktree, commit, and any uncommitted paths. Record what
 was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## Sunken Temple advice with accurate encounters, 19 December 2026 (queued)
+## Sunken Temple advice with accurate encounters, 19 December 2026 (open)
 
 Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the
 encounters correctly, with the original forecast kept as held-out evidence. Done: on the PC, gear scores, gear plan
@@ -17,7 +19,7 @@ outputs stay on the PC). Findings are in the Sunken Temple forecast doc, section
 the advice": no gear verdict, set or ability order changes; Consecration on 5+ attackers is cast at low opening mana
 with the real pulls (28 s fights, mana carried over).
 
-Two items are queued:
+Two questions remain open.
 
 1. Boss advice. Both builds take their seven boss profiles from the Alcaz export, so boss gear and boss rotation were
    not compared. B also has no 1-attacker or single-boss pulls that replay, so its 1-attacker gear profile is missing
@@ -191,7 +193,7 @@ Open, in order:
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
-4. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
+4. Repeat-bug audit when assigned by Chris ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 

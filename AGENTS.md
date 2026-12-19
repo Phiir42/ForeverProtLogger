@@ -50,21 +50,26 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 ## Owner's standing rules
 
 Chris owns the project and plays the character. These rules come from his decisions in the project chat between
-10 and 18 December 2026. Ask him before changing one, and ask him only for decisions about gameplay goals.
+10 and 19 December 2026. Ask before changing a standing rule or gameplay goal. Make routine technical decisions within the assignment.
 
 Workflow:
 
-- When Chris assigns the coordinator role or says "Coordinator, continue", follow the
-  [coordinator instructions](workflow/COORDINATOR.md) for one work period. An ordinary task, review or
-  worker thread stays within its assignment. Only the coordinator schedules background tasks. Required PR reviews
-  still follow the review rules below.
+- Chris chooses the research question, scope and stopping point. Answer questions directly. Investigate
+  read-only when asked. Codex may diagnose and suggest directions. Evaluate suggestions independently.
+- For an explicit implementation assignment, follow the [coordinator guide](workflow/COORDINATOR.md).
+  Complete the assigned change, checks, required review and corrections, merge when eligible, report and stop.
+  Keep one interactive development task open at a time. Include reviews and fixes in the initial budget of
+  three weekly percentage points. Save progress and stop at the limit unless Chris authorizes more.
+- Keep recurring development disabled. A resume, old assignment, roadmap entry or available budget grants
+  no authority to start work. While paused, do not reserve, dispatch, review or resume development.
 - Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
   on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what
   was merged afterwards. Don't post approval requests for merges.
 - Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
   passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
 - Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
-- Never sit idle waiting on a PC job or a review. When you start a job on the PC or wait on a review, record it in
+- While waiting on a PC job or review, do only independent work within scope.
+  When you start a job on the PC or wait on a review, record it in
   the same step with the task you do meanwhile: `python tools/pending_jobs.py add "<job>" --meanwhile "<task>"`.
   Claude Code's Stop hook (`.claude/settings.json`) refuses to end a turn while a recorded job is open, until you
   mark it `done`, or record with `idle` why nothing independent is left (one stop per reason). Codex has no hook and
@@ -77,7 +82,8 @@ Workflow:
 - A change to the model or the simulator reports the [accuracy benchmark](#accuracy-benchmark) table in its pull
   request. A result worse than the benchmark's tolerance fails CI; fix it, or update the baseline in the same
   pull request and say why the new number is correct.
-- Work from the [roadmap](ROADMAP.md). Don't spend work on the review score or on rotation differences smaller
+- Use the [roadmap](ROADMAP.md) for context. Report unrelated findings to Chris and stop at the agreed boundary.
+  Don't spend work on the review score or on rotation differences smaller
   than the measured simulator error.
 
 Advice and scores:
@@ -212,12 +218,10 @@ the pull request opening, and small changes merged within 15 minutes.
 Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md):
 Codex (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews
 Codex's.
-The agent that opens a pull request launches its reviewer right away with
-`sh tools/review.sh <codex|claude> <number> --autonomous <task>` (coordinator work) or `--interactive <task>` (a task
-Chris asked for) on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure. The
-launcher checks the budget before it starts a reviewer and hands the review to a fresh reviewer from the author's
-provider when the other provider cannot take it; REVIEW.md, "Budget check" and "Fallback reviewer", gives the
-conditions (Chris, 19 December 2026).
+For a full-route pull request, the author immediately runs
+`sh tools/review.sh <codex|claude> <number> --interactive <task>` on the PC under the assigned task ID.
+The launcher checks capacity and can select a fresh reviewer from the author's provider.
+See the [budget checks](REVIEW.md#budget-check) and [fallback rules](REVIEW.md#fallback-reviewer).
 
 When you hand over unfinished work, record the branch, revision, test results and next action in the
 [handoff](workflow/HANDOFF.md).

@@ -10,13 +10,13 @@ below when that provider is unavailable):
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
 | Codex | Claude Code, Opus 5.5 at medium effort |
 
-The agent that opens a pull request launches its reviewer as soon as the pull request is open, with
+The author of a full-route pull request launches its reviewer as soon as the pull request is open, with
 [tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
-through Remote Control). It names the kind of work the review belongs to:
+through Remote Control). Use the open interactive task ID for either author.
 
 ```
 sh tools/review.sh codex <number> --interactive <task>    # Claude's pull request, reviewed by Codex
-sh tools/review.sh claude <number> --autonomous <task>    # Codex's pull request, reviewed by Claude
+sh tools/review.sh claude <number> --interactive <task>   # Codex's pull request, reviewed by Claude
 ```
 
 ## Budget check
@@ -28,13 +28,9 @@ and refuses the review, with the reason, unless the reviewer's provider passes t
 - Every review: no pause, a successful reading under 30 minutes old with its weekly reset still ahead, the 5-hour
   window below 80% and present where the plan has one, and room for the review's estimated cost (`REVIEW_COST` in
   `tools/usage_meter.py`, one point until measured) below the 10-point contingency, so the week stays at or below 90%.
-- `--autonomous <task>`: the review belongs to the coordinator's open assignment `<task>` (`claim` or `delegate` in
-  [PC delegation](workflow/DELEGATION.md)), whose reservation, with any `extend` step, holds at least the review's cost
-  for this provider, and the time is inside the scheduled checkpoints with a reading from before midnight.
-- `--interactive <task>`: the review belongs to an open interactive task `<task>` reserved with
-  `tools/coordinator.py interactive`, a task Chris asked for in his own words, including its implementation, tests,
-  review and corrections. It is not held to the checkpoints or the pace, only to the capacity checks above. An
-  unrelated improvement found during that work goes to the autonomous queue and is not reviewed under this task.
+- Use `--interactive <task>` for the [PC reservation](workflow/DELEGATION.md) covering implementation,
+  tests, review and corrections. Check the remaining task budget before each launch, including fallback.
+  Report unrelated improvements to Chris. Keep scheduled reviews disabled.
 
 An exception Chris authorizes covers one check, one provider and one open task until it finishes
 (`tools/coordinator.py except <check> --provider <p> --key <task> --authorized <link>`). The checks that take one
@@ -53,7 +49,7 @@ check cannot see, such as an outage, name the fallback reviewer and the reason; 
 
 ```
 sh tools/review.sh claude <number> --interactive <task> --fallback "<reason>"   # Claude's pull request, Codex down
-sh tools/review.sh codex <number> --autonomous <task> --fallback "<reason>"     # Codex's pull request, Claude down
+sh tools/review.sh codex <number> --interactive <task> --fallback "<reason>"     # Codex's pull request, Claude down
 ```
 
 The fallback reviewer is a new session started by the script: it has no part in the implementation and inherits no
@@ -62,7 +58,7 @@ evidence requirements and failure list as a cross-provider review. The posted re
 reviewer's model and the reason. A fallback review that finds no failure left open satisfies the review requirement,
 and no second review is needed when the preferred provider is available again. The coordinator keeps cross-provider
 review for a change whose complexity, uncertainty or consequences call for it, and then waits. When neither provider
-has the budget, the review waits and other eligible work continues. The fallback never exceeds a provider's budget or
+has the budget, record the blocker and stop when no independent checks remain in scope. The fallback never exceeds a provider's budget or
 bypasses the pacing checks.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
@@ -114,6 +110,6 @@ checked, and change nothing.
 
 ## Repeat-bug audit
 
-Every two weeks, or after 50 merged pull requests, an agent reads the review comments and reverts of the last 50
-pull requests and lists the kinds of bug that came back more than once. Each repeat becomes a test or a CI check, or
-a line in this file's failure list when no test can catch it.
+When Chris requests an audit, the reviewer reads the review comments and reverts of the last 50
+pull requests and lists the kinds of bug that came back more than once. For each repeat, propose a test or a CI check, or
+a line in this file's failure list when no test can catch it. Implement only the changes Chris assigns.
