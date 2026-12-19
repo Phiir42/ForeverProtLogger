@@ -9,13 +9,11 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
-`item.chained_essence_cloud`, `tools/cloud_check.py`). Two parts are left out of its score. (1) Inside dungeons the
-addon reads no creature types, so `encounter_scores.type_shares` is empty and "twice as much damage to Trolls" counts
-nothing, although Atal'alarion and Jammal'an the Prophet took 280 a tick; the boss profiles of those two read about
-half their cloud value. Counting it needs a list of the Forever creatures that count as Trolls, by creature ID. (2)
-Ticks can crit (2 of 19 at 1.5 times) and are counted without crits, about 5% of the cloud's damage. Neither changes
-the advice: the trinket already wins every Sunken Temple boss profile and loses on trash, where its 10 minute
-cooldown is saved for bosses.
+`item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
+profile's attackers listed in `config/creature_races.txt`, which holds only Atal'alarion and Jammal'an the Prophet,
+the two creatures seen taking 280 a tick. Trash Trolls in Sunken Temple and later dungeons
+are not listed until a log shows a doubled tick on them. Ticks can crit (2 of 19 at 1.5 times) and are counted without
+crits, about 5% of the cloud's damage.
 
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 

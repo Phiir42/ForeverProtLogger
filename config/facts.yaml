@@ -677,15 +677,18 @@ facts:
 - id: item.chained_essence_cloud
   fact: Chained Essence of Eranikus places a cloud at the cast spot for 20 s; enemies in it take a Nature debuff that
     ticks every 2 s for 140, twice that against Trolls, and the ticks can crit.
-  value: 1,400 Nature a use on each of up to 4 enemies; crits and the Troll multiplier inside dungeons not counted
+  value: 1,400 Nature a use on each of up to 4 enemies, times 2 on the share of attackers listed as Trolls in
+    config/creature_races.txt; crits not counted
   source: logs
   confidence: B
   evidence: Wowhead Forever spells 12766 (area trigger 43368 and a summon of Eranikus the Chained, range self) and
     1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
-    (python -m tools.cloud_check), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
+    (tools/cloud_check.py), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
     times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
     until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
-  feeds: [model/item_effects.py]
+    Dungeon pulls carry no creature types, so the Troll share of a profile comes from the attackers' creature IDs in
+    config/creature_races.txt, which lists only creatures seen taking the doubled tick (the two bosses above).
+  feeds: [model/item_effects.py, pipeline/creature_races.py, config/creature_races.txt]
   checks:
     - {at: model/item_effects.py, expr: "[(e['amount'], e['targets'], e['vs']) for e in parse('Use: Creates a cloud
          of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2

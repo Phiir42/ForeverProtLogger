@@ -1,0 +1,9 @@
+# Creatures that Forever's item lines "N times as much damage to <race>" treat as that race, by creature ID. The
+# addon reads no creature types inside instances, and races such as Troll are not creature types (Wowhead lists
+# Atal'alarion and Jammal'an as Humanoid), so the item scores take each pull's share of these creatures from its
+# attackers (pipeline/creature_races.py). Only creatures measured in a log are listed: a tick of Chained Essence of
+# Eranikus at twice its 140 base, from python -m tools.cloud_check (facts item.chained_essence_cloud).
+# id | name | race | evidence
+id|name|race|evidence
+5710|Jammal'an the Prophet|Troll|Sunken Temple log of 19 December 2026: 1 tick of 279
+8580|Atal'alarion|Troll|Sunken Temple log of 19 December 2026: 2 ticks of 280

@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from model import encounter_scores
 from model import enchants
+from pipeline import creature_races
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_items
@@ -511,6 +512,9 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
         fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0)
         return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
+    races = creature_races.shares([p for _, p in group])
+    if races:
+        fight["RACE_SHARES"] = races
     mix = boss_mixes.get((group[0][1].get("zone"), label))
     if mix:
         fight["swing_mix"] = mix
