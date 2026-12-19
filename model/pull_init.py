@@ -297,16 +297,13 @@ class PullInit(PullState):
     def _init_health(self, start, seed):
         setup, encounter = self.setup, self.enc
         c = setup.char
-        self.max_hp = c["HP"]
-        if setup.ogre and setup.ogre.health and setup.ogre.stacks and setup.ogre.age < setup.ogre.duration:
-            # A priced trial's sheet lacks the stacks a pull opens with (OgreState.counted), so they join its maximum.
-            self.max_hp += setup.ogre.health * setup.ogre.stacks
+        opening = opening_ogre_health(setup.ogre)
+        self.max_hp = c["HP"] + opening if opening else c["HP"]
         self.hp_shift = c["HP"] - setup.hp_base if setup.hp_base else 0.0
         tracked = (start.health is not None or encounter.heal_per_second is not None or encounter.healer is not None
                    or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         # Opening Ogre stacks keep the starting health's fraction of the maximum, as a gain does (_set_max_health).
-        health = None if not tracked else c["HP"] if start.health is None else min(c["HP"], start.health)
-        self.health = health * self.max_hp / c["HP"] if health is not None and self.max_hp != c["HP"] else health
+        self.health = self._opening_health(start.health, c["HP"]) if tracked else None
         self.health_min = self.health
         # A changing maximum needs the share tracked as it goes: recorded changes, or Ogre stacks in a priced trial.
         changing = setup.hp_changes or (setup.ogre and setup.ogre.health)
@@ -334,6 +331,12 @@ class PullInit(PullState):
         if self.healer:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
                                 healer_casts=0.0)
+
+    def _opening_health(self, recorded, sheet_hp):
+        """Health at the start: the recorded health capped at the sheet's, or full, keeping its fraction of a maximum
+        that opening Ogre stacks raised."""
+        health = sheet_hp if recorded is None else min(sheet_hp, recorded)
+        return health * self.max_hp / sheet_hp if self.max_hp != sheet_hp else health
 
     def _healer_attacked(self, healer, seed):
         """Whether enemies attack the healer in this run: as recorded, or drawn by the number of enemies."""
@@ -473,3 +476,11 @@ class PullInit(PullState):
 
 
     # ----- setup helpers -----
+
+
+def opening_ogre_health(ogre):
+    """Maximum health that the Ogre Dominance stacks a priced trial opens with add: its sheet lacks them
+    (OgreState.counted). Replays (no health per stack) and stacks older than the duration add none."""
+    if not ogre or not ogre.health or not ogre.stacks or ogre.age >= ogre.duration:
+        return 0.0
+    return ogre.health * ogre.stacks
