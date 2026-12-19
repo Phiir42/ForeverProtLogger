@@ -10,57 +10,35 @@ below when that provider is unavailable):
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
 | Codex | Claude Code, Opus 5.5 at medium effort |
 
-The author of a full-route pull request launches its reviewer as soon as the pull request is open, with
-[tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
-through Remote Control). Use the open interactive task ID for either author.
+## Launching a review
 
+Run [tools/review.sh](tools/review.sh) in Git Bash on the PC from the main checkout.
+Cloud threads use Remote Control. Choose when to request review so the reviewer sees a meaningful
+change and the final evidence covers what will merge.
+
+```sh
+sh tools/review.sh codex <number>    # Claude's pull request
+sh tools/review.sh claude <number>   # Codex's pull request
 ```
-sh tools/review.sh codex <number> --interactive <task>    # Claude's pull request, reviewed by Codex
-sh tools/review.sh claude <number> --interactive <task>   # Codex's pull request, reviewed by Claude
-```
 
-## Budget check
-
-Before it creates anything, the launcher runs `tools/coordinator.py review-check`, which takes fresh meter readings
-and refuses the review, with the reason, unless the reviewer's provider passes the checks for that kind of work (Chris,
-19 December 2026). A refused launch exits with code 3 and leaves nothing behind.
-
-- Every review: no pause, a successful reading under 30 minutes old with its weekly reset still ahead, the 5-hour
-  window below 80% and present where the plan has one, and room for the review's estimated cost (`REVIEW_COST` in
-  `tools/usage_meter.py`, one point until measured) below the 10-point contingency, so the week stays at or below 90%.
-- Use `--interactive <task>` for the [PC reservation](workflow/DELEGATION.md) covering implementation,
-  tests, review and corrections. Apply pacing only when launching each reviewer, including fallback.
-  Registering the task requires no estimate and sets no spending target or limit.
-  Report unrelated improvements to Chris. Keep scheduled reviews disabled.
-
-An exception Chris authorizes covers one check, one provider and one open task until it finishes
-(`tools/coordinator.py except <check> --provider <p> --key <task> --authorized <link>`). The checks that take one
-are `contingency`, `session` (the 5-hour window), `checkpoint` and `reservation`. A pause and a missing, failed or
-stale reading take none. Every launch is logged with its kind, task, provider, fallback reason and exceptions, and
-`tools/usage_meter.py report` lists interactive tasks and review launches apart from the coordinator's periods.
+The launcher checks the PC pause and refreshes the requested provider's subscription readings.
+It needs a successful reading at most 30 minutes old in the current week and remaining included usage
+in the weekly and any applicable five-hour window. No reserve, estimated cost or task registration
+applies. A refused check exits with code 3 before starting a reviewer. Never enable paid usage without
+Chris's permission.
 
 ## Fallback reviewer
 
-Cross-provider review is preferred. When the preferred reviewer is unavailable because of subscription pacing, a usage
-limit or an outage, a fresh reviewer from the author's own provider may review instead, if that provider passes the
-budget check (Chris, 19 December 2026). The launcher does this itself: when the named reviewer fails the check and
-the author's provider passes it, it starts the author's provider as the fallback and puts the check's reason in the
-report. `--no-fallback` refuses instead, for a change that must wait for a cross-provider review. For a reason the
-check cannot see, such as an outage, name the fallback reviewer and the reason; it still passes the budget check:
+Require the other provider with `--no-fallback` for high-risk changes including gameplay objectives
+and the PC service, or whenever Chris specifies the reviewer. Otherwise, if the preferred provider
+is unavailable the launcher can choose a fresh reviewer from the author's provider after checking
+its availability. For an outage the check cannot see, name the fallback provider and use
+`--fallback "<reason>"`. The report identifies the model and reason.
 
-```
-sh tools/review.sh claude <number> --interactive <task> --fallback "<reason>"   # Claude's pull request, Codex down
-sh tools/review.sh codex <number> --interactive <task> --fallback "<reason>"     # Codex's pull request, Claude down
-```
-
-The fallback reviewer is a new session started by the script: it has no part in the implementation and inherits no
-conversation or reasoning from the author, only the pull request, this file and AGENTS.md. It gets the same prompt,
-evidence requirements and failure list as a cross-provider review. The posted report's first line names the
-reviewer's model and the reason. A fallback review that finds no failure left open satisfies the review requirement,
-and no second review is needed when the preferred provider is available again. The coordinator keeps cross-provider
-review for a change whose complexity, uncertainty or consequences call for it, and then waits. When neither provider
-has the budget, record the blocker and stop when no independent checks remain in scope. The fallback never exceeds a provider's budget or
-bypasses the pacing checks.
+A fallback reviewer works independently with the same evidence and failure criteria. A passing
+fallback needs no additional review just because availability changes. If no eligible provider can
+run, wait for availability. After a reset, continue only the [authorized work](workflow/COORDINATOR.md).
+Check for an existing review before launching again.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
 on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes

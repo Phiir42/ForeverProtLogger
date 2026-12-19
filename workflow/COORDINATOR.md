@@ -15,40 +15,32 @@ warrants it. State what was observed, what was estimated and what remains unknow
   Report unrelated findings to Chris. Never select the next assignment from them. If the scope is unclear,
   ask which result Chris wants before starting.
 
-## Schedule and pause
+## Execution
 
-Keep the Claude project task **Coordinator work period** disabled. Do not create replacement schedules,
-open checkpoints, schedule summaries, restart threads automatically or retry after a usage reset.
-A scheduled wake, an old instruction to continue or spare capacity grants no permission to work.
+Check current work for overlap. Choose the sequence of checks, builds and [review](../REVIEW.md).
+Parallelize independent work when worthwhile. Keep edits in separate worktrees and follow any order
+Chris specified. Wait for dependent jobs as needed. Use completion notifications where available.
+The [PC tools](DELEGATION.md) monitor usage automatically. Registration and job notes are optional.
 
-The cloud project pause, the PC pause and the task switch are separate. On pause, stop dispatch and reviews,
-stop watchers and workers, preserve unfinished changes and check outstanding jobs and reservations.
-Set the PC pause and pause the cloud project. Verify each control separately. The PC pause file alone
-cannot stop a running process. Leave the [PC refresh service](../docs/tools/refresh.md) and meter intact.
+Use only the effort needed. Ask Chris before changing goals, widening scope or permissions, transferring
+private data, enabling paid usage or continuing after repeated failures or unexpected expense.
+Report unusual consumption and provide usage figures on request. Keep private evidence on the PC.
 
-Resume only when Chris requests it. Lift only the pauses he specifies. Resuming alone leaves the schedule
-disabled and authorizes no assignment. Only an explicit change of policy from Chris can restore recurring work.
+Finish required checks and corrections, merge when eligible and report outcomes and remaining uncertainty.
+Distinguish merged, installed and verified in the Forever client. Preserve unfinished work in the handoff
+and close any optional records you opened. Stop at the requested boundary.
 
-## Execute one assignment
+## Pauses and resets
 
-1. Check the [PC ledger and usage](DELEGATION.md), project threads, branches, worktrees, open pull requests
-   and pending jobs for overlap. While paused, do not reserve, dispatch, review or resume development.
-2. Register the assignment without a point estimate. Use only the effort needed for correct completion.
-   Monitor usage throughout and report measured changes and gaps. Implementation, testing and corrections
-   have no fixed budget or pacing threshold. Apply the [capacity checks](../REVIEW.md#budget-check) at each
-   review launch, including fallback. If work becomes unexpectedly expensive, repeatedly fails or needs
-   wider scope, save progress and ask Chris before continuing.
-3. Count the coordinator, workers and reviewers toward the two-agent limit. Keep a slot for required review.
-   Use the same task ID for every review. Follow the [fallback rules](../REVIEW.md#fallback-reviewer).
-   Keep cross-provider review for high-risk changes, including changes to gameplay objectives or the PC service.
-4. Record PC jobs and reviews with `tools/pending_jobs.py`. While waiting, do only independent checks within
-   scope. Record why with `idle` if none remain. Use event notifications and stop watchers when finished.
-5. Stop workers, reconcile pending jobs and close the reservation. Report the result, checks, measured usage
-   where available and remaining uncertainty. Distinguish merged, installed and verified in the Forever client.
-   Record unfinished work in the handoff with its branch, revision, checks and next action. Stop there.
+Keep recurring development disabled. A usage reset may continue the same authorized work. Use a
+one-time reminder if needed. Check for an existing reminder, active reviewer or completed work before
+retrying. Recheck authorization, pause state and provider availability. Never restart parked work or
+infer new assignments from a reset, schedule, project resume or unused capacity.
 
-Ask before changing gameplay goals, expanding permissions, transferring private data or enabling paid usage.
-Keep score comparisons, credentials, logs and SavedVariables on the PC.
+Respect stops and pauses. For a project pause, stop dispatch and reviews, suspend workers and their
+continuations, preserve progress and verify both the cloud and PC pauses. Leave the PC refresh service
+and meter running. A PC pause file alone cannot stop a running process. Only resume paused work as
+Chris directs.
 
 ## Independent audits
 

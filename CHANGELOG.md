@@ -47,6 +47,8 @@
   out the most points a coordinator period may start from each provider's weekly pace and reserve
   (workflow/COORDINATOR.md). Periods log their plan and measured points (`log`, `report`). The PC service records a reading every
   15 minutes in `inputs/auto/usage/`.
+- Reviews use remaining subscription capacity without a reserve or task registration. Job notes no
+  longer block stopping. Authorized work may continue after a reset.
 
 ## 0.5.150 (2026-12-18)
 

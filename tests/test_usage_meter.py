@@ -1,5 +1,8 @@
 """tools/usage_meter.py: meter parsing, points spent today across a weekly reset, and the period allowance."""
+import json
 import sys
+import tempfile
+from unittest.mock import patch
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -155,8 +158,8 @@ class Allowance(unittest.TestCase):
         self.assertEqual(result["allowed"], 0)
         self.assertIn("ceiling", result["why"])
         self.assertEqual(result["closing"], 1.0)
-        self.assertEqual(um.allowance(reading(89.5, 0.5), NOW, False)["closing"], 0.5)
-        self.assertEqual(um.allowance(reading(91.0, 0.5), NOW, False)["closing"], 0)
+        self.assertEqual(um.allowance(reading(99.5, 0.5), NOW, False)["closing"], 0.5)
+        self.assertEqual(um.allowance(reading(100.0, 0.5), NOW, False)["closing"], 0)
 
     def test_pause_stale_and_missing_stop_work(self):
         self.assertEqual(um.allowance(reading(10.0, 5), NOW, True)["allowed"], 0)
@@ -166,7 +169,7 @@ class Allowance(unittest.TestCase):
         self.assertEqual(um.allowance(None, NOW, False)["allowed"], 0)
 
     def test_full_five_hour_window_stops_work(self):
-        result = um.allowance(reading(10.0, 5, session=85.0), NOW, False)
+        result = um.allowance(reading(10.0, 5, session=100.0), NOW, False)
         self.assertEqual(result["allowed"], 0)
         self.assertIn("5-hour", result["why"])
 
@@ -192,6 +195,7 @@ class Periods(unittest.TestCase):
         now = NOW.replace(hour=22)
         summary = um.summarize([dict(row(-0.25, 20.0)), dict(row(21.9, 22.5))], now, False)
         text = um.report(summary, um.periods_today(rows, now), rows, now)
+        self.assertNotIn("ceiling", text.lower())
         self.assertIn("1 periods this week measured 2.5 points (each ±1), an upper bound", text)
         self.assertIn(" task: planned -, measured {'claude': 2.5}; done.", text)   # the hour is the PC's local time
 
@@ -353,36 +357,28 @@ class IncompleteAttribution(unittest.TestCase):
 
 
 class Capacity(unittest.TestCase):
-    """The checks every agent-started review passes, autonomous or interactive (Chris, 19 December 2026)."""
+    def test_monitor_and_review_use_separate_summary_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            other = root / "today.tmp"
+            other.write_text("another writer")
+            with patch.object(um, "DIR", root), patch.object(um, "SUMMARY", root / "today.json"):
+                um.write_summary({"reading": 42})
+                self.assertEqual(json.loads(um.SUMMARY.read_text()), {"reading": 42})
+                self.assertEqual(other.read_text(), "another writer")
 
-    def test_pr_431_readings_refuse_codex_and_admit_claude(self):
-        # 23:45 New York time on 18 December: Codex at 92% with 18 h to its reset, Claude at 6% with its 5-hour
-        # window at 22%. The Codex review ran then because nothing checked; the contingency keeps it out.
-        codex = reading(92.0, 0.75)
-        claude = reading(6.0, 6.4, session=22.0, session_window=True)
-        self.assertIn("contingency", um.capacity(codex, NOW, False, um.REVIEW_COST))
-        self.assertEqual(um.capacity(claude, NOW, False, um.REVIEW_COST), "")
+    def test_all_remaining_subscription_capacity_is_available(self):
+        for used in (80, 90, 97, 99.9):
+            self.assertEqual(um.capacity(reading(used, 1, session=used, session_window=True), NOW, False), "")
 
-    def test_the_cost_must_fit_below_the_contingency(self):
-        self.assertEqual(um.capacity(reading(89.0, 1), NOW, False, 1.0), "")
-        self.assertIn("contingency", um.capacity(reading(89.5, 1), NOW, False, 1.0))
-        self.assertIn("contingency", um.capacity(reading(85.0, 1), NOW, False, 6.0))
-
-    def test_only_the_named_checks_are_waived(self):
-        full = reading(95.0, 1, session=85.0, session_window=True)
-        self.assertIn("5-hour", um.capacity(full, NOW, False, 1.0, frozenset({"contingency"})))
-        self.assertIn("contingency", um.capacity(full, NOW, False, 1.0, frozenset({"session"})))
-        self.assertEqual(um.capacity(full, NOW, False, 1.0, frozenset({"session", "contingency"})), "")
-        self.assertIn("contingency", um.capacity(reading(99.5, 1), NOW, False, 1.0, frozenset({"contingency"})))
-
-    def test_unknown_capacity_cannot_be_waived(self):
-        stale = reading(10.0, 5)
+    def test_exhaustion_and_unknown_readings(self):
+        stale = reading(10, 5)
         stale["t"] = NOW.timestamp() - um.STALE_S - 1
-        ended = reading(10.0, -0.1)
-        both = frozenset({"session", "contingency"})
-        for latest, paused in ((None, False), (stale, False), (ended, False), (reading(10.0, 5), True)):
-            with self.subTest(latest=latest, paused=paused):
-                self.assertTrue(um.capacity(latest, NOW, paused, 1.0, both))
+        for latest in (None, stale, reading(10, -1), reading(100, 1), reading(2, 1, session_window=True),
+                       reading(2, 1, session=100), reading(float("nan"), 1), reading(2, 1, session=-1)):
+            with self.subTest(latest=latest):
+                self.assertTrue(um.capacity(latest, NOW, False))
+        self.assertIn("paused", um.capacity(reading(1, 2), NOW, True))
 
     def test_allowance_keeps_its_answers_after_the_split(self):
         # Refactor check: the shared checks give the same reasons as before.

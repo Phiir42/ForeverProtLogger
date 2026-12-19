@@ -8,7 +8,7 @@ measurements through Remote Control.
     python tools/usage_meter.py status [--fresh]         # print the summary (--fresh: read first)
     python tools/usage_meter.py log start "<task>" --plan claude=2 codex=1.5
     python tools/usage_meter.py log end "<what happened>"
-    python tools/usage_meter.py report                   # weekly pacing and today's periods, for the day's summary
+    python tools/usage_meter.py report                   # usage and recorded activity
 
 Neither reading starts a model turn. Claude: `claude -p "/usage"` prints the account's /usage text, which Claude
 Code builds locally (0 tokens, checked on the PC on 19 December 2026). Codex: `codex app-server` answers the
@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
@@ -42,26 +43,16 @@ PAUSE = DIR / "PAUSE"
 PROVIDERS = ("claude", "codex")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-# Chris's pacing policy (COORDINATOR.md, 19 December 2026). The weekly pace is the account-wide average of
-# DAILY_POINTS a day over each provider's own subscription week. Of the week, about 70% is for autonomous
-# development, 20% for Chris's interactive use, Victoria's work and other projects, and 10% for contingency.
+# Projections for the disabled schedule do not determine review eligibility.
 DAILY_POINTS = 14
 WEEK_S = 7 * 86400
 AUTONOMOUS = 70.0
 PERSONAL = 20.0
-CONTINGENCY = 10.0
 # Personal capacity nobody used is released only over the last RELEASE_H hours before the reset (Chris, 19 December:
 # keep more for him in the first five days, release genuine surplus more generously at the end).
 RELEASE_H = 48
-# Judgement: closing work already started (review fixes, a failing check) may use up to CLOSING points a period when
-# new work is restricted. Nothing an agent starts uses the contingency without Chris's explicit exception (Chris,
-# 19 December 2026), so closing work stops CLOSING_FLOOR points below a full week.
+# Historical scheduled periods allowed one extra point to finish existing work.
 CLOSING = 1.0
-CLOSING_FLOOR = CONTINGENCY
-# Judgement, unmeasured until the `review` rows in the period log measure it: one independent review uses about a
-# point of a provider's week (a Codex review takes about 4 minutes, REVIEW.md). tools/coordinator.py checks this
-# much room below the contingency before tools/review.sh starts a reviewer.
-REVIEW_COST = 1.0
 # (most points ahead of the pace, mode, most points one period may start). The points are ceilings, never quotas:
 # 2.5 a period over four periods is the ~10 points a day of autonomous work the 70% share gives.
 BANDS = ((-10.0, "surplus", 4.0), (-5.0, "flexible", 3.0), (5.0, "normal", 2.5), (10.0, "reduced", 1.0),
@@ -71,8 +62,6 @@ RESOLUTION = 1.0
 # Judgement: a reading older than this does not describe the period; the PC service records every 15 minutes.
 RECORD_S = 900
 STALE_S = 1800
-# Judgement: past 80% of a 5-hour window a period could stop half way through a task.
-SESSION_LIMIT = 80
 # A weekly figure that falls by this many points, or a reset time that moves by more than RESET_SHIFT_S, means the
 # week was reset. Smaller falls are rounding in the meter (Claude prints whole percents).
 RESET_DROP = 5
@@ -260,7 +249,7 @@ def pace(latest: dict, now: datetime, autonomous: float | None = None) -> dict |
     PERSONAL times that share, plus, over the last RELEASE_H hours, a growing part of the personal share nobody
     used. Personal use cannot be measured directly (the meters are account-wide), so it is taken as the week's use
     less the autonomous upper bound from the period log: a lower bound, which keeps the ceiling conservative.
-    Without a period log (autonomous None) personal use counts as zero. The contingency is never released."""
+    Without a period log (autonomous None) personal use counts as zero."""
     reset = latest.get("resets_at")
     if reset is None or reset <= now.timestamp():
         return None
@@ -279,10 +268,8 @@ def pace(latest: dict, now: datetime, autonomous: float | None = None) -> dict |
             "hours_to_reset": round(hours, 1)}
 
 
-def unavailable(latest: dict | None, now: datetime, paused: bool, session_waived: bool = False) -> str:
-    """Why nothing may start on this provider whatever the kind of work, or "" when the reading allows a start: a
-    pause, a missing, stale or ended reading, or a 5-hour window that is missing or at SESSION_LIMIT. Chris may waive
-    the 5-hour check for one task (session_waived); the others say the capacity is unknown, so nothing waives them."""
+def capacity(latest: dict | None, now: datetime, paused: bool) -> str:
+    """Require a current reading and remaining included usage. A reported 100% exhausts a window."""
     if paused:
         return "paused: inputs/auto/usage/PAUSE exists"
     if latest is None:
@@ -295,27 +282,14 @@ def unavailable(latest: dict | None, now: datetime, paused: bool, session_waived
         return "no weekly reset time to pace against"
     if reset <= now.timestamp():
         return "the reading's weekly reset time has passed, so it describes an ended window"
-    if session_waived:
-        return ""
-    if latest.get("session_window", True) and latest.get("session") is None:
+    week = latest.get("week")
+    if not isinstance(week, (float, int)) or not 0 <= week < 100:
+        return "week exhausted or invalid"
+    session = latest.get("session")
+    if session is None and latest.get("session_window", True):
         return "5-hour window reading missing"
-    if latest.get("session") is not None and latest["session"] >= SESSION_LIMIT:
-        return f"5-hour window at {latest['session']:.0f}%"
-    return ""
-
-
-def capacity(latest: dict | None, now: datetime, paused: bool, cost: float, waived: frozenset = frozenset()) -> str:
-    """Why this provider cannot take `cost` more points now, or "": the checks in unavailable, then the week, which
-    must stay at or below 100 - CONTINGENCY after the cost. Interactive tasks use this only at review launch.
-    The pace and the ceiling are for autonomous work only (allowance). `waived` holds the checks Chris excepted for
-    one task: "session" (the 5-hour window) and "contingency" (the week may then reach 100)."""
-    why = unavailable(latest, now, paused, "session" in waived)
-    if why or latest is None:
-        return why
-    floor = 0.0 if "contingency" in waived else CONTINGENCY
-    if latest["week"] + cost > 100.0 - floor:
-        return (f"week at {latest['week']:.0f}% has no room for {cost:g} more points above the "
-                f"{floor:.0f}-point contingency")
+    if session is not None and (not isinstance(session, (float, int)) or not 0 <= session < 100):
+        return "5-hour window exhausted or invalid"
     return ""
 
 
@@ -326,12 +300,12 @@ def allowance(latest: dict | None, now: datetime, paused: bool, autonomous: floa
     def none(why: str, closing: float = 0.0) -> dict:
         return {"allowed": 0.0, "closing": closing, "why": why}
 
-    why = unavailable(latest, now, paused)
+    why = capacity(latest, now, paused)
     if why or latest is None:
         return none(why)
     week = pace(latest, now, autonomous)
     assert week is not None
-    closing = round(max(0.0, min(CLOSING, 100.0 - CLOSING_FLOOR - latest["week"])), 1)
+    closing = round(max(0.0, min(CLOSING, 100.0 - latest["week"])), 1)
     if week["period_cap"] == 0:
         return none(f"{week['ahead']:.0f} points ahead of the weekly pace", closing)
     headroom = week["ceiling"] - latest["week"]
@@ -492,9 +466,14 @@ def record(now: datetime) -> list[dict]:
 
 def write_summary(summary: dict) -> None:
     DIR.mkdir(parents=True, exist_ok=True)
-    tmp = SUMMARY.with_suffix(".tmp")
-    tmp.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, SUMMARY)
+    # A service sample and independent review checks can write the summary concurrently.
+    with tempfile.NamedTemporaryFile(dir=DIR, delete=False) as handle:
+        tmp = Path(handle.name)
+    try:
+        tmp.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, SUMMARY)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def week_change(before: dict, after: dict) -> float:
@@ -581,28 +560,27 @@ def append_period(path: Path, event: str, text: str, plan: dict, now: datetime, 
 
 def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = None,
            now: datetime | None = None) -> str:
-    """The weekly pacing lines for the end-of-day summary: per provider the week against its pace, then the
-    periods of this provider's week (an upper bound on autonomous use, see periods_since), then today's periods."""
+    """Account usage and recorded activity. Other work can contribute to the same meter changes."""
     lines = []
     for name, info in summary["providers"].items():
         week = info.get("pace")
         if not week:
             lines.append(f"{name.title()}: no reading ({info.get('last_error') or info.get('why')}).")
             continue
-        side = "ahead of" if week["ahead"] > 0 else "behind"
-        lines.append(f"{name.title()}: {week['used']:.0f}% of the week used, {abs(week['ahead']):.0f} points {side} "
-                     f"the pace of {week['expected']:.0f}, {week['hours_to_reset']:.0f} h to the reset, "
-                     f"mode {week['mode']}, today {info['spent_today'] if info['spent_today'] is not None else '?'} "
-                     f"points account-wide.")
+        lines.append(f"{name.title()}: {week['used']:.0f}% of the week used, "
+                     f"{week['hours_to_reset']:.0f} h to the reset, "
+                     f"today {info['spent_today'] if info['spent_today'] is not None else '?'} points account-wide.")
         if all_periods is not None and now is not None and info.get("week_resets"):
             start = datetime.fromisoformat(info["week_resets"]).timestamp() - WEEK_S
             done = [p for p in periods_since(all_periods, start) if p.get("ended")]
             known = [p["measured"][name] for p in done if p["measured"].get(name) is not None]
             missing = sum(1 for p in done if name in p["measured"] and p["measured"][name] is None)
+            if not done:
+                continue
             lines.append(f"  {len(known)} periods this week measured {sum(known):.1f} points (each ±{RESOLUTION:.0f}), "
                          f"an upper bound that includes other use during them"
                          + (f"; {missing} incomplete, their use unknown" if missing else "")
-                         + f". Scheduled work only. Ceiling by now {week['ceiling']:.0f}.")
+                         + ".")
     for p in periods:
         measured = {k: ("unknown" if v is None else v) for k, v in p["measured"].items()}
         lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {measured or '-'}"
