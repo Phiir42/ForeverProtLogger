@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+- Interactive assignments use no fixed budget. The PC records one assignment at a time, tracks usage
+  and checks capacity when launching each reviewer.
 - Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from
   creature models by `pipeline/creature_races_build.py`, lists 422 troll creatures by ID, and each encounter
   profile's share of them among its attackers scales the cloud's damage.

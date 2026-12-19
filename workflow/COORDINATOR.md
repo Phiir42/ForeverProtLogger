@@ -33,10 +33,11 @@ disabled and authorizes no assignment. Only an explicit change of policy from Ch
 
 1. Check the [PC ledger and usage](DELEGATION.md), project threads, branches, worktrees, open pull requests
    and pending jobs for overlap. While paused, do not reserve, dispatch, review or resume development.
-2. Reserve one interactive development task. Include tests, review and corrections in the initial limit of
-   three weekly percentage points. Check both providers before expensive steps, before each review and at
-   completion. Leave room to finish. If the next step cannot fit or usage is uncertain, save progress and
-   stop. Only Chris can increase the budget.
+2. Register the assignment without a point estimate. Use only the effort needed for correct completion.
+   Monitor usage throughout and report measured changes and gaps. Implementation, testing and corrections
+   have no fixed budget or pacing threshold. Apply the [capacity checks](../REVIEW.md#budget-check) at each
+   review launch, including fallback. If work becomes unexpectedly expensive, repeatedly fails or needs
+   wider scope, save progress and ask Chris before continuing.
 3. Count the coordinator, workers and reviewers toward the two-agent limit. Keep a slot for required review.
    Use the same task ID for every review. Follow the [fallback rules](../REVIEW.md#fallback-reviewer).
    Keep cross-provider review for high-risk changes, including changes to gameplay objectives or the PC service.
@@ -54,4 +55,4 @@ Keep score comparisons, credentials, logs and SavedVariables on the PC.
 Keep Duet audits independent. Do not send Duet plans or ask it to verify fixes. An audit report or draft
 pull request does not authorize investigation, changes or merge. If Chris assigns a finding, apply the
 usual evidence, review and release rules. Use Duet's branch for an accepted change and push to it only to
-resolve a merge conflict. Count follow-up work against the assigned budget.
+resolve a merge conflict.

@@ -192,39 +192,38 @@ def open_task(db, key):
     return row is not None
 
 
-def begin_interactive(db, key, request, codex, claude, at):
-    """Reserve a task Chris asked for in his own words (`request`, a link to his message), including its tests,
-    independent review and corrections. It skips the schedule's ledger and checkpoints, and checks only each
-    estimated provider's capacity below the contingency. Unrelated work found on the way goes to the autonomous
-    queue, not under this key (Chris, 19 December 2026)."""
+def open_interactive(db):
+    return [row[0] for row in db.execute("SELECT key FROM interactive WHERE state='open' ORDER BY key")]
+
+
+def begin_interactive(db, key, request, at, *, measured=True):
+    """Record the assignment and baseline readings. Only review launches need reviewer capacity."""
     check_key(key)
-    if not LINK.fullmatch(request or ""):
-        raise ValueError("Link the request: the https address of Chris's message")
-    costs = dict(codex=codex, claude=claude)
-    if not all(amount >= 0 for amount in costs.values()) or not any(amount > 0 for amount in costs.values()):
-        raise ValueError("Estimate a positive cost for the providers the task uses")
+    if not LINK.fullmatch(request or "") and not re.fullmatch(
+            r"codex://threads/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request or ""):
+        raise ValueError("Link Chris's request with an HTTPS or Codex thread link")
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if paused():
+            raise ValueError("Development is paused")
         if (db.execute("SELECT 1 FROM tasks WHERE key=?", (key,)).fetchone()
                 or db.execute("SELECT 1 FROM interactive WHERE key=?", (key,)).fetchone()):
             raise ValueError("Task ID already used")
-        rows = samples()
-        for who, amount in costs.items():
-            why = amount and provider_capacity(rows, who, at, amount, waivers(db, who, key))
-            if why:
-                raise ValueError(f"{who}: {why}")
-        db.execute("INSERT INTO interactive VALUES(?,?,?,?,?,?)",
-                   (key, request, codex, claude, "open", datetime.fromtimestamp(at).isoformat()))
-        log_period(rows, at, "istart", key, costs, {"request": request})
+        if open_interactive(db):
+            raise ValueError("An interactive task is already open")
+        # The provider columns preserve estimates on historical rows.
+        db.execute("INSERT INTO interactive(key,request,state,started) VALUES(?,?,?,?)",
+                   (key, request, "open", datetime.fromtimestamp(at).isoformat()))
+        log_period(samples() if measured else [], at, "istart", key, {}, {"request": request})
 
 
-def end_interactive(db, key, state):
+def end_interactive(db, key, state, *, measured=True):
     with db:
         updated = db.execute("UPDATE interactive SET state=? WHERE key=? AND state='open'", (state, key))
         if updated.rowcount != 1:
             raise ValueError("No open interactive task with that ID")
         close_waivers(db, key)
-        log_period(samples(), time.time(), "iend", key, {}, {"result": state})
+        log_period(samples() if measured else [], time.time(), "iend", key, {}, {"result": state})
 
 
 def grant(db, gate, provider, key, authorized, at):
@@ -362,7 +361,8 @@ def status(db):
     out = readings(at, samples())
     used = taken(db, at)
     recent = db.execute("SELECT key,owner,state FROM tasks ORDER BY rowid DESC LIMIT 5")
-    out.update(period=period(at), period_task=used, active=active(db), recent=[dict(r) for r in recent])
+    out.update(period=period(at), period_task=used, active=active(db), interactive=open_interactive(db),
+               recent=[dict(r) for r in recent])
     out["can_start"] = (not out["paused"] and not used and not out["active"]
                         and any(out["providers"][who]["allowed"] > 0 for who in ("claude", "codex")))
     out["can_close"] = (not out["paused"] and not used and bool(out["active"])
@@ -394,11 +394,9 @@ def parser():
     close = actions.add_parser("finish")
     close.add_argument("key")
     close.add_argument("state", choices=["done", "cancelled"])
-    sub = actions.add_parser("interactive", help="reserve a task Chris asked for in his own words")
+    sub = actions.add_parser("interactive", help="register one assignment from Chris")
     sub.add_argument("key")
-    sub.add_argument("--request", required=True, help="https link to Chris's message")
-    sub.add_argument("--codex", type=float, default=0)
-    sub.add_argument("--claude", type=float, default=0)
+    sub.add_argument("--request", required=True, help="HTTPS or Codex thread link to Chris's request")
     sub = actions.add_parser("interactive-finish")
     sub.add_argument("key")
     sub.add_argument("state", choices=["done", "cancelled"])
@@ -432,12 +430,17 @@ def main(args):
             print(provider)
             print(why)
             return
+        if action in ("interactive", "interactive-finish"):
+            measured = True
+            try:
+                refresh()
+            except (OSError, subprocess.SubprocessError):
+                measured = False
+                print("Usage refresh failed. Check reading times before attributing usage.", file=sys.stderr)
         if action == "interactive":
-            refresh()
-            begin_interactive(db, args.key, args.request, args.codex, args.claude, time.time())
+            begin_interactive(db, args.key, args.request, time.time(), measured=measured)
         if action == "interactive-finish":
-            refresh()
-            end_interactive(db, args.key, args.state)
+            end_interactive(db, args.key, args.state, measured=measured)
         if action == "except":
             grant(db, args.gate, args.provider, args.key, args.authorized, time.time())
         if action in ("pause", "resume"):
