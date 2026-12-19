@@ -6,8 +6,8 @@ out-of-combat regeneration over the gap (pull_rules.regen: MP5 and Mana Spring a
 passed since the last spend), plus your logged mana changes between the two pulls (seals, blessings, Righteous
 Fury, Cleanse, a pre-pull Consecration, Cannibalize) and the run's fitted outside gains (fit_outside). No drinking is
 added: Chris pulls on low mana and climbs back with Wisdom. Cooldowns: whatever a pull's casts leave cooling down
-(Pull.ready) and Forbearance carry over, less the gap. Health, seal, Holy Shield and Consecration at the start stay
-as recorded.
+(Pull.ready), worn item procs' internal cooldowns (Pull.item_ready) and Forbearance carry over, less the gap.
+Health, seal, Holy Shield and Consecration at the start stay as recorded.
 """
 import json
 import math
@@ -92,9 +92,10 @@ class RunPull:
 @dataclass
 class Carry:
     """What one pull leaves the next: mana, when each cooldown is ready and when Forbearance ends, when the pull
-    ended and when you last spent mana (epoch seconds)."""
+    ended and when you last spent mana (epoch seconds), and when each worn item proc's internal cooldown ends."""
     mana: float
     ready: dict = field(default_factory=dict)
+    item_ready: dict = field(default_factory=dict)
     forbearance: float = -math.inf
     ended: float = -math.inf
     spent: float = -math.inf
@@ -144,19 +145,23 @@ def gap_mana(setup, mana, since, spent, changes, until, outside=(0.0, 0.0)):
 
 def opening(pull, base, carry, outside=(0.0, 0.0)):
     """`base` (the pull's Start) with the carry: mana after the gap's regeneration, recorded changes and the run's
-    outside gains (fit_outside), defensive cooldowns and Forbearance left."""
+    outside gains (fit_outside), defensive cooldowns, Forbearance and item proc cooldowns left."""
     mana = gap_mana(pull.setup, carry.mana, min(carry.ended, pull.at), carry.spent, pull.between, pull.at, outside)
     cooldowns = {k: v for k, v in base.cooldowns.items() if k not in dt.DEFENSIVE}
     for name, at in carry.ready.items():
         if at > pull.at:
             cooldowns[name] = max(cooldowns.get(name, 0.0), at - pull.at)
-    return replace(base, mana=mana, cooldowns=cooldowns, forbearance_left=max(0.0, carry.forbearance - pull.at))
+    items = {name: at - pull.at for name, at in carry.item_ready.items() if at > pull.at}
+    return replace(base, mana=mana, cooldowns=cooldowns, forbearance_left=max(0.0, carry.forbearance - pull.at),
+                   item_cooldowns=items)
 
 
 def after(pull, sim, result):
-    """The Carry a played pull leaves: its ending mana, cooldowns and Forbearance in epoch seconds."""
+    """The Carry a played pull leaves: its ending mana, cooldowns, item proc cooldowns and Forbearance in epoch
+    seconds."""
     ready = {name: pull.at + t for name, t in sim.ready.items() if t > 0}
-    return Carry(mana=result.mana_end, ready=ready, forbearance=pull.at + sim.forbearance_end,
+    items = {p.name: pull.at + t for p, t in zip(sim.item_procs, getattr(sim, "item_ready", ())) if t > 0}
+    return Carry(mana=result.mana_end, ready=ready, item_ready=items, forbearance=pull.at + sim.forbearance_end,
                  ended=pull.at + result.seconds, spent=pull.at + sim.last_spend)
 
 

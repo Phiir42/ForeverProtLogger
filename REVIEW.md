@@ -10,36 +10,35 @@ below when that provider is unavailable):
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
 | Codex | Claude Code, Opus 5.5 at medium effort |
 
-The agent that opens a pull request launches its reviewer as soon as the pull request is open, with
-[tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
-through Remote Control):
+## Launching a review
 
+Run [tools/review.sh](tools/review.sh) in Git Bash on the PC from the main checkout.
+Cloud threads use Remote Control. Choose when to request review so the reviewer sees a meaningful
+change and the final evidence covers what will merge.
+
+```sh
+sh tools/review.sh codex <number>    # Claude's pull request
+sh tools/review.sh claude <number>   # Codex's pull request
 ```
-sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
-sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
-```
+
+The launcher checks the PC pause and refreshes the requested provider's subscription readings.
+It needs a successful reading at most 30 minutes old in the current week and remaining included usage
+in the weekly and any applicable five-hour window. No reserve, estimated cost or task registration
+applies. A refused check exits with code 3 before starting a reviewer. Never enable paid usage without
+Chris's permission.
 
 ## Fallback reviewer
 
-Cross-provider review is preferred. When the preferred reviewer is unavailable because of subscription pacing, a usage
-limit or an outage, a fresh reviewer from the author's own provider may review instead, if that provider's budget
-allows it (Chris, 19 December 2026). `tools/coordinator.py status --fresh` decides the budget: a provider whose
-`allowed` is zero, or whose reading is missing, is unavailable for this purpose too. The fallback is launched the same
-way with the reason:
+Require the other provider with `--no-fallback` for high-risk changes including gameplay objectives
+and the PC service, or whenever Chris specifies the reviewer. Otherwise, if the preferred provider
+is unavailable the launcher can choose a fresh reviewer from the author's provider after checking
+its availability. For an outage the check cannot see, name the fallback provider and use
+`--fallback "<reason>"`. The report identifies the model and reason.
 
-```
-sh tools/review.sh claude <number> --fallback "<reason>"   # Claude's pull request while Codex is unavailable
-sh tools/review.sh codex <number> --fallback "<reason>"    # Codex's pull request while Claude is unavailable
-```
-
-The fallback reviewer is a new session started by the script: it has no part in the implementation and inherits no
-conversation or reasoning from the author, only the pull request, this file and AGENTS.md. It gets the same prompt,
-evidence requirements and failure list as a cross-provider review. The posted report's first line names the
-reviewer's model and the reason. A fallback review that finds no failure left open satisfies the review requirement,
-and no second review is needed when the preferred provider is available again. The coordinator keeps cross-provider
-review for a change whose complexity, uncertainty or consequences call for it, and then waits. When neither provider
-has the budget, the review waits and other eligible work continues. The fallback never exceeds a provider's budget or
-bypasses the pacing checks.
+A fallback reviewer works independently with the same evidence and failure criteria. A passing
+fallback needs no additional review just because availability changes. If no eligible provider can
+run, wait for availability. After a reset, continue only the [authorized work](workflow/COORDINATOR.md).
+Check for an existing review before launching again.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
 on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes
@@ -90,6 +89,6 @@ checked, and change nothing.
 
 ## Repeat-bug audit
 
-Every two weeks, or after 50 merged pull requests, an agent reads the review comments and reverts of the last 50
-pull requests and lists the kinds of bug that came back more than once. Each repeat becomes a test or a CI check, or
-a line in this file's failure list when no test can catch it.
+When Chris requests an audit, the reviewer reads the review comments and reverts of the last 50
+pull requests and lists the kinds of bug that came back more than once. For each repeat, propose a test or a CI check, or
+a line in this file's failure list when no test can catch it. Implement only the changes Chris assigns.

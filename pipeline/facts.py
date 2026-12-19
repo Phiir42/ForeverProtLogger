@@ -22,12 +22,16 @@ REGISTER = ROOT / "config" / "facts.yaml"
 PAGE = ROOT / "docs" / "facts.md"
 FIELDS = ("id", "fact", "value", "source", "confidence", "evidence", "feeds", "refit_if")
 OPTIONAL = ("checks", "recipe", "notes")
-SOURCES = ("logs", "Forever client", "Wowhead Forever", "wowsims/forever", "classic data", "inferred", "judgement")
+SOURCES = ("logs", "Forever client", "Wowhead Forever", "wowsims/forever", "Warcraft Logs Forever", "classic data",
+           "inferred", "judgement")
 CONFIDENCE = {
     "A": "Measured in Chris's logs with a large sample and a narrow interval, at the levels he plays.",
-    "B": "Measured in his logs, but on a small sample, a wide interval, or at other levels than now.",
-    "C": "From a Forever source (client data, a Wowhead Forever tooltip, wowsims/forever) and not yet checked in "
-         "the logs.",
+    "B": "Measured in his logs, but on a small sample, a wide interval, or at other levels than now; or counted by "
+         "the project's own scripts on public Warcraft Logs Forever reports from 5 or more independent players with a "
+         "95% interval within 10% of the estimate either side, after checks for sampling bias, conflicting "
+         "observations, patch differences and unexplained variation between players.",
+    "C": "From a Forever source (client data, a Wowhead Forever tooltip, a wowsims/forever measurement we have not "
+         "recounted, a Warcraft Logs count short of B) and not yet checked in the logs.",
     "D": "A classic formula or classic data, not checked on Forever.",
     "E": "A judgement or an inference, named as one.",
 }

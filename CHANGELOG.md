@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.151 (2026-12-19)
+## 0.5.152 (2026-12-19)
 
 - The tooltip estimate reads "Equip: Increases healing done by up to H and damage done by up to D" lines: D counts
   as spell power, and the other H - D shows as "No fight value" because the scored pulls cast no heals on yourself.
@@ -8,8 +8,44 @@
   the item's listed stats there, and a biome sentence without the word "areas" ("This effect is doubled in
   Strongholds and Cities.") now counts as a biome multiplier.
 
+## 0.5.151 (2026-12-19)
+
+- A worn item's tooltip no longer offers Smelting Pants as its best upgrade when the score table predates
+  the smelting rule.
+
 ## 2026-12-19
 
+- A refresh step or service command that runs past its time limit now ends every process it started, and the
+  call returns. On Windows `subprocess.run` ended only the venv launcher and then waited without a limit on output
+  pipes that the script's worker processes held open, so a timed-out `build_item_scores.py` kept the watcher, and
+  the checkout lock, waiting until the workers were ended by hand (`pipeline/child_process.py`, used by
+  `fpl_refresh.step` and `fpl_service.run` and `git`).
+- An update that has waited an hour for a running table build is reported in game and in `service.log`, once, and
+  the report clears when the update goes in.
+- Interactive assignments use no fixed budget. The PC records one assignment at a time, tracks usage
+  and checks capacity when launching each reviewer.
+- Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from
+  creature models by `pipeline/creature_races_build.py`, lists 422 troll creatures by ID, and each encounter
+  profile's share of them among its attackers scales the cloud's damage.
+- Sunken Temple pulls recorded under the game's instance name, "The Temple of Atal'Hakkar", count as the catalog's
+  Sunken Temple. The temple's projection leaves the planner once it has been run, and the after-run report forecasts
+  a first visit under that name from the catalog dungeon (`upcoming_dungeons.GAME_NAMES`, `catalog_name`).
+- `pipeline/cooldown_runs.py` compares ways of spending a long cooldown over whole recorded dungeon visits:
+  saving it for bosses, using it on cooldown, a threshold on what the use looks worth from what you can see at
+  the moment, and the hindsight-best plan. It changes no advice or score yet.
+- Dragon's Call's Emerald Dragon Whelp is played in the pull simulator and priced in gear scores. The proc rolls
+  4.5 times a minute on landed hits behind its 45 s cooldown (wowsims/forever EV-0021), the cooldown carries between
+  the pulls of a whole run, and the whelp casts Acid Spit and swings at its level 57 values with no threat of
+  yours. The gear model's new channel "Guardian damage per s" prices it. A proc rate row can carry its own
+  relative error (`rate_sd`).
+- `tools/review.sh` checks the budget before it starts a reviewer. The caller names the kind of work
+  (`--autonomous <task>` or `--interactive <task>`), and `tools/coordinator.py review-check` refuses a review whose
+  provider is paused, has no valid reading, has its 5-hour window at 80% or would pass 90% of its week; an autonomous
+  review also needs its assignment's reservation and a checkpoint. When the preferred reviewer fails and the author's
+  provider passes, the launcher starts the fallback reviewer itself. `coordinator.py interactive` reserves a task
+  Chris asked for, outside the checkpoints, and `coordinator.py except` records an exception to one check for one
+  provider and one task. Closing work no longer uses the 10-point contingency. The report lists interactive tasks and
+  review launches.
 - The pacing ceiling credits as personal only use outside every window in which autonomous work may have run:
   each scheduled slot's first 30 minutes, each checkpoint from its slot's start, each assignment until `finish`,
   and a checkpoint closed with work left until the next one opens. A failed, stale or missing reading widens its
@@ -24,6 +60,8 @@
   out the most points a coordinator period may start from each provider's weekly pace and reserve
   (workflow/COORDINATOR.md). Periods log their plan and measured points (`log`, `report`). The PC service records a reading every
   15 minutes in `inputs/auto/usage/`.
+- Reviews use remaining subscription capacity without a reserve or task registration. Job notes no
+  longer block stopping. Authorized work may continue after a reset.
 
 ## 0.5.150 (2026-12-18)
 

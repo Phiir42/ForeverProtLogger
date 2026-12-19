@@ -1039,6 +1039,26 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.worn(16)
         self.assertIn(("  Boss", "+0.4 A Very Long Shield Nam..."), lines)
 
+    def test_smelting_pants_are_never_the_best_upgrade(self):
+        # A table built before the profession rule (model_modes._gear_options) can still score Smelting Pants.
+        # The tooltip on the pants shows no score, so the worn legs' best upgrade must not name them either.
+        items = self.cache["items"]
+        items["item:5199:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="Smelting Pants", scores=[dict(delta=5.0, slot=7), dict(delta=5.0, slot=7)]))
+        items["item:30002:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="Leggings", scores=[dict(delta=0.5, slot=7), dict(delta=-0.2, slot=7)]))
+        for shift in (False, True):
+            lines = self.worn(7, shift=shift)
+            self.assertNotIn("Smelting Pants", " ".join(str(right) for _, right in lines))
+            self.assertIn(("  Boss", "+0.5 Leggings"), lines)
+        # With the pants as the only scored legs, the slot has no upgrade. The lookup is cached per table, so
+        # replace the table as a /reload would.
+        items["item:30002:0:0:0:0:0:0"] = None
+        self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
+        lines = self.worn(7)
+        self.assertNotIn("Smelting Pants", " ".join(str(right) for _, right in lines))
+        self.assertIn(("  Boss", "no upgrade"), lines)
+
     def test_equipped_item_value_layout(self):
         g = self.game.G
         VALUE = "FPL item value"

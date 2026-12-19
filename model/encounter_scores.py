@@ -93,6 +93,8 @@ def encounter_inputs(model_module, data, fight_overrides):
         if key == "swing_mix":
             inputs["FIGHT"][key] = value
             continue
+        if key == "RACE_SHARES":
+            continue
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
                 inputs[section][key] = value
@@ -100,6 +102,10 @@ def encounter_inputs(model_module, data, fight_overrides):
         else:
             raise ValueError(f"Unknown encounter input: {key}")
     inputs["ASSUMPTIONS"]["TYPE_SHARES"] = type_shares(data)
+    # Races an item line names (Trolls) are not creature types; pipeline/creature_races.py measures their share of
+    # the profile's attackers by creature ID.
+    if fight_overrides.get("RACE_SHARES"):
+        inputs["ASSUMPTIONS"]["RACE_SHARES"] = dict(fight_overrides["RACE_SHARES"])
     inputs["ASSUMPTIONS"]["ITEM_RATES"] = item_effects.rates(inputs)
     return inputs
 
@@ -187,6 +193,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
 # the model's rounding and small against the fight (Stamina equivalents are per unit).
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
+                "Guardian damage per s": 10.0,
                 "Proc healing per s": 5.0, "Use healing per s": 5.0,
                 "Absorb per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0,
                 "Incoming damage (%)": -1.0, "Enemy armor": -100.0, "Health": 100.0}

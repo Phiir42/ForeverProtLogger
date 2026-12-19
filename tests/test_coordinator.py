@@ -173,10 +173,10 @@ class Coordinator(unittest.TestCase):
             print(c.json.dumps(dict(provider="claude", t=later + 1, error="TimeoutExpired")), file=f)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 1, later + 2)
-        self.record("claude", 96, later + 3)                   # the last 5 points stay untouched
+        self.record("claude", 100, later + 3)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 0.5, later + 4)
-        self.record("claude", 80, later + 5, session=85.0, session_window=True)
+        self.record("claude", 80, later + 5, session=100.0, session_window=True)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 0.5, later + 6)        # 5-hour window past its limit
 
@@ -284,3 +284,105 @@ class Coordinator(unittest.TestCase):
         self.assertEqual(c.active(self.db)["state"], "failed")
         with self.assertRaises(ValueError):
             c.reserve(self.db, "probe", "codex", 1, 0, NOW)
+
+
+class ReviewLaunch(Coordinator):
+    REQUEST = "https://claude.ai/code/project/p?thread=t"
+
+    def logged(self, event="review"):
+        path = self.root / "periods.jsonl"
+        rows = [c.json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [row for row in rows if row["event"] == event]
+
+    def review(self, fallback=False, key="pr-447"):
+        return c.review_check("codex", 447, key, fallback, NOW)
+
+    def test_review_without_registration_uses_remaining_capacity(self):
+        self.record("codex", 99, session=97, session_window=True)
+        self.assertEqual(self.review(True), ("codex", ""))
+        self.assertEqual(c.open_interactive(self.db), [])
+        review, = self.logged()
+        self.assertEqual((review["pr"], review["task"], review["provider"]), (447, "pr-447", "codex"))
+
+    def test_existing_assignment_and_history_survive_an_unrelated_review(self):
+        self.prime()
+        c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        self.db.execute("INSERT INTO exceptions VALUES('contingency','codex','fix',?,'then',NULL)", (self.REQUEST,))
+        self.assertEqual(self.review(), ("codex", ""))
+        self.assertEqual(c.status(self.db)["interactive"], ["fix"])
+        self.record("codex", 100)
+        with self.assertRaisesRegex(ValueError, "week"):
+            self.review(key="fix")
+        c.end_interactive(self.db, "fix", "done")
+        self.assertTrue(self.db.execute("SELECT closed FROM exceptions").fetchone()[0])
+        self.assertEqual(c.open_interactive(self.db), [])
+
+    def test_only_available_fallback_may_run(self):
+        self.record("codex", 100)
+        self.record("claude", 96, NOW - 1, session=95, session_window=True)
+        with self.assertRaisesRegex(ValueError, "week"):
+            self.review()
+        self.assertFalse(self.logged())
+        provider, reason = self.review(True)
+        self.assertEqual(provider, "claude")
+        self.assertIn("codex", reason)
+        self.assertEqual(self.logged()[0]["fallback"], reason)
+        self.record("claude", 96, session=100, session_window=True)
+        with self.assertRaisesRegex(ValueError, "week.*5-hour"):
+            self.review(True)
+        self.assertEqual(len(self.logged()), 1)
+
+    def test_pause_and_unknown_readings_still_block(self):
+        with self.assertRaisesRegex(ValueError, "no reading"):
+            self.review(True)
+        self.prime()
+        (self.root / "PAUSE").touch()
+        with self.assertRaisesRegex(ValueError, "paused"):
+            self.review(True)
+        with self.assertRaisesRegex(ValueError, "paused"):
+            c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        (self.root / "PAUSE").unlink()
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="TimeoutExpired")), file=f)
+        with self.assertRaisesRegex(ValueError, "failed"):
+            self.review()
+        self.assertFalse(self.logged())
+
+    def test_failed_refresh_does_not_reuse_an_old_baseline(self):
+        self.prime()
+        (self.root / "enabled").touch()
+        args = c.parser().parse_args(["interactive", "fix", "--request", self.REQUEST])
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh", side_effect=OSError),
+              patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", io.StringIO()),
+              patch.object(sys, "stderr", io.StringIO())):
+            c.main(args)
+        self.assertEqual(self.logged("istart")[0]["readings"], {})
+
+    def test_independent_optional_records_have_unique_keys(self):
+        self.prime()
+        for link in ("not a link", "codex://threads/bad"):
+            with self.assertRaises(ValueError):
+                c.begin_interactive(self.db, "fix", link, NOW)
+        c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        c.begin_interactive(self.db, "other", self.REQUEST, NOW)
+        c.end_interactive(self.db, "fix", "done")
+        self.assertEqual(c.open_interactive(self.db), ["other"])
+        with self.assertRaisesRegex(ValueError, "already used"):
+            c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        c.reserve(self.db, "auto", "claude", 0, 0.5, NOW + 1)
+        with self.assertRaisesRegex(ValueError, "already used"):
+            c.begin_interactive(self.db, "auto", self.REQUEST, NOW)
+
+    def test_the_command_prints_the_reviewer_and_the_fallback_reason(self):
+        (self.root / "enabled").touch()
+        self.record("codex", 100)
+        self.record("claude", 1)
+        out = io.StringIO()
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh"),
+              patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", out)):
+            c.main(c.parser().parse_args(["review-check", "codex", "431",
+                                          "--fallback-ok"]))
+        provider, reason = out.getvalue().splitlines()
+        self.assertEqual(provider, "claude")
+        self.assertIn("week", reason)
+        self.assertEqual(self.logged()[0]["task"], "pr-431")

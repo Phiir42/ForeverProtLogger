@@ -49,6 +49,21 @@ which of these the evidence supports, or that it cannot tell them apart.
 
 Use repeated disagreements to look for missing mechanics, situations I anticipated and decisions I could improve. Keep a running record of the situations where my choice did better than the simulator predicted for its suggestion, and the reverse. Keep conclusions the log supports apart from counterfactual estimates. The simulator's estimate of what its own suggestion would have done is not independent proof that the suggestion was right. Judge the advice by how well it predicts outcomes on later pulls. Matching my casts is a poor measure of accuracy.
 
+### Treat my habits as hypotheses
+
+How I usually play is a hypothesis to test, not a rule, unless I have stated it as a preference or a constraint.
+Saving long cooldowns for bosses and rarely drinking between pulls are habits. Keeping Pursuit of Justice for
+movement is a preference, and keeping Smelting Pants out of combat sets is a constraint. Look for ways to improve my
+play, including assumptions built into how I play now, and say when a habit costs survival, threat or damage and by
+how much against the measured error.
+
+### Judge a forecast by the decisions it changes
+
+When a forecast misses, find which gear, rotation and cooldown recommendations would have changed had the
+encounters been predicted accurately. A large error that changes no decision matters less than a small one that
+changes the advice. Keep the original forecast unchanged as independent evidence, and compare later corrections
+with it.
+
 ## Return decisions in game
 
 ### Gear
@@ -58,6 +73,18 @@ Simulate the entire equipped loadout before and after a swap. Account for lost a
 ### Rotation
 
 Compare legal action sequences using the project's priorities in order of importance. Give survival the most weight, including the healer's workload and damage to the group, followed by holding threat and then dealing damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
+
+### Cooldowns over a whole run
+
+Choose when to use long cooldowns and item use effects over the whole dungeon run with the same objective: survival,
+then threat, then damage. Account for when each cooldown is ready, the encounter's timing, where the targets stand,
+how long the remaining enemies will live, later chances to use it and the uncertainty about what comes next. The
+best plan in hindsight, knowing every pull of the run, is a theoretical comparison. A recommendation uses only what I
+could know at the time. Treat when to activate an item separately from whether to wear it: compare wearing it all
+the time, wearing the alternative all the time and swaps I could make, under Forever's equipment and cooldown rules,
+and say whether the gain is worth managing the swap.
+
+### Ties and display
 
 Treat differences within the simulator's measured error as ties and use the documented tie-break to give a consistent suggestion. Keep the combat display brief. Save the detailed comparison for after the pull.
 
