@@ -346,7 +346,15 @@ local function previewEffect(t, id, cache, printed, effects, notes, seen)
         note(notes, seen, how == "only" and ("Only in " .. biome .. " areas, not " .. tostring(cache.zone))
             or ("Base value only: " .. how .. " in " .. biome .. " areas, not " .. tostring(cache.zone)))
     end
-    if line:find("^Equip:") then
+    -- "healing done by up to H and damage done by up to D": D is spell power, which raises healing too, so the
+    -- line adds H - D healing only (model/item_effects.py, "Healing power").
+    local heal, damage = line:match("^Equip: Increases healing done by [%a ]-up to (%d+) and damage done by [%a ]-up to (%d+)")
+    if heal then
+        heal, damage = tonumber(heal), tonumber(damage)
+        printed["Spell power"] = (printed["Spell power"] or 0) + damage * mult
+        if heal > damage then printed["Healing power"] = (printed["Healing power"] or 0) + (heal - damage) * mult end
+        found = true
+    elseif line:find("^Equip:") then
         for _, pair in ipairs(equipPatterns) do
             local v = tonumber((line:match(pair[1] .. "%.?$")))
             if v then

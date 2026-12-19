@@ -567,6 +567,32 @@ class ItemScoresTest(unittest.TestCase):
             self.assertFalse(any(t.startswith("Not counted: " + effect) for t, _ in lines))
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def test_healing_and_damage_line_counts_spell_power_and_extra_healing(self):
+        """Dragon's Eye (10829): "Increases healing done by up to 13 and damage done by up to 4". The 4 is spell
+        power; the other 9 raise only healing (Healing power), which needs its own weight."""
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("""
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_SPELL_HEALING_DONE_SHORT=13, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT=4 }
+            end
+        """)
+        self.cache.item_stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "Spell power"
+        self.cache.item_stats_twice = self.game.to_lua(["ITEM_MOD_SPELL_HEALING_DONE_SHORT"])
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Spell power"] = 0.5
+        link = "|Hitem:10829|h[Dragon's Eye]|h"
+        effect = ("Equip: Increases healing done by up to 13 and damage done by up to 4 for all magical spells and "
+                  "effects.")
+        lines = self.render(link, texts=["Dragon's Eye", effect])
+        self.assertFalse(any(t.startswith("Not counted: Equip:") for t, _ in lines))
+        self.assertIn(("Not counted: Healing power (no stat weight)", None), lines)
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 - 3)
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Healing power"] = 0.1
+        lines = self.render(link, texts=["Dragon's Eye", effect])
+        self.assertNotIn(("Not counted: Healing power (no stat weight)", None), lines)
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 4 * 0.5 + 9 * 0.1 - 3)
+
     def test_biome_bonus_counts_in_the_tables_zone(self):
         """Jewel of the Guard Captain: +8 spell power, tripled in Forest and Grassland (Wowhead Forever biomes
         guide)."""

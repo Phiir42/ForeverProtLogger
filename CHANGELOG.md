@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.151 (2026-12-19)
+
+- The tooltip estimate reads "Equip: Increases healing done by up to H and damage done by up to D" lines: D counts
+  as spell power and the other H - D as Healing power, which shows as not counted until the tables carry a
+  weight for it. These lines no longer show "no matching effect rule".
+
 ## 2026-12-19
 
 - The pacing ceiling credits as personal only use outside every window in which autonomous work may have run:
