@@ -150,9 +150,8 @@ class Tree(unittest.TestCase):
 
 class Finished(unittest.TestCase):
     def test_a_command_that_ends_in_time_gives_its_code_and_text(self):
-        result = child_process.run([sys.executable, "-c",
-                                    "import sys; sys.stdout.write('a\\r\\nb\\n'); sys.stderr.write('e'); sys.exit(3)"],
-                                   timeout=60)
+        code = "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\n'); sys.stderr.write('e'); sys.exit(3)"
+        result = child_process.run([sys.executable, "-c", code], timeout=60)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (3, "a\nb\n", "e"))
 
     def test_non_ascii_output_is_read_as_utf8(self):
