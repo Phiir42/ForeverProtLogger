@@ -6,6 +6,16 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Duet audit of 19 December 2026 (addon 0.5.151)
+
+[PR 421](https://github.com/Phiir42/ForeverProtLogger/pull/421) (Duet, Smelting Pants out of the worn item's best
+upgrade) and [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) (warnings out of chat) are one release,
+0.5.151. Both are correct in the coordinator's own review and wait for their Codex reviews, which the meter
+refused on 18 December at 21:46 (Codex week at 92%, over its ceiling of 81, until the reset on 19 December at
+17:39). Launch `sh tools/review.sh codex 421` and `sh tools/review.sh codex 424` after the reset and a successful
+claim, merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
+or self-check from the Forever client for the new status lines.
+
 ## Mana gear checks, 18 December 2026
 
 [PR 415](https://github.com/Phiir42/ForeverProtLogger/pull/415) at `a6396177` passed 2,591 Windows tests

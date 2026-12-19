@@ -160,6 +160,24 @@ Validate on later runs. Leave differences smaller than measured error tied.
   Propose priority changes to Chris. Do not silently reorder his goals. Combine this with the existing
   review audit when due. Do not spend every period auditing.
 
+## Duet audits
+
+Chris set this up on 19 December 2026. Claude Duet audits master once a day, independently, on its own allowance,
+which is separate from the two subscriptions above and runs through early January. Its purpose is to find what
+the normal development process missed, so it stays independent. Don't send it plans, conclusions or context about
+work in progress, don't ask it to check our fixes, and don't repeat its audits: a period never spends allowance
+auditing an area Duet covers. Its reports arrive as draft pull requests whose body begins "Daily audit of master".
+
+- At the start of a period, check for a Duet pull request or finding that the coordinator has not yet handled. Rank
+  each finding against the [roadmap](../ROADMAP.md) and the owner's rules beside the other open work. Record a
+  finding that waits in [HANDOFF.md](HANDOFF.md), and drop one that is wrong with a one-line reason on its pull
+  request.
+- The coordinator owns any resulting work: the independent review that the route requires, batching Lua changes
+  into the next addon release, and the merge. Merge Duet's own branch when its change is correct, rather than
+  copying the change; push to that branch only to resolve a merge conflict. Implementation, reviews and corrections
+  count against the pacing above; Duet's own audit does not.
+- A finding that conflicts with an owner's rule, or needs a gameplay decision, goes to Chris with a recommendation.
+
 ## Check in without blocking routine work
 
 Make technical choices, run checks, fix failures and merge eligible PRs under the standing rules. Ask
