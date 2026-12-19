@@ -66,9 +66,39 @@ What this says: for an area use on a 5 or 10 minute cooldown, saving it for boss
 threat, because bosses are single targets and the big trash packs stand on Chris; the gain in survival is too
 small to measure on 16 visits. On a 30 minute cooldown the habit and the estimate policy tie. A defensive use is
 worth more on the heavy trash pulls than on bosses (inside the error on its own). Every in-the-moment policy stays
-well below hindsight: the large packs that come later cannot be seen. The survival estimate leaves out the group
-reaching the next enemy sooner, and Troll creatures (twice the cloud's damage) are counted at the base. Command (on
-the PC, logs stay there):
+well below hindsight: the large packs that come later cannot be seen. Against the estimate policy, hindsight dealt
+1.34 times the damage (261,800 against 195,300) and 2.57 times the survival estimate (44,787 against 17,427) for the
+cloud at 10 min; the two ratios measure different things and are reported apart. The survival estimate leaves out
+the group reaching the next enemy sooner, and Troll creatures (twice the cloud's damage) are counted at the base.
+
+The optimizer score above (damage Chris would not have taken, plus 0.001 times damage dealt) leaves out parts of
+the owner's survival cost (`pipeline/survival_cost.survival_costs`). Rerun on 29 logs to 19 December (the same 16
+visits; 3 newer logs had no dungeon visit of 8 pulls or more), `cooldown_runs.agreement` values every step also on
+the full cost in shares of the healer's mana pool: TAKEN_RATE (0.327) times the damage Chris and, from each enemy
+dying sooner at its recent rate on other players, the rest of the group would not have taken, over his maximum
+health, plus LOWEST_RATE (1.198) times how much his lowest health share in the pull rises when those hits don't land
+(the healer assumed to heal as recorded; deaths left out), with damage weighted as before. Over the steps with value
+the two scores rank uses alike (Spearman 0.92 for the cloud, 0.83 single target, 0.90 defensive). The plans, valued
+on the full cost (pools over the 16 visits; change against the habit with two standard errors over visits):
+
+| Shape | Habit | Estimate, optimizer score | Estimate fitted on full cost | Hindsight, optimizer score | Hindsight, full cost |
+|---|---:|---:|---:|---:|---:|
+| cloud, 10 min | 1.87 | +1.04 ± 3.07 | +0.47 ± 2.80 | +6.20 ± 3.38 | +7.06 ± 3.66 |
+| cloud, 5 min | 3.43 | +2.14 ± 3.60 | +0.83 ± 4.58 | +9.65 ± 5.01 | +10.17 ± 5.26 |
+| cloud, 30 min | 1.73 | -1.17 ± 2.31 | -1.24 ± 2.29 | +4.22 ± 2.69 | +4.75 ± 2.73 |
+| target, 10 min | 0.70 | +0.13 ± 0.48 | +0.05 ± 0.44 | +2.44 ± 1.18 | +3.47 ± 1.53 |
+| defensive, 10 min | 2.05 | +0.47 ± 1.13 | +1.57 ± 1.46 | +4.74 ± 2.91 | +5.45 ± 3.34 |
+| defensive, 5 min | 3.69 | +0.77 ± 2.39 | +1.53 ± 2.49 | +6.61 ± 4.71 | +8.23 ± 5.58 |
+
+On the full cost the optimizer's hindsight plan reaches 75% to 96% of the full cost's own hindsight, and for damage
+uses the estimate thresholds fitted on either score give nearly the same uses per pull (area 10 min, boss/5+: 0.184
+and 0.196 against 0.197 and 0.162; target 10 min: 0.132 to 0.169 against 0.117 to 0.169). Defensive uses differ: fitted on
+the full cost the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026, because the lowest-health part
+weighs a boss's heavy hits more, and the 5 min rows fall on single attackers too (0.176). No in-the-moment policy
+beats the habit on the full cost outside two standard errors for any shape; only hindsight does. So the uses per
+pull in `USE_POLICY` stand as preliminary: the damage and threat gain of spending area uses on large packs is
+measured, the survival gain over the habit is not, and the defensive rows depend on which survival score is used.
+Command (on the PC, logs stay there):
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\cooldown_runs.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\local-comparisons\cooldown-runs\report.md

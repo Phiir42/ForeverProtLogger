@@ -684,8 +684,10 @@ facts:
   confidence: B
   evidence: pipeline/cooldown_runs.py on the 26 combat logs of 1 to 19 December 2026, 16 dungeon visits, 369 pulls
     (76 boss). Thresholds fitted leave one visit out. The area rule dealt 2.8 times the boss habit's damage at 10 min
-    (+125,720 +/- 91,418); survival gains inside the error; at 30 min the two tie. A small sample of visits, and
-    the survival measure is an estimate.
+    (+125,720 +/- 91,418); survival gains inside the error; at 30 min the two tie. Preliminary - valued on the
+    owner's full survival cost (cooldown_runs.agreement, healer pools for Chris and the group and his lowest
+    health) no in-the-moment rule beats the habit outside the error; damage-use rates fitted on either score agree,
+    defensive rows do not (10 min boss 0.026 against 0.184). A small sample of visits.
   feeds: [model/item_effects.py]
   checks:
     - {at: model/item_effects.py, expr: "[list(USE_POLICY[k][1][1]) for k in ('area', 'target', 'defensive')]", equals: [[0.184,

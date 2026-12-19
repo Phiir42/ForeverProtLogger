@@ -30,6 +30,8 @@
 
 ## 2026-12-19
 
+- `pipeline/cooldown_runs.py` also values each plan on the owner's survival cost (healer pools for you and the
+  group, and your lowest health) and fits the policies on it, beside its own score (`agreement`).
 - The gear trial that prices the Krol'dok five-piece bonus (Ogre Dominance) starts each pull from the stacks
   carried in from the pull before, instead of from none. The dungeon history records each pull's opening stacks
   from the contacts before it in the same log (3 s cooldown, 30 s duration, 20 stacks), and a priced trial adds

@@ -68,7 +68,12 @@ you is the readable stand-in, untested).
 
 State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to finish only essential work):
 
-- PR 444 (branch `claude/project-thread-mvaf1b`) stays a draft and is preliminary. The fallback Claude review of
+- 19 December 22:30Z: resumed. The objective check ran on the PC (docs/parser-validation.md, "Long cooldowns over
+  whole runs"): the rates stay, labelled preliminary. Open from it: the defensive rows depend on the survival score
+  (fitted on the full cost, the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026); a refit of
+  `USE_POLICY` on the full cost needs more visits first, because the fitted rows are noisy (5 min defensive boss 0.039
+  against 10 min 0.184).
+- PR 444 (branch `claude/project-thread-mvaf1b`) was a draft and preliminary. The fallback Claude review of
   7e5aa5d found one failure: the band was taken by rounding `n_mobs`, and the 5+ profile (n_mobs 4.0) used the 2-4
   rates. The fix is pushed on top (USE_BAND from the profile label, Python and Lua, tests that fail without it;
   cloud suite passes). Still to do before merge: one review round on the new head, and one score build
