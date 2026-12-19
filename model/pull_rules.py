@@ -302,7 +302,8 @@ class OgreState:
         self.expires = effect.duration - effect.age
         self.last = self.area = 0.0
         self.gains = 0
-        self.counted = effect.stacks if effect.health else 0   # stacks in maximum health (EnemyActions._ogre_contact)
+        # Stacks in maximum health (EnemyActions._ogre_contact); a priced trial adds opening stacks (Pull._init_health).
+        self.counted = effect.stacks if effect.health and effect.age < effect.duration else 0
 
     def stack_seconds(self, now):
         return self.area + self.stacks * max(0.0, min(now, self.expires) - self.last)

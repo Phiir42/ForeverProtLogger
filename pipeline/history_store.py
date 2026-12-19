@@ -12,6 +12,7 @@ from pipeline import fpl_sv
 from pipeline.fpl_logs import boss_names, boss_sample_exclusion
 from pipeline import forecast_accuracy
 from pipeline import combatlog_lines
+from model import pull_sim as ps
 from pipeline import rotation_observations as ro
 from pipeline import threat_observations
 from pipeline.generated import write_atomic
@@ -199,7 +200,57 @@ def scan(path, cfg, zones):
     if not selected:
         return []
     traces = ro.extract_timelines([(p,p) for p in selected], cfg, [str(path)], damage_tail=cfg["pulls"]["gap_s"])
-    return [observation(p, traces[p["log"],p["index"]]) for p in selected]
+    rows = [observation(p, traces[p["log"],p["index"]]) for p in selected]
+    ordered = sorted(zip(rows, selected), key=lambda pair: pair[0]["t0"])
+    contacts = [[row["t0"] + hit["t"] for hit in traces[p["log"], p["index"]]["incoming_damage"] if ogre_contact(hit)]
+                for row, p in ordered]
+    for (row, _), opening in zip(ordered, ogre_openings([row["t0"] for row, _ in ordered], contacts)):
+        row["ogre_open"] = opening
+    return rows
+
+
+# Krol'dok Battlegear's five-piece bonus, Ogre Dominance: a physical contact gives a stack at most every
+# defense_observations.OGRE_ICD_MS, each stack refreshes all of them for 30 s, up to 20 (tooltip; the pull_rules.Ogre
+# defaults). On 89 dungeon pulls worn with five pieces, 85 opened with exactly the count a chain from the preceding
+# pull's last trigger predicted, and the mean error in average stacks per pull was 0.245, against 1.792 from a zero
+# start (archive validation/2026-12-14.md, "Stamina when replacing the fifth set piece"). That check chained only
+# within one zone and broke the chain at a pull without contact; ogre_openings chains every scanned pull of a log and
+# lets stacks under 30 s old cross a pull without contact, which that count does not validate. Pulls the scan leaves
+# out (shorter than min_pull_s, no attackers, other zones) add no contacts, so the opening after one can be low.
+OGRE_SECONDS, OGRE_CAP = ps.Ogre.duration, ps.Ogre.cap
+
+
+def ogre_contact(hit):
+    """A trace hit on you that can give an Ogre Dominance stack: a melee swing that landed or was fully blocked or
+    absorbed, or a physical spell that rotation_observations.ogre_contact marked."""
+    if hit.get("ogre_contact"):
+        return True
+    if hit["event"] == "SWING_DAMAGE":
+        return True
+    return hit["event"] == "SWING_MISSED" and hit.get("miss_type") in ("BLOCK", "ABSORB")
+
+
+def ogre_openings(starts, contacts):
+    """(stacks, seconds since the last gain or refresh) of Ogre Dominance as each pull starts, carried from the
+    contacts before it in the same log, whether or not the set was worn. starts: each pull's start (epoch seconds);
+    contacts: each pull's contact times (epoch seconds). A pull's damage tail can overlap the next pull, so the
+    contacts of all pulls form one stream."""
+    from pipeline.defense_observations import OGRE_ICD_MS
+    times = iter(sorted({round(t, 3) for group in contacts for t in group}))
+    pending = next(times, None)
+    stacks, last, ready = 0, None, None
+    out = []
+    for start in starts:
+        while pending is not None and pending < start:
+            if ready is None or pending >= ready:
+                if last is None or pending - last >= OGRE_SECONDS:
+                    stacks = 0
+                stacks = min(OGRE_CAP, stacks + 1)
+                last, ready = pending, pending + OGRE_ICD_MS / 1000
+            pending = next(times, None)
+        age = None if last is None else start - last
+        out.append((stacks, round(age, 3)) if age is not None and age < OGRE_SECONDS else (0, 0.0))
+    return out
 
 
 def scores(rows):
@@ -352,7 +403,7 @@ def _update_sessions(cfg, zones, sessions):
         fingerprint = [stat.st_size, stat.st_mtime_ns, sorted(zones), "boss-boundaries-1", "fight-conditions-1",
                        "absorbs-1", "health-2", "geometry-4", "swing-outcomes-2", "spell-block-1", "mana-boundaries-1",
                        # A session whose log is gone keeps its rows; those have no special contacts (Mob.contacts).
-                       "special-contacts-1"]
+                       "special-contacts-1", "ogre-carry-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue
