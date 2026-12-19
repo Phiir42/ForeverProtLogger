@@ -794,6 +794,45 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("Not counted: stats for Boss (no fear threat weight)", None),
                       self.render(link, texts=["Glimmering Mithril Insignia", effect]))
 
+    def test_long_cooldowns_follow_the_whole_run_rule(self):
+        # With the table's use_policy (item_effects.addon_use_policy), a 10 min Stamina use is a defensive use: on a
+        # 5+ pack profile it is used on item_effects.policy_uses(600, "defensive", "5+") of the pulls, on a single
+        # attacker on none, as in Python.
+        from model import item_effects as ie
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        link = "|Hitem:20201|h[Stout charm]|h"
+        effect = "Use: Increases Stamina by 40 for 20 sec. (10 Min Cooldown)"
+        for n_mobs, band in ((6, "5+"), (1, "1"), (3, "2-4")):
+            self.effect_profile(1, boss=0, n_mobs=n_mobs)
+            self.cache.effect_defaults.long_use_s = 300
+            self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+            lines = self.render(link, texts=["Stout charm", effect])
+            uses = ie.policy_uses(600, "defensive", band)
+            self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1, msg=band)
+        # The profile's band, when the table gives it, wins over its mean attacker count (5+ with n_mobs 4).
+        self.effect_profile(1, boss=0, n_mobs=4, use_band="5+")
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+        lines = self.render(link, texts=["Stout charm", effect])
+        uses = ie.policy_uses(600, "defensive", "5+")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1)
+        # A damage use on a boss profile follows the target row.
+        self.effect_profile(1, boss=1)
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+        lines = self.render(link, texts=["Stout charm", "Use: Deals 300 Fire damage. (15 Min Cooldown)"])
+        uses = ie.policy_uses(900, "target", "boss")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 300 * uses / 40 * 0.5 - 3, places=1)
+        # A damage use on several enemies follows the area row, as item_effects.use_kind does (targets > 1).
+        area = ("Use: Flick the lighter, dealing 3000 Fire damage to all enemies in a cone in front of you. "
+                "(10 Min Cooldown)")
+        python_effect = ie.parse(area)[0]
+        self.assertEqual(ie.use_kind(python_effect), "area")
+        lines = self.render(link, texts=["Stout charm", area])
+        uses = ie.policy_uses(600, "area", "boss")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 3000 * uses / 40 * 0.5 - 3, places=1)
+
     def test_damage_heal_and_use_effects_count_through_the_channels(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("C_Item.GetItemStats = function() return {} end")

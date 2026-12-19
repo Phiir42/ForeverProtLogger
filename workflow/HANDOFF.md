@@ -59,10 +59,30 @@ stored under the catalog name would not count as seen (no such visit is stored).
 ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold
 policy and the hindsight-best plan on the recorded dungeon visits ([validation](../docs/parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026)).
 For Chained Essence of Eranikus the threshold policy (trash: four enemies in reach that look to live the full 20 s;
-boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. Next: replace
-`BOSS_READY` in `item_effects.uses_per_pull` for area uses with the measured uses per pull by band and damage a use
-(full route, score build), then a live cue for the moment (the addon reads no positions in instances; the number of
-enemies attacking you is the readable stand-in, untested).
+boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. `model/item_effects.USE_POLICY` now
+replaces `BOSS_READY` in gear scores and the addon (uses per pull by use kind, cooldown and band). Open: on trash the
+Essence gains only +0.9 to +1.6 against the Jewel although it is now used on 20% of 5+ pulls; the trash profiles put
+little weight on item damage, so check that weight against the cloud's 4,439 damage a use before trusting the trash
+verdict. Next: a live cue for the moment (the addon reads no positions in instances; the number of enemies attacking
+you is the readable stand-in, untested).
+
+State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to finish only essential work):
+
+- 19 December 22:30Z: resumed. The objective check ran on the PC (docs/parser-validation.md, "Long cooldowns over
+  whole runs"): the rates stay, labelled preliminary. Open from it: the defensive rows depend on the survival score
+  (fitted on the full cost, the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026); a refit of
+  `USE_POLICY` on the full cost needs more visits first, because the fitted rows are noisy (5 min defensive boss 0.039
+  against 10 min 0.184).
+- PR 444 review round 2 (Codex, 93d459a) found that `ItemEstimate.lua` classed area damage uses as single-target;
+  fixed with a test that fails without it. Score build 93d459a against master 8e753ea: gear-measurements identical;
+  Chained Essence against the Jewel on 5+ attackers -5.2 to +26.5 (margin 22.4), bosses about a quarter of before.
+  Open suggestions: the study counts enemies the group fought while profiles count attackers on you.
+- Chris asked (08:19Z) to check the optimizer's score (damage you would not have taken + 0.001 x damage) against
+  the full survival cost (healer pools for you and the group, lowest health) before calling results validated,
+  and to report hindsight's 1.34x damage and 2.57x survival over the estimate policy separately. An unfinished
+  check (`full`, `score_full`, `agreement` in `cooldown_runs.py`, with tests) is saved as
+  `/mnt/project-files/cooldown-runs/objective-check.patch` in the project files; `agreement` needs splitting for
+  `test_complexity`, and it has not run on the logs. Deferred by the coordinator for pacing.
 
 ## Chained Essence of Eranikus, 19 December 2026
 

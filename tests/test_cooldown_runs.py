@@ -144,12 +144,82 @@ class ReadTest(unittest.TestCase):
         self.assertIn("1 dungeon runs, 2 pulls", text)
         self.assertIn("| hindsight |", text)
 
+    def test_table_gives_uses_per_pull_by_band(self):
+        runs = self.runs(fight_lines())
+        got = cr.table(runs, ["cloud"])["cloud"]
+        self.assertEqual((got["kind"], got["cooldown_s"]), ("area", 600.0))
+        self.assertEqual(set(got["rates"]), set(cr.BANDS))
+        # One visit: the boss pull and the single pull; the policy, fitted on no other visit, uses the cloud once.
+        self.assertEqual(sum(v or 0 for v in got["rates"].values()), 1.0)
+
     def test_defensive_counts_damage_in_its_window(self):
         run = self.runs(fight_lines())[0]
         dmg, surv = cr.realized(cr.SHAPES["defensive"], run, run.pulls[0], 1.0)
         taken = sum(x for t, x in run.me.to_me if 1.0 <= t <= 21.0)
         self.assertEqual(dmg, 0.0)
         self.assertAlmostEqual(surv, 0.2 * taken)
+
+
+def full_lines():
+    """One enemy that hits you 100 and a friend 50 a second for 10 s while you hit it 200 a second; your health
+    falls 100 a hit from 1,000 and the enemy dies at 11 s."""
+    out = [zone(0.0)]
+    for k in range(10):
+        t = 1.0 + k
+        out.append(hit_me(t, LATER, 1.0, hp=100 - 9 * k))
+        out.append(f"{stamp(t + 0.1)}  SWING_DAMAGE,{LATER},\"Enemy\",0xa48,0x0,{FRIEND},\"Friend-Realm\",0x512,0x0,"
+                   f"{info(LATER, 1.0, 0.0)},50,50,-1,1,0,0,0,nil,nil,nil")
+        out.append(f"{stamp(t + 0.2)}  SWING_DAMAGE,{ME},\"Phiir-Realm\",0x511,0x0,{LATER},\"Enemy\",0xa48,0x0,"
+                   f"{info(ME, 0.0, 0.0, hp=1000 - 100 * (k + 1), top=1000)},200,200,-1,1,0,0,0,nil,nil,nil")
+    out.append(died(11.0, LATER))
+    return out
+
+
+class FullCostTest(unittest.TestCase):
+    """The owner's survival cost of one use (cooldown_runs.full), against the parts worked by hand."""
+
+    def setUp(self):
+        path = write(full_lines())
+        self.addCleanup(os.unlink, path)
+        (self.run,) = cr.read_log(path, "Phiir", frozenset())
+        self.pull = self.run.pulls[0]
+
+    def test_target_use_saves_healer_group_and_lowest_health(self):
+        from pipeline import survival_cost as sc
+        shape = cr.SHAPES["target"]
+        dmg, mine = cr.realized(shape, self.run, self.pull, 1.2)
+        # Ticks at 3.2 ... 9.2 land before the death at 11 s (4 x 140); the group dealt 2,000 over its last 10 s,
+        # so the enemy dies 560 / 200 = 2.8 s sooner.
+        self.assertEqual(dmg, 560)
+        gained = 560 / (2000 / 10)
+        total, healer, group, lowest = cr.full(shape, self.run, self.pull, 1.2, mine)
+        self.assertAlmostEqual(healer, sc.TAKEN_RATE * mine / 1000)
+        self.assertAlmostEqual(group, sc.TAKEN_RATE * gained * (500 / 10) / 1000)
+        # The hits at 9 and 10 s (inside the last 2.8 s) no longer land: the health samples at 9.2 and 10.2 s rise
+        # from 0.1 and 0.0 to 0.2, level with the sample at 8.2 s, so your lowest share rises by 0.2.
+        self.assertAlmostEqual(lowest, sc.LOWEST_RATE * 0.2)
+        self.assertAlmostEqual(total, healer + group + lowest)
+
+    def test_defensive_use_and_scores(self):
+        from pipeline import survival_cost as sc
+        shape = cr.SHAPES["defensive"]
+        total, healer, group, lowest = cr.full(shape, self.run, self.pull, 1.0, 0.2 * 1000)
+        self.assertEqual(group, 0.0)
+        self.assertAlmostEqual(lowest, sc.LOWEST_RATE * 0.2 * 1000 / 1000)
+        step = cr.steps(self.run, shape)[0]
+        self.assertAlmostEqual(cr.score_full(step), step[6] + cr.DAMAGE_WEIGHT * step[4] * sc.TAKEN_RATE / 1000)
+
+    def test_no_maximum_health_gives_no_full_cost(self):
+        self.run.me.tops = cr.Track()
+        self.assertIsNone(cr.full(cr.SHAPES["target"], self.run, self.pull, 1.2, 10.0))
+        self.assertEqual(cr.score_full(cr.steps(self.run, cr.SHAPES["target"])[0]), 0.0)
+
+    def test_agreement_reports_both_scores(self):
+        got = cr.agreement([self.run], cr.SHAPES["target"])
+        self.assertEqual(got["runs"], 1)
+        full = got["plans"]["hindsight, full score"]["full"]
+        for plan in got["plans"].values():
+            self.assertLessEqual(plan["full"], full + 1e-12)
 
 
 def cr_time(line):
