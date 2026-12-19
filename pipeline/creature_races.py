@@ -26,7 +26,8 @@ def shares(native_pulls, table=None):
     """{race: share of the pulls' attackers of that race} over every attacker of the given log pulls; empty when
     none of them is listed."""
     table = load() if table is None else table
-    counts, total = {}, 0
+    counts: dict[str, int] = {}
+    total = 0
     for pull in native_pulls:
         for attacker in (pull.get("attackers") or {}).values():
             total += 1
