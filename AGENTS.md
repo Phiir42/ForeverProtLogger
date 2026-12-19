@@ -195,7 +195,10 @@ Every full-route pull request gets an independent review before it merges, by th
 Codex (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews
 Codex's.
 The agent that opens a pull request launches its reviewer right away with `sh tools/review.sh <codex|claude> <number>`
-on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure.
+on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure. When the other provider
+is unavailable (pacing, a usage limit or an outage), a fresh reviewer from the author's provider may review with
+`--fallback "<reason>"` if that provider's budget allows it; REVIEW.md, "Fallback reviewer", gives the conditions
+(Chris, 19 December 2026).
 
 When you hand over unfinished work, record the branch, revision, test results and next action in the
 [handoff](workflow/HANDOFF.md).

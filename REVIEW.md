@@ -2,7 +2,8 @@
 
 Every pull request on the full route ([AGENTS.md](AGENTS.md), "Fixing bugs") gets one independent review before it
 merges; a light-route change merges on `gate` and the author's own review. The reviewer is a fresh agent of the
-other kind, given only the pull request, so it reads the code without the author's reasoning:
+other kind, given only the pull request, so it reads the code without the author's reasoning (see "Fallback reviewer"
+below when that provider is unavailable):
 
 | Author | Reviewer |
 |---|---|
@@ -17,6 +18,28 @@ through Remote Control):
 sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
 sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
 ```
+
+## Fallback reviewer
+
+Cross-provider review is preferred. When the preferred reviewer is unavailable because of subscription pacing, a usage
+limit or an outage, a fresh reviewer from the author's own provider may review instead, if that provider's budget
+allows it (Chris, 19 December 2026). `tools/coordinator.py status --fresh` decides the budget: a provider whose
+`allowed` is zero, or whose reading is missing, is unavailable for this purpose too. The fallback is launched the same
+way with the reason:
+
+```
+sh tools/review.sh claude <number> --fallback "<reason>"   # Claude's pull request while Codex is unavailable
+sh tools/review.sh codex <number> --fallback "<reason>"    # Codex's pull request while Claude is unavailable
+```
+
+The fallback reviewer is a new session started by the script: it has no part in the implementation and inherits no
+conversation or reasoning from the author, only the pull request, this file and AGENTS.md. It gets the same prompt,
+evidence requirements and failure list as a cross-provider review. The posted report's first line names the
+reviewer's model and the reason. A fallback review that finds no failure left open satisfies the review requirement,
+and no second review is needed when the preferred provider is available again. The coordinator keeps cross-provider
+review for a change whose complexity, uncertainty or consequences call for it, and then waits. When neither provider
+has the budget, the review waits and other eligible work continues. The fallback never exceeds a provider's budget or
+bypasses the pacing checks.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
 on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes

@@ -37,7 +37,7 @@ class ReviewScript(unittest.TestCase):
                       'edit) touch new-file;; stop) kill -TERM "$PPID";; '
                       'commit) git -c user.name=Test -c user.email=t@ex.org commit -q --allow-empty -m local;; esac',
             "codex": 'while [ "$1" != "-o" ]; do shift; done; echo DONE > "$2"',
-            "gh": 'test "$1" != pr || test "$MODE" != offline',
+            "gh": 'test "$1" != pr || { test "$MODE" != offline && cp "$7" "$HOME/posted.md"; }',
         }.items():
             path = root / name
             path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8", newline="\n")
@@ -46,9 +46,36 @@ class ReviewScript(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, text=True).strip()
 
-    def launch(self, agent="claude", mode=""):
-        return subprocess.run([SH, "tools/review.sh", agent, "17"], cwd=self.repo, env=dict(self.env, MODE=mode),
-                              text=True, capture_output=True, timeout=30)
+    def launch(self, agent="claude", mode="", extra=()):
+        return subprocess.run([SH, "tools/review.sh", agent, "17", *extra], cwd=self.repo,
+                              env=dict(self.env, MODE=mode), text=True, capture_output=True, timeout=30)
+
+    def first_posted_line(self):
+        return (self.home / "posted.md").read_text().splitlines()[0]
+
+    def test_a_fallback_review_names_its_model_and_reason(self):
+        # Chris, 19 December 2026: a same-provider reviewer may stand in when the other provider is unavailable; the
+        # posted report records the reviewer's model and the reason.
+        result = self.launch("claude", extra=("--fallback", "Codex week over its pacing ceiling"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = self.first_posted_line()
+        self.assertIn("Claude Code CLI (claude-opus-5-5, medium effort)", first)
+        self.assertIn("fallback reviewer from the author's provider (reason: Codex week over its pacing ceiling)",
+                      first)
+        self.assertTrue(first.startswith("Independent review of"), "earlier reviews are found by this prefix")
+        self.assertFalse(self.wt.exists())
+
+    def test_a_normal_review_is_not_marked_as_a_fallback(self):
+        self.assertEqual(self.launch("codex").returncode, 0)
+        self.assertNotIn("fallback", self.first_posted_line())
+
+    def test_a_fallback_without_a_reason_or_a_stray_argument_is_refused(self):
+        for extra in (("--fallback",), ("--fallback", "  "), ("--fallback", "x", "y"), ("--other", "x"), ("x",)):
+            with self.subTest(extra=extra):
+                result = self.launch("claude", extra=extra)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertFalse(self.wt.exists())
+                self.assertFalse((self.home / "posted.md").exists())
 
     def test_success_keeps_report_and_removes_only_the_review_checkout(self):
         for agent in ("claude", "codex"):
