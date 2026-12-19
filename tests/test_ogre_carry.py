@@ -84,6 +84,12 @@ class PricedTrial(unittest.TestCase):
         r = self.run_pull(ps.Ogre(3, stacks=10, age=5), 2)
         self.assertEqual(r.died_at, 2)
 
+    def test_carried_stacks_lapse_at_their_exact_expiry(self):
+        # Gained 29.9 s before the pull, the stacks expire at 0.1 s: a contact then starts again at one stack.
+        state = ps.OgreState(ps.Ogre(3, stacks=20, age=29.9, health=15))
+        state.contact(0.1)
+        self.assertEqual((state.stacks, state.gains), (1, 1))
+
     def test_stacks_older_than_the_duration_add_nothing(self):
         self.assertEqual(self.run_pull(ps.Ogre(3, stacks=10, age=30, health=15), 2).died_at, 2)
 
