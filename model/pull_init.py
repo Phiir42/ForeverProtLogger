@@ -211,6 +211,7 @@ class PullInit(PullState):
         for name, left in start.cooldowns.items():
             key = (self.spells[name].family or name) if name in self.spells else name
             self.ready[key] = max(self.ready.get(key, 0.0), left)
+        self.wrath_before = start.holy_wrath_before
         self.seal = start.seal
         self.seal_lock = False               # set by a policy that keeps the current seal (Priority.wants)
         self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
@@ -341,6 +342,10 @@ class PullInit(PullState):
         self._queue_state_changes()
         self._plan_movement()
         self._queue_mobs()
+        if self.wrath_before:
+            # After the first arrivals, which were pushed before it: the enemies there as the pull opens are the pack
+            # the cast pulled.
+            self.schedule(min((m.arrive for m in self.mobs), default=0.0), EV_WAKE, "wrath before")
         for when, amount in encounter.mana_events:
             self.schedule(when, EV_MANA, amount)
         if self.healer:

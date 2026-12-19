@@ -94,6 +94,10 @@ if TYPE_CHECKING:
 
         mana: float
         max_mana: float
+        mana_min: float
+        paid: float
+        last_spend: float
+        wrath_before: bool
         mana_gained: dict[str, float]
         wisdom_overflow: float
         ready: dict[str, float]

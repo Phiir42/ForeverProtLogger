@@ -741,7 +741,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
                 continue
             if when + EPS >= self.swap_due:
                 self._swap_aura(when)
-            if not self.over and self.policy is not None and self.engaged:
+            # A Holy Wrath cast before the pull lands before your first choice in it.
+            if not self.over and self.policy is not None and self.engaged and not self.wrath_before:
                 self.policy(self)
         return self._result(end)
 
@@ -895,6 +896,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             self._set_rates()
         elif arg == "melee" and self.swing_waiting:
             self._swing()
+        elif arg == "wrath before":
+            self._holy_wrath_before()
 
     def _retarget(self, i):
         """A recorded change of your melee target to enemy i."""

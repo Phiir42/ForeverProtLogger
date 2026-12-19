@@ -487,6 +487,10 @@ def justice_check(full, key, mana_value, seed, spell):
 
 # Where Holy Wrath can go: ahead of everything, Hammer of Justice's early place, or last. Undead and Demon targets only.
 HOLY_WRATH_PLACES = ("first", "early", "last")
+# Holy Wrath cast before the pull from up to 20 yards (Start.holy_wrath_before), the pull's opening instead of a place
+# in the order: no pushback and no swing during the cast, on the enemies there as the pull opens. The addon offers it
+# before the pull only (RotationAdvice.lua).
+HOLY_WRATH_BEFORE = "before"
 
 
 def with_holy_wrath(order, place):
@@ -504,8 +508,9 @@ def with_holy_wrath(order, place):
 def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None):
     """Holy Wrath's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull. Its
     2 s cast leaves you unable to dodge, parry or block and hits set it back (pull_sim); it hits and stuns every
-    engaged enemy. `exorcism` is (Spell, place) when the band's order uses Exorcism against these enemies: both
-    orders then hold it where the addon puts it. The rule is exorcism_check's."""
+    engaged enemy. The last row casts it before the pull instead (HOLY_WRATH_BEFORE), with the order unchanged.
+    `exorcism` is (Spell, place) when the band's order uses Exorcism against these enemies: every order then holds it
+    where the addon puts it. The rule is exorcism_check's."""
     order, reserve = key
     order = tuple(n for n in order if n not in (ps.HOLY_WRATH, ps.EXORCISM))
     extra = {ps.HOLY_WRATH: spell}
@@ -518,8 +523,10 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None):
     rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
     rows += [measure(typed, (with_holy_wrath(order, place), reserve), mana_value, HAMMER_RUNS, seed)
              for place in HOLY_WRATH_PLACES]
+    before = [(w, (sheet, enc, replace(start, holy_wrath_before=True))) for w, (sheet, enc, start) in typed]
+    rows.append(measure(before, (order, reserve), mana_value, HAMMER_RUNS, seed))
     best = exorcism_choice(rows)
-    place = None if best is None else HOLY_WRATH_PLACES[rows.index(best) - 1]
+    place = None if best is None else (*HOLY_WRATH_PLACES, HOLY_WRATH_BEFORE)[rows.index(best) - 1]
     return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
 
 

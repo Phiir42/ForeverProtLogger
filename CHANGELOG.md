@@ -30,6 +30,15 @@
   (workflow/COORDINATOR.md). Periods log their plan and measured points (`log`, `report`). The PC service records a reading every
   15 minutes in `inputs/auto/usage/`.
 
+## 0.5.151 (2026-12-19)
+
+- Holy Wrath can be cast before the pull. The pull simulator plays a cast made before the pull
+  (`Start.holy_wrath_before`): it lands on the Undead and Demon enemies there as the pull opens, with no pushback and
+  no swing during the cast, costs its mana and starts its cooldown. The PC's Holy Wrath check compares it with the
+  three places in the order, and when a pack size picks it the panel suggests Holy Wrath before the pull against an
+  Undead or Demon target, after the seal. `tools/holy_wrath_casts.py` lists each logged cast against the pushback
+  rule.
+
 ## 0.5.150 (2026-12-18)
 
 - Smelting Pants are kept for smelting and excluded from combat upgrades and loadouts.

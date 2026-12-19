@@ -89,7 +89,8 @@ end
 local function undeadOrder(profile, d)
     local order = profile.priority
     local exorcism = profile.exorcism and d.spells[EXORCISM] and profile.exorcism
-    local wrath = profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
+    -- "before" is a cast before the pull (R.pick), not a place in the order.
+    local wrath = profile.holy_wrath ~= "before" and profile.holy_wrath and d.spells[HOLY_WRATH] and profile.holy_wrath
     if not exorcism and not wrath then return order end
     if not exorcismTarget(d) then return order end
     local cached = withUndead[order]
@@ -879,6 +880,13 @@ function R.pick(profile, d, now)
                 return name
             end
         end
+    end
+    -- Then Holy Wrath from up to 20 yards when the PC's check prefers it cast before the pull on Undead and Demon
+    -- packs (live_encounters.HOLY_WRATH_BEFORE): out of combat no hit sets the cast back.
+    local wrath = not R.pull and pkTarget and d.wrathBefore and d.spells[HOLY_WRATH]
+    if wrath and affordable(wrath) and not onCooldown(HOLY_WRATH, wrath, now) and exorcismTarget(d) then
+        R.reason = "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
+        return HOLY_WRATH
     end
     local hold
     pkDesired = nil

@@ -323,6 +323,48 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickWith("Undead", None, None), "Holy Strike")
         self.assertEqual(g.errors, [])
 
+    def test_holy_wrath_before_the_pull_when_the_check_prefers_it(self):
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            r.casts.seal, r.casts.seal_name = GetTime() + 20, "Seal of Fury"
+            function pickBefore(kind, before, pulling)
+                UnitCreatureType = function() return kind end
+                d.wrathBefore = before
+                r.pull = pulling and {began = GetTime(), reads = {}, attackers = 3} or nil
+                local profile = {kind = "pack", label = "2-4 attackers", priority = {"Holy Shield", "Holy Strike"},
+                                 holy_wrath = "before"}
+                r.casts.shield = GetTime() + 5
+                local pick = r.pick(profile, d, GetTime())
+                r.pull = nil
+                return pick, r.reason
+            end
+        """)
+        pick, reason = g.G.pickBefore("Undead", "2-4 attackers", False)
+        self.assertEqual(pick, "Holy Wrath")
+        self.assertIn("20 yards (2-4 attackers)", reason)
+        self.assertEqual(g.G.pickBefore("Demon", "2-4 attackers", False)[0], "Holy Wrath")
+        self.assertNotEqual(g.G.pickBefore("Beast", "2-4 attackers", False)[0], "Holy Wrath")
+        self.assertNotEqual(g.G.pickBefore("Undead", None, False)[0], "Holy Wrath")
+        # In a pull "before" is no place in the order.
+        self.assertEqual(g.G.pickBefore("Undead", "2-4 attackers", True)[0], "Holy Strike")
+        self.assertEqual(g.errors, [])
+
+    def test_the_table_names_the_pack_sizes_that_cast_holy_wrath_before_the_pull(self):
+        g = self.start()
+        g.lua.execute("""
+            local base = FPLRotationData
+            base.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            base.profiles[3].holy_wrath = "before"
+            base.profiles[4].holy_wrath = "before"
+            base.profiles[2].holy_wrath = "early"
+            Mock.addon.rotation.R.rebuild()
+        """)
+        self.assertEqual(g.ns.rotation.R.d.wrathBefore, "2-4 attackers, 5+ attackers")
+        self.assertEqual(g.errors, [])
+
     def test_exorcism_finds_dungeon_undead_and_demons_by_creature_id_when_the_type_is_hidden(self):
         g = self.start()
         g.lua.execute("""

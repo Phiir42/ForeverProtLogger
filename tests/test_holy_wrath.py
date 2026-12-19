@@ -89,11 +89,64 @@ class HolyWrath(unittest.TestCase):
                            heal_per_second=0)
         cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
         res = le.holy_wrath_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, self.spell, (exorcism, "early"))
-        self.assertEqual(len(res["rows"]), 1 + len(le.HOLY_WRATH_PLACES))
-        self.assertIn(res["place"], (None, *le.HOLY_WRATH_PLACES))
+        self.assertEqual(len(res["rows"]), 2 + len(le.HOLY_WRATH_PLACES))
+        self.assertIn(res["place"], (None, *le.HOLY_WRATH_PLACES, le.HOLY_WRATH_BEFORE))
         self.assertTrue(all(ps.EXORCISM in r["priority"] for r in res["rows"]))
         self.assertNotIn(ps.HOLY_WRATH, res["rows"][0]["priority"])
         self.assertLess(res["rows"][1]["seconds"], res["rows"][0]["seconds"])
+        before, first = res["rows"][-1], res["rows"][1]
+        self.assertNotIn(ps.HOLY_WRATH, before["priority"])      # cast before the pull, not in the order
+        self.assertLess(before["seconds"], res["rows"][0]["seconds"])
+        self.assertLessEqual(before["taken"], first["taken"])    # no swing lands during a cast made before the pull
+
+    def before(self, enc, policy=None, mana=None):
+        start = ps.Start(self.sheet.char["MANA"] if mana is None else mana, holy_wrath_before=True)
+        return one(self.sheet, enc, start=start, policy=policy)
+
+    def test_cast_before_the_pull_lands_as_the_pack_arrives_without_pushback(self):
+        enemies = mobs(2, creature_type="Undead", swing_times=(0.1, 0.4, 0.8)) + mobs(1, creature_type="Beast")
+        r = self.before(ps.Encounter(mobs=enemies, max_seconds=5))
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], 2 * self.hit)
+        self.assertEqual(r.paid, 387)
+        self.assertEqual(r.counts["stuns"], 2)
+        self.assertEqual(r.counts["pushback"], 0.0)
+        self.assertEqual(r.counts["cast_swings"], 0)
+        self.assertNotIn(ps.HOLY_WRATH, [n for _, n in r.casts])
+
+    def test_cast_before_the_pull_misses_enemies_that_join_later(self):
+        enemies = mobs(1, creature_type="Undead") + mobs(1, creature_type="Undead", arrive=3.0)
+        r = self.before(ps.Encounter(mobs=enemies, max_seconds=5))
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], self.hit)
+        late = self.before(ps.Encounter(mobs=mobs(2, creature_type="Undead", arrive=1.5), max_seconds=5))
+        self.assertAlmostEqual(late.damage_by_source["holy_wrath"], 2 * self.hit)    # the pack opens late
+
+    def test_cast_before_the_pull_starts_the_cooldown_and_costs_its_mana_once(self):
+        enc = ps.Encounter(mobs=mobs(creature_type="Undead", leave=70.0, swing=0.0, hp=10 ** 6), max_seconds=70)
+        r = self.before(enc, policy=self.policy)
+        self.assertEqual([t for t, n in r.casts if n == ps.HOLY_WRATH], [60.0])
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], 2 * self.hit)
+        plain = one(self.sheet, enc, policy=self.policy)
+        self.assertAlmostEqual(r.paid, plain.paid)          # two casts either way within 70 s
+
+    def test_cast_before_the_pull_needs_an_undead_or_demon_and_the_spell(self):
+        enc = ps.Encounter(mobs=mobs(creature_type="Beast"), max_seconds=5)
+        self.assertEqual(self.before(enc).damage_by_source["holy_wrath"], 0)
+        no_spell = replace(self.sheet, spells={k: v for k, v in self.sheet.spells.items() if k != ps.HOLY_WRATH})
+        start = ps.Start(self.sheet.char["MANA"], holy_wrath_before=True)
+        r = one(no_spell, ps.Encounter(mobs=mobs(creature_type="Undead"), max_seconds=5), start=start)
+        self.assertEqual(r.damage_by_source["holy_wrath"], 0)
+
+    def test_without_the_flag_nothing_changes(self):
+        enc = ps.Encounter(mobs=mobs(2, creature_type="Undead"), max_seconds=8)
+        a = one(self.sheet, enc, start=ps.Start(self.sheet.char["MANA"]), policy=self.policy)
+        b = one(self.sheet, enc, start=ps.Start(self.sheet.char["MANA"], holy_wrath_before=False), policy=self.policy)
+        self.assertEqual((a.threat, a.taken, a.paid), (b.threat, b.taken, b.paid))
+
+    def test_stun_before_the_pull_delays_the_first_swings(self):
+        enc = ps.Encounter(mobs=mobs(creature_type="Undead", swing_times=(0.5, 1.5, 3.0)), max_seconds=4)
+        with_wrath = self.before(enc)
+        without = one(self.sheet, enc)
+        self.assertLess(with_wrath.taken["melee"], without.taken["melee"])
 
 
 if __name__ == "__main__":

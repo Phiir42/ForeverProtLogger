@@ -285,6 +285,13 @@ function R.rebuild()
         end
         table.sort(new)
     end
+    -- The pack sizes whose check prefers Holy Wrath cast before the pull, for R.pick's line before a pull.
+    local before = {}
+    for _, profile in ipairs(profiles) do
+        if profile.kind == "pack" and profile.holy_wrath == "before" then
+            before[#before + 1] = profile.label
+        end
+    end
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
@@ -292,6 +299,7 @@ function R.rebuild()
         ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
         zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes, prepull_seal = base.prepull_seal,
         prepull_bands = base.prepull_bands, dungeon_tips = base.dungeon_tips,
+        wrathBefore = #before > 0 and table.concat(before, ", ") or nil,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     if R.cleanseOverlay and R.cleanseOverlay.started then pcall(R.cleanseOverlay.refresh) end
