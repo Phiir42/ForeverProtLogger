@@ -65,16 +65,32 @@ def paused():
 
 def period(at):
     now = datetime.fromtimestamp(at)
-    target = usage.checkpoint_target(now)
-    return f"{now.date()}-{target[0]}" if target else None
+    # The Claude Project runs eight minutes before each hour listed here (workflow/COORDINATOR.md).
+    for hour in (21, 17, 13, 9):
+        if now.hour * 60 + now.minute >= hour * 60 - 8:
+            return f"{now.date()}-{hour}"
+    return None
 
 
-def readings(at):
-    rows = usage.load(meter_dir() / "readings.jsonl")
+def samples():
+    return usage.load(meter_dir() / "readings.jsonl")
+
+
+def log_period(rows, at, event, text, plan):
+    latest = {row["provider"]: row for row in sorted(rows, key=lambda row: row["t"])}
+    usage.append_period(meter_dir() / "periods.jsonl", event, text, plan,
+                        datetime.fromtimestamp(at), list(latest.values()))
+
+
+def readings(at, rows):
     data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused())
     for info in data["providers"].values():
         if info.pop("last_error", None) is not None:
             info.update(allowed=0, why="latest reading failed")
+        elif info["allowed"] and info["spent_today"] is None:
+            info.update(allowed=0, why="no reading before midnight")
+        elif info["allowed"] and not period(at):
+            info.update(allowed=0, why="before first checkpoint")
     return data
 
 
@@ -91,13 +107,15 @@ def reserve(db, key, owner, codex, claude, at):
             raise ValueError("Paused or existing assignment. Check status first")
         if db.execute("SELECT 1 FROM tasks WHERE key=? OR period=?", (key, period(at))).fetchone():
             raise ValueError("Task or checkpoint already taken")
-        providers = readings(at)["providers"]
+        rows = samples()
+        providers = readings(at, rows)["providers"]
         for who, amount in costs.items():
             if not 0 <= amount <= providers[who]["allowed"]:
                 raise ValueError(f"{who} budget unavailable or insufficient")
         state = "running" if owner == "codex" else "claimed"
         db.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",
                    (key, owner, period(at), state, codex, claude, datetime.fromtimestamp(at).isoformat()))
+        log_period(rows, at, "start", key, costs)
 
 
 def finish(db, key, state):
@@ -106,6 +124,7 @@ def finish(db, key, state):
                              (state, key))
         if updated.rowcount != 1:
             raise ValueError("No matching assignment to close. Never release a running worker")
+        log_period(samples(), time.time(), "end", state, {})
 
 
 def worktree(key):
@@ -158,7 +177,7 @@ def refresh():
 
 def status(db):
     at = time.time()
-    out = readings(at)
+    out = readings(at, samples())
     taken = db.execute("SELECT key FROM tasks WHERE period=?", (period(at),)).fetchone()
     recent = db.execute("SELECT key,owner,state FROM tasks ORDER BY rowid DESC LIMIT 5")
     out.update(period=period(at), period_task=taken[0] if taken else None, active=active(db),
@@ -203,6 +222,7 @@ def main(args):
             print(json.dumps(dict(paused=paused(), active=active(db))))
             return
         if action == "finish":
+            refresh()
             finish(db, args.key, args.state)
         if action == "status" and args.fresh:
             refresh()

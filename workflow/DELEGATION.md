@@ -34,7 +34,9 @@ and cost estimates in its database. Never infer account usage from tokens or rea
 
 Use one of the following examples, with an actual ID, estimate and scope. A transaction admits at most
 one open assignment and one new assignment per checkpoint across both providers. A completed or cancelled
-ID cannot be reused. Continue existing work in its original thread or worktree. Do not assign it twice.
+ID cannot be reused. The reservation logs the plan with the meter. Closing it records the result and
+the latest account readings for `python tools/usage_meter.py report`. Do not also log the period by hand.
+Continue existing work in its original thread or worktree. Do not assign it twice.
 
 For work handled by Claude, reserve before beginning. This command never starts a Claude session.
 

@@ -30,7 +30,7 @@ class Coordinator(unittest.TestCase):
 
     def record(self, who="codex", used=31, at=NOW, **extra):
         with (self.root / "readings.jsonl").open("a") as f:
-            print(c.json.dumps(dict(provider=who, week=used, t=at, **extra)), file=f)
+            print(c.json.dumps(dict(provider=who, week=used, t=at, resets_at=NOW+4.8*86400, **extra)), file=f)
 
     def prime(self):
         for who in ("codex", "claude"):
@@ -38,9 +38,9 @@ class Coordinator(unittest.TestCase):
             self.record(who, at=NOW-1)
 
     def test_scheduled_windows_include_the_first_eight_minutes(self):
-        for hour, points in ((9, 3), (13, 6), (17, 9), (21, 12)):
+        for hour in (9, 13, 17, 21):
             start = datetime(2026, 12, 18, hour-1, 52)
-            self.assertEqual(u.checkpoint_target(start), (hour, points))
+            self.assertEqual(c.period(start.timestamp()), f"2026-12-18-{hour}")
             self.assertNotEqual(c.period(start.timestamp()-60), c.period(start.timestamp()))
             self.assertEqual(c.period(start.timestamp()), c.period(start.timestamp()+480))
 
@@ -49,6 +49,17 @@ class Coordinator(unittest.TestCase):
                       rateLimits=dict(primary=dict(windowDurationMins=10080, usedPercent=33)))
         with self.assertRaises(ValueError):
             u.parse_codex(result)
+
+    def test_claim_and_finish_feed_one_shared_period_report(self):
+        self.prime()
+        c.reserve(self.db, "reports", "claude", 0.5, 1, NOW)
+        self.record("claude", 32)
+        c.finish(self.db, "reports", "done")
+        rows = [c.json.loads(line) for line in (self.root / "periods.jsonl").read_text().splitlines()]
+        self.assertEqual([row["event"] for row in rows], ["start", "end"])
+        report, = u.periods_today(rows, datetime.fromtimestamp(NOW))
+        self.assertEqual(report["planned"], {"claude": 1, "codex": 0.5})
+        self.assertEqual(report["measured"], {"claude": 1, "codex": 0})
 
     def test_first_day_does_not_launch_a_model(self):
         (self.root / "enabled").touch()
