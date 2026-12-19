@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.151 (2026-12-19)
+
+- A worn item's tooltip no longer offers Smelting Pants as its best upgrade when the score table predates
+  the smelting rule.
+
 ## 2026-12-19
 
 - Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from
