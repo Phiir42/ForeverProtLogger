@@ -1,14 +1,42 @@
 """Which parts of the repository a change touches, for the CI workflow's job conditions.
 
-Prints `python=true|false` and `lua=true|false` lines for $GITHUB_OUTPUT. lua: a file under addon/ or .luacheckrc
-changed. python: any other file changed outside docs/ and the Markdown files (code, tests, config, the workflow
-itself). When the base commit is missing (a new branch, a force push) or git can't compare, both are true, so the
-full set of jobs runs."""
+Prints `python=true|false`, `lua=true|false` and `score_build=true|false` lines for $GITHUB_OUTPUT. lua: a file under
+addon/ or .luacheckrc changed. python: any other file changed outside docs/ and the Markdown files (code, tests,
+config, the workflow itself). score_build: some changed file is outside SCORE_SAFE, so the pull request needs the
+before/after score comparison (AGENTS.md, "Fixing bugs"). When the base commit is missing (a new branch, a force push)
+or git can't compare, all three are true, so the full set of jobs runs and the comparison stays required.
+
+With --summary it prints the score comparison verdict and any capture or serialization Lua in Markdown instead, for
+$GITHUB_STEP_SUMMARY."""
 import subprocess
 import sys
 
 DOCS = ("docs/",)
 LUA = ("addon/",)
+ADDON = "addon/ForeverProtLogger/"
+# The files known not to reach the score build, which runs only Python on config and recorded inputs and never the
+# addon (Chris, 19 December 2026). An allowlist rather than a list of model folders, because config files and other
+# inputs also change scores; a file not named here keeps the comparison.
+DOC_FOLDERS = ("docs/", "workflow/")
+# Addon files that write what the PC pipeline reads (snapshots, pulls, self-checks, the rotation's pull records). A
+# change to one is checked against the pipeline's readers (tests/test_fpl_export.py, test_addon_records.py,
+# test_self_checks*.py) as well as the mock tests.
+CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Rotation.lua", "RotationEvents.lua",
+                                          "SelfCheck.lua", "SnapshotStore.lua", "Snapshots.lua", "Workarounds.lua"))
+
+
+def score_safe(name: str) -> bool:
+    """True for a path that can't change the score build: addon Lua, the TOC, tests or documentation."""
+    if name.startswith(ADDON) and "/" not in name[len(ADDON):]:
+        return name.endswith((".lua", ".toc"))
+    if name.startswith("tests/") or name.startswith(DOC_FOLDERS):
+        return True
+    return "/" not in name and name.endswith(".md")
+
+
+def capture(names: list[str]) -> list[str]:
+    """The changed addon files that write data the pipeline reads."""
+    return [n for n in names if n in CAPTURE]
 
 
 def parts(names: list[str]) -> dict[str, bool]:
@@ -16,7 +44,7 @@ def parts(names: list[str]) -> dict[str, bool]:
     lua = any(n.startswith(LUA) or n == ".luacheckrc" for n in names)
     python = any(not (n.startswith(LUA) or n.startswith(DOCS) or n.endswith(".md") or n == ".luacheckrc")
                  for n in names)
-    return {"python": python, "lua": lua}
+    return {"python": python, "lua": lua, "score_build": not all(score_safe(n) for n in names)}
 
 
 def changed(base: str) -> list[str] | None:
@@ -27,9 +55,28 @@ def changed(base: str) -> list[str] | None:
     return result.stdout.split() if result.returncode == 0 else None
 
 
+def summary(names: list[str] | None) -> str:
+    """Markdown for the job summary: whether the score comparison is needed, and capture files that changed."""
+    if names is None:
+        return "Score comparison: required (the changed files could not be listed).\n"
+    if parts(names)["score_build"]:
+        lines = ["Score comparison: required (a changed file is outside the allowlist in tools/changed_parts.py)."]
+    else:
+        lines = ["Score comparison: not needed (only addon Lua, the TOC, tests and documentation changed). Independent "
+                 "review, the full suite, ruff, luacheck and tests/measure_scenarios.py still apply."]
+    found = capture(names)
+    if found:
+        lines.append("Capture or serialization Lua changed (" + ", ".join(found) + "): check the pipeline's readers.")
+    return "\n\n".join(lines) + "\n"
+
+
 def main() -> None:
-    names = changed(sys.argv[1] if len(sys.argv) > 1 else "")
-    found = parts(names) if names is not None else {"python": True, "lua": True}
+    args = [a for a in sys.argv[1:] if a != "--summary"]
+    names = changed(args[0] if args else "")
+    if "--summary" in sys.argv[1:]:
+        print(summary(names), end="")
+        return
+    found = parts(names) if names is not None else {"python": True, "lua": True, "score_build": True}
     for key, value in found.items():
         print(f"{key}={'true' if value else 'false'}")
 

@@ -20,7 +20,16 @@ class ChangeGuard(unittest.TestCase):
         self.assertEqual(cg.missing_tests(["pipeline/a.py"], ["No-test-change:   "]), ["pipeline/a.py"])
 
     def test_other_files_need_nothing(self):
-        self.assertEqual(cg.missing_tests(["docs/x.md", "addon/ForeverProtLogger/Core.lua", "model/x.yaml"], []), [])
+        self.assertEqual(cg.missing_tests(["docs/x.md", "addon/ForeverProtLogger/ForeverProtLogger.toc",
+                                           "model/x.yaml"], []), [])
+
+    def test_addon_lua_needs_a_test_change_too(self):
+        # Lua that changes advice, score display or combat cues ships with a regression test of the changed behaviour
+        # (Chris, 19 December 2026); the mock client tests are the only check that runs it.
+        lua = "addon/ForeverProtLogger/ItemScores.lua"
+        self.assertEqual(cg.missing_tests([lua, "CHANGELOG.md"], ["Fix it"]), [lua])
+        self.assertEqual(cg.missing_tests([lua, "tests/test_item_scores.py"], [""]), [])
+        self.assertEqual(cg.missing_tests([lua], ["Comment\n\nNo-test-change: comment only"]), [])
 
 
 class ChangedPaths(unittest.TestCase):

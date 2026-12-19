@@ -161,6 +161,14 @@ the pull request opening, and small changes merged within 15 minutes.
   the diff, with no independent review and no score build. Full route: a change to the advice, a score or the addon's
   Lua gets the independent review and one before/after score build. A Python change under `model/` or `pipeline/`
   takes the light route only when the before/after build shows identical tables; say so in the pull request.
+- A full-route pull request whose every changed file is addon Lua, the TOC, a test or documentation skips the score
+  build, because the build runs only Python on config and inputs and can't detect a Lua failure (Chris, 19 December
+  2026). The allowlist is `score_safe` in `tools/changed_parts.py`, and CI's `changes` job prints the verdict; any
+  other file keeps the comparison, and so does any doubt. Independent review, the full suite, ruff, luacheck,
+  `tests/measure_scenarios.py` and the applicable in-game self-checks still apply. Lua that changes live advice,
+  score display or combat cues ships with a regression test that runs the changed behaviour (`tests/change_guard.py`
+  refuses Lua without a test change). Lua that changes what the addon records is checked against the pipeline's
+  readers (`test_addon_records.py`, `test_fpl_export.py`, the self-check tests); the verdict names those files.
 - Run before/after score comparisons locally on the PC with `tools/score_compare.py` and the same staged
   inputs for both commits. Keep the stage and output under the ignored `inputs/local-comparisons/` folder.
   Keep logs, saves, generated tables and private comparisons off GitHub and out of cloud sessions.
@@ -177,8 +185,8 @@ the pull request opening, and small changes merged within 15 minutes.
   the same kind of bug in the rest of the mechanic, not only the reported case.
 - When a part of a pull request keeps failing review, take it out into its own pull request instead of patching it
   again.
-- CI refuses a pull request that changes Python under `model/` or `pipeline/` without changing a file under `tests/`,
-  unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
+- CI refuses a pull request that changes Python under `model/` or `pipeline/`, or Lua under `addon/`, without changing
+  a file under `tests/`, unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
 - Run the before/after score build once per pull request, on the head the review passed.
 
 ## Review

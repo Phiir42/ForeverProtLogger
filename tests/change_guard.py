@@ -1,9 +1,11 @@
-"""Refuse a pull request that changes the model or the scripts without changing a test.
+"""Refuse a pull request that changes the model, the scripts or the addon's Lua without changing a test.
 
 A bug fix starts with a test that fails without it, and a changed mechanic ships with tests of its invariants
-(AGENTS.md, "Fixing bugs"). A change to Python under model/ or pipeline/ with no change under tests/ fails unless a
-commit message in the range has a line "No-test-change: <reason>", for example a comment or docstring edit. The
-reviewer checks the reason.
+(AGENTS.md, "Fixing bugs"). Lua that changes advice, score display or combat cues ships with a regression test of the
+changed behaviour, because the mock client tests are the only check that runs it (Chris, 19 December 2026). A change to
+Python under model/ or pipeline/, or to Lua under addon/, with no change under tests/ fails unless a commit message in
+the range has a line "No-test-change: <reason>", for example a comment or docstring edit. The reviewer checks the
+reason.
 
     python tests/change_guard.py BASE_COMMIT
 """
@@ -13,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ("model/", "pipeline/")
+ADDON = "addon/"
 TRAILER = "No-test-change:"
 
 
@@ -33,9 +36,10 @@ def changes(base, root=ROOT):
 
 
 def missing_tests(paths, messages):
-    """The changed code files when paths change Python under CODE, nothing under tests/, and no message in messages
-    has a TRAILER line with a reason; otherwise []."""
-    code = [p for p in paths if p.startswith(CODE) and p.endswith(".py")]
+    """The changed code files when paths change Python under CODE or Lua under ADDON, nothing under tests/, and no
+    message in messages has a TRAILER line with a reason; otherwise []."""
+    code = [p for p in paths
+            if (p.startswith(CODE) and p.endswith(".py")) or (p.startswith(ADDON) and p.endswith(".lua"))]
     if not code or any(p.startswith("tests/") for p in paths):
         return []
     for message in messages:
