@@ -32,7 +32,17 @@ Deferred, not started:
   `undeadOrder` never reached `exorcismTarget` in combat, although the mock does with the same table. A read goes
   into the pull only while `R.pull` is set, and R.pick does not run while `R.lost` is set (a secret cast unit or
   spell ID in `Rotation.lua`). Read the stored pulls' `cast_unit`, `cast_id` and other read statuses, the profile
-  labels, and whether RotationData.lua and the live spellbook held Exorcism, before changing code.
+  labels, and whether RotationData.lua and the live spellbook held Exorcism, before changing code. Read on
+  19 December (save of 01:53 local, counts only): the save keeps the last 20 pulls, 17 of them Sunken Temple, all on
+  addon 0.5.150 with snapshot 293. None read creature_type, creature_type_id or exorcism_range; no read is error,
+  missing or lost; cast_id is plain on 16 and absent on 1; there is no cast_unit key. 14 pulls carry the label
+  "1 attacker" with 1 to 6 attackers counted (6 on 3 pulls) and 3 "Single boss". The spellbook held Exorcism Ranks 1
+  to 5 by that name. Snapshot 293's table is no longer on the PC (the installed one is 301, with Exorcism "early" on
+  1 and 2-4 attackers); the table read from the PC earlier in the thread gave 293 the same places, so the table does
+  not explain the missing reads. Remaining leads: R.pick's `pkTarget` (hasTarget) false in combat, a profile or plan
+  variant without the place, and why the label stayed "1 attacker" on pulls of 6. The 01:27 instance probe read the
+  target's type and GUID secret and Exorcism's range answer nil (Hammer of Wrath plain true); match that target in
+  the log.
 - Dungeon card. The tips window (`DungeonCard.lua`, `/fpl card`) and the `undead_order`/`exorcism_answer` reads are
   built and tested on 43bcc4b (62 tests in test_dungeon_tips, test_load_order, test_rotation_frame pass, luacheck
   clean) but not pushed: apply `/mnt/project-files/dungeon-card/dungeon-card-on-43bcc4b.patch` (one commit) on
