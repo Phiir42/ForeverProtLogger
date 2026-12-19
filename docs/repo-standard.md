@@ -91,6 +91,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/findings.md`, `docs/parser-validation.md` | Client observations and current measurements. |
 | `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. Older pages are in the archive. |
 | `workflow/COORDINATOR.md` | Coordinator role, work periods, usage pacing and check-ins. |
+| `workflow/DELEGATION.md` | Local usage readings, task claims and Codex worker handoff. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 

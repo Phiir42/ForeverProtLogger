@@ -9,7 +9,9 @@ ordinary conversation never becomes a coordinator just by reading this page.
 1. Read [AGENTS.md](../AGENTS.md), [REVIEW.md](../REVIEW.md), the [roadmap](../ROADMAP.md) and
    [open work](HANDOFF.md) on current master. Consult the [vision](../docs/project-vision.md),
    [repository standard](../docs/repo-standard.md) and [client checks](IN_GAME_CHECKS.md) as needed.
-2. Check the time, both budgets, existing threads, branches, worktrees, open PRs, CI and pending jobs.
+2. Use the [PC delegation guide](DELEGATION.md). Run `python tools/coordinator.py status` on the
+   designated PC. Check the time, both budgets, existing threads, branches, worktrees, open PRs, CI
+   and pending jobs. After choosing work, reserve it once with `claim` for Claude or `delegate` for Codex.
    Check the PC service's last update, refresh and self-checks when available. Distinguish merged,
    installed and verified in game. If another coordinator is active, leave it in charge.
 3. Finish an outstanding fix or review before opening new work. Otherwise choose the smallest useful
@@ -105,7 +107,8 @@ Propose one schedule, a private way to carry readings between runs, a way to pau
 Ask once before enabling recurring work. Prefer one recurring task with the agreed checkpoints where
 supported. Use a single coordinator and avoid overlapping runs.
 The scheduled instruction is "Read workflow/COORDINATOR.md on master. Check for overlap, pause requests
-and available budget first. Continue for one work period only if eligible. Do not reschedule yourself."
+and available budget on the designated PC first. Continue for one work period only if eligible.
+Do not reschedule yourself."
 
 If usage cannot be checked, propose
 manual starts or a reminder instead of recurring implementation. Verify the first run and adjust the
@@ -121,6 +124,7 @@ to revoke access. Obtain Chris's approval before any transfer.
 Paste this once under Project settings > General > Project instructions with ForeverProtLogger attached.
 
 > The project conversation coordinates ForeverProtLogger. Read workflow/COORDINATOR.md and AGENTS.md
-> from current master before dispatching work. Follow the pacing and check-in rules there. Treat each
+> from current master before dispatching work. Use workflow/DELEGATION.md on the connected PC for
+> account readings and a single shared task reservation. Follow the pacing and check-in rules there. Treat each
 > scheduled checkpoint as one bounded work period. Worker and reviewer threads do only their assigned
 > task, including required checks, and never schedule additional work. Do not start work just because a thread opened.
