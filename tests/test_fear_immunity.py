@@ -67,41 +67,52 @@ if __name__ == "__main__":
 
 
 class LongCooldownUses(unittest.TestCase):
-    """Chris, 16 Dec: a long-cooldown trinket use is saved for bosses (item_effects.uses_per_pull)."""
+    """A long-cooldown use follows the whole-run rule (item_effects.USE_POLICY, Chris 19 Dec: saving it for bosses is
+    a habit to test, not a constraint)."""
 
-    def test_long_cooldowns_are_ready_on_bosses_and_unused_on_trash(self):
-        self.assertAlmostEqual(ie.uses_per_pull(600, 70, True), 0.60)
-        self.assertEqual(ie.uses_per_pull(600, 70, False), 0.0)
-        self.assertEqual(ie.uses_per_pull(300, 70, False), 0.0)
+    def test_long_cooldowns_follow_the_measured_rule_by_band(self):
+        self.assertAlmostEqual(ie.uses_per_pull(600, 70, True, kind="area"), 0.184)
+        self.assertAlmostEqual(ie.uses_per_pull(600, 70, False, kind="area", n_mobs=6), 0.196)
+        self.assertEqual(ie.uses_per_pull(600, 70, False, kind="area", n_mobs=1), 0.0)
+        self.assertAlmostEqual(ie.uses_per_pull(450, 70, False, kind="target", n_mobs=3), (0.202 + 0.128) / 2)
+        self.assertAlmostEqual(ie.uses_per_pull(7200, 70, True, kind="defensive"), 0.013)
         self.assertAlmostEqual(ie.uses_per_pull(120, 70, False), 70 / 120)
         self.assertAlmostEqual(ie.uses_per_pull(120, 70, True), 70 / 120)
         self.assertEqual(ie.uses_per_pull(0, 70, True), 0.0)
 
-    def test_boss_readiness_falls_with_the_cooldown(self):
-        self.assertAlmostEqual(ie.boss_ready(300), 0.77)
-        self.assertAlmostEqual(ie.boss_ready(390), (0.77 + 0.64) / 2)
-        self.assertEqual(ie.boss_ready(7200), ie.BOSS_READY[-1][1])
-        shares = [ie.boss_ready(cd) for cd, _ in ie.BOSS_READY]
-        self.assertEqual(shares, sorted(shares, reverse=True))
-
-    def test_insignia_on_a_boss_and_on_trash(self):
+    def test_bands_and_kinds(self):
+        self.assertEqual([ie.use_band(False, n) for n in (1, 2, 4, 5, 9)], ["1", "2-4", "2-4", "5+", "5+"])
+        self.assertEqual(ie.use_band(True, 7), "boss")
         stats, fear = ie.parse(INSIGNIA)
-        boss = rates(boss=True)
-        ready = ie.boss_ready(stats["cooldown_s"])
-        self.assertAlmostEqual(ie.uptime(stats, boss), ready * 30 / 40)
-        self.assertAlmostEqual(ie.equivalents(fear, boss)["Threat (%)"], 100 * 0.78 * 2.0 * ready * 30 / 40 / 40)
-        trash = rates(boss=False)
-        self.assertEqual(ie.uptime(stats, trash), 0.0)
-        self.assertEqual(ie.equivalents(fear, trash), {})
+        self.assertEqual((ie.use_kind(stats), ie.use_kind(fear)), ("defensive", "defensive"))
+        (cloud,) = ie.parse("Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the "
+                            "cloud suffer 140 Nature damage every 2 sec.  Deals 2 times as much damage to Trolls.  "
+                            "Lasts for 20 sec. (10 Min Cooldown)")
+        self.assertEqual(ie.use_kind(cloud), "area")
+        self.assertEqual(ie.use_kind(dict(kind="stats", stats={"Attack Power": 100})), "target")
 
-    def test_satchel_counts_per_boss_pull(self):
+    def test_rows_fall_with_the_cooldown_on_bosses(self):
+        for kind, rows in ie.USE_POLICY.items():
+            boss = [r[0] for _, r in rows]
+            self.assertEqual(boss, sorted(boss, reverse=True), kind)
+
+    def test_insignia_on_a_boss_and_on_a_big_pack(self):
+        stats, fear = ie.parse(INSIGNIA)
+        for kw, band in ((dict(boss=True), "boss"), (dict(boss=False, n_mobs=6), "5+")):
+            r = rates(**kw)
+            used = ie.policy_uses(600, "defensive", band)
+            self.assertAlmostEqual(ie.uptime(stats, r), used * 30 / 40)
+            self.assertAlmostEqual(ie.equivalents(fear, r)["Threat (%)"], 100 * 0.78 * 2.0 * used * 30 / 40 / 40)
+        single = rates(boss=False, n_mobs=1)
+        self.assertEqual(ie.uptime(stats, single), 0.0)
+        self.assertEqual(ie.equivalents(fear, single), {})
+
+    def test_satchel_counts_by_band(self):
         from model import model_modes as mm
         satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
         boss = mm.use_effect_stats(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=1.0))
+        used = ie.policy_uses(600, "defensive", "boss")
         self.assertEqual((round(boss["Use healing per pull"], 6), round(boss["Use mana per pull"], 6)),
-                         (round(80 * 0.60, 6), round(188 * 0.60, 6)))
-        self.assertEqual(mm.use_effect_stats(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=0.0)),
-                         {"Use healing per pull": 0.0, "Use mana per pull": 0.0})
-        self.assertIn("saved for bosses", mm.use_effect_text(satchel, dict(PULL_INTERVAL=70.0)))
-        self.assertIn("ready for 60% of boss pulls",
+                         (round(80 * used, 6), round(188 * used, 6)))
+        self.assertIn("used on 3% of these pulls by the whole-run rule",
                       mm.use_effect_text(satchel, dict(PULL_INTERVAL=70.0, BOSS_PROFILE=1.0)))

@@ -238,12 +238,55 @@ end
 local OPPORTUNITY = { hit = "hits", attack = "attacks", spell = "spells", struck = "struck", block = "blocks" }
 local FALLBACK = { attack = "attack_chance", spell = "spell_chance", struck = "struck_chance", block = "block_chance" }
 
--- Uses a pull, as item_effects.uses_per_pull: a long cooldown is ready on a boss profile and unused on trash, a
--- shorter one is spread over the pulls. A table without the boss flag or the cutoff spreads every use.
-local function usesPerPull(e, r, d)
+-- Which row of the whole-run use table a use effect follows, as item_effects.use_kind. The addon reads no area
+-- damage use, so damage and other buffs count as uses on your target.
+local DEFENSIVE_STATS = { "Armor", "Stamina", "Health", "Dodge", "Parry", "Block", "Defense", "Resist", "resist",
+    "damage taken" }
+local function useKind(e)
+    if e.kind == "heal" or e.kind == "fear" then return "defensive" end
+    if e.kind == "stats" then
+        for _, stat in ipairs(e.stats or {}) do
+            for _, word in ipairs(DEFENSIVE_STATS) do
+                if stat:find(word, 1, true) then return "defensive" end
+            end
+        end
+    end
+    return "target"
+end
+
+-- The profile's band for the table, as item_effects.use_band.
+local function useBand(r)
+    if (tonumber(r.boss) or 0) > 0 then return "boss" end
+    local n = tonumber(r.n_mobs) or 1
+    return n < 1.5 and "1" or n < 4.5 and "2-4" or "5+"
+end
+
+-- Uses a pull from the table's rows ({cooldown, boss, ["1"], ["2-4"], ["5+"]}), linear between cooldowns, as
+-- item_effects.policy_uses.
+local function policyUses(rows, cooldown, band)
+    local first, last = rows[1], rows[#rows]
+    if cooldown <= first.cooldown then return tonumber(first[band]) or 0 end
+    for i = 2, #rows do
+        local a, b = rows[i - 1], rows[i]
+        if cooldown <= b.cooldown then
+            local x, y = tonumber(a[band]) or 0, tonumber(b[band]) or 0
+            return x + (y - x) * (cooldown - a.cooldown) / (b.cooldown - a.cooldown)
+        end
+    end
+    return tonumber(last[band]) or 0
+end
+
+-- Uses a pull, as item_effects.uses_per_pull: a long cooldown is spent where the whole-run rule spends it
+-- (effect_defaults.use_policy, by the effect's kind and the profile's band), a shorter one is spread over the pulls.
+-- A table without the policy keeps the older rule: ready on a boss profile and unused on trash.
+local function usesPerPull(e, r, d, kind)
     if e.cooldown <= 0 then return 0 end
     local long = tonumber(d.long_use_s)
-    if long and r.boss ~= nil and e.cooldown >= long then return (tonumber(r.boss) or 0) > 0 and 1 or 0 end
+    if long and r.boss ~= nil and e.cooldown >= long then
+        local rows = type(d.use_policy) == "table" and d.use_policy[kind or useKind(e)]
+        if type(rows) == "table" and rows[1] then return policyUses(rows, e.cooldown, useBand(r)) end
+        return (tonumber(r.boss) or 0) > 0 and 1 or 0
+    end
     return math.min(1, (tonumber(r.interval) or 92) / e.cooldown)
 end
 
@@ -279,7 +322,7 @@ local function fearThreat(e, r, d)
     if feared <= 0 or share <= 0 or not e.fear or e.cooldown <= 0 then return 0 end
     local t = tonumber(r.t_pull) or 37
     local long = tonumber(d.long_use_s)
-    local ready = long and r.boss ~= nil and e.cooldown >= long and usesPerPull(e, r, d)
+    local ready = long and r.boss ~= nil and e.cooldown >= long and usesPerPull(e, r, d, "defensive")
         or math.min(1, (tonumber(r.interval) or 92) / (e.cooldown * share))
     return 100 * (tonumber(d.fear_lost_share) or 0) * feared * ready * math.min(1, e.fear / t) / t
 end

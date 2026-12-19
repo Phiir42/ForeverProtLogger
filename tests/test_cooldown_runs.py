@@ -144,6 +144,14 @@ class ReadTest(unittest.TestCase):
         self.assertIn("1 dungeon runs, 2 pulls", text)
         self.assertIn("| hindsight |", text)
 
+    def test_table_gives_uses_per_pull_by_band(self):
+        runs = self.runs(fight_lines())
+        got = cr.table(runs, ["cloud"])["cloud"]
+        self.assertEqual((got["kind"], got["cooldown_s"]), ("area", 600.0))
+        self.assertEqual(set(got["rates"]), set(cr.BANDS))
+        # One visit: the boss pull and the single pull; the policy, fitted on no other visit, uses the cloud once.
+        self.assertEqual(sum(v or 0 for v in got["rates"].values()), 1.0)
+
     def test_defensive_counts_damage_in_its_window(self):
         run = self.runs(fight_lines())[0]
         dmg, surv = cr.realized(cr.SHAPES["defensive"], run, run.pulls[0], 1.0)

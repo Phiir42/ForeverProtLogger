@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.151 (2026-12-19)
+
+- A use effect with a cooldown of 5 minutes or more is no longer counted as saved for bosses. Gear scores and the
+  addon's estimate for items outside the table count it on the share of pulls where the whole-run rule spends it,
+  by the kind of effect (area damage, damage on your target, defensive) and the profile (boss, 1, 2-4, 5+
+  attackers), from 16 recorded dungeon visits (`item_effects.USE_POLICY`, facts `item.long_use_policy`).
+  `item_effects.BOSS_READY` is gone. `pipeline/cooldown_runs.py --table` writes the rates by band.
+
 ## 2026-12-19
 
 - `pipeline/cooldown_runs.py` compares ways of spending a long cooldown over whole recorded dungeon visits:

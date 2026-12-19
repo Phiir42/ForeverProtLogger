@@ -1,8 +1,8 @@
 """When to spend a long cooldown over a whole dungeon run, measured on recorded runs.
 
-The gear scores count a use effect with a cooldown of 5 minutes or more as unused on trash and ready on the share of
-boss pulls model/item_effects.BOSS_READY gives: Chris's habit of saving long cooldowns for bosses. This script tests
-that habit against other ways of choosing the moment, on the dungeon runs in the combat logs.
+Chris's habit is to save long cooldowns for bosses. This script tests that habit against other ways of choosing the
+moment, on the dungeon runs in the combat logs; the estimate policy's uses per pull by band (--table) are
+model/item_effects.USE_POLICY, which the gear scores use.
 
 Each run is read from the log as a timeline: every pull's enemies with their positions, health and death, your
 position, the damage each enemy dealt you and the damage the group dealt each enemy. A use effect has a shape
@@ -98,6 +98,10 @@ SHAPES = {
     # A single-target damage use and a defensive use, both on a 10 min cooldown, for comparison of shapes.
     "target": Shape("single-target damage, 10 min", "target", 600.0, 20.0, 140.0, 2.0),
     "defensive": Shape("20% less damage taken for 20 s, 10 min", "defensive", 600.0, 20.0, 0.20),
+    "target-5m": Shape("single-target damage, 5 min", "target", 300.0, 20.0, 140.0, 2.0),
+    "target-30m": Shape("single-target damage, 30 min", "target", 1800.0, 20.0, 140.0, 2.0),
+    "defensive-5m": Shape("20% less damage taken for 20 s, 5 min", "defensive", 300.0, 20.0, 0.20),
+    "defensive-30m": Shape("20% less damage taken for 20 s, 30 min", "defensive", 1800.0, 20.0, 0.20),
 }
 
 
@@ -526,10 +530,23 @@ def fit(train, cooldown):
     return pick
 
 
-def totals(used, pulls):
-    """Uses, damage, survival and uses by pull kind (boss, trash) of a list of spent steps."""
+BANDS = ("boss", "1", "2-4", "5+")
+
+
+def band(pull):
+    """The pull's profile band: boss, or by the number of enemies in it (1, 2-4, 5+), as the gear scores' profiles."""
+    if pull.boss is not None:
+        return "boss"
+    n = len(pull.enemies)
+    return "1" if n <= 1 else "2-4" if n <= 4 else "5+"
+
+
+def totals(used, run):
+    """Uses, damage, survival, uses by pull kind (boss, trash) and uses by band of a list of spent steps."""
+    bands = collections.Counter(band(run.pulls[s[1]]) for s in used)
     return dict(uses=len(used), damage=sum(s[4] for s in used), survival=sum(s[5] for s in used),
-                boss=sum(1 for s in used if s[2]), trash=sum(1 for s in used if not s[2]), pulls=pulls)
+                boss=sum(1 for s in used if s[2]), trash=sum(1 for s in used if not s[2]), pulls=len(run.pulls),
+                bands=dict(bands))
 
 
 def compare(runs, shape):
@@ -541,12 +558,13 @@ def compare(runs, shape):
         trash, boss = fit(train, shape.cooldown) if train else (0, 0)
         pulls = len(r.pulls)
         out = dict(run=f"{r.zone} {r.log}", pulls=pulls, boss_pulls=sum(p.boss is not None for p in r.pulls),
-                   minutes=(r.pulls[-1].end - r.pulls[0].start) / 60, thresholds=(trash, boss), policies={})
+                   minutes=(r.pulls[-1].end - r.pulls[0].start) / 60, thresholds=(trash, boss), policies={},
+                   bands=dict(collections.Counter(band(p) for p in r.pulls)))
         for name, used in (("boss", play(points[k], shape.cooldown, boss_rule)),
                            ("cooldown", play(points[k], shape.cooldown, cooldown_rule)),
                            ("estimate", play(points[k], shape.cooldown, threshold_rule(trash, boss))),
                            ("hindsight", hindsight(points[k], shape.cooldown))):
-            out["policies"][name] = totals(used, pulls)
+            out["policies"][name] = totals(used, r)
         rows.append(out)
     return rows
 
@@ -591,6 +609,16 @@ def reach_check(runs, radii=(4.4, 5.0, 5.5, 6.0, 7.0)):
             agree += sum(min(n, logged.get(g, 0)) for g, n in got.items())
             missed += sum(1 for g in logged if g not in got)
         out[radius] = (len(uses), logged_n, predicted, agree, missed)
+    return out
+
+
+def band_rates(rows, policy):
+    """Uses per pull in each band over all runs, and the damage a use dealt in it on average."""
+    out = {}
+    for b in BANDS:
+        pulls = sum(r["bands"].get(b, 0) for r in rows)
+        uses = sum(r["policies"][policy]["bands"].get(b, 0) for r in rows)
+        out[b] = uses / pulls if pulls else None
     return out
 
 
@@ -652,12 +680,30 @@ def shape_lines(name, shape, runs):
            + ", ".join(f"{t:g}/{b:g}" if t < 1e11 else f"never/{b:g}" for t, b in
                        (r["thresholds"] for r in rows)) + ".")
     yield ""
+    yield "Uses per pull by band (pulls in each band over all runs in brackets):"
+    yield ""
+    yield "| Policy | " + " | ".join(f"{b} ({sum(r['bands'].get(b, 0) for r in rows)})" for b in BANDS) + " |"
+    yield "|---|" + "---:|" * len(BANDS)
+    for policy in POLICIES:
+        rates = band_rates(rows, policy)
+        yield f"| {policy} | " + " | ".join("-" if v is None else f"{v:.3f}" for v in rates.values()) + " |"
+    yield ""
     yield "| Run | Pulls | Bosses | Minutes | " + " | ".join(f"{p} survival" for p in POLICIES) + " |"
     yield "|---|---:|---:|---:|" + "---:|" * len(POLICIES)
     for r in rows:
         yield (f"| {r['run']} | {r['pulls']} | {r['boss_pulls']} | {r['minutes']:.0f} | "
                + " | ".join(f"{r['policies'][p]['survival']:,.0f}" for p in POLICIES) + " |")
     yield ""
+
+
+def table(runs, shapes):
+    """{shape: {cooldown, kind, rates: estimate policy's uses per pull by band}} for model/item_effects."""
+    out = {}
+    for name in shapes:
+        shape = SHAPES[name]
+        out[name] = dict(kind=shape.kind, cooldown_s=shape.cooldown,
+                         rates=band_rates(compare(runs, shape), "estimate"))
+    return out
 
 
 def report(runs, shapes):
@@ -697,12 +743,15 @@ def main(argv=None):
     p.add_argument("--shapes", default=",".join(SHAPES), help="Comma-separated SHAPES to compare")
     p.add_argument("--min-pulls", type=int, default=8, help="Leave out runs with fewer pulls")
     p.add_argument("--out", help="Write the report here instead of printing it")
+    p.add_argument("--table", help="Also write the estimate policy's uses per pull by band here (JSON)")
     a = p.parse_args(argv)
     ids = bosses()
     # PowerShell passes a wildcard through unexpanded.
     paths = sorted({f for pattern in a.logs for f in (glob.glob(pattern) or [pattern])})
     runs = [r for path in paths for r in read_log(path, a.player, ids) if len(r.pulls) >= a.min_pulls]
     text = report(runs, a.shapes.split(","))
+    if a.table:
+        Path(a.table).write_text(json.dumps(table(runs, a.shapes.split(",")), indent=1) + "\n", encoding="utf-8")
     if a.out:
         Path(a.out).write_text(text + "\n", encoding="utf-8")
     else:

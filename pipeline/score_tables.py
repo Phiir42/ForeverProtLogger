@@ -624,7 +624,8 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
     if consts.get("struck_cooldowns"):
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
     # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
-    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
+    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"],
+                                    use_policy=item_effects.addon_use_policy())
     extra["proc_rates"], extra["line_reasons"] = (item_effects.addon_rates(),
                                                   line_values.line_reasons(fpl_sv.level_of(snap)))
     return extra

@@ -47,6 +47,21 @@ model assumes (5,600). It dealt 2.8 times the habit's damage, outside two standa
 | single target 140 every 2 s, 10 min | 2,361 | +1,994 ± 2,271 | +6,160 ± 9,113 | 18,377 |
 | 20% less damage taken for 20 s, 10 min | 8,055 | +8,243 ± 7,782 | - | 31,717 |
 
+The estimate policy's uses per pull by band (pulls: 76 boss, 51 of one attacker, 94 of 2-4, 148 of 5+), which
+`model/item_effects.USE_POLICY` holds:
+
+| Shape | Boss | 1 | 2-4 | 5+ |
+|---|---:|---:|---:|---:|
+| area, 5 min | 0.329 | 0 | 0.011 | 0.297 |
+| area, 10 min | 0.184 | 0 | 0.011 | 0.196 |
+| area, 30 min | 0.158 | 0 | 0 | 0.014 |
+| target, 5 min | 0.224 | 0.118 | 0.202 | 0.284 |
+| target, 10 min | 0.132 | 0.039 | 0.128 | 0.169 |
+| target, 30 min | 0.079 | 0 | 0.064 | 0.068 |
+| defensive, 5 min | 0.105 | 0 | 0.117 | 0.230 |
+| defensive, 10 min | 0.026 | 0 | 0.053 | 0.155 |
+| defensive, 30 min | 0.013 | 0 | 0.011 | 0.074 |
+
 What this says: for an area use on a 5 or 10 minute cooldown, saving it for bosses loses most of its damage and
 threat, because bosses are single targets and the big trash packs stand on Chris; the gain in survival is too
 small to measure on 16 visits. On a 30 minute cooldown the habit and the estimate policy tie. A defensive use is
