@@ -15,6 +15,7 @@ from the launcher down while the launcher still runs, and the process group on o
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -27,7 +28,7 @@ END_WAIT_S = 30
 
 def end_tree(proc: subprocess.Popen) -> None:
     """End proc and every process below it. Safe to call on a process that has already exited."""
-    if os.name == "nt":
+    if sys.platform == "win32":
         try:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
                            creationflags=NO_WINDOW, timeout=END_WAIT_S)
@@ -59,10 +60,10 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
     """subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout) that
     ends the whole process tree on a timeout. Raises subprocess.TimeoutExpired, with the output written so far, only
     after the tree was told to end; it never waits on a process that outlives the one it started."""
-    posix = {} if os.name == "nt" else {"start_new_session": True}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, cwd=cwd, env=None if env is None else dict(env), stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=err, creationflags=creationflags, **posix)
+                                stdout=out, stderr=err, creationflags=creationflags,
+                                start_new_session=sys.platform != "win32")   # Windows ignores it
         try:
             code = proc.wait(timeout)
         except subprocess.TimeoutExpired:
