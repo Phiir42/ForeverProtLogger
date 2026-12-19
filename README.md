@@ -2,7 +2,7 @@
 
 A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md), the [roadmap](ROADMAP.md) and the [project handoff](workflow/HANDOFF.md).
+The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md), the [roadmap](ROADMAP.md) and the [project handoff](workflow/HANDOFF.md). For ongoing work, see the [coordinator instructions](workflow/COORDINATOR.md).
 
 ## Status
 
@@ -22,7 +22,7 @@ tests/                     Lua 5.1 mock of the Forever client, addon tests, scri
 docs/                      user-guide.md, pc-tools.md, tools/, addon-design.md, savedvariables-schema.md, findings.md,
                            parser-validation.md, repo-standard.md, project-vision.md, prompt.md,
                            facts.md, model/ (model docs), probe/ (raw probe output)
-workflow/                  HANDOFF.md (open work), IN_GAME_CHECKS.md
+workflow/                  COORDINATOR.md, HANDOFF.md (open work), IN_GAME_CHECKS.md
 .github/workflows/         tests.yml: tests and linters on pushes to master and on pull requests
 inputs/                    local exports, tables and reports (generated, gitignored)
 ```

@@ -59,8 +59,8 @@ Done when:
 
 ## 3. Prepare for level 60 content
 
-Chris is level 52. The dungeons from here to 60 are mostly first visits, which the simulator predicts from
-projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
+Use the latest verified snapshot for Chris's current level. For dungeons he hasn't visited yet, the simulator
+uses projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
 on 5+, because projections pick trash uniformly where the real dungeons have mostly elites.
 
 Since 17 December projections draw trash by the classic placements and take the dungeon's ordinary share from them

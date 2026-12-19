@@ -83,9 +83,6 @@ it on each scan becomes costly.
 
 - [PR 409](https://github.com/Phiir42/ForeverProtLogger/pull/409) accepts Water Walking without adding stats.
   Identify its source from a Forever item tooltip or a matching cast before naming a consumable in the facts.
-- Before deleting the rate model, check the remaining callers in `model_modes`, `weights_cli`, `seal_planner`,
-  `consumable_values`, `rotation_calibration` and `talent_path`. Preserve the shared stat steps, resistance,
-  armor and block formulas and the defaults used by the simulator and fixtures.
 
 ## Repository audit, 17 December 2026
 
@@ -98,7 +95,7 @@ Claude thread "Audit the repo and walk Chris through it". Merged: PR 383 (auctio
 
 Open, in order:
 
-1. Retire `model/forever_prot_weights_model.py` after #406. Migrate the following readers before deletion.
+1. Retire `model/forever_prot_weights_model.py` once the following readers have migrated.
    - `model/rotation_calibration.py` measures Holy Shield and Crusader combinations for both
      `rotation_character` and `recorded_casts`. Check refunds, absorbs and per-cast effects.
    - `pipeline/consumable_values.py` prices ordinary items with general weights and healing separately.
@@ -108,7 +105,7 @@ Open, in order:
    - Check `gear_trials` comparison rows and `fpl_build.load_model`, which loads the model by path.
      `stat_changes` already owns `stat_steps` and the resistance mappings. `ability_formulas` owns
      `armor_constant` and `resist_mean`. Move `block_response` and the remaining sheet and fight defaults.
-     Verify the talent and seal planners and the replay fixtures against the benchmark.
+     Verify `talent_path`, `seal_planner` and the replay fixtures against the benchmark.
    - Before any trial uses steady enemy damage, remove the dependence on extra events in `_continuous_damage`
      and steady healing. Check lowest health and group exposure on identical pulls.
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
