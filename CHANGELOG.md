@@ -2,6 +2,13 @@
 
 ## 2026-12-19
 
+- A refresh step or service command that runs past its time limit now ends every process it started, and the
+  call returns. On Windows `subprocess.run` ended only the venv launcher and then waited without a limit on output
+  pipes that the script's worker processes held open, so a timed-out `build_item_scores.py` kept the watcher, and
+  the checkout lock, waiting until the workers were ended by hand (`pipeline/child_process.py`, used by
+  `fpl_refresh.step` and `fpl_service.run` and `git`).
+- An update that has waited an hour for a running table build is reported in game and in `service.log`, once, and
+  the report clears when the update goes in.
 - Interactive assignments use no fixed budget. The PC records one assignment at a time, tracks usage
   and checks capacity when launching each reviewer.
 - Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from

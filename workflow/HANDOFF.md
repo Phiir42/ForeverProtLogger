@@ -8,6 +8,14 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Process cleanup failures after a timeout, 19 December 2026 (PR 447)
+
+The Codex review of PR 447 found no failure and left one suggestion. `pipeline/child_process.end_tree` ignores a
+`taskkill` that exits nonzero or can't start. It then ends only the process it started, and the processes below that
+one can keep running with nothing recorded. The fix is to return the cleanup's outcome, or add it to the
+`TimeoutExpired` text, and have `fpl_refresh.step` and `fpl_service.run` write it to the build log and `service.log`.
+A test is needed in which `taskkill` fails.
+
 ## Sunken Temple advice with accurate encounters, 19 December 2026 (open)
 
 Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the

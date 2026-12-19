@@ -398,6 +398,58 @@ class Update(unittest.TestCase):
         self.assertEqual((health["ok"], health["note"]), (True, "Code updates resumed."))
         self.assertEqual(state, {})
 
+    def test_an_update_held_by_a_build_that_does_not_end_is_reported_once_and_cleared_when_it_goes_in(self):
+        (self.dev / "pipeline").mkdir()
+        first = self.commit("pipeline/x.py", "x = 1\n")
+        stopped, state = [], {}
+        health = fs.WORK / "health-update.json"
+
+        def check(at):
+            with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]), \
+                    mock.patch.object(fs.time, "time", return_value=at), self.assertRaises(fs.UpdateWaiting):
+                fs.update(self.tmp, state, lambda: stopped.append(True))
+        check(1000.0)
+        self.assertFalse(health.exists())
+        newer = self.commit("pipeline/x.py", "x = 2\n")       # a newer commit doesn't restart the clock
+        check(1000.0 + fs.service_health.STALE_S - 1)
+        self.assertFalse(health.exists())
+        check(1000.0 + fs.service_health.STALE_S)
+        check(1000.0 + fs.service_health.STALE_S + 60)
+        reported = json.loads(health.read_text(encoding="utf-8"))
+        self.assertIs(reported["ok"], False)
+        self.assertIn(f"No code updates for 1 h: {newer[:7]} waits for a table build", reported["note"])
+        self.assertEqual((fs.WORK / "service.log").read_text(encoding="utf-8").count("No code updates"), 1)
+        self.assertNotEqual(first, newer)
+        self.assertEqual(self.update(state), [True])             # the build ended: the update goes in
+        self.assertEqual(self.head(), newer)
+        reported = json.loads(health.read_text(encoding="utf-8"))
+        self.assertEqual((reported["ok"], reported["note"]), (True, f"Installed {newer[:7]}."))
+        for key in ("waiting", "waiting_since", "waiting_reported"):
+            self.assertNotIn(key, state)
+
+    def test_one_lasting_problem_clearing_keeps_the_other_reported(self):
+        health = fs.WORK / "health-update.json"
+        state = {}
+        late = 1000.0 + fs.service_health.STALE_S
+        with mock.patch.object(fs.time, "time", return_value=1000.0):
+            fs.report_waiting(state, "a" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        with mock.patch.object(fs.time, "time", return_value=late):
+            fs.report_waiting(state, "a" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        fs.report_blocked(state, None)                # the fetch works again; the build still holds the update
+        self.assertIs(json.loads(health.read_text(encoding="utf-8"))["ok"], False)
+        fs.end_waiting(state)
+        self.assertEqual(json.loads(health.read_text(encoding="utf-8"))["note"], "Code updates resumed.")
+        with mock.patch.object(fs.time, "time", return_value=1000.0):
+            fs.report_waiting(state, "b" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        with mock.patch.object(fs.time, "time", return_value=late):
+            fs.report_waiting(state, "b" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        fs.end_waiting(state)                          # the build ended; the fetch still fails
+        self.assertIs(json.loads(health.read_text(encoding="utf-8"))["ok"], False)
+
     def test_a_rejected_update_is_reported_to_the_game(self):
         target = self.commit("t_fast.py", FAIL)
         self.update({})

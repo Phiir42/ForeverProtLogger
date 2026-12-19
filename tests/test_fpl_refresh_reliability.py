@@ -46,7 +46,7 @@ class RefreshFiles(unittest.TestCase):
                                               snapshots=mock.Mock(return_value=[snap]),
                                               pick_snapshot=mock.Mock(return_value=snap),
                                               level_of=lambda s: s["level"]))
-        self.process = self.enterContext(mock.patch.object(fr.subprocess, "run", side_effect=self.build))
+        self.process = self.enterContext(mock.patch.object(fr.child_process, "run", side_effect=self.build))
 
     @staticmethod
     def build(argv, **kw):
@@ -369,7 +369,7 @@ class RefreshFiles(unittest.TestCase):
         self.assertIs(health["ok"], True)
         self.sv.write_text("second save")
         failing = mock.Mock(returncode=1, stdout="", stderr="boom")
-        with mock.patch.object(fr.subprocess, "run", return_value=failing):
+        with mock.patch.object(fr.child_process, "run", return_value=failing):
             failures = fr.NO_FAILURES
             for _ in range(fr.RETRIES + 1):
                 seen, failures = self.check(failures)
