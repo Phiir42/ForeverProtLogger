@@ -80,6 +80,10 @@ class PullInit(PullState):
         if self.item_procs:
             self.rng_items = random_stream(seed, "items")
             self.item_ready = [0.0] * len(self.item_procs)
+        # Its own stream: a summoned guardian's rolls leave every other roll as it was without it.
+        self.summons = []
+        if any(p.guardian for p in self.item_procs):
+            self.rng_guardian = random_stream(seed, "guardian")
         # Its own stream: a group member's Thorns leaves every other roll as it was without it.
         self.thorns = self.enc.thorns
         if self.thorns:
@@ -201,6 +205,8 @@ class PullInit(PullState):
         self.paid = 0.0
         self.last_spend = -start.since_spend if start.since_spend is not None else -math.inf
         self.gcd_ready = start.gcd_left
+        if self.item_procs:
+            self.item_ready = [max(0.0, start.item_cooldowns.get(p.name, 0.0)) for p in self.item_procs]
         self.ready = {}
         for name, left in start.cooldowns.items():
             key = (self.spells[name].family or name) if name in self.spells else name

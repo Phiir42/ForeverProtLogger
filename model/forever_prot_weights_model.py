@@ -407,7 +407,7 @@ class _Profile:
                                               # MOVE_PCT / (MOVE_PCT + MOVE) as long
         # Item effects (model/item_effects.py), a swap's change only: proc damage per second by school, a change to
         # incoming damage and to all threat in percent, and armor taken off the enemies.
-        base['IDMG_PHYS'] = base['IDMG_HOLY'] = base['IDMG_MAGIC'] = 0.0
+        base['IDMG_PHYS'] = base['IDMG_HOLY'] = base['IDMG_MAGIC'] = base['IDMG_GUARD'] = 0.0
         base['INC_PCT'] = base['THREAT_PCT'] = base['ENEMY_ARMOR'] = 0.0
         for sch in RES_SCHOOLS:
             base['RES_' + sch] = c.get('RES_' + sch) or 0
@@ -639,10 +639,11 @@ class _Profile:
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
                     holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
-        if st['IDMG_PHYS'] or st['IDMG_HOLY'] or st['IDMG_MAGIC']:
+        if st['IDMG_PHYS'] or st['IDMG_HOLY'] or st['IDMG_MAGIC'] or st['IDMG_GUARD']:
             # Item procs: physical damage passes the enemies' armor; Holy takes both of Righteous Fury's bonuses and
-            # other schools the all-damage one, as Touch of the Grave (threat_multipliers in pull_rules.py).
-            dmg['item_effects'] = st['IDMG_PHYS'] * ao + st['IDMG_HOLY'] + st['IDMG_MAGIC']
+            # other schools the all-damage one, as Touch of the Grave (threat_multipliers in pull_rules.py). A summoned
+            # guardian's damage (already through armor, model/guardians.py) makes no threat of yours.
+            dmg['item_effects'] = st['IDMG_PHYS'] * ao + st['IDMG_HOLY'] + st['IDMG_MAGIC'] + st['IDMG_GUARD']
             parts_extra = st['IDMG_PHYS'] * ao * phys + st['IDMG_HOLY'] * holy + st['IDMG_MAGIC'] * phys
         else:
             parts_extra = 0.0
@@ -814,7 +815,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
 
 # Swap names for item effects (model/item_effects.py) and the sheet key each changes.
 ITEM_CHANNELS = {'Item physical damage per s': 'IDMG_PHYS', 'Item Holy damage per s': 'IDMG_HOLY',
-                 'Item magic damage per s': 'IDMG_MAGIC', 'Incoming damage (%)': 'INC_PCT', 'Threat (%)': 'THREAT_PCT',
+                 'Item magic damage per s': 'IDMG_MAGIC', 'Guardian damage per s': 'IDMG_GUARD',
+                 'Incoming damage (%)': 'INC_PCT', 'Threat (%)': 'THREAT_PCT',
                  'Enemy armor': 'ENEMY_ARMOR'}
 
 

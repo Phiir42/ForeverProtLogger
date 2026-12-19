@@ -11,7 +11,8 @@ start times:
   have passed since the last spend), less what you spent between the two pulls in the log (seals, blessings,
   Righteous Fury, Cleanse, a pre-pull Consecration). No drinking is added: Chris pulls on low mana and climbs back
   with Wisdom. The gap is the recorded time from one pull's start to the next less the simulated pull's length.
-- Cooldowns: whatever a pull's casts leave cooling down (Pull.ready) and Forbearance carry over, less the gap.
+- Cooldowns: whatever a pull's casts leave cooling down (Pull.ready), worn item procs' internal cooldowns
+  (Pull.item_ready, such as Dragon's Call's 45 s) and Forbearance carry over, less the gap.
 - Health, seal, Holy Shield and Consecration at the start stay as recorded.
 
 A run is played with the installed advice (switch_trials.Auto over RotationData.lua) and the addon's emergency

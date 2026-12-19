@@ -383,8 +383,9 @@ local function bestUpgrades(cache, slot)
     end
     if index[slot] then return index[slot] end
     local best = {}
-    for _, item in pairs(cache.items) do
-        local scores = type(item) == "table" and item.scores
+    for key, item in pairs(cache.items) do
+        -- A table built before the profession rule can still score profession-only items; skip them here too.
+        local scores = type(item) == "table" and not E.professionOnly(key) and item.scores
         if type(scores) == "table" then
             for i = 1, #cache.profiles do
                 local row = scores[i]

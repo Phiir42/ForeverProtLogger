@@ -1,4 +1,4 @@
-"""PC entry point for one coordinator and one worker. See workflow/COORDINATOR.md."""
+"""PC review availability, pause control and optional task history. See REVIEW.md."""
 import argparse
 from contextlib import closing
 from datetime import datetime
@@ -46,6 +46,11 @@ def connect(folder):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS tasks(key TEXT PRIMARY KEY, owner TEXT, period TEXT UNIQUE,
                                          state TEXT, codex REAL, claude REAL, started TEXT);
+        CREATE TABLE IF NOT EXISTS closing(key TEXT, period TEXT UNIQUE, codex REAL, claude REAL, started TEXT);
+        CREATE TABLE IF NOT EXISTS interactive(key TEXT PRIMARY KEY, request TEXT, codex REAL, claude REAL,
+                                               state TEXT, started TEXT);
+        CREATE TABLE IF NOT EXISTS exceptions(gate TEXT, provider TEXT, key TEXT, authorized TEXT, granted TEXT,
+                                              closed TEXT);
     """)
     return db
 
@@ -65,9 +70,9 @@ def paused():
 
 def period(at):
     now = datetime.fromtimestamp(at)
-    # The Claude Project runs eight minutes before each hour listed here (workflow/COORDINATOR.md).
-    for hour in (21, 17, 13, 9):
-        if now.hour * 60 + now.minute >= hour * 60 - 8:
+    # The Claude Project runs EARLY_MIN minutes before each checkpoint hour (workflow/COORDINATOR.md).
+    for hour in sorted(usage.CHECKPOINT_HOURS, reverse=True):
+        if now.hour * 60 + now.minute >= hour * 60 - usage.EARLY_MIN:
             return f"{now.date()}-{hour}"
     return None
 
@@ -76,29 +81,41 @@ def samples():
     return usage.load(meter_dir() / "readings.jsonl")
 
 
-def log_period(rows, at, event, text, plan):
+def log_period(rows, at, event, text, plan, extra=None):
     latest = {row["provider"]: row for row in sorted(rows, key=lambda row: row["t"])}
     usage.append_period(meter_dir() / "periods.jsonl", event, text, plan,
-                        datetime.fromtimestamp(at), list(latest.values()))
+                        datetime.fromtimestamp(at), list(latest.values()), extra)
+
+
+def schedule_block(info, at):
+    """Why scheduled (autonomous) work may not start now: no reading before midnight, or before the day's first
+    checkpoint. Interactive work Chris asked for is not held to the checkpoints."""
+    return ("no reading before midnight" if info["spent_today"] is None
+            else "before first checkpoint" if not period(at) else "")
 
 
 def readings(at, rows):
     data = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused(),
                            usage.load_periods(meter_dir() / "periods.jsonl"))
     for info in data["providers"].values():
-        if info.pop("last_error", None) is not None:
-            info.update(allowed=0, why="latest reading failed")
-        elif info["allowed"] and info["spent_today"] is None:
-            info.update(allowed=0, why="no reading before midnight")
-        elif info["allowed"] and not period(at):
-            info.update(allowed=0, why="before first checkpoint")
+        # These stop closing work as well as new work; usage.allowance already gives neither when paused, stale,
+        # past the reset or without the 5-hour reading.
+        why = ("latest reading failed" if info.pop("last_error", None) is not None else schedule_block(info, at))
+        if why:
+            info.update(allowed=0, closing=0, why=why)
     return data
+
+
+def taken(db, at):
+    """The task or closing step that already used this checkpoint, if any."""
+    row = (db.execute("SELECT key FROM tasks WHERE period=?", (period(at),)).fetchone()
+           or db.execute("SELECT key FROM closing WHERE period=?", (period(at),)).fetchone())
+    return row[0] if row else None
 
 
 def reserve(db, key, owner, codex, claude, at):
     """Serialize decisions across terminals. The claim remains active until the coordinator accepts the result."""
-    if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", key) or re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9]", key):
-        raise ValueError("Use a short lowercase task ID with letters, digits and hyphens")
+    check_key(key)
     costs = dict(codex=codex, claude=claude)
     if owner not in costs or not costs[owner] > 0:
         raise ValueError("Estimate a positive cost for the assigned worker")
@@ -106,7 +123,8 @@ def reserve(db, key, owner, codex, claude, at):
         db.execute("BEGIN IMMEDIATE")
         if paused() or active(db):
             raise ValueError("Paused or existing assignment. Check status first")
-        if db.execute("SELECT 1 FROM tasks WHERE key=? OR period=?", (key, period(at))).fetchone():
+        if (db.execute("SELECT 1 FROM tasks WHERE key=?", (key,)).fetchone()
+                or db.execute("SELECT 1 FROM interactive WHERE key=?", (key,)).fetchone() or taken(db, at)):
             raise ValueError("Task or checkpoint already taken")
         rows = samples()
         providers = readings(at, rows)["providers"]
@@ -119,12 +137,114 @@ def reserve(db, key, owner, codex, claude, at):
         log_period(rows, at, "start", key, costs)
 
 
+def extend(db, key, codex, claude, at):
+    """Spend a checkpoint on closing the active assignment (review fixes, a failing check) within each provider's
+    `closing`. One closing step per checkpoint, and that checkpoint then starts no new task. The assignment's period
+    stays open until finish, so its use is attributed to autonomous work."""
+    costs = dict(codex=codex, claude=claude)
+    if not all(amount >= 0 for amount in costs.values()) or not any(amount > 0 for amount in costs.values()):
+        raise ValueError("Estimate a positive closing cost")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        task = active(db)
+        if paused():
+            raise ValueError("Paused. Check status first")
+        if not task or task["key"] != key or task["state"] == "running":
+            raise ValueError("No matching assignment to close. Never extend a running worker")
+        if not period(at) or taken(db, at):
+            raise ValueError("Checkpoint already taken or outside a checkpoint")
+        providers = readings(at, samples())["providers"]
+        for who, amount in costs.items():
+            if not 0 <= amount <= providers[who]["closing"]:
+                raise ValueError(f"{who} closing budget unavailable or insufficient")
+        db.execute("INSERT INTO closing VALUES(?,?,?,?,?)",
+                   (key, period(at), codex, claude, datetime.fromtimestamp(at).isoformat()))
+
+
+KEY = re.compile(r"[a-z][a-z0-9-]{0,47}")
+DEVICE = re.compile(r"con|prn|aux|nul|(?:com|lpt)[1-9]")
+LINK = re.compile(r"https://\S+")
+
+
+def check_key(key):
+    if not KEY.fullmatch(key) or DEVICE.fullmatch(key):
+        raise ValueError("Use a short lowercase task ID with letters, digits and hyphens")
+
+
+def provider_capacity(rows, who, at):
+    mine = [row for row in rows if row.get("provider") == who]
+    latest = max(reversed(mine), key=lambda row: row["t"], default=None)
+    if latest and "error" in latest:
+        return "latest reading failed"
+    return usage.capacity(latest, datetime.fromtimestamp(at).astimezone(), paused())
+
+
+def open_interactive(db):
+    return [row[0] for row in db.execute("SELECT key FROM interactive WHERE state='open' ORDER BY key")]
+
+
+def begin_interactive(db, key, request, at, *, measured=True):
+    """Record the assignment and baseline readings. Only review launches need reviewer capacity."""
+    check_key(key)
+    if not LINK.fullmatch(request or "") and not re.fullmatch(
+            r"codex://threads/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request or ""):
+        raise ValueError("Link Chris's request with an HTTPS or Codex thread link")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if paused():
+            raise ValueError("Development is paused")
+        if (db.execute("SELECT 1 FROM tasks WHERE key=?", (key,)).fetchone()
+                or db.execute("SELECT 1 FROM interactive WHERE key=?", (key,)).fetchone()):
+            raise ValueError("Task ID already used")
+        # The provider columns preserve estimates on historical rows.
+        db.execute("INSERT INTO interactive(key,request,state,started) VALUES(?,?,?,?)",
+                   (key, request, "open", datetime.fromtimestamp(at).isoformat()))
+        log_period(samples() if measured else [], at, "istart", key, {}, {"request": request})
+
+
+def end_interactive(db, key, state, *, measured=True):
+    with db:
+        updated = db.execute("UPDATE interactive SET state=? WHERE key=? AND state='open'", (state, key))
+        if updated.rowcount != 1:
+            raise ValueError("No open interactive task with that ID")
+        close_waivers(db, key)
+        log_period(samples() if measured else [], time.time(), "iend", key, {}, {"result": state})
+
+
+def close_waivers(db, key):
+    db.execute("UPDATE exceptions SET closed=? WHERE key=? AND closed IS NULL", (datetime.now().isoformat(), key))
+
+
+def review_check(agent, pr, key, fallback_ok, at):
+    """Log the reviewer under a PR label or an existing task ID without changing task records."""
+    check_key(key)
+    other = "claude" if agent == "codex" else "codex"
+    rows = samples()
+    reasons = []
+    for who in (agent, other) if fallback_ok else (agent,):
+        why = provider_capacity(rows, who, at)
+        if not why:
+            fallback = "; ".join(reasons)
+            log_period(rows, at, "review", key, {}, dict(mode="interactive", task=key, pr=pr, provider=who,
+                                                         fallback=fallback))
+            return who, fallback
+        reasons.append(f"{who}: {why}")
+    raise ValueError("No reviewer may start. " + "; ".join(reasons))
+
+
+def checkpoint(event, work_left, at):
+    """Bracket a scheduled run in the period log. usage_meter.autonomous_windows counts it from its slot's start,
+    and, when it closes with work left or never closes, until the next checkpoint opens."""
+    log_period(samples(), at, event, "work-left" if work_left else "", {})
+
+
 def finish(db, key, state):
     with db:
         updated = db.execute("UPDATE tasks SET state=? WHERE key=? AND state IN ('claimed','failed','ready')",
                              (state, key))
         if updated.rowcount != 1:
             raise ValueError("No matching assignment to close. Never release a running worker")
+        close_waivers(db, key)
         log_period(samples(), time.time(), "end", state, {})
 
 
@@ -179,12 +299,15 @@ def refresh():
 def status(db):
     at = time.time()
     out = readings(at, samples())
-    taken = db.execute("SELECT key FROM tasks WHERE period=?", (period(at),)).fetchone()
+    used = taken(db, at)
     recent = db.execute("SELECT key,owner,state FROM tasks ORDER BY rowid DESC LIMIT 5")
-    out.update(period=period(at), period_task=taken[0] if taken else None, active=active(db),
+    out.update(period=period(at), period_task=used, active=active(db), interactive=open_interactive(db),
                recent=[dict(r) for r in recent])
-    out["can_start"] = (not out["paused"] and not taken and not out["active"]
+    out["can_start"] = (not out["paused"] and not used and not out["active"]
                         and any(out["providers"][who]["allowed"] > 0 for who in ("claude", "codex")))
+    out["can_close"] = (not out["paused"] and not used and bool(out["active"])
+                        and out["active"]["state"] != "running"
+                        and any(out["providers"][who]["closing"] > 0 for who in ("claude", "codex")))
     if out["active"] and out["active"]["owner"] == "codex":
         out["worktree"] = str(worktree(out["active"]["key"]))
     return out
@@ -201,9 +324,27 @@ def parser():
         sub.add_argument("key")
         sub.add_argument("--codex", type=float, default=0)
         sub.add_argument("--claude", type=float, default=0)
+    sub = actions.add_parser("extend")
+    sub.add_argument("key")
+    sub.add_argument("--codex", type=float, default=0)
+    sub.add_argument("--claude", type=float, default=0)
+    sub = actions.add_parser("checkpoint")
+    sub.add_argument("event", choices=["open", "close"])
+    sub.add_argument("--work-left", action="store_true", help="with close: a PR watcher or review still runs")
     close = actions.add_parser("finish")
     close.add_argument("key")
     close.add_argument("state", choices=["done", "cancelled"])
+    sub = actions.add_parser("interactive", help="optionally track usage for an assignment")
+    sub.add_argument("key")
+    sub.add_argument("--request", required=True, help="HTTPS or Codex thread link to Chris's request")
+    sub = actions.add_parser("interactive-finish")
+    sub.add_argument("key")
+    sub.add_argument("state", choices=["done", "cancelled"])
+    sub = actions.add_parser("review-check", help="used by tools/review.sh before it starts a reviewer")
+    sub.add_argument("agent", choices=usage.PROVIDERS)
+    sub.add_argument("pr", type=int)
+    sub.add_argument("--interactive", metavar="KEY", help="optional label for an existing task")
+    sub.add_argument("--fallback-ok", action="store_true")
     return p
 
 
@@ -211,8 +352,28 @@ def main(args):
     folder = local_dir()
     if not (folder / "enabled").is_file():
         raise ValueError("Run on the designated PC checkout through Remote Control")
+    action = args.action
+    if action == "review-check":
+        if paused():
+            raise ValueError("Development is paused")
+        refresh()
+        provider, why = review_check(args.agent, args.pr, args.interactive or f"pr-{args.pr}",
+                                     args.fallback_ok, time.time())
+        print(provider)
+        print(why)
+        return
     with closing(connect(folder)) as db:
-        action = args.action
+        if action in ("interactive", "interactive-finish"):
+            measured = True
+            try:
+                refresh()
+            except (OSError, subprocess.SubprocessError):
+                measured = False
+                print("Usage refresh failed. Check reading times before attributing usage.", file=sys.stderr)
+        if action == "interactive":
+            begin_interactive(db, args.key, args.request, time.time(), measured=measured)
+        if action == "interactive-finish":
+            end_interactive(db, args.key, args.state, measured=measured)
         if action in ("pause", "resume"):
             path = meter_dir() / "PAUSE"
             if action == "pause":
@@ -227,6 +388,15 @@ def main(args):
             finish(db, args.key, args.state)
         if action == "status" and args.fresh:
             refresh()
+        if action == "checkpoint":
+            try:
+                refresh()
+            finally:
+                # Logged even when a meter fails: a row without a reading still opens or closes the window.
+                checkpoint(args.event, args.work_left, time.time())
+        if action == "extend":
+            refresh()
+            extend(db, args.key, args.codex, args.claude, time.time())
         if action in ("delegate", "claim"):
             if paused() or active(db):
                 raise ValueError("Paused or existing assignment. Check status first")

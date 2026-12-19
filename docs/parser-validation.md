@@ -8,6 +8,110 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Long cooldowns over whole runs, 19 December 2026
+
+`pipeline/cooldown_runs.py` read the 26 combat logs of 1 to 19 December 2026 on the PC: 16 dungeon visits (a new
+instance ID starts a new visit), 369 pulls, 76 of them with a boss, 1,224,089 damage taken by Chris. For each 2 s
+step of every pull it works out what one use would have done in the recorded fight, and what the use looked worth
+from what Chris could see at that second. The policies spend a use whenever it is ready and their rule says so; the
+estimate policy's two thresholds (trash, boss) are fitted on the other 15 visits each time (leave one visit out).
+Hindsight is the best plan for each visit knowing every pull to come. Survival is damage Chris would not have taken,
+estimated from how much sooner each enemy dies; threat equals damage for a Nature effect. Changes against the boss
+habit carry two standard errors over visits.
+
+Cloud reach, against the 3 logged uses of Chained Essence of Eranikus by a group member in the Sunken Temple run
+(19 ticks): enemies whose centre was within 6 yd of the cast spot at a tick's second predict 20 ticks, 19 of them
+logged, with no hit enemy missed. 5 yd predicts 13 and 7 yd 22. The script uses 6 yd. The in-the-moment estimate of
+a use's damage (enemies within reach now, each living its health over its recent fall in health a second) has mean
+2,470 against 2,233 realized over 6,331 steps, correlation 0.62.
+
+Chained Essence of Eranikus (140 Nature every 2 s for 20 s, 10 min cooldown, 6 yd):
+
+| Policy | Uses | On bosses | On trash | Damage and threat | vs boss | Survival | vs boss | Survival, share of hindsight |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| boss (the habit) | 31 | 31 | 0 | 69,580 | - | 7,693 | - | 17% |
+| cooldown | 49 | 9 | 40 | 97,020 | +27,440 ± 39,829 | 8,768 | +1,074 ± 10,562 | 20% |
+| estimate | 44 | 14 | 30 | 195,300 | +125,720 ± 91,418 | 17,427 | +9,733 ± 13,363 | 39% |
+| hindsight | 42 | 9 | 33 | 261,800 | +192,220 ± 122,432 | 44,787 | +37,094 ± 20,815 | 100% |
+
+The fitted thresholds were the same on 14 of 16 folds: on trash, use it when the estimate reaches 5,600 (four
+enemies in reach that look to live the full 20 s); on a boss pull, from 560 (the boss in reach for 4 ticks). That
+policy made 0.10 uses per trash pull and 0.18 per boss pull at 4,439 damage a use, against the 4 targets the gear
+model assumes (5,600). It dealt 2.8 times the habit's damage, outside two standard errors. Its survival gain,
+9,733, is 0.8% of the damage taken and inside the error. The same shapes on other cooldowns and kinds:
+
+| Shape | Habit survival | Estimate survival, vs habit | Estimate damage, vs habit | Hindsight survival |
+|---|---:|---:|---:|---:|
+| cloud, 5 min cooldown | 12,620 | +18,671 ± 18,415 | +203,700 ± 154,186 | 68,792 |
+| cloud, 30 min cooldown | 6,669 | -3,168 ± 7,075 | +8,540 ± 29,075 | 31,013 |
+| single target 140 every 2 s, 10 min | 2,361 | +1,994 ± 2,271 | +6,160 ± 9,113 | 18,377 |
+| 20% less damage taken for 20 s, 10 min | 8,055 | +8,243 ± 7,782 | - | 31,717 |
+
+What this says: for an area use on a 5 or 10 minute cooldown, saving it for bosses loses most of its damage and
+threat, because bosses are single targets and the big trash packs stand on Chris; the gain in survival is too
+small to measure on 16 visits. On a 30 minute cooldown the habit and the estimate policy tie. A defensive use is
+worth more on the heavy trash pulls than on bosses (inside the error on its own). Every in-the-moment policy stays
+well below hindsight: the large packs that come later cannot be seen. The survival estimate leaves out the group
+reaching the next enemy sooner, and Troll creatures (twice the cloud's damage) are counted at the base. Command (on
+the PC, logs stay there):
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\cooldown_runs.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\local-comparisons\cooldown-runs\report.md
+```
+
+## Sunken Temple first-visit forecast against the run, 19 December 2026
+
+The run is the combat log of 18 December 19:39 local time (the temple from 00:34 to 01:28 on 19 December, 65 pulls at
+levels 53 and 54, 42 replayable). The forecast is `pipeline/run_predictions.analyse` at 20 runs per shape, which cuts
+the dungeon history, enemy kinds, boss spells and catalog measurements at the run's session. The game names the
+instance "The Temple of Atal'Hakkar" and the catalog "Sunken Temple", so the zone was renamed in copies of the log and
+history for this check; without that the report has no forecast column. TZ=America/New_York, PYTHONHASHSEED=0.
+Errors are against the run's own pulls played by the same simulator and advice (Run); lowest health in points.
+
+| Pull size (own pulls) | Measure | Log | Run | Forecast at 145ae2e (prep sheet) | Forecast at e08a49d |
+|---|---|---:|---:|---:|---:|
+| 2-4 (13) | Damage taken/s | 43.7 | 41.5 | 79.1 (+91%) | 89.5 (+116%) |
+| 2-4 (13) | Lowest health | 92% | 92% | 81% (-11) | 80% (-12) |
+| 2-4 (13) | Threat/s | 796 | 864 | 882 (+2%) | 883 (+2%) |
+| 5+ (22) | Damage taken/s | 79.9 | 71.1 | 116 (+63%) | 129 (+81%) |
+| 5+ (22) | Lowest health | 82% | 82% | 69% (-14) | 67% (-16) |
+| 5+ (22) | Threat/s | 910 | 1,154 | 1,093 (-5%) | 1,093 (-5%) |
+| 1 (5) | Damage taken/s | 37.3 | 21.0 | 33.0 (+57%) | 33.0 (+57%) |
+| Single boss (2) | Damage taken/s | 96.8 | 87.5 | - | 116 (+33%) |
+
+Two seed sets of the run's pulls differ by 2.2%. The planner missed by the same amount (+112% on 2-4, +107% on 5+).
+The rosters carry the error before simulation: recorded damage per second in the projected 2-4 pulls is 93.6 against
+the run's 43.7. Projected 2-4 pulls hold 1.9 elite melee, 1.0 elite caster and 0.2 ordinary enemies per pull, the
+run's 0.5, 1.4 and 1.2; the overall ordinary share is close (0.37 projected, 0.41 logged without summoned enemies).
+Mana users (config/dungeon_mana.txt) swing every 3 to 4 s in the projection and every 5 to 100 s in the log, where
+they cast instead; each did 38 damage per second projected against 14 logged in 2-4 pulls. Summoned and event enemies
+with no classic placements (Slime Maggot, Oozeling, Hakkari Minion, Atal'ai Deathwalker's Spirit and others) were 94
+of the run's 371 non-boss enemies. Projected melee per swing was within 15% of the log for 12 of 16 trash kinds;
+Nightmare Scalebane and Jammal'an read 737 against 407 and 467 (odd generated swing time), Atal'alarion 437 against
+1,132 and the Shade of Eranikus 449 against 837. The game used only classic creature IDs; the catalog's duplicates
+224242 to 224260 were drawn 140 times. Pre-run inputs: the PC's inputs/cloud-stage/st52.
+
+## Dragon's Call's whelp against EV-0021, 19 December 2026
+
+Run `python -m tools.whelp_check`. It plays 2,000 summons that each last their full 15 s against a level 57 enemy
+with 3,000 armor that cannot die. The log column is wowsims/forever's EV-0021 (a level 57 warrior's log of
+12 November 2026, its 16 clean full summons). The last column plays the same summons with every spell slot cast,
+which is wowsims' timing (first spit uniform 0 to 1.8 s, waits uniform 0.2 to 3.5 s).
+
+| A full summon | EV-0021 log | This simulator | Every slot cast (wowsims' timing) |
+|---|---:|---:|---:|
+| Acid Spits | 2.31 | 2.31 | 2.84 |
+| Swings | 2.94 | 3.16 | 2.05 |
+| Damage | 665 | 713 | 796 |
+
+Their pull request 958 reported the whelp's damage about 20% over the log after a level adjustment. The level was
+fixed later (pull request 1250: the whelp is level 57 at every owner level, and its swings glance by target level),
+but the spell timing was not run again. That timing alone gives 2.84 spits a full summon against the log's 2.31,
+and spits are about 87% of the damage, so it still reads about 20% high (796 against 665). The logged waits and
+first-spit times match the timing, so the missing half spit a summon is idle time the log does not explain. This
+simulator casts 0.81 of the slots and lets the whelp swing in the rest (model/guardians.py), a fit to 16 summons.
+Its damage is 7% over the log here; the log's enemy armor is not recorded, so the armor of 3,000 is a guess.
+
 ## Aura cast timing and damage over a pull, 18 December 2026
 
 Run `python -m tools.aura_timing --level 52` with the PC's dungeon history, native logs and save.

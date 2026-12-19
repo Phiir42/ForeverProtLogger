@@ -36,11 +36,12 @@ import math
 from typing import cast
 
 from model.pull_attacks import YourAttacks
+from model.pull_guardian import Guardians
 from model.pull_events import (
     EV_ARRIVE, EV_LEAVE, EV_DIE, EV_MOB_SWING, EV_SWING, EV_TICK, EV_WAKE, EV_CAST, EV_MANA, EV_MOVE, EV_EXTRA,
     EV_OTHER, EV_END, EV_HEAL, EV_TARGET, EV_FINISH, EV_HEALER, EV_FURY_CHANGE, EV_SELF_HEAL, EV_MAX_HEALTH,
     EV_SPECIAL_BLOCK, EV_SPECIAL_CONTACT, EV_PRIEST_SHIELD, EV_SPECIAL_REDOUBT, EV_MAGIC, EV_RET_CHANGE,
-    EV_OGRE_EXPIRE,
+    EV_OGRE_EXPIRE, EV_GUARDIAN,
 )
 from model.pull_incoming import EnemyActions
 from model.pull_init import FLEE_HEALTH, PullInit
@@ -71,7 +72,7 @@ from model.pull_rules import (
 )
 
 
-class Pull(PullInit, YourAttacks, EnemyActions):
+class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
     """One run. Build it, call run(), read the Result. A policy is called with the Pull whenever something
     happened or became ready and casts through cast(); `casts` replays (second, name, enemy index or None) casts
     at their times instead, whatever the modeled state allows (each disagreement is listed in the result)."""
@@ -334,17 +335,19 @@ class Pull(PullInit, YourAttacks, EnemyActions):
 
     def _item_rates(self, i):
         """(enemy health, your threat) per second from steady item damage on enemy i: physical through its armor,
-        magic with physical threat, as the gear model counts them. Damage-reducing immunity windows don't apply."""
-        physical, holy, magic = self.item_dps
+        magic with physical threat, as the gear model counts them, and a summoned guardian's with no threat of yours.
+        Damage-reducing immunity windows don't apply."""
+        physical, holy, magic, guardian = self.item_dps
         plain = physical * self.armor_out[i] + magic
-        return plain + holy, plain * self.mult["item"] + holy * self.mult["item_holy"]
+        return plain + holy + guardian, plain * self.mult["item"] + holy * self.mult["item_holy"]
 
     def _item_damage(self, i, start, end):
         """Steady item damage on enemy i over [start, end], credited like its group damage in _group: it adds up
         the same however events split the time, and _schedule_death includes it in the enemy's time of death."""
-        physical, holy, magic = self.item_dps
+        physical, holy, magic, guardian = self.item_dps
         dt = end - start
-        for amount, source in (((physical * self.armor_out[i] + magic) * dt, "item"), (holy * dt, "item_holy")):
+        for amount, source in (((physical * self.armor_out[i] + magic) * dt, "item"), (holy * dt, "item_holy"),
+                               (guardian * dt, "guardian")):
             if amount:
                 threat = amount * self.mult[source]
                 self.dmg[source] += amount
@@ -988,4 +991,5 @@ _EVENT_HANDLERS = {
     EV_SPECIAL_CONTACT: Pull._on_special_contact, EV_FINISH: Pull._on_finish, EV_MAGIC: Pull._on_magic,
     EV_OTHER: Pull._on_other, EV_MANA: Pull._on_mana, EV_EXTRA: Pull._on_extra, EV_MOVE: Pull._on_move,
     EV_WAKE: Pull._on_wake, EV_OGRE_EXPIRE: Pull._on_ogre_expire,
+    EV_GUARDIAN: Pull._on_guardian,
 }

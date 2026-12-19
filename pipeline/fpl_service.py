@@ -36,7 +36,7 @@ import yaml
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import game_paths, service_health, table_install
+from pipeline import child_process, game_paths, service_health, table_install
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,8 +74,9 @@ REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt"
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", service_health.FILE}
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
-SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/table_install.py",
-                "pipeline/game_paths.py", "pipeline/generated.py", "pipeline/service_health.py", "pipeline/_paths.py"}
+SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/child_process.py",
+                "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
+                "pipeline/service_health.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
 RESTART = 3                     # serve()'s exit code for a restart on new code
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
@@ -110,8 +111,9 @@ class UpdateState(TypedDict, total=False):
     that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
     outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
     failure (reported once), the commit to move back to after a failed update that could not move back, the
-    short hash of a commit whose CI failed with the time that was read, and since when the checkout has been
-    blocked with whether that was reported in game (service_health)."""
+    short hash of a commit whose CI failed with the time that was read, since when the checkout has been
+    blocked and since when an update has waited for a build, each with whether that was reported in game
+    (service_health)."""
     blocked: str
     rejected: str
     retrying: str
@@ -124,6 +126,8 @@ class UpdateState(TypedDict, total=False):
     ci_failed_at: float
     blocked_since: float
     blocked_reported: bool
+    waiting_since: float
+    waiting_reported: bool
 
 
 class ServiceCodeChanged(Exception):
@@ -176,8 +180,7 @@ def lower_priority() -> None:
 def git(*args: str, timeout: float = 120) -> Run:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     try:
-        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, env=env,
-                              creationflags=NO_WINDOW, timeout=timeout)
+        return child_process.run(["git", *args], timeout=timeout, cwd=ROOT, env=env, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(["git", *args], TIMED_OUT, "", f"git {args[0]} stopped after {timeout} s")
 
@@ -350,9 +353,8 @@ def save_state(state: UpdateState, path: Path | None = None) -> None:
 
 def run(cmd: list[str], timeout: float) -> Run:
     try:
-        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
-                              timeout=timeout)
+        return child_process.run(cmd, timeout=timeout, cwd=ROOT, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                                 creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"stopped after {timeout} s")
 
@@ -583,17 +585,43 @@ def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool)
 
 
 def report_blocked(state: UpdateState, problem: str | None) -> None:
-    """Tell the game when the checkout has been blocked for service_health.STALE_S by something that won't pass by
-    itself (local changes, a failing fetch, no upstream), and again when updates resume."""
+    """Tell the game and service.log when the checkout has been blocked for service_health.STALE_S by something
+    that won't pass by itself (local changes, a failing fetch, no upstream), and tell the game again when updates
+    resume."""
     if problem is None or problem.startswith(WAITING):
         state.pop("blocked_since", None)
-        if state.pop("blocked_reported", False):
+        if state.pop("blocked_reported", False) and not state.get("waiting_reported"):
             health("update", True, "Code updates resumed.")
         return
     since = state.setdefault("blocked_since", time.time())
     if not state.get("blocked_reported") and time.time() - since >= service_health.STALE_S:
         state["blocked_reported"] = True
-        health("update", False, f"No code updates for {(time.time() - since) / 3600:.0f} h: {problem}.")
+        message = f"No code updates for {(time.time() - since) / 3600:.0f} h: {problem}."
+        note(message)
+        health("update", False, message)
+
+
+def report_waiting(state: UpdateState, target: str) -> None:
+    """Tell the game and service.log once when updates have waited service_health.STALE_S for a running build.
+    The clock runs from the first wait and isn't reset by a newer commit or by CI on it, because a build that
+    never ends holds every update back: on 19 December 2026 one held 17 commits for 11 hours with no report."""
+    since = state.setdefault("waiting_since", time.time())
+    if not state.get("waiting_reported") and time.time() - since >= service_health.STALE_S:
+        state["waiting_reported"] = True
+        message = (f"No code updates for {(time.time() - since) / 3600:.0f} h: {target[:7]} waits for a table "
+                   "build that has not ended.")
+        note(message)
+        health("update", False, message)
+
+
+def end_waiting(state: UpdateState) -> None:
+    """No update waits for a build any more. Called before an update is applied, so the update's own outcome is
+    what the game shows after it. Updates count as resumed only when no other lasting block is reported
+    (report_blocked), and report_blocked checks this wait the same way."""
+    state.pop("waiting", None)
+    state.pop("waiting_since", None)
+    if state.pop("waiting_reported", False) and not state.get("blocked_reported"):
+        health("update", True, "Code updates resumed.")
 
 
 def locked(action: Callable[[], T]) -> T:
@@ -636,7 +664,9 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                 note(f"Waiting for the running build to finish before updating to {target[:7]}.")
                 state["waiting"] = target
             hold_builds(WORK)
+            report_waiting(state, target)
             raise UpdateWaiting(f"{target[:7]} waits for the running build.")
+        end_waiting(state)
         subject = git("log", "-1", "--format=%s", target).stdout.strip()
         report.append(f"Updating {head[:7]} -> {target[:7]} ({subject})"
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
@@ -647,7 +677,7 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
             state["move_back_to"] = head
         restart = outcome == KEPT and bool(SERVICE_CODE & set(changed))
-    state.pop("waiting", None)
+    end_waiting(state)
     release_builds(WORK)
     deploy_if_needed(dest, state, report)
     if report:
