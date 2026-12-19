@@ -6,6 +6,19 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
+
+The fallback review of [PR 433](https://github.com/Phiir42/ForeverProtLogger/pull/433) found no failure and left
+four suggestions, kept out of the PR so its score build stays on the reviewed head. (1) `model/pull_guardian.py`
+creates `guardian_summons`, `guardian_spits` and `guardian_swings` on first use, so `pull_rules.summarize` raises
+`KeyError` when one seed has no summon; start them at 0 in `pull_init` when a guardian proc is worn (only tests call
+`summarize` today). (2) `model/pull_attacks.py` applies Divine Shield's and Divine Protection's `kept_share` to
+`guardian` damage; exempt `guardian` as Vengeance does. (3) The simulator plays 3.16 swings per full summon and the
+gear channel prices the logged 2.94 (about 7% apart, in `docs/parser-validation.md`). (4) Write down in
+`model/guardians.py` that whelp swings never miss, glance aside, and Acid Spit is never resisted, and that the logged
+hit counts may already exclude misses. Open evidence: whelp level for owners 52 to 54, whelp survivability, which
+paladin attacks roll the proc, and per-summon spit counts in more logs (see `item.emerald_whelp` in the facts register).
+
 ## Duet audit of 19 December 2026 (addon 0.5.151)
 
 [PR 421](https://github.com/Phiir42/ForeverProtLogger/pull/421) (Duet, Smelting Pants out of the worn item's best
