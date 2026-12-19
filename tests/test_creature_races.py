@@ -69,6 +69,15 @@ class Table(unittest.TestCase):
         self.assertEqual(creature_races.shares([], table), {})
 
 
+class History(unittest.TestCase):
+    def test_weighted_share_of_each_rows_enemies(self):
+        table = {8580: "Troll"}
+        rows = [(3.0, {"enemies": [{"id": 8580}, {"id": 8384}]}), (1.0, {"enemies": [{"id": 8384}]}),
+                (5.0, {"enemies": []})]
+        self.assertEqual(creature_races.history_shares(rows, table), {"Troll": 0.375})
+        self.assertEqual(creature_races.history_shares(rows[1:], table), {})
+
+
 class ProfileFight(LogTest):
     def _fight(self, lines):
         _, pulls = self.parse(lines)
@@ -79,6 +88,17 @@ class ProfileFight(LogTest):
         self.assertNotIn("RACE_SHARES", self._fight(list(MINI_LOG)))
         trolls = [line.replace("-258972-", "-8580-") for line in MINI_LOG]
         self.assertEqual(self._fight(trolls)["RACE_SHARES"], {"Troll": 1.0})
+
+    def test_a_pack_profile_takes_the_race_share_from_the_history(self):
+        _, pulls = self.parse([line.replace("-258972-", "-8580-") for line in MINI_LOG])
+        group = [(dict(start_mana=1., length=20, index=0), pulls[0])]
+        consts = fpl_common.load_constants()
+        history = dict(fight=dict(MOB_LVL=54, RACE_SHARES={"Troll": 0.1}), samples=[])
+        fight = _profile_fight("5+ attackers", group, consts, {}, None, history, None)[0]
+        self.assertEqual(fight["RACE_SHARES"], {"Troll": 0.1})
+        no_trolls = dict(fight=dict(MOB_LVL=54), samples=[])
+        fight = _profile_fight("5+ attackers", group, consts, {}, None, no_trolls, None)[0]
+        self.assertNotIn("RACE_SHARES", fight)      # the export's own Troll attacker does not decide a pack profile
 
 
 class Inputs(unittest.TestCase):

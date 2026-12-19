@@ -23,8 +23,8 @@ def load(path=RACES_FILE):
 
 
 def shares(native_pulls, table=None):
-    """{race: share of the pulls' attackers of that race} over every attacker of the given log pulls; empty when
-    none of them is listed."""
+    """{race: share of the pulls' attackers of that race} over every attacker of the given log pulls, each attacker
+    counted once however long it lived (a judgement, as in history_shares); empty when none of them is listed."""
     table = load() if table is None else table
     counts: dict[str, int] = {}
     total = 0
@@ -35,3 +35,23 @@ def shares(native_pulls, table=None):
             if race:
                 counts[race] = counts.get(race, 0) + 1
     return {race: n / total for race, n in sorted(counts.items())} if total else {}
+
+
+def history_shares(weighted_rows, table=None):
+    """{race: weighted share of enemies of that race} over dungeon history rows [(weight, row)], each row's share
+    being its listed enemies over all its enemies (row["enemies"][i]["id"]). A row counts its enemies equally,
+    however long each lived, a judgement: the cloud ticks every enemy standing in it, and lifetimes inside a pull
+    are not split by race. Empty when no row lists a creature of the table."""
+    table = load() if table is None else table
+    sums: dict[str, float] = {}
+    total = 0.0
+    for weight, row in weighted_rows:
+        enemies = row.get("enemies") or []
+        if not enemies:
+            continue
+        total += weight
+        for enemy in enemies:
+            race = table.get(enemy.get("id"))
+            if race:
+                sums[race] = sums.get(race, 0.0) + weight / len(enemies)
+    return {race: round(v / total, 4) for race, v in sorted(sums.items())} if total else {}
