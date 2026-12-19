@@ -1,5 +1,4 @@
-"""PC entry point for one coordinator and one worker, and the budget check before every independent review.
-See workflow/COORDINATOR.md and REVIEW.md."""
+"""PC review availability, pause control and optional task history. See REVIEW.md."""
 import argparse
 from contextlib import closing
 from datetime import datetime
@@ -165,9 +164,6 @@ def extend(db, key, codex, claude, at):
 KEY = re.compile(r"[a-z][a-z0-9-]{0,47}")
 DEVICE = re.compile(r"con|prn|aux|nul|(?:com|lpt)[1-9]")
 LINK = re.compile(r"https://\S+")
-# The checks Chris may except for one provider and one task (19 December 2026). A pause and a missing, failed or stale
-# reading are never waived: they mean the capacity is unknown or Chris stopped the work.
-GATES = ("contingency", "session", "checkpoint", "reservation")
 
 
 def check_key(key):
@@ -175,21 +171,12 @@ def check_key(key):
         raise ValueError("Use a short lowercase task ID with letters, digits and hyphens")
 
 
-def provider_capacity(rows, who, at, cost, waived):
-    """Why provider `who` cannot take `cost` points now, or "" (usage.capacity, plus a failed latest check)."""
-    mine = sorted((r for r in rows if r.get("provider") == who), key=lambda r: r["t"])
-    if mine and "error" in mine[-1]:
+def provider_capacity(rows, who, at):
+    mine = [row for row in rows if row.get("provider") == who]
+    latest = max(reversed(mine), key=lambda row: row["t"], default=None)
+    if latest and "error" in latest:
         return "latest reading failed"
-    good = [r for r in mine if "week" in r]
-    return usage.capacity(good[-1] if good else None, datetime.fromtimestamp(at).astimezone(), paused(), cost,
-                          frozenset(waived) & {"contingency", "session"})
-
-
-def open_task(db, key):
-    """The open assignment or interactive task with this key, if any."""
-    row = (db.execute("SELECT key FROM tasks WHERE key=? AND state NOT IN ('done','cancelled')", (key,)).fetchone()
-           or db.execute("SELECT key FROM interactive WHERE key=? AND state='open'", (key,)).fetchone())
-    return row is not None
+    return usage.capacity(latest, datetime.fromtimestamp(at).astimezone(), paused())
 
 
 def open_interactive(db):
@@ -209,8 +196,6 @@ def begin_interactive(db, key, request, at, *, measured=True):
         if (db.execute("SELECT 1 FROM tasks WHERE key=?", (key,)).fetchone()
                 or db.execute("SELECT 1 FROM interactive WHERE key=?", (key,)).fetchone()):
             raise ValueError("Task ID already used")
-        if open_interactive(db):
-            raise ValueError("An interactive task is already open")
         # The provider columns preserve estimates on historical rows.
         db.execute("INSERT INTO interactive(key,request,state,started) VALUES(?,?,?,?)",
                    (key, request, "open", datetime.fromtimestamp(at).isoformat()))
@@ -226,67 +211,22 @@ def end_interactive(db, key, state, *, measured=True):
         log_period(samples() if measured else [], time.time(), "iend", key, {}, {"result": state})
 
 
-def grant(db, gate, provider, key, authorized, at):
-    """Record one exception Chris authorized (`authorized`, a link to his words): one check, one provider, one open
-    task, until that task finishes."""
-    if gate not in GATES:
-        raise ValueError(f"Only these checks take an exception: {', '.join(GATES)}")
-    if provider not in usage.PROVIDERS:
-        raise ValueError("Name the provider: claude or codex")
-    if not LINK.fullmatch(authorized or ""):
-        raise ValueError("Link Chris's authorization: the https address of his message")
-    with db:
-        if not open_task(db, key):
-            raise ValueError("The exception needs an open assignment or interactive task with that ID")
-        db.execute("INSERT INTO exceptions VALUES(?,?,?,?,?,NULL)",
-                   (gate, provider, key, authorized, datetime.fromtimestamp(at).isoformat()))
-
-
-def waivers(db, provider, key):
-    rows = db.execute("SELECT gate FROM exceptions WHERE provider=? AND key=? AND closed IS NULL", (provider, key))
-    return frozenset(row[0] for row in rows)
-
-
 def close_waivers(db, key):
     db.execute("UPDATE exceptions SET closed=? WHERE key=? AND closed IS NULL", (datetime.now().isoformat(), key))
 
 
-def review_block(db, who, mode, key, cost, at, rows, info):
-    """Why provider `who` may not start this review, or "", and the exceptions it used."""
-    waived = waivers(db, who, key)
-    if mode == "interactive":
-        if not db.execute("SELECT 1 FROM interactive WHERE key=? AND state='open'", (key,)).fetchone():
-            return f"no open interactive task {key}", waived
-    else:
-        task = active(db)
-        if not task or task["key"] != key or task["state"] not in ("claimed", "ready", "failed"):
-            return f"no matching assignment {key} waiting for review", waived
-        closing_step = db.execute("SELECT COALESCE(SUM({}),0) FROM closing WHERE key=?".format(who), (key,))
-        reserved = task[who] + closing_step.fetchone()[0]
-        if reserved < cost and "reservation" not in waived:
-            return f"the reservation for {key} holds {reserved:g} {who} points, under the review's {cost:g}", waived
-        why = schedule_block(info, at)
-        if why and "checkpoint" not in waived:
-            return why, waived
-    return provider_capacity(rows, who, at, cost, waived), waived
-
-
-def review_check(db, agent, pr, mode, key, fallback_ok, cost, at):
-    """Decide which provider reviews pull request `pr` for task `key`: the preferred reviewer `agent` when it passes
-    its checks, otherwise, when `fallback_ok`, the author's provider as the fallback reviewer (REVIEW.md). Returns
-    (provider, fallback reason) and logs the launch; raises ValueError when neither may start."""
-    if mode not in ("autonomous", "interactive"):
-        raise ValueError("Say whether the review is autonomous or interactive")
+def review_check(agent, pr, key, fallback_ok, at):
+    """Log the reviewer under a PR label or an existing task ID without changing task records."""
+    check_key(key)
     other = "claude" if agent == "codex" else "codex"
     rows = samples()
-    providers = usage.summarize(rows, datetime.fromtimestamp(at).astimezone(), paused())["providers"]
     reasons = []
     for who in (agent, other) if fallback_ok else (agent,):
-        why, waived = review_block(db, who, mode, key, cost, at, rows, providers[who])
+        why = provider_capacity(rows, who, at)
         if not why:
             fallback = "; ".join(reasons)
-            log_period(rows, at, "review", key, {}, dict(mode=mode, task=key, pr=pr, provider=who,
-                                                         fallback=fallback, exceptions=sorted(waived)))
+            log_period(rows, at, "review", key, {}, dict(mode="interactive", task=key, pr=pr, provider=who,
+                                                         fallback=fallback))
             return who, fallback
         reasons.append(f"{who}: {why}")
     raise ValueError("No reviewer may start. " + "; ".join(reasons))
@@ -394,25 +334,17 @@ def parser():
     close = actions.add_parser("finish")
     close.add_argument("key")
     close.add_argument("state", choices=["done", "cancelled"])
-    sub = actions.add_parser("interactive", help="register one assignment from Chris")
+    sub = actions.add_parser("interactive", help="optionally track usage for an assignment")
     sub.add_argument("key")
     sub.add_argument("--request", required=True, help="HTTPS or Codex thread link to Chris's request")
     sub = actions.add_parser("interactive-finish")
     sub.add_argument("key")
     sub.add_argument("state", choices=["done", "cancelled"])
-    sub = actions.add_parser("except", help="record one exception Chris authorized")
-    sub.add_argument("gate", choices=GATES)
-    sub.add_argument("--provider", required=True, choices=usage.PROVIDERS)
-    sub.add_argument("--key", required=True)
-    sub.add_argument("--authorized", required=True, help="https link to Chris's message")
     sub = actions.add_parser("review-check", help="used by tools/review.sh before it starts a reviewer")
     sub.add_argument("agent", choices=usage.PROVIDERS)
     sub.add_argument("pr", type=int)
-    kind = sub.add_mutually_exclusive_group(required=True)
-    kind.add_argument("--autonomous", metavar="KEY")
-    kind.add_argument("--interactive", metavar="KEY")
+    sub.add_argument("--interactive", metavar="KEY", help="optional label for an existing task")
     sub.add_argument("--fallback-ok", action="store_true")
-    sub.add_argument("--cost", type=float, default=usage.REVIEW_COST)
     return p
 
 
@@ -420,16 +352,17 @@ def main(args):
     folder = local_dir()
     if not (folder / "enabled").is_file():
         raise ValueError("Run on the designated PC checkout through Remote Control")
+    action = args.action
+    if action == "review-check":
+        if paused():
+            raise ValueError("Development is paused")
+        refresh()
+        provider, why = review_check(args.agent, args.pr, args.interactive or f"pr-{args.pr}",
+                                     args.fallback_ok, time.time())
+        print(provider)
+        print(why)
+        return
     with closing(connect(folder)) as db:
-        action = args.action
-        if action == "review-check":
-            refresh()
-            mode, key = ("interactive", args.interactive) if args.interactive else ("autonomous", args.autonomous)
-            provider, why = review_check(db, args.agent, args.pr, mode, key, args.fallback_ok, args.cost,
-                                         time.time())
-            print(provider)
-            print(why)
-            return
         if action in ("interactive", "interactive-finish"):
             measured = True
             try:
@@ -441,8 +374,6 @@ def main(args):
             begin_interactive(db, args.key, args.request, time.time(), measured=measured)
         if action == "interactive-finish":
             end_interactive(db, args.key, args.state, measured=measured)
-        if action == "except":
-            grant(db, args.gate, args.provider, args.key, args.authorized, time.time())
         if action in ("pause", "resume"):
             path = meter_dir() / "PAUSE"
             if action == "pause":
