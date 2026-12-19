@@ -94,11 +94,16 @@ Advice and scores:
 - Model every item effect, proc and conditional bonus in the Forever item database. For an unknown proc rate use
   the spell's own data (PPM on Wowhead's Forever pages) first, then other simulators, then the family default;
   refine it from the logs and widen the score's margin by the rate's uncertainty.
-- Boss profiles count trinket use effects as ready; Chris saves long cooldowns for bosses.
+- Saving long cooldowns for bosses is Chris's habit, not a constraint: choose cooldown and trinket use over whole
+  runs ([roadmap](ROADMAP.md) milestone 3). Until that replaces it, boss profiles count a use effect as ready on
+  the share of boss pulls `model/item_effects.BOSS_READY` gives.
 - On a boss with adds, Seal of the Crusader goes on the boss only, then Judgement, then Seal of Fury.
 - Assume Power Word: Fortitude in group advice (Chris groups with a priest).
 - Chris keeps Pursuit of Justice for movement. Talent advice may show its cost but doesn't remove it.
-- Chris rarely drinks between pulls. He recovers mana with Seal and Judgement of Wisdom on single targets.
+- Chris rarely drinks between pulls and recovers mana with Seal and Judgement of Wisdom on single targets. This is
+  an observed habit: model it as his play and test it against drinking.
+- Treat any other observed habit the same way: a hypothesis to test unless Chris states it as a preference or a
+  constraint.
 
 Sources:
 
