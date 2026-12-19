@@ -53,6 +53,18 @@ class History(unittest.TestCase):
                                          dict(MOB_LVL=20, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
         self.assertEqual([m.boss for m in enc.mobs], [False, True])
 
+    def test_encounter_carries_each_enemys_creature_id(self):
+        # The Undead and Demon checks type enemies by it (live_encounters.typed_cases).
+        shape = dict(rc.pull_shape(dict(profile="2–4", seconds=30.0, mana=None, enemies=[]), 1.0),
+                     roster=[dict(unit=1, id=5271, level=50, armor=None, name="a", first=0.0, focus=1, raw=100.0),
+                             dict(unit=2, level=50, armor=None, name="b", first=0.0, focus=2, raw=100.0)])
+        with mock.patch.object(enemy_lifetimes, "finite", lambda mob, *_: mob), \
+                mock.patch.object(enemy_lifetimes, "limit_for", lambda _: 60.0):
+            enc = enemy_lifetimes.encounter(ps.Encounter(mobs=mobs(1)), shape,
+                                         dict(MOB_LVL=50, MOB_RAW_HIT=100.0, MOB_SPEED=2.0))
+        self.assertEqual([m.creature_id for m in enc.mobs], [5271, None])
+        self.assertEqual([m.creature_type for m in enc.mobs], [None, None])
+
     def test_shape_and_encounter_carry_the_pulls_share(self):
         weighted = rc.weigh(self.sessions(), 22)
         short = next(r for _, r in weighted if r["swings"] == 3)

@@ -519,6 +519,7 @@ class Mob:
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
     stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
     creature_type: str | None = None
+    creature_id: int | None = None  # the log's NPC ID; live_encounters.typed_cases types the Undead checks by it
     boss: bool = False  # the pull's boss: Seal of the Crusader opens on it alone (Priority.wants)
     # A recorded pull's enemy that your white swing killed. That swing brings no Seal of Fury hit, and the
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).

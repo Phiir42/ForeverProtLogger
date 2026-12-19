@@ -35,14 +35,19 @@ MANA_FILE = TYPES_FILE.with_name("dungeon_mana.txt")
 ALIASES = {"Sunken Temple": ("The Temple of Atal'Hakkar",)}
 
 
-def exorcism_ids(path=TYPES_FILE):
-    """The creature IDs config/creature_types.txt lists as Undead or Demon."""
-    ids = set()
+def creature_types(path=TYPES_FILE):
+    """{creature ID: "Undead" or "Demon"} from config/creature_types.txt."""
+    types = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         parts = line.split("|")
         if len(parts) >= 4 and parts[1].isdigit() and parts[3] in ("Undead", "Demon"):
-            ids.add(int(parts[1]))
-    return ids
+            types[int(parts[1])] = parts[3]
+    return types
+
+
+def exorcism_ids(path=TYPES_FILE):
+    """The creature IDs config/creature_types.txt lists as Undead or Demon."""
+    return set(creature_types(path))
 
 
 def mana_ids(path=MANA_FILE):

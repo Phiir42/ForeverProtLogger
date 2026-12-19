@@ -128,6 +128,54 @@ class HolyWrath(unittest.TestCase):
         start = ps.Start(self.sheet.char["MANA"], holy_wrath_before=True, cooldowns={ps.HOLY_WRATH: 30.0})
         self.assertEqual(one(self.sheet, enc, start=start).damage_by_source["holy_wrath"], 0)
 
+    def test_checks_type_enemies_by_creature_id_on_pulls_with_an_eligible_enemy(self):
+        # A pack's size is not its number of Undead and Demon enemies: only the logged ones are typed, and pulls
+        # with none are left out while any recorded pull has one.
+        mixed = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=4000) + mobs(2, creature_id=1, leave=None,
+                                                                                         hp=4000),
+                             max_seconds=120, heal_per_second=0)
+        none = ps.Encounter(mobs=mobs(3, creature_id=1, leave=None, hp=4000), max_seconds=120, heal_per_second=0)
+        start = ps.Start(self.sheet.char["MANA"])
+        cases, typed = le.typed_cases([(1.0, (self.sheet, mixed, start)), (1.0, (self.sheet, none, start))],
+                                      le.UNDEAD_OR_DEMON)
+        self.assertEqual((len(cases), typed), (1, "logged"))
+        self.assertEqual([m.creature_type for m in cases[0][1][1].mobs], ["Undead", None, None])
+        res = le.holy_wrath_check([(1.0, (self.sheet, mixed, start))], ((ps.JUDGE, ps.STRIKE), False), 0.0, 0,
+                                  self.spell)
+        self.assertEqual((res["typed"], res["pulls"]), ("logged", 1))
+        self.assertAlmostEqual(res["eligible"], 1 / 3)
+        r = self.before(le.typed_cases([(1.0, (self.sheet, mixed, start))], le.UNDEAD_OR_DEMON)[0][0][1][1])
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], self.hit)        # one eligible enemy of three
+
+    def test_report_says_how_the_check_typed_its_enemies(self):
+        from pipeline import event_report
+        self.assertIn("33% of their enemies eligible", event_report.typed_note(dict(typed="logged", eligible=1 / 3)))
+        self.assertIn("upper bound", event_report.typed_note(dict(typed="assumed", eligible=1.0)))
+        self.assertEqual(event_report.typed_note({}), "")
+
+    def test_exorcism_and_turn_undead_checks_type_the_same_way(self):
+        enc = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=4000) + mobs(1, creature_id=1, leave=None,
+                                                                                       hp=4000),
+                           max_seconds=120, heal_per_second=0)
+        cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
+        exorcism = le.exorcism_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0,
+                                     ps.Spell(cost=212, cooldown=15, holy_range=(300, 300)))
+        self.assertEqual((exorcism["typed"], exorcism["eligible"]), ("logged", 0.5))
+        turn = le.turn_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, ps.Spell(cost=100, cooldown=30))
+        self.assertEqual((turn["typed"], turn["pulls"]), ("logged", 1))
+
+    def test_checks_assume_every_enemy_eligible_without_a_logged_one(self):
+        enc = ps.Encounter(mobs=mobs(3, leave=None, hp=4000), max_seconds=120, heal_per_second=0)
+        cases, typed = le.typed_cases([(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))],
+                                      le.UNDEAD_OR_DEMON)
+        self.assertEqual(typed, "assumed")
+        self.assertEqual([m.creature_type for m in cases[0][1][1].mobs], ["Undead"] * 3)
+        turn, _ = le.typed_cases([(1.0, (self.sheet, replace(enc, mobs=mobs(1, creature_id=5271)), None))],
+                                 le.UNDEAD)
+        self.assertEqual(turn[0][1][1].mobs[0].creature_type, "Undead")
+        demon = le.creature_types().get(next(i for i, t in le.creature_types().items() if t == "Demon"))
+        self.assertEqual(demon, "Demon")
+
     def before(self, enc, policy=None, mana=None):
         start = ps.Start(self.sheet.char["MANA"] if mana is None else mana, holy_wrath_before=True)
         return one(self.sheet, enc, start=start, policy=policy)

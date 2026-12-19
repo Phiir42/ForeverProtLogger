@@ -90,7 +90,7 @@ def encounter(template, shape, fight, rival=0, *, melee_only=False):
         # Swings past the recorded ones (a slower kill than the log's) come from the enemy's kind when
         # enemy_profiles has one: its seconds between swings and the share of them aimed at you.
         kind = unit.get("kind") or {}
-        mob = ps.Mob(level=level, armor=armor, name=unit["name"], arrive=unit["first"],
+        mob = ps.Mob(level=level, armor=armor, name=unit["name"], arrive=unit["first"], creature_id=unit.get("id"),
                      swing_school=kind.get("swing_school", 1),
                      swing=unit["raw"] or kind.get("hit") or fight["MOB_RAW_HIT"],
                      speed=kind.get("speed") or fight["MOB_SPEED"], swing_uptime=kind.get("uptime") or 1.0,

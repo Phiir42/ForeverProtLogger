@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
+from pipeline import dungeon_tips
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
 from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
@@ -385,6 +386,40 @@ def pooled(rows):
     return out
 
 
+UNDEAD_OR_DEMON = frozenset(("Undead", "Demon"))      # Exorcism and Holy Wrath (Wowhead /forever spells 879, 2812)
+UNDEAD = frozenset(("Undead",))                      # Turn Undead (Wowhead /forever spell 2878)
+
+
+@lru_cache(maxsize=1)
+def creature_types():
+    """{creature ID: type} for the Undead and Demon creatures of config/creature_types.txt."""
+    return dungeon_tips.creature_types()
+
+
+def typed_cases(full, kinds):
+    """The cases the Undead and Demon checks play, and how they were typed. Each enemy takes its type from its creature
+    ID (config/creature_types.txt), so a pack counts only its logged eligible enemies, and the pulls with none of
+    `kinds` are left out: the addon adds these spells only against such a target. When no case has a logged eligible
+    enemy (outdoor pulls, dungeons missing from the list), every enemy is typed Undead, an upper bound ("assumed")."""
+    types = creature_types()
+    logged = []
+    for w, (sheet, enc, start) in full:
+        mobs = tuple(replace(m, creature_type=types.get(m.creature_id)) for m in enc.mobs)
+        if any(m.creature_type in kinds for m in mobs):
+            logged.append((w, (sheet, replace(enc, mobs=mobs), start)))
+    if logged:
+        return logged, "logged"
+    return [(w, (sheet, replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+            for w, (sheet, enc, start) in full], "assumed"
+
+
+def eligible_share(cases, kinds):
+    """The weighted mean share of each case's enemies whose type is in `kinds`."""
+    total = sum(w for w, _ in cases)
+    return sum(w * sum(m.creature_type in kinds for m in enc.mobs) / len(enc.mobs)
+               for w, (_, enc, _) in cases if enc.mobs) / total if total else 0.0
+
+
 # Where Exorcism can go in an order: before the first of Holy Strike, Consecration and Hammer of Wrath ("early"),
 # so the opener and Holy Shield stay ahead of it, or last. The variants the
 # Exorcism study reported (archive studies/pipeline/exorcism_comparison.py).
@@ -401,22 +436,23 @@ def with_exorcism(order, place):
 
 
 def exorcism_check(full, key, mana_value, seed, spell):
-    """Exorcism's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull.
+    """Exorcism's place in the order on the qualifying pulls with an Undead or Demon enemy (typed_cases).
 
     The objective is the order's own: lowest health first (survivors), then damage taken within the survival
     tolerance, then threat net of mana, then damage. Exorcism goes in when the order without it takes more damage
     than TOLERANCE, the replay error, past the least; otherwise only when it adds more than TOLERANCE of net
     threat, since smaller differences in either measure are inside the model's error."""
     order, reserve = key
-    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}),
-                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
-             for w, (sheet, enc, start) in full]
+    cases, how = typed_cases(full, UNDEAD_OR_DEMON)
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}), enc, start))
+             for w, (sheet, enc, start) in cases]
     rows = [measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed)
             for names in (tuple(n for n in order if n != ps.EXORCISM),
                           *(with_exorcism(order, place) for place in EXORCISM_PLACES))]
     best = exorcism_choice(rows)
     place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
-    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+    return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+                eligible=eligible_share(typed, UNDEAD_OR_DEMON))
 
 
 def exorcism_choice(rows):
@@ -502,21 +538,21 @@ def with_holy_wrath(order, place):
 
 
 def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=True):
-    """Holy Wrath's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull. Its
-    2 s cast leaves you unable to dodge, parry or block and hits set it back (pull_sim); it hits and stuns every
-    engaged enemy. With `before`, a last row casts it before the pull instead, with the order unchanged; "before" is
-    True when that row beats every place in the order, and "place" is still the order's best place, which the addon
-    uses when the cast before the pull is not made. `exorcism` is (Spell, place) when the band's order uses Exorcism
-    against these enemies: every order then holds it where the addon puts it. The rule is exorcism_check's."""
+    """Holy Wrath's place in the order on the qualifying pulls with an Undead or Demon enemy (typed_cases). Its 2 s
+    cast leaves you unable to dodge, parry or block and hits set it back (pull_sim); it hits and stuns every engaged
+    Undead or Demon enemy. With `before`, a last row casts it before the pull instead, with the order unchanged;
+    "before" is True when that row beats every place in the order, and "place" is still the order's best place,
+    which the addon uses when the cast before the pull is not made. `exorcism` is (Spell, place) when the band's
+    order uses Exorcism against these enemies: every order then holds it where the addon puts it. The rule is
+    exorcism_check's."""
     order, reserve = key
     order = tuple(n for n in order if n not in (ps.HOLY_WRATH, ps.EXORCISM))
     extra = {ps.HOLY_WRATH: spell}
     if exorcism is not None:
         extra[ps.EXORCISM] = exorcism[0]
         order = with_exorcism(order, exorcism[1])
-    typed = [(w, (replace(sheet, spells={**sheet.spells, **extra}),
-                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
-             for w, (sheet, enc, start) in full]
+    cases, how = typed_cases(full, UNDEAD_OR_DEMON)
+    typed = [(w, (replace(sheet, spells={**sheet.spells, **extra}), enc, start)) for w, (sheet, enc, start) in cases]
     rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
     rows += [measure(typed, (with_holy_wrath(order, place), reserve), mana_value, HAMMER_RUNS, seed)
              for place in HOLY_WRATH_PLACES]
@@ -527,7 +563,8 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=T
         ahead = [(w, (sheet, enc, replace(start, holy_wrath_before=True))) for w, (sheet, enc, start) in typed]
         rows.append(measure(ahead, (order, reserve), mana_value, HAMMER_RUNS, seed))
         first = exorcism_choice(rows) is rows[-1]
-    return dict(rows=rows, place=place, before=first, pulls=len(full), runs=HAMMER_RUNS)
+    return dict(rows=rows, place=place, before=first, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+                eligible=eligible_share(typed, UNDEAD_OR_DEMON))
 
 
 # Where Turn Undead can go: ahead of everything, last, or ahead of everything under LOW_HEALTH.
@@ -535,14 +572,14 @@ TURN_PLACES = ("first", "last", "low")
 
 
 def turn_check(full, key, mana_value, seed, spell):
-    """Turn Undead's place in the order when every enemy of the pull is Undead, on every qualifying pull. It goes
+    """Turn Undead's place in the order on the qualifying pulls with an Undead enemy (typed_cases). It goes
     on the hardest hitting Undead enemy other than your target (pull_sim.turn_target). The rule is
     exorcism_check's."""
     order, reserve = key
     order = tuple(n for n in order if n != ps.TURN)
-    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.TURN: spell}),
-                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
-             for w, (sheet, enc, start) in full]
+    cases, how = typed_cases(full, UNDEAD)
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.TURN: spell}), enc, start))
+             for w, (sheet, enc, start) in cases]
     rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
     for place in TURN_PLACES:
         below = {ps.TURN: LOW_HEALTH} if place == "low" else None
@@ -550,7 +587,8 @@ def turn_check(full, key, mana_value, seed, spell):
         rows.append(measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed, below))
     best = exorcism_choice(rows)
     place = None if best is None else TURN_PLACES[rows.index(best) - 1]
-    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+    return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
+                eligible=eligible_share(typed, UNDEAD))
 
 
 RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
