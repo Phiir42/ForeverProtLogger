@@ -2,6 +2,12 @@
 
 Build a local simulator for Phiir, the character I play in WoW: Forever. SimulationCraft and Raidbots are the reference for the decisions it should support. What changes if I equip this item? What should I cast in this fight? The addon should collect the evidence automatically. The simulator should run on my machine and return results I can use in game.
 
+## Why I use it
+
+When several cast orders work about equally well, I want a consistent suggestion so I can spend less attention deciding whether Holy Strike, Judgement, Swift Judgement or Holy Shield comes next. I want to watch which enemy is about to turn on another player, switch targets to hold threat, decide who needs Cleanse, or use Hammer of Justice before a caster finishes Polymorph or Hex. I make those decisions and every cast myself.
+
+I also enjoy finding out how accurately I can model a game I know well. A result that surprises me and holds up against later pulls is worth investigating even if it changes little about how I play. I want to understand when to trust my intuition, when to revise it and where the simulator still misses something.
+
 ## Reproduce the character and the fight
 
 Record the character's level, statistics, equipped gear and bonuses, talents, Legacy point allocation, spellbook and ranks, buffs, debuffs and consumables as they change. Keep enough history to identify the build, gear, temporary weapon enchant and active effects for a given pull. An item in a bag shows availability. A cast, aura or consumption event shows use.
@@ -14,6 +20,16 @@ Vary target count, enemy level and fight length. Distinguish ordinary enemies, e
 
 Start by modeling which actions are legal, how they consume resources and time, and how hits, mitigation, absorbs, healing, threat and procs interact. Use repeated observations to estimate uncertain rules. Keep each measurement tied to the character state, patch and encounter that produced it. Check predictions on other pulls, and retain the sample size and uncertainty when the evidence is limited. An unreadable field or an unobserved effect should stay identifiable as unknown.
 
+### Explain surprising results
+
+One result that surprised me was the simulator favoring Retribution Aura against one enemy and Devotion Aura against several. What made the choice change for those pulls? Compare the same fights with each aura. Show how much damage the group avoided, how much healing was needed and what changed in threat and damage dealt. Vary enemy count and attack timing separately to see which assumptions change the answer. Show the size of the difference alongside the measured error before generalizing to other fights.
+
+### Learn from disagreements
+
+When I choose a different action, first ask what was happening at that moment. If I used Hammer of Justice instead of Holy Strike, did the log show an enemy cast and an interrupt? What might have happened if I had followed the suggestion? Separate what the log shows from what the simulator estimates. If we cannot tell whom a spell would have hit or what it would have cost the group, say so.
+
+Use repeated disagreements to look for missing mechanics, situations I anticipated and decisions I could improve. Judge the advice by how well it predicts outcomes on later pulls. Matching my casts is a poor measure of accuracy.
+
 ## Return decisions in game
 
 ### Gear
@@ -22,7 +38,9 @@ Simulate the entire equipped loadout before and after a swap. Account for lost a
 
 ### Rotation
 
-Derive a rotation by comparing legal action sequences against an explicit goal, such as maintaining threat while surviving a boss's damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
+Compare legal action sequences using the project's priorities in order of importance. Give survival the most weight, including the healer's workload and damage to the group, followed by holding threat and then dealing damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
+
+Treat differences within the simulator's measured error as ties and use the documented tie-break to give a consistent suggestion. Keep the combat display brief. Save the detailed comparison for after the pull.
 
 ## Current implementation
 
