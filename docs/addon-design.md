@@ -120,7 +120,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `"<secret>"`.
 - Never register `COMBAT_LOG_EVENT_UNFILTERED` except in the debug-only `/fpl probe cleu`.
 - Every event handler and every subsystem runs under its own `pcall`; an error is logged
-  to `DB.errors` and reported once in chat, and never stops another subsystem.
+  to `DB.errors`, counted in one status line (minimap tooltip and `/fpl status`), and never
+  stops another subsystem.
 - Strip markup before comparing or storing display strings (`|cnIQ3:`, `|cAARRGGBB`, `|r`,
   `|H…|h`, `|T…|t`, `|A…|a`, `|n`).
 - Aura iteration runs over all 40 indexes; nil holes do not end it.
@@ -179,11 +180,17 @@ Events used only by the probe (the counted `PROBE_EVENTS`, and the power, namepl
 registered only in debug mode, from `/fpl debug on` until the next `/reload`.
 
 Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic messages print only there: the
-version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
-leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
-for with `/fpl snapshot`, answers to commands, errors, failures to switch combat logging, and the warning
-that a newer SavedVariables file isn't being saved ("Not saved: ...") always print, and so does one warning
-per session when the client is logging without advanced combat logging.
+version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the bank scan, the
+reminder when leaving an instance after recording pulls there, and combat logging turning on or off.
+Outside debug mode chat shows answers to commands (including a snapshot you ask for with `/fpl snapshot`)
+and nothing else, with one exception: when the addon failed to start and the minimap button was not built
+or is hidden, one line says so.
+
+Warnings go to the status display instead (Chris, 19 December 2026): the minimap button turns red, and its
+tooltip and `/fpl status` list one line each for Lua errors this session (count and last place), a failure
+to switch combat logging, logging without advanced combat logging, a newer SavedVariables file that isn't
+being saved, a failed start, generated tables set aside, and the PC service's health. Debug mode also prints
+each warning and each error.
 
 ## Automatic snapshots
 
@@ -648,14 +655,15 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 - want, not logging: look again 3 s later; only if it is still a clean off, call
   `LoggingCombat(true)` and read it back. Other logging addons (three are installed on the
   user's client) get to go first. Read back on: set `DB.autolog_owned = true` and print one
-  line. Read back off: print one line saying it failed, and make no further attempts this
-  session. Read back unusable: neither claim the log nor give up.
+  line in debug mode. Read back off: list a warning in the status display saying it failed,
+  and make no further attempts this session. Read back unusable: neither claim the log nor give up.
 - When instance-only mode no longer requests logging and FPL owns the active log, call
   `LoggingCombat(false)`, read back and clear `autolog_owned`. In all-zone mode, a
   confirmed off reading at pull start schedules a check after combat.
 - In combat: wait for `PLAYER_REGEN_ENABLED` (checked first, before anything is read).
 - Whenever logging is on, whoever started it, and `GetCVar("advancedCombatLogging") ~= "1"`,
-  warn once per session: the parser needs advanced logging. Also checked at each pull start.
+  list one warning in the status display: the parser needs advanced logging. Also checked
+  at each pull start.
 - If `ADDON_ACTION_FORBIDDEN` or `ADDON_ACTION_BLOCKED` fires during the call, autolog
   stops trying for the session and says so.
 - `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
@@ -685,7 +693,7 @@ probe_cleu       { time, addon_version, schema_version, lines }   (unchanged fro
 
 Migration from schema 1 (only `debug`, `probe`, `probe_cleu`, `schema_version`,
 `addon_version`): keep those, add the rest with defaults. Missing settings are always
-filled with defaults. A file from a newer schema is never modified: a warning is printed,
+filled with defaults. A file from a newer schema is never modified: a warning is listed in the status display,
 and the session records into a detached in-memory table (with `settings` and `debug`
 copied) that is never saved; `/fpl` and every "write to disk" line say so.
 

@@ -80,10 +80,10 @@ function L.status()
     return table.concat(parts, ", ")
 end
 
--- The PC service's problems (U.serviceHealth), or none.
+-- What needs the player's attention (U.problems: tables set aside, this session's warnings, the PC service), or none.
 function L.problems()
-    if not (U and U.serviceHealth) then return {} end
-    local ok, lines = pcall(U.serviceHealth)
+    if not (U and U.problems) then return {} end
+    local ok, lines = pcall(U.problems)
     return ok and lines or {}
 end
 
@@ -160,16 +160,17 @@ function L.setShown(on)
     end
 end
 
--- A red icon says the tooltip names a PC service problem. The health table only changes at /reload, so this is set
--- once at login.
+-- A red icon says the tooltip lists a problem. Problems are only added during a session, so the icon stays red once
+-- set. U.notice and U.error call this when a warning arrives after login.
 local WARN = { 1, 0.35, 0.35 }
 
-local function tint()
+function L.refresh()
     if #L.problems() == 0 then return end
     L.warned = true
     if L.object then L.object.iconR, L.object.iconG, L.object.iconB = WARN[1], WARN[2], WARN[3] end
     if L.button and L.button.icon then L.button.icon:SetVertexColor(WARN[1], WARN[2], WARN[3]) end
 end
+local tint = L.refresh
 
 function L.build()
     if L.built then return end

@@ -445,12 +445,13 @@ class S02MigrationTest(AddonTest):
         self.assertClean(g)
 
     # Design: "SavedVariables schema 2" ("A file from a newer schema is left alone and a
-    # warning printed"). Weaker reading of the wording: some line mentions the schema/version.
+    # warning shown"). The warning is in /fpl status, not chat.
     def test_02c_newer_schema_is_left_alone_with_a_warning(self):
         before = Game(addon_files=[], sv_text=SV_SCHEMA_NEWER).db()
         g = self.start(advance=2.0, sv_text=SV_SCHEMA_NEWER)
         self.assertEqual(g.db(), before)
-        self.assertTrue(any(re.search(r"schema|newer|version", plain(l), re.I) for l in g.chat), g.chat)
+        self.assertEqual(g.chat, [])
+        self.assertTrue(any(re.search(r"schema|newer|version", plain(l), re.I) for l in g.slash("/fpl status")))
         self.assertClean(g)
 
 
@@ -1198,12 +1199,15 @@ class S11AutologTest(AddonTest):
         self.assertFalse(g.isLogging())
         self.assertEqual(len(self.set_calls(g, True)), 1)
         self.assertEqual([f.get("func") for f in g.forbidden], ["LoggingCombat()"])
-        self.assertTrue(first, "the failure is reported")
+        self.assertEqual(first, [], "the failure goes to the status display, not chat")
         self.leave(g)
         again = self.new_lines(g, lambda: self.enter(g))
         self.assertEqual(len(self.set_calls(g, True)), 1, "no further attempts this session")
         self.assertEqual(len(g.forbidden), 1)
-        self.assertEqual(again, [], "reported once only")
+        self.assertEqual(again, [])
+        status = [plain(l) for l in g.slash("/fpl status") if "could not switch combat logging on" in plain(l).lower()]
+        self.assertEqual(len(status), 1, "listed once: %r" % status)
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"), "the minimap icon turns red")
         self.assertClean(g, db_errors=False)
 
     # Design: "Auto-logging" ("In combat: wait for PLAYER_REGEN_ENABLED").
@@ -1219,23 +1223,23 @@ class S11AutologTest(AddonTest):
         self.assertIs(g.db().get("autolog_owned"), True)
         self.assertClean(g)
 
-    # Design: "Auto-logging" (warn once when advancedCombatLogging is not "1"). The warning
-    # is the one extra line compared with a client where the CVar is "1".
-    def test_11f_advanced_logging_off_is_warned_once(self):
+    # Design: "Auto-logging" (warn when advancedCombatLogging is not "1"). The warning goes to the status display
+    # (minimap tooltip and /fpl status), never to chat (Chris, 19 December 2026), and is listed once.
+    def test_11f_advanced_logging_off_is_listed_once_in_status_not_chat(self):
         def run(cvar):
             g = self.start_instance_mode()
             g.mock.cvars.advancedCombatLogging = cvar
-            first = self.new_lines(g, lambda: self.enter(g))
-            self.leave(g)
-            second = self.new_lines(g, lambda: self.enter(g))
+            chat = self.new_lines(g, lambda: self.enter(g), lambda: self.leave(g), lambda: self.enter(g))
             self.assertTrue(g.isLogging())
             self.assertClean(g)
-            return first, second
-        first_off, second_off = run("0")
-        first_on, second_on = run("1")
-        self.assertEqual(len(first_off), len(first_on) + 1, first_off)
-        self.assertTrue(any("advanced" in plain(l).lower() for l in first_off), first_off)
-        self.assertEqual(len(second_off), len(second_on), "warned only once: %r" % second_off)
+            status = [plain(l) for l in g.slash("/fpl status") if "advanced combat logging" in plain(l).lower()]
+            return chat, status
+        chat_off, status_off = run("0")
+        chat_on, status_on = run("1")
+        self.assertEqual(chat_off, chat_on)
+        self.assertEqual(chat_off, [])
+        self.assertEqual(len(status_off), 1, status_off)
+        self.assertEqual(status_on, [])
 
     # Design: "Auto-logging" (/fpl autolog off hands logging FPL started over to the user).
     def test_11g_autolog_off_hands_logging_over(self):
@@ -1721,8 +1725,7 @@ class S16NewerSchemaTest(AddonTest):
         expected = Game(addon_files=[], sv_text=SV_SCHEMA_NEWER).save_sv()
         g = self.start(advance=2.0, sv_text=SV_SCHEMA_NEWER)
         lines = self.new_lines(g, lambda: g.advance(8.0))      # the login snapshot, in memory
-        self.assertTrue([l for l in lines if re.search(r"(?i)not saved", plain(l))],
-                        "the line after the snapshot says it is not saved: %r" % lines)
+        self.assertEqual(lines, [], "the automatic snapshot is quiet; the status display says nothing is saved")
         status = " ".join(plain(l) for l in g.slash("/fpl"))
         self.assertRegex(status, r"(?i)not saved|newer|schema")
         g.setTarget(TARGET)
@@ -2468,6 +2471,65 @@ class S21ThreatSamplesTest(AddonTest):
         self.assertNotIn("stop", t)
         self.assertGreaterEqual(t["reads"], 2)
         self.assertClean(g, db_errors=False)
+
+
+# --------------------------------------------------------------------------------------
+# Warnings stay out of chat (Chris, 19 December 2026): routine warnings and errors go to the status display (minimap
+# button, its tooltip and /fpl status); chat gets one line only when the addon failed to start and that display can't
+# show it.
+# --------------------------------------------------------------------------------------
+
+MINIMAP_STUB = """
+local m = CreateFrame("Frame", "Minimap", UIParent)
+m:SetSize(140, 140)
+"""
+
+
+class SilentWarningsTest(AddonTest):
+    def status_lines(self, g, text):
+        return [plain(l) for l in g.slash("/fpl status") if text in plain(l)]
+
+    def test_an_error_outside_debug_mode_is_counted_in_status_not_chat(self):
+        g = self.start(prelude=MINIMAP_STUB)
+        g.lua.eval("function(ns) ns.core.Ev.on('BAG_UPDATE_DELAYED', function() error('boom') end) end")(g.ns)
+        chat = self.new_lines(g, lambda: g.fire("BAG_UPDATE_DELAYED"), lambda: g.fire("BAG_UPDATE_DELAYED"))
+        self.assertEqual(chat, [])
+        self.assertEqual(len(seq(g.db().get("errors"))), 2, "both errors are kept for /fpl errors")
+        lines = self.status_lines(g, "Lua error")
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("2 Lua error(s) this session, the last in BAG_UPDATE_DELAYED", lines[0])
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"), "the minimap icon turns red")
+        g.slash("/fpl debug on")
+        chat = self.new_lines(g, lambda: g.fire("BAG_UPDATE_DELAYED"))
+        self.assertEqual(len(chat), 1, "debug mode prints each error: %r" % chat)
+        self.assertIn("boom", chat[0])
+
+    def test_opening_the_bank_prints_nothing(self):
+        g = self.start()
+        chat = self.new_lines(g, g.openBank, lambda: g.advance(2.0), g.closeBank, lambda: g.advance(1.0))
+        self.assertTrue(g.db().get("bank"))
+        self.assertEqual(chat, [])
+        self.assertClean(g)
+
+    def failing_start(self, sv_text=None):
+        g = Game(prelude=MINIMAP_STUB, sv_text=sv_text)
+        g.lua.eval("function(ns) ns.core.Ev.login = function() error('broken login') end end")(g.ns)
+        return g
+
+    def test_a_failed_start_shows_on_the_minimap_without_chat(self):
+        g = self.failing_start().login(advance=3.0)
+        self.assertEqual(g.chat, [])
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"))
+        notices = g.ns.core.U.notices
+        self.assertIn("broken login", notices[1])
+
+    def test_a_failed_start_prints_one_line_when_the_minimap_button_is_hidden(self):
+        g = self.failing_start().login(advance=0)
+        g.lua.execute("FPLLauncher.setShown(false)")
+        g.advance(3.0)
+        self.assertEqual(len(g.chat), 1, g.chat)
+        self.assertIn("failed to start", plain(g.chat[0]))
+        self.assertIn("broken login", g.chat[0])
 
 
 if __name__ == "__main__":

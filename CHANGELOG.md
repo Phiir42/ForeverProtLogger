@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.152 (2026-12-19)
+
+- The tooltip estimate reads "Equip: Increases healing done by up to H and damage done by up to D" lines: D counts
+  as spell power, and the other H - D shows as "No fight value" because the scored pulls cast no heals on yourself.
+  These lines no longer show "no matching effect rule". A line that works only in one biome adds its spell power to
+  the item's listed stats there, and a biome sentence without the word "areas" ("This effect is doubled in
+  Strongholds and Cities.") now counts as a biome multiplier.
+
+## 0.5.151 (2026-12-19)
+
+- Warnings no longer print to chat outside debug mode. Lua errors (a count and the last place), failures to switch
+  combat logging, logging without advanced combat logging and a newer SavedVariables file that isn't being saved
+  turn the minimap button red and are listed in its tooltip and in `/fpl status`. Opening the bank prints nothing.
+  Chat gets one line only when the addon failed to start and the minimap button is hidden or was not built.
+- A worn item's tooltip no longer offers Smelting Pants as its best upgrade when the score table predates
+  the smelting rule.
+
 ## 2026-12-19
 
 - The gear trial that prices the Krol'dok five-piece bonus (Ogre Dominance) starts each pull from the stacks
@@ -7,6 +24,24 @@
   from the contacts before it in the same log (3 s cooldown, 30 s duration, 20 stacks), and a priced trial adds
   them to maximum health until they lapse. Swaps that break the five-piece set, such as Avenguard Helm for the
   Krol'dok helmet, now lose the bonus at its value on chained pulls.
+- The usage summary and `coordinator.py status` report each provider as available or not by the reviewer check
+  (a current reading with included usage left in the weekly and any five-hour window), and `usage_meter.py report`
+  says whether a reviewer of each provider may start. The old pacing ceiling no longer appears as the reason work
+  can't start: the pace, ceilings and allowances moved under `schedule`, which only the disabled scheduled dispatch
+  reads. Several assignments may be open at once. `review.sh --fallback "<reason>"` passes the reason to
+  `review-check`, which checks only the named reviewer and records the reason in the launch log.
+- A refresh step or service command that runs past its time limit now ends every process it started, and the
+  call returns. On Windows `subprocess.run` ended only the venv launcher and then waited without a limit on output
+  pipes that the script's worker processes held open, so a timed-out `build_item_scores.py` kept the watcher, and
+  the checkout lock, waiting until the workers were ended by hand (`pipeline/child_process.py`, used by
+  `fpl_refresh.step` and `fpl_service.run` and `git`).
+- An update that has waited an hour for a running table build is reported in game and in `service.log`, once, and
+  the report clears when the update goes in.
+- Interactive assignments use no fixed budget. The PC records one assignment at a time, tracks usage
+  and checks capacity when launching each reviewer.
+- Chained Essence of Eranikus counts its doubled damage against Trolls. `config/creature_races.txt`, written from
+  creature models by `pipeline/creature_races_build.py`, lists 422 troll creatures by ID, and each encounter
+  profile's share of them among its attackers scales the cloud's damage.
 - Sunken Temple pulls recorded under the game's instance name, "The Temple of Atal'Hakkar", count as the catalog's
   Sunken Temple. The temple's projection leaves the planner once it has been run, and the after-run report forecasts
   a first visit under that name from the catalog dungeon (`upcoming_dungeons.GAME_NAMES`, `catalog_name`).
@@ -40,6 +75,8 @@
   out the most points a coordinator period may start from each provider's weekly pace and reserve
   (workflow/COORDINATOR.md). Periods log their plan and measured points (`log`, `report`). The PC service records a reading every
   15 minutes in `inputs/auto/usage/`.
+- Reviews use remaining subscription capacity without a reserve or task registration. Job notes no
+  longer block stopping. Authorized work may continue after a reset.
 
 ## 0.5.150 (2026-12-18)
 

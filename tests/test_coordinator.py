@@ -67,7 +67,7 @@ class Coordinator(unittest.TestCase):
         (self.root / "enabled").touch()
         self.record()
         self.record("claude")
-        self.assertFalse(c.status(self.db)["can_start"])
+        self.assertFalse(c.status(self.db)["schedule"]["can_start"])
         with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh,
               patch.object(c, "worker") as worker, patch.object(sys, "stdin", io.StringIO("work"))):
             with self.assertRaisesRegex(ValueError, "budget"):
@@ -93,7 +93,7 @@ class Coordinator(unittest.TestCase):
         self.prime()
         c.reserve(self.db, "first", "claude", 0, 1, NOW)
         c.finish(self.db, "first", "done")
-        self.assertFalse(c.status(self.db)["can_start"])
+        self.assertFalse(c.status(self.db)["schedule"]["can_start"])
 
     def test_same_task_cannot_be_taken_by_another_worker_or_repeated(self):
         self.prime()
@@ -123,16 +123,16 @@ class Coordinator(unittest.TestCase):
 
     def test_invalid_readings_and_pause_zero_the_closing_allowance(self):
         self.prime()
-        self.assertGreater(c.readings(NOW, c.samples())["providers"]["claude"]["closing"], 0)
+        self.assertGreater(c.readings(NOW, c.samples())["providers"]["claude"]["schedule"]["closing"], 0)
         self.assertEqual(c.readings(datetime(2026, 12, 18, 7).timestamp(), c.samples())["providers"]["claude"]
-                         ["closing"], 0)                                   # before the first checkpoint
+                         ["schedule"]["closing"], 0)                                   # before the first checkpoint
         with (self.root / "readings.jsonl").open("a") as f:
             print(c.json.dumps(dict(provider="claude", t=NOW, error="TimeoutExpired")), file=f)
-        claude = c.readings(NOW, c.samples())["providers"]["claude"]
+        claude = c.readings(NOW, c.samples())["providers"]["claude"]["schedule"]
         self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
         self.record("claude", 31, NOW + 1)
         (self.root / "PAUSE").touch()
-        claude = c.readings(NOW + 2, c.samples())["providers"]["claude"]
+        claude = c.readings(NOW + 2, c.samples())["providers"]["claude"]["schedule"]
         self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
 
     def test_closing_extends_active_work_only_within_its_allowance(self):
@@ -143,8 +143,8 @@ class Coordinator(unittest.TestCase):
         self.record("claude", 75, later)             # over the ceiling: no new work, closing still allowed
         with patch.object(c.time, "time", return_value=later):
             out = c.status(self.db)
-        self.assertEqual(out["providers"]["claude"]["allowed"], 0)
-        self.assertEqual((out["can_start"], out["can_close"]), (False, True))
+        self.assertEqual(out["providers"]["claude"]["schedule"]["allowed"], 0)
+        self.assertEqual((out["schedule"]["can_start"], out["schedule"]["can_close"]), (False, True))
         for codex, claude in ((0, 1.5), (0, 0), (-1, 1)):
             with self.assertRaises(ValueError):
                 c.extend(self.db, "fix", codex, claude, later)
@@ -157,7 +157,7 @@ class Coordinator(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.reserve(self.db, "new", "claude", 0, 1, later)   # the checkpoint went to closing work
         with patch.object(c.time, "time", return_value=later):
-            self.assertFalse(c.status(self.db)["can_close"])
+            self.assertFalse(c.status(self.db)["schedule"]["can_close"])
 
     def test_closing_never_overrides_pause_failed_readings_or_the_last_points(self):
         self.prime()
@@ -173,10 +173,10 @@ class Coordinator(unittest.TestCase):
             print(c.json.dumps(dict(provider="claude", t=later + 1, error="TimeoutExpired")), file=f)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 1, later + 2)
-        self.record("claude", 96, later + 3)                   # the last 5 points stay untouched
+        self.record("claude", 100, later + 3)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 0.5, later + 4)
-        self.record("claude", 80, later + 5, session=85.0, session_window=True)
+        self.record("claude", 80, later + 5, session=100.0, session_window=True)
         with self.assertRaises(ValueError):
             c.extend(self.db, "fix", 0, 0.5, later + 6)        # 5-hour window past its limit
 
@@ -287,167 +287,147 @@ class Coordinator(unittest.TestCase):
 
 
 class ReviewLaunch(Coordinator):
-    """tools/review.sh asks review_check before starting a reviewer (Chris, 19 December 2026): capacity for every
-    kind of work, the reservation and the checkpoints for autonomous work only, and exceptions scoped to one check,
-    one provider and one task."""
     REQUEST = "https://claude.ai/code/project/p?thread=t"
-
-    def pr_431_readings(self, at=NOW):
-        # 23:45 on 18 December: Codex at 92%, over every limit; Claude at 6%.
-        self.record("codex", 30, at - 14 * 3600)
-        self.record("claude", 5, at - 14 * 3600)
-        self.record("codex", 92, at - 60)
-        self.record("claude", 6, at - 60)
-
-    def after_midnight(self):
-        """00:25 the next night, with the service's readings since the 1 pm checkpoint."""
-        at = datetime(2026, 12, 19, 0, 25).timestamp()
-        for who in ("codex", "claude"):
-            self.record(who, 31, at - 3600)
-            self.record(who, 31, at - 60)
-        return at
 
     def logged(self, event="review"):
         path = self.root / "periods.jsonl"
         rows = [c.json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
         return [row for row in rows if row["event"] == event]
 
-    def test_codex_over_the_contingency_hands_the_review_to_the_claude_fallback(self):
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "tooltip-fix", self.REQUEST, 0, 2, NOW)
-        provider, why = c.review_check(self.db, "codex", 431, "interactive", "tooltip-fix", True, 1.0, NOW)
-        self.assertEqual(provider, "claude")
-        self.assertIn("codex", why)
-        self.assertIn("contingency", why)
+    def review(self, fallback=False, key="pr-447"):
+        return c.review_check("codex", 447, key, fallback, NOW)
+
+    def test_review_without_registration_uses_remaining_capacity(self):
+        self.record("codex", 99, session=97, session_window=True)
+        self.assertEqual(self.review(True), ("codex", ""))
+        self.assertEqual(c.open_interactive(self.db), [])
         review, = self.logged()
-        self.assertEqual((review["provider"], review["pr"], review["mode"], review["task"]),
-                         ("claude", 431, "interactive", "tooltip-fix"))
-        self.assertEqual(review["fallback"], why)
+        self.assertEqual((review["pr"], review["task"], review["provider"]), (447, "pr-447", "codex"))
 
-    def test_without_a_fallback_the_refusal_names_the_reason_and_logs_nothing(self):
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "tooltip-fix", self.REQUEST, 0, 2, NOW)
-        with self.assertRaisesRegex(ValueError, "contingency"):
-            c.review_check(self.db, "codex", 431, "interactive", "tooltip-fix", False, 1.0, NOW)
-        self.assertEqual(self.logged(), [])
-
-    def test_the_fallback_must_pass_its_own_checks(self):
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "tooltip-fix", self.REQUEST, 0, 2, NOW)
-        self.record("claude", 6, NOW - 30, session=85.0, session_window=True)
-        with self.assertRaisesRegex(ValueError, "5-hour"):
-            c.review_check(self.db, "codex", 431, "interactive", "tooltip-fix", True, 1.0, NOW)
-
-    def test_after_midnight_interactive_reviews_run_and_autonomous_ones_wait(self):
+    def test_existing_assignment_and_history_survive_an_unrelated_review(self):
         self.prime()
-        c.reserve(self.db, "night", "claude", 1, 1, NOW)            # an assignment from the 1 pm checkpoint
-        at = self.after_midnight()
-        c.begin_interactive(self.db, "duet-fixes", self.REQUEST, 0, 2, at)
-        self.assertEqual(c.review_check(self.db, "claude", 421, "interactive", "duet-fixes", False, 1.0, at),
-                         ("claude", ""))
-        with self.assertRaisesRegex(ValueError, "checkpoint"):
-            c.review_check(self.db, "claude", 421, "autonomous", "night", False, 1.0, at)
-
-    def test_autonomous_reviews_need_the_assignment_and_a_reservation_for_the_reviewer(self):
-        self.prime()
-        c.reserve(self.db, "fix", "claude", 0, 2, NOW)
-        with self.assertRaisesRegex(ValueError, "reservation"):
-            c.review_check(self.db, "codex", 9, "autonomous", "fix", False, 1.0, NOW)
-        with self.assertRaisesRegex(ValueError, "assignment"):
-            c.review_check(self.db, "claude", 9, "autonomous", "other", False, 1.0, NOW)
-        self.assertEqual(c.review_check(self.db, "codex", 9, "autonomous", "fix", True, 1.0, NOW)[0], "claude")
-        with self.assertRaisesRegex(ValueError, "reservation"):
-            c.review_check(self.db, "claude", 9, "autonomous", "fix", False, 3.0, NOW)
-
-    def test_interactive_reviews_need_an_open_interactive_task(self):
-        self.prime()
-        with self.assertRaisesRegex(ValueError, "interactive task"):
-            c.review_check(self.db, "codex", 9, "interactive", "missing", False, 1.0, NOW)
-        c.begin_interactive(self.db, "fix", self.REQUEST, 1, 0, NOW)
-        c.review_check(self.db, "codex", 9, "interactive", "fix", False, 1.0, NOW)
+        c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        self.db.execute("INSERT INTO exceptions VALUES('contingency','codex','fix',?,'then',NULL)", (self.REQUEST,))
+        self.assertEqual(self.review(), ("codex", ""))
+        self.assertEqual(c.status(self.db)["interactive"], ["fix"])
+        self.record("codex", 100)
+        with self.assertRaisesRegex(ValueError, "week"):
+            self.review(key="fix")
         c.end_interactive(self.db, "fix", "done")
-        with self.assertRaisesRegex(ValueError, "interactive task"):
-            c.review_check(self.db, "codex", 9, "interactive", "fix", False, 1.0, NOW)
-        start, end = self.logged("istart"), self.logged("iend")
-        self.assertEqual((start[0]["text"], start[0]["request"], start[0]["plan"]), ("fix", self.REQUEST,
-                                                                                    {"codex": 1, "claude": 0}))
-        self.assertEqual((end[0]["text"], end[0]["result"]), ("fix", "done"))
+        self.assertTrue(self.db.execute("SELECT closed FROM exceptions").fetchone()[0])
+        self.assertEqual(c.open_interactive(self.db), [])
 
-    def test_an_exception_covers_one_check_one_provider_and_one_task(self):
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "tooltip-fix", self.REQUEST, 0, 2, NOW)
-        c.begin_interactive(self.db, "other", self.REQUEST, 0, 1, NOW)
-        c.grant(self.db, "contingency", "codex", "tooltip-fix", self.REQUEST, NOW)
-        self.assertEqual(c.review_check(self.db, "codex", 431, "interactive", "tooltip-fix", False, 1.0, NOW),
-                         ("codex", ""))
-        self.assertEqual(self.logged()[-1]["exceptions"], ["contingency"])
-        with self.assertRaisesRegex(ValueError, "contingency"):
-            c.review_check(self.db, "codex", 432, "interactive", "other", False, 1.0, NOW)
-        self.record("codex", 92, NOW - 30, session=85.0, session_window=True)
-        with self.assertRaisesRegex(ValueError, "5-hour"):        # the contingency exception waives nothing else
-            c.review_check(self.db, "codex", 431, "interactive", "tooltip-fix", False, 1.0, NOW)
-        c.end_interactive(self.db, "tooltip-fix", "done")
-        self.assertEqual(c.waivers(self.db, "codex", "tooltip-fix"), frozenset())
+    def test_only_available_fallback_may_run(self):
+        self.record("codex", 100)
+        self.record("claude", 96, NOW - 1, session=95, session_window=True)
+        with self.assertRaisesRegex(ValueError, "week"):
+            self.review()
+        self.assertFalse(self.logged())
+        provider, reason = self.review(True)
+        self.assertEqual(provider, "claude")
+        self.assertIn("codex", reason)
+        self.assertEqual(self.logged()[0]["fallback"], reason)
+        self.record("claude", 96, session=100, session_window=True)
+        with self.assertRaisesRegex(ValueError, "week.*5-hour"):
+            self.review(True)
+        self.assertEqual(len(self.logged()), 1)
 
-    def test_exceptions_never_waive_a_pause_or_an_unknown_reading(self):
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "fix", self.REQUEST, 0, 1, NOW)
-        for gate in ("contingency", "session"):
-            c.grant(self.db, gate, "codex", "fix", self.REQUEST, NOW)
+    def test_pause_and_unknown_readings_still_block(self):
+        with self.assertRaisesRegex(ValueError, "no reading"):
+            self.review(True)
+        self.prime()
         (self.root / "PAUSE").touch()
         with self.assertRaisesRegex(ValueError, "paused"):
-            c.review_check(self.db, "codex", 9, "interactive", "fix", False, 1.0, NOW)
+            self.review(True)
+        with self.assertRaisesRegex(ValueError, "paused"):
+            c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
         (self.root / "PAUSE").unlink()
         with (self.root / "readings.jsonl").open("a") as f:
-            print(c.json.dumps(dict(provider="codex", t=NOW - 10, error="TimeoutExpired")), file=f)
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="TimeoutExpired")), file=f)
         with self.assertRaisesRegex(ValueError, "failed"):
-            c.review_check(self.db, "codex", 9, "interactive", "fix", False, 1.0, NOW)
+            self.review()
+        self.assertFalse(self.logged())
 
-    def test_an_autonomous_exception_lifts_only_its_own_check(self):
+    def test_failed_refresh_does_not_reuse_an_old_baseline(self):
         self.prime()
-        c.reserve(self.db, "night", "claude", 1, 2, NOW)
-        at = self.after_midnight()
-        c.grant(self.db, "checkpoint", "claude", "night", self.REQUEST, at)
-        self.assertEqual(c.review_check(self.db, "claude", 9, "autonomous", "night", False, 1.0, at)[0], "claude")
-        with self.assertRaisesRegex(ValueError, "checkpoint"):
-            c.review_check(self.db, "codex", 9, "autonomous", "night", False, 1.0, at)
+        (self.root / "enabled").touch()
+        args = c.parser().parse_args(["interactive", "fix", "--request", self.REQUEST])
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh", side_effect=OSError),
+              patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", io.StringIO()),
+              patch.object(sys, "stderr", io.StringIO())):
+            c.main(args)
+        self.assertEqual(self.logged("istart")[0]["readings"], {})
 
-    def test_grants_need_a_known_check_and_a_link_to_chris_words(self):
+    def test_independent_optional_records_have_unique_keys(self):
         self.prime()
-        c.begin_interactive(self.db, "fix", self.REQUEST, 1, 0, NOW)
-        for gate, provider, link in (("pause", "codex", self.REQUEST), ("reading", "codex", self.REQUEST),
-                                     ("contingency", "gemini", self.REQUEST), ("contingency", "codex", "yes"),
-                                     ("contingency", "codex", "")):
-            with self.subTest(gate=gate, provider=provider, link=link), self.assertRaises(ValueError):
-                c.grant(self.db, gate, provider, "fix", link, NOW)
-        with self.assertRaisesRegex(ValueError, "open"):
-            c.grant(self.db, "contingency", "codex", "no-such-task", self.REQUEST, NOW)
-
-    def test_interactive_reservations_check_capacity_and_stay_apart_from_the_schedule(self):
-        self.pr_431_readings()
-        with self.assertRaisesRegex(ValueError, "codex"):
-            c.begin_interactive(self.db, "fix", self.REQUEST, 1, 0, NOW)      # Codex has no room
-        for codex, claude, request in ((0, 0, self.REQUEST), (-1, 1, self.REQUEST), (0, 1, "not a link")):
+        for link in ("not a link", "codex://threads/bad"):
             with self.assertRaises(ValueError):
-                c.begin_interactive(self.db, "fix", request, codex, claude, NOW)
-        c.begin_interactive(self.db, "fix", self.REQUEST, 0, 1, NOW)
-        with self.assertRaises(ValueError):
-            c.begin_interactive(self.db, "fix", self.REQUEST, 0, 1, NOW)      # one key, one task
-        self.assertIsNone(c.active(self.db))                                  # the schedule's ledger is free
-        self.record("claude", 6, NOW)
+                c.begin_interactive(self.db, "fix", link, NOW)
+        c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
+        c.begin_interactive(self.db, "other", self.REQUEST, NOW)
+        c.end_interactive(self.db, "fix", "done")
+        self.assertEqual(c.open_interactive(self.db), ["other"])
+        with self.assertRaisesRegex(ValueError, "already used"):
+            c.begin_interactive(self.db, "fix", self.REQUEST, NOW)
         c.reserve(self.db, "auto", "claude", 0, 0.5, NOW + 1)
-        with self.assertRaises(ValueError):
-            c.begin_interactive(self.db, "auto", self.REQUEST, 0, 1, NOW)     # keys are shared with the ledger
+        with self.assertRaisesRegex(ValueError, "already used"):
+            c.begin_interactive(self.db, "auto", self.REQUEST, NOW)
 
     def test_the_command_prints_the_reviewer_and_the_fallback_reason(self):
         (self.root / "enabled").touch()
-        self.pr_431_readings()
-        c.begin_interactive(self.db, "tooltip-fix", self.REQUEST, 0, 2, NOW)
+        self.record("codex", 100)
+        self.record("claude", 1)
         out = io.StringIO()
         with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh"),
               patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", out)):
-            c.main(c.parser().parse_args(["review-check", "codex", "431", "--interactive", "tooltip-fix",
+            c.main(c.parser().parse_args(["review-check", "codex", "431",
                                           "--fallback-ok"]))
         provider, reason = out.getvalue().splitlines()
         self.assertEqual(provider, "claude")
-        self.assertIn("contingency", reason)
+        self.assertIn("week", reason)
+        self.assertEqual(self.logged()[0]["task"], "pr-431")
+
+    def test_status_reports_availability_not_the_disabled_schedule(self):
+        # Chris, 19 December 2026: no usage budget governs assigned work. A week past the old pacing ceiling
+        # (75% with 36 h left) leaves both providers available; only the scheduled section shows the ceiling.
+        for who in ("codex", "claude"):
+            self.record(who, 70, NOW - 14 * 3600)
+            self.record(who, 75)
+        out = c.status(self.db)
+        for who in ("claude", "codex"):
+            info = out["providers"][who]
+            self.assertEqual((info["available"], info["why"]), (True, ""), who)
+            self.assertEqual(info["schedule"]["allowed"], 0)
+            self.assertIn("ceiling", info["schedule"]["why"])
+        self.assertNotIn("can_start", out)
+        self.assertNotIn("can_close", out)
+        self.assertNotIn("ceiling", c.json.dumps({k: v for k, v in out.items() if k != "providers"}))
+
+    def test_status_marks_a_failed_or_paused_reading_unavailable(self):
+        self.record("claude", 10)
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="codex", t=NOW, error="TimeoutExpired")), file=f)
+        providers = c.status(self.db)["providers"]
+        self.assertEqual((providers["codex"]["available"], providers["codex"]["why"]),
+                         (False, "latest reading failed"))
+        self.assertTrue(providers["claude"]["available"])
+        (self.root / "PAUSE").touch()
+        self.assertIn("paused", c.status(self.db)["providers"]["claude"]["why"])
+
+    def test_a_stated_fallback_reason_is_logged_and_checks_only_the_named_reviewer(self):
+        # Codex's review of PR 432: review.sh --fallback "<reason>" must reach the launch log.
+        (self.root / "enabled").touch()
+        self.record("claude", 1)
+        self.record("codex", 1)
+        out = io.StringIO()
+        with (patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh"),
+              patch.object(c, "connect", return_value=self.db), patch.object(sys, "stdout", out)):
+            c.main(c.parser().parse_args(["review-check", "claude", "431", "--fallback=-Codex is down"]))
+        self.assertEqual(out.getvalue().splitlines(), ["claude", "-Codex is down"])
+        self.assertEqual(self.logged()[0]["fallback"], "-Codex is down")
+        self.record("claude", 100)
+        with self.assertRaisesRegex(ValueError, "claude: week"):
+            c.review_check("claude", 431, "pr-431", False, NOW, reason="Codex is down")
+        self.assertEqual(len(self.logged()), 1)
+        with self.assertRaises(SystemExit), patch.object(sys, "stderr", io.StringIO()):
+            c.parser().parse_args(["review-check", "claude", "431", "--fallback-ok", "--fallback=x"])

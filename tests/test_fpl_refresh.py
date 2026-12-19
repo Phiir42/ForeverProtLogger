@@ -296,7 +296,7 @@ class Step(unittest.TestCase):
             if existing is not None:
                 out.write_text(existing)
             log = []
-            with mock.patch.object(fr.subprocess, "run", side_effect=run):
+            with mock.patch.object(fr.child_process, "run", side_effect=run):
                 try:
                     result = fr.step(log, Path("pipeline/fpl_export.py"), "--out", out)
                 except fr.StepTimeout as exc:
