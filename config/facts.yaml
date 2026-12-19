@@ -638,8 +638,16 @@ facts:
     selection, not unseen reports picked by equipment). A flat chance a roll on the weapon's fixed speed fit better
     than a rate in elapsed time; a rate on the hasted swing is not ruled out. Older (vanilla) comments of about 5% a
     hit counted every hit, those inside the cooldown too, which the 45 s cooldown at 18.6% also gives. Seal of Fury
-    hits roll it in the simulator by the Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item,
-    though the one paladin wearer procced 15.6 times a minute outside the cooldown, the most of the nine.
+    hits roll it in the simulator by the Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item.
+    A second count on the same nine wearers (hands told apart by damage range, hits under 20 ms apart grouped as one
+    unit) - the Dragon's Call hand's white hits alone in a unit procced 206 of 1,020 (20.2%, 17.8 to 22.8), after
+    leaving out one warrior's weapon-swap stretches by a rule chosen after seeing the data. Only a unit in which a
+    kind of hit lands with no other eligible hit shows that the kind itself rolls it. Holy Strike alone held 5 of the
+    paladin's summons, and Sunder Armor casts with no hit held 10 of one warrior's. Seal of Fury lands 20 to 50 ms
+    after its swing, so a summon in that unit is the swing's or the seal's and the count cannot tell which (fit 0.86,
+    0.25 to 1); the same holds for extra attacks beside their swing. Off-hand white hits 0.03 (0.01 to 0.06) and
+    Consecration 0 (0 to 0.04) roll it at most rarely; Holy Shield (at most 0.40) and Judgement (at most 0.35) are
+    unmeasured.
   feeds: [config/proc_rates.yaml]
   checks:
     - {at: config/proc_rates.yaml, expr: "[c[10847][k] for k in ('ppm', 'cooldown_s', 'rate_sd')]",
