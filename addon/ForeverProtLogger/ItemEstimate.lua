@@ -369,7 +369,8 @@ local function previewEffect(t, id, cache, printed, added, effects, notes, seen)
             note(notes, seen, "No fight value: +" .. (heal - damage) * mult
                 .. " healing beyond spell power (the scored pulls cast no heals on yourself)")
         end
-        found = true
+        -- the item's healing stat token says the same thing as this line
+        return true
     elseif line:find("^Equip:") then
         for _, pair in ipairs(equipPatterns) do
             local v = tonumber((line:match(pair[1] .. "%.?$")))
@@ -449,7 +450,9 @@ local function previewStats(link, data, cache)
         elseif t:find("[Ss]ocket") then note(notes, seen, "Socket stats may already be in item totals: " .. t)
         elseif preview and t == preview.text then matched = true
         elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
-            previewEffect(t, id, cache, printed, added, effects, notes, seen)
+            if previewEffect(t, id, cache, printed, added, effects, notes, seen) then
+                twice.ITEM_MOD_SPELL_HEALING_DONE_SHORT = true
+            end
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
         if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
