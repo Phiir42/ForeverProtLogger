@@ -34,6 +34,13 @@ cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whe
 unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
 crits, about 5% of the cloud's damage.
 
+
+PR 440 (branch `claude/project-thread-hknkyz`, head 7acb159, CI green) waits for its independent review. The first
+fallback review of 84bc2ec found no failure; its suggestion about pack Troll shares is fixed in 693b173. The review of
+693b173 was stopped on 19 December for weekly pacing before it reported. The score build of 67fa97b against 693b173
+moved only Chained Essence of Eranikus (Atal'alarion +85.45 to +108.40, Jammal'an +85.45 to +152.20; other profiles
+unchanged; gear-measurements.json identical). Next: one review of the current head, then merge.
+
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 
 The fallback review of [PR 433](https://github.com/Phiir42/ForeverProtLogger/pull/433) found no failure and left
