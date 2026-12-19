@@ -590,7 +590,7 @@ def report_blocked(state: UpdateState, problem: str | None) -> None:
     resume."""
     if problem is None or problem.startswith(WAITING):
         state.pop("blocked_since", None)
-        if state.pop("blocked_reported", False):
+        if state.pop("blocked_reported", False) and not state.get("waiting_reported"):
             health("update", True, "Code updates resumed.")
         return
     since = state.setdefault("blocked_since", time.time())
@@ -616,10 +616,11 @@ def report_waiting(state: UpdateState, target: str) -> None:
 
 def end_waiting(state: UpdateState) -> None:
     """No update waits for a build any more. Called before an update is applied, so the update's own outcome is
-    what the game shows after it."""
+    what the game shows after it. Updates count as resumed only when no other lasting block is reported
+    (report_blocked), and report_blocked checks this wait the same way."""
     state.pop("waiting", None)
     state.pop("waiting_since", None)
-    if state.pop("waiting_reported", False):
+    if state.pop("waiting_reported", False) and not state.get("blocked_reported"):
         health("update", True, "Code updates resumed.")
 
 

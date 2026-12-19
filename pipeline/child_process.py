@@ -73,4 +73,3 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
             end_tree(proc)
             raise
         return subprocess.CompletedProcess(cmd, code, _read(out), _read(err))
-

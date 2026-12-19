@@ -427,6 +427,29 @@ class Update(unittest.TestCase):
         for key in ("waiting", "waiting_since", "waiting_reported"):
             self.assertNotIn(key, state)
 
+    def test_one_lasting_problem_clearing_keeps_the_other_reported(self):
+        health = fs.WORK / "health-update.json"
+        state = {}
+        late = 1000.0 + fs.service_health.STALE_S
+        with mock.patch.object(fs.time, "time", return_value=1000.0):
+            fs.report_waiting(state, "a" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        with mock.patch.object(fs.time, "time", return_value=late):
+            fs.report_waiting(state, "a" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        fs.report_blocked(state, None)                # the fetch works again; the build still holds the update
+        self.assertIs(json.loads(health.read_text(encoding="utf-8"))["ok"], False)
+        fs.end_waiting(state)
+        self.assertEqual(json.loads(health.read_text(encoding="utf-8"))["note"], "Code updates resumed.")
+        with mock.patch.object(fs.time, "time", return_value=1000.0):
+            fs.report_waiting(state, "b" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        with mock.patch.object(fs.time, "time", return_value=late):
+            fs.report_waiting(state, "b" * 40)
+            fs.report_blocked(state, "git fetch stopped after 300 s")
+        fs.end_waiting(state)                          # the build ended; the fetch still fails
+        self.assertIs(json.loads(health.read_text(encoding="utf-8"))["ok"], False)
+
     def test_a_rejected_update_is_reported_to_the_game(self):
         target = self.commit("t_fast.py", FAIL)
         self.update({})
