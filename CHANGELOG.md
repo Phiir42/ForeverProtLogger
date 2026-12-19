@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+- Sunken Temple pulls recorded under the game's instance name, "The Temple of Atal'Hakkar", count as the catalog's
+  Sunken Temple. The temple's projection leaves the planner once it has been run, and the after-run report forecasts
+  a first visit under that name from the catalog dungeon (`upcoming_dungeons.GAME_NAMES`, `catalog_name`).
 - Dragon's Call's Emerald Dragon Whelp is played in the pull simulator and priced in gear scores. The proc rolls
   4.5 times a minute on landed hits behind its 45 s cooldown (wowsims/forever EV-0021), the cooldown carries between
   the pulls of a whole run, and the whelp casts Acid Spit and swings at its level 57 values with no threat of
