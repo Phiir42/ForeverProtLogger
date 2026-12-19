@@ -48,7 +48,7 @@ class Parse(unittest.TestCase):
                                              "resetsAt": 1797719966}, "secondary": None,
                                  "planType": "prolite", "credits": {"hasCredits": False, "balance": "0"}}}
         reading = um.parse_codex(result)
-        self.assertEqual(reading, {"week": 91.0, "resets_at": 1797719966})
+        self.assertEqual(reading, {"week": 91.0, "resets_at": 1797719966, "session_window": False})
 
     def test_codex_week_is_picked_by_length(self):
         result = {"rateLimits": {"primary": {"usedPercent": 40, "windowDurationMins": 300, "resetsAt": 1},
@@ -100,7 +100,9 @@ class Spent(unittest.TestCase):
 
 
 def reading(week: float, days_to_reset: float, **extra) -> dict:
-    return {"t": NOW.timestamp() - 60, "week": week, "resets_at": NOW.timestamp() + days_to_reset * 86400, **extra}
+    base = {"t": NOW.timestamp() - 60, "week": week, "resets_at": NOW.timestamp() + days_to_reset * 86400,
+            "session_window": False}
+    return {**base, **extra}
 
 
 class Pace(unittest.TestCase):
@@ -114,21 +116,31 @@ class Pace(unittest.TestCase):
                            (39, "suspended")):
             self.assertEqual(um.pace(reading(used, 5), NOW)["mode"], mode, used)
 
-    def test_reserve_is_released_towards_the_reset(self):
-        self.assertEqual(um.pace(reading(0, 7), NOW)["reserve"], 30.0)
-        self.assertEqual(um.pace(reading(0, 3.5), NOW)["reserve"], 15.0)
-        self.assertEqual(um.pace(reading(0, 0.1), NOW)["reserve"], 5.3)  # the last half of the contingency stays
+    def test_ceiling_keeps_personal_capacity_until_the_last_two_days(self):
+        # Nobody else used anything: the ceiling follows the 70% share and releases the unused personal 20 points
+        # only over the last 48 hours. The contingency's 10 points are never released.
+        self.assertAlmostEqual(um.pace(reading(0, 5), NOW)["ceiling"], 20.0, places=1)       # two days in
+        self.assertAlmostEqual(um.pace(reading(0, 2), NOW)["ceiling"], 50.0, places=1)       # 48 h left
+        self.assertAlmostEqual(um.pace(reading(0, 1), NOW)["ceiling"], 70.0, places=1)       # 24 h left
+        self.assertLessEqual(um.pace(reading(0, 0.01), NOW)["ceiling"], 90.0)
+
+    def test_personal_use_counts_up_to_its_share(self):
+        # Two days in at 20%, 5 of them from logged periods: 15 points of other use, of which the 20% share by now
+        # (5.7) raises the ceiling. Use beyond the share does not.
+        week = um.pace(reading(20.0, 5), NOW, autonomous=5.0)
+        self.assertEqual((week["personal_seen"], week["ceiling"]), (15.0, 25.7))
 
     def test_no_reset_time_no_pace(self):
         self.assertIsNone(um.pace({"t": 0, "week": 5.0}, NOW))
 
 
 class Allowance(unittest.TestCase):
-    def test_normal_period_ceiling(self):
-        self.assertEqual(um.allowance(reading(28.0, 5), NOW, False)["allowed"], 2.5)
+    def test_normal_period_is_capped_by_the_ceiling(self):
+        # Two days in at 24% (normal band), 20 points of it from Chris: the ceiling of 25.7 leaves 1.7.
+        self.assertEqual(um.allowance(reading(24.0, 5), NOW, False, autonomous=4.0)["allowed"], 1.7)
 
     def test_surplus_allows_more(self):
-        self.assertEqual(um.allowance(reading(10.0, 5), NOW, False)["allowed"], 4)
+        self.assertEqual(um.allowance(reading(30.0, 1), NOW, False)["allowed"], 4)
 
     def test_heavy_use_elsewhere_suspends_autonomous_work(self):
         # Chris used 40 points on another project in the first two days: 12 ahead of the pace.
@@ -136,12 +148,14 @@ class Allowance(unittest.TestCase):
         self.assertEqual(result["allowed"], 0)
         self.assertIn("ahead of the weekly pace", result["why"])
 
-    def test_reserve_is_never_spent(self):
-        # Half a day left at 93%: 7 points remain and the reserve is 20 x 0.5/7 + 5 = 6.4, so 0.6 may be started.
-        self.assertEqual(um.allowance(reading(93.0, 0.5), NOW, False)["allowed"], 0.6)
-        result = um.allowance(reading(96.0, 0.5), NOW, False)
+    def test_ceiling_is_never_passed_but_closing_work_may_continue(self):
+        # Half a day left at 93%: the ceiling is 70 x 6.5/7 + 0.75 x 20 = 80, so no new work. Closing work already
+        # started may still use a point while 5 points of the week remain above it.
+        result = um.allowance(reading(93.0, 0.5), NOW, False)
         self.assertEqual(result["allowed"], 0)
-        self.assertIn("reserve", result["why"])
+        self.assertIn("ceiling", result["why"])
+        self.assertEqual(result["closing"], 1.0)
+        self.assertEqual(um.allowance(reading(95.5, 0.5), NOW, False)["closing"], 0)
 
     def test_pause_stale_and_missing_stop_work(self):
         self.assertEqual(um.allowance(reading(10.0, 5), NOW, True)["allowed"], 0)
@@ -177,7 +191,7 @@ class Periods(unittest.TestCase):
         now = NOW.replace(hour=22)
         summary = um.summarize([dict(row(-0.25, 20.0)), dict(row(21.9, 22.5))], now, False)
         text = um.report(summary, um.periods_today(rows, now), rows, now)
-        self.assertIn("1 periods this week measured 2.5 points, an upper bound", text)
+        self.assertIn("1 periods this week measured 2.5 points (each ±1), an upper bound", text)
         self.assertIn(" task: planned -, measured {'claude': 2.5}; done.", text)   # the hour is the PC's local time
 
     def test_plan_arguments(self):
@@ -201,3 +215,42 @@ class Summary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewDefects(unittest.TestCase):
+    """Defects found by Codex's review of PRs 419 and 420 (19 December 2026)."""
+
+    def test_expired_weekly_reset_allows_nothing(self):
+        # A fresh reading whose reset time has passed describes a window that no longer exists.
+        result = um.allowance(reading(5.0, -0.5, session=1.0, session_window=True), NOW, False)
+        self.assertEqual(result["allowed"], 0)
+        self.assertIn("reset", result["why"])
+
+    def test_missing_claude_five_hour_reading_allows_nothing(self):
+        result = um.allowance(reading(5.0, 5, session_window=True), NOW, False)
+        self.assertEqual(result["allowed"], 0)
+        self.assertIn("5-hour", result["why"])
+        reading_text = um.parse_claude("Current week (all models): 4% used · resets Dec 25, 9am\n", NOW)
+        self.assertTrue(reading_text["session_window"])
+        self.assertNotIn("session", reading_text)
+
+    def test_codex_without_a_short_window_says_so(self):
+        week_only = um.parse_codex({"rateLimits": {"primary": {"usedPercent": 9, "windowDurationMins": 10080,
+                                                               "resetsAt": 2}, "secondary": None}})
+        self.assertFalse(week_only["session_window"])
+        self.assertGreater(um.allowance(reading(5.0, 5, session_window=False), NOW, False)["allowed"], 0)
+
+    def test_failed_closing_reading_is_reported_as_unknown(self):
+        start = {"claude": {"week": 20.0, "resets_at": WEEK_RESET}, "codex": {"week": 50.0, "resets_at": 1}}
+        end = {"claude": {"error": "TimeoutExpired: claude"}, "codex": {"week": 51.0, "resets_at": 1}}
+        rows = [{"t": MIDNIGHT + 13 * 3600, "event": "start", "text": "task", "plan": {"claude": 2},
+                 "readings": start},
+                {"t": MIDNIGHT + 14 * 3600, "event": "end", "text": "done", "readings": end}]
+        period = um.periods_today(rows, NOW.replace(hour=22))[0]
+        self.assertIsNone(period["measured"]["claude"])
+        self.assertEqual(period["measured"]["codex"], 1.0)
+        now = NOW.replace(hour=22)
+        summary = um.summarize([row(-0.25, 20.0, session=1.0, session_window=True),
+                                row(21.9, 22.0, session=1.0, session_window=True)], now, False)
+        text = um.report(summary, um.periods_today(rows, now), rows, now)
+        self.assertIn("1 incomplete", text)
