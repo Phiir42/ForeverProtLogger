@@ -1207,7 +1207,7 @@ class S11AutologTest(AddonTest):
         self.assertEqual(again, [])
         status = [plain(l) for l in g.slash("/fpl status") if "could not switch combat logging on" in plain(l).lower()]
         self.assertEqual(len(status), 1, "listed once: %r" % status)
-        self.assertTrue(g.G.FPLLauncher.warned, "the minimap icon turns red")
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"), "the minimap icon turns red")
         self.assertClean(g, db_errors=False)
 
     # Design: "Auto-logging" ("In combat: wait for PLAYER_REGEN_ENABLED").
@@ -2498,7 +2498,7 @@ class SilentWarningsTest(AddonTest):
         lines = self.status_lines(g, "Lua error")
         self.assertEqual(len(lines), 1, lines)
         self.assertIn("2 Lua error(s) this session, the last in BAG_UPDATE_DELAYED", lines[0])
-        self.assertTrue(g.G.FPLLauncher.warned, "the minimap icon turns red")
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"), "the minimap icon turns red")
         g.slash("/fpl debug on")
         chat = self.new_lines(g, lambda: g.fire("BAG_UPDATE_DELAYED"))
         self.assertEqual(len(chat), 1, "debug mode prints each error: %r" % chat)
@@ -2519,7 +2519,7 @@ class SilentWarningsTest(AddonTest):
     def test_a_failed_start_shows_on_the_minimap_without_chat(self):
         g = self.failing_start().login(advance=3.0)
         self.assertEqual(g.chat, [])
-        self.assertTrue(g.G.FPLLauncher.warned)
+        self.assertTrue(g.lua.eval("FPLLauncher.warned"))
         notices = g.ns.core.U.notices
         self.assertIn("broken login", notices[1])
 
