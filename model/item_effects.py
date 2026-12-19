@@ -430,6 +430,11 @@ def _use_bonus(r):
                  r" sec$", r)
     if m:
         return [dict(kind="stats", stats={"Fire damage taken (%)": _n(m.group(1))}, seconds=_n(m.group(3)))]
+    # Chained Essence of Eranikus (facts item.chained_essence_cloud): the tooltip's 140 Nature every 2 s for 20 s.
+    # The cloud stays where it was cast. targets=4 is a judgement: in the one logged use on a boss with adds every
+    # enemy within 4.4 yd was hit every 2 s until it died, and one 7.0 yd away was never hit. Ticks can crit and
+    # deal twice the base to Trolls (measured); the crits are not counted, and dungeons hide creature types, so the
+    # Troll multiplier counts nothing there (encounter_scores.type_shares).
     m = re.match(r"^Creates a cloud of poison .* Enemies inside the cloud suffer " + NUM + r" (\w+) damage every " +
                  NUM + r" sec\.\s+Lasts for " + NUM + r" sec$", r)
     if m:

@@ -666,6 +666,27 @@ facts:
          EMERALD_DRAGON_WHELP.spit_share, EMERALD_DRAGON_WHELP.spit_mean]", equals: [57, 15.0, 0.81, 249.7]}
   refit_if: A count of whelp casts by summon in more logs, or a log of the whelp taking an enemy's attacks.
 
+- id: item.chained_essence_cloud
+  fact: Chained Essence of Eranikus places a cloud at the cast spot for 20 s; enemies in it take a Nature debuff that
+    ticks every 2 s for 140, twice that against Trolls, and the ticks can crit.
+  value: 1,400 Nature a use on each of up to 4 enemies; crits and the Troll multiplier inside dungeons not counted
+  source: logs
+  confidence: B
+  evidence: Wowhead Forever spells 12766 (area trigger 43368 and a summon of Eranikus the Chained, range self) and
+    1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
+    (python -m tools.cloud_check), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
+    times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
+    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
+  feeds: [model/item_effects.py]
+  checks:
+    - {at: model/item_effects.py, expr: "[(e['amount'], e['targets'], e['vs']) for e in parse('Use: Creates a cloud
+         of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2
+         sec.  Deals 2 times as much damage to Trolls.  Lasts for 20 sec. (10 Min Cooldown)')]", equals: [[1400.0,
+         4, {Troll: 2.0}]]}
+  refit_if: A use by Chris on a boss with adds that shows how many enemies stand within about 6 yd, an enemy hit
+    between 4.4 and 7 yd away, or a list of Forever creatures that count as Trolls.
+  recipe: tools/cloud_check.py
+
 - id: consumable.armor_scroll_with_elixir
   fact: Scroll of Protection does not stack with the armor elixirs; the stronger armor buff alone counts.
   value: Scroll of Protection III and IV in the elixirs' armor group

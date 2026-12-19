@@ -6,6 +6,17 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Chained Essence of Eranikus, 19 December 2026
+
+The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
+`item.chained_essence_cloud`, `tools/cloud_check.py`). Two parts are left out of its score. (1) Inside dungeons the
+addon reads no creature types, so `encounter_scores.type_shares` is empty and "twice as much damage to Trolls" counts
+nothing, although Atal'alarion and Jammal'an the Prophet took 280 a tick; the boss profiles of those two read about
+half their cloud value. Counting it needs a list of the Forever creatures that count as Trolls, by creature ID. (2)
+Ticks can crit (2 of 19 at 1.5 times) and are counted without crits, about 5% of the cloud's damage. Neither changes
+the advice: the trinket already wins every Sunken Temple boss profile and loses on trash, where its 10 minute
+cooldown is saved for bosses.
+
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 
 The fallback review of [PR 433](https://github.com/Phiir42/ForeverProtLogger/pull/433) found no failure and left
