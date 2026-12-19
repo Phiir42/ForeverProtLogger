@@ -118,12 +118,16 @@
 10805: {name: "Eater of the Dead", ppm: 1.8, spell: 1299869, source: "EV-0136", trigger: hit}
 # EV-0021: the 45 s category cooldown of spell 13049 starts at the proc (shortest gaps 44.94, 45.03 and 45.16 s; none
 # of 73 hits in a cooldown's last 5 s procced); the rate is per landed hit outside it (41 of 220, one warrior).
-# rate_sd 0.10 (relative, replaces the "measured" 0.05): a count of 9 wearers in 8 public Warcraft Logs reports
-# (project thread, 19 December 2026) confirms the cooldown (shortest of 560 gaps 44.996 s) and the chance (the one
-# clean main-hand shield warrior 30 of 161 rolls, 18.6%; a flat chance a roll fits better than a rate in time), but
-# which paladin hits roll it is unmeasured: the one paladin procced 15.6 times a minute outside the cooldown, the
-# most of the nine, as if Seal of Fury hits roll it (the simulator follows item_effects.SEAL_ROLLS).
-10847: {name: "Dragon's Call", ppm: 4.5, cooldown_s: 45, rate_sd: 0.10, spell: 13049, source: "EV-0021", trigger: hit}
+# The chance is a conventional rate per minute on the weapon's fixed speed (a hit rolls ppm x 2.5 / 60), not a rate
+# in elapsed time or on the hasted swing. rate_sd 0.15 (relative, replaces the "measured" 0.05): a count of 9 wearers
+# in 8 public Warcraft Logs reports (project thread, 19 December 2026; wearers chosen from reports that show the
+# whelp, so a replication of a published selection, not unseen data) supports the cooldown (shortest of 560 gaps
+# 44.996 s), but the chance varies between wearers: the one clean main-hand shield warrior reads 30 of 161 rolls
+# (18.6%), dual-wield wearers mix off-hand swings in, and a flat chance a roll fit better than a rate in elapsed
+# time while the hasted-swing test is weak because the log does not name the hand. Which paladin hits roll it is
+# unmeasured: the one paladin procced 15.6 times a minute outside the cooldown, the most of the nine, as if Seal of
+# Fury hits roll it (the simulator follows item_effects.SEAL_ROLLS).
+10847: {name: "Dragon's Call", ppm: 4.5, cooldown_s: 45, rate_sd: 0.15, spell: 13049, source: "EV-0021", trigger: hit}
 11086: {name: "Jang'thraze the Protector", ppm: 2.9, spell: 11657, source: "EV-0022", trigger: hit}
 11121: {name: "Darkwater Talwar", ppm: 2.95, spell: 16408, source: "EV-0136", trigger: hit}
 11635: {name: "Hookfang Shanker", ppm: 1.95, spell: 13526, source: "observed", trigger: hit}

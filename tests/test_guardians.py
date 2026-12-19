@@ -42,8 +42,8 @@ class TheLine(unittest.TestCase):
 
     def test_the_row_carries_its_own_rate_error(self):
         effect, = item_effects.with_known_rate(item_effects.parse(LINE), 10847)
-        self.assertEqual(item_effects.rate_sd(effect), 0.10)
-        self.assertEqual(item_effects.addon_rates()[10847], {"ppm": 4.5, "sd": 0.10})
+        self.assertEqual(item_effects.rate_sd(effect), 0.15)
+        self.assertEqual(item_effects.addon_rates()[10847], {"ppm": 4.5, "sd": 0.15})
 
     def test_the_line_is_no_longer_an_unvalued_summon(self):
         self.assertNotEqual(item_effects.parse(LINE)[0]["kind"], "none")

@@ -622,22 +622,25 @@ facts:
 
 - id: item.dragons_call_rate
   fact: Dragon's Call (10847) rolls its whelp on landed melee hits outside a 45 s cooldown that starts at the proc.
-  value: 4.5 a minute at the weapon's speed (18.75% a landed hit at 2.5 s), 45 s cooldown, relative error 0.10
+  value: 4.5 a minute at the weapon's speed (18.75% a landed hit at 2.5 s), 45 s cooldown, relative error 0.15
   source: wowsims/forever
   confidence: C
   evidence: EV-0021 (wowsims/forever, one level 57 warrior, 12 November 2026) 41 procs in 220 landed hits outside the
     cooldown, shortest gaps 44.94 to 45.16 s. A count of 9 wearers in 8 public Warcraft Logs reports (project
-    thread, 19 December 2026) confirms the cooldown (560 gaps, none under 44.9 s) and the chance (the clean
-    main-hand shield warrior 30 of 161, 18.6%); a flat chance a roll fits better than a rate in time, and off-hand
-    swings are taken not to roll it. Older (vanilla) comments of about 5% a hit counted every hit, those inside the
-    cooldown too, which the 45 s cooldown at 18.6% also gives. Seal of Fury hits roll it in the simulator by the
-    Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item, though the one paladin wearer procced
-    15.6 times a minute outside the cooldown, the most of the nine.
+    thread, 19 December 2026) supports the cooldown (560 gaps, none under 44.9 s). The chance is not reproduced
+    across wearers (the one clean main-hand shield warrior reads 30 of 161, 18.6%; dual-wield wearers mix off-hand
+    swings in), and the wearers were picked from reports that show the whelp (a replication of a published
+    selection, not unseen reports picked by equipment). A flat chance a roll on the weapon's fixed speed fit better
+    than a rate in elapsed time; a rate on the hasted swing is not ruled out. Older (vanilla) comments of about 5% a
+    hit counted every hit, those inside the cooldown too, which the 45 s cooldown at 18.6% also gives. Seal of Fury
+    hits roll it in the simulator by the Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item,
+    though the one paladin wearer procced 15.6 times a minute outside the cooldown, the most of the nine.
   feeds: [config/proc_rates.yaml]
   checks:
     - {at: config/proc_rates.yaml, expr: "[c[10847][k] for k in ('ppm', 'cooldown_s', 'rate_sd')]",
-       equals: [4.5, 45, 0.1]}
-  refit_if: 20 or more procs in Chris's logs, or a paladin's public log that tells which of his hits roll it.
+       equals: [4.5, 45, 0.15]}
+  refit_if: 20 or more procs in Chris's logs; five or more wearers picked by equipment in unseen reports, zero-proc
+    wearers kept, with a narrow interval; or a paladin's log that tells which of his hits roll it.
 
 - id: item.emerald_whelp
   fact: Dragon's Call's Emerald Dragon Whelp is level 57, stays 15 s, casts Acid Spit (Nature, 3 s cast, 249.7 mean)
@@ -650,7 +653,8 @@ facts:
   evidence: EV-0021 level 57 log (40 summons; 16 full summons for spits and swings) and its count of 80 Warcraft
     Logs reports, 21 to 26 November 2026 (3,464 summons, 5,646 spits, 2,024 swings); spell rows 13049 and 9591 from
     the client. The 0.81 is a fit (the logged waits give 2.84 casts a full summon, the log has 2.31). The threat rule
-    is Classic's (threat is not in the combat log). Survivability is not modeled (health 5,082).
+    is Classic's (threat is not in the combat log). Survivability is not modeled (health 5,082). Owner levels 55 to
+    60 were tested; a level 52 to 54 owner's whelp is taken to be level 57 too, untested.
   feeds: [model/guardians.py]
   checks:
     - {at: model/guardians.py, expr: "[EMERALD_DRAGON_WHELP.level, EMERALD_DRAGON_WHELP.lasts,

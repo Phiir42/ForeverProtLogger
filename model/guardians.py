@@ -67,9 +67,10 @@ class Guardian:
 
 
 # Emerald Dragon Whelp, npc 8776, summoned by spell 13049 (duration 15,000 ms, one creature, 45 s category cooldown
-# that starts at the proc). EV-0021: level 57 at every owner level from 55 to 60 (melee and Acid Spit read the same at
-# each); health 5,082 (1.3 times the level 57 creature health) and armor 1,735 (0.51 of the creature armor at 57)
-# over 40 summons; 1 crit in 96 landed swings and none in 82 spits.
+# that starts at the proc). EV-0021: level 57 at every owner level from 55 to 60 (melee and Acid Spit read the same
+# at each). An owner of 52 to 54, who can wear Dragon's Call, is untested and taken to get the same whelp. Health
+# 5,082 (1.3 times the level 57 creature health) and armor 1,735 (0.51 of the creature armor at 57) over 40
+# summons; 1 crit in 96 landed swings and none in 82 spits.
 # Acid Spit, spell 9591: Nature, 3,000 ms cast, 438.5% of the level 57 creature dps with variance 0.2933 (so +/-14.7%);
 # logged mean 249.7 over 354 normal hits at owner level 57 (248.6 to 250.2 at owner levels 55 to 60, 5,646 hits).
 # Spit timing from the level 57 log, fitted by wowsims: first spit uniform 0 to 1.8 s after the summon (logged
