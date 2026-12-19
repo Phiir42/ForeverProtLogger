@@ -11,10 +11,12 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold
 policy and the hindsight-best plan on the recorded dungeon visits ([validation](../docs/parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026)).
 For Chained Essence of Eranikus the threshold policy (trash: four enemies in reach that look to live the full 20 s;
-boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. Next: replace
-`BOSS_READY` in `item_effects.uses_per_pull` for area uses with the measured uses per pull by band and damage a use
-(full route, score build), then a live cue for the moment (the addon reads no positions in instances; the number of
-enemies attacking you is the readable stand-in, untested).
+boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. `model/item_effects.USE_POLICY` now
+replaces `BOSS_READY` in gear scores and the addon (uses per pull by use kind, cooldown and band). Open: on trash the
+Essence gains only +0.9 to +1.6 against the Jewel although it is now used on 20% of 5+ pulls; the trash profiles put
+little weight on item damage, so check that weight against the cloud's 4,439 damage a use before trusting the trash
+verdict. Next: a live cue for the moment (the addon reads no positions in instances; the number of enemies attacking
+you is the readable stand-in, untested).
 
 ## Chained Essence of Eranikus, 19 December 2026
 
