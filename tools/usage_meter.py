@@ -1,23 +1,26 @@
 """Read the Claude and Codex subscription meters on Chris's PC and work out what a coordinator period may spend.
 
-workflow/COORDINATOR.md asks for about 14 points of each weekly allowance per local day, counted separately for
-Claude and Codex, with cumulative targets at four checkpoints. Cloud threads cannot read either meter, so the PC
-service runs `record` every RECORD_S seconds and a coordinator reads the result over Remote Control:
+workflow/COORDINATOR.md paces autonomous work against each provider's own subscription week, with a reserve for
+Chris's interactive use, Victoria's work and other projects. Cloud threads cannot read either meter, so the PC
+service runs `record` every RECORD_S seconds and a coordinator period reads the result over Remote Control:
 
-    python tools/usage_meter.py record     # take one reading of each meter, then write the summary
-    python tools/usage_meter.py status     # print the summary (add --fresh to take a reading first)
+    python tools/usage_meter.py record                   # one reading of each meter, then the summary
+    python tools/usage_meter.py status [--fresh]         # print the summary (--fresh: read first)
+    python tools/usage_meter.py log start "<task>" --plan claude=2 codex=1.5
+    python tools/usage_meter.py log end "<what happened>"
+    python tools/usage_meter.py report                   # weekly pacing and today's periods, for the day's summary
 
 Neither reading starts a model turn. Claude: `claude -p "/usage"` prints the account's /usage text, which Claude
 Code builds locally (0 tokens, checked on the PC on 19 December 2026). Codex: `codex app-server` answers the
 JSON-RPC method `account/rateLimits/read` without a turn. Both meters are account-wide, so they include
-interactive use, other projects and scheduled tasks.
+interactive use, other projects and scheduled tasks; a period's measured cost includes whatever else ran.
 
-Readings go to inputs/auto/usage/readings.jsonl and the summary to inputs/auto/usage/today.json. inputs/ is
-ignored by git: account data never goes into the repository. A file inputs/auto/usage/PAUSE stops every period.
+Files in inputs/auto/usage/ (ignored by git: account data never goes into the repository): readings.jsonl,
+periods.jsonl (start and end of each period with its plan), today.json (the summary). A file PAUSE there stops
+every period.
 """
 import argparse
 import json
-import math
 import os
 import re
 import shutil
@@ -31,20 +34,28 @@ ROOT = Path(__file__).resolve().parents[1]
 DIR = ROOT / "inputs" / "auto" / "usage"
 READINGS = DIR / "readings.jsonl"
 SUMMARY = DIR / "today.json"
+PERIODS = DIR / "periods.jsonl"
 PAUSE = DIR / "PAUSE"
 PROVIDERS = ("claude", "codex")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-# Chris's targets (COORDINATOR.md, agreed 19 December 2026): points of the weekly allowance per local day.
+# Chris's pacing policy (COORDINATOR.md, 19 December 2026). The weekly pace is the account-wide average of
+# DAILY_POINTS a day over each provider's own subscription week. Of the week, about 70% is for autonomous
+# development, 20% for Chris's interactive use, Victoria's work and other projects, and 10% for contingency.
 DAILY_POINTS = 14
-# (local hour the period starts, cumulative points planned by the end of that period). The two points between 12
-# and DAILY_POINTS are held back for Chris, reviews and unexpected fixes.
-CHECKPOINTS = ((9, 3), (13, 6), (17, 9), (21, 12))
-PERIOD_POINTS = 3                 # most new points one period may start
+WEEK_S = 7 * 86400
+PERSONAL = 20.0
+CONTINGENCY = 10.0
+# Judgement: the last half of the contingency stays unspent until the reset, for interactive use late in the week.
+FLOOR = CONTINGENCY / 2
+# (most points ahead of the pace, mode, most points one period may start). The points are ceilings, never quotas:
+# 2.5 a period over four periods is the ~10 points a day of autonomous work the 70% share gives.
+BANDS = ((-10.0, "surplus", 4.0), (-5.0, "flexible", 3.0), (5.0, "normal", 2.5), (10.0, "reduced", 1.0),
+         (float("inf"), "suspended", 0.0))
 # Judgement: a reading older than this does not describe the period; the PC service records every 15 minutes.
 RECORD_S = 900
 STALE_S = 1800
-# Judgement: past 80% of Claude's 5-hour window a period could stop half way through a task.
+# Judgement: past 80% of a 5-hour window a period could stop half way through a task.
 SESSION_LIMIT = 80
 # A weekly figure that falls by this many points, or a reset time that moves by more than RESET_SHIFT_S, means the
 # week was reset. Smaller falls are rounding in the meter (Claude prints whole percents).
@@ -207,17 +218,25 @@ def spent_since(readings: list[dict], start: float) -> tuple[float, bool]:
     return total, bool(base)
 
 
-def checkpoint_target(now: datetime) -> tuple[int, int] | None:
-    """(start hour, cumulative target) of the period that now falls in, or None before the first checkpoint."""
-    current = None
-    for hour, target in CHECKPOINTS:
-        if now.hour >= hour:
-            current = (hour, target)
-    return current
+def pace(latest: dict, now: datetime) -> dict | None:
+    """Where the week stands against the pace: points used, the pace by now, how far ahead (+) or behind (-), the
+    band, and the reserve still held back. None without a reset time to place the week."""
+    reset = latest.get("resets_at")
+    if reset is None:
+        return None
+    left = min(1.0, max(0.0, (reset - now.timestamp()) / WEEK_S))     # share of the week still to come
+    expected = DAILY_POINTS * 7 * (1 - left)
+    ahead = latest["week"] - expected
+    mode, cap = next((m, c) for limit, m, c in BANDS if ahead <= limit)
+    # The personal share is released as the week passes; the contingency's last half stays until the reset.
+    reserve = PERSONAL * left + max(FLOOR, CONTINGENCY * left)
+    return {"used": latest["week"], "expected": round(expected, 1), "ahead": round(ahead, 1), "mode": mode,
+            "period_cap": cap, "reserve": round(reserve, 1), "hours_to_reset": round(left * WEEK_S / 3600, 1)}
 
 
-def allowance(latest: dict | None, spent: float, known: bool, now: datetime, paused: bool) -> dict:
-    """Points one period may start for one provider, with the reason when it is zero."""
+def allowance(latest: dict | None, now: datetime, paused: bool) -> dict:
+    """The most points one period may start for one provider, with the reason when it is zero. A ceiling, not a
+    goal: a period spends only on work worth doing, and nothing at all is fine."""
     def none(why: str) -> dict:
         return {"allowed": 0.0, "why": why}
 
@@ -228,22 +247,17 @@ def allowance(latest: dict | None, spent: float, known: bool, now: datetime, pau
     age = now.timestamp() - latest["t"]
     if age > STALE_S:
         return none(f"latest reading is {age / 60:.0f} min old")
-    if not known:
-        return none("no reading before local midnight, so today's use is unknown")
-    period = checkpoint_target(now)
-    if period is None:
-        return none("before the first checkpoint")
     if latest.get("session", 0) >= SESSION_LIMIT:
         return none(f"5-hour window at {latest['session']:.0f}%")
-    target = float(period[1])
-    remaining = 100.0 - latest["week"]
-    reset = latest.get("resets_at")
-    if reset is not None and reset > now.timestamp():
-        days = max(1, math.ceil((reset - now.timestamp()) / 86400))
-        if days > 1 and remaining < DAILY_POINTS * days:
-            target *= remaining / (DAILY_POINTS * days)     # spread what is left over the days before the reset
-    allowed = max(0.0, min(PERIOD_POINTS, target - spent, remaining - 1))
-    return {"allowed": round(allowed, 1), "why": "" if allowed > 0 else f"today's target {target:.1f} reached"}
+    week = pace(latest, now)
+    if week is None:
+        return none("no weekly reset time to pace against")
+    if week["period_cap"] == 0:
+        return none(f"{week['ahead']:.0f} points ahead of the weekly pace")
+    headroom = 100.0 - latest["week"] - week["reserve"]
+    if headroom <= 0:
+        return none(f"only the reserve of {week['reserve']:.0f} points is left this week")
+    return {"allowed": round(min(week["period_cap"], headroom), 1), "why": ""}
 
 
 def summarize(readings: list[dict], now: datetime, paused: bool) -> dict:
@@ -265,7 +279,8 @@ def summarize(readings: list[dict], now: datetime, paused: bool) -> dict:
             "first_today": today[0]["week"] if today else None,
             "spent_today": round(spent, 1) if known else None,
             "last_error": last_error if rows and "error" in max(rows, key=lambda r: r["t"]) else None,
-            **allowance(latest, spent, known, now, paused),
+            "pace": pace(latest, now) if latest else None,
+            **allowance(latest, now, paused),
         }
     return out
 
@@ -313,18 +328,97 @@ def write_summary(summary: dict) -> None:
     os.replace(tmp, SUMMARY)
 
 
+def week_change(before: dict, after: dict) -> float:
+    """Points used between two readings of one provider, across a weekly reset."""
+    return after["week"] if is_reset(before, after) else max(0.0, after["week"] - before["week"])
+
+
+def periods_today(periods: list[dict], now: datetime) -> list[dict]:
+    """Today's periods with their plan and measured points per provider (start to end reading)."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    out: list[dict] = []
+    for row in sorted((p for p in periods if p.get("t", 0) > midnight), key=lambda p: p["t"]):
+        if row.get("event") == "start":
+            out.append({"time": datetime.fromtimestamp(row["t"]).strftime("%H:%M"), "task": row.get("text", ""),
+                        "planned": row.get("plan", {}), "measured": {}, "start": row.get("readings", {})})
+        elif row.get("event") == "end" and out and not out[-1].get("ended"):
+            period = out[-1]
+            period["ended"], period["result"] = True, row.get("text", "")
+            for name, after in row.get("readings", {}).items():
+                before = period["start"].get(name)
+                if before and "week" in before and "week" in after:
+                    period["measured"][name] = round(week_change(before, after), 1)
+    for period in out:
+        period.pop("start", None)
+    return out
+
+
+def log_period(event: str, text: str, plan: dict[str, float], now: datetime) -> dict:
+    """Append a period's start or end, with a fresh reading of each meter, to PERIODS."""
+    readings = {r["provider"]: {k: v for k, v in r.items() if k != "provider"} for r in record(now)}
+    row = {"t": now.timestamp(), "event": event, "text": text, "readings": readings}
+    if plan:
+        row["plan"] = plan
+    with PERIODS.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    return row
+
+
+def report(summary: dict, periods: list[dict]) -> str:
+    """The weekly pacing lines for the end-of-day summary."""
+    lines = []
+    for name, info in summary["providers"].items():
+        week = info.get("pace")
+        if not week:
+            lines.append(f"{name.title()}: no reading ({info.get('last_error') or info.get('why')}).")
+            continue
+        side = "ahead of" if week["ahead"] > 0 else "behind"
+        lines.append(f"{name.title()}: {week['used']:.0f}% of the week used, {abs(week['ahead']):.0f} points {side} "
+                     f"the pace of {week['expected']:.0f}, {week['hours_to_reset']:.0f} h to the reset, "
+                     f"mode {week['mode']}, today {info['spent_today'] if info['spent_today'] is not None else '?'} "
+                     f"points account-wide.")
+    for p in periods:
+        lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {p['measured'] or '-'}"
+                     + (f"; {p['result']}" if p.get("result") else "") + ".")
+    return "\n".join(lines)
+
+
+def load_periods(path: Path = PERIODS) -> list[dict]:
+    return load(path)
+
+
+def parse_plan(items: list[str]) -> dict[str, float]:
+    plan = {}
+    for item in items:
+        name, _, points = item.partition("=")
+        if name not in PROVIDERS:
+            raise SystemExit(f"--plan takes claude=N or codex=N, not {item}")
+        plan[name] = float(points)
+    return plan
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("record", "status"))
-    ap.add_argument("--fresh", action="store_true", help="with status: take a reading first")
+    ap.add_argument("command", choices=("record", "status", "log", "report"))
+    ap.add_argument("event", nargs="?", choices=("start", "end"), help="with log: the period's start or end")
+    ap.add_argument("text", nargs="?", default="", help="with log: the task, or what the period did")
+    ap.add_argument("--fresh", action="store_true", help="with status or report: take a reading first")
+    ap.add_argument("--plan", nargs="*", default=[], help="with log start: planned points, e.g. claude=2 codex=1")
     args = ap.parse_args(argv)
-    if args.command == "record" or args.fresh:
-        record(datetime.now().astimezone())
+    now = datetime.now().astimezone()
+    if args.command == "log":
+        if not args.event:
+            ap.error("log needs start or end")
+        log_period(args.event, args.text, parse_plan(args.plan), now)
+    elif args.command == "record" or args.fresh:
+        record(now)
     now = datetime.now().astimezone()
     summary = summarize(load(), now, PAUSE.exists())
     write_summary(summary)
-    if args.command == "status":
+    if args.command in ("status", "log"):
         print(json.dumps(summary, indent=2))
+    elif args.command == "report":
+        print(report(summary, periods_today(load_periods(), now)))
     return 0
 
 

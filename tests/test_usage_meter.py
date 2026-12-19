@@ -81,45 +81,80 @@ class Spent(unittest.TestCase):
         self.assertEqual(um.spent_since(rows, MIDNIGHT), um.spent_since(extra, MIDNIGHT))
 
 
+def reading(week: float, days_to_reset: float, **extra) -> dict:
+    return {"t": NOW.timestamp() - 60, "week": week, "resets_at": NOW.timestamp() + days_to_reset * 86400, **extra}
+
+
+class Pace(unittest.TestCase):
+    def test_expected_pace_is_fourteen_points_a_day(self):
+        week = um.pace(reading(20.0, 5), NOW)                  # two days into the week
+        self.assertEqual((week["expected"], week["ahead"], week["mode"]), (28.0, -8.0, "flexible"))
+
+    def test_bands(self):
+        # Two days in: the pace is 28 points.
+        for used, mode in ((10, "surplus"), (20, "flexible"), (28, "normal"), (33, "normal"), (36, "reduced"),
+                           (39, "suspended")):
+            self.assertEqual(um.pace(reading(used, 5), NOW)["mode"], mode, used)
+
+    def test_reserve_is_released_towards_the_reset(self):
+        self.assertEqual(um.pace(reading(0, 7), NOW)["reserve"], 30.0)
+        self.assertEqual(um.pace(reading(0, 3.5), NOW)["reserve"], 15.0)
+        self.assertEqual(um.pace(reading(0, 0.1), NOW)["reserve"], 5.3)  # the last half of the contingency stays
+
+    def test_no_reset_time_no_pace(self):
+        self.assertIsNone(um.pace({"t": 0, "week": 5.0}, NOW))
+
+
 class Allowance(unittest.TestCase):
-    def latest(self, week=20.0, **extra):
-        return {"t": NOW.timestamp() - 60, "week": week, "resets_at": WEEK_RESET, **extra}
+    def test_normal_period_ceiling(self):
+        self.assertEqual(um.allowance(reading(28.0, 5), NOW, False)["allowed"], 2.5)
 
-    def test_period_allows_at_most_three_points(self):
-        self.assertEqual(um.allowance(self.latest(), 0, True, NOW, False)["allowed"], 3)
+    def test_surplus_allows_more(self):
+        self.assertEqual(um.allowance(reading(10.0, 5), NOW, False)["allowed"], 4)
 
-    def test_target_minus_spent(self):
-        # 5 pm period: target 9, eight points used today leaves one (COORDINATOR.md's example).
-        at5 = NOW.replace(hour=17)
-        latest = {"t": at5.timestamp() - 60, "week": 10.0, "resets_at": WEEK_RESET}
-        self.assertEqual(um.allowance(latest, 8, True, at5, False)["allowed"], 1)
+    def test_heavy_use_elsewhere_suspends_autonomous_work(self):
+        # Chris used 40 points on another project in the first two days: 12 ahead of the pace.
+        result = um.allowance(reading(40.0, 5), NOW, False)
+        self.assertEqual(result["allowed"], 0)
+        self.assertIn("ahead of the weekly pace", result["why"])
 
-    def test_nothing_before_the_first_checkpoint(self):
-        early = NOW.replace(hour=7)
-        latest = {"t": early.timestamp(), "week": 20.0, "resets_at": WEEK_RESET}
-        self.assertEqual(um.allowance(latest, 0, True, early, False)["allowed"], 0)
+    def test_reserve_is_never_spent(self):
+        # Half a day left at 93%: 7 points remain and the reserve is 20 x 0.5/7 + 5 = 6.4, so 0.6 may be started.
+        self.assertEqual(um.allowance(reading(93.0, 0.5), NOW, False)["allowed"], 0.6)
+        result = um.allowance(reading(96.0, 0.5), NOW, False)
+        self.assertEqual(result["allowed"], 0)
+        self.assertIn("reserve", result["why"])
 
-    def test_pause_stale_and_unknown_stop_work(self):
-        self.assertEqual(um.allowance(self.latest(), 0, True, NOW, True)["allowed"], 0)
-        stale = {"t": NOW.timestamp() - um.STALE_S - 1, "week": 20.0, "resets_at": WEEK_RESET}
-        self.assertEqual(um.allowance(stale, 0, True, NOW, False)["allowed"], 0)
-        self.assertEqual(um.allowance(self.latest(), 0, False, NOW, False)["allowed"], 0)
-        self.assertEqual(um.allowance(None, 0, True, NOW, False)["allowed"], 0)
+    def test_pause_stale_and_missing_stop_work(self):
+        self.assertEqual(um.allowance(reading(10.0, 5), NOW, True)["allowed"], 0)
+        stale = reading(10.0, 5)
+        stale["t"] = NOW.timestamp() - um.STALE_S - 1
+        self.assertEqual(um.allowance(stale, NOW, False)["allowed"], 0)
+        self.assertEqual(um.allowance(None, NOW, False)["allowed"], 0)
 
     def test_full_five_hour_window_stops_work(self):
-        result = um.allowance(self.latest(session=85.0), 0, True, NOW, False)
+        result = um.allowance(reading(10.0, 5, session=85.0), NOW, False)
         self.assertEqual(result["allowed"], 0)
         self.assertIn("5-hour", result["why"])
 
-    def test_short_week_spreads_what_is_left(self):
-        # 6 days to the reset with 42 points left: 7 a day, so the 1 pm target of 6 becomes 3.
-        latest = self.latest(week=58.0)
-        self.assertEqual(um.allowance(latest, 2, True, NOW, False)["allowed"], 1)
 
-    def test_never_past_the_weekly_allowance(self):
-        reset_tonight = NOW.replace(hour=17, minute=39).timestamp()
-        latest = {"t": NOW.timestamp() - 60, "week": 98.5, "resets_at": reset_tonight}
-        self.assertEqual(um.allowance(latest, 0, True, NOW, False)["allowed"], 0.5)
+class Periods(unittest.TestCase):
+    def test_planned_and_measured_per_period(self):
+        start = {"claude": {"week": 20.0, "resets_at": WEEK_RESET}, "codex": {"week": 50.0, "resets_at": 1}}
+        end = {"claude": {"week": 22.5, "resets_at": WEEK_RESET}, "codex": {"week": 51.0, "resets_at": 1}}
+        rows = [{"t": MIDNIGHT + 13 * 3600, "event": "start", "text": "fix healer refit", "plan": {"claude": 2},
+                 "readings": start},
+                {"t": MIDNIGHT + 14 * 3600, "event": "end", "text": "PR merged", "readings": end},
+                {"t": MIDNIGHT - 3600, "event": "start", "text": "yesterday", "readings": start}]
+        today = um.periods_today(rows, NOW.replace(hour=22))
+        self.assertEqual(len(today), 1)
+        self.assertEqual(today[0]["planned"], {"claude": 2})
+        self.assertEqual(today[0]["measured"], {"claude": 2.5, "codex": 1.0})
+
+    def test_plan_arguments(self):
+        self.assertEqual(um.parse_plan(["claude=2", "codex=1.5"]), {"claude": 2.0, "codex": 1.5})
+        with self.assertRaises(SystemExit):
+            um.parse_plan(["gemini=1"])
 
 
 class Summary(unittest.TestCase):
@@ -128,7 +163,9 @@ class Summary(unittest.TestCase):
                 {"provider": "codex", "t": NOW.timestamp() - 30, "error": "FileNotFoundError: codex"}]
         summary = um.summarize(rows, NOW, False)
         claude, codex = summary["providers"]["claude"], summary["providers"]["codex"]
-        self.assertEqual((claude["spent_today"], claude["allowed"]), (2.0, 3))
+        self.assertEqual(claude["spent_today"], 2.0)
+        self.assertEqual(claude["pace"]["mode"], "surplus")       # 5% used a day and a half into the week
+        self.assertEqual(claude["allowed"], 4)
         self.assertEqual(codex["allowed"], 0)
         self.assertEqual(codex["last_error"], "FileNotFoundError: codex")
 
