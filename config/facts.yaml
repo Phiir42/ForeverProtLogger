@@ -639,8 +639,16 @@ facts:
     selection, not unseen reports picked by equipment). A flat chance a roll on the weapon's fixed speed fit better
     than a rate in elapsed time; a rate on the hasted swing is not ruled out. Older (vanilla) comments of about 5% a
     hit counted every hit, those inside the cooldown too, which the 45 s cooldown at 18.6% also gives. Seal of Fury
-    hits roll it in the simulator by the Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item,
-    though the one paladin wearer procced 15.6 times a minute outside the cooldown, the most of the nine.
+    hits roll it in the simulator by the Fiery Weapon rule (item_effects.SEAL_ROLLS); unmeasured for this item.
+    A second count on the same nine wearers (hands told apart by damage range, hits under 20 ms apart grouped as one
+    unit) - the Dragon's Call hand's white hits alone in a unit procced 206 of 1,020 (20.2%, 17.8 to 22.8), after
+    leaving out one warrior's weapon-swap stretches by a rule chosen after seeing the data. Only a unit in which a
+    kind of hit lands with no other eligible hit shows that the kind itself rolls it. Holy Strike alone held 5 of the
+    paladin's summons, and Sunder Armor casts with no hit held 10 of one warrior's. Seal of Fury lands 20 to 50 ms
+    after its swing, so a summon in that unit is the swing's or the seal's and the count cannot tell which (fit 0.86,
+    0.25 to 1); the same holds for extra attacks beside their swing. Off-hand white hits 0.03 (0.01 to 0.06) and
+    Consecration 0 (0 to 0.04) roll it at most rarely; Holy Shield (at most 0.40) and Judgement (at most 0.35) are
+    unmeasured.
   feeds: [config/proc_rates.yaml]
   checks:
     - {at: config/proc_rates.yaml, expr: "[c[10847][k] for k in ('ppm', 'cooldown_s', 'rate_sd')]",
@@ -666,6 +674,27 @@ facts:
     - {at: model/guardians.py, expr: "[EMERALD_DRAGON_WHELP.level, EMERALD_DRAGON_WHELP.lasts,
          EMERALD_DRAGON_WHELP.spit_share, EMERALD_DRAGON_WHELP.spit_mean]", equals: [57, 15.0, 0.81, 249.7]}
   refit_if: A count of whelp casts by summon in more logs, or a log of the whelp taking an enemy's attacks.
+
+- id: item.chained_essence_cloud
+  fact: Chained Essence of Eranikus places a cloud at the cast spot for 20 s; enemies in it take a Nature debuff that
+    ticks every 2 s for 140, twice that against Trolls, and the ticks can crit.
+  value: 1,400 Nature a use on each of up to 4 enemies; crits and the Troll multiplier inside dungeons not counted
+  source: logs
+  confidence: B
+  evidence: Wowhead Forever spells 12766 (area trigger 43368 and a summon of Eranikus the Chained, range self) and
+    1300240 (140 every 2 s, periodic can crit). A group member's 3 uses in the Sunken Temple log of 19 December 2026
+    (python -m tools.cloud_check), 19 ticks. Every tick was 140 or 280 before crits, none resisted, 2 crits at 1.5
+    times. Atal'alarion and Jammal'an the Prophet took 280. Enemies within 4.4 yd of the cast spot were hit every 2 s
+    until they died; Ogom the Wretched, 7.0 yd away for 10.7 s, was never hit. The 4 targets is a judgement (E).
+  feeds: [model/item_effects.py]
+  checks:
+    - {at: model/item_effects.py, expr: "[(e['amount'], e['targets'], e['vs']) for e in parse('Use: Creates a cloud
+         of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2
+         sec.  Deals 2 times as much damage to Trolls.  Lasts for 20 sec. (10 Min Cooldown)')]", equals: [[1400.0,
+         4, {Troll: 2.0}]]}
+  refit_if: A use by Chris on a boss with adds that shows how many enemies stand within about 6 yd, an enemy hit
+    between 4.4 and 7 yd away, or a list of Forever creatures that count as Trolls.
+  recipe: tools/cloud_check.py
 
 - id: consumable.armor_scroll_with_elixir
   fact: Scroll of Protection does not stack with the armor elixirs; the stronger armor buff alone counts.

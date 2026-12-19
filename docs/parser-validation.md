@@ -34,6 +34,38 @@ hit landed during it, and it hit 4.0 enemies for 1,767 damage. None of the 30 hi
 Three samples before the pull are too few to measure the difference in enemies hit; the simulator's check
 (`live_encounters.holy_wrath_check`, its "before the pull" row) plays it on the recorded pulls instead.
 
+## Sunken Temple first-visit forecast against the run, 19 December 2026
+
+The run is the combat log of 18 December 19:39 local time (the temple from 00:34 to 01:28 on 19 December, 65 pulls at
+levels 53 and 54, 42 replayable). The forecast is `pipeline/run_predictions.analyse` at 20 runs per shape, which cuts
+the dungeon history, enemy kinds, boss spells and catalog measurements at the run's session. The game names the
+instance "The Temple of Atal'Hakkar" and the catalog "Sunken Temple", so the zone was renamed in copies of the log and
+history for this check; without that the report has no forecast column. TZ=America/New_York, PYTHONHASHSEED=0.
+Errors are against the run's own pulls played by the same simulator and advice (Run); lowest health in points.
+
+| Pull size (own pulls) | Measure | Log | Run | Forecast at 145ae2e (prep sheet) | Forecast at e08a49d |
+|---|---|---:|---:|---:|---:|
+| 2-4 (13) | Damage taken/s | 43.7 | 41.5 | 79.1 (+91%) | 89.5 (+116%) |
+| 2-4 (13) | Lowest health | 92% | 92% | 81% (-11) | 80% (-12) |
+| 2-4 (13) | Threat/s | 796 | 864 | 882 (+2%) | 883 (+2%) |
+| 5+ (22) | Damage taken/s | 79.9 | 71.1 | 116 (+63%) | 129 (+81%) |
+| 5+ (22) | Lowest health | 82% | 82% | 69% (-14) | 67% (-16) |
+| 5+ (22) | Threat/s | 910 | 1,154 | 1,093 (-5%) | 1,093 (-5%) |
+| 1 (5) | Damage taken/s | 37.3 | 21.0 | 33.0 (+57%) | 33.0 (+57%) |
+| Single boss (2) | Damage taken/s | 96.8 | 87.5 | - | 116 (+33%) |
+
+Two seed sets of the run's pulls differ by 2.2%. The planner missed by the same amount (+112% on 2-4, +107% on 5+).
+The rosters carry the error before simulation: recorded damage per second in the projected 2-4 pulls is 93.6 against
+the run's 43.7. Projected 2-4 pulls hold 1.9 elite melee, 1.0 elite caster and 0.2 ordinary enemies per pull, the
+run's 0.5, 1.4 and 1.2; the overall ordinary share is close (0.37 projected, 0.41 logged without summoned enemies).
+Mana users (config/dungeon_mana.txt) swing every 3 to 4 s in the projection and every 5 to 100 s in the log, where
+they cast instead; each did 38 damage per second projected against 14 logged in 2-4 pulls. Summoned and event enemies
+with no classic placements (Slime Maggot, Oozeling, Hakkari Minion, Atal'ai Deathwalker's Spirit and others) were 94
+of the run's 371 non-boss enemies. Projected melee per swing was within 15% of the log for 12 of 16 trash kinds;
+Nightmare Scalebane and Jammal'an read 737 against 407 and 467 (odd generated swing time), Atal'alarion 437 against
+1,132 and the Shade of Eranikus 449 against 837. The game used only classic creature IDs; the catalog's duplicates
+224242 to 224260 were drawn 140 times. Pre-run inputs: the PC's inputs/cloud-stage/st52.
+
 ## Dragon's Call's whelp against EV-0021, 19 December 2026
 
 Run `python -m tools.whelp_check`. It plays 2,000 summons that each last their full 15 s against a level 57 enemy
