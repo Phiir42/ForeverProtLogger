@@ -27,7 +27,19 @@ class ReviewScript(unittest.TestCase):
         self.git("config", "core.autocrlf", "false")
         (self.repo / "tools").mkdir()
         shutil.copyfile(SCRIPT, self.repo / "tools" / "review.sh")
-        self.git("add", "tools/review.sh")
+        # Stand-in for the budget check (tests/test_coordinator.py tests the real one). It records its arguments and
+        # answers as CHECK says: allow the named reviewer, hand over to the fallback, or refuse.
+        (self.repo / "tools" / "coordinator.py").write_text(
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['HOME'], 'check-args').write_text(' '.join(sys.argv[1:]))\n"
+            "check, agent = os.environ.get('CHECK', 'allow'), sys.argv[2]\n"
+            "other = 'claude' if agent == 'codex' else 'codex'\n"
+            "if check == 'refuse':\n"
+            "    sys.exit('No reviewer may start. codex: week at 92%')\n"
+            "print(other if check == 'fallback' and '--fallback-ok' in sys.argv else agent)\n"
+            "print('codex: week at 92% has no room' if check == 'fallback' else '')\n", encoding="utf-8")
+        self.git("add", "tools/review.sh", "tools/coordinator.py")
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
         self.git("remote", "add", "origin", self.repo.as_posix())
         self.git("update-ref", "refs/pull/17/head", "HEAD")
@@ -46,9 +58,55 @@ class ReviewScript(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, text=True).strip()
 
-    def launch(self, agent="claude", mode="", extra=()):
+    def launch(self, agent="claude", mode="", extra=None, check="allow"):
+        extra = ("--interactive", "tooltip-fix") if extra is None else extra
+        if agent == "--cleanup":
+            extra = ()
         return subprocess.run([SH, "tools/review.sh", agent, "17", *extra], cwd=self.repo,
-                              env=dict(self.env, MODE=mode), text=True, capture_output=True, timeout=30)
+                              env=dict(self.env, MODE=mode, CHECK=check), text=True, capture_output=True,
+                              timeout=30)
+
+    def check_args(self):
+        path = self.home / "check-args"
+        return path.read_text() if path.exists() else None
+
+    def assert_nothing_started(self):
+        self.assertFalse(self.wt.exists())
+        self.assertFalse((self.home / "posted.md").exists())
+        self.assertFalse(self.report.exists())
+
+    def test_every_review_names_its_kind_of_work(self):
+        # Chris, 19 December 2026: the launcher checks the budget itself, so the caller must say whether the review
+        # belongs to an autonomous assignment or to a task he asked for.
+        for extra in ((), ("--interactive",), ("--autonomous", "a", "--interactive", "b"),
+                      ("--interactive", "a", "--fallback", "x", "--no-fallback")):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.launch("codex", extra=extra).returncode, 2)
+                self.assert_nothing_started()
+                self.assertIsNone(self.check_args())
+
+    def test_a_refused_check_starts_nothing(self):
+        result = self.launch("codex", check="refuse")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("week at 92%", result.stderr)
+        self.assert_nothing_started()
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_the_check_hands_an_unaffordable_review_to_the_fallback(self):
+        result = self.launch("codex", check="fallback")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.check_args(), "review-check codex 17 --interactive tooltip-fix --fallback-ok")
+        first = self.first_posted_line()
+        self.assertIn("Claude Code CLI", first)
+        self.assertIn("reason: the preferred reviewer may not start (codex: week at 92% has no room)", first)
+
+    def test_no_fallback_and_a_given_fallback_ask_only_about_the_named_reviewer(self):
+        self.assertEqual(self.launch("codex", extra=("--autonomous", "fix", "--no-fallback"),
+                                     check="fallback").returncode, 0)
+        self.assertEqual(self.check_args(), "review-check codex 17 --autonomous fix")
+        self.assertIn("Codex CLI", self.first_posted_line())
+        self.launch("claude", extra=("--interactive", "fix", "--fallback", "Codex is down"))
+        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix")
 
     def first_posted_line(self):
         return (self.home / "posted.md").read_text().splitlines()[0]
@@ -56,7 +114,8 @@ class ReviewScript(unittest.TestCase):
     def test_a_fallback_review_names_its_model_and_reason(self):
         # Chris, 19 December 2026: a same-provider reviewer may stand in when the other provider is unavailable; the
         # posted report records the reviewer's model and the reason.
-        result = self.launch("claude", extra=("--fallback", "Codex week over its pacing ceiling"))
+        result = self.launch("claude",
+                             extra=("--interactive", "fix", "--fallback", "Codex week over its pacing ceiling"))
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.first_posted_line()
         self.assertIn("Claude Code CLI (claude-opus-5-5, medium effort)", first)
@@ -71,6 +130,7 @@ class ReviewScript(unittest.TestCase):
 
     def test_a_fallback_without_a_reason_or_a_stray_argument_is_refused(self):
         for extra in (("--fallback",), ("--fallback", "  "), ("--fallback", "x", "y"), ("--other", "x"), ("x",)):
+            extra = ("--interactive", "fix", *extra)
             with self.subTest(extra=extra):
                 result = self.launch("claude", extra=extra)
                 self.assertEqual(result.returncode, 2, result.stdout)

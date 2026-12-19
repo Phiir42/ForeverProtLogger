@@ -2,6 +2,14 @@
 
 ## 2026-12-19
 
+- `tools/review.sh` checks the budget before it starts a reviewer. The caller names the kind of work
+  (`--autonomous <task>` or `--interactive <task>`), and `tools/coordinator.py review-check` refuses a review whose
+  provider is paused, has no valid reading, has its 5-hour window at 80% or would pass 90% of its week; an autonomous
+  review also needs its assignment's reservation and a checkpoint. When the preferred reviewer fails and the author's
+  provider passes, the launcher starts the fallback reviewer itself. `coordinator.py interactive` reserves a task
+  Chris asked for, outside the checkpoints, and `coordinator.py except` records an exception to one check for one
+  provider and one task. Closing work no longer uses the 10-point contingency. The report lists interactive tasks and
+  review launches.
 - The pacing ceiling credits as personal only use outside every window in which autonomous work may have run:
   each scheduled slot's first 30 minutes, each checkpoint from its slot's start, each assignment until `finish`,
   and a checkpoint closed with work left until the next one opens. A failed, stale or missing reading widens its
