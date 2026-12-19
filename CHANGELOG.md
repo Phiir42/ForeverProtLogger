@@ -7,6 +7,9 @@
   from the contacts before it in the same log (3 s cooldown, 30 s duration, 20 stacks), and a priced trial adds
   them to maximum health until they lapse. Swaps that break the five-piece set, such as Avenguard Helm for the
   Krol'dok helmet, now lose the bonus at its value on chained pulls.
+- Sunken Temple pulls recorded under the game's instance name, "The Temple of Atal'Hakkar", count as the catalog's
+  Sunken Temple. The temple's projection leaves the planner once it has been run, and the after-run report forecasts
+  a first visit under that name from the catalog dungeon (`upcoming_dungeons.GAME_NAMES`, `catalog_name`).
 - `pipeline/cooldown_runs.py` compares ways of spending a long cooldown over whole recorded dungeon visits:
   saving it for bosses, using it on cooldown, a threshold on what the use looks worth from what you can see at
   the moment, and the hindsight-best plan. It changes no advice or score yet.
