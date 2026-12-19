@@ -254,9 +254,12 @@ local function useKind(e)
     return "target"
 end
 
--- The profile's band for the table, as item_effects.use_band.
+-- The profile's band for the table, as item_effects.use_band: the exported band wins over the mean attacker count
+-- (the 5+ attackers profile has n_mobs near 4).
 local function useBand(r)
     if (tonumber(r.boss) or 0) > 0 then return "boss" end
+    local band = r.use_band
+    if band == "1" or band == "2-4" or band == "5+" then return band end
     local n = tonumber(r.n_mobs) or 1
     return n < 1.5 and "1" or n < 4.5 and "2-4" or "5+"
 end

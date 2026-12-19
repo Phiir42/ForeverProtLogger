@@ -91,6 +91,18 @@ class LongCooldownUses(unittest.TestCase):
         self.assertEqual(ie.use_kind(cloud), "area")
         self.assertEqual(ie.use_kind(dict(kind="stats", stats={"Attack Power": 100})), "target")
 
+    def test_the_profile_band_wins_over_the_attacker_count(self):
+        # The 5+ attackers profile carries a mean of about 4 attackers on you at once (n_mobs 4.0 in the 12-19
+        # table), so the band comes from the profile's label (USE_BAND), not from rounding n_mobs.
+        self.assertEqual(ie.use_band(False, 4, "5+"), "5+")
+        self.assertEqual(ie.use_band(True, 4, "5+"), "boss")
+        self.assertAlmostEqual(ie.uses_per_pull(600, 70, False, kind="area", n_mobs=4, band="5+"), 0.196)
+        stats, _ = ie.parse(INSIGNIA)
+        r = rates(boss=False, n_mobs=4, use_band="5+")
+        self.assertAlmostEqual(ie.uptime(stats, r), ie.policy_uses(600, "defensive", "5+") * 30 / 40)
+        inputs = dict(CHAR={}, FIGHT=dict(N_MOBS=4), TALENTS={}, ASSUMPTIONS=dict(USE_BAND="5+"))
+        self.assertEqual(ie.rates(inputs)["use_band"], "5+")
+
     def test_rows_fall_with_the_cooldown_on_bosses(self):
         for kind, rows in ie.USE_POLICY.items():
             boss = [r[0] for _, r in rows]

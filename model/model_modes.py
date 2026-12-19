@@ -555,7 +555,8 @@ def _use_per_pull(use, assumptions):
     r = assumptions.get("ITEM_RATES") or {}
     return item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
                                       assumptions.get("BOSS_PROFILE"), kind="defensive" if use.get("heal") else
-                                      "target", n_mobs=r.get("n_mobs") or 1)
+                                      "target", n_mobs=r.get("n_mobs") or 1,
+                                      band=assumptions.get("USE_BAND") or r.get("use_band"))
 
 
 def use_effect_stats(item, assumptions):

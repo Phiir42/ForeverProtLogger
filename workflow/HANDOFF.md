@@ -18,6 +18,23 @@ little weight on item damage, so check that weight against the cloud's 4,439 dam
 verdict. Next: a live cue for the moment (the addon reads no positions in instances; the number of enemies attacking
 you is the readable stand-in, untested).
 
+State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to finish only essential work):
+
+- PR 444 (branch `claude/project-thread-mvaf1b`) stays a draft and is preliminary. The fallback Claude review of
+  7e5aa5d found one failure: the band was taken by rounding `n_mobs`, and the 5+ profile (n_mobs 4.0) used the 2-4
+  rates. The fix is pushed on top (USE_BAND from the profile label, Python and Lua, tests that fail without it;
+  cloud suite passes). Still to do before merge: one review round on the new head, and one score build
+  (`tools/score_compare.py`, base 57fe6d8) because the 5+ scores change. The review's non-blocking suggestions:
+  the study counts every enemy the group fought while profiles count attackers on you; Lua classes every damage
+  use as single-target; one defensive shape stands for all defensive uses (name it a judgement); the 30-minute
+  rows replace a tie with the habit.
+- Chris asked (08:19Z) to check the optimizer's score (damage you would not have taken + 0.001 x damage) against
+  the full survival cost (healer pools for you and the group, lowest health) before calling results validated,
+  and to report hindsight's 1.34x damage and 2.57x survival over the estimate policy separately. An unfinished
+  check (`full`, `score_full`, `agreement` in `cooldown_runs.py`, with tests) is saved as
+  `/mnt/project-files/cooldown-runs/objective-check.patch` in the project files; `agreement` needs splitting for
+  `test_complexity`, and it has not run on the logs. Deferred by the coordinator for pacing.
+
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts

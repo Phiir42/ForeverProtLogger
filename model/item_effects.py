@@ -617,10 +617,14 @@ def use_kind(effect):
     return "target"
 
 
-def use_band(boss, n_mobs):
-    """The USE_POLICY band of a profile: boss, or by its attacker count."""
+def use_band(boss, n_mobs, band=None):
+    """The USE_POLICY band of a profile: boss, else the band its label names (ASSUMPTIONS USE_BAND), else by its
+    attacker count. The label wins because n_mobs is the mean number attacking you at once: the 5+ attackers profile
+    had 4.0 on 19 December 2026."""
     if boss:
         return "boss"
+    if band in USE_BANDS:
+        return band
     n = n_mobs or 1
     return "1" if n < 1.5 else "2-4" if n < 4.5 else "5+"
 
@@ -637,14 +641,14 @@ def policy_uses(cooldown, kind, band):
     return rows[-1][1][k]
 
 
-def uses_per_pull(cooldown, interval, boss, defaults=None, kind="target", n_mobs=1):
+def uses_per_pull(cooldown, interval, boss, defaults=None, kind="target", n_mobs=1, band=None):
     """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) follows the whole-run rule
     (policy_uses for its kind and the profile's band); a shorter one is used on cooldown, min(1, PULL_INTERVAL /
     cooldown)."""
     if not cooldown:
         return 0.0
     if cooldown >= (defaults or DEFAULTS)["long_use_s"]:
-        return policy_uses(cooldown, kind, use_band(boss, n_mobs))
+        return policy_uses(cooldown, kind, use_band(boss, n_mobs, band))
     return min(1.0, interval / cooldown)
 
 
@@ -705,6 +709,7 @@ def rates(inputs, defaults=None):
                 spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
                 ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
                 fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
+                use_band=a.get("USE_BAND") or "",
                 biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d,
                 mob_level=f.get("MOB_LVL"), mob_armor=f.get("MOB_ARMOR"))
 
@@ -722,7 +727,8 @@ def proc_rate(effect, r):
     d = r["defaults"]
     if trig == "use":
         cd = effect.get("cooldown_s") or 0
-        return uses_per_pull(cd, r["interval"], r.get("boss"), d, use_kind(effect), r.get("n_mobs")) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), d, use_kind(effect), r.get("n_mobs"),
+                             r.get("use_band")) / r["t_pull"]
     if trig == "combat_start":
         return 1 / r["t_pull"]
     if trig in ("kill", "death", "low_health"):
@@ -751,7 +757,8 @@ def uptime(effect, r):
     secs = effect.get("seconds") or r["defaults"]["buff_seconds"]
     if effect["trigger"] == "use":
         cd = effect.get("cooldown_s") or 0
-        uses = uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], use_kind(effect), r.get("n_mobs"))
+        uses = uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], use_kind(effect), r.get("n_mobs"),
+                             r.get("use_band"))
         return uses * min(secs, r["t_pull"]) / r["t_pull"]
     if effect["trigger"] == "combat_start":
         return min(1.0, secs / r["t_pull"])
@@ -955,7 +962,8 @@ def fear_immunity(effect, r):
         prevented = feared * effect.get("share", 1.0)
     elif effect["trigger"] == "use" and effect.get("cooldown_s"):
         cd = effect["cooldown_s"]
-        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], "defensive", r.get("n_mobs"))
+        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], "defensive", r.get("n_mobs"),
+                               r.get("use_band"))
                  if cd >= r["defaults"]["long_use_s"]
                  else min(1.0, r["interval"] / (cd * share)))
         prevented = feared * ready * min(1.0, secs / r["t_pull"])

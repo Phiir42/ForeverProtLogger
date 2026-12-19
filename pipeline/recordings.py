@@ -149,6 +149,12 @@ def encounter_groups(observations, zone=None):
     return zones.pop(), groups
 
 
+def use_band(label):
+    """item_effects.USE_BANDS name of a profile label: "1", "2-4" or "5+" for a pack band, "boss" otherwise. The
+    label, not N_MOBS, gives the band: N_MOBS is the mean number attacking you at once (4 on the 5+ profile)."""
+    return {"1 attacker": "1", "2-4 attackers": "2-4", "5+ attackers": "5+"}.get(label, "boss")
+
+
 def encounter_inputs(group, consts, label=None):
     """FIGHT inputs measured from a group's native pulls, the keys left unmeasured, and (start mana, length)
     samples. N_MOBS is the rounded mean attacker count, at least 1. With the group's label, BOSS_PROFILE is 1 for
@@ -165,6 +171,7 @@ def encounter_inputs(group, consts, label=None):
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
     if label is not None:
         values["BOSS_PROFILE"] = 0.0 if label in BANDS else 1.0
+        values["USE_BAND"] = use_band(label)
         values["ZONE"] = group[0][1].get("zone") or ""
     fallback = [k for k, v in values.items() if v is None]
     samples = [(p["start_mana"], p["length"]) for p, _ in group]

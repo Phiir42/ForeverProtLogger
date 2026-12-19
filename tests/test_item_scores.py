@@ -746,6 +746,13 @@ class ItemScoresTest(unittest.TestCase):
             lines = self.render(link, texts=["Stout charm", effect])
             uses = ie.policy_uses(600, "defensive", band)
             self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1, msg=band)
+        # The profile's band, when the table gives it, wins over its mean attacker count (5+ with n_mobs 4).
+        self.effect_profile(1, boss=0, n_mobs=4, use_band="5+")
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.use_policy = self.game.to_lua(ie.addon_use_policy())
+        lines = self.render(link, texts=["Stout charm", effect])
+        uses = ie.policy_uses(600, "defensive", "5+")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * uses * 20 / 40 - 3, places=1)
         # A damage use on a boss profile follows the target row.
         self.effect_profile(1, boss=1)
         self.cache.effect_defaults.long_use_s = 300

@@ -7,6 +7,9 @@
   by the kind of effect (area damage, damage on your target, defensive) and the profile (boss, 1, 2-4, 5+
   attackers), from 16 recorded dungeon visits (`item_effects.USE_POLICY`, facts `item.long_use_policy`).
   `item_effects.BOSS_READY` is gone. `pipeline/cooldown_runs.py --table` writes the rates by band.
+- The profile's band comes from its label (`ASSUMPTIONS USE_BAND`, exported as `effect_rates.use_band`), not from
+  rounding its mean attacker count: the 5+ attackers profile has a mean of 4 attackers on you at once and was
+  scored with the 2-4 rates.
 
 ## 2026-12-19
 

@@ -22,7 +22,7 @@ from model import line_values
 from pipeline import mana_order
 from pipeline.generated import write_atomic
 from pipeline.recordings import (encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone,
-                                 saved_character)
+                                 saved_character, use_band)
 from pipeline.rotation_cumulative import PACKS
 from model import model_modes
 from model import item_lines
@@ -508,7 +508,7 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
     attackers' overlap, the dungeon history's enemy and adjust_fight applied."""
     if not group:
         # No casts or damage school sample for this zone and size. It is a trash profile even in a boss run.
-        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0)
+        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0, USE_BAND=use_band(label))
         return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
     mix = boss_mixes.get((group[0][1].get("zone"), label))
