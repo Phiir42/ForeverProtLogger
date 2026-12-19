@@ -333,11 +333,14 @@ def week_change(before: dict, after: dict) -> float:
     return after["week"] if is_reset(before, after) else max(0.0, after["week"] - before["week"])
 
 
-def periods_today(periods: list[dict], now: datetime) -> list[dict]:
-    """Today's periods with their plan and measured points per provider (start to end reading)."""
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+def periods_since(periods: list[dict], start: float) -> list[dict]:
+    """Periods begun after start (epoch seconds) with their plan and measured points per provider, start to end.
+
+    A measured figure is an upper bound on the period's own cost: the meters are account-wide, so it includes
+    whatever else ran meanwhile. Work a period leaves running after its end (a PR watcher woken by CI, a review
+    finishing late) falls outside every period, so the sum is not a bound on all autonomous use."""
     out: list[dict] = []
-    for row in sorted((p for p in periods if p.get("t", 0) > midnight), key=lambda p: p["t"]):
+    for row in sorted((p for p in periods if p.get("t", 0) > start), key=lambda p: p["t"]):
         if row.get("event") == "start":
             out.append({"time": datetime.fromtimestamp(row["t"]).strftime("%H:%M"), "task": row.get("text", ""),
                         "planned": row.get("plan", {}), "measured": {}, "start": row.get("readings", {})})
@@ -353,6 +356,10 @@ def periods_today(periods: list[dict], now: datetime) -> list[dict]:
     return out
 
 
+def periods_today(periods: list[dict], now: datetime) -> list[dict]:
+    return periods_since(periods, now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
 def log_period(event: str, text: str, plan: dict[str, float], now: datetime) -> dict:
     """Append a period's start or end, with a fresh reading of each meter, to PERIODS."""
     readings = {r["provider"]: {k: v for k, v in r.items() if k != "provider"} for r in record(now)}
@@ -364,8 +371,10 @@ def log_period(event: str, text: str, plan: dict[str, float], now: datetime) -> 
     return row
 
 
-def report(summary: dict, periods: list[dict]) -> str:
-    """The weekly pacing lines for the end-of-day summary."""
+def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = None,
+           now: datetime | None = None) -> str:
+    """The weekly pacing lines for the end-of-day summary: per provider the week against its pace, then the
+    periods of this provider's week (an upper bound on autonomous use, see periods_since), then today's periods."""
     lines = []
     for name, info in summary["providers"].items():
         week = info.get("pace")
@@ -377,6 +386,13 @@ def report(summary: dict, periods: list[dict]) -> str:
                      f"the pace of {week['expected']:.0f}, {week['hours_to_reset']:.0f} h to the reset, "
                      f"mode {week['mode']}, today {info['spent_today'] if info['spent_today'] is not None else '?'} "
                      f"points account-wide.")
+        if all_periods is not None and now is not None and info.get("week_resets"):
+            start = datetime.fromisoformat(info["week_resets"]).timestamp() - WEEK_S
+            done = [p for p in periods_since(all_periods, start) if p.get("ended")]
+            measured = sum(p["measured"].get(name, 0.0) for p in done)
+            lines.append(f"  {len(done)} periods this week measured {measured:.1f} points, an upper bound that "
+                         f"includes other use during them (70% share by now: "
+                         f"{0.7 * week['expected']:.0f}).")
     for p in periods:
         lines.append(f"{p['time']} {p['task']}: planned {p['planned'] or '-'}, measured {p['measured'] or '-'}"
                      + (f"; {p['result']}" if p.get("result") else "") + ".")
@@ -418,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("status", "log"):
         print(json.dumps(summary, indent=2))
     elif args.command == "report":
-        print(report(summary, periods_today(load_periods(), now)))
+        periods = load_periods()
+        print(report(summary, periods_today(periods, now), periods, now))
     return 0
 
 

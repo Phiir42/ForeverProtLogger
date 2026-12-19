@@ -151,6 +151,17 @@ class Periods(unittest.TestCase):
         self.assertEqual(today[0]["planned"], {"claude": 2})
         self.assertEqual(today[0]["measured"], {"claude": 2.5, "codex": 1.0})
 
+    def test_report_names_the_upper_bound(self):
+        start = {"claude": {"week": 20.0, "resets_at": WEEK_RESET}}
+        end = {"claude": {"week": 22.5, "resets_at": WEEK_RESET}}
+        rows = [{"t": MIDNIGHT + 13 * 3600, "event": "start", "text": "task", "readings": start},
+                {"t": MIDNIGHT + 14 * 3600, "event": "end", "text": "done", "readings": end}]
+        now = NOW.replace(hour=22)
+        summary = um.summarize([dict(row(-0.25, 20.0)), dict(row(21.9, 22.5))], now, False)
+        text = um.report(summary, um.periods_today(rows, now), rows, now)
+        self.assertIn("1 periods this week measured 2.5 points, an upper bound", text)
+        self.assertIn("13:00 task", text)
+
     def test_plan_arguments(self):
         self.assertEqual(um.parse_plan(["claude=2", "codex=1.5"]), {"claude": 2.0, "codex": 1.5})
         with self.assertRaises(SystemExit):
