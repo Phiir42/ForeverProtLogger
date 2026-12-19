@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import math
 
 from model.pull_events import EPS
+from model.pull_items import ItemProc, item_procs  # noqa: F401  (pull_sim and callers read them here)
 from model.pull_healer import (  # noqa: F401  (pull_sim re-exports the healer names)
     HEALER_GCD, HOT_EVERY, HOT_TICKS, MEND_DELAY, Healer, HealerState, draw_quantile,
 )
@@ -138,9 +139,10 @@ JUSTICE_SEAL_PPM = 5.0
 # since). The count of instants to the next drain is geometric. A swing's seal damage, Consecration,
 # Retribution Aura, Holy Shield and the shield spike drew none, and a swing that lands with Reckoning's extra
 # attacks rolls once (86 of 383 such instants since 6 December, 22.5%).
-# Setup.values keys of steady item damage per second (physical, Holy, magic) on your target. Gear trials set them
-# to price the gear model's effect channels of the same names (gear_trials.ITEM_RATES).
-ITEM_RATE_KEYS = ("ITEM_DPS_PHYSICAL", "ITEM_DPS_HOLY", "ITEM_DPS_MAGIC")
+# Setup.values keys of steady item damage per second (physical, Holy, magic, and a summoned guardian's, whose threat
+# is its own) on your target. Gear trials set them to price the gear model's effect channels of the same names
+# (gear_trials.ITEM_RATES).
+ITEM_RATE_KEYS = ("ITEM_DPS_PHYSICAL", "ITEM_DPS_HOLY", "ITEM_DPS_MAGIC", "ITEM_DPS_GUARDIAN")
 GRAVE_CHANCE = 0.20
 GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 logs is 14.99
 # Spell 1260198's tooltip: Shadow damage of 4% and a heal of 5% of your maximum health. Logs since
@@ -228,7 +230,7 @@ LEVEL_CRIT_PER_POINT = 0.04
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock",
-           "holy_wrath", "party", "cursed_eye")
+           "holy_wrath", "party", "cursed_eye", "guardian")
 
 
 
@@ -275,82 +277,6 @@ class Resolve:
     high: int
     cooldown: float
     mortal_strike: tuple = ()  # seconds from recorded application to removal on the tank
-
-
-@dataclass(frozen=True)
-class ItemProc:
-    """An item proc the simulator rolls: on `triggers` ("hit": a landed white swing or Holy Strike, "spell": a landed
-    Judgement, Exorcism or Hammer of Wrath, "struck": an enemy swing that reaches you, "block": a block), with
-    `chance` per event and `cooldown` seconds after a proc. It deals `damage` to `targets` enemies (Holy damage
-    takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
-    `heal`, returns `mana`, or adds `extra_attacks` to your next swing (as Reckoning's are). A damage over time is
-    dealt at the proc. A timed all-school reduction applies to each subsequent hit while active."""
-    name: str
-    triggers: tuple
-    chance: float
-    cooldown: float = 0.0
-    damage: float = 0.0
-    holy: bool = False
-    targets: int = 1
-    vs: tuple = ()
-    heal: float = 0.0
-    mana: float = 0.0
-    extra_attacks: int = 0
-    reduction: float = 0.0
-    reduction_seconds: float = 0.0
-
-
-SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",), "struck": ("struck",),
-                "block": ("block",)}
-
-
-def _proc_values(e):
-    """Return the effect parameters for ItemProc, or None for an unsupported absorb."""
-    amount = e.get("amount") or 0.0
-    if e["kind"] == "damage":
-        kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
-                  vs=tuple(sorted((e.get("vs") or {}).items())))
-    elif e["kind"] == "absorb":
-        # Force of Will (11810) reduces every hit. A fixed pool or a school restriction needs other rules.
-        if e.get("school") != "All" or not e.get("absorb_per_hit") or not e.get("seconds"):
-            return None
-        kw = dict(reduction=e["absorb_per_hit"], reduction_seconds=e["seconds"])
-    elif e["kind"] == "heal":
-        kw = dict(heal=amount)
-    elif e["kind"] == "mana":
-        kw = dict(mana=amount)
-    else:
-        kw = dict(extra_attacks=int(e.get("attacks") or 1))
-    return kw
-
-
-def item_procs(effects, weapon_speed, defaults=None):
-    """ItemProc records for the item_effects records the simulator plays: procs on your hits, spells, the swings
-    that reach you and blocks, that deal damage, heal, return mana or give extra attacks. A proc with a rate per
-    minute rolls ppm x weapon_speed / 60 per hit; one whose tooltip gives no rate takes item_effects.DEFAULTS."""
-    from model import item_effects
-    d = {**item_effects.DEFAULTS, **(defaults or {})}
-    fallback = dict(hit=d["hit_ppm"] * weapon_speed / 60, attack=d["attack_chance"], spell=d["spell_chance"],
-                    struck=d["struck_chance"], block=d["block_chance"])
-    out = []
-    for e in effects or ():
-        triggers = SIM_TRIGGERS.get(e.get("trigger"))
-        if not triggers or e["kind"] not in ("damage", "heal", "mana", "extra_attacks", "absorb") or e.get("every"):
-            continue
-        if e.get("per_cast") or e.get("self_share") or e.get("zone_only"):
-            continue
-        chance = e.get("chance")
-        if chance is None and e.get("ppm"):
-            chance = e["ppm"] * weapon_speed / 60
-        if chance is None:
-            chance = fallback[e["trigger"]]
-        kw = _proc_values(e)
-        if kw is None:
-            continue
-        out.append(ItemProc(name=e["text"].removeprefix("Equip: "), triggers=triggers,
-                            chance=min(1.0, chance),
-                            cooldown=e.get("cooldown_s") or 0.0, **kw))
-    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -499,7 +425,10 @@ def threat_multipliers(setup, active):
                 item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy, holy_wrath=holy,
                 # Group buffs that deal damage in your name (Windfury Totem's attacks, Thorns): Physical and Nature.
                 # Cursed Murloc Eye's Shadow hits take the all-damage bonus only, like Touch of the Grave.
-                party=phys, cursed_eye=phys)
+                party=phys, cursed_eye=phys,
+                # A summoned guardian's damage makes threat for the guardian, not for you: Classic's rule for
+                # guardians, not measured on Forever (threat is not in the combat log).
+                guardian=0.0)
 
 
 def regen(setup):
@@ -698,6 +627,9 @@ class Start:
     # Mana an item restores as the pull opens, before the first cast; the cap discards what does not fit, and
     # spending still counts from mana (gear_trials.item_rates, live_encounters.measure).
     item_mana: float = 0.0
+    # Seconds left on worn item procs' internal cooldowns by ItemProc name (Dragon's Call's 45 s carries between the
+    # pulls of a whole run, pipeline/carried_runs.py); a proc not named is ready.
+    item_cooldowns: dict = field(default_factory=dict)
 
 
 @dataclass

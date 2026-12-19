@@ -7,7 +7,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from random import Random
 
-    from model.pull_rules import Encounter, HealerState, ItemProc, Mob, OgreState, Setup, Spell
+    from model.pull_items import ItemProc
+    from model.pull_rules import Encounter, HealerState, Mob, OgreState, Setup, Spell
 
     class PullState:
         setup: Setup
@@ -115,6 +116,8 @@ if TYPE_CHECKING:
         no_attack_end: float
         item_procs: tuple[ItemProc, ...]
         item_ready: list[float]
+        summons: list
+        rng_guardian: Random
         item_reductions: dict[int, tuple[float, float]] | None
         reck: int
         reck_ready: float
@@ -194,5 +197,7 @@ if TYPE_CHECKING:
         def _hasten_me(self) -> None: ...
         @abstractmethod
         def _items(self, i: int, trigger: str) -> None: ...
+        @abstractmethod
+        def _summon(self, guardian: object, i: int) -> None: ...
 else:
     PullState = object

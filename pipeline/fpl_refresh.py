@@ -35,7 +35,7 @@ from uuid import uuid4
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.after_run_job import AfterRunJob
-from pipeline import defense_observations, fpl_common, fpl_logs, fpl_sv
+from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import write_atomic
 from pipeline import service_health, snapshot_archive
@@ -309,9 +309,10 @@ def step(log: Log, *args: object, cache: step_cache.StepCache | None = None) -> 
             result = subprocess.CompletedProcess(texts, 0, entry["stdout"], "")
         else:
             traced = [str(Path(__file__).with_name("step_trace.py")), str(manifest)] if manifest else []
-            result = subprocess.run([PY, *traced, *texts], cwd=ROOT, capture_output=True, text=True,
-                                    encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-                                    creationflags=NO_WINDOW, timeout=STEP_TIMEOUT_S)
+            # child_process.run, not subprocess.run: on a timeout it ends the script's worker processes too, which
+            # otherwise keep the call, and the checkout lock, waiting (child_process's docstring).
+            result = child_process.run([PY, *traced, *texts], timeout=STEP_TIMEOUT_S, cwd=ROOT,
+                                       env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW)
         ok = result.returncode == 0
         if ok:
             for part, final in outputs:

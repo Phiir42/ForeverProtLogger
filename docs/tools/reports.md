@@ -427,6 +427,23 @@ against the log, the ways compared, and the share of boss pulls a use saved for 
 .\.venv\Scripts\python.exe pipeline\whole_runs.py --rows inputs\replay\runs-*.json --out inputs\replay\runs-report.md
 ```
 
+## Long cooldowns over whole runs (cooldown_runs.py)
+
+`pipeline/cooldown_runs.py` tests when to spend a use effect with a long cooldown over a whole dungeon visit. It
+reads each visit of the combat logs as a timeline (enemies' positions, health and deaths, your position, the damage
+each enemy dealt you), and for every 2 s step of every pull it works out what one use would have done (damage,
+threat and the damage you would not have taken) and what it looked worth from what you could see then. It compares
+the habit of saving the use for bosses, using it on cooldown, a threshold on the in-the-moment estimate fitted on
+the other visits, and the hindsight-best plan, for the shapes in `SHAPES` (Chained Essence of Eranikus' cloud, the
+same cloud on 5 and 30 min cooldowns, a single-target damage use and a defensive use). It also checks the cloud's
+reach against the logged uses. Inputs are the logs and `--player` (Phiir); `--shapes` picks shapes by name and
+`--min-pulls` (8) leaves out shorter visits. Results:
+[validation](../parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\cooldown_runs.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\local-comparisons\cooldown-runs\report.md
+```
+
 ## Advice orders over whole runs (run_orders.py)
 
 `pipeline/run_orders.py` chooses each band's advice order by playing whole recorded dungeon runs with your mana,

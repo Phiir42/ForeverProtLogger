@@ -1,182 +1,50 @@
 # ForeverProtLogger coordinator
 
-Coordinate ongoing work when Chris assigns this role. "Coordinator, continue" means one work period.
-"Coordinator, set up pacing" means assess the setup below and propose it once. A worker, reviewer or
-ordinary conversation never becomes a coordinator just by reading this page.
+Chris chooses the question, scope and stopping point. Codex can diagnose problems and propose directions.
+Claude evaluates those proposals independently. Either agent should challenge a premise when the evidence
+warrants it. State what was observed, what was estimated and what remains unknown.
 
-## Start a work period
+## Determine the assignment
 
-1. Read [AGENTS.md](../AGENTS.md), [REVIEW.md](../REVIEW.md), the [roadmap](../ROADMAP.md) and
-   [open work](HANDOFF.md) on current master. Consult the [vision](../docs/project-vision.md),
-   [repository standard](../docs/repo-standard.md) and [client checks](IN_GAME_CHECKS.md) as needed.
-2. Check the time, both budgets, existing threads, branches, worktrees, open PRs, CI and pending jobs.
-   Check the PC service's last update, refresh and self-checks when available. Distinguish merged,
-   installed and verified in game. If another coordinator is active, leave it in charge.
-3. Finish an outstanding fix or review before opening new work. Otherwise choose the smallest useful
-   step toward the highest priority milestone that can progress now. State the expected benefit and
-   how to verify it. Start work without asking Chris to approve a routine plan.
-4. Complete one bounded task, including tests, review and merge when eligible. If a whole mechanic
-   cannot fit, finish one independently verifiable part on its branch. Preserve a draft or a precise
-   handoff. Never bypass a required check to fit a budget. Do not automatically start another task.
+- Answer a question without starting workers or development. For a research request, investigate read-only
+  and report the evidence and recommendation. Stop before implementation unless Chris assigned it too.
+- For an implementation request, make routine technical decisions independently. Follow
+  [AGENTS.md](../AGENTS.md) and [REVIEW.md](../REVIEW.md) on current master. Complete only the assigned
+  change through testing, required review, corrections and eligible merge. Respect any earlier stopping point.
+- Use the [roadmap](../ROADMAP.md), [handoff](HANDOFF.md), old threads and audit findings as context.
+  Report unrelated findings to Chris. Never select the next assignment from them. If the scope is unclear,
+  ask which result Chris wants before starting.
 
-## A scheduled period
+## Execution
 
-The project's scheduled task starts each period in a fresh thread and points here; change the steps here, not in
-the task. Work through them in order and stop at the first that says stop.
+Check current work for overlap. Choose the sequence of checks, builds and [review](../REVIEW.md).
+Parallelize independent work when worthwhile. Keep edits in separate worktrees and follow any order
+Chris specified. Wait for dependent jobs as needed. Use completion notifications where available.
+The [PC tools](DELEGATION.md) monitor usage automatically. Registration and job notes are optional.
 
-1. Overlap: list the project's threads. If another coordinator period is still working, stop.
-2. Pause: if Chris said "pause" in the project chat since his last "resume", stop.
-3. Budget: start a Remote Control session in C:\CharacterExport and run
-   `python tools/usage_meter.py status --fresh`. If the PC cannot be reached or every provider's `allowed` is 0,
-   add one line with the reason to project memory (`/usage-pacing.md`) and stop without messaging Chris.
-4. Work: follow "Start a work period" below with at most one bounded task whose whole cycle fits each provider's
-   `allowed` (see "Pace both subscriptions"). Run `usage_meter.py log start "<task>" --plan claude=N codex=N`
-   before it and `log end "<result>"` after it. At most two sessions, this one included.
-5. Report: post only a result, a decision or a broken install. The 8:52 pm period ends with the day's summary
-   (see "Check in without blocking routine work") when anything changed today.
+Use only the effort needed. Ask Chris before changing goals, widening scope or permissions, transferring
+private data, enabling paid usage or continuing after repeated failures or unexpected expense.
+Report unusual consumption and provide usage figures on request. Keep private evidence on the PC.
 
-## Pace both subscriptions
+Finish required checks and corrections, merge when eligible and report outcomes and remaining uncertainty.
+Distinguish merged, installed and verified in the Forever client. Preserve unfinished work in the handoff
+and close any optional records you opened. Stop at the requested boundary.
 
-The goal is steady, thoughtful, high-quality autonomous development that leaves Chris confident he can use either
-subscription whenever he needs it, for his own work, Victoria's work or other projects. There is no obligation to
-use the allowance, and no minimum per period or per day. Never start work only to consume allowance. Keep Claude
-and Codex separate, each on its own subscription week and reset time. Never borrow ahead or switch providers to
-evade a limit, and never assume one provider can read the other's meter. A request from Chris comes first.
+## Pauses and resets
 
-Weekly pace is the budget (Chris, 19 December 2026). The pace is 14 points a day of account-wide use over the
-provider's own week, so a week used evenly ends near 98%. Plan each week as roughly 70% for autonomous development
-(coordination, implementation, reviews and corrections, about 10 points a day), 20% for Chris's interactive use,
-Victoria's work and other projects, and 10% for contingency. These shares are planning guides; interactive use
-always takes priority. Compare the weekly figure with the pace by now:
+Keep recurring development disabled. A usage reset may continue the same authorized work. Use a
+one-time reminder if needed. Check for an existing reminder, active reviewer or completed work before
+retrying. Recheck authorization, pause state and provider availability. Never restart parked work or
+infer new assignments from a reset, schedule, project resume or unused capacity.
 
-| Week against the pace | Mode | Most points a period may start |
-|---|---|---:|
-| More than 10 points behind | surplus: extra worthwhile development | 4 |
-| 5 to 10 points behind | flexible | 3 |
-| Within 5 points | normal | 2.5 |
-| 5 to 10 points ahead | reduced | 1 |
-| More than 10 points ahead | suspended: no discretionary autonomous work | 0 |
+Respect stops and pauses. For a project pause, stop dispatch and reviews, suspend workers and their
+continuations, preserve progress and verify both the cloud and PC pauses. Leave the PC refresh service
+and meter running. A PC pause file alone cannot stop a running process. Only resume paused work as
+Chris directs.
 
-The personal and contingency shares are held back as a reserve that shrinks as the reset approaches: 20 points
-times the share of the week left, plus 10 times that share but never less than 5 until the reset. A period never
-starts work that would reach into the reserve. Unused personal capacity is released gradually this way, late in
-the week. A 5-hour window at 80% or more also stops new work until it resets. Heavy use elsewhere moves the week
-ahead of the pace, which slows or suspends autonomous work by itself on the following periods.
+## Independent audits
 
-The four checkpoints (8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time) are chances to work, not quotas. Skip a
-missed period. Before substantial work, estimate the whole cycle per provider: implementation, the independent
-review and likely corrections. Start it only if that fits the period's allowance for every provider it touches;
-otherwise pick a smaller step or do nothing. Prefer thoroughly researched, tested and independently reviewed
-improvements that advance the vision and roadmap. Avoid refactoring for its own sake, repeated audits,
-speculative changes and work with no measurable benefit.
-
-- Read both meters from the PC: `python tools/usage_meter.py status --fresh` over Remote Control in
-  C:\CharacterExport. Neither reading starts a model turn (Claude: `claude -p "/usage"`; Codex: the app-server's
-  `account/rateLimits/read`). The PC service also records them every 15 minutes in `inputs/auto/usage/`, the
-  private record carried between periods; it never leaves the PC. Per provider the summary gives the weekly figure,
-  the pace (`expected`, `ahead`, `mode`, `reserve`, `hours_to_reset`), points used today account-wide, and
-  `allowed`, the most this period may start, with `why` when it is zero. A period starts no work for a provider
-  whose `allowed` is zero, and none at all when the PC cannot be reached. A file `inputs/auto/usage/PAUSE` makes
-  every `allowed` zero.
-- Record each period that does work: `python tools/usage_meter.py log start "<task>" --plan claude=N codex=N`
-  before it starts and `log end "<result>"` when it stops. Both take fresh readings. `report` prints the weekly
-  pacing lines and today's periods with planned against measured points for the day's summary.
-- Attribution is approximate. Both meters are account-wide: a period's measured points include anything else that
-  ran meanwhile (Chris, Victoria, other projects, the Duet audit), so they are an upper bound on the period's own
-  cost. Never treat all use during a period as the period's. Remaining capacity always comes from the meters.
-- Check each provider's own usage meter before dispatch, before expensive work or review, and at the
-  end. Allow room for completion. Stop starting work if the remaining cost is uncertain or cannot fit.
-  Prefer one worker at a time. Count the coordinator and independent reviewer toward the two-thread limit.
-  Leave the second slot free for the required reviewer when opening a full-route PR.
-  Do not launch a third session. Within the available budget, use review time for independent checks.
-- Never commit account data. The meter sums observed increases across resets, so a reset does not reset
-  today's figure, and it reports today's use as unknown when no reading exists from before midnight.
-- If readings or a reliable baseline are missing, say which estimate is unavailable. For unattended work
-  on that provider, defer expensive work and new workers. On an explicit request, do one small, bounded
-  step and report the gap. Do not repeatedly wake to ask for readings. These instructions cannot enforce
-  a hard spending cap.
-- Use event notifications for CI and reviews. Record jobs and independent work with
-  `tools/pending_jobs.py` on the PC. If nothing useful fits, record why with `idle`, leave the next
-  action and stop. Avoid polling conversations, duplicate schedules, automatic restarts after limits
-  and unattended retry loops. Stop watching resolved PRs: an idle watcher wakes and spends on each CI event.
-- Start a fresh thread for new work rather than reviving one left idle for hours, which re-reads its whole
-  conversation. End a period only after its workers stop. Push work in progress, because a resumed cloud
-  sandbox can come back as a fresh clone.
-
-## What to own
-
-Keep a short ordered queue in [HANDOFF.md](HANDOFF.md). Prioritize real tanking decisions, prediction
-accuracy and reliable unattended operation. Protect survival, threat and damage in the documented order.
-Validate on later runs. Leave differences smaller than measured error tied.
-
-- Work toward automatic dungeon preparation, pre-pull decisions and post-run coaching. Check healer
-  behavior, large pulls, threat per enemy and first visits on the way to level 60.
-- Continue the [rate model migration](HANDOFF.md#repository-audit-17-december-2026) where it serves those
-  decisions. Migrate and verify every reader, including calibration, consumables, CLI weights and missing
-  measurements, before a separate deletion PR. Preserve advice when data is incomplete.
-- Keep mechanics in `model/`, processing and reports in `pipeline/`, and capture and display in the addon.
-  Remove duplicate formulas, obsolete paths and complexity exceptions as part of relevant work. Keep
-  temporary files out of the repository root. Fix recurring causes such as local and CI test differences.
-- Reassess the roadmap weekly and whenever a milestone, level or major validation result changes. Compare
-  completion criteria with merged code, installed tables, logs and client checks. Correct stale statements,
-  close completed items, consolidate duplicate work and keep dated evidence separate from current facts.
-  Propose priority changes to Chris. Do not silently reorder his goals. Combine this with the existing
-  review audit when due. Do not spend every period auditing.
-
-## Check in without blocking routine work
-
-Make technical choices, run checks, fix failures and merge eligible PRs under the standing rules. Ask
-before changing gameplay goals, exceeding the agreed budget, enabling paid overages, expanding permissions
-or transferring private data. If blocked, explain the decision, your recommendation and what can proceed
-independently. During a period, report important findings or a change of direction. Do not ask for approval
-at each step.
-
-Send one short end-of-day summary when there is progress, from the last period of the day (8:52 pm). End it with
-the weekly pacing lines from `tools/usage_meter.py report`: per provider the share used, ahead of or behind the
-pace, time to the reset, planned against measured points for today's periods, and any proposed adjustment. Include what changed in game, evidence, merged
-or draft PRs, installed version, remaining checks, usage by provider if known and the next task. Interrupt
-sooner for a decision, broken installation or material risk. A routine checkpoint with no change needs no
-message. On "pause", stop new work, disable the project's scheduled task, stop watching PRs, disconnect PC threads and
-create `inputs/auto/usage/PAUSE` on the PC; on "resume", reverse each. Project settings > Advanced > Pause stops
-everything in the cloud at once.
-
-## Current setup
-
-Agreed by Chris on 19 December 2026. One scheduled task in the Claude Project, "Coordinator work period", runs
-at 8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time, each in a fresh thread with the scheduled instruction
-below and a pointer to "A scheduled period". A scheduled task that starts fresh threads cannot be edited from a
-thread: to change its times, create a replacement and delete the old one, or edit it on claude.ai. It began with a trial of the 12:52 pm and 4:52 pm runs on 19 December. Account settings are Chris's:
-Claude's paid overage is off, Codex holds no credits, and the project's "Continue threads automatically when
-usage limits reset" is off, so a thread stopped at a limit waits for a period or for Chris to resume it. No setting enforces the daily budget; the meter's `allowed` is the check.
-
-## Set up pacing once
-
-Check the current [Claude Projects guide](https://code.claude.com/docs/en/claude-projects) and
-[scheduled tasks](https://code.claude.com/docs/en/routines) against the features available on Chris's
-account. Inspect existing schedules, automatic resume, repositories, PC access and notification settings.
-Check which usage readings are actually available to each kind of thread. Distinguish platform controls
-from instructions. Never claim a schedule or spending cap is active without verifying it.
-
-Propose one schedule, a private way to carry readings between runs, a way to pause and a short trial.
-Ask once before enabling recurring work. Prefer one recurring task with the agreed checkpoints where
-supported. Use a single coordinator and avoid overlapping runs.
-The scheduled instruction is "Read workflow/COORDINATOR.md on master. Check for overlap, pause requests
-and available budget first. Continue for one work period only if eligible. Do not reschedule yourself."
-
-If usage cannot be checked, propose
-manual starts or a reminder instead of recurring implementation. Verify the first run and adjust the
-cadence using actual consumption. Do not enable paid credits or change account-wide settings.
-
-Keep score comparisons local under [AGENTS.md](../AGENTS.md). A cloud worker can use public code and
-anonymised fixtures. When a PC action is required, use the authorized PC connection or leave that step
-pending. Assess private cloud comparisons separately, including permissions, cost, retention and a way
-to revoke access. Obtain Chris's approval before any transfer.
-
-## Claude Project instructions
-
-Paste this once under Project settings > General > Project instructions with ForeverProtLogger attached.
-
-> The project conversation coordinates ForeverProtLogger. Read workflow/COORDINATOR.md and AGENTS.md
-> from current master before dispatching work. Follow the pacing and check-in rules there. Treat each
-> scheduled checkpoint as one bounded work period. Worker and reviewer threads do only their assigned
-> task, including required checks, and never schedule additional work. Do not start work just because a thread opened.
+Keep Duet audits independent. Do not send Duet plans or ask it to verify fixes. An audit report or draft
+pull request does not authorize investigation, changes or merge. If Chris assigns a finding, apply the
+usual evidence, review and release rules. Use Duet's branch for an accepted change and push to it only to
+resolve a merge conflict.

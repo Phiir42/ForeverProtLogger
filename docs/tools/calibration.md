@@ -47,6 +47,10 @@ The gear scores, the gear plan and the ability orders add pulls for dungeons you
 
 Writes `config/dungeon_mana.txt` from the same cmangos dump: the catalog creatures whose classic unit class has a mana bar. The dungeon tips use it for enemies without a logged kind profile. Run `python pipeline/dungeon_mana_build.py --classic-db ClassicDB_1_12_1_z2815.sql`; `--out` writes elsewhere. Rerun it after a change to `config/dungeon_npcs.txt`.
 
+## Troll creatures (`creature_races_build.py`)
+
+Writes `config/creature_races.txt`: the creatures whose every model shows a troll, from the same cmangos dump and the 1.12.1 client tables `CreatureDisplayInfo.csv`, `CreatureDisplayInfoExtra.csv` and `CreatureModelData.csv` (github.com/Gamemechanicwow/wow-tables, `clients/1.12.1.5875`). Item lines such as Chained Essence of Eranikus's "2 times as much damage to Trolls" count on each profile's share of these attackers, because the addon reads no creature types inside instances. Run `python pipeline/creature_races_build.py --classic-db ClassicDB_1_12_1_z2815.sql --client-tables DIR`; `--out` writes elsewhere. Rerun it after a change to `config/dungeon_npcs.txt`.
+
 ## Dungeon placements (`dungeon_spawn_build.py`)
 
 Writes `config/dungeon_spawns.txt` from the cmangos classic world database: for each catalog creature, how many times it is placed in its dungeon, and for each dungeon the share of ordinary creatures among its placements at level. Download `Full_DB/ClassicDB_1_12_1_z2815.sql.gz` from github.com/cmangos/classic-db, unpack it, and run `python pipeline/dungeon_spawn_build.py --classic-db ClassicDB_1_12_1_z2815.sql` (about 2 s). `--out` writes elsewhere. Rerun it after a change to `config/dungeon_npcs.txt`.

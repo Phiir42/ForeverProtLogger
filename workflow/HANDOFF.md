@@ -1,10 +1,100 @@
 # Project handoff
 
+Chris decides which work to resume. Entries here record evidence and possible next steps.
+
 Use this file when another agent needs to resume unfinished work. Include the
 objective, branch or worktree, commit, and any uncommitted paths. Record what
 was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
+
+## Process cleanup failures after a timeout, 19 December 2026 (PR 447)
+
+The Codex review of PR 447 found no failure and left one suggestion. `pipeline/child_process.end_tree` ignores a
+`taskkill` that exits nonzero or can't start. It then ends only the process it started, and the processes below that
+one can keep running with nothing recorded. The fix is to return the cleanup's outcome, or add it to the
+`TimeoutExpired` text, and have `fpl_refresh.step` and `fpl_service.run` write it to the build log and `service.log`.
+A test is needed in which `taskkill` fails.
+
+## Sunken Temple advice with accurate encounters, 19 December 2026 (open)
+
+Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the
+encounters correctly, with the original forecast kept as held-out evidence. Done: on the PC, gear scores, gear plan
+and rotation were built at 145ae2e (the prep sheet's code) from the 137 projected pulls (A) and from the 40 real pulls
+that replay (B, recorded session, `enemy_lifetimes.require_kill` relaxed so unfinished pulls score at their recorded
+end). Results are in `C:\CharacterExport\inputs\local-comparisons\st-cf\out\A` and `out\B` (worktree `st-cf\wt`;
+outputs stay on the PC). Findings are in the Sunken Temple forecast doc, section "What the overprediction changed in
+the advice": no gear verdict, set or ability order changes; Consecration on 5+ attackers is cast at low opening mana
+with the real pulls (28 s fights, mana carried over).
+
+Two questions remain open.
+
+1. Boss advice. Both builds take their seven boss profiles from the Alcaz export, so boss gear and boss rotation were
+   not compared. B also has no 1-attacker or single-boss pulls that replay, so its 1-attacker gear profile is missing
+   and its single-target plans fall back to defaults. Next: rebuild with the Sunken Temple boss pulls (Jammal'an,
+   Atal'alarion, Eranikus and the others in the 18 December log) as boss profiles in both A and B, so the comparison
+   covers boss gear and openers.
+2. Cooldowns (ROADMAP milestone 3). The 145ae2e build does not rank Divine Protection, Lay on Hands, emergency
+   thresholds, trinket timing or potions. In the run Chris used none of the defensives or potions and Templar's
+   Bulwark 8 times. Next: run `pipeline/cooldown_runs.py` on the forecast run and on the real run and compare which
+   uses each policy picks.
+
+## Dungeon names the game reports, 19 December 2026 (PR 439)
+
+`upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the
+held-out forecast. The review found no failure and left three suggestions: `boss_auras.trash_hits` (a report script)
+still compares the raw zone name; the name pair is written twice, in `GAME_NAMES` and `dungeon_tips.ALIASES` (a test
+keeps them equal; derive one from the other); the after-run forecast's seen check uses the raw zone, so an earlier visit
+stored under the catalog name would not count as seen (no such visit is stored).
+
+## Long cooldowns over whole runs, 19 December 2026
+
+ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold
+policy and the hindsight-best plan on the recorded dungeon visits ([validation](../docs/parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026)).
+For Chained Essence of Eranikus the threshold policy (trash: four enemies in reach that look to live the full 20 s;
+boss pulls: the boss in reach) dealt 2.8 times the habit's damage; survival gains are inside the error. Next: replace
+`BOSS_READY` in `item_effects.uses_per_pull` for area uses with the measured uses per pull by band and damage a use
+(full route, score build), then a live cue for the moment (the addon reads no positions in instances; the number of
+enemies attacking you is the readable stand-in, untested).
+
+## Chained Essence of Eranikus, 19 December 2026
+
+The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
+`item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
+profile's attackers listed in `config/creature_races.txt`, written from creature models by
+`pipeline/creature_races_build.py` (422 creatures). The model rule matches the four creatures the log shows in a
+cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whether Forever doubles damage on them is
+unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
+crits, about 5% of the cloud's damage.
+
+
+Left from the review of PR 440: Forever-only catalog creatures with no classic namesake get no race (Atal'ai
+Ritualist 221426 is a troll by name and unlisted); boss profiles and packs without history count the export's
+attackers while packs with history count the history's enemies.
+
+## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
+
+The fallback review of [PR 433](https://github.com/Phiir42/ForeverProtLogger/pull/433) found no failure and left
+four suggestions, kept out of the PR so its score build stays on the reviewed head. (1) `model/pull_guardian.py`
+creates `guardian_summons`, `guardian_spits` and `guardian_swings` on first use, so `pull_rules.summarize` raises
+`KeyError` when one seed has no summon; start them at 0 in `pull_init` when a guardian proc is worn (only tests call
+`summarize` today). (2) `model/pull_attacks.py` applies Divine Shield's and Divine Protection's `kept_share` to
+`guardian` damage; exempt `guardian` as Vengeance does. (3) The simulator plays 3.16 swings per full summon and the
+gear channel prices the logged 2.94 (about 7% apart, in `docs/parser-validation.md`). (4) Write down in
+`model/guardians.py` that whelp swings never miss, glance aside, and Acid Spit is never resisted, and that the logged
+hit counts may already exclude misses. Open evidence: whelp level for owners 52 to 54, whelp survivability, which
+paladin attacks roll the proc, and per-summon spit counts in more logs (see `item.emerald_whelp` in the facts register).
+
+## Duet audit of 19 December 2026 (addon 0.5.151)
+
+[PR 421](https://github.com/Phiir42/ForeverProtLogger/pull/421) (Duet, Smelting Pants out of the worn item's best
+upgrade) and [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) (warnings out of chat) are one release,
+0.5.151. Both are correct in the coordinator's own review and wait for their Codex reviews, which the meter
+refused on 18 December at 21:46 (Codex week at 92%, over its ceiling of 81, until the reset on 19 December at
+17:39). Under the fallback rule (REVIEW.md, "Fallback reviewer") they get Claude fallback reviews once Claude's
+`allowed` covers them (`sh tools/review.sh claude <n> --fallback "<reason>"`), otherwise Codex reviews after the
+reset. Neither needs a score build (both are on the allowlist in `tools/changed_parts.py`). Merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
+or self-check from the Forever client for the new status lines.
 
 ## Mana gear checks, 18 December 2026
 
@@ -111,7 +201,7 @@ Open, in order:
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
-4. Repeat-bug audit every two weeks or 50 pull requests, whichever comes first ([REVIEW.md](../REVIEW.md)).
+4. Repeat-bug audit when assigned by Chris ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 

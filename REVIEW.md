@@ -2,21 +2,43 @@
 
 Every pull request on the full route ([AGENTS.md](AGENTS.md), "Fixing bugs") gets one independent review before it
 merges; a light-route change merges on `gate` and the author's own review. The reviewer is a fresh agent of the
-other kind, given only the pull request, so it reads the code without the author's reasoning:
+other kind, given only the pull request, so it reads the code without the author's reasoning (see "Fallback reviewer"
+below when that provider is unavailable):
 
 | Author | Reviewer |
 |---|---|
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
 | Codex | Claude Code, Opus 5.5 at medium effort |
 
-The agent that opens a pull request launches its reviewer as soon as the pull request is open, with
-[tools/review.sh](tools/review.sh) on Chris's PC (Git Bash, from `C:\CharacterExport`; a cloud thread runs it
-through Remote Control):
+## Launching a review
 
+Run [tools/review.sh](tools/review.sh) in Git Bash on the PC from the main checkout.
+Cloud threads use Remote Control. Choose when to request review so the reviewer sees a meaningful
+change and the final evidence covers what will merge.
+
+```sh
+sh tools/review.sh codex <number>    # Claude's pull request
+sh tools/review.sh claude <number>   # Codex's pull request
 ```
-sh tools/review.sh codex <number>     # Claude's pull request, reviewed by Codex
-sh tools/review.sh claude <number>    # Codex's pull request, reviewed by Claude
-```
+
+The launcher checks the PC pause and refreshes the requested provider's subscription readings.
+It needs a successful reading at most 30 minutes old in the current week and remaining included usage
+in the weekly and any applicable five-hour window. No reserve, estimated cost or task registration
+applies. A refused check exits with code 3 before starting a reviewer. Never enable paid usage without
+Chris's permission.
+
+## Fallback reviewer
+
+Require the other provider with `--no-fallback` for high-risk changes including gameplay objectives
+and the PC service, or whenever Chris specifies the reviewer. Otherwise, if the preferred provider
+is unavailable the launcher can choose a fresh reviewer from the author's provider after checking
+its availability. For an outage the check cannot see, name the fallback provider and use
+`--fallback "<reason>"`. The report identifies the model and reason.
+
+A fallback reviewer works independently with the same evidence and failure criteria. A passing
+fallback needs no additional review just because availability changes. If no eligible provider can
+run, wait for availability. After a reset, continue only the [authorized work](workflow/COORDINATOR.md).
+Check for an existing review before launching again.
 
 The script checks out the pull request in `$HOME/CharacterExport-files/Reviews/pr-<number>` and posts the report
 on the pull request. The report and log stay under `inputs/review/` in the main checkout. A Codex review takes
@@ -67,6 +89,6 @@ checked, and change nothing.
 
 ## Repeat-bug audit
 
-Every two weeks, or after 50 merged pull requests, an agent reads the review comments and reverts of the last 50
-pull requests and lists the kinds of bug that came back more than once. Each repeat becomes a test or a CI check, or
-a line in this file's failure list when no test can catch it.
+When Chris requests an audit, the reviewer reads the review comments and reverts of the last 50
+pull requests and lists the kinds of bug that came back more than once. For each repeat, propose a test or a CI check, or
+a line in this file's failure list when no test can catch it. Implement only the changes Chris assigns.
