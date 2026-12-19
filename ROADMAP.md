@@ -88,18 +88,19 @@ Done when:
 
 ## 3. Use long cooldowns over whole runs
 
-Saving long cooldowns and trinket use effects for bosses is a habit, not a constraint (Chris, 19 December). Today a
-boss profile counts a use effect as ready on a fixed share of boss pulls (`model/item_effects.BOSS_READY`). Choose
-each use over the whole run instead, with the usual objective, from cooldown readiness, encounter timing, target
-positions, remaining enemy lifetimes, later chances and uncertainty about the pulls to come. This ranks above the
+Saving long cooldowns and trinket use effects for bosses is a habit, not a constraint (Chris, 19 December). The gear
+scores count a use on the share of pulls where a rule that knows only the run so far spends it
+(`model/item_effects.USE_POLICY`, `pipeline/cooldown_runs.py`). Choose each use over the whole run, with the usual
+objective, from cooldown readiness, encounter timing, target positions, remaining enemy lifetimes, later chances
+and uncertainty about the pulls to come. This ranks above the
 milestones after it because it changes what the game recommends for survival on every run, on evidence already
 recorded.
 
 Done when:
 
-- the whole-run simulator (`pipeline/whole_runs.py`) compares a use policy that knows only the run so far against
-  the hindsight-best plan for the same run and against saving for bosses, on recorded runs, with the gap between
-  the policy and hindsight and the measured error;
+- the whole-run study (`pipeline/cooldown_runs.py`, beside `pipeline/whole_runs.py`) compares a use policy that
+  knows only the run so far against the hindsight-best plan for the same run and against saving for bosses, on
+  recorded runs, with the gap between the policy and hindsight and the measured error;
 - the policy replaces `BOSS_READY` in the gear scores and in-game advice, or is shown tied with it;
 - for Chained Essence of Eranikus, activation timing and equipment choice are reported apart: wearing it all the
   time, wearing the Jewel of the Guard Captain all the time and feasible swaps under Forever's equip and cooldown

@@ -95,8 +95,8 @@ Advice and scores:
   the spell's own data (PPM on Wowhead's Forever pages) first, then other simulators, then the family default;
   refine it from the logs and widen the score's margin by the rate's uncertainty.
 - Saving long cooldowns for bosses is Chris's habit, not a constraint: choose cooldown and trinket use over whole
-  runs ([roadmap](ROADMAP.md) milestone 3). Until that replaces it, boss profiles count a use effect as ready on
-  the share of boss pulls `model/item_effects.BOSS_READY` gives.
+  runs ([roadmap](ROADMAP.md) milestone 3). Gear scores count a long-cooldown use on the share of pulls where a
+  rule that knows only the run so far spends it (`model/item_effects.USE_POLICY`, from `pipeline/cooldown_runs.py`).
 - On a boss with adds, Seal of the Crusader goes on the boss only, then Judgement, then Seal of Fury.
 - Assume Power Word: Fortitude in group advice (Chris groups with a priest).
 - Chris keeps Pursuit of Justice for movement. Talent advice may show its cost but doesn't remove it.

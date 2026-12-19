@@ -199,7 +199,10 @@ RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t
 def effect_rates(inputs):
     """The event rates of item_effects.rates the addon needs, rounded for the data file."""
     r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
-    return {k: round(float(r[k]), 4) for k in RATE_KEYS}
+    out = {k: round(float(r[k]), 4) for k in RATE_KEYS}
+    if r.get("use_band"):
+        out["use_band"] = r["use_band"]
+    return out
 
 
 def effect_weights(model, inputs, pulls):

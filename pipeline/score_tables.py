@@ -22,7 +22,7 @@ from model import line_values
 from pipeline import mana_order
 from pipeline.generated import write_atomic
 from pipeline.recordings import (encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone,
-                                 saved_character)
+                                 saved_character, use_band)
 from pipeline.rotation_cumulative import PACKS
 from model import model_modes
 from model import item_lines
@@ -508,7 +508,7 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
     attackers' overlap, the dungeon history's enemy and adjust_fight applied."""
     if not group:
         # No casts or damage school sample for this zone and size. It is a trash profile even in a boss run.
-        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0)
+        fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0, USE_BAND=use_band(label))
         return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
     mix = boss_mixes.get((group[0][1].get("zone"), label))
@@ -624,7 +624,8 @@ def _extras(db, snap, consts, profiles, sets, inventory, review_samples, preview
     if consts.get("struck_cooldowns"):
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
     # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
-    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
+    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"],
+                                    use_policy=item_effects.addon_use_policy())
     extra["proc_rates"], extra["line_reasons"] = (item_effects.addon_rates(),
                                                   line_values.line_reasons(fpl_sv.level_of(snap)))
     return extra

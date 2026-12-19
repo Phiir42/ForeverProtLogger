@@ -24,9 +24,9 @@ equivalents(effect, rates) turns one record into the model's swap stats ("Item H
 per s", "Stamina" and the rest) for one encounter, from the rates of rates(inputs): your landed weapon hits, your
 harmful spells, the swings that land on you, the pull's length and the time between pulls. Proc rates follow
 model/procs.py (a cooldown after each proc). A use effect is used once per cooldown of dungeon time, spread over
-the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is saved for bosses: unused on
-trash, and on a boss profile ready for the share of boss pulls BOSS_READY gives for its cooldown (Chris, 16
-December; uses_per_pull).
+the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is used on the pulls where the
+whole-run rule measured on his recorded runs spends it (USE_POLICY, uses_per_pull): saving it for bosses is his
+habit, not a constraint (19 December).
 
 DEFAULTS gives the rate a proc uses when its tooltip states none; each entry says its source or that it is a
 judgement. A use effect that summons or creates something is valued as the product in model/item_products.py.
@@ -569,38 +569,86 @@ DEFAULTS = dict(
     # 1.8 s on average). Threat follows your damage. Damage taken while feared moved in no consistent direction (lower
     # in 7 fears, higher in 4), so a fear counts no survival cost.
     fear_lost_share=0.78,
-    # Chris (16 Dec): a trinket use with a long cooldown is saved for bosses, not spent on trash. From this cooldown
-    # up, a use is ready on every boss profile and counts nothing on trash; shorter ones are used on cooldown, spread
-    # over the pulls. 5 min: the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart).
+    # From this cooldown up a use is spent where USE_POLICY measured the whole-run rule spending it; shorter ones are
+    # used on cooldown, spread over the pulls. 5 min: the shortest cooldown pipeline/cooldown_runs.py measured, and
+    # the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart).
     long_use_s=300.0,
 )
-# (cooldown seconds, share of boss pulls a use is ready on) when the use is spent on every boss pull it is ready
-# for. Measured by pipeline/whole_runs.py (boss_ready) on the 47 boss pulls of the nine runs of 1 to 16 December
-# 2026 (The Drowned City, Atal'Byzal, Uldaman twice, Krol'dok Stronghold twice, Zul'Farrak, Maraudon, Alcaz
-# Prison; a boss pulled again after a wipe counts again). archive validation/2026-12-16.md, "Whole dungeon runs".
-BOSS_READY = ((120, 0.96), (180, 0.91), (300, 0.77), (480, 0.64), (600, 0.60), (900, 0.53), (1200, 0.40),
-              (1800, 0.36))
+# Uses per pull of a use effect with a long cooldown, by the kind of effect (use_kind) and its cooldown, in each
+# profile band: (boss, 1 attacker, 2-4, 5+). LOG, pipeline/cooldown_runs.py on the 26 combat logs of 1 to 19
+# December 2026: 16 dungeon visits, 369 pulls (76 boss, 51 of one attacker, 94 of 2-4, 148 of 5+). The rule spends
+# a use when it is ready and what the use looks worth from what Chris can see at that second (enemies within reach
+# now and how fast their health falls, boss or not) reaches a threshold fitted on the other visits; it has only
+# the run so far. area: 140 Nature every 2 s for 20 s on enemies within 6 yd of the spot (Chained Essence of
+# Eranikus); target: the same on the enemy you are hitting; defensive: 20% less damage taken for 20 s. Against the
+# boss-only habit, the area rule dealt 2.8 times the damage at 10 min; survival gains were inside the error, and at
+# 30 min the two tie (docs/parser-validation.md, "Long cooldowns over whole runs"). Linear between cooldowns, the
+# end rows outside them.
+USE_POLICY = {
+    "area": ((300, (0.329, 0.0, 0.011, 0.297)), (600, (0.184, 0.0, 0.011, 0.196)),
+             (1800, (0.158, 0.0, 0.0, 0.014))),
+    "target": ((300, (0.224, 0.118, 0.202, 0.284)), (600, (0.132, 0.039, 0.128, 0.169)),
+               (1800, (0.079, 0.0, 0.064, 0.068))),
+    "defensive": ((300, (0.105, 0.0, 0.117, 0.230)), (600, (0.026, 0.0, 0.053, 0.155)),
+                  (1800, (0.013, 0.0, 0.011, 0.074))),
+}
+USE_BANDS = ("boss", "1", "2-4", "5+")
+# Stats whose use buff is defensive (spent when the damage taken is high); any other stat buff counts as damage on
+# your target. A judgement by what the stat does.
+DEFENSIVE_STATS = ("Armor", "Stamina", "Health", "Dodge", "Parry", "Block", "Defense", "Resist", "resist",
+                   "damage taken")
 
 
-def boss_ready(cooldown):
-    """BOSS_READY's share for a cooldown: linear between its points, its first and last share outside them."""
-    points = BOSS_READY
-    if cooldown <= points[0][0]:
-        return points[0][1]
-    for (a, x), (b, y) in zip(points, points[1:]):
+def addon_use_policy():
+    """USE_POLICY for ItemEstimate.lua: per kind, rows of {cooldown, boss, "1", "2-4", "5+"}."""
+    return {kind: [dict(cooldown=cd, **dict(zip(USE_BANDS, rates))) for cd, rates in rows]
+            for kind, rows in USE_POLICY.items()}
+
+
+def use_kind(effect):
+    """Which USE_POLICY row a use effect follows: area damage, damage or buffs on your target, or defensive."""
+    kind = effect.get("kind")
+    if kind == "damage":
+        return "area" if (effect.get("targets") or 1) > 1 else "target"
+    if kind in ("absorb", "heal", "fear_immunity", "enemy_slow"):
+        return "defensive"
+    if kind == "stats" and any(word in name for name in effect.get("stats") or {} for word in DEFENSIVE_STATS):
+        return "defensive"
+    return "target"
+
+
+def use_band(boss, n_mobs, band=None):
+    """The USE_POLICY band of a profile: boss, else the band its label names (ASSUMPTIONS USE_BAND), else by its
+    attacker count. The label wins because n_mobs is the mean number attacking you at once: the 5+ attackers profile
+    had 4.0 on 19 December 2026."""
+    if boss:
+        return "boss"
+    if band in USE_BANDS:
+        return band
+    n = n_mobs or 1
+    return "1" if n < 1.5 else "2-4" if n < 4.5 else "5+"
+
+
+def policy_uses(cooldown, kind, band):
+    """USE_POLICY's uses per pull for a cooldown, kind and band: linear between its cooldowns."""
+    rows = USE_POLICY[kind]
+    k = USE_BANDS.index(band)
+    if cooldown <= rows[0][0]:
+        return rows[0][1][k]
+    for (a, x), (b, y) in zip(rows, rows[1:]):
         if cooldown <= b:
-            return x + (y - x) * (cooldown - a) / (b - a)
-    return points[-1][1]
+            return x[k] + (y[k] - x[k]) * (cooldown - a) / (b - a)
+    return rows[-1][1][k]
 
 
-def uses_per_pull(cooldown, interval, boss, defaults=None):
-    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) is saved for bosses, so 0 on trash
-    and boss_ready(cooldown) on a boss profile; a shorter one is used on cooldown, min(1, PULL_INTERVAL /
+def uses_per_pull(cooldown, interval, boss, defaults=None, kind="target", n_mobs=1, band=None):
+    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) follows the whole-run rule
+    (policy_uses for its kind and the profile's band); a shorter one is used on cooldown, min(1, PULL_INTERVAL /
     cooldown)."""
     if not cooldown:
         return 0.0
     if cooldown >= (defaults or DEFAULTS)["long_use_s"]:
-        return boss_ready(cooldown) if boss else 0.0
+        return policy_uses(cooldown, kind, use_band(boss, n_mobs, band))
     return min(1.0, interval / cooldown)
 
 
@@ -661,6 +709,7 @@ def rates(inputs, defaults=None):
                 spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
                 ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
                 fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
+                use_band=a.get("USE_BAND") or "",
                 biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d,
                 mob_level=f.get("MOB_LVL"), mob_armor=f.get("MOB_ARMOR"))
 
@@ -678,7 +727,8 @@ def proc_rate(effect, r):
     d = r["defaults"]
     if trig == "use":
         cd = effect.get("cooldown_s") or 0
-        return uses_per_pull(cd, r["interval"], r.get("boss"), d) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), d, use_kind(effect), r.get("n_mobs"),
+                             r.get("use_band")) / r["t_pull"]
     if trig == "combat_start":
         return 1 / r["t_pull"]
     if trig in ("kill", "death", "low_health"):
@@ -707,7 +757,9 @@ def uptime(effect, r):
     secs = effect.get("seconds") or r["defaults"]["buff_seconds"]
     if effect["trigger"] == "use":
         cd = effect.get("cooldown_s") or 0
-        return uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) * min(secs, r["t_pull"]) / r["t_pull"]
+        uses = uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], use_kind(effect), r.get("n_mobs"),
+                             r.get("use_band"))
+        return uses * min(secs, r["t_pull"]) / r["t_pull"]
     if effect["trigger"] == "combat_start":
         return min(1.0, secs / r["t_pull"])
     p = proc_rate(effect, r)
@@ -897,8 +949,8 @@ _RATED = dict(damage=_damage, heal=_heal, mana=_mana, absorb=_absorb, extra_atta
 def fear_immunity(effect, r):
     """Threat that immunity to fear keeps: the feared seconds it prevents per pull, as a share of the pull, times the
     share of your threat a feared second loses. FEARED_S is the encounter's (a boss's own pulls, or a band's), and
-    FEAR_PULLS the whole run's share of pulls with a fear. A long cooldown is ready on a boss and unused on trash
-    (uses_per_pull); a shorter one is used on the pulls that have a fear, so a use reaches
+    FEAR_PULLS the whole run's share of pulls with a fear. A long cooldown follows the whole-run rule for defensive
+    uses (uses_per_pull); a shorter one is used on the pulls that have a fear, so a use reaches
     min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them. Inside a pull it covers the fears that fall in its
     duration, min(1, duration / pull length) of them. An equip effect prevents its share of the fears (all, when it
     names none). A use or equip effect only."""
@@ -910,7 +962,9 @@ def fear_immunity(effect, r):
         prevented = feared * effect.get("share", 1.0)
     elif effect["trigger"] == "use" and effect.get("cooldown_s"):
         cd = effect["cooldown_s"]
-        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) if cd >= r["defaults"]["long_use_s"]
+        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"], "defensive", r.get("n_mobs"),
+                               r.get("use_band"))
+                 if cd >= r["defaults"]["long_use_s"]
                  else min(1.0, r["interval"] / (cd * share)))
         prevented = feared * ready * min(1.0, secs / r["t_pull"])
     else:

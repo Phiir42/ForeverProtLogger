@@ -437,7 +437,8 @@ the habit of saving the use for bosses, using it on cooldown, a threshold on the
 the other visits, and the hindsight-best plan, for the shapes in `SHAPES` (Chained Essence of Eranikus' cloud, the
 same cloud on 5 and 30 min cooldowns, a single-target damage use and a defensive use). It also checks the cloud's
 reach against the logged uses. Inputs are the logs and `--player` (Phiir); `--shapes` picks shapes by name and
-`--min-pulls` (8) leaves out shorter visits. Results:
+`--min-pulls` (8) leaves out shorter visits; `--table` also writes the estimate policy's uses per pull by band
+as JSON, the source of `model/item_effects.USE_POLICY`. Results:
 [validation](../parser-validation.md#long-cooldowns-over-whole-runs-19-december-2026).
 
 ```powershell

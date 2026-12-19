@@ -21,6 +21,7 @@ MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import forever_prot_weights_model as m
 import local_data
+from model import item_effects
 from model import model_modes as mm
 from model import weights_cli
 
@@ -78,6 +79,15 @@ class UseEffects(unittest.TestCase):
         self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per pull"], 80)
         self.assertEqual(mm.use_effect_stats(dict(name="Plain"), a), {})
         self.assertIn("ready in 25% of pulls", mm.use_effect_text(satchel, a))
+
+    def test_a_long_cooldown_follows_the_whole_run_rule(self):
+        # 10 min: a heal is a defensive use, spent on item_effects.USE_POLICY's share of pulls in the profile's band.
+        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
+        for boss, n, band in ((0.0, 6, "5+"), (0.0, 1, "1"), (1.0, 1, "boss")):
+            a = dict(PULL_INTERVAL=60.0, T_PULL=40.0, BOSS_PROFILE=boss, ITEM_RATES=dict(n_mobs=n))
+            got = mm.use_effect_stats(satchel, a)
+            self.assertAlmostEqual(got["Use healing per pull"], 80 * item_effects.policy_uses(600, "defensive", band))
+        self.assertIn("by the whole-run rule", mm.use_effect_text(satchel, a))
 
     def test_a_use_per_pull_is_worth_more_in_a_short_pull(self):
         # The same amount per pull: a 10 s pull gets it in a quarter of the time a 40 s pull does.

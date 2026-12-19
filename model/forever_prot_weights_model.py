@@ -180,7 +180,8 @@ ASSUMPTIONS = dict(
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
     PULL_INTERVAL=92.0,  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
     ZONE="",                             # the encounter's zone: biome item effects (item_effects.biomes_of)
-    BOSS_PROFILE=0.0,  # 1 on a boss encounter's profile: long-cooldown uses are ready (item_effects.uses_per_pull)
+    BOSS_PROFILE=0.0,  # 1 on a boss encounter's profile: its band for long-cooldown uses (item_effects.uses_per_pull)
+    USE_BAND="",  # a pack profile's band for long-cooldown uses ("1", "2-4", "5+"); empty: by N_MOBS (use_band)
     START_MANA=0.60,  # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
