@@ -83,6 +83,24 @@ Neither command kills a running process or changes a schedule. A running assignm
 After a crash, check the process and worktree before recovering a stuck reservation. Do not delete the
 ledger to clear a lock.
 
+## Interactive tasks and exceptions
+
+A task Chris asks for in his own words is not a scheduled assignment and does not use `claim`. Reserve it so its
+cost is recorded and its reviews can start ([coordinator](COORDINATOR.md#autonomous-and-interactive-work)):
+
+```powershell
+.\.venv\Scripts\python.exe tools/coordinator.py interactive tooltip-fix --request https://claude.ai/... --claude 2
+sh tools/review.sh codex 431 --interactive tooltip-fix
+.\.venv\Scripts\python.exe tools/coordinator.py interactive-finish tooltip-fix done
+```
+
+The reservation checks only each estimated provider's capacity, never the checkpoints or the pace. An exception
+Chris authorizes is recorded once and covers one check, one provider and one open task until it finishes:
+
+```powershell
+.\.venv\Scripts\python.exe tools/coordinator.py except contingency --provider codex --key tooltip-fix --authorized https://claude.ai/...
+```
+
 ## PC setup
 
 The private directory is `fpl-coordinator` under `git rev-parse --git-common-dir`. It holds the local

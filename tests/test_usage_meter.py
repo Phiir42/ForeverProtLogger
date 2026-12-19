@@ -149,13 +149,14 @@ class Allowance(unittest.TestCase):
         self.assertIn("ahead of the weekly pace", result["why"])
 
     def test_ceiling_is_never_passed_but_closing_work_may_continue(self):
-        # Half a day left at 93%: the ceiling is 70 x 6.5/7 + 0.75 x 20 = 80, so no new work. Closing work already
-        # started may still use a point while 5 points of the week remain above it.
-        result = um.allowance(reading(93.0, 0.5), NOW, False)
+        # Half a day left at 88%: the ceiling is 70 x 6.5/7 + 0.75 x 20 = 80, so no new work. Closing work already
+        # started may still use a point, but never the 10-point contingency (Chris, 19 December 2026).
+        result = um.allowance(reading(88.0, 0.5), NOW, False)
         self.assertEqual(result["allowed"], 0)
         self.assertIn("ceiling", result["why"])
         self.assertEqual(result["closing"], 1.0)
-        self.assertEqual(um.allowance(reading(95.5, 0.5), NOW, False)["closing"], 0)
+        self.assertEqual(um.allowance(reading(89.5, 0.5), NOW, False)["closing"], 0.5)
+        self.assertEqual(um.allowance(reading(91.0, 0.5), NOW, False)["closing"], 0)
 
     def test_pause_stale_and_missing_stop_work(self):
         self.assertEqual(um.allowance(reading(10.0, 5), NOW, True)["allowed"], 0)
@@ -349,3 +350,79 @@ class IncompleteAttribution(unittest.TestCase):
         self.assertEqual(self.claude(readings, periods)["pace"]["personal_seen"], 4.0)
         closed = periods[:1] + [self.log(self.at(19, 15), "close", 10.0)]
         self.assertEqual(self.claude(readings, closed)["pace"]["personal_seen"], 6.0)
+
+
+class Capacity(unittest.TestCase):
+    """The checks every agent-started review passes, autonomous or interactive (Chris, 19 December 2026)."""
+
+    def test_pr_431_readings_refuse_codex_and_admit_claude(self):
+        # 23:45 New York time on 18 December: Codex at 92% with 18 h to its reset, Claude at 6% with its 5-hour
+        # window at 22%. The Codex review ran then because nothing checked; the contingency keeps it out.
+        codex = reading(92.0, 0.75)
+        claude = reading(6.0, 6.4, session=22.0, session_window=True)
+        self.assertIn("contingency", um.capacity(codex, NOW, False, um.REVIEW_COST))
+        self.assertEqual(um.capacity(claude, NOW, False, um.REVIEW_COST), "")
+
+    def test_the_cost_must_fit_below_the_contingency(self):
+        self.assertEqual(um.capacity(reading(89.0, 1), NOW, False, 1.0), "")
+        self.assertIn("contingency", um.capacity(reading(89.5, 1), NOW, False, 1.0))
+        self.assertIn("contingency", um.capacity(reading(85.0, 1), NOW, False, 6.0))
+
+    def test_only_the_named_checks_are_waived(self):
+        full = reading(95.0, 1, session=85.0, session_window=True)
+        self.assertIn("5-hour", um.capacity(full, NOW, False, 1.0, frozenset({"contingency"})))
+        self.assertIn("contingency", um.capacity(full, NOW, False, 1.0, frozenset({"session"})))
+        self.assertEqual(um.capacity(full, NOW, False, 1.0, frozenset({"session", "contingency"})), "")
+        self.assertIn("contingency", um.capacity(reading(99.5, 1), NOW, False, 1.0, frozenset({"contingency"})))
+
+    def test_unknown_capacity_cannot_be_waived(self):
+        stale = reading(10.0, 5)
+        stale["t"] = NOW.timestamp() - um.STALE_S - 1
+        ended = reading(10.0, -0.1)
+        both = frozenset({"session", "contingency"})
+        for latest, paused in ((None, False), (stale, False), (ended, False), (reading(10.0, 5), True)):
+            with self.subTest(latest=latest, paused=paused):
+                self.assertTrue(um.capacity(latest, NOW, paused, 1.0, both))
+
+    def test_allowance_keeps_its_answers_after_the_split(self):
+        # Refactor check: the shared checks give the same reasons as before.
+        self.assertIn("paused", um.allowance(reading(10.0, 5), NOW, True)["why"])
+        self.assertEqual(um.allowance(None, NOW, False)["why"], "no reading")
+        self.assertIn("5-hour window reading missing",
+                      um.allowance(reading(10.0, 5, session_window=True), NOW, False)["why"])
+        self.assertIn("ended window", um.allowance(reading(10.0, -1), NOW, False)["why"])
+
+
+class Interactive(unittest.TestCase):
+    def row(self, minutes, event, text, week, **extra):
+        t = NOW.timestamp() + minutes * 60
+        return {"t": t, "event": event, "text": text,
+                "readings": {"claude": {"t": t, "week": week, "resets_at": WEEK_RESET}}, **extra}
+
+    def test_interactive_tasks_and_reviews_are_reported_apart_from_periods(self):
+        rows = [self.row(0, "start", "auto-task", 10.0, plan={"claude": 1}),
+                self.row(5, "istart", "tooltip-fix", 10.0, plan={"claude": 2}, request="https://claude.ai/x"),
+                self.row(10, "review", "tooltip-fix", 11.0, mode="interactive", task="tooltip-fix", pr=431,
+                         provider="claude", fallback="codex: week at 92%", exceptions=[]),
+                self.row(20, "end", "done", 12.0),
+                self.row(30, "iend", "tooltip-fix", 13.0, result="done")]
+        tasks, reviews = um.interactive_since(rows, NOW.timestamp() - 1)
+        self.assertEqual([(t["task"], t["planned"], t["measured"], t["result"]) for t in tasks],
+                         [("tooltip-fix", {"claude": 2}, {"claude": 3.0}, "done")])
+        self.assertEqual([(r["pr"], r["provider"], r["mode"]) for r in reviews], [(431, "claude", "interactive")])
+        period, = um.periods_since(rows, NOW.timestamp() - 1)
+        self.assertEqual((period["task"], period["measured"]), ("auto-task", {"claude": 2.0}))
+        later = NOW + timedelta(hours=1)
+        text = um.report({"providers": {}}, [], rows, later)
+        self.assertIn("Interactive", text)
+        self.assertIn("https://claude.ai/x", text)
+        self.assertIn("Review", text)
+        self.assertIn("fallback: codex: week at 92%", text)
+
+    def test_interactive_rows_add_no_autonomous_window(self):
+        rows = [self.row(-300, "istart", "fix", 10.0), self.row(-200, "review", "fix", 10.0, mode="interactive"),
+                self.row(-100, "iend", "fix", 12.0)]
+        now = NOW + timedelta(hours=2)
+        week_start = WEEK_RESET - um.WEEK_S
+        self.assertEqual(um.autonomous_windows(rows, "claude", week_start, now),
+                         um.autonomous_windows([], "claude", week_start, now))

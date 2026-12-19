@@ -80,7 +80,7 @@ whose weekly reset time has passed starts nothing. Heavy use elsewhere moves the
 the ceiling, which slows or suspends autonomous work by itself on the following periods.
 
 Closing work already started (review fixes, a failing check on an open PR) may use `closing`, up to one point a
-period, when new work is restricted, but never the last 5 points of the week. Finishing a PR is cheaper than leaving
+period, when new work is restricted, but never the 10-point contingency. Finishing a PR is cheaper than leaving
 it half done, and an unattended correction loop is still not allowed. `closing` is zero whenever `allowed` is zero
 for a reason other than the pace or the ceiling: a pause, a failed, stale or expired reading, a missing 5-hour
 reading or a 5-hour window at 80%, no reading before midnight, or a time outside the checkpoints. `extend` refuses
@@ -162,13 +162,31 @@ Validate on later runs. Leave differences smaller than measured error tied.
 
 ## Reviews when a provider is constrained
 
-Cross-provider review is preferred. When the preferred reviewer's provider has no budget for it (`allowed` zero or a
-missing reading), hits a usage limit or is down, start a fallback review from the author's provider if its `allowed`
-covers the review ([REVIEW.md](../REVIEW.md#fallback-reviewer); `sh tools/review.sh <agent> <number> --fallback
-"<reason>"`). Count it in that provider's reservation like any review. Keep cross-provider review, and wait, for a
-change whose complexity, uncertainty or consequences call for it, for example a change to the model's mechanics, the objective
-or the unattended service, or one that an earlier review found failures in. When neither provider can afford the
-review, record it in [HANDOFF.md](HANDOFF.md) and continue other eligible work.
+A period launches reviews only with `sh tools/review.sh <agent> <number> --autonomous <task-id>`, and the
+reservation for the task includes each provider's review cost ([REVIEW.md](../REVIEW.md#budget-check)). The launcher
+refuses a review outside the checkpoints, beyond the reservation or into the contingency. When the preferred
+reviewer's provider fails the check and the author's provider passes it, the launcher starts the fallback review
+([REVIEW.md](../REVIEW.md#fallback-reviewer)). Pass `--no-fallback` to keep cross-provider review, and wait, for a
+change whose complexity, uncertainty or consequences call for it, for example a change to the model's mechanics, the
+objective or the unattended service, or one that an earlier review found failures in. When neither provider can
+afford the review, record it in [HANDOFF.md](HANDOFF.md) and continue other eligible work.
+
+## Autonomous and interactive work
+
+Autonomous work is what a scheduled period or its workers start; it keeps to the checkpoints, the pace and the
+ceiling. Interactive work is a task Chris asked for in his own words, including its implementation, tests,
+independent review and corrections (Chris, 19 December 2026). A thread doing interactive work reserves it with
+`tools/coordinator.py interactive <task-id> --request <link to his message> --claude N --codex N`, launches its
+reviews with `--interactive <task-id>` and closes it with `interactive-finish`. It needs only capacity: no pause, a
+valid reading, the 5-hour window below 80% and the week at or below 90% after the estimate. An unrelated improvement
+found on the way goes to this queue as autonomous work. A scheduled period never uses `interactive`, `--interactive`
+or `except`. The interactive record keeps its plan and measured points apart from the periods, and the meter counts
+interactive use outside the autonomous windows as Chris's personal share. The end-of-day summary lists interactive
+tasks and review launches from `tools/usage_meter.py report`.
+
+Chris may authorize an exception to one check for one provider and one task: `tools/coordinator.py except
+<contingency|session|checkpoint|reservation> --provider <p> --key <task-id> --authorized <link>`. It lasts until the
+task finishes and lifts no other check. A pause and an unknown reading take no exception.
 
 ## Duet audits
 
