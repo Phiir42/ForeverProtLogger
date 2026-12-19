@@ -61,6 +61,24 @@ class Parse(unittest.TestCase):
             um.parse_codex({"rateLimits": {"primary": {"usedPercent": 1, "windowDurationMins": 300}}})
 
 
+class SilentCodex(unittest.TestCase):
+    def test_a_silent_app_server_is_ended_by_the_timeout(self):
+        import subprocess
+        import tempfile
+        import time
+        from unittest import mock
+        real = subprocess.Popen
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(um, "DIR", Path(folder)), \
+                mock.patch.object(um, "find", return_value=sys.executable), \
+                mock.patch.object(um, "TIMEOUT_S", 1), \
+                mock.patch.object(um.subprocess, "Popen", lambda args, **kw: real(sleeper, **kw)):
+            start = time.monotonic()
+            with self.assertRaises(ValueError):
+                um.read_codex(NOW)
+            self.assertLess(time.monotonic() - start, 10)
+
+
 class Spent(unittest.TestCase):
     def test_rises_since_the_last_reading_before_midnight(self):
         rows = [row(-1, 10), row(-0.25, 11), row(3, 12), row(9, 15), row(12, 14.5)]

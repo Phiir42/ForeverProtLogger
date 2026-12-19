@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -164,6 +165,9 @@ def read_codex(now: datetime) -> dict:
     proc = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=DIR,
                             creationflags=NO_WINDOW)
+    # readline() blocks, so a silent app-server is ended by a timer rather than by the loop's deadline.
+    timer = threading.Timer(TIMEOUT_S, proc.kill)
+    timer.start()
     try:
         assert proc.stdin and proc.stdout
         proc.stdin.write("".join(json.dumps(r) + "\n" for r in requests))
@@ -183,6 +187,7 @@ def read_codex(now: datetime) -> dict:
                 return parse_codex(message["result"])
         raise ValueError("codex app-server gave no rateLimits answer")
     finally:
+        timer.cancel()
         proc.kill()
         proc.wait(timeout=10)
 
