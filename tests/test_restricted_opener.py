@@ -84,6 +84,42 @@ class RestrictedOpener(StyledBase):
         self.assertNotEqual(self.state().name, "Holy Wrath")
         self.assertEqual(g.errors, [])
 
+    def test_boss_target_gets_no_holy_wrath_before_the_pull(self):
+        # The boss band never measures the cast before the pull, and a boss with adds opens Crusader, Judgement,
+        # Fury (second review of PR 438).
+        g = self.boss(2000)
+        g.lua.execute("""
+            local d = Mock.addon.rotation.R.d
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "1 attacker"
+            UnitCreatureType = function() return "Undead" end
+        """)
+        g.setTarget({"name": "Ghamoo-ra", "classification": "elite"})
+        state = self.state()
+        self.assertEqual(state.name, CRUSADER)
+        self.assertNotIn("Holy Wrath", state.sub)
+        self.cast(CRUSADER)
+        self.assertNotEqual(self.state().name, "Holy Wrath")
+        self.assertEqual(g.errors, [])
+
+    def test_seal_line_names_holy_wrath_only_when_mana_covers_both(self):
+        g = self.boss(600)
+        g.lua.execute("""
+            local d = Mock.addon.rotation.R.d
+            d.reserve = 200
+            d.prepull_seal = "Seal of the Crusader"
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "2-4 attackers"
+            UnitName = function() return Mock.secret("string", "target") end
+            UnitCreatureType = function() return "Undead" end
+        """)
+        g.lua.execute('Mock.setInstance("Sunken Temple")')
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        state = self.state()
+        self.assertEqual(state.name, CRUSADER)
+        self.assertNotIn("Holy Wrath", state.sub)
+        self.assertEqual(g.errors, [])
+
     def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
         g = self.boss(500)
         g.lua.execute("""

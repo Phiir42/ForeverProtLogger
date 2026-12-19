@@ -856,9 +856,10 @@ end
 
 -- Holy Wrath from up to 20 yards before a pull, when the PC's check prefers that cast on Undead and Demon packs
 -- (live_encounters.holy_wrath_check "before", Rotation.lua R.d.wrathBefore): out of combat no hit sets the cast back.
--- Returns the spell and the reason, or nil.
-function R.wrathBefore(d, now)
-    local rule = not R.pull and d.wrathBefore and d.spells[HOLY_WRATH]
+-- Returns the spell and the reason, or nil. A boss profile gets nothing: the boss band never measures the cast, and a
+-- boss with adds opens Crusader, Judgement, Fury.
+function R.wrathBefore(d, now, profile)
+    local rule = not R.pull and d.wrathBefore and profile.kind ~= "boss" and d.spells[HOLY_WRATH]
     if not rule or usable(rule) == false or onCooldown(HOLY_WRATH, rule, now) then return end
     if not hasTarget() or not exorcismTarget(d) then return end
     return HOLY_WRATH, "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
@@ -890,7 +891,7 @@ function R.pick(profile, d, now)
             end
         end
     end
-    local wrath, why = R.wrathBefore(d, now)
+    local wrath, why = R.wrathBefore(d, now, profile)
     if wrath then
         R.reason = why
         return wrath
