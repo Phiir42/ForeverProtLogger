@@ -121,6 +121,76 @@ class Coordinator(unittest.TestCase):
                 c.reserve(self.db, "bad", "codex", a, b, NOW)
         c.reserve(self.db, "ok", "codex", 1, 0, NOW)
 
+    def test_invalid_readings_and_pause_zero_the_closing_allowance(self):
+        self.prime()
+        self.assertGreater(c.readings(NOW, c.samples())["providers"]["claude"]["closing"], 0)
+        self.assertEqual(c.readings(datetime(2026, 12, 18, 7).timestamp(), c.samples())["providers"]["claude"]
+                         ["closing"], 0)                                   # before the first checkpoint
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="claude", t=NOW, error="TimeoutExpired")), file=f)
+        claude = c.readings(NOW, c.samples())["providers"]["claude"]
+        self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
+        self.record("claude", 31, NOW + 1)
+        (self.root / "PAUSE").touch()
+        claude = c.readings(NOW + 2, c.samples())["providers"]["claude"]
+        self.assertEqual((claude["allowed"], claude["closing"]), (0, 0))
+
+    def test_closing_extends_active_work_only_within_its_allowance(self):
+        self.prime()
+        c.reserve(self.db, "fix", "claude", 0, 1, NOW)
+        later = NOW + 4 * 3600                       # the 5 pm checkpoint
+        self.record("codex", 31, later)
+        self.record("claude", 75, later)             # over the ceiling: no new work, closing still allowed
+        with patch.object(c.time, "time", return_value=later):
+            out = c.status(self.db)
+        self.assertEqual(out["providers"]["claude"]["allowed"], 0)
+        self.assertEqual((out["can_start"], out["can_close"]), (False, True))
+        for codex, claude in ((0, 1.5), (0, 0), (-1, 1)):
+            with self.assertRaises(ValueError):
+                c.extend(self.db, "fix", codex, claude, later)
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "other", 0, 1, later)
+        c.extend(self.db, "fix", 0, 1, later)
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "fix", 0, 0.5, later)            # one closing step per checkpoint
+        c.finish(self.db, "fix", "done")
+        with self.assertRaises(ValueError):
+            c.reserve(self.db, "new", "claude", 0, 1, later)   # the checkpoint went to closing work
+        with patch.object(c.time, "time", return_value=later):
+            self.assertFalse(c.status(self.db)["can_close"])
+
+    def test_closing_never_overrides_pause_failed_readings_or_the_last_points(self):
+        self.prime()
+        c.reserve(self.db, "fix", "claude", 0, 1, NOW)
+        later = NOW + 4 * 3600
+        self.record("codex", 31, later)
+        self.record("claude", 75, later)
+        (self.root / "PAUSE").touch()
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "fix", 0, 1, later)
+        (self.root / "PAUSE").unlink()
+        with (self.root / "readings.jsonl").open("a") as f:
+            print(c.json.dumps(dict(provider="claude", t=later + 1, error="TimeoutExpired")), file=f)
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "fix", 0, 1, later + 2)
+        self.record("claude", 96, later + 3)                   # the last 5 points stay untouched
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "fix", 0, 0.5, later + 4)
+        self.record("claude", 80, later + 5, session=85.0, session_window=True)
+        with self.assertRaises(ValueError):
+            c.extend(self.db, "fix", 0, 0.5, later + 6)        # 5-hour window past its limit
+
+    def test_checkpoint_rows_bracket_a_scheduled_run(self):
+        (self.root / "enabled").touch()
+        self.prime()
+        with patch.object(c, "local_dir", return_value=self.root), patch.object(c, "refresh") as refresh:
+            c.main(c.parser().parse_args(["checkpoint", "open"]))
+            c.main(c.parser().parse_args(["checkpoint", "close", "--work-left"]))
+            self.assertEqual(refresh.call_count, 2)
+        rows = [c.json.loads(line) for line in (self.root / "periods.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["event"], r["text"]) for r in rows], [("open", ""), ("close", "work-left")])
+        self.assertEqual(set(rows[0]["readings"]), {"claude", "codex"})
+
     def test_reserved_windows_devices_cannot_be_report_names(self):
         self.prime()
         for key in ("con", "nul", "lpt1", "com9", "prn", "aux"):

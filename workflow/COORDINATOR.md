@@ -29,15 +29,22 @@ the task. Work through them in order and stop at the first that says stop.
 1. Overlap: list the project's threads. If another coordinator period is still working, stop.
 2. Pause: if Chris said "pause" in the project chat since his last "resume", stop.
 3. Budget: start a Remote Control session in C:\CharacterExport and run
-   `python tools/coordinator.py status --fresh`. Inspect `active` first. Continue or close existing work
-   only within budget. If the PC cannot be reached or `can_start` is false and no work needs closing,
-   add one line with the reason to project memory (`/usage-pacing.md`) and stop without messaging Chris.
+   `python tools/coordinator.py checkpoint open`, which takes fresh readings, opens this run's record in the
+   period log and prints the status. Inspect `active` first. If `active` names an assignment and `can_close` is
+   true, you may spend this checkpoint on closing it: run `python tools/coordinator.py extend <task-id>` with the
+   cost of the closing step per provider, within each provider's `closing`, then do only that step. If the PC
+   cannot be reached, or `can_start` and `can_close` are both false, add one line with the reason to project
+   memory (`/usage-pacing.md`), skip step 4 and go to step 5 without messaging Chris. The 8:52 pm period still
+   writes the day's summary in step 5 when nothing may start.
 4. Work: follow "Start a work period" above with at most one bounded task whose whole cycle fits each provider's
    `allowed` (see "Pace both subscriptions"). Use [PC delegation](DELEGATION.md) once with a stable task ID
    and both cost estimates. Use `claim` for Claude or `delegate` for Codex, then `finish` after inspection.
-   At most two sessions, this one included.
-5. Report: post only a result, a decision or a broken install. The 8:52 pm period ends with the day's summary
-   (see "Check in without blocking routine work") when anything changed today.
+   A checkpoint spent on `extend` starts no new task. At most two sessions, this one included.
+5. Close: run `python tools/coordinator.py checkpoint close`, adding `--work-left` when a PR watcher, a review
+   or a worker from this run is still running. Then report: post only a result, a decision or a broken install.
+   The 8:52 pm period ends with the day's summary (see "Check in without blocking routine work") when anything
+   changed today, even when `allowed` and `closing` are zero; writing it reads the PC's files and starts no
+   development work.
 
 ## Pace both subscriptions
 
@@ -74,7 +81,11 @@ the ceiling, which slows or suspends autonomous work by itself on the following 
 
 Closing work already started (review fixes, a failing check on an open PR) may use `closing`, up to one point a
 period, when new work is restricted, but never the last 5 points of the week. Finishing a PR is cheaper than leaving
-it half done, and an unattended correction loop is still not allowed.
+it half done, and an unattended correction loop is still not allowed. `closing` is zero whenever `allowed` is zero
+for a reason other than the pace or the ceiling: a pause, a failed, stale or expired reading, a missing 5-hour
+reading or a 5-hour window at 80%, no reading before midnight, or a time outside the checkpoints. `extend` refuses
+a closing step above `closing`, a second one in the same checkpoint, and an assignment whose Codex worker is still
+running; `can_close` in the status says whether one may start.
 
 The four checkpoints (8:52 am, 12:52 pm, 4:52 pm and 8:52 pm New York time) are chances to work, not quotas. Skip a
 missed period. Before substantial work, estimate the whole cycle per provider: implementation, the independent
@@ -83,12 +94,14 @@ otherwise pick a smaller step or do nothing. Prefer thoroughly researched, teste
 improvements that advance the vision and roadmap. Avoid refactoring for its own sake, repeated audits,
 speculative changes and work with no measurable benefit.
 
-- Read both meters from the PC: `python tools/coordinator.py status --fresh` over Remote Control in
+- Read both meters from the PC: `python tools/coordinator.py status --fresh` (a scheduled run uses
+  `checkpoint open`) over Remote Control in
   C:\CharacterExport. Neither reading starts a model turn (Claude: `claude -p "/usage"`; Codex: the app-server's
   `account/rateLimits/read`). The PC service also records them every 15 minutes in `inputs/auto/usage/`, the
   private record carried between periods; it never leaves the PC. Per provider the summary gives the weekly figure,
   the pace (`expected`, `ahead`, `mode`, `ceiling`, `personal_seen`, `hours_to_reset`), points used today
-  account-wide, `allowed`, the most this period may start on new work, with `why` when it is zero, and `closing`. A period starts no work for a provider
+  account-wide, `allowed`, the most this period may start on new work, with `why` when it is zero, and `closing`,
+  the most it may spend on closing the active assignment. A period starts no work for a provider
   whose `allowed` is zero, and none at all when the PC cannot be reached. A file `inputs/auto/usage/PAUSE` makes
   every `allowed` zero.
 - Reservations record the plan and `finish` records the outcome. Do not also run the manual log commands.
@@ -96,11 +109,18 @@ speculative changes and work with no measurable benefit.
 - Attribution is approximate. Both meters are account-wide and print whole percents, so one start-to-end pair is
   good to about a point, and a short period may read 0 or 1 whatever it cost. A period's measured points include
   anything else that ran meanwhile (Chris, Victoria, other projects, the Duet audit), so they are an upper bound on
-  its own cost. A failed reading at either end makes the period's use unknown, reported as such, never zero. Not
-  measured at all: the coordinator's own reading and planning before a reservation, periods that start no work,
-  and work after a period ends (PR watchers, late reviews). Estimate those from Project settings > Usage (tokens by
-  thread, which Chris can open) over the trial, not from single periods. Remaining capacity always comes from the
-  meters.
+  its own cost. A failed reading at either end makes the period's use unknown, reported as such, never zero.
+- Missing or incomplete attribution never raises an allowance. The ceiling credits as personal only use that falls
+  outside every window in which autonomous work may have run (`usage_meter.autonomous_windows`): each scheduled
+  slot for its first 30 minutes even when the run left no record (an idle checkpoint), each checkpoint from its
+  slot's start (the run's own overhead before its first reading), each assignment from its reservation to
+  `finish`, and a checkpoint closed with `--work-left` or never closed until the next checkpoint opens (PR
+  watchers, late reviews). A window whose reading failed, or whose closing reading is older than three minutes,
+  reaches to the next reading the PC service recorded, or to the latest one. Chris's own use inside these windows
+  counts as autonomous, which lowers the ceiling; that is the intended direction. Work that runs after a run
+  closes without `--work-left` is the one gap left, so close with it whenever anything may still run. Compare the
+  windows with Project settings > Usage (tokens by thread, which Chris can open) over the trial, not with single
+  periods. Remaining capacity always comes from the meters.
 - Check each provider's own usage meter before dispatch, before expensive work or review, and at the
   end. Allow room for completion. Stop starting work if the remaining cost is uncertain or cannot fit.
   Prefer one worker at a time. Count the coordinator and independent reviewer toward the two-thread limit.
