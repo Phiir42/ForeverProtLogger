@@ -102,8 +102,21 @@ Advice and scores:
 
 Sources:
 
-- Use only Forever sources for game values: Wowhead's `/forever` tooltips and database, the Forever client, and
-  Chris's own combat logs and SavedVariables. Retail and classic wikis are not sources for Forever values.
+- Use only Forever sources for game values: Wowhead's `/forever` tooltips and database, the Forever client,
+  Chris's own combat logs and SavedVariables, wowsims/forever's evidence files and game data, and public Warcraft
+  Logs Forever reports counted by our own scripts (Chris, 19 December 2026). Retail and classic wikis are not
+  sources for Forever values.
+- External sources inform game mechanics only: rates, cooldowns, coefficients, damage ranges and enemy values.
+  Chris's cumulative encounter history, group, healer and gameplay preferences stay the basis of his advice; for a
+  dungeon he hasn't visited, external evidence may shape the first-visit projection until his own pulls replace it.
+- Keep Warcraft Logs research on the PC: authenticated requests run there through Remote Control with the retail
+  analyzer's credentials, which are never printed, committed or sent to cloud sessions, and a study stops at 40% of
+  the shared hourly allowance. Report codes, character names and raw events stay off GitHub; the repository records
+  aggregate counts with players, reports, dates and build range.
+- Say whether a count replicates a published selection (wowsims/forever's own reports) or validates on reports it
+  never used; only the second is independent. Choose players by their equipment, not by whether the effect fired,
+  and keep players with no procs. A Warcraft Logs count reaches confidence B under the rule in
+  [config/facts.yaml](config/facts.yaml); a wowsims/forever number we have not recounted stays C.
 
 Addon:
 
