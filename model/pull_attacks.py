@@ -40,7 +40,8 @@ class YourAttacks(PullState):
             stuns = cast(list[float], self.stunned_until)
             stuns[i] = min(stuns[i], self.now)    # damage ends Repentance
             self.repented = None
-        if self.veng_stacks and self.now < self.veng_end and source not in ("grave", "item", "eye", "party"):
+        if (self.veng_stacks and self.now < self.veng_end
+                and source not in ("grave", "item", "eye", "party", "guardian")):
             amount *= 1 + self.setup.vengeance[0] * self.veng_stacks
         if (self.setup.ground_bonus and source in GROUND_SOURCES and i < 4 and self.ground_ticks
                 and self.mobs[i].in_ground):
@@ -391,6 +392,8 @@ class YourAttacks(PullState):
                 self._gain(p.mana, "item")
             if p.extra_attacks:
                 self.reck += p.extra_attacks     # counted in extra_attacks when the next swing takes them
+            if p.guardian:
+                self._summon(p.guardian, i)
 
     def _exorcism_target(self, i, spell):
         # English spellbook restriction. Unknown types cannot establish eligibility.

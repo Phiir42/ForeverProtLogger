@@ -8,6 +8,27 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Dragon's Call's whelp against EV-0021, 19 December 2026
+
+Run `python -m tools.whelp_check`. It plays 2,000 summons that each last their full 15 s against a level 57 enemy
+with 3,000 armor that cannot die. The log column is wowsims/forever's EV-0021 (a level 57 warrior's log of
+12 November 2026, its 16 clean full summons). The last column plays the same summons with every spell slot cast,
+which is wowsims' timing (first spit uniform 0 to 1.8 s, waits uniform 0.2 to 3.5 s).
+
+| A full summon | EV-0021 log | This simulator | Every slot cast (wowsims' timing) |
+|---|---:|---:|---:|
+| Acid Spits | 2.31 | 2.31 | 2.84 |
+| Swings | 2.94 | 3.16 | 2.05 |
+| Damage | 665 | 713 | 796 |
+
+Their pull request 958 reported the whelp's damage about 20% over the log after a level adjustment. The level was
+fixed later (pull request 1250: the whelp is level 57 at every owner level, and its swings glance by target level),
+but the spell timing was not run again. That timing alone gives 2.84 spits a full summon against the log's 2.31,
+and spits are about 87% of the damage, so it still reads about 20% high (796 against 665). The logged waits and
+first-spit times match the timing, so the missing half spit a summon is idle time the log does not explain. This
+simulator casts 0.81 of the slots and lets the whelp swing in the rest (model/guardians.py), a fit to 16 summons.
+Its damage is 7% over the log here; the log's enemy armor is not recorded, so the armor of 3,000 is a guess.
+
 ## Aura cast timing and damage over a pull, 18 December 2026
 
 Run `python -m tools.aura_timing --level 52` with the PC's dungeon history, native logs and save.

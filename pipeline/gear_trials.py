@@ -301,6 +301,7 @@ def ogre_dominance(cases, play, effects):
 ITEM_RATES = {"Item physical damage per s": (ps.ITEM_RATE_KEYS[0], 10.),
               "Item Holy damage per s": (ps.ITEM_RATE_KEYS[1], 10.),
               "Item magic damage per s": (ps.ITEM_RATE_KEYS[2], 10.),
+              "Guardian damage per s": (ps.ITEM_RATE_KEYS[3], 10.),
               "Threat (%)": ("THREAT_PCT", 1.),
               "Incoming damage (%)": ("INC_PCT", -1.),
               "Enemy armor": ("ENEMY_ARMOR", -100.),

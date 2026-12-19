@@ -187,6 +187,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
 # A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
 # the model's rounding and small against the fight (Stamina equivalents are per unit).
 EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
+                "Guardian damage per s": 10.0,
                 "Proc healing per s": 5.0, "Use healing per s": 5.0,
                 "Absorb per s": 5.0, "Extra attack chance": 0.05, "Threat (%)": 1.0,
                 "Incoming damage (%)": -1.0, "Enemy armor": -100.0, "Health": 100.0}

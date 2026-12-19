@@ -2,6 +2,11 @@
 
 ## 2026-12-19
 
+- Dragon's Call's Emerald Dragon Whelp is played in the pull simulator and priced in gear scores. The proc rolls
+  4.5 times a minute on landed hits behind its 45 s cooldown (wowsims/forever EV-0021), the cooldown carries between
+  the pulls of a whole run, and the whelp casts Acid Spit and swings at its level 57 values with no threat of
+  yours. The gear model's new channel "Guardian damage per s" prices it. A proc rate row can carry its own
+  relative error (`rate_sd`).
 - `tools/review.sh` checks the budget before it starts a reviewer. The caller names the kind of work
   (`--autonomous <task>` or `--interactive <task>`), and `tools/coordinator.py review-check` refuses a review whose
   provider is paused, has no valid reading, has its 5-hour window at 80% or would pass 90% of its week; an autonomous

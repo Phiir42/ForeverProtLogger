@@ -44,6 +44,7 @@ from model.tooltip_numbers import seconds as _seconds
 from model import item_effect_rules as rules
 from model import item_effect_values
 from model import paladin_mods
+from model.guardians import GUARDIANS, summon_damage, summons_per_pull
 from model.item_products import PRODUCTS
 from model.procs import Proc
 
@@ -192,6 +193,10 @@ def parse(text):
     t, pieces, kind_label, trig, chance, rest = _effect_trigger(t)
     if trig == "use" and SUMMONS.match(rest):
         return _summon(text, rest, cooldown, vs)
+    guardian = GUARDIAN_LINE.match(rest)
+    if trig in PROC_TRIGGERS and guardian and guardian.group(1) in GUARDIANS:
+        return [_record(text, trig, dict(kind="guardian", product=guardian.group(1)), cooldown, chance, chance_wh,
+                        ppm_wh, {})]
     if trig == "equip":
         outs = paladin_mods.read(rest) or _passive(rest)
     elif trig == "use":
@@ -275,6 +280,8 @@ def _record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra):
     return rec
 
 
+# "Chance on hit: Calls forth an Emerald Dragon Whelp to protect you in battle for a short period of time."
+GUARDIAN_LINE = re.compile(r"^Calls forth (?:an? |the )?([A-Z][\w' -]+?) to (?:protect|fight|aid)\b")
 SUMMONS = re.compile(r"^(?:Summons|Creates|Conjures) (?:an? |the )?([A-Z][\w' -]+?)(?: that\b.*|\.?)$")
 
 
@@ -493,6 +500,8 @@ def _assign_rate(e, row):
         src = str(row.get("source") or "")
         e["rate_source"] = ("measured" if src.startswith("EV-") else src if src in RATE_SD else "observed")
         e["rate_note"] = f"wowsims/forever {src}".strip()
+        if row.get("rate_sd") is not None:
+            e["rate_sd"] = float(row["rate_sd"])     # the row's own error where its evidence is mixed
     else:
         e["rate_source"] = "default"
 
@@ -522,6 +531,7 @@ def addon_rates():
     for item_id, row in known_rates().items():
         src = str(row.get("source") or "")
         sd = RATE_SD["measured" if src.startswith("EV-") else src if src in RATE_SD else "observed"]
+        sd = float(row["rate_sd"]) if row.get("rate_sd") is not None else sd
         key = "ppm" if row.get("ppm") else "chance" if row.get("chance") else None
         if key:
             out[int(item_id)] = {key: float(row[key]), "sd": sd}
@@ -532,7 +542,7 @@ def rate_sd(effect):
     """Relative standard error of an effect's rate (0 for an effect that isn't a proc)."""
     if effect.get("trigger") not in PROC_TRIGGERS or effect.get("kind") == "none":
         return 0.0
-    if effect.get("rate_source") == "log":
+    if effect.get("rate_source") == "log" or effect.get("rate_sd") is not None:
         return float(effect.get("rate_sd") or 0.0)
     if effect.get("rate_source") is None and effect.get("chance") is None and effect.get("ppm") is None:
         return RATE_SD["default"]
@@ -646,7 +656,8 @@ def rates(inputs, defaults=None):
                 spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
                 ability_mods=paladin_mods.table(), feared_s=f.get("FEARED_S") or 0.0,
                 fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
-                biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d)
+                biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d,
+                mob_level=f.get("MOB_LVL"), mob_armor=f.get("MOB_ARMOR"))
 
 
 def _type_factor(effect, r):
@@ -858,8 +869,24 @@ def _threat(effect, r, rate):
     return {"Threat (%)": effect["percent"] * share}
 
 
+def _guardian(effect, r, rate):
+    """A summoned guardian's damage per second of pull, with no threat of yours (model/guardians.py): the summons a
+    pull gets with the cooldown ready as it opens, each at the logged damage of a full summon against the profile's
+    enemy level and armor and at the share of its time inside the pull. `rate` (procs a second over a long fight) is
+    not used: a pull is shorter than a cooldown and a wait."""
+    g = GUARDIANS[effect["product"]]
+    chance = effect.get("chance")
+    if chance is None:
+        chance = (effect.get("ppm") or r["defaults"]["hit_ppm"]) * r["weapon_speed"] / 60
+    opportunity = {"hit": r["hits"], "attack": r["attacks"], "spell": r["spells"], "struck": r["struck"],
+                   "block": r["blocks"]}[effect["trigger"]]
+    per_pull = summons_per_pull(g, opportunity * min(1.0, chance), effect.get("cooldown_s") or 0.0, r["t_pull"])
+    damage = summon_damage(g, r.get("mob_level") or g.level, r.get("mob_armor") or 0.0)
+    return {"Guardian damage per s": per_pull * damage / r["t_pull"]}
+
+
 _RATED = dict(damage=_damage, heal=_heal, mana=_mana, absorb=_absorb, extra_attacks=_extra_attacks,
-              enemy_slow=_enemy_slow, enemy_armor=_enemy_armor, threat=_threat)
+              enemy_slow=_enemy_slow, enemy_armor=_enemy_armor, threat=_threat, guardian=_guardian)
 
 
 def fear_immunity(effect, r):
