@@ -12,8 +12,9 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 upgrade) and [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) (warnings out of chat) are one release,
 0.5.151. Both are correct in the coordinator's own review and wait for their Codex reviews, which the meter
 refused on 18 December at 21:46 (Codex week at 92%, over its ceiling of 81, until the reset on 19 December at
-17:39). Launch `sh tools/review.sh codex 421` and `sh tools/review.sh codex 424` after the reset and a successful
-claim, merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
+17:39). Under the fallback rule (REVIEW.md, "Fallback reviewer") they get Claude fallback reviews once Claude's
+`allowed` covers them (`sh tools/review.sh claude <n> --fallback "<reason>"`), otherwise Codex reviews after the
+reset. Neither needs a score build (both are on the allowlist in `tools/changed_parts.py`). Merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
 or self-check from the Forever client for the new status lines.
 
 ## Mana gear checks, 18 December 2026
