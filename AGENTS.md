@@ -50,26 +50,26 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 ## Owner's standing rules
 
 Chris owns the project and plays the character. These rules come from his decisions in the project chat between
-10 and 18 December 2026. Ask him before changing one, and ask him only for decisions about gameplay goals.
+10 and 19 December 2026. Ask before changing a standing rule or gameplay goal. Make routine technical decisions within the assignment.
 
 Workflow:
 
-- When Chris assigns the coordinator role or says "Coordinator, continue", follow the
-  [coordinator instructions](workflow/COORDINATOR.md) for one work period. An ordinary task, review or
-  worker thread stays within its assignment. Only the coordinator schedules background tasks. Required PR reviews
-  still follow the review rules below.
-- Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
-  on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what
-  was merged afterwards. Don't post approval requests for merges.
-- Don't pull or deploy on the PC by hand. The PC service (`pipeline/fpl_service.py`) installs master after `gate`
-  passes on it, and rebuilds the tables. Check `inputs/auto/last-update.md` to see what is installed.
-- Run commands on Chris's PC yourself through Remote Control. Don't hand him PowerShell to paste.
-- Never sit idle waiting on a PC job or a review. When you start a job on the PC or wait on a review, record it in
-  the same step with the task you do meanwhile: `python tools/pending_jobs.py add "<job>" --meanwhile "<task>"`.
-  Claude Code's Stop hook (`.claude/settings.json`) refuses to end a turn while a recorded job is open, until you
-  mark it `done`, or record with `idle` why nothing independent is left (one stop per reason). Codex has no hook and
-  follows the same rule by hand. Chris asked for this on 18 December because threads went quiet during score builds.
-- Run at most two agent threads at a time, each on its own branch and files.
+- Chris chooses the work and stopping point. Answer questions directly and investigate read-only unless he
+  assigns implementation. Evaluate proposals independently and explain material disagreements.
+- For an [assignment](workflow/COORDINATOR.md), choose how to deliver it through checks, required review,
+  corrections and eligible merge. Report the result and stop. Ask before expanding scope or continuing after
+  repeated failures or unexpected expense. Report unrelated findings without pursuing them.
+- Keep recurring development disabled. Continue authorized work after a usage reset unless paused, stopped
+  or superseded. A reset, project resume, old thread or spare capacity never authorizes new work.
+  Respect explicit pauses and stops. Never enable paid usage without Chris's permission.
+- Use only the effort needed. No assignment budgets, usage reserves, registration or waiting logs are required.
+  Usage monitoring is automatic. Report unusual consumption or answer requests for usage figures.
+- Use parallel agents when useful. Isolate changes by branch and worktree and avoid overlapping edits.
+  Respect requests for serial work. Waiting is fine when progress depends on a result.
+- Merge your own pull request into `master` after `gate` passes, you review the diff and any required
+  [independent review](REVIEW.md) has no unresolved failure. Report what merged without asking for approval.
+- Run PC commands yourself through Remote Control. Only the PC service installs master and rebuilds tables.
+  Check `inputs/auto/last-update.md` for installation. Do not pull or deploy manually.
 - Batch addon releases: collect Lua changes into one version per play session rather than one per pull request,
   so the in-game checks cover a stable build. Read the TOC version on master just before merging a Lua change.
 - A refactor must not change results. Compare the outputs of the changed functions, or the generated tables, on
@@ -77,7 +77,8 @@ Workflow:
 - A change to the model or the simulator reports the [accuracy benchmark](#accuracy-benchmark) table in its pull
   request. A result worse than the benchmark's tolerance fails CI; fix it, or update the baseline in the same
   pull request and say why the new number is correct.
-- Work from the [roadmap](ROADMAP.md). Don't spend work on the review score or on rotation differences smaller
+- Use the [roadmap](ROADMAP.md) for context. Report unrelated findings to Chris and stop at the agreed boundary.
+  Don't spend work on the review score or on rotation differences smaller
   than the measured simulator error.
 
 Advice and scores:
@@ -160,25 +161,13 @@ and lowest health are the survival scores.
 
 ## Fixing bugs
 
-In December five model pull requests took 18 review rounds and 15 to 122 minutes from opening to merge, and most
-repeated rounds found bugs that the previous fix had introduced. A review itself takes about 4 minutes; the time went
-into waiting and repeated fixes. The targets are one or two review rounds, a review that starts within a minute of
-the pull request opening, and small changes merged within 15 minutes.
-
-- Launch the review as soon as the pull request opens. Never hold it back for a timing or score build: those run
-  beside the review or later.
-- Only failures block a merge. Fix a suggestion in the same pull request only when it takes minutes and needs no new
-  mechanic; otherwise record it in the [handoff](workflow/HANDOFF.md). After a round with no failure, merge without
-  another review.
-- One complete mechanic per pull request, branched from master. Don't start a pull request on top of one still in
-  review.
-- Say in the pull request what it changes in game: which advice, score or display, and on what evidence. Work that
-  changes nothing in game takes the light route below or waits behind work that does.
-- Pick the route by what the change can affect. Light route: docs, tests, CI, tools, and model or pipeline changes
-  whose generated tables come out byte-identical on the staged inputs; these merge on `gate` and your own review of
-  the diff, with no independent review and no score build. Full route: a change to the advice, a score or the addon's
-  Lua gets the independent review and one before/after score build. A Python change under `model/` or `pipeline/`
-  takes the light route only when the before/after build shows identical tables; say so in the pull request.
+- Keep each pull request focused and branch from master. Explain the effect in game and its evidence.
+  Address confirmed failures. Suggestions do not block merge. Record substantive follow-ups in the handoff.
+- Use the light route for docs, tests, CI and tools. Model or pipeline changes qualify only when the staged
+  comparison shows byte-identical tables and the change otherwise needs no independent review.
+- Use the full route for advice, scores, addon Lua and high-risk changes such as PC service behaviour.
+  Obtain independent review and compare scores where required. Choose the order of checks and review
+  to avoid wasted work. If the route is uncertain, use the full route.
 - A full-route pull request whose every changed file is addon Lua, the TOC, a test or documentation skips the score
   build, because the build runs only Python on config and inputs and can't detect a Lua failure (Chris, 19 December
   2026). The allowlist is `score_safe` in `tools/changed_parts.py`, and CI's `changes` job prints the verdict; any
@@ -199,25 +188,16 @@ the pull request opening, and small changes merged within 15 minutes.
   opens: unrelated events (an extra wake) leave every result unchanged; paired trials with and without the change
   differ only by it; a new data format keeps the rows the old one had; a value that a cache stores is rebuilt when
   its inputs change.
-- Before pushing a fix, list every reader of each field or function the fix changes and check each one, and look for
-  the same kind of bug in the rest of the mechanic, not only the reported case.
-- When a part of a pull request keeps failing review, take it out into its own pull request instead of patching it
-  again.
+- Check the impact on callers, consumers and related cases. Choose how to establish that coverage.
 - CI refuses a pull request that changes Python under `model/` or `pipeline/`, or Lua under `addon/`, without changing
   a file under `tests/`, unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
-- Run the before/after score build once per pull request, on the head the review passed.
+- Ensure comparison evidence covers the final change. Reuse results when later edits cannot affect the
+  comparison and explain why. Repeat the comparison if its inputs or behaviour may have changed.
 
 ## Review
 
-Every full-route pull request gets an independent review before it merges, by the rules in [REVIEW.md](REVIEW.md):
-Codex (GPT-6.3 Astra, medium effort) reviews Claude's pull requests and Claude (Opus 5.5, medium effort) reviews
-Codex's.
-The agent that opens a pull request launches its reviewer right away with
-`sh tools/review.sh <codex|claude> <number> --autonomous <task>` (coordinator work) or `--interactive <task>` (a task
-Chris asked for) on the PC, which posts the report on the pull request. REVIEW.md says what counts as a failure. The
-launcher checks the budget before it starts a reviewer and hands the review to a fresh reviewer from the author's
-provider when the other provider cannot take it; REVIEW.md, "Budget check" and "Fallback reviewer", gives the
-conditions (Chris, 19 December 2026).
+Use the [review launcher and fallback rules](REVIEW.md) on the PC for each full-route review.
+A clean independent review suffices unless later edits materially affect the reviewed behaviour.
 
 When you hand over unfinished work, record the branch, revision, test results and next action in the
 [handoff](workflow/HANDOFF.md).

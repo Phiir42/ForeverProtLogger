@@ -1,5 +1,7 @@
 # Roadmap
 
+Chris selects each assignment. Priorities here guide proposals and do not start work.
+
 Chris plays a protection paladin in WoW: Forever, levelling through dungeons with a group healer. The addon and the
 PC tools exist to make those runs safer and faster: score gear for the situation, suggest the next cast, and prepare
 and review each dungeon run. The project has two purposes of equal standing: lower the attention Chris spends on

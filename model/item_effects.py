@@ -433,8 +433,8 @@ def _use_bonus(r):
     # Chained Essence of Eranikus (facts item.chained_essence_cloud): the tooltip's 140 Nature every 2 s for 20 s.
     # The cloud stays where it was cast. targets=4 is a judgement: in the one logged use on a boss with adds every
     # enemy within 4.4 yd was hit every 2 s until it died, and one 7.0 yd away was never hit. Ticks can crit and
-    # deal twice the base to Trolls (measured); the crits are not counted, and dungeons hide creature types, so the
-    # Troll multiplier counts nothing there (encounter_scores.type_shares).
+    # deal twice the base to Trolls (measured): the Troll share comes from config/creature_races.txt by creature ID
+    # (_type_factor). The crits are not counted.
     m = re.match(r"^Creates a cloud of poison .* Enemies inside the cloud suffer " + NUM + r" (\w+) damage every " +
                  NUM + r" sec\.\s+Lasts for " + NUM + r" sec$", r)
     if m:
@@ -703,7 +703,8 @@ def rates(inputs, defaults=None):
                 swings=white * landing, weapon_speed=c.get("W_SPEED") or speed,
                 magic_hits=magic_hits, landed_hit=landed_hit, phys_dps=struck * landed_hit, magic_dps=magic_dps,
                 t_pull=a.get("T_PULL") or 37.0, interval=a.get("PULL_INTERVAL") or 92.0,
-                n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {}, mag_shares={
+                n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {},
+                **({"races": a["RACE_SHARES"]} if a.get("RACE_SHARES") else {}), mag_shares={
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
                 spell_casts=spells + 1 / 10.0, max_health=c.get("HP") or 0.0, char=c,
@@ -715,9 +716,10 @@ def rates(inputs, defaults=None):
 
 
 def _type_factor(effect, r):
-    """Average multiplier from "N times as much against <type>", over the encounter's creature types."""
+    """Average multiplier from "N times as much against <type>", over the encounter's creature types and the races
+    item lines name (Trolls, by creature ID: pipeline/creature_races.py)."""
     vs = effect.get("vs") or {}
-    types = r["types"]
+    types = {**r["types"], **(r.get("races") or {})}
     return 1 + sum((mult - 1) * types.get(name, 0.0) for name, mult in vs.items())
 
 

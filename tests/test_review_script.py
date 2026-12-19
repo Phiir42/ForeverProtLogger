@@ -27,8 +27,7 @@ class ReviewScript(unittest.TestCase):
         self.git("config", "core.autocrlf", "false")
         (self.repo / "tools").mkdir()
         shutil.copyfile(SCRIPT, self.repo / "tools" / "review.sh")
-        # Stand-in for the budget check (tests/test_coordinator.py tests the real one). It records its arguments and
-        # answers as CHECK says: allow the named reviewer, hand over to the fallback, or refuse.
+        # Test reviewer selection without contacting the real providers.
         (self.repo / "tools" / "coordinator.py").write_text(
             "import os, sys\n"
             "from pathlib import Path\n"
@@ -36,9 +35,9 @@ class ReviewScript(unittest.TestCase):
             "check, agent = os.environ.get('CHECK', 'allow'), sys.argv[2]\n"
             "other = 'claude' if agent == 'codex' else 'codex'\n"
             "if check == 'refuse':\n"
-            "    sys.exit('No reviewer may start. codex: week at 92%')\n"
+            "    sys.exit('No reviewer may start. codex: week at 100%')\n"
             "print(other if check == 'fallback' and '--fallback-ok' in sys.argv else agent)\n"
-            "print('codex: week at 92% has no room' if check == 'fallback' else '')\n", encoding="utf-8")
+            "print('codex: week at 100% has no room' if check == 'fallback' else '')\n", encoding="utf-8")
         self.git("add", "tools/review.sh", "tools/coordinator.py")
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
         self.git("remote", "add", "origin", self.repo.as_posix())
@@ -75,10 +74,13 @@ class ReviewScript(unittest.TestCase):
         self.assertFalse((self.home / "posted.md").exists())
         self.assertFalse(self.report.exists())
 
-    def test_every_review_names_its_kind_of_work(self):
-        # Chris, 19 December 2026: the launcher checks the budget itself, so the caller must say whether the review
-        # belongs to an autonomous assignment or to a task he asked for.
-        for extra in ((), ("--interactive",), ("--autonomous", "a", "--interactive", "b"),
+    def test_pr_number_identifies_an_unregistered_review(self):
+        result = self.launch("codex", extra=())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.check_args(), "review-check codex 17 --interactive pr-17 --fallback-ok")
+
+    def test_invalid_and_scheduled_requests_are_rejected(self):
+        for extra in (("--autonomous", "a"), ("--interactive",), ("--autonomous", "a", "--interactive", "b"),
                       ("--interactive", "a", "--fallback", "x", "--no-fallback")):
             with self.subTest(extra=extra):
                 self.assertEqual(self.launch("codex", extra=extra).returncode, 2)
@@ -88,7 +90,7 @@ class ReviewScript(unittest.TestCase):
     def test_a_refused_check_starts_nothing(self):
         result = self.launch("codex", check="refuse")
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
-        self.assertIn("week at 92%", result.stderr)
+        self.assertIn("week at 100%", result.stderr)
         self.assert_nothing_started()
         self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
 
@@ -98,15 +100,17 @@ class ReviewScript(unittest.TestCase):
         self.assertEqual(self.check_args(), "review-check codex 17 --interactive tooltip-fix --fallback-ok")
         first = self.first_posted_line()
         self.assertIn("Claude Code CLI", first)
-        self.assertIn("reason: the preferred reviewer may not start (codex: week at 92% has no room)", first)
+        self.assertIn("reason: the preferred reviewer may not start (codex: week at 100% has no room)", first)
 
     def test_no_fallback_and_a_given_fallback_ask_only_about_the_named_reviewer(self):
-        self.assertEqual(self.launch("codex", extra=("--autonomous", "fix", "--no-fallback"),
+        self.assertEqual(self.launch("codex", extra=("--interactive", "fix", "--no-fallback"),
                                      check="fallback").returncode, 0)
-        self.assertEqual(self.check_args(), "review-check codex 17 --autonomous fix")
+        self.assertEqual(self.check_args(), "review-check codex 17 --interactive fix")
         self.assertIn("Codex CLI", self.first_posted_line())
         self.launch("claude", extra=("--interactive", "fix", "--fallback", "Codex is down"))
-        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix")
+        # The stated reason goes to the check so the launch log records it (Codex's review of PR 432). The = form
+        # keeps a reason that starts with a dash from being read as an option.
+        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix --fallback=Codex is down")
 
     def first_posted_line(self):
         return (self.home / "posted.md").read_text().splitlines()[0]
@@ -115,11 +119,11 @@ class ReviewScript(unittest.TestCase):
         # Chris, 19 December 2026: a same-provider reviewer may stand in when the other provider is unavailable; the
         # posted report records the reviewer's model and the reason.
         result = self.launch("claude",
-                             extra=("--interactive", "fix", "--fallback", "Codex week over its pacing ceiling"))
+                             extra=("--interactive", "fix", "--fallback", "Codex unavailable"))
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.first_posted_line()
         self.assertIn("Claude Code CLI (claude-opus-5-5, medium effort)", first)
-        self.assertIn("fallback reviewer from the author's provider (reason: Codex week over its pacing ceiling)",
+        self.assertIn("fallback reviewer from the author's provider (reason: Codex unavailable)",
                       first)
         self.assertTrue(first.startswith("Independent review of"), "earlier reviews are found by this prefix")
         self.assertFalse(self.wt.exists())

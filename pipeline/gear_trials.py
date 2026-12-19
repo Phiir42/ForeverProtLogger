@@ -278,17 +278,21 @@ def retribution_aura(cases, play, reference, worn, effects):
 STACKING = "Stacking Stamina"
 
 
-def ogre_dominance(cases, play, effects):
+def ogre_dominance(cases, play, effects, openings=None):
     """(survival, threat) of Krol'dok Battlegear's five-piece bonus, Ogre Dominance (1 Stamina a stack, its health
     applied as stacks rise and expire in EnemyActions._ogre_contact), added to sheets without it, in the units of
     stat_weights' effects, or None when a run has no time to death. The live sheets never carry the bonus, so a swap
-    that loses it is priced as the same gain with its sign turned."""
+    that loses it is priced as the same gain with its sign turned. openings: for each case, the (stacks, seconds
+    since the last gain) its source pull opened with (rotation_cumulative.pull_shape "ogre"), or None for none."""
     from pipeline.defense_observations import OGRE_ICD_MS
+    openings = openings or [None] * len(cases)
 
-    def worn(case):
+    def worn(case, opening):
         health = case.values["HP_PER_STA"] * case.values["KINGS"]
-        return replace(case, ogre=ps.Ogre(OGRE_ICD_MS / 1000, health=health))
-    row = play([(w, (worn(case), enc, start)) for w, (case, enc, start) in cases])
+        stacks, age = opening or (0, 0.0)
+        return replace(case, ogre=ps.Ogre(OGRE_ICD_MS / 1000, int(stacks), float(age), health=health))
+    row = play([(w, (worn(case, opening), enc, start))
+                for (w, (case, enc, start)), opening in zip(cases, openings, strict=True)])
     return effects(row, 1.) if row["survival"] > 0 else None
 
 
@@ -454,7 +458,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
                                   effects)
     aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base),
                               effects)
-    ogre = _unless_unfinished(ogre_dominance, cases, play, effects)
+    ogre = _unless_unfinished(ogre_dominance, cases, play, effects, [shape.get("ogre") for shape in summary["shapes"]])
     measured.update(item_rates(cases, play, effects))
     for key in ("swings", "spells"):
         reduced = play(reduced_hits(cases, key == "swings"))

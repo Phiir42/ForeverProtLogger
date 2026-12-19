@@ -31,6 +31,11 @@ SPAWNS = CATALOG.with_name("dungeon_spawns.txt")
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",
          1584: "Blackrock Depths", 2017: "Stratholme", 2057: "Scholomance", 2100: "Maraudon", 2557: "Dire Maul",
          16554: "Blackmaw Hold", 16620: "Alcaz Prison"}
+# The instance names the game reports where they differ from the catalog's. The combat log of 18 December 2026 entered
+# "The Temple of Atal'Hakkar" (ZONE_CHANGE 109), Wowhead's WoW Forever name for zone 1477; the catalog and the classic
+# map call it Sunken Temple. The planner (recorded_zones) and the held-out forecast (holdout_trials.predictions) compare
+# recorded zones with the catalog through catalog_name; boss_auras.trash_hits, a report script, still uses the raw name.
+GAME_NAMES = {"The Temple of Atal'Hakkar": "Sunken Temple"}
 # Bosses Wowhead's listing does not flag (all of Scholomance's, and the last boss of two others). From the dungeon
 # journal of the original game.
 BOSS_NAMES = frozenset({
@@ -575,8 +580,15 @@ def rc_band(row):
     return band_of(row)
 
 
+def catalog_name(zone):
+    """The catalog's name for a zone the game reports (GAME_NAMES), or the zone itself."""
+    return GAME_NAMES.get(zone, zone)
+
+
 def recorded_zones(sessions):
-    return {r["zone"] for s in sessions.values() if not s.get("projected") for r in s["rows"] if r.get("zone")}
+    """The catalog names of the zones with recorded pulls."""
+    return {catalog_name(r["zone"]) for s in sessions.values() if not s.get("projected") for r in s["rows"]
+            if r.get("zone")}
 
 
 def projected_sessions(sessions, kinds, catalog=None):

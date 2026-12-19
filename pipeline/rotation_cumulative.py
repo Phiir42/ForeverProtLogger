@@ -223,6 +223,10 @@ def pull_shape(row, start):
         shape["roster"] = [lifted(e, shift) for e in row["roster"]] if shift > 0 else row["roster"]
     if row.get("grave_base"):
         shape["grave_base"] = row["grave_base"] + shift
+    # Ogre Dominance stacks carried in from the pull before (history_store.ogre_openings), which a priced trial of the
+    # Krol'dok five-piece bonus starts from (gear_trials.ogre_dominance).
+    if row.get("ogre_open") and row["ogre_open"][0]:
+        shape["ogre"] = tuple(row["ogre_open"])
     # Swings the simulation adds past the recorded ones, and recorded swings with no position, come from behind
     # at the pull's own share shrunk toward its band's (pull_rules.pull_behind).
     enemies = row.get("roster") or row.get("enemies") or ()

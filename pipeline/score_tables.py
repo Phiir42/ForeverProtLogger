@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from model import encounter_scores
 from model import enchants
+from pipeline import creature_races
 from pipeline import fpl_build
 from pipeline import fpl_common
 from pipeline import fpl_items
@@ -405,11 +406,17 @@ def history_enemies(sessions, level):
     from model import ability_formulas
     from pipeline import rotation_cumulative
     out = {}
-    for band, summary in rotation_cumulative.summarize(rotation_cumulative.weigh(sessions or {}, level), level).items():
+    weighted = rotation_cumulative.weigh(sessions or {}, level)
+    for band, summary in rotation_cumulative.summarize(weighted, level).items():
         enemy = summary["fight"]
         if band in PACKS and summary["shapes"] and None not in enemy.values():
+            # The race share follows the same near-level pulls as the enemy (summarize's fight).
+            in_band = [(w, r) for w, r in weighted if rotation_cumulative.band_of(r) == band]
+            near = rotation_cumulative.near_levels(in_band)
+            races = creature_races.history_shares(near)
             out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"],
-                                        MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
+                                        MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"]),
+                                        **({"RACE_SHARES": races} if races else {})),
                              samples=[(shape["start"], shape["seconds"]) for shape in summary["shapes"]],
                              pulls=summary["pulls"], weight=round(summary["weight"], 1))
     return out
@@ -511,12 +518,17 @@ def _profile_fight(label, group, consts, boss_mixes, activity, history, adjust_f
         fight = dict(history["fight"], ZONE=zone, BOSS_PROFILE=0.0, USE_BAND=use_band(label))
         return (adjust_fight(fight) if adjust_fight else fight), [], history["samples"]
     fight, fallback, samples = encounter_inputs(group, consts, label)
+    races = creature_races.shares([p for _, p in group])
+    if races:
+        fight["RACE_SHARES"] = races
     mix = boss_mixes.get((group[0][1].get("zone"), label))
     if mix:
         fight["swing_mix"] = mix
     if activity:
         apply_overlap(fight, activity)
     if history:
+        # A pack profile takes its enemy, race share included, from the cumulative history, never the export alone.
+        fight.pop("RACE_SHARES", None)
         fight = {**fight, **history["fight"]}
         samples = history["samples"]
     if adjust_fight:
