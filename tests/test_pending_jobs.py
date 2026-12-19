@@ -1,4 +1,5 @@
 """tools/pending_jobs.py: the record of PC jobs a thread waits on, and the Stop hook that reads it."""
+import contextlib
 import io
 import json
 import sys
@@ -99,7 +100,7 @@ class Commands(unittest.TestCase):
         return code, out.getvalue()
 
     def test_add_needs_a_task_alongside_or_an_idle_reason(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_cli("add", "score build")
         self.assertFalse(self.path.exists())
 
@@ -119,7 +120,7 @@ class Commands(unittest.TestCase):
 
     def test_an_unknown_id_fails(self):
         self.run_cli("add", "score build", "--meanwhile", "x")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_cli("done", "7")
 
     def test_hook_with_no_file_prints_nothing(self):
