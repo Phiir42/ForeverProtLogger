@@ -20,6 +20,7 @@ periods.jsonl (start and end of each period with its plan), today.json (the summ
 every period.
 """
 import argparse
+import bisect
 import json
 import os
 import re
@@ -71,6 +72,15 @@ SESSION_LIMIT = 80
 RESET_DROP = 5
 RESET_SHIFT_S = 3600
 TIMEOUT_S = 90
+# The scheduled coordinator starts EARLY_MIN minutes before each of these local hours (workflow/COORDINATOR.md).
+CHECKPOINT_HOURS = (9, 13, 17, 21)
+EARLY_MIN = 8
+# Judgement, unmeasured until the trial: a scheduled run that stops before taking a reading (another period still
+# working, a pause, the PC unreachable) ends within IDLE_S of its start. All use in that time counts as autonomous.
+IDLE_S = 1800
+# A period's closing reading counts only when taken within END_LAG_S of the logged end (each meter may take
+# TIMEOUT_S). An older one is treated as failed, because use after it would otherwise count as personal.
+END_LAG_S = 2 * TIMEOUT_S
 
 
 def find(name: str) -> str | None:
@@ -298,9 +308,92 @@ def allowance(latest: dict | None, now: datetime, paused: bool, autonomous: floa
     return {"allowed": round(min(week["period_cap"], headroom), 1), "closing": closing, "why": ""}
 
 
+def slot_starts(start: float, end: float, tz) -> list[float]:
+    """Start times (epoch seconds) of the scheduled checkpoints between start and end, in the time zone tz."""
+    day = datetime.fromtimestamp(start, tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    out = []
+    while day.timestamp() <= end:
+        for hour in CHECKPOINT_HOURS:
+            t = (day.replace(hour=hour) - timedelta(minutes=EARLY_MIN)).timestamp()
+            if start <= t <= end:
+                out.append(t)
+        day += timedelta(days=1)
+    return out
+
+
+def autonomous_windows(periods: list[dict], name: str, week_start: float, now: datetime) -> list[tuple]:
+    """Times when autonomous work may have run this week, as (start, end) epoch seconds; end None means it may
+    still run. Every scheduled slot counts for IDLE_S even with no record. A checkpoint counts from its slot's
+    start, so the run's own overhead before its first reading is inside. A checkpoint closed with work left, or
+    never closed, counts until the next checkpoint opens. A task period with no end counts until the next task
+    starts, or until now. A start uses its own reading's time, which may be earlier than the row; an end uses its
+    reading's time only when that reading is fresh, otherwise the row's time, so the next reading closes it."""
+    tz = now.tzinfo
+    spans = [(t, t + IDLE_S) for t in slot_starts(week_start, now.timestamp(), tz)]
+    task = check = left = None
+    for row in sorted((p for p in periods if p.get("t", 0) > week_start), key=lambda p: p["t"]):
+        event, t = row.get("event"), row["t"]
+        got = (row.get("readings") or {}).get(name) or {}
+        start_t = min(t, got.get("t", t)) if "week" in got else t
+        end_t = got.get("t", t) if "week" in got and t - got.get("t", t) <= END_LAG_S else t
+        if event == "start":
+            if task is not None:
+                spans.append((task, t))
+            task = start_t
+        elif event == "end" and task is not None:
+            spans.append((task, end_t))
+            task = None
+        elif event == "open":
+            for pending in (check, left):
+                if pending is not None:
+                    spans.append((pending, t))
+            slots = slot_starts(t - 86400, t, tz)
+            check, left = min(start_t, slots[-1] if slots else t), None
+        elif event == "close" and check is not None:
+            if row.get("text") == "work-left":
+                left = check
+            else:
+                spans.append((check, end_t))
+            check = None
+    spans += [(t, None) for t in (task, check, left) if t is not None]
+    return spans
+
+
+def autonomous_bound(periods: list[dict], readings: list[dict], name: str, latest: dict, now: datetime) -> float:
+    """Points this week that autonomous work may have used: the rise of the weekly figure across every window in
+    autonomous_windows, from the last reading at or before its start to the first reading at or after its end (the
+    latest reading when there is none or the window is open). A failed or missing reading widens a window to the
+    neighbouring readings and never counts as zero, so attribution that is incomplete can only lower the personal
+    use credited in pace(), never raise it. Readings from the period log fill gaps in the service's record."""
+    week_start = latest["resets_at"] - WEEK_S
+    logged = []
+    for row in periods:
+        got = (row.get("readings") or {}).get(name) or {}
+        logged.append({**got, "t": got.get("t", row["t"])})
+    same = [r for r in readings + logged
+            if "week" in r and week_start <= r["t"] <= latest["t"]
+            and abs(r.get("resets_at", latest["resets_at"]) - latest["resets_at"]) <= RESET_SHIFT_S]
+    pool = [{"t": week_start, "week": 0.0}] + sorted(same, key=lambda r: r["t"])
+    times = [r["t"] for r in pool]
+    ranges = []
+    for start, end in autonomous_windows(periods, name, week_start, now):
+        i = max(0, bisect.bisect_right(times, max(start, week_start)) - 1)
+        j = len(pool) - 1 if end is None else min(len(pool) - 1, bisect.bisect_left(times, end))
+        if j > i:
+            ranges.append((i, j))
+    total, reach = 0.0, -1
+    for i, j in sorted(ranges):
+        i = max(i, reach)
+        if j > i:
+            total += max(0.0, pool[j]["week"] - pool[i]["week"])
+            reach = j
+    return round(total, 1)
+
+
 def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[dict] | None = None) -> dict:
     """Per provider the latest reading, today's use, the pace and the allowance. periods (the period log) gives the
-    autonomous upper bound that separates personal use; without it personal use counts as zero."""
+    autonomous upper bound that separates personal use (autonomous_bound); without it personal use counts as
+    zero."""
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     out = {"time": now.isoformat(timespec="seconds"), "paused": paused, "providers": {}}
     for name in PROVIDERS:
@@ -312,8 +405,7 @@ def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[d
         today = [r for r in good if r["t"] > midnight]
         autonomous = None
         if periods is not None and latest and latest.get("resets_at"):
-            done = [p for p in periods_since(periods, latest["resets_at"] - WEEK_S) if p.get("ended")]
-            autonomous = sum(p["measured"].get(name) or 0.0 for p in done)
+            autonomous = autonomous_bound(periods, good, name, latest, now)
         out["providers"][name] = {
             "week_used": latest["week"] if latest else None,
             "week_resets": (datetime.fromtimestamp(latest["resets_at"]).isoformat(timespec="minutes")
@@ -382,7 +474,8 @@ def periods_since(periods: list[dict], start: float) -> list[dict]:
 
     A measured figure is an upper bound on the period's own cost: the meters are account-wide, so it includes
     whatever else ran meanwhile. Work a period leaves running after its end (a PR watcher woken by CI, a review
-    finishing late) falls outside every period, so the sum is not a bound on all autonomous use."""
+    finishing late) falls outside every period, so the sum is not a bound on all autonomous use; the ceiling uses
+    autonomous_bound, which counts those windows too."""
     out: list[dict] = []
     for row in sorted((p for p in periods if p.get("t", 0) > start), key=lambda p: p["t"]):
         if row.get("event") == "start":
@@ -394,9 +487,11 @@ def periods_since(periods: list[dict], start: float) -> list[dict]:
             names = set(row.get("readings", {})) | set(period["start"]) | set(period["planned"])
             for name in sorted(names):
                 before, after = period["start"].get(name) or {}, row.get("readings", {}).get(name) or {}
-                # A failed reading at either end leaves the period's use unknown, never zero.
+                # A failed reading at either end, or a closing reading older than END_LAG_S, leaves the period's
+                # use unknown, never zero.
+                fresh = row["t"] - after.get("t", row["t"]) <= END_LAG_S
                 period["measured"][name] = (round(week_change(before, after), 1)
-                                            if "week" in before and "week" in after else None)
+                                            if "week" in before and "week" in after and fresh else None)
     for period in out:
         period.pop("start", None)
     return out

@@ -2,6 +2,12 @@
 
 ## 2026-12-19
 
+- The pacing ceiling credits as personal only use outside every window in which autonomous work may have run:
+  each scheduled slot's first 30 minutes, each checkpoint from its slot's start, each assignment until `finish`,
+  and a checkpoint closed with work left until the next one opens. A failed, stale or missing reading widens its
+  window to the neighbouring readings instead of counting as zero. `coordinator.py checkpoint open|close` brackets
+  a scheduled run; `coordinator.py extend` spends a checkpoint on closing the active assignment within `closing`,
+  which is zero whenever a pause or an invalid reading stops new work. The status shows `can_close`.
 - The coordinator's pacing ceiling keeps personal capacity through the first five days and releases unused
   personal capacity only over the last 48 hours; the contingency is never released. A reading with a passed reset
   time or a missing Claude 5-hour figure starts nothing, and a period whose closing reading failed reports its use

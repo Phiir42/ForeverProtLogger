@@ -254,3 +254,98 @@ class ReviewDefects(unittest.TestCase):
                                 row(21.9, 22.0, session=1.0, session_window=True)], now, False)
         text = um.report(summary, um.periods_today(rows, now), rows, now)
         self.assertIn("1 incomplete", text)
+
+
+class IncompleteAttribution(unittest.TestCase):
+    """Codex's review of PR 422 (19 December 2026): use that the period log cannot attribute must count as
+    autonomous, so a failed reading, an open period or unrecorded autonomous work never raises `allowed`."""
+
+    # Monday 9 am, four days before Friday's reset: 70 times the share gone is 30 points.
+    now = datetime(2026, 12, 21, 9, 0, tzinfo=EST)
+    week_start = WEEK_RESET - um.WEEK_S
+
+    def at(self, day: int, hour: float) -> float:
+        return datetime(2026, 12, day, tzinfo=EST).timestamp() + hour * 3600
+
+    def sample(self, t: float, week: float) -> dict:
+        return {"t": t, "week": week, "resets_at": WEEK_RESET, "session_window": False}
+
+    def log(self, t: float, event: str, week: float | None, text: str = "") -> dict:
+        got = self.sample(t - 30, week) if week is not None else {"t": t - 30, "error": "TimeoutExpired: claude"}
+        return {"t": t, "event": event, "text": text, "readings": {"claude": got}}
+
+    def claude(self, readings: list[dict], periods: list[dict]) -> dict:
+        rows = [{"provider": "claude", **r} for r in readings]
+        return um.summarize(rows, self.now, False, periods)["providers"]["claude"]
+
+    def test_codex_case_failed_closing_reading(self):
+        # 30% used: 27 measured over complete periods, then a 3-point assignment whose closing reading failed.
+        # Counting the unknown period as zero called 3 points personal and allowed 3 more.
+        readings = [self.sample(self.at(18, 10), 0.0), self.sample(self.at(20, 16), 30.0),
+                    self.sample(self.now.timestamp() - 60, 30.0)]
+        periods = [self.log(self.at(19, 10), "start", 0.0), self.log(self.at(19, 12), "end", 27.0),
+                   self.log(self.at(20, 14), "start", 27.0), self.log(self.at(20, 15), "end", None)]
+        info = self.claude(readings, periods)
+        self.assertEqual(info["pace"]["personal_seen"], 0.0)
+        self.assertEqual(info["allowed"], 0)
+
+    def scenario(self) -> tuple[list[dict], list[dict]]:
+        """Two complete periods on Sunday (10 and 6 points) and 10 points of personal use outside every scheduled
+        window. Readings stay flat across each scheduled slot unless a test says otherwise."""
+        readings = [self.sample(self.at(18, 10), 0.0), self.sample(self.at(20, 10), 0.0),
+                    self.sample(self.at(20, 11), 4.0), self.sample(self.at(20, 16), 14.0),
+                    self.sample(self.at(20, 16.75), 20.0), self.sample(self.at(20, 17.5), 20.0),
+                    self.sample(self.at(20, 20), 26.0), self.sample(self.now.timestamp() - 60, 26.0)]
+        periods = [self.log(self.at(20, 13), "start", 4.0), self.log(self.at(20, 15), "end", 14.0),
+                   self.log(self.at(20, 18), "start", 20.0), self.log(self.at(20, 19), "end", 26.0)]
+        return readings, periods
+
+    def test_complete_log_credits_personal_use(self):
+        info = self.claude(*self.scenario())
+        self.assertEqual(info["pace"]["personal_seen"], 10.0)
+
+    def test_no_failed_reading_raises_the_allowance(self):
+        readings, periods = self.scenario()
+        base = self.claude(readings, periods)
+        for i in range(len(periods)):
+            broken = [dict(p) for p in periods]
+            broken[i] = self.log(periods[i]["t"], periods[i]["event"], None)
+            info = self.claude(readings, broken)
+            self.assertLessEqual(info["pace"]["personal_seen"], base["pace"]["personal_seen"], i)
+            self.assertLessEqual(info["pace"]["ceiling"], base["pace"]["ceiling"], i)
+            self.assertLessEqual(info["allowed"], base["allowed"], i)
+
+    def test_missing_period_end_counts_as_autonomous(self):
+        readings, periods = self.scenario()
+        info = self.claude(readings, periods[:1] + periods[2:])     # the first period never logged its end
+        self.assertEqual(info["pace"]["personal_seen"], 4.0)        # all use until the next start is autonomous
+        info = self.claude(readings, periods[:3])                   # the second is still open
+        self.assertEqual(info["pace"]["personal_seen"], 10.0)
+
+    def test_stale_closing_reading_counts_as_failed(self):
+        readings, periods = self.scenario()
+        stale = dict(periods[3], readings={"claude": self.sample(self.at(20, 18.5), 22.0)})
+        info = self.claude(readings, periods[:3] + [stale])
+        self.assertEqual(info["pace"]["personal_seen"], 10.0)       # the 8 pm reading closes it, not 22 at 6:30
+
+    def test_use_in_a_scheduled_slot_without_a_record_counts_as_autonomous(self):
+        # An idle checkpoint (another period working, a pause) takes no reading. When the 6 points between the
+        # periods fall in the 4:52 pm slot they count as autonomous.
+        readings, periods = self.scenario()
+        readings[3:5] = [self.sample(self.at(20, 16.8), 14.0), self.sample(self.at(20, 17.2), 20.0)]
+        info = self.claude(readings, periods)
+        self.assertEqual(info["pace"]["personal_seen"], 4.0)
+
+    def test_checkpoint_overhead_and_work_left_count_as_autonomous(self):
+        # The run opens its checkpoint 20 minutes after the slot starts (thread start, Remote Control) and closes
+        # it with a PR watcher still running; use until the next checkpoint opens counts as autonomous.
+        readings = [self.sample(self.at(18, 10), 0.0), self.sample(self.at(19, 10), 0.0),
+                    self.sample(self.at(19, 11), 4.0),                      # personal
+                    self.sample(self.at(19, 13), 6.0),                      # 2 points of overhead before the open
+                    self.sample(self.at(19, 16.5), 12.0),                   # late review after the close
+                    self.sample(self.now.timestamp() - 60, 12.0)]
+        open_t = self.at(19, 13.2)
+        periods = [self.log(open_t, "open", 6.0), self.log(self.at(19, 15), "close", 10.0, "work-left")]
+        self.assertEqual(self.claude(readings, periods)["pace"]["personal_seen"], 4.0)
+        closed = periods[:1] + [self.log(self.at(19, 15), "close", 10.0)]
+        self.assertEqual(self.claude(readings, closed)["pace"]["personal_seen"], 6.0)

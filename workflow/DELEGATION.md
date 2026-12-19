@@ -21,7 +21,7 @@ and cost estimates in its database. Never infer account usage from tokens or rea
   choosing an assignment. Use the same stable lowercase ID for the same work. The ledger cannot recognize
   equivalent prose or see unrelated sessions that bypass it.
 - Read `providers.codex` and `providers.claude` separately. Each shows `week_used`, `week_resets`,
-  `session_used` when available, `spent_today`, `allowed` and `why`. A missing midnight baseline,
+  `session_used` when available, `spent_today`, `allowed`, `closing` and `why`. A missing midnight baseline,
   a stale reading or a failed latest check blocks work for that provider. Each assignment refreshes
   the meters before checking the estimates.
 - Check `can_start` and each provider's `allowed` against the expected cost, including any required
@@ -36,7 +36,13 @@ Use one of the following examples, with an actual ID, estimate and scope. A tran
 one open assignment and one new assignment per checkpoint across both providers. A completed or cancelled
 ID cannot be reused. The reservation logs the plan with the meter. Closing it records the result and
 the latest account readings for `python tools/usage_meter.py report`. Do not also log the period by hand.
-Continue existing work in its original thread or worktree. Do not assign it twice.
+Continue existing work in its original thread or worktree. Do not assign it twice. To spend a later
+checkpoint on closing the open assignment (review fixes, a failing check), check `can_close` and reserve
+the step within each provider's `closing`; that checkpoint then starts no new assignment.
+
+```powershell
+.\.venv\Scripts\python.exe tools/coordinator.py extend aura-audit --claude 1
+```
 
 For work handled by Claude, reserve before beginning. This command never starts a Claude session.
 
