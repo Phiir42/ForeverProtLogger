@@ -6,6 +6,29 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Sunken Temple advice with accurate encounters, 19 December 2026 (queued)
+
+Chris asked which gear, rotation and cooldown advice would have changed had the Sunken Temple forecast predicted the
+encounters correctly, with the original forecast kept as held-out evidence. Done: on the PC, gear scores, gear plan
+and rotation were built at 145ae2e (the prep sheet's code) from the 137 projected pulls (A) and from the 40 real pulls
+that replay (B, recorded session, `enemy_lifetimes.require_kill` relaxed so unfinished pulls score at their recorded
+end). Results are in `C:\CharacterExport\inputs\local-comparisons\st-cf\out\A` and `out\B` (worktree `st-cf\wt`;
+outputs stay on the PC). Findings are in the Sunken Temple forecast doc, section "What the overprediction changed in
+the advice": no gear verdict, set or ability order changes; Consecration on 5+ attackers is cast at low opening mana
+with the real pulls (28 s fights, mana carried over).
+
+Two items are queued:
+
+1. Boss advice. Both builds take their seven boss profiles from the Alcaz export, so boss gear and boss rotation were
+   not compared. B also has no 1-attacker or single-boss pulls that replay, so its 1-attacker gear profile is missing
+   and its single-target plans fall back to defaults. Next: rebuild with the Sunken Temple boss pulls (Jammal'an,
+   Atal'alarion, Eranikus and the others in the 18 December log) as boss profiles in both A and B, so the comparison
+   covers boss gear and openers.
+2. Cooldowns (ROADMAP milestone 3). The 145ae2e build does not rank Divine Protection, Lay on Hands, emergency
+   thresholds, trinket timing or potions. In the run Chris used none of the defensives or potions and Templar's
+   Bulwark 8 times. Next: run `pipeline/cooldown_runs.py` on the forecast run and on the real run and compare which
+   uses each policy picks.
+
 ## Dungeon names the game reports, 19 December 2026 (PR 439)
 
 `upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the
