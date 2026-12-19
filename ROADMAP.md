@@ -27,6 +27,11 @@ independent proof that the suggestion was right.
 
 Understanding a mechanic or improving prediction can justify work even when the change in play is small.
 
+Chris's observed habits are hypotheses to test, not rules, unless he has stated them as a preference or a
+constraint (AGENTS.md lists those). Saving long cooldowns for bosses and rarely drinking are habits. A forecast
+error is judged by the gear, rotation and cooldown recommendations it would have changed, and the original forecast
+is kept unchanged as independent evidence.
+
 Two rotation orders that differ by less than the simulator's measured error are tied. Don't spend work separating
 them. A refactor that does not change results needs a reason from a milestone below, such as a file that blocks
 the next change.
@@ -81,7 +86,26 @@ Done when:
 - predicted deaths across the healer replays are within a factor of 1.5 of the logged deaths;
 - the full replays of Alcaz Prison and Maraudon stay within the accuracy benchmark's tolerance in CI.
 
-## 3. Explain and stress-test recommendations
+## 3. Use long cooldowns over whole runs
+
+Saving long cooldowns and trinket use effects for bosses is a habit, not a constraint (Chris, 19 December). Today a
+boss profile counts a use effect as ready on a fixed share of boss pulls (`model/item_effects.BOSS_READY`). Choose
+each use over the whole run instead, with the usual objective, from cooldown readiness, encounter timing, target
+positions, remaining enemy lifetimes, later chances and uncertainty about the pulls to come. This ranks above the
+milestones after it because it changes what the game recommends for survival on every run, on evidence already
+recorded.
+
+Done when:
+
+- the whole-run simulator (`pipeline/whole_runs.py`) compares a use policy that knows only the run so far against
+  the hindsight-best plan for the same run and against saving for bosses, on recorded runs, with the gap between
+  the policy and hindsight and the measured error;
+- the policy replaces `BOSS_READY` in the gear scores and in-game advice, or is shown tied with it;
+- for Chained Essence of Eranikus, activation timing and equipment choice are reported apart: wearing it all the
+  time, wearing the Jewel of the Guard Captain all the time and feasible swaps under Forever's equip and cooldown
+  rules, with whether the swap's gain is worth the management.
+
+## 4. Explain and stress-test recommendations
 
 A recommendation is worth more when the simulator can say why it holds and what would change it. The comparison of
 Devotion and Retribution Aura by enemy count is the model: the same fights with each choice, the group damage
@@ -95,7 +119,7 @@ Done when:
 - the PC refresh rebuilds those reports with the tables, and a choice whose margin is inside the error is shown
   as a tie.
 
-## 4. Prepare for level 60 content
+## 5. Prepare for level 60 content
 
 Use the latest verified snapshot for Chris's current level. For dungeons he hasn't visited yet, the simulator
 uses projections. On 16 December, damage taken on first visits was predicted 26% low on 2-4 attacker pulls and 12% low
@@ -108,14 +132,23 @@ and single bosses 25% low. The 2-4 error comes from Uldaman, predicted before an
 health to tell elites from ordinary template enemies, and from how a dungeon spreads its ordinary creatures between
 small and large pulls, which neither the placements nor the templates predict well.
 
+Every dungeon from here to 60 is a first visit, so the cost of a forecast error is paid on each one. The Sunken
+Temple forecast of 19 December predicted damage taken 63% to 116% too high by pull size
+([forecast against the run](docs/parser-validation.md#sunken-temple-first-visit-forecast-against-the-run-19-december-2026)).
+The first step, ahead of further projection work, is to find out which gear, rotation and cooldown recommendations
+would have changed with accurate encounters, because that says how much the remaining error matters.
+
 Done when:
 
+- for the Sunken Temple run, the gear picks, ability orders, aura and seal choices and cooldown plans built from
+  the original forecast are compared with those built from the run's own pulls, each change listed with its
+  outcome difference and the measured error, and the original forecast is kept unchanged as evidence;
 - projected dungeons draw their trash from spawn counts, and first-visit damage taken per second is within 15%
   of the log on each attacker band over the next three first visits;
 - the gear plan and talent order run to level 60 on the event simulator, refreshed by the PC at each level;
 - each dungeon from level 52 to 60 has a prep card before Chris first enters it.
 
-## 5. Keep the advice running unattended
+## 6. Keep the advice running unattended
 
 The PC service already installs merged code, rebuilds tables, checks the addon in game, restarts itself on new
 service code, retries refused renames, and shows a failed update or build, stale tables or a stopped service on the
