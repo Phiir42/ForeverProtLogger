@@ -85,16 +85,18 @@ gear channel prices the logged 2.94 (about 7% apart, in `docs/parser-validation.
 hit counts may already exclude misses. Open evidence: whelp level for owners 52 to 54, whelp survivability, which
 paladin attacks roll the proc, and per-summon spit counts in more logs (see `item.emerald_whelp` in the facts register).
 
-## Duet audit of 19 December 2026 (addon 0.5.151)
+## Addon 0.5.151 follow-ups (warnings out of chat)
 
-[PR 421](https://github.com/Phiir42/ForeverProtLogger/pull/421) (Duet, Smelting Pants out of the worn item's best
-upgrade) and [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) (warnings out of chat) are one release,
-0.5.151. Both are correct in the coordinator's own review and wait for their Codex reviews, which the meter
-refused on 18 December at 21:46 (Codex week at 92%, over its ceiling of 81, until the reset on 19 December at
-17:39). Under the fallback rule (REVIEW.md, "Fallback reviewer") they get Claude fallback reviews once Claude's
-`allowed` covers them (`sh tools/review.sh claude <n> --fallback "<reason>"`), otherwise Codex reviews after the
-reset. Neither needs a score build (both are on the allowlist in `tools/changed_parts.py`). Merge both together, and combine the two 0.5.151 changelog headings in the second merge. Then check a save
-or self-check from the Forever client for the new status lines.
+0.5.151 merged with PRs 421 and 424. Check a save or self-check from the Forever client for the new status lines.
+The Codex review of [PR 424](https://github.com/Phiir42/ForeverProtLogger/pull/424) found no failure and left
+three suggestions, each reproduced in the mock client:
+
+- `Events.lua` login failure: with neither the minimap nor LibDBIcon available, `launcher.built` is set although no
+  button exists, so the one chat line is suppressed and `/fpl status` says "still loading". Check for a button.
+- `Autolog.lua`: after a failed switch, turning logging on by hand leaves the "type /combatlog" instruction in
+  status, and following it would turn logging off. Clear the notice when logging is in the wanted state.
+- `Events.lua` newer schema: `U.notice` runs before `C.setDB`, so with debug on in that file no debug line
+  appears. Raise the notice after the database is set.
 
 ## Mana gear checks, 18 December 2026
 

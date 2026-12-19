@@ -223,8 +223,30 @@ function U.guarded(label, f, ...)
     return ok, r[1]
 end
 
--- Errors: kept in DB.errors (last 30) and reported once per place per session.
-U.reported = {}
+-- Warnings for the player that are not answers to a command. Chris (19 December 2026): the addon stays silent in
+-- chat, so a warning goes to the addon's own status display instead: the minimap button turns red, and its tooltip
+-- and /fpl status list the lines. One line per key; a later call with the same key replaces its text. Debug mode
+-- also prints it.
+U.notices, U.noticeAt = {}, {}
+
+local function setNotice(key, text)
+    local i = U.noticeAt[key]
+    if not i then
+        i = #U.notices + 1
+        U.noticeAt[key] = i
+    end
+    U.notices[i] = tostring(text)
+    local launcher = FPLLauncher
+    if type(launcher) == "table" and launcher.refresh then pcall(launcher.refresh) end
+end
+
+function U.notice(key, text)
+    setNotice(key, text)
+    U.dbg(text)
+end
+
+-- Errors: kept in DB.errors (last 30) and counted in one status line. Debug mode prints each one.
+U.errorCount = 0
 function U.error(where, err)
     local msg = tostring(err)
     if DB then
@@ -234,12 +256,10 @@ function U.error(where, err)
                             addon_version = VERSION, schema_version = SCHEMA_VERSION }
         while #list > 30 do table.remove(list, 1) end
     end
-    if DB and DB.debug then
-        U.say("|cffff6060error in " .. where .. ":|r " .. msg)
-    elseif not U.reported[where] then
-        U.reported[where] = true
-        U.say("|cffff6060error in " .. where .. ".|r Details: /fpl debug on, then /fpl errors.")
-    end
+    if DB and DB.debug then U.say("|cffff6060error in " .. where .. ":|r " .. msg) end
+    U.errorCount = U.errorCount + 1
+    setNotice("errors", string.format("%d Lua error(s) this session, the last in %s. Details: /fpl debug on, then "
+        .. "/fpl errors.", U.errorCount, tostring(where)))
 end
 
 -- Timers.  C_Timer.After exists on Forever (probe 2026-12-08) and its callbacks fire
@@ -410,6 +430,18 @@ function U.serviceHealth()
     local loaded = U.loadedAt or time()
     if type(seen) == "number" and loaded - seen > U.SERVICE_SILENT_S then
         lines[#lines + 1] = "The PC service last ran " .. clock(seen) .. ": tables and code are not being updated."
+    end
+    return lines
+end
+
+-- Everything the status display lists: tables set aside, warnings from this session, then the PC service's health.
+function U.problems()
+    local lines = {}
+    for _, line in ipairs(U.tableIssues) do lines[#lines + 1] = line end
+    for _, line in ipairs(U.notices) do lines[#lines + 1] = line end
+    local ok, health = pcall(U.serviceHealth)
+    if ok then
+        for _, line in ipairs(health) do lines[#lines + 1] = line end
     end
     return lines
 end

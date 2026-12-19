@@ -56,11 +56,11 @@ class NewerSavedVariables(unittest.TestCase):
 
     def test_session_still_records_and_says_it_is_not_saving(self):
         g = game(sv_text=self.SV).login(advance=12)
-        chat = "\n".join(g.chat)
-        self.assertIn("newer version (schema 9)", chat)
-        self.assertIn("Not saved", chat)
+        self.assertEqual(g.chat, [], "the warning goes to the status display, not chat (Chris, 19 December 2026)")
         status = "\n".join(g.slash("/fpl"))
+        self.assertIn("newer version (schema 9)", status)
         self.assertIn("not saving this session", status)
+        self.assertTrue(g.G.FPLLauncher.warned, "the minimap icon turns red")
         self.assertNotIn("/reload or log out", status)
         # autolog off was copied from the file's settings
         g.setInstance({"name": "The Deadmines", "type": "party"})
