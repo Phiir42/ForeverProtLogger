@@ -76,6 +76,7 @@ TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewD
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/table_install.py",
                 "pipeline/game_paths.py", "pipeline/generated.py", "pipeline/service_health.py", "pipeline/_paths.py"}
+USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
 RESTART = 3                     # serve()'s exit code for a restart on new code
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
 # Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
@@ -732,6 +733,29 @@ class Watcher:
             self.start()
 
 
+class UsageMeter:
+    """tools/usage_meter.py record every USAGE_S seconds: the Claude and Codex meters for the coordinator's pacing
+    (workflow/COORDINATOR.md). A separate process, so a hung CLI never holds up updates or the watcher; a reading
+    still running when the next is due is left to finish and that turn is skipped."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.last = -float(USAGE_S)
+
+    def keep_reading(self, now: float) -> None:
+        if now - self.last < USAGE_S or (self.proc and self.proc.poll() is None):
+            return
+        self.last = now
+        if not (ROOT / "tools" / "usage_meter.py").exists():
+            return
+        try:
+            self.proc = subprocess.Popen([PY, str(ROOT / "tools" / "usage_meter.py"), "record"], cwd=ROOT,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                         creationflags=NO_WINDOW)
+        except OSError as exc:
+            note(f"Usage meter did not start: {exc}")
+
+
 def kill_tree(pid: int) -> None:
     try:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
@@ -782,6 +806,7 @@ def serve(update_code: bool = True) -> int:
     state = load_state()
     watcher = Watcher()
     heartbeat = service_health.Heartbeat()
+    meter = UsageMeter()
     last_check: float = -CHECK_S
     while True:
         now = time.monotonic()
@@ -804,6 +829,7 @@ def serve(update_code: bool = True) -> int:
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
         watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
+        meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)
 
 

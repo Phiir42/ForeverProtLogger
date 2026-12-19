@@ -496,6 +496,28 @@ class WatcherRestarts(unittest.TestCase):
                 self.assertIn(f"Watcher started (process {pid}).", (work / "service.log").read_text(encoding="utf-8"))
 
 
+class UsageReadings(unittest.TestCase):
+    def test_reads_every_usage_s_and_never_twice_at_once(self):
+        meter = fs.UsageMeter()
+        running = mock.Mock(poll=mock.Mock(return_value=None))
+        with mock.patch.object(fs.subprocess, "Popen", return_value=running) as popen:
+            meter.keep_reading(0)
+            meter.keep_reading(fs.USAGE_S - 1)              # not due yet
+            meter.keep_reading(fs.USAGE_S)                  # due, but the first reading still runs
+            self.assertEqual(popen.call_count, 1)
+            self.assertEqual(popen.call_args.args[0][1:], [str(fs.ROOT / "tools" / "usage_meter.py"), "record"])
+            running.poll.return_value = 0
+            meter.keep_reading(2 * fs.USAGE_S)
+            self.assertEqual(popen.call_count, 2)
+
+    def test_a_meter_that_cannot_start_is_logged(self):
+        notes = []
+        with mock.patch.object(fs.subprocess, "Popen", side_effect=OSError("no python")), \
+                mock.patch.object(fs, "note", notes.append):
+            fs.UsageMeter().keep_reading(0)
+        self.assertEqual(notes, ["Usage meter did not start: no python"])
+
+
 class ServiceLoop(unittest.TestCase):
     def serve_once(self, update):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
@@ -512,7 +534,8 @@ class ServiceLoop(unittest.TestCase):
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
-                mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)):
+                mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)), \
+                mock.patch.object(fs.UsageMeter, "keep_reading"):
             with self.assertRaises(Stop):
                 fs.serve()
         return notes, kept
