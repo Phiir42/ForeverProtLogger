@@ -298,10 +298,15 @@ class PullInit(PullState):
         setup, encounter = self.setup, self.enc
         c = setup.char
         self.max_hp = c["HP"]
+        if setup.ogre and setup.ogre.health and setup.ogre.stacks and setup.ogre.age < setup.ogre.duration:
+            # A priced trial's sheet lacks the stacks a pull opens with (OgreState.counted), so they join its maximum.
+            self.max_hp += setup.ogre.health * setup.ogre.stacks
         self.hp_shift = c["HP"] - setup.hp_base if setup.hp_base else 0.0
         tracked = (start.health is not None or encounter.heal_per_second is not None or encounter.healer is not None
                    or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
-        self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
+        # Opening Ogre stacks keep the starting health's fraction of the maximum, as a gain does (_set_max_health).
+        health = None if not tracked else c["HP"] if start.health is None else min(c["HP"], start.health)
+        self.health = health * self.max_hp / c["HP"] if health is not None and self.max_hp != c["HP"] else health
         self.health_min = self.health
         # A changing maximum needs the share tracked as it goes: recorded changes, or Ogre stacks in a priced trial.
         changing = setup.hp_changes or (setup.ogre and setup.ogre.health)
@@ -319,7 +324,7 @@ class PullInit(PullState):
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, c["HP"], random_stream(seed, "healer"),
+        self.healer = (HealerState(encounter.healer, self.max_hp, random_stream(seed, "healer"),
                                    attacked=self._healer_attacked(encounter.healer, seed))
                        if encounter.healer is not None else None)
         if self.healer:
