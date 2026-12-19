@@ -30,12 +30,14 @@ The policies spend one use whenever it is ready and their rule says so, at one o
   hindsight   the best plan for the run knowing every pull to come (dynamic programming over the steps). Nobody
               can play it; it bounds what any policy could get.
 
-Usage (on the PC, logs stay there):
-  python pipeline/cooldown_runs.py LOG [LOG ...] [--player NAME] [--out FILE]
+Usage (on the PC, logs stay there; a wildcard is expanded):
+  python pipeline/cooldown_runs.py LOG [LOG ...] [--player NAME] [--shapes cloud,...] [--out FILE]
 """
 import argparse
 import bisect
 import collections
+import glob
+import json
 import math
 import statistics
 import sys
@@ -50,6 +52,9 @@ from pipeline.combatlog_lines import (
 
 REPO = Path(__file__).resolve().parent.parent
 NPCS = REPO / "config" / "dungeon_npcs.txt"
+BOSS_SPELLS = REPO / "config" / "boss_spells.json"
+# The cloud's use and its periodic damage (tools/cloud_check.py).
+CLOUD_USE, CLOUD_TICK = 12766, 1300240
 # Map IDs of the two continents; any other map in a ZONE_CHANGE line is an instance.
 CONTINENTS = {0, 1}
 # A pull ends after this long with no damage or miss between the group and a hostile creature (a judgement: longer
@@ -81,14 +86,15 @@ class Shape:
 
 
 # Chained Essence of Eranikus (facts item.chained_essence_cloud): 140 Nature every 2 s for 20 s, 10 min cooldown.
-# Radius 5 yd between unit centres is a judgement inside the logged bounds: every enemy within 4.4 yd of the cast
-# spot was hit, one 7.0 yd away never was. reach_check() compares it with the logged uses.
-CLOUD = Shape("Chained Essence of Eranikus", "area", 600.0, 20.0, 140.0, 2.0, 5.0)
+# Radius 6 yd between unit centres: LOG, the group member's 3 uses in the Sunken Temple run of 19 December 2026
+# (19 ticks): 6 yd predicts 20 ticks, 19 of them logged, and misses none; 5 yd predicts 13 and 7 yd 22
+# (reach_check; docs/parser-validation.md, "Long cooldowns over whole runs").
+CLOUD = Shape("Chained Essence of Eranikus", "area", 600.0, 20.0, 140.0, 2.0, 6.0)
 SHAPES = {
     "cloud": CLOUD,
     # The same cloud on other cooldowns, to show how the best policy moves with the cooldown.
-    "cloud-5m": Shape("cloud, 5 min cooldown", "area", 300.0, 20.0, 140.0, 2.0, 5.0),
-    "cloud-30m": Shape("cloud, 30 min cooldown", "area", 1800.0, 20.0, 140.0, 2.0, 5.0),
+    "cloud-5m": Shape("cloud, 5 min cooldown", "area", 300.0, 20.0, 140.0, 2.0, 6.0),
+    "cloud-30m": Shape("cloud, 30 min cooldown", "area", 1800.0, 20.0, 140.0, 2.0, 6.0),
     # A single-target damage use and a defensive use, both on a 10 min cooldown, for comparison of shapes.
     "target": Shape("single-target damage, 10 min", "target", 600.0, 20.0, 140.0, 2.0),
     "defensive": Shape("20% less damage taken for 20 s, 10 min", "defensive", 600.0, 20.0, 0.20),
@@ -119,21 +125,26 @@ class Pull:
     zone: str
     enemies: list
     boss: str | None = None
+    instance: str | None = None
 
 
 @dataclass
 class Run:
-    """One dungeon visit of one log: its pulls in order, your unit and every unit seen."""
+    """One dungeon visit of one log: its pulls in order, your unit, every unit seen, and the log's cloud uses and
+    ticks (Reader.clouds, Reader.ticks)."""
     log: str
     zone: str
     pulls: list
     me: Unit
     units: dict
+    clouds: list = field(default_factory=list)
+    ticks: list = field(default_factory=list)
 
 
-def bosses(path=NPCS):
-    """Creature IDs with Wowhead's boss flag in config/dungeon_npcs.txt."""
-    out = set()
+def bosses(path=NPCS, spells=BOSS_SPELLS):
+    """Creature IDs counted as bosses: Wowhead's boss flag in config/dungeon_npcs.txt, and every creature with a
+    boss spell profile in config/boss_spells.json (Wowhead leaves the flag off some, such as Atal'alarion)."""
+    out = {int(k) for k in json.loads(Path(spells).read_text(encoding="utf-8"))["bosses"] if str(k).isdigit()}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.startswith("#") or "|" not in line:
             continue
@@ -161,6 +172,8 @@ class Reader:
         self.zone = None
         self.pulls = []
         self.cur = None
+        self.clouds = []   # logged cloud uses by anyone: (second, caster, x, y)
+        self.ticks = []    # (second, caster, enemy) of the cloud's periodic damage
 
     def unit(self, guid, name=""):
         u = self.units.get(guid)
@@ -174,10 +187,17 @@ class Reader:
         if e.ev == "ZONE_CHANGE":
             self._zone(e)
             return
-        if self.me is None and e.src_name.split("-")[0] == self.player and e.src.startswith("Player-"):
-            self.me = e.src
+        if self.me is None:
+            if e.src_name.split("-")[0] == self.player and e.src.startswith("Player-"):
+                self.me = e.src
+            elif e.dst_name.split("-")[0] == self.player and e.dst.startswith("Player-"):
+                self.me = e.dst
         if e.adv:
             self._advanced(e)
+        if e.spell_id == CLOUD_USE and e.ev == "SPELL_CAST_SUCCESS" and e.adv and e.adv[A_GUID] == e.src:
+            self.clouds.append((e.t, e.src, float(e.adv[A_X]), float(e.adv[A_Y])))
+        if e.spell_id == CLOUD_TICK and e.ev == "SPELL_PERIODIC_DAMAGE":
+            self.ticks.append((e.t, e.src, e.dst))
         if e.ev == "UNIT_DIED" and e.dst in self.units:
             self.units[e.dst].died = e.t
         if self.zone is None:
@@ -229,6 +249,7 @@ class Reader:
                 u.target_of_me.append(e.t)
         elif e.dst == self.me:
             u.to_me.append((e.t, amount))
+            self.unit(self.me).to_me.append((e.t, amount))
 
     def _close(self, now):
         if self.cur is None:
@@ -242,16 +263,25 @@ class Reader:
         for u in self.units.values():
             u.pos, u.hp = Track(u.pos), Track(u.hp)
         me = self.units.get(self.me) or Unit(self.me or "")
-        runs = []
+        runs: list[Run] = []
         for p in self.pulls:
             ids = {npc_id(g): self.units[g].name for g in p.enemies if g in self.units}
             p.boss = next((name for i, name in ids.items() if i in boss_ids), None)
+            p.instance = _instance(p.enemies)
             last = runs[-1] if runs else None
-            if last and last.zone == p.zone and p.start - last.pulls[-1].end <= RUN_BREAK_S:
+            if (last and last.zone == p.zone and p.start - last.pulls[-1].end <= RUN_BREAK_S
+                    and p.instance == last.pulls[-1].instance):
                 last.pulls.append(p)
             else:
-                runs.append(Run(log_name, p.zone, [p], me, self.units))
+                runs.append(Run(log_name, p.zone, [p], me, self.units, self.clouds, self.ticks))
         return runs
+
+
+def _instance(guids):
+    """The instance ID (fifth field of a creature GUID) most of a pull's enemies carry: a new one is a new visit
+    (Wailing Caverns was cleared four times in one evening)."""
+    ids = collections.Counter(g.split("-")[4] for g in guids if g.count("-") >= 5)
+    return ids.most_common(1)[0][0] if ids else None
 
 
 def read_log(path, player, boss_ids):
@@ -338,29 +368,42 @@ def realized(shape, run, pull, t):
         spot = at(run.me.pos, t)
         if spot is None:
             return 0.0, 0.0
-        targets = [run.units[g] for g in pull.enemies if g in run.units]
+        hits = area_ticks(shape, run, pull, t, spot[1:])
     else:
-        targets = [u for u in (_my_target(run, pull, t),) if u is not None]
-    for u in targets:
-        ticks = 0
-        for s in _ticks(shape, t, end_of(u, pull)):
-            if shape.kind == "area":
-                where = at(u.pos, s)
-                if where is None or math.hypot(where[1] - spot[1], where[2] - spot[2]) > shape.radius:
-                    continue
-            ticks += 1
+        target = _my_target(run, pull, t)
+        hits = {} if target is None else {target.guid: len(_ticks(shape, t, end_of(target, pull)))}
+    for guid, ticks in hits.items():
         dealt = ticks * shape.amount
         damage += dealt
-        survival += _sooner(u, pull, dealt)
+        survival += _sooner(run.units[guid], pull, dealt)
     return damage, survival
 
 
-def _my_target(run, pull, t):
-    """The enemy you last hit at or before t in this pull, alive at t."""
+def area_ticks(shape, run, pull, t, spot):
+    """{enemy: ticks} of an area use placed at spot (x, y) at second t: a tick lands on each enemy alive then and
+    within the radius of the spot (unit centres)."""
+    out = {}
+    for g in pull.enemies:
+        u = run.units.get(g)
+        if u is None:
+            continue
+        n = 0
+        for s in _ticks(shape, t, end_of(u, pull)):
+            where = at(u.pos, s)
+            if where is not None and math.hypot(where[1] - spot[0], where[2] - spot[1]) <= shape.radius:
+                n += 1
+        if n:
+            out[g] = n
+    return out
+
+
+def _my_target(run, pull, t, seen=False):
+    """The enemy you last hit at or before t in this pull, alive at t. seen: alive as far as you can tell at t (not
+    yet dead), instead of before its recorded end."""
     best, when = None, -math.inf
     for g in pull.enemies:
         u = run.units.get(g)
-        if u is None or end_of(u, pull) <= t:
+        if u is None or (u.died is not None and u.died <= t if seen else end_of(u, pull) <= t):
             continue
         hits = [s for s in u.target_of_me if s <= t]
         if hits and hits[-1] > when:
@@ -381,7 +424,7 @@ def estimate(shape, run, pull, t):
     if shape.kind == "area":
         targets = [run.units[g] for g in pull.enemies if g in run.units]
     else:
-        targets = [u for u in (_my_target(run, pull, t),) if u is not None]
+        targets = [u for u in (_my_target(run, pull, t, seen=True),) if u is not None]
     total = 0.0
     for u in targets:
         if u.died is not None and u.died <= t:
@@ -469,12 +512,12 @@ def threshold_rule(trash, boss):
     return lambda s: s[3] > 0 and s[3] >= (boss if s[2] else trash)
 
 
-THRESHOLDS = (0, 280, 560, 840, 1120, 1400, 2100, 2800, 4200, 5600, 1e12)
+THRESHOLDS: tuple[float, ...] = (0, 280, 560, 840, 1120, 1400, 2100, 2800, 4200, 5600, 1e12)
 
 
 def fit(train, cooldown):
     """The (trash, boss) thresholds with the highest total score over the training runs' steps."""
-    best, pick = -math.inf, (0, 0)
+    best, pick = -math.inf, (0.0, 0.0)
     for trash in THRESHOLDS:
         for boss in THRESHOLDS[:-1]:
             total = sum(score(s) for points in train for s in play(points, cooldown, threshold_rule(trash, boss)))
@@ -524,6 +567,33 @@ def estimate_error(runs, shape):
     return len(pairs), statistics.mean(est), statistics.mean(real), corr
 
 
+def reach_check(runs, radii=(4.4, 5.0, 5.5, 6.0, 7.0)):
+    """The area rule against the logged cloud uses (by anyone): per radius, (uses, logged ticks, predicted ticks,
+    ticks predicted that the log has, enemies hit in the log that the rule misses)."""
+    out = {}
+    seen = set()
+    uses = []
+    for r in runs:
+        for t, caster, x, y in r.clouds:
+            pull = next((p for p in r.pulls if p.start - PULL_GAP_S <= t <= p.end), None)
+            if pull is None or (r.log, t) in seen:
+                continue
+            seen.add((r.log, t))
+            logged = collections.Counter(d for s, c, d in r.ticks if c == caster and t < s <= t + CLOUD.lasts + 1)
+            uses.append((r, pull, t, (x, y), logged))
+    for radius in radii:
+        shape = Shape("check", "area", CLOUD.cooldown, CLOUD.lasts, CLOUD.amount, CLOUD.every, radius)
+        logged_n = predicted = agree = missed = 0
+        for r, pull, t, spot, logged in uses:
+            got = area_ticks(shape, r, pull, t, spot)
+            logged_n += sum(logged.values())
+            predicted += sum(got.values())
+            agree += sum(min(n, logged.get(g, 0)) for g, n in got.items())
+            missed += sum(1 for g in logged if g not in got)
+        out[radius] = (len(uses), logged_n, predicted, agree, missed)
+    return out
+
+
 def per_use(rows, policy):
     """Uses per pull on bosses and on trash, and damage and survival per use, over all runs."""
     uses = sum(r["policies"][policy]["uses"] for r in rows)
@@ -548,6 +618,15 @@ def _paired_se(rows, a, b, key):
     return statistics.stdev(d) / math.sqrt(len(d))
 
 
+def _versus(rows, policy, key):
+    """A policy's total against the boss habit's, with two standard errors of the per-run differences scaled to
+    the total."""
+    if policy == "boss":
+        return "-"
+    diff = sum(r["policies"][policy][key] - r["policies"]["boss"][key] for r in rows)
+    return f"{diff:+,.0f} ± {2 * _paired_se(rows, policy, 'boss', key) * len(rows):,.0f}"
+
+
 def shape_lines(name, shape, runs):
     rows = compare(runs, shape)
     yield f"## {shape.name}"
@@ -555,17 +634,16 @@ def shape_lines(name, shape, runs):
     yield (f"Cooldown {shape.cooldown / 60:g} min, lasts {shape.lasts:g} s"
            + (f", reach {shape.radius:g} yd" if shape.radius else "") + f" ({name}).")
     yield ""
-    yield "| Policy | Uses | On bosses | On trash | Damage | Survival | Survival vs boss | Share of hindsight |"
-    yield "|---|---:|---:|---:|---:|---:|---:|---:|"
+    yield ("| Policy | Uses | On bosses | On trash | Damage and threat | vs boss | Survival | vs boss "
+           "| Survival, share of hindsight |")
+    yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
     best = sum(r["policies"]["hindsight"]["survival"] for r in rows) or 1.0
-    base = sum(r["policies"]["boss"]["survival"] for r in rows)
     for policy in POLICIES:
         tot = {k: sum(r["policies"][policy][k] for r in rows) for k in ("uses", "boss", "trash", "damage",
                                                                          "survival")}
-        se = 2 * _paired_se(rows, policy, "boss", "survival") * len(rows)
-        vs = "-" if policy == "boss" else f"{tot['survival'] - base:+,.0f} ± {se:,.0f}"
         yield (f"| {policy} | {tot['uses']} | {tot['boss']} | {tot['trash']} | {tot['damage']:,.0f} "
-               f"| {tot['survival']:,.0f} | {vs} | {100 * tot['survival'] / best:.0f}% |")
+               f"| {_versus(rows, policy, 'damage')} | {tot['survival']:,.0f} | {_versus(rows, policy, 'survival')} "
+               f"| {100 * tot['survival'] / best:.0f}% |")
     yield ""
     est = per_use(rows, "estimate")
     yield (f"Estimate policy: {est['boss_per_pull'] or 0:.2f} uses per boss pull and {est['trash_per_pull'] or 0:.2f} "
@@ -584,11 +662,23 @@ def shape_lines(name, shape, runs):
 
 def report(runs, shapes):
     lines = ["# Long cooldowns over whole runs", ""]
+    taken = sum(x for r in runs for t, x in r.me.to_me
+                if any(p.start <= t <= p.end for p in r.pulls))
     lines.append(f"{len(runs)} dungeon runs, {sum(len(r.pulls) for r in runs)} pulls, "
-                 f"{sum(1 for r in runs for p in r.pulls if p.boss)} on bosses. Damage and survival are totals "
+                 f"{sum(1 for r in runs for p in r.pulls if p.boss)} on bosses, {taken:,.0f} damage taken by you in "
+                 "them. Damage and survival are totals "
                  "over the runs; survival is damage you would not have taken (estimated). The change against the "
                  "boss habit has two standard errors over runs.")
     lines.append("")
+    reach = reach_check(runs)
+    if any(v[0] for v in reach.values()):
+        lines.append("The area rule against the logged cloud uses (unit centres within the radius of the cast spot):")
+        lines.append("")
+        lines.append("| Radius, yd | Uses | Logged ticks | Predicted ticks | Both | Enemies hit but not predicted |")
+        lines.append("|---:|---:|---:|---:|---:|---:|")
+        for radius, (n, logged, pred, both, missed) in reach.items():
+            lines.append(f"| {radius:g} | {n} | {logged} | {pred} | {both} | {missed} |")
+        lines.append("")
     n, mean_est, mean_real, corr = estimate_error(runs, CLOUD)
     if mean_est is not None:
         lines.append(f"In-the-moment estimate against the recorded outcome, cloud, {n} steps with an enemy in "
@@ -609,7 +699,9 @@ def main(argv=None):
     p.add_argument("--out", help="Write the report here instead of printing it")
     a = p.parse_args(argv)
     ids = bosses()
-    runs = [r for path in a.logs for r in read_log(path, a.player, ids) if len(r.pulls) >= a.min_pulls]
+    # PowerShell passes a wildcard through unexpanded.
+    paths = sorted({f for pattern in a.logs for f in (glob.glob(pattern) or [pattern])})
+    runs = [r for path in paths for r in read_log(path, a.player, ids) if len(r.pulls) >= a.min_pulls]
     text = report(runs, a.shapes.split(","))
     if a.out:
         Path(a.out).write_text(text + "\n", encoding="utf-8")

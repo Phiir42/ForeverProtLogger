@@ -8,6 +8,57 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Long cooldowns over whole runs, 19 December 2026
+
+`pipeline/cooldown_runs.py` read the 26 combat logs of 1 to 19 December 2026 on the PC: 16 dungeon visits (a new
+instance ID starts a new visit), 369 pulls, 76 of them with a boss, 1,224,089 damage taken by Chris. For each 2 s
+step of every pull it works out what one use would have done in the recorded fight, and what the use looked worth
+from what Chris could see at that second. The policies spend a use whenever it is ready and their rule says so; the
+estimate policy's two thresholds (trash, boss) are fitted on the other 15 visits each time (leave one visit out).
+Hindsight is the best plan for each visit knowing every pull to come. Survival is damage Chris would not have taken,
+estimated from how much sooner each enemy dies; threat equals damage for a Nature effect. Changes against the boss
+habit carry two standard errors over visits.
+
+Cloud reach, against the 3 logged uses of Chained Essence of Eranikus by a group member in the Sunken Temple run
+(19 ticks): enemies whose centre was within 6 yd of the cast spot at a tick's second predict 20 ticks, 19 of them
+logged, with no hit enemy missed. 5 yd predicts 13 and 7 yd 22. The script uses 6 yd. The in-the-moment estimate of
+a use's damage (enemies within reach now, each living its health over its recent fall in health a second) has mean
+2,470 against 2,233 realized over 6,331 steps, correlation 0.62.
+
+Chained Essence of Eranikus (140 Nature every 2 s for 20 s, 10 min cooldown, 6 yd):
+
+| Policy | Uses | On bosses | On trash | Damage and threat | vs boss | Survival | vs boss | Survival, share of hindsight |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| boss (the habit) | 31 | 31 | 0 | 69,580 | - | 7,693 | - | 17% |
+| cooldown | 49 | 9 | 40 | 97,020 | +27,440 ± 39,829 | 8,768 | +1,074 ± 10,562 | 20% |
+| estimate | 44 | 14 | 30 | 195,300 | +125,720 ± 91,418 | 17,427 | +9,733 ± 13,363 | 39% |
+| hindsight | 42 | 9 | 33 | 261,800 | +192,220 ± 122,432 | 44,787 | +37,094 ± 20,815 | 100% |
+
+The fitted thresholds were the same on 14 of 16 folds: on trash, use it when the estimate reaches 5,600 (four
+enemies in reach that look to live the full 20 s); on a boss pull, from 560 (the boss in reach for 4 ticks). That
+policy made 0.10 uses per trash pull and 0.18 per boss pull at 4,439 damage a use, against the 4 targets the gear
+model assumes (5,600). It dealt 2.8 times the habit's damage, outside two standard errors. Its survival gain,
+9,733, is 0.8% of the damage taken and inside the error. The same shapes on other cooldowns and kinds:
+
+| Shape | Habit survival | Estimate survival, vs habit | Estimate damage, vs habit | Hindsight survival |
+|---|---:|---:|---:|---:|
+| cloud, 5 min cooldown | 12,620 | +18,671 ± 18,415 | +203,700 ± 154,186 | 68,792 |
+| cloud, 30 min cooldown | 6,669 | -3,168 ± 7,075 | +8,540 ± 29,075 | 31,013 |
+| single target 140 every 2 s, 10 min | 2,361 | +1,994 ± 2,271 | +6,160 ± 9,113 | 18,377 |
+| 20% less damage taken for 20 s, 10 min | 8,055 | +8,243 ± 7,782 | - | 31,717 |
+
+What this says: for an area use on a 5 or 10 minute cooldown, saving it for bosses loses most of its damage and
+threat, because bosses are single targets and the big trash packs stand on Chris; the gain in survival is too
+small to measure on 16 visits. On a 30 minute cooldown the habit and the estimate policy tie. A defensive use is
+worth more on the heavy trash pulls than on bosses (inside the error on its own). Every in-the-moment policy stays
+well below hindsight: the large packs that come later cannot be seen. The survival estimate leaves out the group
+reaching the next enemy sooner, and Troll creatures (twice the cloud's damage) are counted at the base. Command (on
+the PC, logs stay there):
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\cooldown_runs.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\local-comparisons\cooldown-runs\report.md
+```
+
 ## Sunken Temple first-visit forecast against the run, 19 December 2026
 
 The run is the combat log of 18 December 19:39 local time (the temple from 00:34 to 01:28 on 19 December, 65 pulls at
