@@ -35,11 +35,9 @@ unmeasured. Ticks can crit (2 of 19 at 1.5 times) and are counted without
 crits, about 5% of the cloud's damage.
 
 
-PR 440 (branch `claude/project-thread-hknkyz`, head 7acb159, CI green) waits for its independent review. The first
-fallback review of 84bc2ec found no failure; its suggestion about pack Troll shares is fixed in 693b173. The review of
-693b173 was stopped on 19 December for weekly pacing before it reported. The score build of 67fa97b against 693b173
-moved only Chained Essence of Eranikus (Atal'alarion +85.45 to +108.40, Jammal'an +85.45 to +152.20; other profiles
-unchanged; gear-measurements.json identical). Next: one review of the current head, then merge.
+Left from the review of PR 440: Forever-only catalog creatures with no classic namesake get no race (Atal'ai
+Ritualist 221426 is a troll by name and unlisted); boss profiles and packs without history count the export's
+attackers while packs with history count the history's enemies.
 
 ## Dragon's Call whelp follow-ups, 19 December 2026 (PR 433)
 
