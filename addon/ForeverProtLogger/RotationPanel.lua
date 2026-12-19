@@ -431,9 +431,11 @@ local function nextAction(profile, why, d, plain)
     local wrath, wrathWhy
     if opening and not R.pull then wrath, wrathWhy = R.wrathBefore(d, GetTime(), profile) end
     if wrath and pick and SEALS[pick] then
-        -- Named only when the mana covers the seal and Holy Wrath; otherwise it comes up once the seal is on.
+        -- Named only when the mana covers the seal, Holy Wrath and the opening Judgement; otherwise it comes up once
+        -- the seal is on.
         local mana = call("opener_mana", UnitPower, "player", 0)
-        local need = (d.spells[pick].cost or 0) + (d.spells[wrath].cost or 0)
+        local judge = d.spells[JUDGE]
+        local need = (d.spells[pick].cost or 0) + (d.spells[wrath].cost or 0) + (judge and judge.cost or 0)
         if not plainNumber(mana) or mana >= need then opening = "Before pull, then Holy Wrath and Judgement" end
     elseif wrath and (pick or opening == "Seal ready, waiting for Judgement") then
         pick, opening = wrath, wrathWhy

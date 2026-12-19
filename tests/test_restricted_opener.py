@@ -120,6 +120,25 @@ class RestrictedOpener(StyledBase):
         self.assertNotIn("Holy Wrath", state.sub)
         self.assertEqual(g.errors, [])
 
+    def test_seal_line_counts_the_opening_judgement_in_the_mana(self):
+        # 112 for the seal, 580 for Holy Wrath and 65 for the Judgement: 700 mana covers the first two only.
+        g = self.boss(700)
+        g.lua.execute("""
+            local d = Mock.addon.rotation.R.d
+            d.reserve = 200
+            d.prepull_seal = "Seal of the Crusader"
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "2-4 attackers"
+            UnitName = function() return Mock.secret("string", "target") end
+            UnitCreatureType = function() return "Undead" end
+        """)
+        g.lua.execute('Mock.setInstance("Sunken Temple")')
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertNotIn("Holy Wrath", self.state().sub)
+        g.G.power = 800
+        self.assertIn("Holy Wrath", self.state().sub)
+        self.assertEqual(g.errors, [])
+
     def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
         g = self.boss(500)
         g.lua.execute("""

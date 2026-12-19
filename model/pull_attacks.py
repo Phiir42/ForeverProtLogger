@@ -467,6 +467,8 @@ class YourAttacks(PullState):
         if spell.cooldown > 0:
             self.ready[family] = self.now + spell.cooldown
             self.schedule(self.ready[family], EV_WAKE, family)
+        # Seconds of your time the cast took before the pull; live_encounters.measure counts them in the pull.
+        self.counts["before_cast"] = spell.cast_time
         self._holy_wrath(spell)
 
     def _holy_shock(self, i, spell):

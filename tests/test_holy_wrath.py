@@ -96,7 +96,8 @@ class HolyWrath(unittest.TestCase):
         self.assertNotIn(ps.HOLY_WRATH, res["rows"][0]["priority"])
         self.assertLess(res["rows"][1]["seconds"], res["rows"][0]["seconds"])
         before, first = res["rows"][-1], res["rows"][1]
-        self.assertNotIn(ps.HOLY_WRATH, before["priority"])      # cast before the pull, not in the order
+        # Cast before the pull, and in the order only at the order's own best place.
+        self.assertEqual(ps.HOLY_WRATH in before["priority"], res["place"] is not None)
         self.assertLess(before["seconds"], res["rows"][0]["seconds"])
         self.assertLessEqual(before["taken"], first["taken"])    # no swing lands during a cast made before the pull
 
@@ -112,6 +113,7 @@ class HolyWrath(unittest.TestCase):
         self.assertIs(le.exorcism_choice(res["rows"]), res["rows"][-1])
         in_order = le.exorcism_choice(res["rows"][:-1])
         self.assertEqual(res["place"], le.HOLY_WRATH_PLACES[res["rows"].index(in_order) - 1])
+        self.assertEqual(res["rows"][-1]["priority"], in_order["priority"])     # the place stays after the cast
 
     def test_boss_band_has_no_cast_before_the_pull(self):
         # The addon offers the cast before the pull on packs only (review of PR 438, failure 2).
@@ -147,10 +149,24 @@ class HolyWrath(unittest.TestCase):
         r = self.before(le.typed_cases([(1.0, (self.sheet, mixed, start))], le.UNDEAD_OR_DEMON)[0][0][1][1])
         self.assertAlmostEqual(r.damage_by_source["holy_wrath"], self.hit)        # one eligible enemy of three
 
+    def test_a_kill_by_the_cast_before_the_pull_counts_the_cast_time(self):
+        # The cast before the pull spends its cast time; a pull it ends at once still has elapsed time (third review
+        # of PR 438: a zero-second kill aborted the comparison).
+        weak = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=350), max_seconds=120, heal_per_second=0)
+        other = ps.Encounter(mobs=mobs(1, creature_id=1, leave=None, hp=4000), max_seconds=120, heal_per_second=0)
+        start = ps.Start(self.sheet.char["MANA"])
+        res = le.holy_wrath_check([(1.0, (self.sheet, weak, start)), (1.0, (self.sheet, other, start))],
+                                  ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, self.spell)
+        self.assertAlmostEqual(res["rows"][-1]["seconds"], self.spell.cast_time)
+        undead = replace(weak, mobs=mobs(1, creature_type="Undead", leave=None, hp=350))
+        self.assertEqual(self.before(undead).counts["before_cast"], self.spell.cast_time)
+        self.assertNotIn("before_cast", one(self.sheet, undead).counts)
+
     def test_report_says_how_the_check_typed_its_enemies(self):
         from pipeline import event_report
         self.assertIn("33% of their enemies eligible", event_report.typed_note(dict(typed="logged", eligible=1 / 3)))
         self.assertIn("upper bound", event_report.typed_note(dict(typed="assumed", eligible=1.0)))
+        self.assertIn("your target taken as eligible", event_report.typed_note(dict(typed="target", eligible=0.5)))
         self.assertEqual(event_report.typed_note({}), "")
 
     def test_exorcism_and_turn_undead_checks_type_the_same_way(self):
@@ -160,7 +176,10 @@ class HolyWrath(unittest.TestCase):
         cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
         exorcism = le.exorcism_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0,
                                      ps.Spell(cost=212, cooldown=15, holy_range=(300, 300)))
-        self.assertEqual((exorcism["typed"], exorcism["eligible"]), ("logged", 0.5))
+        # Exorcism goes on your target, which the addon requires eligible: the kept pull types every enemy.
+        self.assertEqual((exorcism["typed"], exorcism["eligible"], exorcism["pulls"]), ("target", 0.5, 1))
+        kept, how = le.typed_cases(cases, le.UNDEAD_OR_DEMON, target_only=True)
+        self.assertEqual([m.creature_type for m in kept[0][1][1].mobs], ["Undead", "Undead"])
         turn = le.turn_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, ps.Spell(cost=100, cooldown=30))
         self.assertEqual((turn["typed"], turn["pulls"]), ("logged", 1))
 

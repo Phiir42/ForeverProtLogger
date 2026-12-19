@@ -57,6 +57,9 @@ def typed_note(check):
     """How a check typed its enemies (live_encounters.typed_cases), or nothing for a result saved before it did."""
     if check.get("typed") == "logged":
         return f" (pulls with a logged eligible enemy; {check['eligible']:.0%} of their enemies eligible)"
+    if check.get("typed") == "target":
+        return (f" (pulls with a logged eligible enemy, your target taken as eligible; {check['eligible']:.0%} of "
+                f"their enemies eligible)")
     if check.get("typed") == "assumed":
         return " (no logged eligible enemy: every enemy assumed eligible, an upper bound)"
     return ""

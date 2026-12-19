@@ -181,7 +181,8 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
             group += weight * sum(r.at_risk * per_s for r in results) / len(results)
         for r in results:
-            elapsed = enemy_lifetimes.comparison_seconds(r, enc)
+            # A cast before the pull (Start.holy_wrath_before) spent its cast time before the first arrival.
+            elapsed = enemy_lifetimes.comparison_seconds(r, enc) + r.counts.get("before_cast", 0.0)
             deaths += weight * (r.died_at is not None)
             damage += weight * (r.taken["melee"] + r.taken["other"])
             seconds += weight * elapsed
@@ -396,19 +397,23 @@ def creature_types():
     return dungeon_tips.creature_types()
 
 
-def typed_cases(full, kinds):
+def typed_cases(full, kinds, target_only=False):
     """The cases the Undead and Demon checks play, and how they were typed. Each enemy takes its type from its creature
     ID (config/creature_types.txt), so a pack counts only its logged eligible enemies, and the pulls with none of
     `kinds` are left out: the addon adds these spells only against such a target. When no case has a logged eligible
-    enemy (outdoor pulls, dungeons missing from the list), every enemy is typed Undead, an upper bound ("assumed")."""
+    enemy (outdoor pulls, dungeons missing from the list), every enemy is typed Undead, an upper bound ("assumed").
+    With `target_only` (a spell on your target, which the addon adds only while the target is eligible) the kept
+    pulls type every enemy Undead, since the simulator's choice of target does not follow the enemies' types."""
     types = creature_types()
     logged = []
     for w, (sheet, enc, start) in full:
         mobs = tuple(replace(m, creature_type=types.get(m.creature_id)) for m in enc.mobs)
         if any(m.creature_type in kinds for m in mobs):
+            if target_only:
+                mobs = tuple(replace(m, creature_type="Undead") for m in enc.mobs)
             logged.append((w, (sheet, replace(enc, mobs=mobs), start)))
     if logged:
-        return logged, "logged"
+        return logged, "target" if target_only else "logged"
     return [(w, (sheet, replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
             for w, (sheet, enc, start) in full], "assumed"
 
@@ -436,14 +441,15 @@ def with_exorcism(order, place):
 
 
 def exorcism_check(full, key, mana_value, seed, spell):
-    """Exorcism's place in the order on the qualifying pulls with an Undead or Demon enemy (typed_cases).
+    """Exorcism's place in the order on the qualifying pulls with an Undead or Demon enemy (typed_cases, your target
+    taken as eligible). "eligible" is the logged share of those pulls' enemies.
 
     The objective is the order's own: lowest health first (survivors), then damage taken within the survival
     tolerance, then threat net of mana, then damage. Exorcism goes in when the order without it takes more damage
     than TOLERANCE, the replay error, past the least; otherwise only when it adds more than TOLERANCE of net
     threat, since smaller differences in either measure are inside the model's error."""
     order, reserve = key
-    cases, how = typed_cases(full, UNDEAD_OR_DEMON)
+    cases, how = typed_cases(full, UNDEAD_OR_DEMON, target_only=True)
     typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}), enc, start))
              for w, (sheet, enc, start) in cases]
     rows = [measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed)
@@ -452,7 +458,7 @@ def exorcism_check(full, key, mana_value, seed, spell):
     best = exorcism_choice(rows)
     place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
     return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
-                eligible=eligible_share(typed, UNDEAD_OR_DEMON))
+                eligible=eligible_share(typed_cases(full, UNDEAD_OR_DEMON)[0], UNDEAD_OR_DEMON))
 
 
 def exorcism_choice(rows):
@@ -540,7 +546,7 @@ def with_holy_wrath(order, place):
 def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=True):
     """Holy Wrath's place in the order on the qualifying pulls with an Undead or Demon enemy (typed_cases). Its 2 s
     cast leaves you unable to dodge, parry or block and hits set it back (pull_sim); it hits and stuns every engaged
-    Undead or Demon enemy. With `before`, a last row casts it before the pull instead, with the order unchanged;
+    Undead or Demon enemy. With `before`, a last row also casts it before the pull, with the order's best place kept;
     "before" is True when that row beats every place in the order, and "place" is still the order's best place,
     which the addon uses when the cast before the pull is not made. `exorcism` is (Spell, place) when the band's
     order uses Exorcism against these enemies: every order then holds it where the addon puts it. The rule is
@@ -561,7 +567,9 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=T
     first = False
     if before:
         ahead = [(w, (sheet, enc, replace(start, holy_wrath_before=True))) for w, (sheet, enc, start) in typed]
-        rows.append(measure(ahead, (order, reserve), mana_value, HAMMER_RUNS, seed))
+        # After the cast before the pull the addon still casts it at the order's place once the cooldown ends.
+        kept = order if place is None else with_holy_wrath(order, place)
+        rows.append(measure(ahead, (kept, reserve), mana_value, HAMMER_RUNS, seed))
         first = exorcism_choice(rows) is rows[-1]
     return dict(rows=rows, place=place, before=first, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
                 eligible=eligible_share(typed, UNDEAD_OR_DEMON))

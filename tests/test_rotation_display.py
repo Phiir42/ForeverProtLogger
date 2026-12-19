@@ -352,6 +352,26 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickBefore("Undead", "2-4 attackers", True)[0], "Holy Wrath")
         self.assertEqual(g.errors, [])
 
+    def test_a_chosen_pack_size_follows_its_own_holy_wrath_result(self):
+        # With the pack size chosen in settings the size is known: only its own flag counts (third review of PR 438).
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "1 attacker"
+            UnitCreatureType = function() return "Undead" end
+            function wrathFor(chosen, flag)
+                FPLRotationDB.settings.profile = chosen
+                local profile = {kind = "pack", label = "2-4 attackers", min = 2, max = 4, holy_wrath_before = flag}
+                return r.wrathBefore(d, GetTime(), profile)
+            end
+        """)
+        self.assertIsNone(g.G.wrathFor("2-4", None))
+        self.assertEqual(g.G.wrathFor("2-4", True)[0], "Holy Wrath")
+        self.assertEqual(g.G.wrathFor("auto", None)[0], "Holy Wrath")    # size unknown before the pull
+        self.assertEqual(g.errors, [])
+
     def test_the_table_names_the_pack_sizes_that_cast_holy_wrath_before_the_pull(self):
         g = self.start()
         g.learnSpell({"id": 2812, "name": "Holy Wrath", "rank": "Rank 1", "cd": 60000, "desc": "Holy damage"})

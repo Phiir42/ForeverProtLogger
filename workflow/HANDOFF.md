@@ -10,26 +10,10 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Holy Wrath before the pull, 19 December 2026 (PR 438)
 
-Paused for weekly pacing on 19 December at 08:25 UTC. Branch `claude/project-thread-15r1rm`, head 91f0815, draft
-PR 438. Review round 1 (77adfd2) found two failures and round 2 (43bcc4b) one; all three are fixed with tests that
-fail without them (full suite 2,777 tests, 29 skipped, OK). Next action: launch review round 3 on the head, and merge
-if it finds no failure. The score build on 43bcc4b left ItemScoreData.lua byte-identical; on the Sunken Temple
-inputs (level 54) RotationData.lua gains `holy_wrath_before = true` on the 1-attacker profile and every band keeps
-no Holy Wrath place. 91f0815 changes only Lua and tests after that build, so the build stands.
+Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts. The Holy Wrath, Exorcism and Turn Undead checks type enemies by creature ID
+(`live_encounters.typed_cases`); a band whose pulls have no listed Undead or Demon still assumes every enemy is
+eligible, and outdoor creatures are not in `config/creature_types.txt`.
 
-Open review suggestions: (1) the line before a pull is offered when any pack size picked "before", whatever the
-profile resolved for the target; outdoors a lone Undead target still gets it. (2) The "before" row is measured
-without Holy Wrath in the order, but the addon also casts it at the kept place once the cooldown ends. (3) Whether a
-pack is within 20 yards without aggro first rests on 3 Sunken Temple casts.
-
-Deferred, not started:
-
-- Eligible targets. `holy_wrath_check` (and `exorcism_check`, `turn_check`) types every enemy of every pull in the
-  band as Undead, so it measures an all-Undead pack: the band's pack size is taken as the number of eligible
-  targets, an upper bound for mixed packs. Session rows carry each enemy's creature ID (`dungeon_tips.build`), so
-  the check could type only the enemies in `config/creature_types.txt` and measure on the pulls with at least one.
-  Count first, from the Sunken Temple log: pack size against enemies hit for the 9 casts, and Undead/Demon share
-  per pull.
 - Exorcism glow. The 20 stored Sunken Temple pulls have no `creature_type` or `exorcism_range` reads, so
   `undeadOrder` never reached `exorcismTarget` in combat, although the mock does with the same table. A read goes
   into the pull only while `R.pull` is set, and R.pick does not run while `R.lost` is set (a secret cast unit or

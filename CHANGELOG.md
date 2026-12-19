@@ -8,8 +8,14 @@
   with the three places in the order on pack sizes (not bosses). When it wins, the table marks the pack size with
   `holy_wrath_before` and keeps the best place in the order for combat, and the panel suggests Holy Wrath before
   the pull against an Undead or Demon target, after the seal and before the opening Judgement, also beside the
-  dungeon's prepull seal. `tools/holy_wrath_casts.py` lists each logged cast against the pushback
-  rule.
+  dungeon's prepull seal, when the mana covers the seal, Holy Wrath and the Judgement. With a pack size chosen in
+  settings only that size's own result counts. The row casting it before the pull keeps the order's best place for
+  later casts and counts the cast time in the pull. `tools/holy_wrath_casts.py` lists each logged cast against the
+  pushback rule.
+- The Holy Wrath, Exorcism and Turn Undead checks count only the enemies whose logged creature ID is listed as
+  Undead or Demon (`config/creature_types.txt`) and play only the pulls with one; a band with none still assumes
+  every enemy eligible, and the report says which. Exorcism, a spell on your target that the addon adds only while
+  the target is eligible, keeps every enemy of those pulls eligible.
 
 ## 0.5.153 (2026-12-19)
 
