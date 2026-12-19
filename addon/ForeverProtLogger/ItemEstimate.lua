@@ -214,6 +214,9 @@ local function readEffect(t, id, cache)
     end
     if low and not rest:find("every") then
         e.kind, e.school = "damage", school
+        -- Damage on several enemies ("nearby enemies", "all enemies in a cone") is an area use, as item_effects
+        -- gives those lines targets > 1.
+        e.area = rest:lower():find("enemies", 1, true) ~= nil
         e.amount = high and (tonumber(low) + tonumber(high)) / 2 or tonumber(low)
         return e
     end
@@ -241,11 +244,12 @@ end
 local OPPORTUNITY = { hit = "hits", attack = "attacks", spell = "spells", struck = "struck", block = "blocks" }
 local FALLBACK = { attack = "attack_chance", spell = "spell_chance", struck = "struck_chance", block = "block_chance" }
 
--- Which row of the whole-run use table a use effect follows, as item_effects.use_kind. The addon reads no area
--- damage use, so damage and other buffs count as uses on your target.
+-- Which row of the whole-run use table a use effect follows, as item_effects.use_kind: damage on several enemies is
+-- an area use, other damage and buffs count as uses on your target.
 local DEFENSIVE_STATS = { "Armor", "Stamina", "Health", "Dodge", "Parry", "Block", "Defense", "Resist", "resist",
     "damage taken" }
 local function useKind(e)
+    if e.kind == "damage" and e.area then return "area" end
     if e.kind == "heal" or e.kind == "fear" then return "defensive" end
     if e.kind == "stats" then
         for _, stat in ipairs(e.stats or {}) do

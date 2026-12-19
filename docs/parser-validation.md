@@ -95,7 +95,8 @@ uses the estimate thresholds fitted on either score give nearly the same uses pe
 and 0.196 against 0.197 and 0.162; target 10 min: 0.132 to 0.169 against 0.117 to 0.169). Defensive uses differ: fitted on
 the full cost the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026, because the lowest-health part
 weighs a boss's heavy hits more, and the 5 min rows fall on single attackers too (0.176). No in-the-moment policy
-beats the habit on the full cost outside two standard errors for any shape; only hindsight does. So the uses per
+fitted on the optimizer score beats the habit on the full cost outside two standard errors for any shape; fitted on
+the full cost, only the 10 min defensive use does, narrowly (+1.57 ± 1.46), and hindsight does everywhere. So the uses per
 pull in `USE_POLICY` stand as preliminary: the damage and threat gain of spending area uses on large packs is
 measured, the survival gain over the habit is not, and the defensive rows depend on which survival score is used.
 Command (on the PC, logs stay there):

@@ -824,6 +824,14 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(link, texts=["Stout charm", "Use: Deals 300 Fire damage. (15 Min Cooldown)"])
         uses = ie.policy_uses(900, "target", "boss")
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 300 * uses / 40 * 0.5 - 3, places=1)
+        # A damage use on several enemies follows the area row, as item_effects.use_kind does (targets > 1).
+        area = ("Use: Flick the lighter, dealing 3000 Fire damage to all enemies in a cone in front of you. "
+                "(10 Min Cooldown)")
+        python_effect = ie.parse(area)[0]
+        self.assertEqual(ie.use_kind(python_effect), "area")
+        lines = self.render(link, texts=["Stout charm", area])
+        uses = ie.policy_uses(600, "area", "boss")
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 3000 * uses / 40 * 0.5 - 3, places=1)
 
     def test_damage_heal_and_use_effects_count_through_the_channels(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")

@@ -10,6 +10,8 @@
 - The profile's band comes from its label (`ASSUMPTIONS USE_BAND`, exported as `effect_rates.use_band`), not from
   rounding its mean attacker count: the 5+ attackers profile has a mean of 4 attackers on you at once and was
   scored with the 2-4 rates.
+- The tooltip estimate counts a damage use on several enemies ("all enemies in a cone", "nearby enemies") on the
+  area row, as the gear scores do, instead of the single-target row.
 
 ## 0.5.152 (2026-12-19)
 

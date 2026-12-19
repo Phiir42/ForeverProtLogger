@@ -73,14 +73,10 @@ State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to fin
   (fitted on the full cost, the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026); a refit of
   `USE_POLICY` on the full cost needs more visits first, because the fitted rows are noisy (5 min defensive boss 0.039
   against 10 min 0.184).
-- PR 444 (branch `claude/project-thread-mvaf1b`) was a draft and preliminary. The fallback Claude review of
-  7e5aa5d found one failure: the band was taken by rounding `n_mobs`, and the 5+ profile (n_mobs 4.0) used the 2-4
-  rates. The fix is pushed on top (USE_BAND from the profile label, Python and Lua, tests that fail without it;
-  cloud suite passes). Still to do before merge: one review round on the new head, and one score build
-  (`tools/score_compare.py`, base 57fe6d8) because the 5+ scores change. The review's non-blocking suggestions:
-  the study counts every enemy the group fought while profiles count attackers on you; Lua classes every damage
-  use as single-target; one defensive shape stands for all defensive uses (name it a judgement); the 30-minute
-  rows replace a tie with the habit.
+- PR 444 review round 2 (Codex, 93d459a) found that `ItemEstimate.lua` classed area damage uses as single-target;
+  fixed with a test that fails without it. Score build 93d459a against master 8e753ea: gear-measurements identical;
+  Chained Essence against the Jewel on 5+ attackers -5.2 to +26.5 (margin 22.4), bosses about a quarter of before.
+  Open suggestions: the study counts enemies the group fought while profiles count attackers on you.
 - Chris asked (08:19Z) to check the optimizer's score (damage you would not have taken + 0.001 x damage) against
   the full survival cost (healer pools for you and the group, lowest health) before calling results validated,
   and to report hindsight's 1.34x damage and 2.57x survival over the estimate policy separately. An unfinished
