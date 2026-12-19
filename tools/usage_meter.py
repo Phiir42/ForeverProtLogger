@@ -408,7 +408,8 @@ def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[d
     for name in PROVIDERS:
         rows = [r for r in readings if r.get("provider") == name]
         good = [r for r in rows if "week" in r]
-        latest = max(good, key=lambda r: r["t"]) if good else None
+        # On equal times the later row wins, as in coordinator.provider_capacity.
+        latest = max(reversed(good), key=lambda r: r["t"]) if good else None
         last_error = next((r["error"] for r in sorted(rows, key=lambda r: -r["t"]) if "error" in r), None)
         spent, known = spent_since(good, midnight)
         today = [r for r in good if r["t"] > midnight]
@@ -423,7 +424,7 @@ def summarize(readings: list[dict], now: datetime, paused: bool, periods: list[d
             "reading_age_min": round((now.timestamp() - latest["t"]) / 60, 1) if latest else None,
             "first_today": today[0]["week"] if today else None,
             "spent_today": round(spent, 1) if known else None,
-            "last_error": last_error if rows and "error" in max(rows, key=lambda r: r["t"]) else None,
+            "last_error": last_error if rows and "error" in max(reversed(rows), key=lambda r: r["t"]) else None,
         }
         info = out["providers"][name]
         why = "latest reading failed" if info["last_error"] is not None else capacity(latest, now, paused)
@@ -573,7 +574,7 @@ def report(summary: dict, periods: list[dict], all_periods: list[dict] | None = 
             lines.append(f"{name.title()}: no reading ({info.get('last_error') or info.get('why')}).")
             continue
         state = "a reviewer may start" if info["available"] else f"no reviewer may start ({info['why']})"
-        lines.append(f"{name.title()}: {week['used']:.0f}% of the week used, "
+        lines.append(f"{name.title()}: {week['used']:g}% of the week used, "
                      f"{week['hours_to_reset']:.0f} h to the reset, "
                      f"today {info['spent_today'] if info['spent_today'] is not None else '?'} points account-wide; "
                      f"{state}.")

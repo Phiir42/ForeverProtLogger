@@ -235,6 +235,21 @@ class Summary(unittest.TestCase):
         self.assertFalse(claude["available"])
         self.assertIn("no reviewer may start (paused", um.report({"providers": {"claude": claude}}, []))
 
+    def test_summary_breaks_timestamp_ties_like_the_launch_check(self):
+        # Codex's review of PR 450: with a good and a failed reading at the same time, the summary took the first
+        # and called the provider available while coordinator.provider_capacity took the last and refused it.
+        good = row(12.9, 5, session=1.0, session_window=True)
+        failed = {"provider": "claude", "t": good["t"], "error": "TimeoutExpired: claude"}
+        self.assertFalse(um.summarize([good, failed], NOW, False)["providers"]["claude"]["available"])
+        self.assertTrue(um.summarize([failed, good], NOW, False)["providers"]["claude"]["available"])
+
+    def test_report_does_not_round_a_nearly_full_week_up_to_100(self):
+        # Codex's review of PR 450: 99.8% printed as "100% of the week used" beside "a reviewer may start".
+        rows = [row(-0.25, 90.0, session=1.0, session_window=True), row(12.9, 99.8, session=1.0, session_window=True)]
+        text = um.report(um.summarize(rows, NOW, False), [])
+        self.assertIn("99.8% of the week used", text)
+        self.assertIn("a reviewer may start", text)
+
 
 if __name__ == "__main__":
     unittest.main()
