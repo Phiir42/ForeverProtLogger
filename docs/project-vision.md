@@ -6,6 +6,21 @@ Build a local simulator for Phiir, the character I play in WoW: Forever. Simulat
 
 When several cast orders work about equally well, I want a consistent suggestion so I can spend less attention deciding whether Holy Strike, Judgement, Swift Judgement or Holy Shield comes next. I want to watch which enemy is about to turn on another player, switch targets to hold threat, decide who needs Cleanse, or use Hammer of Justice before a caster finishes Polymorph or Hex. I make those decisions and every cast myself.
 
+The addon and simulator keep three functions apart. Information tells me what is happening through brief,
+unobtrusive combat cues, such as the colour on the Cleanse button when someone has a dispellable effect.
+Recommendation gives the best action the model can justify from the information available, including situational
+utility: whom to Cleanse first, when to switch targets, and whether to use Hammer of Justice now or hold it for a
+caster. Decision stays with me: I decide what to do and press every button. Wanting to decide does not mean fewer
+cues or a smaller model. Develop all three wherever the Forever API, the evidence and Blizzard's addon policy
+allow, and add a cue only when it is worth the screen space.
+
+No mechanic is left out of the model because I can judge it myself. Those are often the most interesting decisions
+to work out. Using Hammer of Justice at once on a primary target that can be stunned can be the best way to cut
+incoming damage, and holding it for an expected Polymorph or Hex can be better in another pull. The simulator should
+compare both, give the cost of each and name the circumstances that change the answer. Where the live API keeps a
+recommendation from being accurate in combat, study the decision offline with simulation, encounter history and
+counterfactuals after the run. A limit on what the addon can show live is not a limit on what we model.
+
 I also enjoy finding out how accurately I can model a game I know well. A result that surprises me and holds up against later pulls is worth investigating even if it changes little about how I play. I want to understand when to trust my intuition, when to revise it and where the simulator still misses something.
 
 ## Reproduce the character and the fight
@@ -28,7 +43,11 @@ One result that surprised me was the simulator favoring Retribution Aura against
 
 When I choose a different action, first ask what was happening at that moment. If I used Hammer of Justice instead of Holy Strike, did the log show an enemy cast and an interrupt? What might have happened if I had followed the suggestion? Separate what the log shows from what the simulator estimates. If we cannot tell whom a spell would have hit or what it would have cost the group, say so.
 
-Use repeated disagreements to look for missing mechanics, situations I anticipated and decisions I could improve. Judge the advice by how well it predicts outcomes on later pulls. Matching my casts is a poor measure of accuracy.
+A deviation from the suggestion is not a mistake by default. It may show information the simulator lacks,
+something I anticipated, an equally good alternative, an error in my judgment or an error in the model. Report
+which of these the evidence supports, or that it cannot tell them apart.
+
+Use repeated disagreements to look for missing mechanics, situations I anticipated and decisions I could improve. Keep a running record of the situations where my choice did better than the simulator predicted for its suggestion, and the reverse. Keep conclusions the log supports apart from counterfactual estimates. The simulator's estimate of what its own suggestion would have done is not independent proof that the suggestion was right. Judge the advice by how well it predicts outcomes on later pulls. Matching my casts is a poor measure of accuracy.
 
 ## Return decisions in game
 
