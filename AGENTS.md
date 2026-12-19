@@ -54,6 +54,10 @@ Chris owns the project and plays the character. These rules come from his decisi
 
 Workflow:
 
+- When Chris assigns the coordinator role or says "Coordinator, continue", follow the
+  [coordinator instructions](workflow/COORDINATOR.md) for one work period. An ordinary task, review or
+  worker thread stays within its assignment. Only the coordinator schedules background tasks. Required PR reviews
+  still follow the review rules below.
 - Merge your own pull request into `master` after the `gate` check passes, you have reviewed the diff yourself and,
   on the full route (see "Fixing bugs"), the [independent review](REVIEW.md) found no failure left open. Report what
   was merged afterwards. Don't post approval requests for merges.
