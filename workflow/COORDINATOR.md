@@ -98,7 +98,10 @@ speculative changes and work with no measurable benefit.
 - Use event notifications for CI and reviews. Record jobs and independent work with
   `tools/pending_jobs.py` on the PC. If nothing useful fits, record why with `idle`, leave the next
   action and stop. Avoid polling conversations, duplicate schedules, automatic restarts after limits
-  and unattended retry loops. Stop watching resolved PRs.
+  and unattended retry loops. Stop watching resolved PRs: an idle watcher wakes and spends on each CI event.
+- Start a fresh thread for new work rather than reviving one left idle for hours, which re-reads its whole
+  conversation. End a period only after its workers stop. Push work in progress, because a resumed cloud
+  sandbox can come back as a fresh clone.
 
 ## What to own
 
