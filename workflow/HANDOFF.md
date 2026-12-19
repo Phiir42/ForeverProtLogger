@@ -6,6 +6,14 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Dungeon names the game reports, 19 December 2026 (PR 439)
+
+`upcoming_dungeons.GAME_NAMES` maps "The Temple of Atal'Hakkar" to the catalog's Sunken Temple for the planner and the
+held-out forecast. The review found no failure and left three suggestions: `boss_auras.trash_hits` (a report script)
+still compares the raw zone name; the name pair is written twice, in `GAME_NAMES` and `dungeon_tips.ALIASES` (a test
+keeps them equal; derive one from the other); the after-run forecast's seen check uses the raw zone, so an earlier visit
+stored under the catalog name would not count as seen (no such visit is stored).
+
 ## Long cooldowns over whole runs, 19 December 2026
 
 ROADMAP milestone 3. `pipeline/cooldown_runs.py` compares the boss habit, on cooldown, an in-the-moment threshold

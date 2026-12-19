@@ -242,6 +242,30 @@ class Projection(unittest.TestCase):
         out = up.projected_sessions(sessions, KINDS, CATALOG)
         self.assertEqual(set(out), {"projected Near Dungeon", "projected Far Dungeon"})
 
+    def test_a_dungeon_recorded_under_the_games_name_is_not_projected(self):
+        catalog = dict(CATALOG, **{"Sunken Temple": CATALOG["Near Dungeon"]})
+        sessions = {"2026-12-05T20:00:00": dict(rows=[row(), dict(row(), zone="The Temple of Atal'Hakkar")])}
+        out = up.projected_sessions(sessions, KINDS, catalog)
+        self.assertNotIn("projected Sunken Temple", out)
+        self.assertEqual(up.catalog_name("The Temple of Atal'Hakkar"), "Sunken Temple")
+        self.assertEqual(up.catalog_name("Maraudon"), "Maraudon")
+
+    def test_a_first_visit_under_the_games_name_is_forecast_from_the_catalog_dungeon(self):
+        from pipeline import holdout_trials as hr
+        catalog = dict(CATALOG, **{"Sunken Temple": CATALOG["Near Dungeon"]})
+        prior = {"2026-12-05T20:00:00": dict(rows=[row(t0=k) for k in range(10)])}
+        game = hr.predictions(prior, KINDS, "The Temple of Atal'Hakkar", 50, catalog)
+        named = hr.predictions(prior, KINDS, "Sunken Temple", 50, catalog)
+        self.assertIn("dungeon", game)
+        self.assertEqual([r["enemies"] for _, r in game["dungeon"]], [r["enemies"] for _, r in named["dungeon"]])
+
+    def test_every_game_name_belongs_to_a_catalog_dungeon(self):
+        from pipeline import dungeon_tips
+        dungeons = set(up.ZONES.values())
+        self.assertTrue(set(up.GAME_NAMES.values()) <= dungeons)
+        self.assertEqual({game: dungeon for dungeon, names in dungeon_tips.ALIASES.items() for game in names},
+                         up.GAME_NAMES)
+
 
 class Weights(unittest.TestCase):
     def sessions(self):

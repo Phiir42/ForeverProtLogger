@@ -71,13 +71,14 @@ def predictions(prior, kinds, zone, level, catalog):
     out = {"every": weighted, "level": weighted}
     behind = rc.behind_pools(prior)
     seen = [r for s in prior.values() for r in s["rows"] if r.get("zone") == zone]
+    name = up.catalog_name(zone)
     if seen:
         out["dungeon"] = unit_weight(seen, level, rc.zone_bases(prior).get(zone), behind)
-    elif zone in catalog:
-        session = up.project(zone, catalog[zone], up.templates(prior), kinds,
+    elif name in catalog:
+        session = up.project(name, catalog[name], up.templates(prior), kinds,
                              dict(up.hp_fit(catalog, kinds),
                                   classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs}),
-                             up.ordinary_target(zone, up.load_spawns()[1]))
+                             up.ordinary_target(name, up.load_spawns()[1]))
         if session:
             out["dungeon"] = unit_weight(session["rows"], level, session["base"], behind)
     return out
