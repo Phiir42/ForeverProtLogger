@@ -8,6 +8,32 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Holy Wrath before and after the pull, 19 December 2026
+
+Run `python -m tools.holy_wrath_casts --guid <your GUID> <log>` on the log of the Sunken Temple run of 19 December
+(level 52 to 53, 9 completed casts, one more interrupted by movement). A cast counts as before the pull when nothing
+damaged you or took damage from you in the 6 s before it began.
+
+| Cast | Before the pull | Hits on you | Length | Predicted | Enemies hit | Damage | Crits |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | no | 5 | 3.33 s | 3.30 s | 2 | 868 | 0 |
+| 2 | no | 6 | 3.51 s | 3.50 s | 4 | 2005 | 1 |
+| 3 | yes | 0 | 1.75 s | 1.75 s | 3 | 1269 | 0 |
+| 4 | no | 7 | 4.88 s | 4.89 s | 1 | 430 | 0 |
+| 5 | yes | 0 | 1.75 s | 1.75 s | 5 | 2252 | 0 |
+| 6 | yes | 0 | 1.75 s | 1.75 s | 4 | 1779 | 0 |
+| 7 | no | 5 | 3.26 s | 3.27 s | 2 | 1030 | 1 |
+| 8 | no | 7 | 3.68 s | 3.22 s | 4 | 1903 | 1 |
+| 9 | no | 10 | 4.36 s | 3.89 s | 5 | 2104 | 0 |
+
+The unpushed cast took 1.75 s, the 2 s base cast with the haste of that session. The pushback rule
+(`pull_rules.PUSHBACK`) predicts the 6 pushed casts with a mean absolute error of 0.16 s; it is short by 0.46 s on
+casts 8 and 9. Cast after the enemies reached you, Holy Wrath took 3.84 s on average (2.1 s of pushback), landed 40
+damaging hits on you during the casts and hit 3.0 enemies for 1,390 damage. Cast before the pull it took 1.75 s, no
+hit landed during it, and it hit 4.0 enemies for 1,767 damage. None of the 30 hits missed and 3 crit at 1.5 times.
+Three samples before the pull are too few to measure the difference in enemies hit; the simulator's check
+(`live_encounters.holy_wrath_check`, its "before the pull" row) plays it on the recorded pulls instead.
+
 ## Long cooldowns over whole runs, 19 December 2026
 
 `pipeline/cooldown_runs.py` read the 26 combat logs of 1 to 19 December 2026 on the PC: 16 dungeon visits (a new

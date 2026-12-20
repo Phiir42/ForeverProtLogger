@@ -253,9 +253,10 @@ function R.rebuild()
             end
         end
     end
-    -- A profile with an Exorcism or Holy Wrath place uses it against Undead and Demon targets (RotationAdvice.lua).
+    -- A profile with an Exorcism or Holy Wrath place, or Holy Wrath before the pull, uses it against Undead and Demon
+    -- targets (RotationAdvice.lua).
     for _, profile in ipairs(source) do
-        for field, name in pairs({ exorcism = EXORCISM, holy_wrath = HOLY_WRATH }) do
+        for field, name in pairs({ exorcism = EXORCISM, holy_wrath = HOLY_WRATH, holy_wrath_before = HOLY_WRATH }) do
             if profile[field] and base.spells[name] and (not book or book[name]) then
                 spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
             end
@@ -285,6 +286,13 @@ function R.rebuild()
         end
         table.sort(new)
     end
+    -- The pack sizes whose check prefers Holy Wrath cast before the pull, for the line before a pull (R.wrathBefore).
+    local before = {}
+    for _, profile in ipairs(profiles) do
+        if profile.kind == "pack" and profile.holy_wrath_before then
+            before[#before + 1] = profile.label
+        end
+    end
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
@@ -292,6 +300,7 @@ function R.rebuild()
         ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
         zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes, prepull_seal = base.prepull_seal,
         prepull_bands = base.prepull_bands, dungeon_tips = base.dungeon_tips,
+        wrathBefore = #before > 0 and table.concat(before, ", ") or nil,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     if R.cleanseOverlay and R.cleanseOverlay.started then pcall(R.cleanseOverlay.refresh) end

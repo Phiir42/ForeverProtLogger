@@ -53,6 +53,18 @@ def band_lines(band):
     return list(lines(band["event"])) if band.get("event") else []
 
 
+def typed_note(check):
+    """How a check typed its enemies (live_encounters.typed_cases), or nothing for a result saved before it did."""
+    if check.get("typed") == "logged":
+        return f" (pulls with a logged eligible enemy; {check['eligible']:.0%} of their enemies eligible)"
+    if check.get("typed") == "target":
+        return (f" (pulls with a logged eligible enemy, your target taken as eligible; {check['eligible']:.0%} of "
+                f"their enemies eligible)")
+    if check.get("typed") == "assumed":
+        return " (no logged eligible enemy: every enemy assumed eligible, an upper bound)"
+    return ""
+
+
 def row_line(label, r):
     """One measured order of a check: damage taken, lowest health and survival cost where known, mana and threat."""
     low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
@@ -81,15 +93,18 @@ def check_lines(checks):
     if exorcism:
         labels: tuple[str, ...] = ("Without Exorcism", "Exorcism early", "Exorcism last")
         yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
-               f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
+               f"each{typed_note(exorcism)}: "
+               + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
         for label, r in zip(labels, exorcism["rows"]):
             yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     wrath = checks.get("holy_wrath")
     if wrath:
-        labels = ("Without Holy Wrath", "Holy Wrath first", "Holy Wrath early", "Holy Wrath last")
+        labels = ("Without Holy Wrath", "Holy Wrath first", "Holy Wrath early", "Holy Wrath last",
+                  "Holy Wrath before the pull")
         yield (f"Holy Wrath against Undead and Demon enemies, {wrath['pulls']} pulls with {wrath['runs']} trials "
-               f"each: " + ("left out." if wrath["place"] is None else f"{wrath['place']}."))
+               f"each{typed_note(wrath)}: " + ("left out" if wrath["place"] is None else wrath["place"])
+               + ("; cast before the pull." if wrath.get("before") else "."))
         for label, r in zip(labels, wrath["rows"]):
             yield row_line(label, r)
     justice = checks.get("justice")
@@ -116,7 +131,8 @@ def check_lines(checks):
     if turn:
         labels = ("Without Turn Undead", "Turn Undead first", "Turn Undead last",
                   f"Turn Undead under {LOW_HEALTH:.0%} health")
-        yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials each: "
+        yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials "
+               f"each{typed_note(turn)}: "
                + ("left out." if turn["place"] is None else f"{turn['place']}."))
         for label, r in zip(labels, turn["rows"]):
             yield row_line(label, r)

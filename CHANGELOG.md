@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.154 (2026-12-19)
+
+- Holy Wrath can be cast before the pull. The pull simulator plays a cast made before the pull
+  (`Start.holy_wrath_before`): it lands on the Undead and Demon enemies there as the pull opens, with no pushback and
+  no swing during the cast, needs and costs its mana and starts its cooldown. The PC's Holy Wrath check compares it
+  with the three places in the order on pack sizes (not bosses). When it wins, the table marks the pack size with
+  `holy_wrath_before` and keeps the best place in the order for combat, and the panel suggests Holy Wrath before
+  the pull against an Undead or Demon target, after the seal and before the opening Judgement, also beside the
+  dungeon's prepull seal, when the mana covers the seal, Holy Wrath and the Judgement. With a pack size chosen in
+  settings only that size's own result counts. The row casting it before the pull keeps the order's best place for
+  later casts and counts the cast time in the pull. `tools/holy_wrath_casts.py` lists each logged cast against the
+  pushback rule.
+- The Holy Wrath, Exorcism and Turn Undead checks count only the enemies whose logged creature ID is listed as
+  Undead or Demon (`config/creature_types.txt`) and play only the pulls with one; a band with none still assumes
+  every enemy eligible, and the report says which. Exorcism, a spell on your target that the addon adds only while
+  the target is eligible, keeps every enemy of those pulls eligible. A simulated pull counts at least one global
+  cooldown (1.5 s), so an opening cast that kills at once still compares. The range answer that tells a hidden
+  Undead or Demon target uses the learned Exorcism rank when no profile places Exorcism.
+
 ## 0.5.153 (2026-12-19)
 
 - A use effect with a cooldown of 5 minutes or more is no longer counted as saved for bosses. Gear scores and the

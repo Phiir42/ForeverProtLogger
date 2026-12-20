@@ -383,6 +383,20 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(table["profiles"][0]["holy_wrath"], "last")
         self.assertEqual(table["spells"][pull_rules.HOLY_WRATH], dict(spell_id=2812, cooldown=60, gcd=True, cost=580))
 
+    def test_addon_data_carries_holy_wrath_before_the_pull_with_or_without_a_place(self):
+        result = dict(zone="Maraudon", level=51, snapshot=218, combat_levels=[50], profiles={
+            "2-4 attackers": dict(priority=[rr.JUDGE], reserve=False, pulls=[], holy_wrath_before=True),
+            "5+ attackers": dict(priority=[rr.JUDGE], reserve=False, pulls=[], holy_wrath="early",
+                                 holy_wrath_before=True)})
+        spells = {rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
+                  pull_rules.HOLY_WRATH: dict(spell_id=2812, cooldown=60, gcd=1.5, duration=None, mana_cost=580)}
+        table = rd.addon_data(result, dict(character=dict(guid="Player-1")), spells)
+        by = {p["label"]: p for p in table["profiles"]}
+        self.assertTrue(by["2-4 attackers"]["holy_wrath_before"])
+        self.assertNotIn("holy_wrath", by["2-4 attackers"])
+        self.assertEqual((by["5+ attackers"]["holy_wrath"], by["5+ attackers"]["holy_wrath_before"]), ("early", True))
+        self.assertIn(pull_rules.HOLY_WRATH, table["spells"])
+
     def test_execute_and_consecration_use_observed_target_lifetimes(self):
         target = dict(first=0, last=3, death=3, health=[dict(t=2, hp=10, max_hp=100)])
         trace = dict(length=4, targets={"a": target, "b": {**target, "first": 1, "last": 4, "death": None,

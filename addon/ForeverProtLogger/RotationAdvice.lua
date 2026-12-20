@@ -45,7 +45,8 @@ for _, id in ipairs({
 -- range answer, same 30 yards, was plain, so the nil comes from the target's type, not its distance. Holy Strike's
 -- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull.
 local function exorcismReach(d)
-    local rule = d and d.spells[EXORCISM]
+    -- Without an Exorcism place the rebuilt spells lack it; the learned rank still answers for Holy Wrath.
+    local rule = d and d.spells[EXORCISM] or (R.book and R.book[EXORCISM])
     local id = type(rule) == "table" and rule.spell_id
     if not plainNumber(id) then return false end
     local answer = call("exorcism_range", C_Spell and C_Spell.IsSpellInRange, id, "target")
@@ -854,6 +855,23 @@ local function nextCasts(profile, d, now, c, forced)
     return pick
 end
 
+-- Holy Wrath from up to 20 yards before a pull, when the PC's check prefers that cast on Undead and Demon packs
+-- (live_encounters.holy_wrath_check "before", Rotation.lua R.d.wrathBefore): out of combat no hit sets the cast back.
+-- Returns the spell and the reason, or nil. A boss profile gets nothing: the boss band never measures the cast, and a
+-- boss with adds opens Crusader, Judgement, Fury. Before a pull of unknown size any pack size's result counts.
+function R.wrathBefore(d, now, profile)
+    local rule = not R.pull and d.wrathBefore and profile.kind ~= "boss" and d.spells[HOLY_WRATH]
+    -- A pack size chosen in settings is known, so only its own result counts.
+    local chosen = settings().profile
+    if chosen and chosen ~= "auto" and chosen ~= "boss" and not profile.holy_wrath_before then return end
+    if not rule or usable(rule) == false or onCooldown(HOLY_WRATH, rule, now) then return end
+    -- When the usable reading is hidden, a readable mana below the known cost still rules it out.
+    local mana = call("wrath_mana", UnitPower, "player", 0)
+    if plainNumber(mana) and rule.cost and mana < rule.cost then return end
+    if not hasTarget() or not exorcismTarget(d) then return end
+    return HOLY_WRATH, "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
+end
+
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
@@ -879,6 +897,11 @@ function R.pick(profile, d, now)
                 return name
             end
         end
+    end
+    local wrath, why = R.wrathBefore(d, now, profile)
+    if wrath then
+        R.reason = why
+        return wrath
     end
     local hold
     pkDesired = nil
