@@ -2,6 +2,16 @@
 
 ## 2026-12-20
 
+- After each finished run, `after_run.py --auto` now also finds where your casts and the advice disagreed
+  (`pipeline/play_disagreements.py`, `pipeline/disagreement_report.py`). Each pull is replayed with your casts; at
+  each cast and each moment a cooldown sat ready past your median reaction, the advice is asked what it would cast
+  in that state without casting it. Disagreements of one kind, pull size and pair of spells form a pattern, valued
+  by replaying its pulls with only those moments changed, and judged equivalent, simulator error, missing
+  information, likely improvement or cannot conclude from the trial noise, the replay's error against the log on
+  the same pulls, the log's facts at each moment and the mana carried to later pulls. The three largest go into the
+  after-run report; `inputs/auto/disagreements.md` also lists the patterns and replay errors that recur over runs.
+  `after_run.py --disagreements` reruns one run. The advice-alone table now shows the after-run figure with and
+  without your reaction time and the pulls you never acted in.
 - The scheduled-work machinery is retired. `tools/coordinator.py` keeps `status`, `pause`, `resume` and the
   reviewer availability check `review-check`; the scheduled dispatch (`delegate`, `claim`, `extend`, `checkpoint`,
   `finish`), the local Codex worker and the optional task records (`interactive`, `interactive-finish`) are gone.

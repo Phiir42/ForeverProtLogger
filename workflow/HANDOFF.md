@@ -8,6 +8,24 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Your play against the advice, 20 December 2026 (PR 456)
+
+- The replay casts recorded casts whether or not the mana is there, so a pattern that spends mana early overstates
+  its gain; such patterns are marked simulator error (`play_disagreements.SHORT`). A replay that drops or delays the
+  casts the mana can't pay for would price them, and with them the 5+ attacker Seal of Fury patterns that top the
+  Sunken Temple list.
+- The probe asks the advice in the replay's state without spending: an off-global-cooldown Judgement and a
+  following Seal of Fury can be asked together with less mana than both cost (review 4, Maraudon fixture pull 8 at
+  8.1 s; no disagreement came of it). Subtracting the earlier pick's cost before the next query would close it.
+- The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
+  between pulls are not modelled beyond that.
+- Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
+  need the job's own files damaged by hand): if a run's disagreement file is deleted or truncated after a job that
+  analysed it ended and before the watcher's next look, the watcher treats the returning work as the work that job
+  ended on and doesn't start it until something else changes (`after_run_job.AfterRunJob.ended_on`). Recording
+  whether the ended job left that work unfinished would close it. Review 9 also suggested showing a measured zero
+  replay damage or block count in the report and reusing loaded run files within one watcher look.
+
 ## Tooltips without their spell text, 20 December 2026
 
 The PC fills item tooltips that a login snapshot took before the client had loaded their spell text

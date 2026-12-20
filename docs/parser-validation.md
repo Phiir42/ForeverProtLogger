@@ -8,6 +8,56 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Your casts against the advice in Sunken Temple, 20 December 2026
+
+Run on the PC from the 18 December Sunken Temple log (65 pulls, levels 53 and 54, grouped with a healer) with
+`pipeline/play_disagreements.py` at PR 456's head, 20 trials a replay, `TZ=America/New_York`, `PYTHONHASHSEED=0`
+(`after_run.py --disagreements 2026-12-18T19:39:52 "The Temple of Atal'Hakkar"`, 26 s). The after-run report's tip
+"cast Holy Shield 0.7 more per pull on single enemies: threat +48%" is the band's mean advice threat over the mean
+threat of your casts' replay. The table splits it.
+
+| Single enemies (11 pulls) | Threat, advice against your casts' replay |
+|---|---:|
+| All 11 pulls, advice pressed at once (the after-run figure) | +48% |
+| Without the 3 pulls you never acted in (5 s windows with no cast, swing or hit by you) | +43% |
+| Advice delayed by your median reaction (0.12 s) | +36% |
+| Advice not before your first action | +36% |
+
+Pulls 73 and 74 (Morphaz) and 77 (Shade of Eranikus) are the three without action: the advice casts about 730 threat
+and spends about 480 mana each at a target that never reached you. On the 8 real single-enemy pulls your casts'
+replay reads threat 11% under the log (median; 0.73 to 1.49 a pull), 4 of the 8 opened under 30% mana (you used
+Seal of Wisdom there), and the per-pull replay charges no mana to later pulls. The advice also casts more of
+everything: Holy Strike +4.9, Judgement +5 and Seal of Fury +4 over the band. None of the single-enemy targets has a
+death event in the log, so their lifetimes are taken from the last event that names them.
+
+| Pull size | Pulls (no action) | At once | After reaction | From first action | Taken, after reaction | Mana left a pull |
+|---|---|---:|---:|---:|---:|---:|
+| 2-4 attackers | 13 (0) | +5% | +2% | +2% | -12% | +85 |
+| 1 attacker | 11 (3) | +48% | +36% | +36% | -15% | -10 |
+| 5+ attackers | 34 (0) | +17% | +15% | +15% | -7% | -681 |
+| Single boss | 7 (0) | +8% | +6% | +5% | -7% | +331 |
+
+Your casts' replay against the log on the same casts (replay / log): Holy Shield 0.99, Consecration 1.03, Holy
+Strike 1.00, Seal of Fury 1.00, blocks 1.03, Retribution Aura 1.18, Hammer of Wrath 1.16.
+
+The tips "Consecration less, Holy Shield more" on 2-4 attacker and boss pulls don't hold up decision by decision:
+Consecration in place of Holy Shield is equivalent within tolerance and trial noise in 5+ (30 moments), 2-4 (5) and
+boss pulls (3); dropping Consecration with nothing in its place loses 15% (2-4) and 11% (boss) threat and keeps
+1,952 and 2,606 mana, which would have lifted later pulls you opened under 30% (5 of them for the 2-4 pattern). The
+largest disagreements are all on 5+ attacker pulls (effects summed over the pattern's pulls, same dice):
+
+| Pattern | Moments (pulls) | Threat | Taken | Mana left | Verdict |
+|---|---|---:|---:|---:|---|
+| Seal of Fury where you cast nothing | 56 (14) | +5% (noise ±1,644) | -4% | -11,447 | simulator error: 1.7 of your later casts a pull left without mana |
+| Holy Shield where you cast nothing | 52 (30) | +2% (±2,930) | -1% | -2,533 | missing information: opens 9 later pulls under 30% |
+| Seal of Fury where you cast Holy Strike | 28 (16) | +4% (±2,040) | -4% | -8,063 | simulator error: 1.3 later casts a pull left without mana |
+
+Over the 65 patterns: 28 equivalent, 17 simulator error, 13 missing information, 4 cannot conclude, 3 likely
+improvement (Holy Shield in place of Holy Strike on 2-4 attacker and boss pulls, Holy Strike in an unused moment on
+boss pulls; each 3 to 7 moments, +3 to +4% threat). The replay casts recorded casts whether or not the mana is there,
+so a change that spends mana early overstates its gain; a replay that drops or delays casts the mana can't pay for
+would price those patterns.
+
 ## Item tooltips without their spell text, 20 December 2026
 
 Read on the PC from the save copy, `snapshot-archive.json.xz` (snapshots 50 to 310: 81 whole, 180 slimmed) and

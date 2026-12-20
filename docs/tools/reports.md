@@ -276,7 +276,7 @@ minutes after its last pull. For each run without a report, `holdout_runs.run_ro
 the projections and the logged boss spells at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
 its earlier pulls otherwise) and the planner's near-level pulls with the installed advice, against the run's own
 pulls played the same way and again with other seeds. The log's pulls are replayed with your casts and with the
-advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core.
+advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core (26 s on the PC at four cores).
 
 `inputs\auto\after-run.md` holds the newest report: per pull-size band the log, the run's own pulls, the forecast
 and the planner for damage taken per second, lowest health, threat per second, the share of the healer's mana pool
@@ -310,6 +310,41 @@ On its first start the job reports runs finished in the last day only; `after-ru
 
 `--pending` lists the finished runs without a report, `--auto` reports them, newest first, and `--summary` prints
 the report of a row file again.
+
+## Where your play and the advice disagreed (`after_run.py --disagreements`)
+
+After its own reports, `after_run.py --auto` analyses each reported run with `pipeline/play_disagreements.py`. Each
+of the log's pulls is replayed with your casts, and at each moment you cast something and each moment a cooldown of
+yours sat ready past your own median reaction time, the installed advice is asked what it would cast in the replay's
+state then (your mana, cooldowns, seal, Holy Shield's charges, the enemies alive); nothing it answers is cast.
+Disagreements of the same kind (you cast another spell, you cast nothing, or you cast a spell where the advice casts
+nothing), pull size and pair of spells form a pattern, valued by replaying each of its pulls with only those moments
+changed and the same dice. The run's file records each pull's log values, your casts' replay, the advice alone
+three ways (at once as the after-run figure presses it, after your reaction, and not before your first action), the
+log's facts at each moment, the damage of each source in your casts' replay against the log, and each pattern's
+effect, trial noise, evidence and verdict: equivalent, simulator error, missing information, likely improvement or
+cannot conclude. The method and its limits are in the module's docstring.
+
+The run's section is added to its after-run report, and `inputs\auto\disagreements.md` holds the newest run's
+findings, the patterns that appeared in two or more runs with their verdicts, and the damage sources the replay
+values more than 10% off the log in the same direction in every run. Each run's file is
+`inputs\auto\disagreements\<session>_<dungeon>.json`. A run is pending once its after-run row file exists; one that
+fails three times, or whose log has no replayable pull, is skipped (`disagreements\state.json`). The watcher starts the
+job for a pending analysis even when no after-run report is pending, and a job stopped before it finished publishing
+(each run file's hash goes into the state file last) publishes again at its next start. A job that ends by itself
+with the same work left (a file it can't write) isn't started again until that work changes. A run analysed again
+replaces its section in the after-run report; unchanged runs are not rewritten. The 65 pulls of the Sunken Temple run took 26 s on the PC.
+
+```powershell
+.venv\Scripts\python pipeline\after_run.py --disagreements 2026-12-18T19:39:52 "The Temple of Atal'Hakkar"
+.venv\Scripts\python pipeline\after_run.py --disagreements
+```
+
+`--disagreements` with a session key and a zone writes that run's file again and rebuilds `disagreements.md`; with
+nothing after it, it only rebuilds the report from the run files. The mana a pattern spends or keeps is carried to
+later openings until one you opened at 98% or more; a shortfall is capped at what each opening held (taken as made
+up by waiting) and kept mana at a full bar. Patterns with fewer than three instances or two pulls rank after the
+rest, so one pull's chance doesn't fill the top three.
 
 ## Advisor duration checks
 

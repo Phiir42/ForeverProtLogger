@@ -14,6 +14,10 @@ Outputs, under inputs/auto: after-run/rows/<session>_<zone>.json (holdout_runs r
 stat's error in Stamina equivalents measured on every row file, which encounter_scores uses for the gear score
 margins in place of its constants.
 
+After its own reports, --auto runs disagreement_report.auto: for each reported run, where your casts and the advice
+disagreed, what each disagreement was worth in the replay and how far the log supports it (play_disagreements.py),
+written to disagreements/<session>_<zone>.json and disagreements.md and added to the run's summary.
+
 The background refresh (fpl_refresh.py --watch) starts `after_run.py --auto` while no save waits to be built and
 stops it when one arrives; the next quiet moment starts it again.
 """
@@ -23,6 +27,7 @@ from pathlib import Path
 import sys
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import disagreement_report
 from pipeline.run_predictions import WORK, auto, pending, summary
 
 
@@ -31,6 +36,8 @@ def main():
     ap.add_argument("--auto", action="store_true", help="report every finished run that has no report yet")
     ap.add_argument("--pending", action="store_true", help="list the finished runs that have no report yet")
     ap.add_argument("--summary", type=Path, help="print the summary of a row file in after-run/rows")
+    ap.add_argument("--disagreements", nargs="*", metavar="SESSION ZONE",
+                    help="rebuild disagreements.md; with a session key and zone, analyse that run first")
     args = ap.parse_args()
     if args.pending:
         for r in pending():
@@ -40,10 +47,29 @@ def main():
             if (WORK / "weight-errors.json").is_file() else None
         for row in json.loads(args.summary.read_text(encoding="utf-8"))["rows"]:
             print(summary(row, errors))
+    elif args.disagreements is not None:
+        disagreements(args.disagreements)
     elif args.auto:
-        sys.exit(0 if auto() is not None else 1)
+        reported = auto()
+        disagreement_report.auto()
+        sys.exit(0 if reported is not None else 1)
     else:
         ap.print_help()
+
+
+def disagreements(given):
+    """Rebuild disagreements.md and add missing after-run sections, after analysing the run named by [session, zone]
+    when given."""
+    if given and len(given) != 2:
+        sys.exit("--disagreements takes a session key and a zone, or nothing")
+    if given:
+        from pipeline import fpl_common
+        sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+        doc = disagreement_report.run_file(dict(session=given[0], zone=given[1]), fpl_common.load_constants(), sessions)
+        print("no replayable pull" if doc is None else f"analysed {len(doc['pulls'])} pulls")
+    disagreement_report.publish()
+    dr = disagreement_report
+    print(dr.WORK / dr.REPORT if dr.run_paths() else "no run files")
 
 
 if __name__ == "__main__":

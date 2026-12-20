@@ -21,6 +21,8 @@ class AfterRunJob:
         self.work: Path = work
         self.proc: subprocess.Popen[bytes] | None = None
         self.looked: float = -self.LOOK_S
+        self.launched: object = None   # disagreement_report.due_key of the job started for that work alone
+        self.ended_on: object = None   # due_key of a job that ended by itself: not started again for the same work
 
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -41,15 +43,25 @@ class AfterRunJob:
         except subprocess.TimeoutExpired:
             proc.kill()
         self.proc = None
+        self.launched = None     # stopped for a save, not ended: the same work starts again
 
     def start_if_due(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
         if self.running() or now - self.looked < self.LOOK_S:
             return False
         self.looked = now
-        from pipeline import run_predictions
+        if self.proc is not None:            # the last job ended by itself
+            self.ended_on, self.proc = self.launched, None
+        from pipeline import disagreement_report, run_predictions
+        key = None
         if not run_predictions.pending(self.work):
-            return False
+            key = disagreement_report.due_key(self.work)
+            if key is None:
+                self.ended_on = None        # the work was done; if it returns, it is new
+                return False
+            if key == self.ended_on:
+                return False
+        self.launched = key
         log = self.work / "after-run.log"
         out = log.open("ab")
         self.proc = subprocess.Popen([PY, str(ROOT / "pipeline" / "after_run.py"), "--auto"], cwd=ROOT, stdout=out,
