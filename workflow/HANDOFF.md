@@ -8,6 +8,15 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Tooltips without their spell text, 20 December 2026
+
+The PC fills item tooltips that a login snapshot took before the client had loaded their spell text
+(`pipeline/item_texts.py`, [parser validation](../docs/parser-validation.md)). The addon still stores such a snapshot
+as complete: `Snap.itemRecord` retries only on "Retrieving item information". Next, if Chris assigns it: treat a bare
+"Set:" line as not loaded and retry for a few seconds (snapshot 282 was complete 12 s after the blank 281), and
+compare a tooltip with the addon's archived text of the same item to catch a missing Equip line. The in-game estimate
+for items outside the table (`ItemEstimate.lua`) reads live tooltips and is not covered by the PC fill.
+
 ## Holy Wrath before the pull, 19 December 2026 (PR 438)
 
 Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts.

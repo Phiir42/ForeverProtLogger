@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-20
+
+- Gear scores keep set bonuses and item effects when a snapshot's tooltips came back before their spell text loaded.
+  On such logins each set bonus line reads a bare "Set:" and Equip, Use and Chance on hit lines that quote a spell are
+  missing, so snapshot 310 counted no Krol'dok bonus and no effect of Girdle of Extracted Answers, Jewel of the Guard
+  Captain or Chained Essence of Eranikus. The item records now take the missing lines from the most complete text the
+  addon archived for the same item (`pipeline/item_texts.py`, matched without the link level), and bare set lines the
+  archive can't fill from the item catalog's set bonuses with their piece counts. The game's colours still say which
+  bonuses are on. A filled record carries `tooltip_filled`. The saved snapshot and its archive stay as saved.
+  Krol'dok Resolve is also recognised by its set and piece count, since the catalog's text reads "14 to 23".
+
 ## 0.5.154 (2026-12-19)
 
 - Holy Wrath can be cast before the pull. The pull simulator plays a cast made before the pull
