@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import sys
 import time
@@ -278,17 +279,32 @@ def github_token() -> str | None:
     return fields.get("password") or None
 
 
+def tls_context() -> ssl.SSLContext:
+    """The TLS context for GitHub's API: the certificate chain and host name are checked by the operating system's
+    verifier (truststore; CryptoAPI on Windows), else by Python's standard context, which checks both too.
+    Windows installs a trusted third-party root only when its own verifier first needs it, and Python's OpenSSL reads
+    the roots already installed, so a server that moves to a root this PC has not used fails under OpenSSL with
+    "unable to get issuer certificate" until something else on the PC asks Windows for that root. truststore asks."""
+    try:
+        import truststore
+    except ImportError:   # before the service has installed a requirements.lock that pins it
+        return ssl.create_default_context()
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def check_runs(owner: str, repo: str, sha: str, token: str | None = None) -> list[dict]:
     """Every check run GitHub reports for commit sha (the latest run of each name), reading all pages."""
     runs: list[dict] = []
     page = 1
+    context = tls_context()
     while True:
         api = (f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs"
                f"?per_page={CI_PAGE}&page={page}")
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "ForeverProtLogger-service"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=CI_TIMEOUT_S) as response:
+        with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=CI_TIMEOUT_S,
+                                    context=context) as response:
             found = json.load(response).get("check_runs") or []
         runs += found
         if len(found) < CI_PAGE or page >= CI_MAX_PAGES:

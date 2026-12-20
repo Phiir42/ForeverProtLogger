@@ -83,7 +83,8 @@ class ScorePipeline(unittest.TestCase):
             rotation.write_text("FPLRotationInstalled = true\n", encoding="utf-8")
             advice = self.score_file.with_name("AdviceData.lua")
             advice.write_text("FPLAdviceInstalled = true\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
+            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(ROOT / "tools" / "deploy.ps1"),
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation), "-AdviceData", str(advice)],
                            capture_output=True, check=True)
