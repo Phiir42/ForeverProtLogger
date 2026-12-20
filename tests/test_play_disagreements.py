@@ -187,6 +187,13 @@ class VerdictTest(unittest.TestCase):
         inst = pd.Instance("idle", None, "Holy Shield", 3.0, facts=dict(swinging=True, utility=[]))
         self.assertEqual(pd.flags(inst), [])
 
+    def test_casts_the_replay_forces_without_mana_are_a_simulator_error(self):
+        it = item(dict(threat=3000.0), short=4.0)          # 1 cast a pull short of mana over 4 pulls
+        out = pd.verdict(it, {})
+        self.assertEqual(out[0], "simulator error")
+        self.assertIn("without the mana", out[1])
+        self.assertEqual(pd.verdict(item(dict(threat=3000.0), short=1.0), {})[0], "likely improvement")
+
     def test_flagged_instances_are_missing_information(self):
         it = item(dict(threat=3000.0), flagged=dict(reasons={"not swinging": 6}, share=0.75))
         self.assertEqual(pd.verdict(it, {})[0], "missing information")
@@ -287,7 +294,8 @@ class PublishTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.work = Path(self.tmp.name)
         dr.folder(self.work).mkdir(parents=True)
-        (self.work / "after-run").mkdir()
+        (self.work / "after-run" / "rows").mkdir(parents=True)
+        (self.work / "dungeon-history.json").write_text(json.dumps(dict(sessions={})), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -306,10 +314,30 @@ class PublishTest(unittest.TestCase):
         md = self.work / "after-run" / f"{name}.md"
         md.write_text("# After the run\n")
         self.assertTrue(dr.due(self.work))
-        with mock.patch.object(dr.rp, "write_index"):
-            dr.publish(self.work)
+        dr.publish(self.work)
         self.assertIn(dr.HEADING, md.read_text())
         self.assertTrue((self.work / dr.REPORT).exists())
+        self.assertFalse(dr.due(self.work))
+
+    def test_nothing_is_due_without_the_history(self):
+        # The job reads dungeon-history.json before it publishes; starting it without one fails every time.
+        doc = run_doc()
+        (dr.folder(self.work) / f"{dr.run_id(doc['session'], doc['zone'])}.json").write_text(json.dumps(doc))
+        (self.work / "dungeon-history.json").unlink()
+        self.assertFalse(dr.due(self.work))
+
+    def test_an_index_older_than_a_run_report_is_due_and_rebuilt(self):
+        doc = run_doc()
+        name = dr.run_id(doc["session"], doc["zone"])
+        (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(doc))
+        md = self.work / "after-run" / f"{name}.md"
+        md.write_text("# After the run\n")
+        dr.publish(self.work)
+        index = self.work / "after-run.md"
+        self.assertIn(dr.HEADING, index.read_text())
+        os.utime(index, (1, 1))                    # stopped between the section and the index
+        self.assertTrue(dr.due(self.work))
+        dr.publish(self.work)
         self.assertFalse(dr.due(self.work))
 
 

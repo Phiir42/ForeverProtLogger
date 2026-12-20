@@ -356,28 +356,35 @@ def append_section(doc, work=WORK):
 
 
 def due(work=WORK):
-    """Whether the after-run job has disagreement work left: a pending run, or a run file whose report section or
-    disagreements.md was not written (the job was stopped between the two)."""
+    """Whether the after-run job has disagreement work left: a pending run, or a run file whose report section,
+    disagreements.md or after-run.md was not written (the job was stopped part way). False while
+    dungeon-history.json can't be read, since the job reads it before anything else."""
     try:
         if pending(work):
             return True
-    except (OSError, ValueError, KeyError):   # no history yet: only the run files can be due
-        pass
+    except (OSError, ValueError, KeyError):
+        return False
     paths = run_paths(work)
     if not paths:
         return False
-    report = work / REPORT
-    if not report.exists() or report.stat().st_mtime < max(p.stat().st_mtime for p in paths):
+    if _older(work / REPORT, paths) or _older(work / "after-run.md", list(rp.folder(work).glob("*.md"))):
         return True
     return any(_section_missing(doc, work) for doc in load_runs(work))
 
 
+def _older(path, sources):
+    """Whether `path` is missing or older than any of `sources`."""
+    if not sources:
+        return False
+    return not path.exists() or path.stat().st_mtime < max(p.stat().st_mtime for p in sources)
+
+
 def publish(work=WORK):
-    """Write every run file's after-run section that is missing, rebuild after-run.md when one was added, and
-    rebuild disagreements.md. Run after the analyses, and again at the next start if the job was stopped first."""
-    added = [append_section(doc, work) for doc in load_runs(work)]
-    if any(added):
-        rp.write_index(work)
+    """Write every run file's after-run section that is missing, then rebuild after-run.md and disagreements.md.
+    Run after the analyses, and again at the next start if the job was stopped part way."""
+    for doc in load_runs(work):
+        append_section(doc, work)
+    rp.write_index(work)
     write_report(work)
 
 

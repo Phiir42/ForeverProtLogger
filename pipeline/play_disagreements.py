@@ -24,7 +24,8 @@ Each pattern gets one of five verdicts, in this order (the thresholds are judgem
   equivalent              no measure moves past advice_trials.TOLERANCE and twice its trial noise
   simulator error         the replay values a spell in the pattern differently from your log on the same casts by
                           enough to erase the effect, or the replay of these pulls misses the log by more than the
-                          effect, or the advice loses to your choice in its own replay
+                          effect, or the advice's gain needs SHORT or more casts a pull made without the mana, or
+                          the advice loses to your choice in its own replay
   missing information     the change spends mana (in the replay of the pattern) that, carried to the run's later
                           openings, would have opened one under LOW_MANA or empty; or it keeps mana that would have
                           lifted one you opened under LOW_MANA; or most instances happened where the log cannot say
@@ -74,6 +75,8 @@ LEVEL_MISS = 2.0        # the replay of the pattern's pulls missing the log by t
 MISS_SHARE = 0.25       # ... and by this share of the log's total (a judgement: the per-pull threat error of the
 MISS_POINTS = 0.15      # replay is 3.5-8.4% in docs/parser-validation.md), or by this many points of lowest health
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
+SHORT = 0.5             # added casts a pull that the replay makes without the mana for them before a gain is not
+                        # reachable in game (a judgement; the replay casts recorded and edited casts regardless)
 FULL = 0.98             # a pull opened at this share of maximum or more absorbs an earlier extra spend (optimistic)
 TOP = 3                 # ROADMAP.md milestone 1: the three largest
 # The log's damage names and the simulator's damage sources for the same spell.
@@ -737,7 +740,7 @@ def summarise(pulls, ratios):
                     instances=sum(e["n"] for e in entries), effect={k: round(v, 4) for k, v in eff.items()},
                     base={k: round(v, 1) for k, v in base.items()}, noise={k: round(v, 4) for k, v in noise.items()},
                     log_miss=miss, log_total=log_total, corrected_threat=round(corrected_threat(entries, ratios), 1),
-                    mana_carry=carry,
+                    mana_carry=carry, short=round(sum(e.get("short", 0.0) for e in entries), 2),
                     examples=_examples(entries, pulls_of))
         item["decided"] = deciding(eff, base, noise)
         item["agree"] = _agreement(entries, item["decided"])
@@ -798,6 +801,9 @@ def verdict(item, ratios):
         return "simulator error", (f"the replay of your casts in these pulls misses the log's {measure} by "
                                    f"{_amount(measure, item['log_miss'][measure])}, more than {LEVEL_MISS:g} times "
                                    "the effect")
+    if value > 0 and item.get("short", 0.0) >= SHORT * item["pulls"]:
+        return "simulator error", (f"the replay casts {item['short'] / item['pulls']:.1f} more spells a pull without "
+                                   "the mana for them, which the game would refuse")
     if value < 0:
         if item["mana_carry"]["lifted"] and eff["mana_end"] > 0:
             return "missing information", (f"the advice keeps {eff['mana_end']:.0f} mana, which would have lifted "
