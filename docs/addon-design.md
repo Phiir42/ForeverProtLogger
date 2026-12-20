@@ -133,7 +133,7 @@ after the pull (`meter`, see [Pull](#pull)).
 
 | Command | Action |
 |---|---|
-| `/fpl` or `/fpl status` | Version, snapshots stored, pulls stored, last snapshot time and reason, autolog state and whether the client is logging now, records not yet on disk. |
+| `/fpl` or `/fpl status` | Version and build, snapshots stored, pulls stored, last snapshot time and reason, autolog state and whether the client is logging now, records not yet on disk. |
 | `/fpl help` | List commands. |
 | `/fpl snapshot` | Take a snapshot now. Skipped (with a message naming the matching snapshot) if its hash equals the latest one. |
 | `/fpl snapshot force` | Store it even if unchanged. |

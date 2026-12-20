@@ -491,6 +491,12 @@ class Addon(unittest.TestCase):
     def test_installed_copy_with_its_tables_matches(self):
         self.assertEqual(fs.addon_differs(self.dest, self.src), [])
 
+    def test_the_build_line_deploy_adds_is_not_a_difference(self):
+        # deploy.ps1 writes ## X-Build into the installed .toc only; counting it would deploy again every minute.
+        (self.dest / "ForeverProtLogger.toc").write_text("## Version: 1\n## X-Build: 0123456789ab\nA.lua\n"
+                                                         "ItemScoreData.lua\n", encoding="utf-8")
+        self.assertEqual(fs.addon_differs(self.dest, self.src), [])
+
     def test_a_changed_file_or_version_is_found(self):
         (self.src / "A.lua").write_text("a = 2\n", encoding="utf-8")
         (self.src / "ForeverProtLogger.toc").write_text("## Version: 2\nA.lua\nB.lua\n", encoding="utf-8")

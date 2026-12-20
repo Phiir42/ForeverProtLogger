@@ -2,10 +2,11 @@
 -- client with the mock client tests (pipeline/self_checks.py writes inputs/auto/in-game-checks.md). Nothing is shown
 -- or printed; /fpl debug on prints a one-line summary at logout.
 --
--- A session row (FPLRotationDB.self_checks.sessions, the last SESSIONS logins) holds the version that loaded, the
+-- A session row (FPLRotationDB.self_checks.sessions, the last SESSIONS logins) holds the version and build that
+-- loaded (the build is the commit tools/deploy.ps1 installed from, so builds that share a version stay apart), the
 -- generated tables the client loaded with their snapshot IDs, whether the styled panel attached, and at logout the
 -- client's blocked-action reports and the errors raised in this addon's handlers since login. Each pull row in
--- FPLRotationDB.pulls gains `check`: the panel refreshes, their time in milliseconds (debugprofilestop) and the
+-- FPLRotationDB.pulls gains `check`: the version and build that ran it, the panel refreshes, their time in milliseconds (debugprofilestop) and the
 -- action bar highlight checks (R.glow), where a highlighted button whose slot no longer holds the highlighted spell
 -- counts as wrong.
 local _, ns = ...
@@ -44,7 +45,7 @@ local session
 function SC.begin()
     local checks = store()
     if not checks then return end
-    session = { time = time(), version = core.VERSION, rotation_data = snapshotOf(FPLRotationData),
+    session = { time = time(), version = core.VERSION, build = core.BUILD, rotation_data = snapshotOf(FPLRotationData),
                 gear_scores = snapshotOf(FPLGearScores), advice = snapshotOf(FPLAdvice), view = R.view ~= nil,
                 view_error = R.view_error and tostring(R.view_error):sub(1, 200) or nil, errors_before = errorCount() }
     local list = checks.sessions
@@ -72,7 +73,10 @@ end
 
 -- Pull counters, attached to the pull's row by R.endPull.
 local pull
-function SC.startPull() pull = { refreshes = 0, ms = 0, max_ms = 0, glow_checked = 0, glow_wrong = 0 } end
+function SC.startPull()
+    pull = { version = core.VERSION, build = core.BUILD, refreshes = 0, ms = 0, max_ms = 0, glow_checked = 0,
+             glow_wrong = 0 }
+end
 
 function SC.endPull()
     local p = pull

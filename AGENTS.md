@@ -70,8 +70,8 @@ Workflow:
   [independent review](REVIEW.md) has no unresolved failure. Report what merged without asking for approval.
 - Run PC commands yourself through Remote Control. Only the PC service installs master and rebuilds tables.
   Check `inputs/auto/last-update.md` for installation. Do not pull or deploy manually.
-- Batch addon releases: collect Lua changes into one version per play session rather than one per pull request,
-  so the in-game checks cover a stable build. Read the TOC version on master just before merging a Lua change.
+- Batch addon releases: Lua changes join one pending version until the game has loaded it, so the in-game checks
+  cover a stable version. Merges don't wait for play. The rule is under "Project checks".
 - A refactor must not change results. Compare the outputs of the changed functions, or the generated tables, on
   the same inputs with `PYTHONHASHSEED=0` and `TZ=America/New_York`, and say in the pull request which you ran.
 - A change to the model or the simulator reports the [accuracy benchmark](#accuracy-benchmark) table in its pull
@@ -210,6 +210,13 @@ When you hand over unfinished work, record the branch, revision, test results an
 - The [repository standard](docs/repo-standard.md) says where files go and what each document is for.
 - Say whether a result comes from the mock client or from the Forever client. The Lua mock accepts calls the client
   refuses in combat (secret values), so an addon change is unverified until a self-check or a save shows it.
-- A change to the addon's Lua raises the version in the TOC's `## Version`, the only place it is written (the addon
-  reads it at load; `tests/test_version.py`), and gets a changelog heading with that version. A change to the scripts
-  or model alone gets a dated changelog heading and keeps the version.
+- The TOC's `## Version` is the only place the version is written (the addon reads it at load;
+  `tests/test_version.py`). A change to the addon's Lua joins the version on master and adds its entries under that
+  version's changelog heading, unless the game has already loaded that version; then it raises the version and adds
+  the new heading. Just before merging, read master's TOC and the line at the top of `inputs/auto/in-game-checks.md`
+  on the PC, which says whether the installed version was loaded in game. A version the line doesn't name has not
+  been installed, so it is still pending. A change to the scripts or model alone gets a dated changelog heading and
+  keeps the version.
+- Each self-check names the build that ran it. `tools/deploy.ps1` writes the commit it installs from into the
+  installed TOC as `## X-Build` (with `-modified` when the checkout's addon folder differs from it), and the session
+  and pull rows of `SelfCheck.lua` record it with the version. `/fpl status` shows it.

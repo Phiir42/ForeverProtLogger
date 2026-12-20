@@ -72,6 +72,8 @@ LOCK = "requirements.lock"
 REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
 # The lines deploy.ps1 adds to the toc.
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", service_health.FILE}
+# The metadata line deploy.ps1 adds to the toc: the commit the addon was installed from.
+BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/child_process.py",
@@ -453,7 +455,7 @@ def lines(text: str) -> list[str]:
 
 def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
     """The names of the files deploy.ps1 copies that are missing or different in dest. The installed toc is
-    compared without the table lines deploy.ps1 adds."""
+    compared without the table and build lines deploy.ps1 adds."""
     source = source or ROOT / "addon" / "ForeverProtLogger"
     toc = (source / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
     files = table_install.toc_files(toc)
@@ -462,7 +464,8 @@ def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
     differ = []
     try:
         installed = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
-        if [line for line in lines(installed) if line not in TABLES] != lines(toc):
+        own = [line for line in lines(installed) if line not in TABLES and not line.startswith(BUILD_LINE)]
+        if own != lines(toc):
             differ.append("ForeverProtLogger.toc")
     except OSError:
         differ.append("ForeverProtLogger.toc")

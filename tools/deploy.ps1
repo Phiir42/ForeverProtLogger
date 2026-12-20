@@ -41,6 +41,28 @@ if (Test-Path -LiteralPath (Join-Path $sourceDir 'Bindings.xml') -PathType Leaf)
 # Copy everything into a staging folder beside the installed files first, so a failed copy leaves the installed
 # addon as it was. The renames that follow stay on one volume, and the .toc is replaced last: a /reload between
 # two renames loads the old .toc's file list.
+# The installed .toc names the commit it came from (## X-Build, read by the addon's self-check rows), so two builds
+# with the same version can be told apart. "-modified" marks a checkout whose addon folder differs from that commit.
+# A failed git call installs no build line rather than stopping the deploy.
+$build = $null
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    $commit = (& git -C $repo rev-parse --short=12 HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $commit -match '^[0-9a-f]+$') {
+        $changed = (& git -C $repo status --porcelain --untracked-files=no -- 'addon/ForeverProtLogger' 2>$null |
+                    Out-String).Trim()
+        $build = if ($LASTEXITCODE -eq 0 -and -not $changed) { $commit } else { "$commit-modified" }
+    }
+} catch {
+    $build = $null
+} finally {
+    $ErrorActionPreference = $previous
+}
+if ($build) {
+    $manifest = [regex]::Replace($manifest, '(?m)^## X-Build:.*\r?\n?', '')
+    $manifest = [regex]::Replace($manifest, '(?m)^(## Version:[^\r\n]*)', "`$1$([Environment]::NewLine)## X-Build: $build")
+}
 $staging = Join-Path $Destination '.deploy-staging'
 if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 $null = New-Item -ItemType Directory -Path $staging

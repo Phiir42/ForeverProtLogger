@@ -34,7 +34,8 @@ function Cmd.help()
 end
 
 function Cmd.status()
-    U.say(string.format("v%s (schema %d), debug %s", VERSION, SCHEMA_VERSION, DB.debug and "on" or "off"))
+    U.say(string.format("v%s%s (schema %d), debug %s", VERSION, C.BUILD and (" build " .. C.BUILD) or "",
+        SCHEMA_VERSION, DB.debug and "on" or "off"))
     for _, issue in ipairs(U.problems()) do print("  |cffff6060" .. issue .. "|r") end
     local s = DB.snapshots[#DB.snapshots]
     print(string.format("  snapshots: %d stored%s", #DB.snapshots,

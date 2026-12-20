@@ -33,7 +33,7 @@ class Checks(unittest.TestCase):
                                                   wrong="Holy Shield in slot 1 highlighted for Consecration"))
         recorder = dict(errors=[dict(where="ADDON_LOADED", msg="attempt to index nil")])
         out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull]), recorder)
-        self.assertEqual(out["Installed version loaded"], ("fail", "loaded 0.5.111, installed 0.5.112"))
+        self.assertEqual(out["Installed addon loaded"], ("fail", "loaded 0.5.111, installed 0.5.112"))
         self.assertEqual(out["RotationData.lua loaded"][0], "fail")
         self.assertEqual(out["Styled panel attached"], ("fail", "boom"))
         self.assertIn("TargetUnit()", out["No action blocked by the client"][1])
@@ -47,11 +47,38 @@ class Checks(unittest.TestCase):
         session = dict(time=1000, version="0.5.112", rotation_data=210, gear_scores=210, view=True)
         installed = dict(INSTALLED, installed_at=dict(version=900, rotation_data=1500, gear_scores=900))
         out = results(dict(self_checks=dict(sessions=[session])), installed=installed)
-        self.assertEqual(out["Installed version loaded"][0], "pass")
+        self.assertEqual(out["Installed addon loaded"][0], "pass")
         self.assertEqual(out["RotationData.lua loaded"][0], "waiting")
         self.assertIn("/reload", out["RotationData.lua loaded"][1])
         # Installed before the session began and still not loaded: the client did not load it.
         self.assertEqual(out["ItemScoreData.lua loaded"][0], "fail")
+
+    def test_builds_that_share_a_version_are_told_apart(self):
+        # Lua changes join one version until it is loaded in game, so the version alone no longer names the build.
+        stamped = dict(INSTALLED, build="bbbbbbbbbbbb", installed_at=dict(version=900))
+        older = dict(time=1000, version="0.5.112", build="aaaaaaaaaaaa", rotation_data=216, gear_scores=216, view=True)
+        out = results(dict(self_checks=dict(sessions=[older])), installed=stamped)
+        self.assertEqual(out["Installed addon loaded"],
+                         ("fail", "loaded 0.5.112 build aaaaaaaaaaaa, installed 0.5.112 build bbbbbbbbbbbb"))
+        unstamped_row = dict(older, build=None)
+        self.assertEqual(results(dict(self_checks=dict(sessions=[unstamped_row])), installed=stamped)
+                         ["Installed addon loaded"][0], "fail")
+        same = dict(older, build="bbbbbbbbbbbb")
+        self.assertEqual(results(dict(self_checks=dict(sessions=[same])), installed=stamped)
+                         ["Installed addon loaded"], ("pass", "loaded 0.5.112 build bbbbbbbbbbbb"))
+        # an installed copy without a build line compares the version only, as before
+        self.assertEqual(results(dict(self_checks=dict(sessions=[older])))["Installed addon loaded"][0], "pass")
+
+
+class VersionLoaded(unittest.TestCase):
+    def test_says_whether_the_version_was_loaded_in_game(self):
+        sessions = [dict(time=1000, version="0.5.111"), dict(time=2000, version="0.5.112", build="aaaaaaaaaaaa"),
+                    dict(time=3000, version="0.5.112", build="bbbbbbbbbbbb")]
+        line = sc.version_loaded(sessions, "0.5.112")
+        self.assertIn("Addon 0.5.112 was first loaded in game on ", line)
+        self.assertIn("(build aaaaaaaaaaaa): the next change to the addon's Lua raises the version.", line)
+        self.assertIn("has not been loaded in game yet", sc.version_loaded(sessions, "0.5.113"))
+        self.assertIn("unknown", sc.version_loaded(sessions, None))
 
 
 class Files(unittest.TestCase):
@@ -67,16 +94,20 @@ class Files(unittest.TestCase):
             tmp = Path(tmp)
             addon = tmp / "ForeverProtLogger"
             addon.mkdir()
-            (addon / "ForeverProtLogger.toc").write_text("## Title: x\n## Version: 0.5.112\nA.lua\n", encoding="utf-8")
+            (addon / "ForeverProtLogger.toc").write_text("## Title: x\n## Version: 0.5.112\n## X-Build: 0123456789ab\n"
+                                                         "A.lua\n", encoding="utf-8")
             (addon / "RotationData.lua").write_text("FPLRotationData = {snapshot_id=216}\n", encoding="utf-8")
             sv = tmp / "ForeverProtLogger.lua"
             sv.write_text('ForeverProtLoggerDB = {["errors"] = {}}\nFPLRotationDB = {["self_checks"] = {["sessions"] = '
-                          '{{["version"] = "0.5.112", ["rotation_data"] = 216, ["view"] = true}}}}\n', encoding="utf-8")
+                          '{{["time"] = 1000, ["version"] = "0.5.112", ["build"] = "0123456789ab", '
+                          '["rotation_data"] = 216, ["view"] = true}}}}\n', encoding="utf-8")
             out = tmp / "in-game-checks.md"
             found = {name: result for name, result, _ in sc.refresh(sv, addon, out)}
-            self.assertEqual(found["Installed version loaded"], "pass")
+            self.assertEqual(found["Installed addon loaded"], "pass")
             self.assertEqual(found["RotationData.lua loaded"], "pass")
-            self.assertIn("| Installed version loaded | pass |", out.read_text(encoding="utf-8"))
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("| Installed addon loaded | pass | loaded 0.5.112 build 0123456789ab |", text)
+            self.assertIn("Addon 0.5.112 was first loaded in game", text)
 
 
 if __name__ == "__main__":

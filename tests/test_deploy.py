@@ -43,6 +43,14 @@ class Deploy(unittest.TestCase):
                             "-ScoreData", str(missing)], capture_output=True, check=True)
             self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-5:], tables)
             self.assertFalse((dest / ".deploy-staging").exists())
+            # the installed .toc names the checkout's commit right after the version, once after two deploys
+            commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True,
+                                    text=True, check=True).stdout.strip()
+            lines = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
+            builds = [line for line in lines if line.startswith("## X-Build:")]
+            self.assertEqual(len(builds), 1, builds)
+            self.assertRegex(builds[0], rf"^## X-Build: {commit}(-modified)?$")
+            self.assertTrue(lines[lines.index(builds[0]) - 1].startswith("## Version:"))
 
 
 class Bindings(unittest.TestCase):
