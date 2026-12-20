@@ -162,6 +162,14 @@ class HolyWrath(unittest.TestCase):
         self.assertEqual(self.before(undead).counts["before_cast"], self.spell.cast_time)
         self.assertNotIn("before_cast", one(self.sheet, undead).counts)
 
+    def test_the_cast_before_the_pull_takes_its_hasted_time(self):
+        # Sixth review of PR 438: the cast in combat is hasted (pull_sim cast_length), so the one before the pull is
+        # too; Sunken Temple's casts took 1.75 s of a 2 s cast.
+        hasted = replace(self.sheet, char=dict(self.sheet.char, SPEED=1.75, W_SPEED=2.0))
+        enc = ps.Encounter(mobs=mobs(1, creature_type="Undead"), max_seconds=5)
+        r = one(hasted, enc, start=ps.Start(hasted.char["MANA"], holy_wrath_before=True))
+        self.assertAlmostEqual(r.counts["before_cast"], self.spell.cast_time * 1.75 / 2.0)
+
     def test_a_zero_second_kill_by_any_opening_cast_still_compares(self):
         # Fifth review of PR 438: an opening Exorcism that kills the only kept pull at once left no elapsed time.
         weak = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=350), max_seconds=120, heal_per_second=0)

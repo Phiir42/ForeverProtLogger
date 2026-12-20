@@ -98,6 +98,7 @@ if TYPE_CHECKING:
         paid: float
         last_spend: float
         wrath_before: bool
+        gcd_scale: float
         mana_gained: dict[str, float]
         wisdom_overflow: float
         ready: dict[str, float]

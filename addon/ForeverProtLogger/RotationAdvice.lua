@@ -865,6 +865,9 @@ function R.wrathBefore(d, now, profile)
     local chosen = settings().profile
     if chosen and chosen ~= "auto" and chosen ~= "boss" and not profile.holy_wrath_before then return end
     if not rule or usable(rule) == false or onCooldown(HOLY_WRATH, rule, now) then return end
+    -- When the usable reading is hidden, a readable mana below the known cost still rules it out.
+    local mana = call("wrath_mana", UnitPower, "player", 0)
+    if plainNumber(mana) and rule.cost and mana < rule.cost then return end
     if not hasTarget() or not exorcismTarget(d) then return end
     return HOLY_WRATH, "Before the pull: hits every Undead and Demon within 20 yards (" .. d.wrathBefore .. ")"
 end

@@ -139,6 +139,26 @@ class RestrictedOpener(StyledBase):
         self.assertIn("Holy Wrath", self.state().sub)
         self.assertEqual(g.errors, [])
 
+    def test_holy_wrath_before_the_pull_needs_its_mana_when_usability_is_hidden(self):
+        # Sixth review of PR 438: with the usable reading hidden, the readable mana decides.
+        g = self.boss(100)
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "2-4 attackers"
+            UnitCreatureType = function() return "Undead" end
+            local usableBefore = C_Spell.IsSpellUsable
+            C_Spell.IsSpellUsable = function(id) if id == 2812 then return nil end return usableBefore(id) end
+            function wrathWith()
+                return r.wrathBefore(d, GetTime(), {kind = "pack", label = "2-4 attackers", holy_wrath_before = true})
+            end
+        """)
+        g.setTarget(dict(name="Hidden", classification="elite"))
+        self.assertIsNone(g.G.wrathWith())
+        g.G.power = 600
+        self.assertEqual(g.G.wrathWith()[0], "Holy Wrath")
+        self.assertEqual(g.errors, [])
+
     def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
         g = self.boss(500)
         g.lua.execute("""
