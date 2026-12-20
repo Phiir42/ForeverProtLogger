@@ -20,7 +20,7 @@ class Deploy(unittest.TestCase):
             dest = Path(tmp) / "ForeverProtLogger"
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
+            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"),
                             "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing),
                             "-AdviceData", str(missing)],
                            capture_output=True, check=True)
@@ -39,7 +39,7 @@ class Deploy(unittest.TestCase):
             for name in ("RunReviewData.lua", "ServiceHealthData.lua"):
                 self.assertTrue((dest / name).read_text(encoding="utf-8").startswith("--"), name)
             # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
-            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
+            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
                             "-ScoreData", str(missing)], capture_output=True, check=True)
             self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-5:], tables)
             self.assertFalse((dest / ".deploy-staging").exists())

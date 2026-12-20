@@ -8,6 +8,9 @@
   service could not read CI for PR 456's merge (`unable to get issuer certificate`) for about 20 minutes, until
   Windows added GitHub's new root. Without the package the service uses Python's standard context, which also
   verifies.
+- The tests that run `tools\deploy.ps1` (`test_deploy.py`, `test_score_pipeline.py`) pass `-ExecutionPolicy Bypass`, as
+  the service's own deploy does. On a PC whose PowerShell policy is the Windows default (Restricted) they failed,
+  so the laptop's service rejected PR 456's merge.
 - After each finished run, `after_run.py --auto` now also finds where your casts and the advice disagreed
   (`pipeline/play_disagreements.py`, `pipeline/disagreement_report.py`). Each pull is replayed with your casts; at
   each cast and each moment a cooldown sat ready past your median reaction, the advice is asked what it would cast
