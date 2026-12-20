@@ -100,7 +100,7 @@ def complete_item(item, index, k=None, catalog=None):
         return item
     out = copy.deepcopy(item)
     lines = [ln for ln in out["tooltip"] if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
-    filled = collections.Counter()
+    filled: collections.Counter[str] = collections.Counter()
     if bare and not any(BARE_SET.match(t) for t in good):
         filled["archive"] += _fill_sets(lines, _set_bodies(good))
     if any(BARE_SET.match(ln["l"]) for ln in lines) and item.get("set_id"):
