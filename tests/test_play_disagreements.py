@@ -459,6 +459,27 @@ class PublishTest(unittest.TestCase):
 
 
 class AutoTest(unittest.TestCase):
+    def test_a_damaged_run_file_leaves_its_run_pending(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "after-run" / "rows").mkdir(parents=True)
+            dr.folder(work).mkdir()
+            (work / "dungeon-history.json").write_text(json.dumps(dict(sessions={})), encoding="utf-8")
+            run = dict(session="2026-12-18T19:39:52", zone="Zone", pulls=12, end=0)
+            name = dr.run_id(run["session"], run["zone"])
+            (work / "after-run" / "rows" / f"{name}.json").write_text("{}")
+            (dr.folder(work) / f"{name}.json").write_text("{")
+            with mock.patch.object(dr.rp, "finished_runs", return_value=[run]):
+                self.assertEqual([r["session"] for r in dr.pending(work)], [run["session"]])
+
+    def test_malformed_names_and_ratios_leave_the_recurring_lines(self):
+        good = item(dict(threat=3000.0))
+        good.update(verdict="likely improvement")
+        bad = dict(good, yours=[])
+        runs = [dict(run_doc(session="2026-12-17T19:00:00"), patterns=[bad], spell_ratios={"white": None}),
+                dict(run_doc(), patterns=[good], spell_ratios={"white": dict(replay=1, log=1, ratio=1.0)})]
+        self.assertEqual(dr.recurring_lines(runs)[0], "## Across runs")
+
     def test_a_run_without_a_replayable_pull_is_not_tried_again(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)

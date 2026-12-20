@@ -328,16 +328,18 @@ def _is_pattern(p):
     return (isinstance(p, dict) and isinstance(p.get("band"), str) and isinstance(p.get("kind"), str)
             and isinstance(p.get("verdict"), str) and isinstance(p.get("effect"), dict)
             and isinstance(p.get("base"), dict) and isinstance(p["effect"].get("threat"), (int, float))
-            and isinstance(p["base"].get("threat"), (int, float)) and "yours" in p and "advice" in p)
+            and isinstance(p["base"].get("threat"), (int, float))
+            and all(p.get(k) is None or isinstance(p.get(k), str) for k in ("yours", "advice"))
+            and "yours" in p and "advice" in p)
 
 
 def consistent_ratio_lines(runs):
     by_source = defaultdict(list)
     for doc in runs:
         for s, r in doc["spell_ratios"].items():
-            if r["replay"]:
+            if isinstance(r, dict) and r.get("replay") and isinstance(r.get("ratio"), (int, float)):
                 by_source[s].append(r["ratio"])
-        if doc["block_ratio"].get("ratio"):
+        if isinstance(doc["block_ratio"].get("ratio"), (int, float)):
             by_source["blocks"].append(doc["block_ratio"]["ratio"])
     off = {s: v for s, v in by_source.items() if len(v) >= 2 and len(v) == len(runs)
            and (all(x > 1 + RATIO_OFF for x in v) or all(x < 1 - RATIO_OFF for x in v))}
@@ -357,7 +359,7 @@ def pending(work=WORK, sessions=None):
     if sessions is None:
         sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
     state = _state(work)
-    done = {p.stem for p in run_paths(work)} | set(state.get("empty", []))
+    done = set(_stamps(work)) | set(state.get("empty", []))   # a damaged run file is analysed again
     rows = {p.stem for p in (rp.folder(work) / "rows").glob("*.json")}
     failures = state.get("failures", {})
     return [r for r in rp.finished_runs(sessions, time.time())
