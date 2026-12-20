@@ -58,9 +58,7 @@ class ReviewScript(unittest.TestCase):
         return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, text=True).strip()
 
     def launch(self, agent="claude", mode="", extra=None, check="allow"):
-        extra = ("--interactive", "tooltip-fix") if extra is None else extra
-        if agent == "--cleanup":
-            extra = ()
+        extra = () if extra is None or agent == "--cleanup" else extra
         return subprocess.run([SH, "tools/review.sh", agent, "17", *extra], cwd=self.repo,
                               env=dict(self.env, MODE=mode, CHECK=check), text=True, capture_output=True,
                               timeout=30)
@@ -77,11 +75,10 @@ class ReviewScript(unittest.TestCase):
     def test_pr_number_identifies_an_unregistered_review(self):
         result = self.launch("codex", extra=())
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.check_args(), "review-check codex 17 --interactive pr-17 --fallback-ok")
+        self.assertEqual(self.check_args(), "review-check codex 17 --fallback-ok")
 
-    def test_invalid_and_scheduled_requests_are_rejected(self):
-        for extra in (("--autonomous", "a"), ("--interactive",), ("--autonomous", "a", "--interactive", "b"),
-                      ("--interactive", "a", "--fallback", "x", "--no-fallback")):
+    def test_invalid_and_retired_options_are_rejected(self):
+        for extra in (("--autonomous", "a"), ("--interactive", "a"), ("--fallback", "x", "--no-fallback")):
             with self.subTest(extra=extra):
                 self.assertEqual(self.launch("codex", extra=extra).returncode, 2)
                 self.assert_nothing_started()
@@ -97,20 +94,19 @@ class ReviewScript(unittest.TestCase):
     def test_the_check_hands_an_unaffordable_review_to_the_fallback(self):
         result = self.launch("codex", check="fallback")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.check_args(), "review-check codex 17 --interactive tooltip-fix --fallback-ok")
+        self.assertEqual(self.check_args(), "review-check codex 17 --fallback-ok")
         first = self.first_posted_line()
         self.assertIn("Claude Code CLI", first)
         self.assertIn("reason: the preferred reviewer may not start (codex: week at 100% has no room)", first)
 
     def test_no_fallback_and_a_given_fallback_ask_only_about_the_named_reviewer(self):
-        self.assertEqual(self.launch("codex", extra=("--interactive", "fix", "--no-fallback"),
-                                     check="fallback").returncode, 0)
-        self.assertEqual(self.check_args(), "review-check codex 17 --interactive fix")
+        self.assertEqual(self.launch("codex", extra=("--no-fallback",), check="fallback").returncode, 0)
+        self.assertEqual(self.check_args(), "review-check codex 17")
         self.assertIn("Codex CLI", self.first_posted_line())
-        self.launch("claude", extra=("--interactive", "fix", "--fallback", "Codex is down"))
+        self.launch("claude", extra=("--fallback", "Codex is down"))
         # The stated reason goes to the check so the launch log records it (Codex's review of PR 432). The = form
         # keeps a reason that starts with a dash from being read as an option.
-        self.assertEqual(self.check_args(), "review-check claude 17 --interactive fix --fallback=Codex is down")
+        self.assertEqual(self.check_args(), "review-check claude 17 --fallback=Codex is down")
 
     def first_posted_line(self):
         return (self.home / "posted.md").read_text().splitlines()[0]
@@ -118,8 +114,7 @@ class ReviewScript(unittest.TestCase):
     def test_a_fallback_review_names_its_model_and_reason(self):
         # Chris, 19 December 2026: a same-provider reviewer may stand in when the other provider is unavailable; the
         # posted report records the reviewer's model and the reason.
-        result = self.launch("claude",
-                             extra=("--interactive", "fix", "--fallback", "Codex unavailable"))
+        result = self.launch("claude", extra=("--fallback", "Codex unavailable"))
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.first_posted_line()
         self.assertIn("Claude Code CLI (claude-opus-5-5, medium effort)", first)
@@ -134,7 +129,6 @@ class ReviewScript(unittest.TestCase):
 
     def test_a_fallback_without_a_reason_or_a_stray_argument_is_refused(self):
         for extra in (("--fallback",), ("--fallback", "  "), ("--fallback", "x", "y"), ("--other", "x"), ("x",)):
-            extra = ("--interactive", "fix", *extra)
             with self.subTest(extra=extra):
                 result = self.launch("claude", extra=extra)
                 self.assertEqual(result.returncode, 2, result.stdout)

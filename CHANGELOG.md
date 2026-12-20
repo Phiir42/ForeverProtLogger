@@ -2,6 +2,14 @@
 
 ## 2026-12-20
 
+- The scheduled-work machinery is retired. `tools/coordinator.py` keeps `status`, `pause`, `resume` and the
+  reviewer availability check `review-check`; the scheduled dispatch (`delegate`, `claim`, `extend`, `checkpoint`,
+  `finish`), the local Codex worker and the optional task records (`interactive`, `interactive-finish`) are gone.
+  `tools/usage_meter.py` keeps the readings, today's use and the availability check, and drops the pace, the bands,
+  the weekly ceiling, the period allowances, the autonomous-use attribution and `log start|end`; the summary no
+  longer has a `schedule` section, and `report` lists usage and the last day's review launches. `tools/review.sh`
+  drops `--interactive`, so a review is identified by its pull request number alone. The PC's period log and task
+  ledger stay where they are as history.
 - A pull request that changes Python under `pipeline/`, the PowerShell scripts in `tools/`, `requirements.lock` or the
   test workflow runs the tests on Windows with Python 3.11 and 3.13 before the merge, as master does after it
   (`tools/changed_parts.py`, `windows`). The PC service runs that code on Windows, and a Windows-only failure such as
