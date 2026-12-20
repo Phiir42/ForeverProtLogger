@@ -13,5 +13,6 @@ launches. Other sessions contribute to the totals.
 
 `python tools/coordinator.py status` prints the PC pause and each provider's `available` and `why`, which
 apply the reviewer check. `pause` and `resume` control the PC pause separately from Claude's cloud project.
-The retired scheduled-work records stay on the PC as history (`inputs/auto/usage/periods.jsonl` and the
-task ledger in `.git/fpl-coordinator/`); no command reads or changes them.
+Review launches append to `inputs/auto/usage/periods.jsonl`, which `report` reads. Its older rows from the
+retired scheduled work stay unchanged as history, and so does the task ledger in `.git/fpl-coordinator/`,
+which no command reads.
