@@ -10,8 +10,8 @@ from harness import ADDON_DIR, Game
 PROFILES = [{"label": "1 attacker"}, {"label": "2-4 attackers"}, {"label": "5+ attackers"}, {"label": "Boss X"}]
 
 
-def scores(*deltas, margin=1.0, scenarios=None):
-    return {i + 1: {"delta": d, "margin": margin, "slot": 15, "scenarios": scenarios or []}
+def scores(*deltas, margin=1.0, scenarios=None, slot=15):
+    return {i + 1: {"delta": d, "margin": margin, "slot": slot, "scenarios": scenarios or []}
             for i, d in enumerate(deltas)}
 
 
@@ -38,8 +38,12 @@ class VerdictTest(unittest.TestCase):
         return iv.verdict(record, table, record["link"])
 
     def test_smelting_is_the_only_use_even_against_an_empty_slot(self):
-        table = cache({"a": {"scores": scores(20, 20, 20, 20)}})
-        self.assertEqual(self.run_one(item("a", item_id=5199), table), ("Keep", "smelting"))
+        # Smelting Pants are legs (slot 7), and the cache has nothing worn there. The same record under another item
+        # ID is a combat upgrade, so the Keep comes from the smelting rule.
+        table = cache({"a": {"scores": scores(20, 20, 20, 20, slot=7)}})
+        pants = item("a", item_id=5199, name="Smelting Pants", equip_loc="INVTYPE_LEGS")
+        self.assertEqual(self.run_one(pants, table), ("Keep", "smelting"))
+        self.assertEqual(self.run_one(dict(pants, item_id=51990), table)[0], "Wear")
 
     def test_wins_every_pull_size_is_wear(self):
         table = cache({"a": {"scores": scores(2, 3, 4, -1)}})

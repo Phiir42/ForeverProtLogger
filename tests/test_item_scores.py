@@ -87,8 +87,13 @@ class ItemScoresTest(unittest.TestCase):
                 for i in range(1, tip.NumLines(tip) + 1)]
 
     def test_smelting_pants_have_no_combat_upgrade_prompt(self):
+        # Smelting Pants are legs (slot 7, against the worn Legguards of the Vigilant). The same scores on another
+        # item still print, so the empty tooltip comes from the smelting rule, not from the scores.
         link = self.link.replace("20001", "5199")
-        self.cache["items"][variant(link)] = self.cache["items"][variant(self.link)]
+        legs = self.game.to_lua(dict(name="Smelting Pants", scores=[dict(delta=1.25, slot=7),
+                                                                     dict(delta=0.5, slot=7)]))
+        self.cache["items"][variant(link)] = legs
+        self.cache["items"][variant(self.link)] = legs
         self.assertEqual(self.render(link), [("Native item", None)])
         self.assertGreater(len(self.render(self.link)), 1)
 
