@@ -7,12 +7,8 @@ run's findings, then what recurs across every run file. A run is pending once it
 `after_run.py --auto` analyses the pending runs after its own reports and adds each run's section to its after-run
 report.
 
-    python pipeline/disagreement_report.py --pending              finished runs without a file
-    python pipeline/disagreement_report.py --session S --zone Z   write one run's file and rebuild the report
-    python pipeline/disagreement_report.py --report               rebuild disagreements.md from the run files
-    python pipeline/disagreement_report.py --auto                 every pending run, as after_run.py --auto does
+`after_run.py --disagreements` rebuilds the report, or with a session and zone analyses one run.
 """
-import argparse
 import datetime as dt
 import json
 import statistics
@@ -20,8 +16,6 @@ import time
 import traceback
 from collections import Counter, defaultdict
 from pathlib import Path
-if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
-    import _paths  # noqa: F401
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import play_disagreements as pd
@@ -369,32 +363,3 @@ def auto(work=WORK):
             state.setdefault("failures", {})[name] = state.get("failures", {}).get(name, 0) + 1
             write_atomic(folder(work) / "state.json", json.dumps(state, indent=1))
     return done
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pending", action="store_true", help="list finished runs that have no disagreement file")
-    ap.add_argument("--session", help="the run's dungeon-history session key (with --zone)")
-    ap.add_argument("--zone", help="the run's zone as the dungeon history names it (with --session)")
-    ap.add_argument("--runs", type=int, default=RUNS, help="trials per replay")
-    ap.add_argument("--report", action="store_true", help="rebuild disagreements.md from the run files")
-    ap.add_argument("--auto", action="store_true", help="analyse every pending run and add it to its after-run report")
-    args = ap.parse_args()
-    if args.pending:
-        for r in pending():
-            print(f"{r['session']} {r['zone']}: {r['pulls']} pulls")
-    elif args.session and args.zone:
-        sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
-        doc = run_file(dict(session=args.session, zone=args.zone), fpl_common.load_constants(), sessions,
-                       runs=args.runs)
-        print("no replayable pull" if doc is None else f"wrote {folder() / run_id(args.session, args.zone)}.json")
-    elif args.report:
-        print(write_report() or "no run files")
-    elif args.auto:
-        print(f"{auto()} runs written")
-    else:
-        ap.print_help()
-
-
-if __name__ == "__main__":
-    main()

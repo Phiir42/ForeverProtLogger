@@ -36,6 +36,8 @@ def main():
     ap.add_argument("--auto", action="store_true", help="report every finished run that has no report yet")
     ap.add_argument("--pending", action="store_true", help="list the finished runs that have no report yet")
     ap.add_argument("--summary", type=Path, help="print the summary of a row file in after-run/rows")
+    ap.add_argument("--disagreements", nargs="*", metavar="SESSION ZONE",
+                    help="rebuild disagreements.md; with a session key and zone, analyse that run first")
     args = ap.parse_args()
     if args.pending:
         for r in pending():
@@ -45,12 +47,26 @@ def main():
             if (WORK / "weight-errors.json").is_file() else None
         for row in json.loads(args.summary.read_text(encoding="utf-8"))["rows"]:
             print(summary(row, errors))
+    elif args.disagreements is not None:
+        disagreements(args.disagreements)
     elif args.auto:
         reported = auto()
         disagreement_report.auto()
         sys.exit(0 if reported is not None else 1)
     else:
         ap.print_help()
+
+
+def disagreements(given):
+    """Rebuild disagreements.md, after analysing the run named by [session, zone] when given."""
+    if given and len(given) != 2:
+        sys.exit("--disagreements takes a session key and a zone, or nothing")
+    if given:
+        from pipeline import fpl_common
+        sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+        doc = disagreement_report.run_file(dict(session=given[0], zone=given[1]), fpl_common.load_constants(), sessions)
+        print("no replayable pull" if doc is None else f"analysed {len(doc['pulls'])} pulls")
+    print(disagreement_report.write_report() or "no run files")
 
 
 if __name__ == "__main__":

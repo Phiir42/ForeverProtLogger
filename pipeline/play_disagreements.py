@@ -62,7 +62,8 @@ CLIP = 0.06             # seconds; a cooldown this close to ready counts as read
 IDLE_STEP = 0.25        # seconds between the checks for a ready global cooldown left unused
 MEASURES = ("lowest", "taken", "threat")      # the owner's objective, in order
 KINDS = ("instead", "idle", "extra")
-MIN_INSTANCES = 3       # a likely improvement needs this many instances over at least MIN_PULLS pulls (a judgement)
+MIN_INSTANCES = 3       # a likely improvement, and a place in the top three, needs this many instances over at least
+                        # MIN_PULLS pulls (a judgement)
 MIN_PULLS = 2
 AGREE = 2 / 3           # share of a pattern's pulls that must favour the advice for a likely improvement (a judgement)
 FLAGGED = 0.5           # share of instances with a reason the log cannot settle that makes it missing information
@@ -303,20 +304,30 @@ def log_facts(case, t, setup):
     """Observed facts at second t of the pull, from the log alone."""
     trace = case.trace
     speed = setup.char.get("SPEED") or 2.5
-    swings = [e["t"] for e in trace.get("melee", ())]
-    readings = [r for r in trace.get("mana_readings", ()) if r.get("mana") is not None and r.get("mana_max")]
-    before = [r for r in readings if r["t"] <= t]
-    mana = (before[-1] if before else readings[0]) if readings else None
-    alive = [g for g, x in trace.get("targets", {}).items()
-             if x.get("first") is not None and x["first"] <= t <= (x["death"] if x.get("death") is not None
-                                                                  else (x.get("last") or 0.0))]
-    hit_me = {e["target"] for e in trace.get("incoming", ()) if t - 3.0 <= e["t"] <= t + 0.5}
-    utility = sorted({name for c_t, name, _ in case.casts if abs(c_t - t) <= 1.5 and not timing(case).chosen(name)})
-    deaths = [x["death"] for g, x in trace.get("targets", {}).items() if g in alive and x.get("death") is not None]
-    return dict(mana=round(mana["mana"] / mana["mana_max"], 3) if mana else None,
-                swinging=any(t - speed - 0.5 <= s <= t + speed + 0.5 for s in swings),
-                alive=len(alive), attacking=len(hit_me), utility=utility,
+    targets = trace.get("targets", {})
+    alive = [g for g, x in targets.items() if x.get("first") is not None and x["first"] <= t <= _gone(x)]
+    deaths = [targets[g]["death"] for g in alive if targets[g].get("death") is not None]
+    tm = timing(case)
+    return dict(mana=_mana_at(trace, t),
+                swinging=any(t - speed - 0.5 <= e["t"] <= t + speed + 0.5 for e in trace.get("melee", ())),
+                alive=len(alive), attacking=len({e["target"] for e in trace.get("incoming", ())
+                                                 if t - 3.0 <= e["t"] <= t + 0.5}),
+                utility=sorted({name for c_t, name, _ in case.casts if abs(c_t - t) <= 1.5 and not tm.chosen(name)}),
                 enemy_left=round(max(deaths) - t, 1) if deaths else None)
+
+
+def _gone(target):
+    return target["death"] if target.get("death") is not None else (target.get("last") or 0.0)
+
+
+def _mana_at(trace, t):
+    """Your mana share at the last reading at or before second t (the first reading before any), or None."""
+    readings = [r for r in trace.get("mana_readings", ()) if r.get("mana") is not None and r.get("mana_max")]
+    if not readings:
+        return None
+    before = [r for r in readings if r["t"] <= t]
+    r = before[-1] if before else readings[0]
+    return round(r["mana"] / r["mana_max"], 3)
 
 
 def flags(instance, mana_short_later):
@@ -673,23 +684,25 @@ def deciding(eff, base, noise):
 
 def mana_carry(pulls, extra_by_pull):
     """What spending `extra_by_pull` more mana (pull index: mana, negative for mana kept) would have done to the
-    run's later openings: the difference carries forward until a pull you opened at FULL (taken as enough rest to
-    absorb it, which flatters a change that spends more). Returns {newly_low: later pulls that would have opened
-    under LOW_MANA, lifted: pulls you opened under LOW_MANA that would have opened above it, worst: the largest
-    shortfall as a share of maximum mana, empty: pulls that would have opened with none}."""
+    run's later openings. The difference carries forward until a pull you opened at FULL (taken as rest long
+    enough to absorb it), bounded at each opening by what that opening could hold: a shortfall larger than the
+    mana you opened with is taken as made up by waiting or drinking before the pull, and kept mana beyond a full
+    bar is lost. Both bounds are assumptions, and the first flatters a change that spends more.
+    Returns {newly_low: later pulls that would have opened under LOW_MANA, lifted: pulls you opened under
+    LOW_MANA that would have opened above it, worst: the largest shortfall as a share of maximum mana, at most 1,
+    empty: pulls that would have opened with none}."""
     carried, out = 0.0, dict(newly_low=0, lifted=0, worst=0.0, empty=0)
     for p in pulls:
         if not p["engaged"] or p["mana_start"] is None or not p.get("mana_max"):
             continue
-        share = p["mana_start"]
-        if share >= FULL:
-            carried = min(carried, 0.0) if carried > 0 else 0.0
+        share, top = p["mana_start"], p["mana_max"]
+        carried = 0.0 if share >= FULL else min(max(carried, -(1.0 - share) * top), share * top)
         if carried:
-            after = share - carried / p["mana_max"]
-            out["worst"] = round(max(out["worst"], carried / p["mana_max"]), 3)
+            after = share - carried / top
+            out["worst"] = round(max(out["worst"], carried / top), 3)
             out["newly_low"] += share >= LOW_MANA > after
             out["lifted"] += share < LOW_MANA <= after
-            out["empty"] += after <= 0
+            out["empty"] += after <= 1e-9
         carried += extra_by_pull.get(p["index"], 0.0)
     return out
 
@@ -815,7 +828,9 @@ def weight(item, run_base):
 
 
 def consequence(item):
-    """Sort key: the equivalent patterns last; the rest by their weight for the run, lowest health first, then damage
-    taken, then threat, the largest first within each."""
+    """Sort key: the equivalent patterns last, and before them the patterns with fewer than MIN_INSTANCES instances
+    or MIN_PULLS pulls, which one pull's chance can decide; within each group by weight for the run, lowest health
+    first, then damage taken, then threat, the largest first within each."""
     tier, size = item["weight"]
-    return (item["decided"] is None, tier, -size)
+    thin = item["instances"] < MIN_INSTANCES or item["pulls"] < MIN_PULLS
+    return (item["decided"] is None, thin, tier, -size)
