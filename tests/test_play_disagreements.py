@@ -151,6 +151,23 @@ class VerdictTest(unittest.TestCase):
                   mana_carry=dict(newly_low=0, lifted=2, worst=0.0, empty=0))
         self.assertEqual(pd.verdict(it, {})[0], "missing information")
 
+    def test_extra_spend_that_empties_later_pulls_is_missing_information(self):
+        it = item(dict(threat=3000.0, mana_end=-4000.0), mana_carry=dict(newly_low=3, lifted=0, worst=0.4, empty=1))
+        out = pd.verdict(it, {})
+        self.assertEqual(out[0], "missing information")
+        self.assertIn("4000 more mana", out[1])
+
+    def test_extra_spend_judged_by_replayed_mana_not_spell_cost(self):
+        # A cheaper spell can still leave less mana (more Judgements follow); the replay's mana decides.
+        it = item(dict(threat=3000.0, mana_end=-4000.0), mana_carry=dict(newly_low=2, lifted=0, worst=0.3, empty=0))
+        self.assertEqual(pd.verdict(it, {})[0], "missing information")
+        cheap = item(dict(threat=3000.0, mana_end=200.0), mana_carry=dict(newly_low=2, lifted=0, worst=0.3, empty=0))
+        self.assertEqual(pd.verdict(cheap, {})[0], "likely improvement")
+
+    def test_instance_flags_come_from_the_log_only(self):
+        inst = pd.Instance("idle", None, "Holy Shield", 3.0, facts=dict(swinging=True, utility=[]))
+        self.assertEqual(pd.flags(inst), [])
+
     def test_flagged_instances_are_missing_information(self):
         it = item(dict(threat=3000.0), flagged=dict(reasons={"not swinging": 6}, share=0.75))
         self.assertEqual(pd.verdict(it, {})[0], "missing information")

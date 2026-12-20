@@ -25,9 +25,11 @@ Each pattern gets one of five verdicts, in this order (the thresholds are judgem
   simulator error         the replay values a spell in the pattern differently from your log on the same casts by
                           enough to erase the effect, or the replay of these pulls misses the log by more than the
                           effect, or the advice loses to your choice in its own replay
-  missing information     most instances happened where the log cannot say why you did it: you were not swinging at
-                          an enemy (moving or out of reach), you cast a spell the advice does not choose next to it,
-                          or the change spends mana you were short of later in the run
+  missing information     the change spends mana (in the replay of the pattern) that, carried to the run's later
+                          openings, would have opened one under LOW_MANA or empty; or it keeps mana that would have
+                          lifted one you opened under LOW_MANA; or most instances happened where the log cannot say
+                          why you did it: you were not swinging at an enemy (moving or out of reach) or you cast a
+                          spell the advice does not choose next to it
   likely improvement      the advice wins on most pulls where the pattern occurs, and none of the above applies
   cannot conclude         anything else, such as too few instances or pulls that disagree
 
@@ -330,16 +332,16 @@ def _mana_at(trace, t):
     return round(r["mana"] / r["mana_max"], 3)
 
 
-def flags(instance, mana_short_later):
-    """Reasons the log cannot settle why you did what you did at this moment."""
+def flags(instance):
+    """Reasons in the log at this moment that the replay cannot weigh: you were not in melee range (no swing of
+    yours near it) or you cast something the advice doesn't choose (a utility cast). Mana is judged for the whole
+    pattern in `verdict`, from the replay's mana and the run's later openings."""
     f = instance.facts
     out = []
     if instance.kind == "idle" and not f.get("swinging"):
         out.append("not swinging")
     if f.get("utility"):
         out.append("other cast")
-    if mana_short_later and instance.advice is not None:
-        out.append("mana")
     return out
 
 
@@ -531,14 +533,8 @@ def pattern_effects(case, instances, tm, base):
                               by_source={s: new["by_source"].get(s, 0.0) - base["by_source"].get(s, 0.0)
                                          for s in set(new["by_source"]) | set(base["by_source"])},
                               short=new["short"] - base["short"],
-                              cost=sum(_cost(tm, i.advice) - _cost(tm, i.yours) for i in group),
                               instances=[dict(t=round(i.t, 2), **i.facts) for i in group])))
     return out
-
-
-def _cost(tm, name):
-    spell = tm.spells.get(name) if name else None
-    return spell.cost if spell is not None else 0.0
 
 
 def analyse_pull(case, orders, band, reaction):
@@ -730,7 +726,7 @@ def summarise(pulls, ratios):
                     examples=_examples(entries, pulls_of))
         item["decided"] = deciding(eff, base, noise)
         item["agree"] = _agreement(entries, item["decided"])
-        item["flagged"] = _flagged(entries, item, carry["newly_low"] > 0 or carry["empty"] > 0)
+        item["flagged"] = _flagged(entries, item)
         item["verdict"], item["why"] = verdict(item, ratios)
         item["weight"] = weight(item, run_base)
         out.append(item)
@@ -758,14 +754,13 @@ def _agreement(entries, decided):
     return round(good / len(signs), 3)
 
 
-def _flagged(entries, item, mana_short):
+def _flagged(entries, item):
     """{reason: instances} and their share of all instances, for reasons the log cannot settle."""
     reasons: Counter = Counter()
     flagged = 0
     for e in entries:
         for inst in e["instances"]:
-            inst_flags = flags(Instance(item["kind"], item["yours"], item["advice"], inst["t"], facts=inst),
-                               mana_short and e["cost"] > 0)
+            inst_flags = flags(Instance(item["kind"], item["yours"], item["advice"], inst["t"], facts=inst))
             reasons.update(inst_flags)
             flagged += bool(inst_flags)
     return dict(reasons=dict(reasons), share=round(flagged / max(1, item["instances"]), 3))
@@ -793,6 +788,12 @@ def verdict(item, ratios):
                                            f"{item['mana_carry']['lifted']} later pulls you opened under "
                                            f"{LOW_MANA:.0%} mana; the replay of one pull cannot price that")
         return "simulator error", "the advice loses to your choice in its own replay"
+    carry = item["mana_carry"]
+    if eff["mana_end"] < 0 and (carry["newly_low"] or carry["empty"]):
+        return "missing information", (f"the advice spends {-eff['mana_end']:.0f} more mana over {item['pulls']} "
+                                       f"pulls; carried forward, that opens {carry['newly_low']} later pulls under "
+                                       f"{LOW_MANA:.0%} ({carry['empty']} with none, at most {carry['worst']:.0%} of "
+                                       "maximum short); the replay of one pull cannot price that")
     if item["flagged"]["share"] >= FLAGGED:
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(item["flagged"]["reasons"].items()))
         return "missing information", (f"{item['flagged']['share']:.0%} of the instances have a reason the log "
