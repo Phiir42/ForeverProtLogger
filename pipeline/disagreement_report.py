@@ -301,7 +301,8 @@ def recurring_lines(runs):
     seen = defaultdict(list)
     for doc in runs:
         for p in doc["patterns"]:
-            seen[(p["band"], p["kind"], p["yours"], p["advice"])].append((doc, p))
+            if _is_pattern(p):
+                seen[(p["band"], p["kind"], p["yours"], p["advice"])].append((doc, p))
     lines = ["## Across runs", "", f"{len(runs)} runs analysed: "
              + ", ".join(f"{d['zone']} {d['session'][:10]}" for d in sorted(runs, key=lambda d: d["session"])) + ".",
              ""]
@@ -320,6 +321,14 @@ def recurring_lines(runs):
         lines += ["No disagreement has appeared in more than one run yet.", ""]
     lines += consistent_ratio_lines(runs)
     return lines
+
+
+def _is_pattern(p):
+    """Whether a stored pattern has the fields recurring_lines reads."""
+    return (isinstance(p, dict) and isinstance(p.get("band"), str) and isinstance(p.get("kind"), str)
+            and isinstance(p.get("verdict"), str) and isinstance(p.get("effect"), dict)
+            and isinstance(p.get("base"), dict) and isinstance(p["effect"].get("threat"), (int, float))
+            and isinstance(p["base"].get("threat"), (int, float)) and "yours" in p and "advice" in p)
 
 
 def consistent_ratio_lines(runs):
@@ -356,11 +365,24 @@ def pending(work=WORK, sessions=None):
             and failures.get(name, 0) <= RETRIES]
 
 
+STATE_FIELDS = (("published", dict, str), ("failures", dict, int), ("empty", list, str))
+
+
 def _state(work):
+    """The state file, with any field of the wrong shape left out (read as empty)."""
     try:
-        return json.loads((folder(work) / STATE).read_text(encoding="utf-8"))
+        raw = json.loads((folder(work) / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    out = {}
+    for key, kind, item in STATE_FIELDS:
+        value = raw.get(key) if isinstance(raw, dict) else None
+        if not isinstance(value, kind):
+            continue
+        values = list(value.values()) if isinstance(value, dict) else list(value)
+        if all(isinstance(v, item) and not isinstance(v, bool) for v in values):
+            out[key] = value
+    return out
 
 
 def _md(doc, work):

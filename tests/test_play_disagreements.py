@@ -434,6 +434,19 @@ class PublishTest(unittest.TestCase):
         dr.publish(self.work)
         self.assertIn(dr.HEADING, md.read_text())
 
+    def test_a_state_file_of_the_wrong_shape_is_read_as_empty(self):
+        self.put("2026-12-18T19:39:52")
+        for bad in ([], dict(published=None, failures=[], empty={}), dict(published={"x": 1}, failures={"y": "2"})):
+            (dr.folder(self.work) / dr.STATE).write_text(json.dumps(bad))
+            self.assertIsNotNone(dr.due_key(self.work))
+            dr.publish(self.work)
+            self.assertFalse(dr.due(self.work))
+
+    def test_malformed_patterns_of_an_older_run_leave_the_recurring_lines(self):
+        older = dict(run_doc(session="2026-12-17T19:00:00"), patterns=[dict(band=None)])
+        lines = dr.recurring_lines([older, run_doc()])
+        self.assertEqual(lines[0], "## Across runs")
+
     def test_null_fields_are_not_a_run(self):
         doc = dict(run_doc(), pulls=None)
         (dr.folder(self.work) / "nulls.json").write_text(json.dumps(doc))
