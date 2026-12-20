@@ -96,15 +96,9 @@ def _shape(text):
     return re.sub(r"\d+(?:\.\d+)?", "#", text)
 
 
-def set_texts(items, index, k=None, catalog=None, worn=None):
-    """{set_id: (source, bonus texts, piece counts)} for the sets of items, one source per set, so every piece gets
-    the same lines and the set's bonuses count once, whatever the order of the items: the current tooltip of a piece
-    with every set line ("tooltip"), else the most recently seen archived text of a piece with every set line
-    ("archive"), else the item catalog's bonuses ("catalog"). The client drops the piece count from active lines, so a
-    count the source lacks comes from another text that names it for the same bonus, else from the catalog. Only
-    the worn items' tooltips (worn, default all of items) count as current: a bank scan can be older than the
-    snapshot."""
-    worn_ids = {id(i) for i in (items if worn is None else worn)}
+def _set_candidates(items, index, worn_ids):
+    """{set_id: [(rank, source, bonus texts, piece counts)]} of every text with all its set lines loaded: the worn
+    items' tooltips rank above every archived text, and archived texts rank by the last snapshot that held them."""
     cands: dict[object, list[tuple]] = collections.defaultdict(list)
     for item in items:
         sid = item.get("set_id") if isinstance(item, dict) else None
@@ -117,6 +111,18 @@ def set_texts(items, index, k=None, catalog=None, worn=None):
             if _set_bodies(lines) and not any(BARE_SET.match(t) for t in lines):
                 cands[sid].append((rank, source, _set_bodies(lines), _set_counts(lines)))
         cands.setdefault(sid, [])
+    return cands
+
+
+def set_texts(items, index, k=None, catalog=None, worn=None):
+    """{set_id: (source, bonus texts, piece counts)} for the sets of items, one source per set, so every piece gets
+    the same lines and the set's bonuses count once, whatever the order of the items: the current tooltip of a piece
+    with every set line ("tooltip"), else the most recently seen archived text of a piece with every set line
+    ("archive"), else the item catalog's bonuses ("catalog"). The client drops the piece count from active lines, so a
+    count the source lacks comes from another text that names it for the same bonus, else from the catalog. Only
+    the worn items' tooltips (worn, default all of items) count as current: a bank scan can be older than the
+    snapshot."""
+    cands = _set_candidates(items, index, {id(i) for i in (items if worn is None else worn)})
     out = {}
     for sid, found in cands.items():
         s = (catalog or item_catalog.read())["sets"].get(str(sid))
