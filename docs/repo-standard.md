@@ -60,7 +60,9 @@ repository does not meet these rules yet.
   (`uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock`);
   CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage, radon and mypy the same way.
 - CI on a pull request runs the tests on Ubuntu with Python 3.11, ruff, mypy when Python files changed, and
-  luacheck 1.2.0 when Lua changed (`tools/changed_parts.py` decides). A push to master also runs the tests on
+  luacheck 1.2.0 when Lua changed (`tools/changed_parts.py` decides). It also runs the tests on Windows with Python
+  3.11 and 3.13 when it changes what the PC service runs on Windows: Python under `pipeline/`, the PowerShell scripts
+  in `tools/`, `requirements.lock` or the workflow. A push to master also runs the tests on
   Windows with Python 3.11 and 3.13 and on Ubuntu with 3.13, and a coverage job whose floor is `fail_under` in
   `pyproject.toml` over statements and branches (child processes the tests start are measured too); a change
   to the addon or docs alone skips them. The `gate` job passes when every job that ran passed. `.github/required-checks.txt` names only `gate`;
