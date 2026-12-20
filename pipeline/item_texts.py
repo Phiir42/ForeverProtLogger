@@ -46,6 +46,11 @@ def _set_bodies(texts):
     return [m.group(2) for m in map(SET_LINE.match, texts) if m]
 
 
+def _set_counts(texts):
+    """The piece count of each set line that names one ("(2) Set: ..."), else None."""
+    return [int(m.group(1)) if m.group(1) else None for m in map(SET_LINE.match, texts) if m]
+
+
 def _completeness(texts):
     """Larger is more complete: no bare set lines, then more effect lines, more set texts, more characters."""
     return (not any(BARE_SET.match(t) for t in texts), len(_effects(texts)), len(_set_bodies(texts)),
@@ -92,26 +97,35 @@ def _shape(text):
 
 
 def set_texts(items, index, k=None, catalog=None):
-    """{set_id: (source, bonus texts, piece counts or None)} for the sets of items, one source per set, so every
-    piece gets the same lines and the set's bonuses count once: the game's text from a piece whose tooltip or
-    archived text has every set line, else the item catalog's bonuses with their piece counts."""
-    out: dict[object, tuple] = {}
+    """{set_id: (source, bonus texts, piece counts)} for the sets of items, one source per set, so every piece gets
+    the same lines and the set's bonuses count once, whatever the order of the items: the current tooltip of a piece
+    with every set line ("tooltip"), else the newest archived text of a piece with every set line ("archive"), else
+    the item catalog's bonuses ("catalog"). A piece count is None where the source's line names none (an active
+    bonus; set_thresholds gives it)."""
+    found: dict[object, dict[str, tuple]] = collections.defaultdict(dict)
     for item in items:
         sid = item.get("set_id") if isinstance(item, dict) else None
         if not sid:
             continue
         best = _best(index.get(item_key(item.get("item_string")), []), k)
-        for source, texts in (("tooltip", _texts(item.get("tooltip"))),
-                              ("archive", _texts(best.get("lines")) if best else [])):
+        for source, texts, rank in (("tooltip", _texts(item.get("tooltip")), 0),
+                                    ("archive", _texts(best.get("lines")) if best else [], best and best["last"])):
             bodies = _set_bodies(texts)
-            if bodies and not any(BARE_SET.match(t) for t in texts):
-                if sid not in out or out[sid][0] == "catalog" or len(bodies) > len(out[sid][1]):
-                    out[sid] = ("archive", bodies, None)
-        if sid not in out:
+            if not bodies or any(BARE_SET.match(t) for t in texts):
+                continue
+            key = (len(bodies), rank or 0)
+            if source not in found[sid] or key > found[sid][source][0]:
+                found[sid][source] = (key, bodies, _set_counts(texts))
+        if not found[sid]:
             s = (catalog or item_catalog.read())["sets"].get(str(sid))
             if s:
                 bonuses = sorted(s["bonuses"])
-                out[sid] = ("catalog", [text for _, text in bonuses], [n for n, _ in bonuses])
+                found[sid]["catalog"] = ((0, 0), [text for _, text in bonuses], [n for n, _ in bonuses])
+    out = {}
+    for sid, by_source in found.items():
+        pick = next((x for x in ("tooltip", "archive", "catalog") if x in by_source), None)
+        if pick:
+            out[sid] = (pick, by_source[pick][1], by_source[pick][2])
     return out
 
 

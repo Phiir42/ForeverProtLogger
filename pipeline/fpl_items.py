@@ -373,7 +373,8 @@ def set_bonuses(records):
         s["pieces"] += 1
         for ln in r.get("set_lines") or []:
             key = "active" if ln["active"] else "inactive"
-            if ln["text"] not in s[key]:
+            # one bonus whether or not a piece's line names its piece count (the client drops it from active lines)
+            if re.sub(r"^\(\d+\) ", "", ln["text"]) not in {re.sub(r"^\(\d+\) ", "", t) for t in s[key]}:
                 s[key].append(ln["text"])
                 if ln["active"]:
                     s["active_lines"].append(ln)

@@ -142,6 +142,30 @@ class ColdCacheTooltips(unittest.TestCase):
         out = item_texts.complete_item(item, index, 310)
         self.assertEqual([ln["l"] for ln in out["tooltip"]], ["Girdle of Extracted Answers", "+8 Stamina", BELT_LINE])
 
+    def test_an_archived_inactive_line_lends_its_piece_count_to_the_active_bare_line(self):
+        # Fails when the shared source drops the count: removing a piece then took off no set bonus.
+        inactive = [f"({n}) {t}" for n, t in zip((2, 3, 4, 5), FULL_SET)]
+        old, blank = snapshot(300, inactive, [BELT_LINE]), snapshot(310, ["Set:"] * 4, [])
+        for it in old["equipped"][:5] + blank["equipped"][:5]:
+            it["set_id"] = 999999            # a set without set_thresholds: only the archive knows the counts
+        db = dict(snapshots=[old, blank], texts=archive_of(old))
+        got = worn_sets(db, blank)[999999]
+        self.assertEqual([ln["pieces"] for ln in got["active_lines"]], [2, 3, 4, 5])
+        self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
+
+    def test_current_complete_text_wins_over_an_older_archived_text_in_any_order(self):
+        # Fails when the archive of the first piece wins a tie: +110 and +100 Armor were both counted.
+        old = snapshot(300, ["Set: +110 Armor."] + FULL_SET[1:], [BELT_LINE])
+        now = snapshot(310, FULL_SET, [BELT_LINE])
+        now["equipped"][0]["tooltip"][-4:] = [dict(l="Set:", c=GREEN) for _ in range(4)]
+        db = dict(snapshots=[old, now], texts=archive_of(old))
+        for order in (now["equipped"], now["equipped"][::-1]):
+            snap = dict(now, equipped=order)
+            got = worn_sets(db, snap)[2135]
+            self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
+        first = fpl_items.items_section(db, now, CONSTS, {})["equipped"][0]
+        self.assertEqual(first["tooltip_filled"], {"tooltip": 4})
+
     def test_item_key_ignores_link_level_and_specialization(self):
         self.assertEqual(item_texts.item_key(istr(5, 53)), item_texts.item_key(istr(5, 54)))
         self.assertNotEqual(item_texts.item_key(istr(5)), item_texts.item_key(istr(6)))
