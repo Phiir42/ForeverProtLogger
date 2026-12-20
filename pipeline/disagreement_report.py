@@ -1,0 +1,400 @@
+"""Write and report the disagreements between your play and the advice on finished dungeon runs
+(play_disagreements.py), one file per run, and the patterns and simulator checks that recur across runs.
+
+Reads inputs/auto (dungeon-history.json, RotationData.lua, the newest whole export, the combat log of the run's
+session) and writes inputs/auto/disagreements/<session>_<zone>.json and inputs/auto/disagreements.md: the newest
+run's findings, then what recurs across every run file. A run is pending once its after-run row file exists;
+`after_run.py --auto` analyses the pending runs after its own reports and adds each run's section to its after-run
+report.
+
+    python pipeline/disagreement_report.py --pending              finished runs without a file
+    python pipeline/disagreement_report.py --session S --zone Z   write one run's file and rebuild the report
+    python pipeline/disagreement_report.py --report               rebuild disagreements.md from the run files
+    python pipeline/disagreement_report.py --auto                 every pending run, as after_run.py --auto does
+"""
+import argparse
+import datetime as dt
+import json
+import statistics
+import time
+import traceback
+from collections import Counter, defaultdict
+from pathlib import Path
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline import fpl_common
+from pipeline import fpl_sv
+from pipeline import play_disagreements as pd
+from pipeline import pull_bands
+from pipeline import run_predictions as rp
+from pipeline.generated import write_atomic
+from pipeline.replay_experiment import load_orders
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / "inputs" / "auto"
+REPORT = "disagreements.md"
+RUNS = 20                 # trials per replay, as run_predictions.RUNS
+RATIO_OFF = 0.10          # a spell whose replay-to-log damage ratio is off by more than this in every run is listed
+RETRIES = 2               # failed attempts at one run before it is skipped, as run_predictions.RETRIES
+HEADING = "Where your play and the advice disagreed"
+# Names of the simulator's damage sources in the report.
+LABELS = dict(pd.SOURCE_SPELLS, grave="Touch of the Grave", ret_aura="Retribution Aura", shield_spike="shield spike",
+              party="party damage credited to you", item="item procs", exorcism="Exorcism", hammer="Hammer of Wrath",
+              holy_wrath="Holy Wrath")
+
+
+def folder(work=WORK):
+    return work / "disagreements"
+
+
+def run_id(session, zone):
+    return f"{session.replace(':', '')}_{''.join(c if c.isalnum() else '_' for c in zone)}"
+
+
+# ----- writing a run's file -----
+
+def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
+    """Analyse one finished run ({session, zone}) and write its file. Returns the run's document, or None when the
+    log has no replayable pull of it."""
+    log = log or rp.log_for(consts, run["session"])
+    if log is None:
+        raise fpl_common.Stop(f"no combat log for the session {run['session']}")
+    db = fpl_sv.load_sv(sv or consts["paths"]["saved_variables"])
+    template, _ = rp.template(consts, db, work)
+    cases = pd.collect_cases(template, log, run["zone"], sessions, runs)
+    if not cases:
+        return None
+    level = cases[0][0].level
+    doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level)
+    write_atomic(folder(work) / f"{run_id(run['session'], run['zone'])}.json", json.dumps(doc, default=str))
+    write_report(work)
+    return doc
+
+
+def load_runs(work=WORK):
+    out = []
+    for path in sorted(folder(work).glob("*.json")):
+        try:
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def write_report(work=WORK):
+    runs = load_runs(work)
+    if not runs:
+        return None
+    newest = max(runs, key=lambda r: r["session"])
+    text = "\n".join(["# Your play against the advice", ""] + run_lines(newest, level=2) + recurring_lines(runs))
+    write_atomic(work / REPORT, text + "\n")
+    return work / REPORT
+
+
+# ----- one run -----
+
+def _pct(value, base):
+    return f"{value / base:+.0%}" if base else "-"
+
+
+def _band_name(band):
+    return {"1 attacker": "single enemies", "Single boss": "boss pulls"}.get(band, f"{band[:-1]} pulls"
+                                                                        if band.endswith("s") else band)
+
+
+def advice_table(doc):
+    """The advice alone against your casts per band, three ways, on the pulls where you did something; the first
+    column also counts the pulls where nothing happened, as the after-run report does."""
+    lines = ["| Pull size | Pulls (no action) | Threat, at once, all pulls | At once | After your reaction | "
+             "Not before your first action | Damage taken, after your reaction | Mana left per pull |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for band in pull_bands.BANDS:
+        pulls = [p for p in doc["pulls"] if p["band"] == band]
+        if not pulls:
+            continue
+        acted = [p for p in pulls if p["engaged"]]
+        idle = len(pulls) - len(acted)
+        yours = sum(p["replay"]["threat"] for p in acted)
+        # A pull with no action replays to no threat with your casts; the advice there casts at an enemy that
+        # never reached you, which the after-run figure counts.
+        all_advice = sum(p["advice"]["instant"]["threat"] for p in pulls)
+        cells = [f"{len(pulls)} ({idle})", _pct(all_advice - sum(p["replay"]["threat"] for p in pulls), yours)]
+        for way in ("instant", "delayed", "from first action"):
+            cells.append(_pct(sum(p["advice"][way]["threat"] for p in acted) - yours, yours))
+        taken = sum(p["replay"]["taken"] for p in acted)
+        cells.append(_pct(sum(p["advice"]["delayed"]["taken"] for p in acted) - taken, taken))
+        mana = statistics.fmean(p["advice"]["delayed"]["mana_end"] - p["replay"]["mana_end"] for p in acted) \
+            if acted else 0.0
+        cells.append(f"{mana:+.0f}")
+        lines.append(f"| {band} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _moment(inst):
+    """One instance's log facts in words."""
+    parts = [f"{inst['t']:.1f} s"]
+    if inst.get("mana") is not None:
+        parts.append(f"mana {inst['mana']:.0%}")
+    parts.append("swinging at an enemy" if inst.get("swinging") else "not swinging at anything")
+    parts.append(f"{inst.get('alive', 0)} enemies alive, {inst.get('attacking', 0)} hitting you")
+    if inst.get("enemy_left") is not None:
+        parts.append(f"the last of them died {inst['enemy_left']:.0f} s later")
+    if inst.get("utility"):
+        parts.append("you also cast " + ", ".join(inst["utility"]))
+    return "; ".join(parts)
+
+
+def _title(item):
+    where = _band_name(item["band"])
+    if item["kind"] == "idle":
+        what = f"{item['advice']} where you cast nothing"
+    elif item["kind"] == "extra":
+        what = f"nothing where you cast {item['yours']}"
+    else:
+        what = f"{item['advice']} where you cast {item['yours']}"
+    return f"On {where}, the advice casts {what}"
+
+
+def _times(n, pulls):
+    return f"{'Once' if n == 1 else f'{n} times'} in {pulls} {'pull' if pulls == 1 else 'pulls'}"
+
+
+def _did(item):
+    when = _times(item["instances"], item["pulls"])
+    if item["kind"] == "idle":
+        return (f"{when} a cooldown sat ready past your reaction time with nothing cast "
+                f"(the advice would have cast {item['advice']}).")
+    if item["kind"] == "extra":
+        return f"{when} you cast {item['yours']} where the advice casts nothing."
+    return (f"{when} you cast {item['yours']} where the advice, in the same state, casts "
+            f"{item['advice']}.")
+
+
+def _difference(item):
+    e, b, noise = item["effect"], item["base"], item["noise"]
+    return (f"threat {e['threat']:+,.0f} ({_pct(e['threat'], b['threat'])} of those pulls, trial noise "
+            f"±{noise['threat']:,.0f}), damage taken {e['taken']:+,.0f} ({_pct(e['taken'], b['taken'])}), "
+            f"lowest health {100 * e['lowest']:+.1f} pts on average, mana left {e['mana_end']:+,.0f}")
+
+
+def _evidence(item, doc):
+    out = []
+    lt, b = item["log_total"], item["base"]
+    out.append("Your casts replayed on these pulls against the log: threat "
+               f"{_pct(b['threat'] - lt['threat'], lt['threat'])}, damage taken "
+               f"{_pct(b['taken'] - lt['taken'], lt['taken'])}.")
+    sources = [s for s, spell in pd.SOURCE_SPELLS.items() if spell in (item["advice"], item["yours"])]
+    for s in sources:
+        r = doc["spell_ratios"].get(s)
+        if r and r["replay"]:
+            out.append(f"{pd.SOURCE_SPELLS[s]} damage in that replay is {r['ratio']:.2f} times the log's over the run.")
+    if item["advice"] == pd.ps.SHIELD or item["yours"] == pd.ps.SHIELD:
+        br = doc["block_ratio"]
+        if br.get("ratio"):
+            out.append(f"Blocks in the replay: {br['replay']:.0f} against the log's {br['log']} ({br['ratio']:.2f}).")
+    if abs(item["corrected_threat"] - item["effect"]["threat"]) >= 0.05 * max(abs(item["effect"]["threat"]), 1):
+        out.append(f"Valued as the log values each spell, the threat change is {item['corrected_threat']:+,.0f}.")
+    m = item["mana_carry"]
+    if item["effect"]["mana_end"] < 0 and (m["newly_low"] or m["empty"]):
+        out.append(f"The mana it spends would have opened {m['newly_low']} later pulls under "
+                   f"{pd.LOW_MANA:.0%} ({m['worst']:.0%} of maximum short at most, {m['empty']} with none).")
+    elif item["effect"]["mana_end"] > 0 and m["lifted"]:
+        out.append(f"The mana it keeps would have lifted {m['lifted']} later pulls above {pd.LOW_MANA:.0%}.")
+    reasons = item["flagged"]["reasons"]
+    if reasons:
+        out.append("Moments the log cannot explain: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
+                   + f" of {item['instances']}.")
+    return out
+
+
+def pattern_lines(item, doc, k):
+    ex = item["examples"]
+    start = str(ex["start"])[11:19]
+    out = [f"**{k}. {_title(item)}.** Verdict: {item['verdict']}, because {item['why']}.", "",
+           f"- What you did (log): {_did(item)} For example pull {ex['pull']} at {start} ({ex['mobs']} enemies, "
+           f"{ex['seconds']:.0f} s): " + "; then ".join(_moment(i) for i in ex["instances"][:3]) + ".",
+           f"- Estimated difference (replay of your casts with only these moments changed, same dice, summed over "
+           f"those pulls): {_difference(item)}.",
+           "- Evidence: " + " ".join(_evidence(item, doc)), ""]
+    return out
+
+
+def pattern_table(items):
+    lines = ["| Pull size | Disagreement | Times (pulls) | Threat | Damage taken | Lowest health | Mana left | "
+             "Verdict |", "|---|---|---:|---:|---:|---:|---:|---|"]
+    for it in items:
+        what = (f"nothing → {it['advice']}" if it["kind"] == "idle" else f"{it['yours']} → nothing"
+                if it["kind"] == "extra" else f"{it['yours']} → {it['advice']}")
+        e, b = it["effect"], it["base"]
+        lines.append(f"| {it['band']} | {what} | {it['instances']} ({it['pulls']}) | {_pct(e['threat'], b['threat'])} "
+                     f"| {_pct(e['taken'], b['taken'])} | {100 * e['lowest']:+.1f} pts | {e['mana_end']:+,.0f} | "
+                     f"{it['verdict']} |")
+    return lines
+
+
+def ratio_lines(doc):
+    lines = ["| Damage source | Log | Replay of your casts | Replay / log |", "|---|---:|---:|---:|"]
+    for s, r in sorted(doc["spell_ratios"].items()):
+        if r["replay"]:
+            lines.append(f"| {LABELS.get(s, s)} | {r['log']:,} | {r['replay']:,} | {r['ratio']:.2f} |")
+    br = doc["block_ratio"]
+    if br.get("ratio"):
+        lines.append(f"| blocks (count) | {br['log']} | {br['replay']:.0f} | {br['ratio']:.2f} |")
+    return lines
+
+
+def run_lines(doc, level=2):
+    h = "#" * level
+    pulls = doc["pulls"]
+    acted = sum(p["engaged"] for p in pulls)
+    first = min((str(p["start"]) for p in pulls), default=doc["session"])
+    when = dt.datetime.fromisoformat(first).strftime("%d %B %Y").lstrip("0")
+    patterns = doc["patterns"]
+    top = [p for p in patterns if p["decided"] is not None][:pd.TOP]
+    out = [f"{h} {HEADING}: {doc['zone']}, {when}", "",
+           f"{len(pulls)} pulls replayed with your casts; {len(pulls) - acted} had no swing, cast or hit and are "
+           f"left out below. At each moment you cast something, and at each moment a cooldown of yours sat ready, "
+           f"the installed advice was asked what it would cast in the pull's state then; nothing it answered was "
+           f"cast. A disagreement's effect is the replay with only those moments changed, on the same dice. Your "
+           f"median reaction after a global cooldown: {doc['reaction']:.2f} s. Observed facts come from the log; "
+           "differences are simulated.", "",
+           f"{h}# The advice alone against your casts", "",
+           "The after-run report's figure presses the advice at once from the first second, on every pull. The "
+           "next columns press it after your own reaction, and also not before your first action in the pull.", ""]
+    out += advice_table(doc) + [""]
+    out += [f"{h}# The {len(top)} largest disagreements" if top else f"{h}# No disagreement passed its tolerance", ""]
+    for k, item in enumerate(top, 1):
+        out += pattern_lines(item, doc, k)
+    out += [f"{h}# Every disagreement", ""] + pattern_table(patterns) + [""]
+    out += [f"{h}# The simulator against your log, on your own casts", ""] + ratio_lines(doc) + [""]
+    return out
+
+
+# ----- across runs -----
+
+def recurring_lines(runs):
+    """Patterns seen in two or more runs, and spells the replay values off the log the same way in every run."""
+    seen = defaultdict(list)
+    for doc in runs:
+        for p in doc["patterns"]:
+            seen[(p["band"], p["kind"], p["yours"], p["advice"])].append((doc, p))
+    lines = ["## Across runs", "", f"{len(runs)} runs analysed: "
+             + ", ".join(f"{d['zone']} {d['session'][:10]}" for d in sorted(runs, key=lambda d: d["session"])) + ".",
+             ""]
+    repeats = sorted(((k, v) for k, v in seen.items() if len(v) >= 2), key=lambda kv: -len(kv[1]))
+    if repeats:
+        lines += ["| Pull size | Disagreement | Runs | Verdicts | Threat, each run |", "|---|---|---:|---|---|"]
+        for (band, kind, yours, advice), found in repeats:
+            what = (f"nothing → {advice}" if kind == "idle" else f"{yours} → nothing" if kind == "extra"
+                    else f"{yours} → {advice}")
+            verdicts = Counter(p["verdict"] for _, p in found)
+            lines.append(f"| {band} | {what} | {len(found)} | "
+                         + ", ".join(f"{v} {n}" for v, n in verdicts.most_common()) + " | "
+                         + ", ".join(_pct(p["effect"]["threat"], p["base"]["threat"]) for _, p in found) + " |")
+        lines.append("")
+    else:
+        lines += ["No disagreement has appeared in more than one run yet.", ""]
+    lines += consistent_ratio_lines(runs)
+    return lines
+
+
+def consistent_ratio_lines(runs):
+    by_source = defaultdict(list)
+    for doc in runs:
+        for s, r in doc["spell_ratios"].items():
+            if r["replay"]:
+                by_source[s].append(r["ratio"])
+        if doc["block_ratio"].get("ratio"):
+            by_source["blocks"].append(doc["block_ratio"]["ratio"])
+    off = {s: v for s, v in by_source.items() if len(v) >= 2 and (all(x > 1 + RATIO_OFF for x in v)
+                                                                   or all(x < 1 - RATIO_OFF for x in v))}
+    if not off:
+        return ["No damage source or block count is off the log by more than "
+                f"{RATIO_OFF:.0%} in the same direction in every run.", ""]
+    return [f"Off the log by more than {RATIO_OFF:.0%} in the same direction in every run (replay / log): "
+            + "; ".join(f"{LABELS.get(s, s)} " + ", ".join(f"{x:.2f}" for x in v) for s, v in sorted(off.items()))
+            + ".", ""]
+
+
+# ----- command line -----
+
+def pending(work=WORK, sessions=None):
+    """Finished runs (run_predictions.finished_runs) that have an after-run row file, no disagreement file and fewer
+    than RETRIES + 1 failed attempts, newest first."""
+    if sessions is None:
+        sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+    done = {p.stem for p in folder(work).glob("*.json")}
+    rows = {p.stem for p in (rp.folder(work) / "rows").glob("*.json")}
+    failures = _state(work).get("failures", {})
+    return [r for r in rp.finished_runs(sessions, time.time())
+            if (name := run_id(r["session"], r["zone"])) in rows and name not in done
+            and failures.get(name, 0) <= RETRIES]
+
+
+def _state(work):
+    try:
+        return json.loads((folder(work) / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def append_section(run, doc, work=WORK):
+    """Add the run's section to its after-run report (once) and rebuild after-run.md."""
+    md = rp.folder(work) / f"{rp.run_id(run['session'], run['zone'])}.md"
+    if not md.exists():
+        return
+    text = md.read_text(encoding="utf-8")
+    if HEADING not in text:
+        write_atomic(md, text.rstrip("\n") + "\n\n" + "\n".join(run_lines(doc, level=2)) + "\n")
+        rp.write_index(work)
+
+
+def auto(work=WORK):
+    """Analyse every pending run, newest first; a run that fails is counted and tried again up to RETRIES times.
+    Returns the number of runs written."""
+    sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+    consts = fpl_common.load_constants()
+    done = 0
+    for run in pending(work, sessions):
+        name = run_id(run["session"], run["zone"])
+        print(f"{dt.datetime.now():%H:%M:%S} disagreements: {run['zone']} ({run['session']})", flush=True)
+        try:
+            doc = run_file(run, consts, sessions, work)
+            if doc is not None:
+                append_section(run, doc, work)
+                done += 1
+        except Exception:  # one run's failure must not stop the others or the after-run job; counted, then skipped
+            traceback.print_exc()
+            state = _state(work)
+            state.setdefault("failures", {})[name] = state.get("failures", {}).get(name, 0) + 1
+            write_atomic(folder(work) / "state.json", json.dumps(state, indent=1))
+    return done
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pending", action="store_true", help="list finished runs that have no disagreement file")
+    ap.add_argument("--session", help="the run's dungeon-history session key (with --zone)")
+    ap.add_argument("--zone", help="the run's zone as the dungeon history names it (with --session)")
+    ap.add_argument("--runs", type=int, default=RUNS, help="trials per replay")
+    ap.add_argument("--report", action="store_true", help="rebuild disagreements.md from the run files")
+    ap.add_argument("--auto", action="store_true", help="analyse every pending run and add it to its after-run report")
+    args = ap.parse_args()
+    if args.pending:
+        for r in pending():
+            print(f"{r['session']} {r['zone']}: {r['pulls']} pulls")
+    elif args.session and args.zone:
+        sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+        doc = run_file(dict(session=args.session, zone=args.zone), fpl_common.load_constants(), sessions,
+                       runs=args.runs)
+        print("no replayable pull" if doc is None else f"wrote {folder() / run_id(args.session, args.zone)}.json")
+    elif args.report:
+        print(write_report() or "no run files")
+    elif args.auto:
+        print(f"{auto()} runs written")
+    else:
+        ap.print_help()
+
+
+if __name__ == "__main__":
+    main()

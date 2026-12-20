@@ -14,6 +14,10 @@ Outputs, under inputs/auto: after-run/rows/<session>_<zone>.json (holdout_runs r
 stat's error in Stamina equivalents measured on every row file, which encounter_scores uses for the gear score
 margins in place of its constants.
 
+After its own reports, --auto runs disagreement_report.auto: for each reported run, where your casts and the advice
+disagreed, what each disagreement was worth in the replay and how far the log supports it (play_disagreements.py),
+written to disagreements/<session>_<zone>.json and disagreements.md and added to the run's summary.
+
 The background refresh (fpl_refresh.py --watch) starts `after_run.py --auto` while no save waits to be built and
 stops it when one arrives; the next quiet moment starts it again.
 """
@@ -23,6 +27,7 @@ from pathlib import Path
 import sys
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import disagreement_report
 from pipeline.run_predictions import WORK, auto, pending, summary
 
 
@@ -41,7 +46,9 @@ def main():
         for row in json.loads(args.summary.read_text(encoding="utf-8"))["rows"]:
             print(summary(row, errors))
     elif args.auto:
-        sys.exit(0 if auto() is not None else 1)
+        reported = auto()
+        disagreement_report.auto()
+        sys.exit(0 if reported is not None else 1)
     else:
         ap.print_help()
 
