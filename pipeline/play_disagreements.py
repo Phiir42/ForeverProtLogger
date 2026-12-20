@@ -802,8 +802,9 @@ def verdict(item, ratios):
                                    f"{_amount(measure, item['log_miss'][measure])}, more than {LEVEL_MISS:g} times "
                                    "the effect")
     if value > 0 and item.get("short", 0.0) >= SHORT * item["pulls"]:
-        return "simulator error", (f"the replay casts {item['short'] / item['pulls']:.1f} more spells a pull without "
-                                   "the mana for them, which the game would refuse")
+        return "simulator error", (f"the change leaves {item['short'] / item['pulls']:.1f} of your later casts a pull "
+                                   "without the mana for them; the replay still casts them and the game would not, "
+                                   "so the effect shown overstates the advice")
     if value < 0:
         if item["mana_carry"]["lifted"] and eff["mana_end"] > 0:
             return "missing information", (f"the advice keeps {eff['mana_end']:.0f} mana, which would have lifted "

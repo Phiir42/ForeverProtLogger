@@ -10,6 +10,7 @@ report.
 `after_run.py --disagreements` rebuilds the report, or with a session and zone analyses one run.
 """
 import datetime as dt
+import hashlib
 import json
 import statistics
 import time
@@ -27,6 +28,7 @@ from pipeline.replay_experiment import load_orders
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
 REPORT = "disagreements.md"
+PUBLISH = "(publication)"      # the failure count of publish() in the state file
 STATE = "state.json"            # retry counts and runs without a replayable pull, beside the run files
 RUNS = 20                 # trials per replay, as run_predictions.RUNS
 RATIO_OFF = 0.10          # a spell whose replay-to-log damage ratio is off by more than this in every run is listed
@@ -340,52 +342,64 @@ def _state(work):
         return {}
 
 
-def _section_missing(doc, work):
-    md = rp.folder(work) / f"{rp.run_id(doc['session'], doc['zone'])}.md"
-    return md.exists() and HEADING not in md.read_text(encoding="utf-8")
+def _md(doc, work):
+    return rp.folder(work) / f"{rp.run_id(doc['session'], doc['zone'])}.md"
 
 
-def append_section(doc, work=WORK):
-    """Add the run's section to its after-run report once. Returns whether it was added."""
-    if not _section_missing(doc, work):
-        return False
-    md = rp.folder(work) / f"{rp.run_id(doc['session'], doc['zone'])}.md"
+def write_section(doc, work=WORK):
+    """Put the run's section at the end of its after-run report, replacing the one an earlier analysis wrote."""
+    md = _md(doc, work)
+    if not md.exists():
+        return
     text = md.read_text(encoding="utf-8")
+    start = text.find(f"## {HEADING}")
+    if start >= 0:
+        text = text[:start]
     write_atomic(md, text.rstrip("\n") + "\n\n" + "\n".join(run_lines(doc, level=2)) + "\n")
-    return True
+
+
+def _stamps(work):
+    """{run file stem: hash of its bytes} for the run files that load as runs."""
+    out = {}
+    for path in run_paths(work):
+        try:
+            raw = path.read_bytes()
+            doc = json.loads(raw)
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and "session" in doc:
+            out[path.stem] = hashlib.sha1(raw).hexdigest()
+    return out
 
 
 def due(work=WORK):
-    """Whether the after-run job has disagreement work left: a pending run, or a run file whose report section,
-    disagreements.md or after-run.md was not written (the job was stopped part way). False while
-    dungeon-history.json can't be read, since the job reads it before anything else."""
+    """Whether the after-run job has disagreement work left: a pending run, or a run file that publish() has not
+    finished with since it last changed (the job was stopped part way, or the run was analysed again). False while
+    dungeon-history.json can't be read, since the job reads it before anything else, and once publication has
+    failed more than RETRIES times."""
     try:
         if pending(work):
             return True
     except (OSError, ValueError, KeyError):
         return False
-    paths = run_paths(work)
-    if not paths:
+    state = _state(work)
+    if state.get("failures", {}).get(PUBLISH, 0) > RETRIES:
         return False
-    if _older(work / REPORT, paths) or _older(work / "after-run.md", list(rp.folder(work).glob("*.md"))):
-        return True
-    return any(_section_missing(doc, work) for doc in load_runs(work))
-
-
-def _older(path, sources):
-    """Whether `path` is missing or older than any of `sources`."""
-    if not sources:
-        return False
-    return not path.exists() or path.stat().st_mtime < max(p.stat().st_mtime for p in sources)
+    return _stamps(work) != state.get("published", {})
 
 
 def publish(work=WORK):
-    """Write every run file's after-run section that is missing, then rebuild after-run.md and disagreements.md.
-    Run after the analyses, and again at the next start if the job was stopped part way."""
+    """Write every run's after-run section, then after-run.md and disagreements.md, and record each run file's hash
+    last, so a job stopped part way publishes again at its next start."""
+    stamps = _stamps(work)
     for doc in load_runs(work):
-        append_section(doc, work)
+        write_section(doc, work)
     rp.write_index(work)
     write_report(work)
+    state = _state(work)
+    state["published"] = stamps
+    state.get("failures", {}).pop(PUBLISH, None)
+    write_atomic(folder(work) / STATE, json.dumps(state, indent=1))
 
 
 def _count(work, key, name):
@@ -415,5 +429,9 @@ def auto(work=WORK):
         except Exception:  # one run's failure must not stop the others or the after-run job; counted, then skipped
             traceback.print_exc()
             _count(work, "failures", name)
-    publish(work)
+    try:
+        publish(work)
+    except Exception:  # counted like a run's failure, so a report that can't be written stops being retried
+        traceback.print_exc()
+        _count(work, "failures", PUBLISH)
     return done

@@ -326,18 +326,49 @@ class PublishTest(unittest.TestCase):
         (self.work / "dungeon-history.json").unlink()
         self.assertFalse(dr.due(self.work))
 
-    def test_an_index_older_than_a_run_report_is_due_and_rebuilt(self):
+    def test_a_job_stopped_before_the_index_is_due_again(self):
         doc = run_doc()
         name = dr.run_id(doc["session"], doc["zone"])
         (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(doc))
-        md = self.work / "after-run" / f"{name}.md"
-        md.write_text("# After the run\n")
-        dr.publish(self.work)
-        index = self.work / "after-run.md"
-        self.assertIn(dr.HEADING, index.read_text())
-        os.utime(index, (1, 1))                    # stopped between the section and the index
+        (self.work / "after-run" / f"{name}.md").write_text("# After the run\n")
+        with mock.patch.object(dr.rp, "write_index", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                dr.publish(self.work)
         self.assertTrue(dr.due(self.work))
         dr.publish(self.work)
+        self.assertIn(dr.HEADING, (self.work / "after-run.md").read_text())
+        self.assertFalse(dr.due(self.work))
+
+    def test_an_unreadable_run_file_is_never_due(self):
+        (dr.folder(self.work) / "broken.json").write_text("{not json")
+        self.assertFalse(dr.due(self.work))
+
+    def test_a_reanalysed_run_replaces_its_section(self):
+        doc = run_doc()
+        name = dr.run_id(doc["session"], doc["zone"])
+        path = dr.folder(self.work) / f"{name}.json"
+        md = self.work / "after-run" / f"{name}.md"
+        path.write_text(json.dumps(doc))
+        md.write_text("# After the run\n\nbody\n")
+        dr.publish(self.work)
+        path.write_text(json.dumps(dict(doc, reaction=0.65)))
+        self.assertTrue(dr.due(self.work))
+        dr.publish(self.work)
+        text = md.read_text()
+        self.assertEqual(text.count(dr.HEADING), 1)
+        self.assertIn("0.65", text)
+        self.assertTrue(text.startswith("# After the run\n\nbody\n"))
+        self.assertFalse(dr.due(self.work))
+
+    def test_publication_that_keeps_failing_stops_being_due(self):
+        doc = run_doc()
+        (dr.folder(self.work) / f"{dr.run_id(doc['session'], doc['zone'])}.json").write_text(json.dumps(doc))
+        with mock.patch.object(dr, "publish", side_effect=OSError("locked")), \
+                mock.patch.object(dr.fpl_common, "load_constants", return_value={}), \
+                mock.patch("traceback.print_exc"):
+            for _ in range(dr.RETRIES + 1):
+                self.assertTrue(dr.due(self.work))
+                dr.auto(self.work)
         self.assertFalse(dr.due(self.work))
 
 
