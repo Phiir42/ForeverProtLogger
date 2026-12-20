@@ -72,15 +72,8 @@ def run_paths(work=WORK):
 
 
 def load_runs(work=WORK):
-    out = []
-    for path in run_paths(work):
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if is_run(doc):
-            out.append(doc)
-    return out
+    """The valid run documents (those _stamps accepts)."""
+    return [doc for _, doc in _stamps(work).values()]
 
 
 RUN_KEYS = ("session", "zone", "reaction", "pulls", "patterns", "spell_ratios", "block_ratio")
@@ -414,9 +407,18 @@ def _stamps(work):
             doc = json.loads(raw)
         except (OSError, ValueError):
             continue
-        if is_run(doc):
+        if is_run(doc) and path.stem == run_id(doc["session"], doc["zone"]) and _renders(doc):
             out[path.stem] = (hashlib.sha1(raw).hexdigest(), doc)
     return out
+
+
+def _renders(doc):
+    """Whether the run's section can be written: a run file that can't be is analysed again, not published."""
+    try:
+        run_lines(doc, level=2)
+    except Exception:  # any fault in a stored document; the run is pending again and its retries are bounded
+        return False
+    return True
 
 
 def due_key(work=WORK):

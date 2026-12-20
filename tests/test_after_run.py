@@ -198,6 +198,25 @@ class Watcher(unittest.TestCase):
                 self.assertTrue(job.start_if_due(now=1000.0 + 4 * job.LOOK_S))
                 self.assertEqual(popen.call_count, 3)
 
+    def test_work_that_returns_after_it_was_done_starts_again(self):
+        # A job finishes, nothing is due, then the same work is due again (its run file was removed): it must run.
+        from pipeline import disagreement_report
+        with tempfile.TemporaryDirectory() as d:
+            job = after_run_job.AfterRunJob(Path(d))
+            proc = unittest.mock.Mock()
+            key = unittest.mock.Mock(return_value=("same",))
+            with unittest.mock.patch.object(ar, "pending", return_value=[]), \
+                    unittest.mock.patch.object(disagreement_report, "due_key", key), \
+                    unittest.mock.patch.object(after_run_job.subprocess, "Popen", return_value=proc) as popen:
+                proc.poll.return_value = None
+                self.assertTrue(job.start_if_due(now=1000.0))
+                proc.poll.return_value = 0
+                key.return_value = None
+                self.assertFalse(job.start_if_due(now=1000.0 + job.LOOK_S))
+                key.return_value = ("same",)
+                self.assertTrue(job.start_if_due(now=1000.0 + 2 * job.LOOK_S))
+                self.assertEqual(popen.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

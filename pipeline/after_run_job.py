@@ -56,7 +56,10 @@ class AfterRunJob:
         key = None
         if not run_predictions.pending(self.work):
             key = disagreement_report.due_key(self.work)
-            if key is None or key == self.ended_on:
+            if key is None:
+                self.ended_on = None        # the work was done; if it returns, it is new
+                return False
+            if key == self.ended_on:
                 return False
         self.launched = key
         log = self.work / "after-run.log"

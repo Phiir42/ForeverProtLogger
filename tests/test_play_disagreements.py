@@ -472,6 +472,21 @@ class AutoTest(unittest.TestCase):
             with mock.patch.object(dr.rp, "finished_runs", return_value=[run]):
                 self.assertEqual([r["session"] for r in dr.pending(work)], [run["session"]])
 
+    def test_a_run_file_that_cannot_render_or_names_another_run_leaves_it_pending(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "after-run" / "rows").mkdir(parents=True)
+            dr.folder(work).mkdir()
+            (work / "dungeon-history.json").write_text(json.dumps(dict(sessions={})), encoding="utf-8")
+            run = dict(session="2026-12-18T19:39:52", zone="Zone", pulls=12, end=0)
+            name = dr.run_id(run["session"], run["zone"])
+            (work / "after-run" / "rows" / f"{name}.json").write_text("{}")
+            for bad in (dict(run_doc(), pulls=[None]), dict(run_doc(), spell_ratios={"white": None}),
+                        run_doc(zone="Another")):
+                (dr.folder(work) / f"{name}.json").write_text(json.dumps(bad))
+                with mock.patch.object(dr.rp, "finished_runs", return_value=[run]):
+                    self.assertEqual(len(dr.pending(work)), 1, bad)
+
     def test_malformed_names_and_ratios_leave_the_recurring_lines(self):
         good = item(dict(threat=3000.0))
         good.update(verdict="likely improvement")
