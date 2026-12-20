@@ -82,7 +82,8 @@ def version_loaded(sessions, version):
         return (f"Addon {version} has not been loaded in game yet: a change to the addon's Lua keeps this version "
                 "and adds its entries under the version's changelog heading.")
     when = dt.datetime.fromtimestamp(first["time"]) if isinstance(first.get("time"), (int, float)) else None
-    return (f"Addon {version} was first loaded in game" + (f" on {when:%Y-%m-%d %H:%M}" if when else "")
+    # The addon keeps the last 20 session rows (SelfCheck.lua SESSIONS): the first kept may not be the first load.
+    return (f"Addon {version} was loaded in game, first recorded" + (f" on {when:%Y-%m-%d %H:%M}" if when else "")
             + (f" (build {first['build']})" if first.get("build") else "")
             + ": the next change to the addon's Lua raises the version.")
 

@@ -714,6 +714,11 @@ def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
             state.pop("deploy_failed", None)
         else:
             state["deploy_failed"] = tail
+    elif state.pop("deploy_failed", None):
+        # A failure recorded by an older service whose comparison counted a line deploy.ps1 adds (## X-Build) as a
+        # difference: the addon matches now, so the game's warning is cleared.
+        note("deploy.ps1 ok: the installed addon matches the checkout")
+        health("update", True, "The installed addon matches the checkout.")
 
 
 class Watcher:

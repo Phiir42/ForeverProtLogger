@@ -75,7 +75,7 @@ class VersionLoaded(unittest.TestCase):
         sessions = [dict(time=1000, version="0.5.111"), dict(time=2000, version="0.5.112", build="aaaaaaaaaaaa"),
                     dict(time=3000, version="0.5.112", build="bbbbbbbbbbbb")]
         line = sc.version_loaded(sessions, "0.5.112")
-        self.assertIn("Addon 0.5.112 was first loaded in game on ", line)
+        self.assertIn("Addon 0.5.112 was loaded in game, first recorded on ", line)
         self.assertIn("(build aaaaaaaaaaaa): the next change to the addon's Lua raises the version.", line)
         self.assertIn("has not been loaded in game yet", sc.version_loaded(sessions, "0.5.113"))
         self.assertIn("unknown", sc.version_loaded(sessions, None))
@@ -107,7 +107,7 @@ class Files(unittest.TestCase):
             self.assertEqual(found["RotationData.lua loaded"], "pass")
             text = out.read_text(encoding="utf-8")
             self.assertIn("| Installed addon loaded | pass | loaded 0.5.112 build 0123456789ab |", text)
-            self.assertIn("Addon 0.5.112 was first loaded in game", text)
+            self.assertIn("Addon 0.5.112 was loaded in game, first recorded", text)
 
 
 if __name__ == "__main__":

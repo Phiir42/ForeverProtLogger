@@ -83,6 +83,17 @@ class Update(unittest.TestCase):
                       (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
         self.assertIs(json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))["ok"], True)
 
+    def test_a_recorded_failure_clears_once_the_addon_matches(self):
+        # The service older than the build line counts deploy.ps1's ## X-Build as a difference and records a failure;
+        # the newer service it restarts into finds no difference and must clear that failure, not keep it.
+        state = {"deploy_failed": "the installed addon still differs (ForeverProtLogger.toc)"}
+        with mock.patch.object(fs, "addon_differs", return_value=[]), mock.patch.object(fs, "deploy") as deploy:
+            fs.update(self.tmp, state, lambda: None)
+        deploy.assert_not_called()
+        self.assertNotIn("deploy_failed", state)
+        self.assertIs(json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))["ok"], True)
+        self.assertIn("the installed addon matches the checkout", (fs.WORK / "service.log").read_text(encoding="utf-8"))
+
     def test_a_deploy_that_leaves_the_addon_different_is_a_failure(self):
         # 17 December: a service older than its checkout compared the .toc without a new table and deployed each
         # minute with "ok". The second comparison catches that, and the game is told once.
