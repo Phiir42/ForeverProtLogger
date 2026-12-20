@@ -86,30 +86,61 @@ def _fill_sets(lines, bodies, counts=None):
     return filled
 
 
-def complete_item(item, index, k=None, catalog=None):
-    """A copy of item with its missing tooltip text filled, or item itself when nothing is missing. The copy's
-    tooltip_filled says how many lines came from the archive or the catalog."""
-    texts = _texts(item.get("tooltip"))
+def _shape(text):
+    """An effect line with its numbers taken out: an archived line of the same shape is the same effect."""
+    return re.sub(r"\d+(?:\.\d+)?", "#", text)
+
+
+def set_texts(items, index, k=None, catalog=None):
+    """{set_id: (source, bonus texts, piece counts or None)} for the sets of items, one source per set, so every
+    piece gets the same lines and the set's bonuses count once: the game's text from a piece whose tooltip or
+    archived text has every set line, else the item catalog's bonuses with their piece counts."""
+    out: dict[object, tuple] = {}
+    for item in items:
+        sid = item.get("set_id") if isinstance(item, dict) else None
+        if not sid:
+            continue
+        best = _best(index.get(item_key(item.get("item_string")), []), k)
+        for source, texts in (("tooltip", _texts(item.get("tooltip"))),
+                              ("archive", _texts(best.get("lines")) if best else [])):
+            bodies = _set_bodies(texts)
+            if bodies and not any(BARE_SET.match(t) for t in texts):
+                if sid not in out or out[sid][0] == "catalog" or len(bodies) > len(out[sid][1]):
+                    out[sid] = ("archive", bodies, None)
+        if sid not in out:
+            s = (catalog or item_catalog.read())["sets"].get(str(sid))
+            if s:
+                bonuses = sorted(s["bonuses"])
+                out[sid] = ("catalog", [text for _, text in bonuses], [n for n, _ in bonuses])
+    return out
+
+
+def complete_item(item, index, k=None, sets=None, catalog=None):
+    """A copy of item with its missing tooltip text filled, or item itself when nothing is missing. sets is
+    set_texts of every item read with it (default: of item alone). The copy's tooltip_filled says how many lines came
+    from the archive or the catalog."""
+    tip = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
+    texts = [ln["l"] for ln in tip]
     if not texts:
         return item
     best = _best(index.get(item_key(item.get("item_string")), []), k)
     good = _texts(best.get("lines")) if best else []
-    missing = [t for t in _effects(good) if t not in texts]
+    shapes = {_shape(t) for t in _effects(texts)}
+    missing = [t for t in _effects(good) if _shape(t) not in shapes]
     bare = any(BARE_SET.match(t) for t in texts)
     if not missing and not bare:
         return item
     out = copy.deepcopy(item)
-    lines = [ln for ln in out["tooltip"] if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
+    lines = copy.deepcopy(tip)
     filled: collections.Counter[str] = collections.Counter()
-    if bare and not any(BARE_SET.match(t) for t in good):
-        filled["archive"] += _fill_sets(lines, _set_bodies(good))
-    if any(BARE_SET.match(ln["l"]) for ln in lines) and item.get("set_id"):
-        s = (catalog or item_catalog.read())["sets"].get(str(item["set_id"]))
-        bonuses = sorted(s["bonuses"]) if s else []
-        filled["catalog"] += _fill_sets(lines, [text for _, text in bonuses], [n for n, _ in bonuses])
-    out["tooltip"] = list(out["tooltip"]) + [dict(l=t) for t in missing]
+    sid = item.get("set_id")
+    if bare and sid:
+        sets = sets if sets is not None and sid in sets else set_texts([item], index, k, catalog)
+        if sid in sets:
+            source, bodies, counts = sets[sid]
+            filled[source] += _fill_sets(lines, bodies, counts)
+    out["tooltip"] = lines + [dict(l=t) for t in missing]
     filled["archive"] += len(missing)
     if +filled:
         out["tooltip_filled"] = dict(+filled)
     return out
-

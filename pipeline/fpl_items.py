@@ -389,14 +389,13 @@ def items_section(db, snap, consts, rp):
     lvl = level_of(snap)
     index, k = item_texts.archive_index(db), saved_num(snap.get("id"))
 
-    def records(items):
-        # a copy of each tooltip with the text a cold client cache left out (item_texts); the snapshot stays as saved
-        return [item_record(item_texts.complete_item(i, index, k), consts, rp, lvl) for i in as_list(items)
-                if isinstance(i, dict)]
-    eq = records(snap.get("equipped"))
-    bags = records((snap.get("bags") or {}).get("gear"))
     bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
-    bank = records(bank_db.get("gear"))
+    lists = [[i for i in as_list(items) if isinstance(i, dict)]
+             for items in (snap.get("equipped"), (snap.get("bags") or {}).get("gear"), bank_db.get("gear"))]
+    sets = item_texts.set_texts([i for items in lists for i in items], index, k)
+    # a copy of each tooltip with the text a cold client cache left out (item_texts); the snapshot stays as saved
+    eq, bags, bank = ([item_record(item_texts.complete_item(i, index, k, sets), consts, rp, lvl) for i in items]
+                      for items in lists)
     return dict(equipped=eq, sets=set_bonuses(eq), bags=bags, bank=bank, bank_date=bank_db.get("date"), level=lvl,
                 bags_scanned=(snap.get("bags") or {}).get("scanned"), slots=consts["gear"]["slots"])
 

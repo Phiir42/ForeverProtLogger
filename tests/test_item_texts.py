@@ -110,6 +110,38 @@ class ColdCacheTooltips(unittest.TestCase):
         for it in good["equipped"]:
             self.assertIs(item_texts.complete_item(it, index, 309), it)
 
+    def test_one_piece_with_an_archived_text_fills_every_piece_so_the_bonuses_count_once(self):
+        # Fails when each piece picks its own source: archive lines and catalog lines doubled the bonuses.
+        good, blank = snapshot(309, FULL_SET, [BELT_LINE]), snapshot(310, ["Set:"] * 4, [])
+        db = dict(snapshots=[good, blank], texts=archive_of(dict(id=309, equipped=good["equipped"][:1]), blank))
+        got = worn_sets(db, blank)[2135]
+        self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
+        self.assertEqual(len(got["active_lines"]), 4)
+        self.assertEqual(got["active"], FULL_SET)
+
+    def test_an_archived_effect_with_other_numbers_is_not_added_beside_the_current_one(self):
+        # Fails when lines are compared as exact strings: both block effects were summed.
+        old, now = snapshot(300, FULL_SET, [BELT_LINE]), snapshot(310, FULL_SET, [BELT_LINE.replace("30", "29")])
+        db = dict(snapshots=[old, now], texts=archive_of(old))
+        belt_rec = fpl_items.items_section(db, now, CONSTS, {})["equipped"][-1]
+        self.assertEqual(len(belt_rec["effects"]), 1)
+        self.assertNotIn("tooltip_filled", belt_rec)
+
+    def test_bag_and_bank_items_are_filled_too(self):
+        good, blank = snapshot(309, FULL_SET, [BELT_LINE]), snapshot(310, ["Set:"] * 4, [])
+        db = dict(snapshots=[good, blank], texts=archive_of(good, blank), bank=dict(gear=[belt([])]))
+        blank["bags"]["gear"] = [blank["equipped"].pop()]
+        items = fpl_items.items_section(db, blank, CONSTS, {})
+        for rec in (items["bags"][0], items["bank"][0]):
+            self.assertEqual([e["text"] for e in rec["effects"]], [BELT_LINE])
+
+    def test_a_sparse_tooltip_table_keeps_its_lines(self):
+        item = belt([])
+        item["tooltip"] = {1: dict(l="Girdle of Extracted Answers"), 2: dict(l="+8 Stamina")}
+        index = item_texts.archive_index(dict(texts=archive_of(snapshot(309, FULL_SET, [BELT_LINE]))))
+        out = item_texts.complete_item(item, index, 310)
+        self.assertEqual([ln["l"] for ln in out["tooltip"]], ["Girdle of Extracted Answers", "+8 Stamina", BELT_LINE])
+
     def test_item_key_ignores_link_level_and_specialization(self):
         self.assertEqual(item_texts.item_key(istr(5, 53)), item_texts.item_key(istr(5, 54)))
         self.assertNotEqual(item_texts.item_key(istr(5)), item_texts.item_key(istr(6)))
