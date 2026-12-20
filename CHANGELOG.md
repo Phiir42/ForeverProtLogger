@@ -2,6 +2,12 @@
 
 ## 2026-12-20
 
+- The PC service checks GitHub's certificate with the operating system's verifier (`truststore`, pinned in
+  `requirements.lock`) when it reads a commit's CI. Windows installs a trusted third-party root only when its own
+  verifier first needs it, and Python's OpenSSL reads the roots already installed, so on 20 December the laptop's
+  service could not read CI for PR 456's merge (`unable to get issuer certificate`) for about 20 minutes, until
+  Windows added GitHub's new root. Without the package the service uses Python's standard context, which also
+  verifies.
 - After each finished run, `after_run.py --auto` now also finds where your casts and the advice disagreed
   (`pipeline/play_disagreements.py`, `pipeline/disagreement_report.py`). Each pull is replayed with your casts; at
   each cast and each moment a cooldown sat ready past your median reaction, the advice is asked what it would cast

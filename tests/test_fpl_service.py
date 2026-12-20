@@ -780,6 +780,33 @@ class CiGate(unittest.TestCase):
         self.assertIn("page=2", opener.call_args_list[1][0][0].full_url)
 
 
+class TlsContext(unittest.TestCase):
+    """GitHub's certificate is checked by the operating system's own verifier (truststore), which on Windows can
+    fetch a trusted root the PC hasn't installed yet; Python's OpenSSL reads only the roots already installed."""
+
+    def test_check_runs_passes_the_verifying_context(self):
+        body = io.BytesIO(json.dumps({"check_runs": []}).encode())
+        opener = mock.MagicMock(return_value=body)
+        with mock.patch.object(fs.urllib.request, "urlopen", opener):
+            fs.check_runs("Owner", "Repo", "a" * 40)
+        context = opener.call_args.kwargs["context"]
+        self.assertIsInstance(context, fs.ssl.SSLContext)
+        self.assertEqual(context.verify_mode, fs.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+    def test_the_context_comes_from_truststore(self):
+        import truststore   # pinned in requirements.lock
+        self.assertIsInstance(fs.tls_context(), truststore.SSLContext)
+
+    def test_without_truststore_the_standard_context_still_verifies(self):
+        # The service's first check after a merge runs before it installs a lock that adds the package.
+        with mock.patch.dict(sys.modules, {"truststore": None}):
+            context = fs.tls_context()
+        self.assertEqual(type(context), fs.ssl.SSLContext)
+        self.assertEqual(context.verify_mode, fs.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+
 class RequiredChecks(unittest.TestCase):
     """The service's list of required checks: the CI workflow's gate job, which needs every other job."""
 
