@@ -1,5 +1,6 @@
 """Item tooltips that a cold client cache left short: bare "Set:" lines, missing Equip lines (pipeline/item_texts)."""
 import copy
+import re
 import unittest
 
 import checkout_paths  # noqa: F401
@@ -49,6 +50,10 @@ def archive_of(*snaps):
     return dict(item=store)
 
 
+def bodies(texts):
+    return [re.sub(r"^\(\d\) ", "", t) for t in texts]
+
+
 def worn_sets(db, snap):
     return {s["set_id"]: s for s in fpl_items.items_section(db, snap, CONSTS, {})["sets"]}
 
@@ -61,7 +66,7 @@ class ColdCacheTooltips(unittest.TestCase):
         saved = copy.deepcopy(blank)
         expected = worn_sets(db, good)[2135]
         got = worn_sets(db, blank)[2135]
-        self.assertEqual(got["active"], expected["active"])
+        self.assertEqual(bodies(got["active"]), expected["active"])
         self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
         self.assertEqual([ln.get("effect") for ln in got["active_lines"]],
                          [None, None, "Krol'dok Resolve healing", None])
@@ -117,7 +122,7 @@ class ColdCacheTooltips(unittest.TestCase):
         got = worn_sets(db, blank)[2135]
         self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
         self.assertEqual(len(got["active_lines"]), 4)
-        self.assertEqual(got["active"], FULL_SET)
+        self.assertEqual(bodies(got["active"]), FULL_SET)
 
     def test_an_archived_effect_with_other_numbers_is_not_added_beside_the_current_one(self):
         # Fails when lines are compared as exact strings: both block effects were summed.
@@ -165,6 +170,29 @@ class ColdCacheTooltips(unittest.TestCase):
             self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
         first = fpl_items.items_section(db, now, CONSTS, {})["equipped"][0]
         self.assertEqual(first["tooltip_filled"], {"tooltip": 4})
+
+    def test_the_newest_complete_set_text_wins_and_keeps_the_counts_an_older_text_named(self):
+        # Fails when the longest archived text wins: the older numbered +110 Armor beat the newer +100 Armor.
+        older = snapshot(290, [f"({n}) Set: +110 Armor." if n == 2 else f"({n}) {t}"
+                               for n, t in zip((2, 3, 4, 5), FULL_SET)], [BELT_LINE])
+        newer, blank = snapshot(300, FULL_SET, [BELT_LINE]), snapshot(310, ["Set:"] * 4, [])
+        for it in older["equipped"][:5] + newer["equipped"][:5] + blank["equipped"][:5]:
+            it["set_id"] = 999999            # no set_thresholds and no catalog entry: counts come from the archive
+        db = dict(snapshots=[older, newer, blank], texts=archive_of(older, newer))
+        got = worn_sets(db, blank)[999999]
+        self.assertEqual(got["stats"], {"Armor": 100.0, "Defense": 5.0})
+        self.assertEqual([ln["pieces"] for ln in got["active_lines"]], [None, 3, 4, 5])
+        older["equipped"][0]["tooltip"][-4]["l"] = "(2) Set: +100 Armor."
+        db = dict(snapshots=[older, newer, blank], texts=archive_of(older, newer))
+        self.assertEqual([ln["pieces"] for ln in worn_sets(db, blank)[999999]["active_lines"]], [2, 3, 4, 5])
+
+    def test_a_reworded_effect_is_not_added_beside_the_current_one(self):
+        # Fails when lines are matched by text: both wordings of the block damage were summed.
+        old = snapshot(300, FULL_SET, [BELT_LINE])
+        now = snapshot(310, FULL_SET, [BELT_LINE.replace("every time", "whenever")])
+        db = dict(snapshots=[old, now], texts=archive_of(old))
+        belt_rec = fpl_items.items_section(db, now, CONSTS, {})["equipped"][-1]
+        self.assertEqual(len(belt_rec["effects"]), 1)
 
     def test_item_key_ignores_link_level_and_specialization(self):
         self.assertEqual(item_texts.item_key(istr(5, 53)), item_texts.item_key(istr(5, 54)))

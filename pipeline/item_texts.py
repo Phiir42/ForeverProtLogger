@@ -99,33 +99,33 @@ def _shape(text):
 def set_texts(items, index, k=None, catalog=None):
     """{set_id: (source, bonus texts, piece counts)} for the sets of items, one source per set, so every piece gets
     the same lines and the set's bonuses count once, whatever the order of the items: the current tooltip of a piece
-    with every set line ("tooltip"), else the newest archived text of a piece with every set line ("archive"), else
-    the item catalog's bonuses ("catalog"). A piece count is None where the source's line names none (an active
-    bonus; set_thresholds gives it)."""
-    found: dict[object, dict[str, tuple]] = collections.defaultdict(dict)
+    with every set line ("tooltip"), else the most recently seen archived text of a piece with every set line
+    ("archive"), else the item catalog's bonuses ("catalog"). The client drops the piece count from active lines, so a
+    count the source lacks comes from another text that names it for the same bonus, else from the catalog."""
+    cands: dict[object, list[tuple]] = collections.defaultdict(list)
     for item in items:
         sid = item.get("set_id") if isinstance(item, dict) else None
         if not sid:
             continue
-        best = _best(index.get(item_key(item.get("item_string")), []), k)
-        for source, texts, rank in (("tooltip", _texts(item.get("tooltip")), 0),
-                                    ("archive", _texts(best.get("lines")) if best else [], best and best["last"])):
-            bodies = _set_bodies(texts)
-            if not bodies or any(BARE_SET.match(t) for t in texts):
-                continue
-            key = (len(bodies), rank or 0)
-            if source not in found[sid] or key > found[sid][source][0]:
-                found[sid][source] = (key, bodies, _set_counts(texts))
-        if not found[sid]:
-            s = (catalog or item_catalog.read())["sets"].get(str(sid))
-            if s:
-                bonuses = sorted(s["bonuses"])
-                found[sid]["catalog"] = ((0, 0), [text for _, text in bonuses], [n for n, _ in bonuses])
+        texts = [("tooltip", _texts(item.get("tooltip")), (1, 0))]
+        texts += [("archive", _texts(e.get("lines")), (0, e["last"]))
+                  for e in index.get(item_key(item.get("item_string")), [])]
+        for source, lines, rank in texts:
+            if _set_bodies(lines) and not any(BARE_SET.match(t) for t in lines):
+                cands[sid].append((rank, source, _set_bodies(lines), _set_counts(lines)))
+        cands.setdefault(sid, [])
     out = {}
-    for sid, by_source in found.items():
-        pick = next((x for x in ("tooltip", "archive", "catalog") if x in by_source), None)
-        if pick:
-            out[sid] = (pick, by_source[pick][1], by_source[pick][2])
+    for sid, found in cands.items():
+        s = (catalog or item_catalog.read())["sets"].get(str(sid))
+        bonuses = sorted(s["bonuses"]) if s else []
+        if not found:
+            if bonuses:
+                out[sid] = ("catalog", [text for _, text in bonuses], [n for n, _ in bonuses])
+            continue
+        _, source, bodies, counts = max(found, key=lambda c: c[0])
+        named = {b: n for c in found for b, n in zip(c[2], c[3]) if n}
+        by_place = [n for n, _ in bonuses] if len(bonuses) == len(bodies) else [None] * len(bodies)
+        out[sid] = (source, bodies, [n or named.get(b) or p for b, n, p in zip(bodies, counts, by_place)])
     return out
 
 
@@ -139,8 +139,11 @@ def complete_item(item, index, k=None, sets=None, catalog=None):
         return item
     best = _best(index.get(item_key(item.get("item_string")), []), k)
     good = _texts(best.get("lines")) if best else []
+    # Only a tooltip with fewer effect lines than the archived one lost some: a reworded or rebalanced line is the
+    # same effect, not a missing one.
     shapes = {_shape(t) for t in _effects(texts)}
-    missing = [t for t in _effects(good) if _shape(t) not in shapes]
+    missing = ([t for t in _effects(good) if _shape(t) not in shapes]
+               if len(_effects(texts)) < len(_effects(good)) else [])
     bare = any(BARE_SET.match(t) for t in texts)
     if not missing and not bare:
         return item
