@@ -47,6 +47,10 @@ local ns = select(2, ...)                 -- the addon's private table, shared b
 -- The .toc's ## Version is the only place the version is written.
 local getMetadata    = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local VERSION        = getMetadata and getMetadata(ADDON_NAME, "Version") or "unknown"
+-- The commit the addon was installed from: tools/deploy.ps1 writes ## X-Build into the installed .toc, so builds that
+-- share a version stay apart in the self-check rows. Nil for a copy installed some other way. Reading an X- field is
+-- standard in the client API but not yet seen in Forever ("assumed"): the next session row shows it.
+local BUILD          = getMetadata and getMetadata(ADDON_NAME, "X-Build") or nil
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -698,7 +702,7 @@ end
 -- every one of them.
 local dbSetters = {}
 ns.core = {
-    VERSION = VERSION, SCHEMA_VERSION = SCHEMA_VERSION, U = U, API = API, API_CHOICE = API_CHOICE, Tip = Tip, UI = UI,
+    VERSION = VERSION, BUILD = BUILD, SCHEMA_VERSION = SCHEMA_VERSION, U = U, API = API, API_CHOICE = API_CHOICE, Tip = Tip, UI = UI,
     Ev = Ev, Clock = Clock, P = P, Probe = Probe, Snap = Snap, Bank = Bank, Pulls = Pulls, Autolog = Autolog,
     Cmd = Cmd, Threat = Threat, captureCall = captureCall, sortedKeys = sortedKeys, buildAPI = buildAPI,
     onDB = function(set) dbSetters[#dbSetters + 1] = set end,

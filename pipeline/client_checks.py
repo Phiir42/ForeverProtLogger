@@ -1,4 +1,5 @@
 """Compare the addon's own records from play (SelfCheck.lua) with the installed addon, and write the result."""
+import datetime as dt
 from pathlib import Path
 import re
 
@@ -22,8 +23,9 @@ def rotation_db(path):
 
 
 def installed_state(addon):
-    """The installed addon's version and each generated table's snapshot ID (None when the file is missing), and in
-    "installed_at" each file's modification time in seconds since 1970 (UTC), the clock the addon's time() uses."""
+    """The installed addon's version and build (the commit tools/deploy.ps1 wrote as ## X-Build, None for a copy
+    installed without it), each generated table's snapshot ID (None when the file is missing), and in "installed_at"
+    each file's modification time in seconds since 1970 (UTC), the clock the addon's time() uses."""
     addon = Path(addon)
     state, stamps = {}, {}
     try:
@@ -31,9 +33,11 @@ def installed_state(addon):
         toc = toc_path.read_text(encoding="utf-8-sig")
         match = re.search(r"^## Version:\s*(\S+)", toc, re.M)
         state["version"] = match[1] if match else None
+        build = re.search(r"^## X-Build:\s*(\S+)", toc, re.M)
+        state["build"] = build[1] if build else None
         stamps["version"] = toc_path.stat().st_mtime
     except OSError:
-        state["version"] = None
+        state["version"] = state["build"] = None
     for key, name in TABLES:
         try:
             table = (addon / name).read_text(encoding="utf-8")
@@ -46,11 +50,12 @@ def installed_state(addon):
     return state
 
 
-def loaded_check(name, last, key, installed, loaded_text, installed_text):
-    """(name, result, detail) for one file the session should have loaded. A file installed after the session began
-    could not have been loaded by it: the client reads the AddOns folder at login and /reload, so that result is
-    "waiting" until the next session row."""
-    loaded, expected = last.get(key), installed.get(key)
+def loaded_check(name, last, key, installed, loaded_text, installed_text, values=None):
+    """(name, result, detail) for one file the session should have loaded: values (loaded, installed) when given, else
+    the session's and the installed state's key. A file installed after the session began could not have been loaded
+    by it: the client reads the AddOns folder at login and /reload, so that result is "waiting" until the next session
+    row."""
+    loaded, expected = values or (last.get(key), installed.get(key))
     if loaded == expected:
         return name, "pass", f"loaded {loaded_text}"
     began = last.get("time")
@@ -60,6 +65,27 @@ def loaded_check(name, last, key, installed, loaded_text, installed_text):
                 f"loaded {loaded_text}; {installed_text} was installed after this session began, so the next "
                 "/reload or login loads it")
     return name, "fail", f"loaded {loaded_text}, installed {installed_text}"
+
+
+def addon_label(version, build):
+    """How the report names an addon build: its version, and the commit it was installed from when known."""
+    return f"{version} build {build}" if build else f"{version}"
+
+
+def version_loaded(sessions, version):
+    """Whether the game has loaded the addon version (any of its builds), for the rule that a change to the addon's
+    Lua joins the version on master until that version has been loaded in game (AGENTS.md, "Project checks")."""
+    if not version:
+        return "The installed addon has no version, so whether it was loaded in game is unknown."
+    first = next((s for s in sessions if s.get("version") == version), None)
+    if not first:
+        return (f"Addon {version} has not been loaded in game yet: a change to the addon's Lua keeps this version "
+                "and adds its entries under the version's changelog heading.")
+    when = dt.datetime.fromtimestamp(first["time"]) if isinstance(first.get("time"), (int, float)) else None
+    # The addon keeps the last 20 session rows (SelfCheck.lua SESSIONS): the first kept may not be the first load.
+    return (f"Addon {version} was loaded in game, first recorded" + (f" on {when:%Y-%m-%d %H:%M}" if when else "")
+            + (f" (build {first['build']})" if first.get("build") else "")
+            + ": the next change to the addon's Lua raises the version.")
 
 
 def _session_checks(sessions, recorder):
@@ -106,8 +132,12 @@ def checks(db, recorder, installed):
     if not sessions:
         return [("Self-check records", "no data", "no login since the self-check was installed (0.5.112)")]
     last = sessions[-1]
-    version = installed.get("version")
-    out.append(loaded_check("Installed version loaded", last, "version", installed, last.get("version"), version))
+    # A build line in the installed .toc means builds can share a version, so the session must have loaded that build.
+    build = installed.get("build")
+    loaded = addon_label(last.get("version"), last.get("build") if build else None)
+    expected = addon_label(installed.get("version"), build)
+    out.append(loaded_check("Installed addon loaded", last, "version", installed, loaded, expected,
+                            values=(loaded, expected)))
     for key, name in TABLES:
         loaded, expected = last.get(key), installed.get(key)
         if expected is None and loaded is None:
@@ -123,11 +153,13 @@ def checks(db, recorder, installed):
     return out + _pull_checks(pulls)
 
 
-def report(results):
+def report(results, loaded=None):
     lines = ["# In-game self-checks", "", "Written by pipeline/self_checks.py from the addon's own records "
              "(SelfCheck.lua). A fail names what the client did differently from the mock. Waiting means the file "
-             "was installed after the game last loaded the addon.", "",
-             "| Check | Result | Detail |", "|---|---|---|"]
+             "was installed after the game last loaded the addon.", ""]
+    if loaded:
+        lines += [loaded, ""]
+    lines += ["| Check | Result | Detail |", "|---|---|---|"]
     lines += [f"| {name} | {result} | {detail} |" for name, result, detail in results]
     return "\n".join(lines) + "\n"
 
@@ -135,6 +167,8 @@ def report(results):
 def refresh(sv, addon, out, recorder=None):
     """Write the report for the save sv and the installed addon folder; returns the results. recorder is the save's
     ForeverProtLoggerDB when the caller has read it already."""
-    results = checks(rotation_db(sv), recorder if recorder is not None else fpl_sv.load_sv(sv), installed_state(addon))
-    write_atomic(out, report(results))
+    db, installed = rotation_db(sv), installed_state(addon)
+    results = checks(db, recorder if recorder is not None else fpl_sv.load_sv(sv), installed)
+    sessions = fpl_sv.as_list((db.get("self_checks") or {}).get("sessions"))
+    write_atomic(out, report(results, version_loaded(sessions, installed.get("version"))))
     return results

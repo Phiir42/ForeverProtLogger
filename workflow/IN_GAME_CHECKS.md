@@ -4,8 +4,8 @@ The mock client tests cover the logic behind these items, but not the real clien
 behaviour itself during normal play (`SelfCheck.lua`), and each refresh writes the result to
 `inputs\auto\in-game-checks.md` (`pipeline/self_checks.py`). Checked automatically, with no action from Chris:
 
-- the installed version and the installed RotationData, ItemScoreData and AdviceData tables are the ones the client
-  loaded, and the styled panel attached;
+- the installed version and build (the commit it was installed from) and the installed RotationData, ItemScoreData
+  and AdviceData tables are the ones the client loaded, and the styled panel attached;
 - no action blocked by the client and no Lua error in the addon, per session;
 - the panel ran every pull without an error, and its longest refresh stayed under one frame;
 - each highlighted action button still held the highlighted spell (checked every 2 s in a pull).

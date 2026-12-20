@@ -17,6 +17,15 @@
 
 ## 0.5.154 (2026-12-19)
 
+- Changes to the addon's Lua join one pending version until the game has loaded it, instead of raising the version
+  in each pull request. The PC's self-check report (`inputs/auto/in-game-checks.md`) opens with whether the
+  installed version has been loaded in game, which tells the next change whether to join it or raise it.
+- Each self-check names the build that ran it. `tools/deploy.ps1` writes the commit it installs from into the
+  installed `.toc` as `## X-Build`, with `-modified` when the checkout's addon folder differs from that commit. The
+  session rows and each pull's `check` record the version and build, `/fpl status` shows the build, and the check
+  that the installed addon was loaded compares the build as well as the version. The PC service ignores the build
+  line when it compares the installed addon with the checkout.
+
 - Holy Wrath can be cast before the pull. The pull simulator plays a cast made before the pull
   (`Start.holy_wrath_before`): it lands on the Undead and Demon enemies there as the pull opens, with no pushback and
   no swing during the cast, needs and costs its mana and starts its cooldown. The PC's Holy Wrath check compares it

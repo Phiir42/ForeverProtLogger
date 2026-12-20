@@ -304,8 +304,8 @@ How installs work now: a pull request needs the `gate` check (Ubuntu Python 3.11
 the parts changed, and the Windows 3.11 and 3.13 tests when pipeline Python, the PowerShell scripts, the lock or the
 workflow changed). After a merge, master runs the Windows and Python 3.13 tests and coverage when Python changed,
 and the PC installs only after `gate` passes on master. The service checks every minute. An addon-only update runs
-`ADDON_TESTS` (about 30 s); merge to install measured 5 min 10 s for PR 329. Before merging an addon change, read
-the TOC version on master: parallel threads took 0.5.138 to 0.5.143 within minutes of each other.
+`ADDON_TESTS` (about 30 s); merge to install measured 5 min 10 s for PR 329. Lua changes join the pending version
+until the game loads it (AGENTS.md, "Project checks").
 
 ## Dungeon mob identification, 17 December 2026
 
