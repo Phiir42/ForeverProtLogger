@@ -360,15 +360,56 @@ class PublishTest(unittest.TestCase):
         self.assertTrue(text.startswith("# After the run\n\nbody\n"))
         self.assertFalse(dr.due(self.work))
 
-    def test_publication_that_keeps_failing_stops_being_due(self):
-        doc = run_doc()
-        (dr.folder(self.work) / f"{dr.run_id(doc['session'], doc['zone'])}.json").write_text(json.dumps(doc))
-        with mock.patch.object(dr, "publish", side_effect=OSError("locked")), \
+    def put(self, session):
+        doc = run_doc(session=session)
+        name = dr.run_id(doc["session"], doc["zone"])
+        (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(doc))
+        (self.work / "after-run" / f"{name}.md").write_text("# After the run\n")
+        return doc
+
+    def test_an_unwritable_state_file_still_publishes_and_names_the_same_work(self):
+        self.put("2026-12-18T19:39:52")
+        real = dr.write_atomic
+
+        def refuse_state(path, text):
+            if Path(path).name == dr.STATE:
+                raise PermissionError(path)
+            return real(path, text)
+        with mock.patch.object(dr, "write_atomic", side_effect=refuse_state), \
                 mock.patch.object(dr.fpl_common, "load_constants", return_value={}), \
                 mock.patch("traceback.print_exc"):
-            for _ in range(dr.RETRIES + 1):
-                self.assertTrue(dr.due(self.work))
-                dr.auto(self.work)
+            key = dr.due_key(self.work)
+            dr.auto(self.work)
+            self.assertTrue((self.work / dr.REPORT).exists())
+            self.assertEqual(dr.due_key(self.work), key)    # the watcher won't start it again (Watcher test)
+
+    def test_an_unchanged_older_run_is_not_rewritten(self):
+        self.put("2026-12-18T19:39:52")
+        dr.publish(self.work)
+        newer = self.put("2026-12-19T20:00:00")
+        with mock.patch.object(dr, "write_section", wraps=dr.write_section) as spy:
+            dr.publish(self.work)
+        self.assertEqual([c.args[0]["session"] for c in spy.call_args_list], [newer["session"]])
+        self.assertFalse(dr.due(self.work))
+
+    def test_a_section_that_fails_does_not_stop_the_others(self):
+        older = self.put("2026-12-18T19:39:52")
+        self.put("2026-12-19T20:00:00")
+        real = dr.write_section
+
+        def refuse(doc, work):
+            if doc["session"] == older["session"]:
+                raise PermissionError("read-only")
+            return real(doc, work)
+        with mock.patch.object(dr, "write_section", side_effect=refuse), mock.patch("traceback.print_exc"):
+            dr.publish(self.work)
+        key = dr.due_key(self.work)
+        self.assertEqual([k for k, _ in key[2]], [dr.run_id(older["session"], "Zone")])
+        self.assertIn(dr.HEADING, (self.work / "after-run.md").read_text())   # the newer run's section is the index
+
+    def test_a_document_without_the_report_fields_is_not_a_run(self):
+        (dr.folder(self.work) / "partial.json").write_text(json.dumps(dict(session="2026-12-18T19:39:52")))
+        self.assertEqual(dr.load_runs(self.work), [])
         self.assertFalse(dr.due(self.work))
 
 

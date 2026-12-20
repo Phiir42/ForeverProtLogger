@@ -169,10 +169,34 @@ class Watcher(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             job = after_run_job.AfterRunJob(Path(d))
             with unittest.mock.patch.object(ar, "pending", return_value=[]), \
-                    unittest.mock.patch.object(disagreement_report, "due", return_value=True), \
+                    unittest.mock.patch.object(disagreement_report, "due_key", return_value=("k",)), \
                     unittest.mock.patch.object(after_run_job.subprocess, "Popen") as popen:
                 self.assertTrue(job.start_if_due(now=1000.0))
                 self.assertIn("--auto", popen.call_args[0][0])
+
+    def test_a_job_that_ended_on_the_same_work_is_not_started_again(self):
+        # Work that keeps failing (an unwritable file) must not relaunch the job every look; new work or a job the
+        # watcher stopped for a save starts it again.
+        from pipeline import disagreement_report
+        with tempfile.TemporaryDirectory() as d:
+            job = after_run_job.AfterRunJob(Path(d))
+            proc = unittest.mock.Mock()
+            key = unittest.mock.Mock(return_value=("same",))
+            with unittest.mock.patch.object(ar, "pending", return_value=[]), \
+                    unittest.mock.patch.object(disagreement_report, "due_key", key), \
+                    unittest.mock.patch.object(after_run_job.subprocess, "Popen", return_value=proc) as popen:
+                proc.poll.return_value = None
+                self.assertTrue(job.start_if_due(now=1000.0))
+                proc.poll.return_value = 1                      # ended by itself, work unchanged
+                self.assertFalse(job.start_if_due(now=1000.0 + job.LOOK_S))
+                self.assertFalse(job.start_if_due(now=1000.0 + 2 * job.LOOK_S))
+                key.return_value = ("changed",)
+                proc.poll.return_value = None
+                self.assertTrue(job.start_if_due(now=1000.0 + 3 * job.LOOK_S))
+                with unittest.mock.patch.object(after_run_job.subprocess, "run"):
+                    job.stop()                                  # stopped for a save
+                self.assertTrue(job.start_if_due(now=1000.0 + 4 * job.LOOK_S))
+                self.assertEqual(popen.call_count, 3)
 
 
 if __name__ == "__main__":

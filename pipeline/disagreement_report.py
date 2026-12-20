@@ -28,7 +28,6 @@ from pipeline.replay_experiment import load_orders
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
 REPORT = "disagreements.md"
-PUBLISH = "(publication)"      # the failure count of publish() in the state file
 STATE = "state.json"            # retry counts and runs without a replayable pull, beside the run files
 RUNS = 20                 # trials per replay, as run_predictions.RUNS
 RATIO_OFF = 0.10          # a spell whose replay-to-log damage ratio is off by more than this in every run is listed
@@ -79,9 +78,17 @@ def load_runs(work=WORK):
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(doc, dict) and "session" in doc:
+        if is_run(doc):
             out.append(doc)
     return out
+
+
+RUN_KEYS = ("session", "zone", "reaction", "pulls", "patterns", "spell_ratios", "block_ratio")
+
+
+def is_run(doc):
+    """Whether a loaded file has the fields the report reads (analyse_run's format)."""
+    return isinstance(doc, dict) and all(k in doc for k in RUN_KEYS)
 
 
 def write_report(work=WORK):
@@ -359,7 +366,7 @@ def write_section(doc, work=WORK):
 
 
 def _stamps(work):
-    """{run file stem: hash of its bytes} for the run files that load as runs."""
+    """{run file stem: (hash of its bytes, document)} for the run files that load as runs."""
     out = {}
     for path in run_paths(work):
         try:
@@ -367,38 +374,53 @@ def _stamps(work):
             doc = json.loads(raw)
         except (OSError, ValueError):
             continue
-        if isinstance(doc, dict) and "session" in doc:
-            out[path.stem] = hashlib.sha1(raw).hexdigest()
+        if is_run(doc):
+            out[path.stem] = (hashlib.sha1(raw).hexdigest(), doc)
     return out
 
 
-def due(work=WORK):
-    """Whether the after-run job has disagreement work left: a pending run, or a run file that publish() has not
-    finished with since it last changed (the job was stopped part way, or the run was analysed again). False while
-    dungeon-history.json can't be read, since the job reads it before anything else, and once publication has
-    failed more than RETRIES times."""
+def due_key(work=WORK):
+    """None when the after-run job has no disagreement work left, else a value that names that work: the pending
+    runs and the run files publish() has not finished with since they last changed (a job stopped part way, or a run
+    analysed again), with the failures counted for those runs. The watcher doesn't start the job again for the same
+    value once a job has ended by itself on it, so a failure that can't even be counted (an unwritable state file)
+    or a section that can't be written stops being retried until something changes. None while
+    dungeon-history.json can't be read, since the job reads it first."""
     try:
-        if pending(work):
-            return True
+        runs = tuple(run_id(r["session"], r["zone"]) for r in pending(work))
     except (OSError, ValueError, KeyError):
-        return False
+        return None
     state = _state(work)
-    if state.get("failures", {}).get(PUBLISH, 0) > RETRIES:
-        return False
-    return _stamps(work) != state.get("published", {})
+    published = state.get("published", {})
+    stale = tuple(sorted((k, h) for k, (h, _) in _stamps(work).items() if published.get(k) != h))
+    if not runs and not stale:
+        return None
+    tries = tuple(state.get("failures", {}).get(r, 0) for r in runs)   # a counted failure is new work: retried
+    return runs, tries, stale
+
+
+def due(work=WORK):
+    return due_key(work) is not None
 
 
 def publish(work=WORK):
-    """Write every run's after-run section, then after-run.md and disagreements.md, and record each run file's hash
-    last, so a job stopped part way publishes again at its next start."""
-    stamps = _stamps(work)
-    for doc in load_runs(work):
-        write_section(doc, work)
+    """Write the after-run section of each run file that changed since it was last published, then after-run.md
+    and disagreements.md, and record the hashes of the runs written last, so a job stopped part way publishes them
+    again at its next start. A run whose section can't be written doesn't stop the others; it stays unpublished."""
+    state = _state(work)
+    published = dict(state.get("published", {}))
+    written = {}
+    for stem, (digest, doc) in _stamps(work).items():
+        if published.get(stem) == digest:
+            continue
+        try:
+            write_section(doc, work)
+            written[stem] = digest
+        except OSError:
+            traceback.print_exc()
     rp.write_index(work)
     write_report(work)
-    state = _state(work)
-    state["published"] = stamps
-    state.get("failures", {}).pop(PUBLISH, None)
+    state["published"] = {**published, **written}
     write_atomic(folder(work) / STATE, json.dumps(state, indent=1))
 
 
@@ -408,7 +430,10 @@ def _count(work, key, name):
         state["empty"] = sorted(set(state.get("empty", [])) | {name})
     else:
         state.setdefault(key, {})[name] = state.get(key, {}).get(name, 0) + 1
-    write_atomic(folder(work) / STATE, json.dumps(state, indent=1))
+    try:
+        write_atomic(folder(work) / STATE, json.dumps(state, indent=1))
+    except OSError:   # the watcher's due_key check still ends the retries
+        traceback.print_exc()
 
 
 def auto(work=WORK):
@@ -431,7 +456,6 @@ def auto(work=WORK):
             _count(work, "failures", name)
     try:
         publish(work)
-    except Exception:  # counted like a run's failure, so a report that can't be written stops being retried
+    except Exception:  # the watcher stops retrying once a job ends on the same work (due_key)
         traceback.print_exc()
-        _count(work, "failures", PUBLISH)
     return done

@@ -8,6 +8,18 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Your play against the advice, 20 December 2026 (PR 456)
+
+- The replay casts recorded casts whether or not the mana is there, so a pattern that spends mana early overstates
+  its gain; such patterns are marked simulator error (`play_disagreements.SHORT`). A replay that drops or delays the
+  casts the mana can't pay for would price them, and with them the 5+ attacker Seal of Fury patterns that top the
+  Sunken Temple list.
+- The probe asks the advice in the replay's state without spending: an off-global-cooldown Judgement and a
+  following Seal of Fury can be asked together with less mana than both cost (review 4, Maraudon fixture pull 8 at
+  8.1 s; no disagreement came of it). Subtracting the earlier pick's cost before the next query would close it.
+- The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
+  between pulls are not modelled beyond that.
+
 ## Tooltips without their spell text, 20 December 2026
 
 The PC fills item tooltips that a login snapshot took before the client had loaded their spell text

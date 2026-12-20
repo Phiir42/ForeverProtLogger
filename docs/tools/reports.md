@@ -331,8 +331,9 @@ values more than 10% off the log in the same direction in every run. Each run's 
 `inputs\auto\disagreements\<session>_<dungeon>.json`. A run is pending once its after-run row file exists; one that
 fails three times, or whose log has no replayable pull, is skipped (`disagreements\state.json`). The watcher starts the
 job for a pending analysis even when no after-run report is pending, and a job stopped before it finished publishing
-(each run file's hash goes into the state file last) publishes again at its next start. A run analysed again
-replaces its section in the after-run report. The 65 pulls of the Sunken Temple run took 26 s on the PC.
+(each run file's hash goes into the state file last) publishes again at its next start. A job that ends by itself
+with the same work left (a file it can't write) isn't started again until that work changes. A run analysed again
+replaces its section in the after-run report; unchanged runs are not rewritten. The 65 pulls of the Sunken Temple run took 26 s on the PC.
 
 ```powershell
 .venv\Scripts\python pipeline\after_run.py --disagreements 2026-12-18T19:39:52 "The Temple of Atal'Hakkar"
