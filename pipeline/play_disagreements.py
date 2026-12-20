@@ -708,6 +708,7 @@ def mana_carry(pulls, extra_by_pull):
     carried, out = 0.0, dict(newly_low=0, lifted=0, worst=0.0, empty=0)
     for p in pulls:
         if not p["engaged"] or p["mana_start"] is None or not p.get("mana_max"):
+            carried += extra_by_pull.get(p["index"], 0.0)   # no opening to judge here, but the spend carries on
             continue
         share, top = p["mana_start"], p["mana_max"]
         carried = 0.0 if share >= FULL else min(max(carried, -(1.0 - share) * top), share * top)

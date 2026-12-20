@@ -123,6 +123,10 @@ class ManaCarryTest(unittest.TestCase):
         # Pull 2 can only gain 10%, so pull 3 opens at 20%, not 70%.
         self.assertEqual(out["lifted"], 0)
 
+    def test_spend_on_a_pull_without_a_mana_reading_still_carries(self):
+        pulls = [dict(index=1, mana_start=None, mana_max=1000, engaged=True), pull(2, 0.35)]
+        self.assertEqual(pd.mana_carry(pulls, {1: 100.0})["newly_low"], 1)
+
     def test_pulls_without_action_are_skipped(self):
         out = pd.mana_carry([pull(1, 0.9), pull(2, 0.2, engaged=False), pull(3, 0.25)], {1: 100.0})
         self.assertEqual(out["newly_low"], 0)
@@ -404,8 +408,36 @@ class PublishTest(unittest.TestCase):
         with mock.patch.object(dr, "write_section", side_effect=refuse), mock.patch("traceback.print_exc"):
             dr.publish(self.work)
         key = dr.due_key(self.work)
-        self.assertEqual([k for k, _ in key[2]], [dr.run_id(older["session"], "Zone")])
+        self.assertEqual([k for k, *_ in key[2]], [dr.run_id(older["session"], "Zone")])
         self.assertIn(dr.HEADING, (self.work / "after-run.md").read_text())   # the newer run's section is the index
+
+    def test_a_run_that_fails_to_render_does_not_stop_newer_runs(self):
+        bad = dict(run_doc(session="2026-12-17T19:00:00"), patterns=[dict(band=None)])   # loads, can't render
+        name = dr.run_id(bad["session"], bad["zone"])
+        (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(bad))
+        (self.work / "after-run" / f"{name}.md").write_text("# After the run\n")
+        newer = self.put("2026-12-19T20:00:00")
+        with mock.patch("traceback.print_exc"):
+            dr.publish(self.work)
+        md = self.work / "after-run" / f"{dr.run_id(newer['session'], 'Zone')}.md"
+        self.assertIn(dr.HEADING, md.read_text())
+
+    def test_a_run_whose_report_appears_later_is_published_then(self):
+        doc = run_doc()
+        name = dr.run_id(doc["session"], doc["zone"])
+        (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(doc))
+        dr.publish(self.work)                        # no after-run report yet
+        md = self.work / "after-run" / f"{name}.md"
+        before = dr.due_key(self.work)
+        md.write_text("# After the run\n")
+        self.assertNotEqual(dr.due_key(self.work), before)    # new work for the watcher
+        dr.publish(self.work)
+        self.assertIn(dr.HEADING, md.read_text())
+
+    def test_null_fields_are_not_a_run(self):
+        doc = dict(run_doc(), pulls=None)
+        (dr.folder(self.work) / "nulls.json").write_text(json.dumps(doc))
+        self.assertEqual(dr.load_runs(self.work), [])
 
     def test_a_document_without_the_report_fields_is_not_a_run(self):
         (dr.folder(self.work) / "partial.json").write_text(json.dumps(dict(session="2026-12-18T19:39:52")))

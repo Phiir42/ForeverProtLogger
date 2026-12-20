@@ -86,17 +86,31 @@ def load_runs(work=WORK):
 RUN_KEYS = ("session", "zone", "reaction", "pulls", "patterns", "spell_ratios", "block_ratio")
 
 
+RUN_TYPES: tuple[type | tuple[type, ...], ...] = (str, str, (int, float), list, list, dict, dict)
+
+
 def is_run(doc):
-    """Whether a loaded file has the fields the report reads (analyse_run's format)."""
-    return isinstance(doc, dict) and all(k in doc for k in RUN_KEYS)
+    """Whether a loaded file has the fields the report reads, of analyse_run's types."""
+    return isinstance(doc, dict) and all(isinstance(doc.get(k), t) for k, t in zip(RUN_KEYS, RUN_TYPES))
 
 
 def write_report(work=WORK):
     runs = load_runs(work)
     if not runs:
         return None
-    newest = max(runs, key=lambda r: r["session"])
-    text = "\n".join(["# Your play against the advice", ""] + run_lines(newest, level=2) + recurring_lines(runs))
+    text = None
+    for newest in sorted(runs, key=lambda r: r["session"], reverse=True):
+        try:
+            text = "\n".join(["# Your play against the advice", ""] + run_lines(newest, level=2))
+            break
+        except Exception:  # a run file that can't be rendered: report the newest one that can
+            traceback.print_exc()
+    if text is None:
+        return None
+    try:
+        text += "\n" + "\n".join(recurring_lines(runs))
+    except Exception:  # the newest run's findings still go out without the recurring lines
+        traceback.print_exc()
     write_atomic(work / REPORT, text + "\n")
     return work / REPORT
 
@@ -354,15 +368,17 @@ def _md(doc, work):
 
 
 def write_section(doc, work=WORK):
-    """Put the run's section at the end of its after-run report, replacing the one an earlier analysis wrote."""
+    """Put the run's section at the end of its after-run report, replacing the one an earlier analysis wrote.
+    Returns False when the report doesn't exist yet."""
     md = _md(doc, work)
     if not md.exists():
-        return
+        return False
     text = md.read_text(encoding="utf-8")
     start = text.find(f"## {HEADING}")
     if start >= 0:
         text = text[:start]
     write_atomic(md, text.rstrip("\n") + "\n\n" + "\n".join(run_lines(doc, level=2)) + "\n")
+    return True
 
 
 def _stamps(work):
@@ -392,7 +408,8 @@ def due_key(work=WORK):
         return None
     state = _state(work)
     published = state.get("published", {})
-    stale = tuple(sorted((k, h) for k, (h, _) in _stamps(work).items() if published.get(k) != h))
+    stale = tuple(sorted((k, h, _md(doc, work).exists()) for k, (h, doc) in _stamps(work).items()
+                         if published.get(k) != h))   # a report that appears later is new work
     if not runs and not stale:
         return None
     tries = tuple(state.get("failures", {}).get(r, 0) for r in runs)   # a counted failure is new work: retried
@@ -414,9 +431,9 @@ def publish(work=WORK):
         if published.get(stem) == digest:
             continue
         try:
-            write_section(doc, work)
-            written[stem] = digest
-        except OSError:
+            if write_section(doc, work):
+                written[stem] = digest
+        except Exception:  # an unwritable report or a run that can't be rendered stays unpublished; the rest go on
             traceback.print_exc()
     rp.write_index(work)
     write_report(work)
