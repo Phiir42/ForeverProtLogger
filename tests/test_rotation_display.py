@@ -431,6 +431,28 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickInRange(None), "Holy Strike")      # any other type: no answer
         self.assertEqual(g.errors, [])
 
+    def test_the_range_answer_works_for_holy_wrath_without_an_exorcism_place(self):
+        # No profile places Exorcism, so the rebuilt spells lack it; the learned rank in the spellbook still gives the
+        # range check its spell ID (fifth review of PR 438).
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            local r, d = Mock.addon.rotation.R, Mock.addon.rotation.R.d
+            d.spells["Exorcism"] = nil
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            d.wrathBefore = "2-4 attackers"
+            r.book = r.book or {}
+            r.book["Exorcism"] = {spell_id = 10312, rank = 4}
+            UnitCreatureType = function() return nil end
+            UnitGUID = function() return nil end
+            C_Spell.IsSpellInRange = function(id, unit) if id == 10312 then return true end end
+            function wrathHidden()
+                return r.wrathBefore(d, GetTime(), {kind = "pack", label = "2-4 attackers", holy_wrath_before = true})
+            end
+        """)
+        self.assertEqual(g.G.wrathHidden()[0], "Holy Wrath")
+        self.assertEqual(g.errors, [])
+
     def test_the_exorcism_ids_are_the_type_lists(self):
         import re
         from pathlib import Path

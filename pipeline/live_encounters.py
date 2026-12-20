@@ -153,6 +153,11 @@ def healer_runs(cases, policy, seed, runs=2, scale=1.0):
     return mana / n, low / n, taken / n
 
 
+# The shortest time a pull can take: one global cooldown before haste (pull_rules.AURA_GCD, every paladin spell's but
+# Holy Strike's). An opening cast that kills every enemy at 0 s still spends it, so rates per second stay defined.
+MIN_PULL_SECONDS = ps.AURA_GCD
+
+
 def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, paired=False):
     """The weighted means of one (order, reserve) over the cases, runs trials each from seed: damage taken, seconds,
     threat and its value net of mana, damage per second, lowest health and, when every case has a modeled healer, the
@@ -181,8 +186,10 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
             group += weight * sum(r.at_risk * per_s for r in results) / len(results)
         for r in results:
-            # A cast before the pull (Start.holy_wrath_before) spent its cast time before the first arrival.
-            elapsed = enemy_lifetimes.comparison_seconds(r, enc) + r.counts.get("before_cast", 0.0)
+            # A cast before the pull (Start.holy_wrath_before) spent its cast time before the first arrival. A pull
+            # its opening cast ends at once still took that cast's global cooldown (MIN_PULL_SECONDS).
+            elapsed = max(MIN_PULL_SECONDS,
+                          enemy_lifetimes.comparison_seconds(r, enc) + r.counts.get("before_cast", 0.0))
             deaths += weight * (r.died_at is not None)
             damage += weight * (r.taken["melee"] + r.taken["other"])
             seconds += weight * elapsed

@@ -15,7 +15,9 @@
 - The Holy Wrath, Exorcism and Turn Undead checks count only the enemies whose logged creature ID is listed as
   Undead or Demon (`config/creature_types.txt`) and play only the pulls with one; a band with none still assumes
   every enemy eligible, and the report says which. Exorcism, a spell on your target that the addon adds only while
-  the target is eligible, keeps every enemy of those pulls eligible.
+  the target is eligible, keeps every enemy of those pulls eligible. A simulated pull counts at least one global
+  cooldown (1.5 s), so an opening cast that kills at once still compares. The range answer that tells a hidden
+  Undead or Demon target uses the learned Exorcism rank when no profile places Exorcism.
 
 ## 0.5.153 (2026-12-19)
 

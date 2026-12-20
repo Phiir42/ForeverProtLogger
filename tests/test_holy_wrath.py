@@ -162,6 +162,16 @@ class HolyWrath(unittest.TestCase):
         self.assertEqual(self.before(undead).counts["before_cast"], self.spell.cast_time)
         self.assertNotIn("before_cast", one(self.sheet, undead).counts)
 
+    def test_a_zero_second_kill_by_any_opening_cast_still_compares(self):
+        # Fifth review of PR 438: an opening Exorcism that kills the only kept pull at once left no elapsed time.
+        weak = ps.Encounter(mobs=mobs(1, creature_id=5271, leave=None, hp=350), max_seconds=120, heal_per_second=0)
+        other = ps.Encounter(mobs=mobs(1, creature_id=1, leave=None, hp=4000), max_seconds=120, heal_per_second=0)
+        start = ps.Start(self.sheet.char["MANA"])
+        res = le.exorcism_check([(1.0, (self.sheet, weak, start)), (1.0, (self.sheet, other, start))],
+                                ((ps.JUDGE, ps.STRIKE), False), 0.0, 0,
+                                ps.Spell(cost=212, cooldown=15, gcd=1.5, holy_range=(400, 400)))
+        self.assertTrue(all(r["seconds"] >= le.MIN_PULL_SECONDS for r in res["rows"]))
+
     def test_report_says_how_the_check_typed_its_enemies(self):
         from pipeline import event_report
         self.assertIn("33% of their enemies eligible", event_report.typed_note(dict(typed="logged", eligible=1 / 3)))

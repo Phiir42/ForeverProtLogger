@@ -10,7 +10,9 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Holy Wrath before the pull, 19 December 2026 (PR 438)
 
-Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts. The Holy Wrath, Exorcism and Turn Undead checks type enemies by creature ID
+Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts.
+Review suggestions left: once the seal is up, the Holy Wrath line does not reserve the opening Judgement's mana;
+`tools/holy_wrath_casts.py` does not count SPELL_MISSED, so "no miss" in parser validation needs that count. The Holy Wrath, Exorcism and Turn Undead checks type enemies by creature ID
 (`live_encounters.typed_cases`); a band whose pulls have no listed Undead or Demon still assumes every enemy is
 eligible, and outdoor creatures are not in `config/creature_types.txt`.
 

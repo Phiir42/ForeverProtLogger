@@ -45,7 +45,8 @@ for _, id in ipairs({
 -- range answer, same 30 yards, was plain, so the nil comes from the target's type, not its distance. Holy Strike's
 -- range answer flips plainly in combat in the same save (events_instance.reach), so the read works in a pull.
 local function exorcismReach(d)
-    local rule = d and d.spells[EXORCISM]
+    -- Without an Exorcism place the rebuilt spells lack it; the learned rank still answers for Holy Wrath.
+    local rule = d and d.spells[EXORCISM] or (R.book and R.book[EXORCISM])
     local id = type(rule) == "table" and rule.spell_id
     if not plainNumber(id) then return false end
     local answer = call("exorcism_range", C_Spell and C_Spell.IsSpellInRange, id, "target")
