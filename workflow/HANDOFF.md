@@ -19,6 +19,12 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
   8.1 s; no disagreement came of it). Subtracting the earlier pick's cost before the next query would close it.
 - The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
   between pulls are not modelled beyond that.
+- Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
+  need the job's own files damaged by hand): if a run's disagreement file is deleted or truncated after a job that
+  analysed it ended and before the watcher's next look, the watcher treats the returning work as the work that job
+  ended on and doesn't start it until something else changes (`after_run_job.AfterRunJob.ended_on`). Recording
+  whether the ended job left that work unfinished would close it. Review 9 also suggested showing a measured zero
+  replay damage or block count in the report and reusing loaded run files within one watcher look.
 
 ## Tooltips without their spell text, 20 December 2026
 
