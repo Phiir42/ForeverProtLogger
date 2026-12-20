@@ -2,6 +2,10 @@
 
 ## 2026-12-20
 
+- A pull request that changes Python under `pipeline/`, the PowerShell scripts in `tools/`, `requirements.lock` or the
+  test workflow runs the tests on Windows with Python 3.11 and 3.13 before the merge, as master does after it
+  (`tools/changed_parts.py`, `windows`). The PC service runs that code on Windows, and a Windows-only failure such as
+  PR 447's timeout hang passed the Ubuntu tests. Addon, model, config and docs pull requests keep the Ubuntu check.
 - Gear scores keep set bonuses and item effects when a snapshot's tooltips came back before their spell text loaded.
   On such logins each set bonus line reads a bare "Set:" and Equip, Use and Chance on hit lines that quote a spell are
   missing, so snapshot 310 counted no Krol'dok bonus and no effect of Girdle of Extracted Answers, Jewel of the Guard

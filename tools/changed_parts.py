@@ -1,10 +1,12 @@
 """Which parts of the repository a change touches, for the CI workflow's job conditions.
 
-Prints `python=true|false`, `lua=true|false` and `score_build=true|false` lines for $GITHUB_OUTPUT. lua: a file under
-addon/ or .luacheckrc changed. python: any other file changed outside docs/ and the Markdown files (code, tests,
-config, the workflow itself). score_build: some changed file is outside SCORE_SAFE, so the pull request needs the
-before/after score comparison (AGENTS.md, "Fixing bugs"). When the base commit is missing (a new branch, a force push)
-or git can't compare, all three are true, so the full set of jobs runs and the comparison stays required.
+Prints `python=true|false`, `lua=true|false`, `score_build=true|false` and `windows=true|false` lines for
+$GITHUB_OUTPUT. lua: a file under addon/ or .luacheckrc changed. python: any other file changed outside docs/ and the
+Markdown files (code, tests, config, the workflow itself). score_build: some changed file is outside SCORE_SAFE, so the
+pull request needs the before/after score comparison (AGENTS.md, "Fixing bugs"). windows: the change touches code the
+PC service runs on Windows (windows()), so a pull request runs the Windows tests too. When the base commit is missing (a
+new branch, a force push) or git can't compare, all four are true, so the full set of jobs runs and the comparison
+stays required.
 
 With --summary it prints the score comparison verdict and any capture or serialization Lua in Markdown instead, for
 $GITHUB_STEP_SUMMARY."""
@@ -24,6 +26,18 @@ DOC_FOLDERS = ("docs/", "workflow/")
 CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Rotation.lua", "RotationEvents.lua",
                                           "SelfCheck.lua", "SnapshotStore.lua", "Snapshots.lua", "Workarounds.lua"))
 
+# What the PC service runs on Windows: the pipeline's Python (the service, the refresh and the table builds), the
+# PowerShell that installs the addon and the task, the package lock it installs, and the test workflow. A pull request
+# changing one runs the Windows tests before the merge (Chris, 19 December 2026), because a Windows-only failure such as
+# PR 447's timeout hang passes the Ubuntu tests. Model, test and config changes wait for the Windows run on master.
+WINDOWS_FILES = ("requirements.lock", ".github/workflows/tests.yml")
+
+
+def windows(name: str) -> bool:
+    """True for a path the PC service runs on Windows."""
+    return (name.startswith("pipeline/") and name.endswith(".py")) or name in WINDOWS_FILES or (
+        name.startswith("tools/") and name.endswith(".ps1"))
+
 
 def score_safe(name: str) -> bool:
     """True for a path that can't change the score build: addon Lua, the TOC, tests or documentation."""
@@ -40,11 +54,13 @@ def capture(names: list[str]) -> list[str]:
 
 
 def parts(names: list[str]) -> dict[str, bool]:
-    """{"python": ..., "lua": ...} for the changed paths names (forward slashes, relative to the root)."""
+    """{"python": ..., "lua": ..., "score_build": ..., "windows": ...} for the changed paths names (forward slashes,
+    relative to the root)."""
     lua = any(n.startswith(LUA) or n == ".luacheckrc" for n in names)
     python = any(not (n.startswith(LUA) or n.startswith(DOCS) or n.endswith(".md") or n == ".luacheckrc")
                  for n in names)
-    return {"python": python, "lua": lua, "score_build": not all(score_safe(n) for n in names)}
+    return {"python": python, "lua": lua, "score_build": not all(score_safe(n) for n in names),
+            "windows": any(windows(n) for n in names)}
 
 
 def changed(base: str) -> list[str] | None:
@@ -76,7 +92,7 @@ def main() -> None:
     if "--summary" in sys.argv[1:]:
         print(summary(names), end="")
         return
-    found = parts(names) if names is not None else {"python": True, "lua": True, "score_build": True}
+    found = parts(names) if names is not None else dict.fromkeys(parts([]), True)
     for key, value in found.items():
         print(f"{key}={'true' if value else 'false'}")
 
