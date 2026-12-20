@@ -8,6 +8,23 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Tooltips without their spell text, 20 December 2026
+
+The PC fills item tooltips that a login snapshot took before the client had loaded their spell text
+(`pipeline/item_texts.py`, [parser validation](../docs/parser-validation.md)). The addon still stores such a snapshot
+as complete: `Snap.itemRecord` retries only on "Retrieving item information". Next, if Chris assigns it: treat a bare
+"Set:" line as not loaded and retry for a few seconds (snapshot 282 was complete 12 s after the blank 281), and
+compare a tooltip with the addon's archived text of the same item to catch a missing Equip line. The in-game estimate
+for items outside the table (`ItemEstimate.lua`) reads live tooltips and is not covered by the PC fill.
+
+Known limits, accepted by Chris on 20 December 2026 after four Codex reviews of PR 452. Each needs Forever to change a
+set bonus's numbers or an effect's wording between two snapshots, which no recorded snapshot shows: a worn piece whose
+set lines are partly loaded keeps its loaded line while the others take the archive's (a changed value counts twice);
+of two equally complete archived effect texts the longer wins over the newer; a reworded effect is added again when
+another effect line of the same item is also missing. The fix the reviewer suggested: reconcile set bonuses one by one
+by piece count and position, prefer the newest equally complete effect text, and match effects by their parsed
+identity (`item_effects.parse`) instead of text.
+
 ## Holy Wrath before the pull, 19 December 2026 (PR 438)
 
 Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts.

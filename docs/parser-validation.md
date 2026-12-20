@@ -8,6 +8,30 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Item tooltips without their spell text, 20 December 2026
+
+Read on the PC from the save copy, `snapshot-archive.json.xz` (snapshots 50 to 310: 81 whole, 180 slimmed) and
+`text-archive.json.xz` (item texts from snapshot 1), with the repository's readers. On some snapshots every set bonus
+line of the worn set reads a bare "Set:" (colour and position kept, header and piece names present), and Equip, Use
+and Chance on hit lines that quote a spell are missing; lines built from the item's stats are present. Spellbook
+tooltips were not affected (122 spells compared on three blank and complete pairs).
+
+| Sample | Snapshots | With bare set lines | Note |
+|---|---:|---:|---|
+| Whole snapshots 230 to 310 | 81 | 10 | all 10 logins: 10 of 26 logins, 0 of 55 talent, equipment, level or spell snapshots |
+| All archived snapshots | 261 | 16 | 34 logins certainly complete; blank: 124, 128, 177, 202, 207, 217, 256, 267, 269, 276, 281, 283, 291, 293, 295, 310 |
+| Slimmed logins 50 to 214 | 46 | unknown | the archived text covering them can't be told apart |
+| Worn items with a short effect line | | 17 | the 16 above and login 144 (Signet of Expertise) |
+| Table builds since 16 December | 9 | 3 | snapshots 276, 293 and 310 |
+
+The blank text first appears at snapshot 10 and spans addon 0.5.60 to 0.5.150 (12 to 19 December). Twelve items have
+a shortened archived text, seven of them worn (Girdle of Extracted Answers, Jewel of the Guard Captain, Mark of the
+Chosen, Chained Essence of Eranikus, Satchel of Potions, Signet of Expertise, Cloak of Hermitic Bliss). Krol'dok
+Battlegear is the only set worn in the recorded snapshots. Snapshot 281 was blank and 282, taken 12 s later, complete,
+which fits a client cache that fills within seconds of the first login; the save does not record game restarts, so
+this is an estimate. On snapshot 310 the item reader gave 0 active Krol'dok bonuses and no effect on the three items
+above; on 309, 33 minutes earlier, 4 active bonuses and 1 effect on each.
+
 ## Holy Wrath before and after the pull, 19 December 2026
 
 Run `python -m tools.holy_wrath_casts --guid <your GUID> <log>` on the log of the Sunken Temple run of 19 December

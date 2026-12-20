@@ -5,6 +5,7 @@ from typing import cast
 import re
 
 from model import item_effects
+from pipeline import item_texts
 from pipeline.fpl_common import rnd
 from pipeline.fpl_sv import as_list, level_of, lines_of, saved_num
 
@@ -219,7 +220,9 @@ def set_lines(item, lines, consts=None):
                                           (consts.get("set_thresholds") or {}).get(item.get("set_id"),
                                               {}).get(m.group(2))),
                                   stats={k: rnd(float(v), 3) for k, v in st_.items()}))
-            if item.get("set_id") == resolve.get("set_id") and m.group(2) == resolve.get("tooltip"):
+            if item.get("set_id") == resolve.get("set_id") and (
+                    m.group(2) == resolve.get("tooltip")
+                    or (set_lines[-1]["pieces"] == resolve.get("pieces") and "on block to heal" in m.group(2))):
                 set_lines[-1]["effect"] = "Krol'dok Resolve healing"
             elif not st_:
                 found, _ = read_effects([m.group(2)])
@@ -354,6 +357,8 @@ def item_record(item, consts, rp, level):
                   **(dict(procs=procs) if procs else {}),
                   **(dict(effects=effects + ench_effects) if effects or ench_effects else {}))
     _item_extras(record, lines, use, item, consts)
+    if item.get("tooltip_filled"):
+        record["tooltip_filled"] = item["tooltip_filled"]
     return record
 
 
@@ -368,7 +373,8 @@ def set_bonuses(records):
         s["pieces"] += 1
         for ln in r.get("set_lines") or []:
             key = "active" if ln["active"] else "inactive"
-            if ln["text"] not in s[key]:
+            # one bonus whether or not a piece's line names its piece count (the client drops it from active lines)
+            if re.sub(r"^\(\d+\) ", "", ln["text"]) not in {re.sub(r"^\(\d+\) ", "", t) for t in s[key]}:
                 s[key].append(ln["text"])
                 if ln["active"]:
                     s["active_lines"].append(ln)
@@ -382,11 +388,15 @@ def set_bonuses(records):
 def items_section(db, snap, consts, rp):
     """Item records for equipped gear, active set bonuses, bags and bank, with level, bag scan and gear slots."""
     lvl = level_of(snap)
-    eq = [item_record(i, consts, rp, lvl) for i in as_list(snap.get("equipped")) if isinstance(i, dict)]
-    bags = [item_record(i, consts, rp, lvl) for i in as_list((snap.get("bags") or {}).get("gear"))
-        if isinstance(i, dict)]
+    index, k = item_texts.archive_index(db), saved_num(snap.get("id"))
+
     bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
-    bank = [item_record(i, consts, rp, lvl) for i in as_list(bank_db.get("gear")) if isinstance(i, dict)]
+    lists = [[i for i in as_list(items) if isinstance(i, dict)]
+             for items in (snap.get("equipped"), (snap.get("bags") or {}).get("gear"), bank_db.get("gear"))]
+    sets = item_texts.set_texts([i for items in lists for i in items], index, k, worn=lists[0])
+    # a copy of each tooltip with the text a cold client cache left out (item_texts); the snapshot stays as saved
+    eq, bags, bank = ([item_record(item_texts.complete_item(i, index, k, sets), consts, rp, lvl) for i in items]
+                      for items in lists)
     return dict(equipped=eq, sets=set_bonuses(eq), bags=bags, bank=bank, bank_date=bank_db.get("date"), level=lvl,
                 bags_scanned=(snap.get("bags") or {}).get("scanned"), slots=consts["gear"]["slots"])
 
