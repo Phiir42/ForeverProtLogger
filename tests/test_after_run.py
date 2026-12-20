@@ -162,6 +162,18 @@ class Watcher(unittest.TestCase):
             proc.terminate.assert_called_once()
             self.assertFalse(job.running())
 
+    def test_starts_for_a_pending_disagreement_analysis_alone(self):
+        # A save can stop the job after the after-run report and before the disagreement analysis; the watcher must
+        # start it again although no after-run report is pending.
+        from pipeline import disagreement_report
+        with tempfile.TemporaryDirectory() as d:
+            job = after_run_job.AfterRunJob(Path(d))
+            with unittest.mock.patch.object(ar, "pending", return_value=[]), \
+                    unittest.mock.patch.object(disagreement_report, "due", return_value=True), \
+                    unittest.mock.patch.object(after_run_job.subprocess, "Popen") as popen:
+                self.assertTrue(job.start_if_due(now=1000.0))
+                self.assertIn("--auto", popen.call_args[0][0])
+
 
 if __name__ == "__main__":
     unittest.main()

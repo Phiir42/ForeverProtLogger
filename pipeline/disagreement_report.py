@@ -27,6 +27,7 @@ from pipeline.replay_experiment import load_orders
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
 REPORT = "disagreements.md"
+STATE = "state.json"            # retry counts and runs without a replayable pull, beside the run files
 RUNS = 20                 # trials per replay, as run_predictions.RUNS
 RATIO_OFF = 0.10          # a spell whose replay-to-log damage ratio is off by more than this in every run is listed
 RETRIES = 2               # failed attempts at one run before it is skipped, as run_predictions.RETRIES
@@ -61,17 +62,23 @@ def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
     level = cases[0][0].level
     doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level)
     write_atomic(folder(work) / f"{run_id(run['session'], run['zone'])}.json", json.dumps(doc, default=str))
-    write_report(work)
     return doc
+
+
+def run_paths(work=WORK):
+    """The run files: every JSON file in the folder but the retry state."""
+    return [p for p in sorted(folder(work).glob("*.json")) if p.name != STATE]
 
 
 def load_runs(work=WORK):
     out = []
-    for path in sorted(folder(work).glob("*.json")):
+    for path in run_paths(work):
         try:
-            out.append(json.loads(path.read_text(encoding="utf-8")))
+            doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        if isinstance(doc, dict) and "session" in doc:
+            out.append(doc)
     return out
 
 
@@ -300,8 +307,8 @@ def consistent_ratio_lines(runs):
                 by_source[s].append(r["ratio"])
         if doc["block_ratio"].get("ratio"):
             by_source["blocks"].append(doc["block_ratio"]["ratio"])
-    off = {s: v for s, v in by_source.items() if len(v) >= 2 and (all(x > 1 + RATIO_OFF for x in v)
-                                                                   or all(x < 1 - RATIO_OFF for x in v))}
+    off = {s: v for s, v in by_source.items() if len(v) >= 2 and len(v) == len(runs)
+           and (all(x > 1 + RATIO_OFF for x in v) or all(x < 1 - RATIO_OFF for x in v))}
     if not off:
         return ["No damage source or block count is off the log by more than "
                 f"{RATIO_OFF:.0%} in the same direction in every run.", ""]
@@ -317,9 +324,10 @@ def pending(work=WORK, sessions=None):
     than RETRIES + 1 failed attempts, newest first."""
     if sessions is None:
         sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
-    done = {p.stem for p in folder(work).glob("*.json")}
+    state = _state(work)
+    done = {p.stem for p in run_paths(work)} | set(state.get("empty", []))
     rows = {p.stem for p in (rp.folder(work) / "rows").glob("*.json")}
-    failures = _state(work).get("failures", {})
+    failures = state.get("failures", {})
     return [r for r in rp.finished_runs(sessions, time.time())
             if (name := run_id(r["session"], r["zone"])) in rows and name not in done
             and failures.get(name, 0) <= RETRIES]
@@ -327,25 +335,65 @@ def pending(work=WORK, sessions=None):
 
 def _state(work):
     try:
-        return json.loads((folder(work) / "state.json").read_text(encoding="utf-8"))
+        return json.loads((folder(work) / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
-def append_section(run, doc, work=WORK):
-    """Add the run's section to its after-run report (once) and rebuild after-run.md."""
-    md = rp.folder(work) / f"{rp.run_id(run['session'], run['zone'])}.md"
-    if not md.exists():
-        return
+def _section_missing(doc, work):
+    md = rp.folder(work) / f"{rp.run_id(doc['session'], doc['zone'])}.md"
+    return md.exists() and HEADING not in md.read_text(encoding="utf-8")
+
+
+def append_section(doc, work=WORK):
+    """Add the run's section to its after-run report once. Returns whether it was added."""
+    if not _section_missing(doc, work):
+        return False
+    md = rp.folder(work) / f"{rp.run_id(doc['session'], doc['zone'])}.md"
     text = md.read_text(encoding="utf-8")
-    if HEADING not in text:
-        write_atomic(md, text.rstrip("\n") + "\n\n" + "\n".join(run_lines(doc, level=2)) + "\n")
+    write_atomic(md, text.rstrip("\n") + "\n\n" + "\n".join(run_lines(doc, level=2)) + "\n")
+    return True
+
+
+def due(work=WORK):
+    """Whether the after-run job has disagreement work left: a pending run, or a run file whose report section or
+    disagreements.md was not written (the job was stopped between the two)."""
+    try:
+        if pending(work):
+            return True
+    except (OSError, ValueError, KeyError):   # no history yet: only the run files can be due
+        pass
+    paths = run_paths(work)
+    if not paths:
+        return False
+    report = work / REPORT
+    if not report.exists() or report.stat().st_mtime < max(p.stat().st_mtime for p in paths):
+        return True
+    return any(_section_missing(doc, work) for doc in load_runs(work))
+
+
+def publish(work=WORK):
+    """Write every run file's after-run section that is missing, rebuild after-run.md when one was added, and
+    rebuild disagreements.md. Run after the analyses, and again at the next start if the job was stopped first."""
+    added = [append_section(doc, work) for doc in load_runs(work)]
+    if any(added):
         rp.write_index(work)
+    write_report(work)
+
+
+def _count(work, key, name):
+    state = _state(work)
+    if key == "empty":
+        state["empty"] = sorted(set(state.get("empty", [])) | {name})
+    else:
+        state.setdefault(key, {})[name] = state.get(key, {}).get(name, 0) + 1
+    write_atomic(folder(work) / STATE, json.dumps(state, indent=1))
 
 
 def auto(work=WORK):
-    """Analyse every pending run, newest first; a run that fails is counted and tried again up to RETRIES times.
-    Returns the number of runs written."""
+    """Analyse every pending run, newest first, then publish every run file. A run that fails is counted and tried
+    again up to RETRIES times; a run whose log has no replayable pull is recorded and not tried again. Returns the
+    number of runs written."""
     sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
     consts = fpl_common.load_constants()
     done = 0
@@ -353,13 +401,12 @@ def auto(work=WORK):
         name = run_id(run["session"], run["zone"])
         print(f"{dt.datetime.now():%H:%M:%S} disagreements: {run['zone']} ({run['session']})", flush=True)
         try:
-            doc = run_file(run, consts, sessions, work)
-            if doc is not None:
-                append_section(run, doc, work)
+            if run_file(run, consts, sessions, work) is None:
+                _count(work, "empty", name)
+            else:
                 done += 1
         except Exception:  # one run's failure must not stop the others or the after-run job; counted, then skipped
             traceback.print_exc()
-            state = _state(work)
-            state.setdefault("failures", {})[name] = state.get("failures", {}).get(name, 0) + 1
-            write_atomic(folder(work) / "state.json", json.dumps(state, indent=1))
+            _count(work, "failures", name)
+    publish(work)
     return done

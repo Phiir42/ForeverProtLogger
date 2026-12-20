@@ -66,6 +66,25 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual([n for _, n, _ in out], ["Holy Shield", "Seal of Fury"])
 
 
+    def test_a_substitution_whose_cast_was_pushed_out_is_skipped(self):
+        # Holy Shield in place of both seals: the first change pushes the second seal past the end of the pull, so the
+        # second change has no cast left to replace and is not counted.
+        casts = [(3.0, "Seal of Fury", None), (3.2, "Judgement", 0), (4.5, "Seal of Fury", None)]
+        group = [inst("instead", "Seal of Fury", "Holy Shield", 3.0, cast_index=0),
+                 inst("instead", "Seal of Fury", "Holy Shield", 4.5, cast_index=2)]
+        out, applied = pd.apply_counted(casts, group, TM, 4.8)
+        self.assertEqual([n for _, n, _ in out], ["Holy Shield", "Judgement", "Seal of Fury"])
+        self.assertEqual(applied, group[:1])
+
+    def test_only_the_idle_moments_that_stay_in_count(self):
+        # Consecration has an 8 s cooldown: of two idle moments 2 s apart only the first can be cast.
+        casts = [(0.0, "Seal of Fury", None)]
+        group = [inst("idle", None, "Consecration", 2.0), inst("idle", None, "Consecration", 4.0)]
+        out, applied = pd.apply_counted(casts, group, TM, 30.0)
+        self.assertEqual([n for _, n, _ in out], ["Seal of Fury", "Consecration"])
+        self.assertEqual(applied, group[:1])
+
+
 class IdleTest(unittest.TestCase):
     def test_gap_needs_reaction_and_room_before_your_next_cast(self):
         casts = [(0.0, 1.5), (5.0, 6.5)]
@@ -184,6 +203,12 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(it["decided"][0], "lowest")
 
 
+class AgreementTest(unittest.TestCase):
+    def test_unchanged_pulls_count_in_the_share(self):
+        entries = [dict(effect=dict(threat=100.0)), dict(effect=dict(threat=0.0)), dict(effect=dict(threat=0.0))]
+        self.assertAlmostEqual(pd._agreement(entries, ("threat", 100.0)), 0.333, places=3)
+
+
 class OrderTest(unittest.TestCase):
     def test_survival_first_then_size_then_equivalent_last(self):
         run = dict(taken=20000.0, threat=200000.0)
@@ -244,7 +269,64 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Holy Shield 1.30, 1.30", text)
 
 
+class RecurringTest(unittest.TestCase):
+    def test_a_source_must_be_off_in_every_run(self):
+        runs = [dict(spell_ratios={"holy_shield": dict(replay=10, log=8, ratio=1.25)}, block_ratio={}),
+                dict(spell_ratios={"holy_shield": dict(replay=10, log=8, ratio=1.25)}, block_ratio={}),
+                dict(spell_ratios={}, block_ratio={})]
+        self.assertTrue(dr.consistent_ratio_lines(runs)[0].startswith("No damage source"))
+        self.assertFalse(dr.consistent_ratio_lines(runs[:2])[0].startswith("No damage source"))
+
+
+def run_doc(session="2026-12-18T19:39:52", zone="Zone"):
+    return dict(zone=zone, session=session, reaction=0.3, pulls=[], spell_ratios={}, block_ratio={}, patterns=[])
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+        dr.folder(self.work).mkdir(parents=True)
+        (self.work / "after-run").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_retry_state_is_not_a_run(self):
+        doc = run_doc()
+        (dr.folder(self.work) / f"{dr.run_id(doc['session'], doc['zone'])}.json").write_text(json.dumps(doc))
+        (dr.folder(self.work) / "state.json").write_text(json.dumps(dict(failures={"x": 1})))
+        self.assertEqual(dr.load_runs(self.work), [doc])
+        self.assertIsNotNone(dr.write_report(self.work))
+
+    def test_a_run_file_without_its_report_section_is_due_and_published(self):
+        doc = run_doc()
+        name = dr.run_id(doc["session"], doc["zone"])
+        (dr.folder(self.work) / f"{name}.json").write_text(json.dumps(doc))
+        md = self.work / "after-run" / f"{name}.md"
+        md.write_text("# After the run\n")
+        self.assertTrue(dr.due(self.work))
+        with mock.patch.object(dr.rp, "write_index"):
+            dr.publish(self.work)
+        self.assertIn(dr.HEADING, md.read_text())
+        self.assertTrue((self.work / dr.REPORT).exists())
+        self.assertFalse(dr.due(self.work))
+
+
 class AutoTest(unittest.TestCase):
+    def test_a_run_without_a_replayable_pull_is_not_tried_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "after-run" / "rows").mkdir(parents=True)
+            (work / "dungeon-history.json").write_text(json.dumps(dict(sessions={})), encoding="utf-8")
+            run = dict(session="2026-12-18T19:39:52", zone="Zone", pulls=12, end=0)
+            (work / "after-run" / "rows" / f"{dr.run_id(run['session'], run['zone'])}.json").write_text("{}")
+            with mock.patch.object(dr.rp, "finished_runs", return_value=[run]), \
+                    mock.patch.object(dr, "run_file", return_value=None), \
+                    mock.patch.object(dr.fpl_common, "load_constants", return_value={}):
+                self.assertEqual(dr.auto(work), 0)
+                self.assertEqual(dr.pending(work), [])
+
     def test_a_failing_run_is_counted_and_skipped_after_retries(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)

@@ -58,7 +58,8 @@ def main():
 
 
 def disagreements(given):
-    """Rebuild disagreements.md, after analysing the run named by [session, zone] when given."""
+    """Rebuild disagreements.md and add missing after-run sections, after analysing the run named by [session, zone]
+    when given."""
     if given and len(given) != 2:
         sys.exit("--disagreements takes a session key and a zone, or nothing")
     if given:
@@ -66,7 +67,9 @@ def disagreements(given):
         sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
         doc = disagreement_report.run_file(dict(session=given[0], zone=given[1]), fpl_common.load_constants(), sessions)
         print("no replayable pull" if doc is None else f"analysed {len(doc['pulls'])} pulls")
-    print(disagreement_report.write_report() or "no run files")
+    disagreement_report.publish()
+    dr = disagreement_report
+    print(dr.WORK / dr.REPORT if dr.run_paths() else "no run files")
 
 
 if __name__ == "__main__":

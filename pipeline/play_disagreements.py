@@ -360,22 +360,35 @@ def apply(casts, instances, tm, length):
     A later cast that a change puts on cooldown moves to its ready time (pushing the casts after it the same way).
     Casts that were already outside the simulator's timing in the recording are kept as they were, so the change
     alone separates the two replays. Casts pushed past the end of the pull go."""
+    return apply_counted(casts, instances, tm, length)[0]
+
+
+def apply_counted(casts, instances, tm, length):
+    """(apply's casts, [instances that took effect]). An instance takes no effect when an earlier one of the same
+    pattern already removed the cast it replaces, or when its spell is dropped because the earlier one put it on
+    cooldown; only those that take effect count toward the pattern."""
     marks = _legal_marks(casts, tm)
     out = [[t, name, target, not marks[i], i] for i, (t, name, target) in enumerate(casts)]
-    for inst in sorted(instances, key=lambda i: i.t):
-        if inst.kind == "idle":
-            out.append([inst.t, inst.advice, None, False, None])
-            drop = tm.family(inst.advice)
-        elif inst.kind == "extra":
-            out = [c for c in out if c[4] != inst.cast_index]
+    tried: list[tuple[Instance, tuple[str, int] | None]] = []
+    for k, inst in enumerate(sorted(instances, key=lambda i: i.t)):
+        mark = ("advice", k)
+        if inst.kind == "extra":
+            if any(c[4] == inst.cast_index for c in out):
+                out = [c for c in out if c[4] != inst.cast_index]
+                tried.append((inst, None))
             continue
+        if inst.kind == "idle":
+            out.append([inst.t, inst.advice, None, False, mark])
         else:
-            at_cast = next(c for c in out if c[4] == inst.cast_index)
-            out.append([at_cast[0], inst.advice, None, False, None])
+            at_cast = next((c for c in out if c[4] == inst.cast_index), None)
+            if at_cast is None:
+                continue
+            out.append([at_cast[0], inst.advice, None, False, mark])
             at_cast[0] += QUERY_LEAD     # yours now follows the advice's spell
-            drop = tm.family(inst.advice)
-        out = _push(sorted(out, key=lambda c: c[0]), tm, length, drop)
-    return [tuple(c[:3]) for c in out]
+        tried.append((inst, mark))
+        out = _push(sorted(out, key=lambda c: c[0]), tm, length, tm.family(inst.advice))
+    present = {c[4] for c in out}
+    return [tuple(c[:3]) for c in out], [inst for inst, mark in tried if mark is None or mark in present]
 
 
 def _legal_marks(casts, tm):
@@ -527,7 +540,9 @@ def pattern_effects(case, instances, tm, base):
         groups[(inst.kind, inst.yours, inst.advice)].append(inst)
     out = []
     for key, group in sorted(groups.items(), key=lambda kv: tuple(str(x) for x in kv[0])):
-        edited = apply(case.casts, group, tm, case.encounter.max_seconds)
+        edited, group = apply_counted(case.casts, group, tm, case.encounter.max_seconds)
+        if not group:
+            continue
         new, _ = replay(case, edited)
         out.append((key, dict(n=len(group), effect=_diff(new, base), trials=_run_diffs(new, base),
                               by_source={s: new["by_source"].get(s, 0.0) - base["by_source"].get(s, 0.0)
@@ -743,11 +758,12 @@ def _examples(entries, pulls_of):
 
 
 def _agreement(entries, decided):
-    """Share of the pattern's pulls whose own effect on the deciding measure favours the advice."""
+    """Share of the pattern's pulls with a reading whose own effect on the deciding measure favours the advice; a
+    pull the change leaves unchanged counts as not favouring it."""
     if decided is None:
         return None
     m = decided[0]
-    signs = [e["effect"][m] for e in entries if e["effect"][m] is not None and e["effect"][m] != 0]
+    signs = [e["effect"][m] for e in entries if e["effect"][m] is not None]
     if not signs:
         return None
     good = sum((s < 0) if m == "taken" else (s > 0) for s in signs)
