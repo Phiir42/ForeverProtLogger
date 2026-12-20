@@ -44,10 +44,9 @@ Every minute the service fetches the checkout's upstream branch. When the branch
 `--no-update` keeps the watcher running and leaves the code and the installed addon alone (`install-refresh-task.ps1 -NoUpdate`). Events go to `inputs\auto\service.log`, the watcher's own output to `inputs\auto\watcher.log`, and the latest update attempt, with the tail of any failed test run, to `inputs\auto\last-update.md`. A fetch that needs a password fails instead of waiting for one, so git must have stored credentials for the remote.
 
 Every 15 minutes the service runs `tools\usage_meter.py record` without a model turn. It writes private
-Claude and Codex readings to `inputs\auto\usage\readings.jsonl` and `today.json`. This monitoring and the
-logon refresh service run independently of the disabled development schedule. The PC pause file
-`inputs\auto\usage\PAUSE` blocks new development reservations and review launches.
-See [PC usage checks](../../workflow/DELEGATION.md) for interactive tasks. A reading that fails is recorded with its error and the next one is tried 15 minutes later.
+Claude and Codex readings to `inputs\auto\usage\readings.jsonl` and `today.json`. The PC pause file
+`inputs\auto\usage\PAUSE` blocks review launches; the refresh service and the meter keep running.
+See [PC usage checks](../../workflow/DELEGATION.md) for the report and the pause commands. A reading that fails is recorded with its error and the next one is tried 15 minutes later.
 
 The game is told how the PC is doing through `ServiceHealthData.lua` (`FPLServiceHealth`, `pipeline/service_health.py`), which `deploy.ps1` lists in the installed `.toc` and the client reads at each `/reload`. The service records each kept or rejected update, each deploy, a checkout blocked for an hour by something that won't pass by itself (local changes, a failing fetch), and every 10 minutes a heartbeat with the time of a save the tables still haven't been built from after an hour. The watcher records each build that installs tables and each save whose retries ran out. When any of these is a failure, or the heartbeat at login is more than 30 minutes old, the minimap button turns red and its tooltip and `/fpl status` say what failed and when. Nothing prints in chat, and the addon keeps using the tables it has.
 

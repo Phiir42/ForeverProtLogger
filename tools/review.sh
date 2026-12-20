@@ -1,12 +1,12 @@
 #!/bin/sh
 # Launch the independent review of one pull request on Chris's PC and post its report on the pull request.
 # Usage (Git Bash, from the checkout root):
-#   sh tools/review.sh <codex|claude> <number> [--interactive <task>] [--no-fallback]
-#   sh tools/review.sh <codex|claude> <number> [--interactive <task>] --fallback "<reason>"
+#   sh tools/review.sh <codex|claude> <number> [--no-fallback]
+#   sh tools/review.sh <codex|claude> <number> --fallback "<reason>"
 #   sh tools/review.sh --cleanup <pull request number>
 # codex: Codex CLI, GPT-6.3 Astra at medium effort, reviews a pull request Claude wrote.
 # claude: Claude Code CLI, Opus 5.5 at medium effort, reviews a pull request Codex wrote.
-# The PR number identifies a review. --interactive keeps a task label for an existing assignment.
+# The PR number identifies a review.
 # --no-fallback requires the named provider even when the other one is available.
 # --fallback: the named reviewer is already the fallback from the author's own provider, because the other one is
 # unavailable for a reason the check cannot see, such as an outage (REVIEW.md, "Fallback reviewer"). The reason goes
@@ -18,19 +18,16 @@
 # Why Codex resumes: in `codex exec` a reviewer can end its first turn with a partial report although nothing is near
 # a limit (Chris's FireRed walkthrough, 27 October 2026). Resuming the same session with a "continue" prompt makes it
 # finish, so the launcher loops until the last message starts with DONE or BLOCKED (at most MAX_ROUNDS turns).
-USAGE="usage: sh tools/review.sh <codex|claude> <pull request number> [--interactive <task>]
-       [--no-fallback | --fallback \"<reason>\"], or sh tools/review.sh --cleanup <pull request number>"
+USAGE="usage: sh tools/review.sh <codex|claude> <pull request number> [--no-fallback | --fallback \"<reason>\"],
+       or sh tools/review.sh --cleanup <pull request number>"
 usage() { echo "$USAGE${1:+ ($1)}"; exit 2; }
 case "$2" in ''|*[!0-9]*) usage;; esac
 AGENT=$1; PR=$2; MAX_ROUNDS=${MAX_ROUNDS:-5}
 case "$AGENT" in codex|claude|--cleanup) ;; *) usage;; esac
 shift 2
-KIND=; TASK=; FALLBACK=; NO_FALLBACK=
+FALLBACK=; NO_FALLBACK=
 while [ $# -gt 0 ]; do
   case "$1" in
-    --interactive)
-      [ -z "$KIND" ] && [ $# -ge 2 ] || usage
-      KIND=${1#--}; TASK=$2; shift 2;;
     --fallback)
       [ -z "$FALLBACK" ] && [ $# -ge 2 ] || usage
       FALLBACK=$(printf '%s' "$2" | tr -s '\r\n\t' '   ')
@@ -41,9 +38,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$AGENT" = --cleanup ]; then
-  [ -z "$KIND$FALLBACK$NO_FALLBACK" ] || usage
+  [ -z "$FALLBACK$NO_FALLBACK" ] || usage
 else
-  if [ -z "$KIND" ]; then KIND=interactive; TASK=pr-$PR; fi
   [ -z "$FALLBACK" ] || [ -z "$NO_FALLBACK" ] || usage
 fi
 # Reports and the shared virtual environment belong to the main checkout even from a linked worktree.
@@ -82,7 +78,7 @@ PY="$REPO/.venv/Scripts/python.exe"
 if [ -n "$FALLBACK" ]; then CHECK_FALLBACK="--fallback=$FALLBACK"
 elif [ -n "$NO_FALLBACK" ]; then CHECK_FALLBACK=
 else CHECK_FALLBACK=--fallback-ok; fi
-DECISION=$("$PY" "$REPO/tools/coordinator.py" review-check "$AGENT" "$PR" "--$KIND" "$TASK" ${CHECK_FALLBACK:+"$CHECK_FALLBACK"}) || {
+DECISION=$("$PY" "$REPO/tools/coordinator.py" review-check "$AGENT" "$PR" ${CHECK_FALLBACK:+"$CHECK_FALLBACK"}) || {
   echo "The review was not started: the availability check refused it (reason above)."; exit 3; }
 DECISION=$(printf '%s\n' "$DECISION" | tr -d '\r')
 CHOSEN=$(printf '%s\n' "$DECISION" | sed -n 1p)
