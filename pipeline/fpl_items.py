@@ -393,7 +393,7 @@ def items_section(db, snap, consts, rp):
     bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     lists = [[i for i in as_list(items) if isinstance(i, dict)]
              for items in (snap.get("equipped"), (snap.get("bags") or {}).get("gear"), bank_db.get("gear"))]
-    sets = item_texts.set_texts([i for items in lists for i in items], index, k)
+    sets = item_texts.set_texts([i for items in lists for i in items], index, k, worn=lists[0])
     # a copy of each tooltip with the text a cold client cache left out (item_texts); the snapshot stays as saved
     eq, bags, bank = ([item_record(item_texts.complete_item(i, index, k, sets), consts, rp, lvl) for i in items]
                       for items in lists)

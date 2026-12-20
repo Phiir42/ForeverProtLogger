@@ -96,18 +96,21 @@ def _shape(text):
     return re.sub(r"\d+(?:\.\d+)?", "#", text)
 
 
-def set_texts(items, index, k=None, catalog=None):
+def set_texts(items, index, k=None, catalog=None, worn=None):
     """{set_id: (source, bonus texts, piece counts)} for the sets of items, one source per set, so every piece gets
     the same lines and the set's bonuses count once, whatever the order of the items: the current tooltip of a piece
     with every set line ("tooltip"), else the most recently seen archived text of a piece with every set line
     ("archive"), else the item catalog's bonuses ("catalog"). The client drops the piece count from active lines, so a
-    count the source lacks comes from another text that names it for the same bonus, else from the catalog."""
+    count the source lacks comes from another text that names it for the same bonus, else from the catalog. Only
+    the worn items' tooltips (worn, default all of items) count as current: a bank scan can be older than the
+    snapshot."""
+    worn_ids = {id(i) for i in (items if worn is None else worn)}
     cands: dict[object, list[tuple]] = collections.defaultdict(list)
     for item in items:
         sid = item.get("set_id") if isinstance(item, dict) else None
         if not sid:
             continue
-        texts = [("tooltip", _texts(item.get("tooltip")), (1, 0))]
+        texts = [("tooltip", _texts(item.get("tooltip")), (1, 0))] if id(item) in worn_ids else []
         texts += [("archive", _texts(e.get("lines")), (0, e["last"]))
                   for e in index.get(item_key(item.get("item_string")), [])]
         for source, lines, rank in texts:

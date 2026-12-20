@@ -194,6 +194,13 @@ class ColdCacheTooltips(unittest.TestCase):
         belt_rec = fpl_items.items_section(db, now, CONSTS, {})["equipped"][-1]
         self.assertEqual(len(belt_rec["effects"]), 1)
 
+    def test_an_older_bank_text_does_not_override_the_archived_set_text(self):
+        # Fails when bank tooltips count as current: the bank's +110 Armor beat the archived +100.
+        good, blank = snapshot(309, FULL_SET, [BELT_LINE]), snapshot(310, ["Set:"] * 4, [])
+        banked = piece(PIECES[0], None, ["Set: +110 Armor."] + FULL_SET[1:])
+        db = dict(snapshots=[good, blank], texts=archive_of(good), bank=dict(gear=[banked]))
+        self.assertEqual(worn_sets(db, blank)[2135]["stats"], {"Armor": 100.0, "Defense": 5.0})
+
     def test_item_key_ignores_link_level_and_specialization(self):
         self.assertEqual(item_texts.item_key(istr(5, 53)), item_texts.item_key(istr(5, 54)))
         self.assertNotEqual(item_texts.item_key(istr(5)), item_texts.item_key(istr(6)))
