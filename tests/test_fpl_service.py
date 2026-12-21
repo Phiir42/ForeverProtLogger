@@ -711,6 +711,11 @@ def http_error(code):
 
 
 class CiGate(unittest.TestCase):
+    def setUp(self):
+        # Windows drops empty Git config values when a mock clears the native environment.
+        clear = self.enterContext(mock.patch.object(fs.os.environ, "clear", wraps=fs.os.environ.clear))
+        self.addCleanup(clear.assert_not_called)
+
     URL = "https://github.com/Owner/Repo.git"
     REQUIRED = {"unittest", "lint"}
 
@@ -769,7 +774,7 @@ class CiGate(unittest.TestCase):
         opener = mock.MagicMock(side_effect=[http_error(404), body])
         filled = subprocess.CompletedProcess([], 0, "protocol=https\nhost=github.com\nusername=x\npassword=tok\n", "")
         with mock.patch.object(fs.urllib.request, "urlopen", opener), \
-                mock.patch.dict(fs.os.environ, {}, clear=False), \
+                mock.patch.object(fs.os, "environ", fs.os.environ.copy()), \
                 mock.patch.object(fs.subprocess, "run", return_value=filled) as run:
             fs.os.environ.pop("FPL_GITHUB_TOKEN", None)
             self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
@@ -783,12 +788,12 @@ class CiGate(unittest.TestCase):
         failed = subprocess.CompletedProcess([], 1, "", "no credential")
         with mock.patch.object(fs.urllib.request, "urlopen", opener), \
                 mock.patch.object(fs.subprocess, "run", return_value=failed), \
-                mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": ""}):
+                mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": ""}):
             found = fs.ci_result(self.URL, "a" * 40, self.REQUIRED)
         self.assertIn("HTTP 404 without a login, and no GitHub credential", found)
 
     def test_token_from_the_environment_comes_first(self):
-        with mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": "env"}), \
+        with mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": "env"}), \
                 mock.patch.object(fs.subprocess, "run") as run:
             self.assertEqual(fs.github_token(), "env")
         run.assert_not_called()
