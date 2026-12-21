@@ -252,6 +252,7 @@ end
 local powerFrame
 
 local function step(g, t)
+    if Rec.ladder ~= g.ladder then return end   -- rungs of another spellbook's ladder would not match the saved one
     local r = Rec.rung(g.reads)
     if r == nil or r == g.rung then return end
     g.rung = r
@@ -307,6 +308,7 @@ function Rec.open(p)
         g.rung = Rec.rung(g.reads)
     end
     g.rungAtOpen = g.rung
+    g.ladder = Rec.ladder        -- the ladder the steps count rungs of; a spellbook change in the gap clears Rec.ladder
     if g.rung then g.steps[1] = "0 " .. g.rung end
     partyMembers(g)
     scanPlayer(g, 0)
@@ -352,7 +354,7 @@ function Rec.close(why)
     rec.auras = table.concat(eps, ";")
     rec.ticks = table.concat(g.ticks, " ")
     rec.power_events = g.power_events
-    if Rec.ladder and #Rec.ladder.costs > 0 then rec.ladder = Rec.ladder.text end
+    if g.ladder and #g.ladder.costs > 0 then rec.ladder = g.ladder.text end
     rec.mana = table.concat(g.steps, ";")
     local party = {}
     for i, m in ipairs(g.party or {}) do

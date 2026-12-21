@@ -41,7 +41,7 @@ from pipeline.generated import write_atomic
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 CACHE = "recovery-history.json"
 # Bump when the scan's rows change; cached logs are read again.
-SCAN_VERSION = 2
+SCAN_VERSION = 3
 # Seconds between two hostile exchanges involving you that end a combat window (constants.yaml pulls.gap_s, the
 # parser's rule), and the shortest window counted as a pull (pulls.min_pull_s). Shorter windows still mark combat.
 GAP_S, MIN_PULL_S = 5.0, 3.0
@@ -105,10 +105,10 @@ class Gap:
     you: list = field(default_factory=list)       # Readings from EDGE_S before end to EDGE_S after start
     healer_readings: list = field(default_factory=list)
     gains: dict = field(default_factory=dict)     # your logged mana gains in the gap by spell name
-    healer_gains: dict = field(default_factory=dict)
+    healer_gains: list = field(default_factory=list)  # (epoch, amount) of the healer's logged gains in the gap
     casts: list = field(default_factory=list)     # (epoch, spell name, mana cost) of your casts in the gap
     last_spend: float | None = None               # your last cast with a mana cost at or before the gap's end
-    healer_costs: float = 0.0                     # the healer's cast costs in the gap
+    healer_costs: list = field(default_factory=list)  # (epoch, mana cost) of the healer's casts in the gap
     hostile: int = 0                              # hostile exchanges inside the gap (a short fight)
 
     @property
@@ -189,12 +189,12 @@ def scan(path, guid):
                 if dst == guid:
                     gap.gains[name] = gap.gains.get(name, 0) + amount
                 elif dst == gap.healer:
-                    gap.healer_gains[name] = gap.healer_gains.get(name, 0) + amount
+                    gap.healer_gains.append((t, amount))
         gap.casts = [c for c in casts[guid] if gap.end < c[0] < gap.start]
         spends = [t for t, _, cost in casts[guid] if cost > 0 and t <= gap.end]
         gap.last_spend = spends[-1] if spends else None
         if gap.healer:
-            gap.healer_costs = sum(c for t, _, c in casts[gap.healer] if gap.end < t < gap.start)
+            gap.healer_costs = [(t, c) for t, _, c in casts[gap.healer] if gap.end < t < gap.start + EDGE_S]
         out.append(gap)
     # Short fights between two pulls: counted; analyse() leaves such gaps out.
     for gap in out:
@@ -362,7 +362,8 @@ def gap_parts(gap, rates, episodes=()):
         drinking = None
     else:
         seen = drink_seconds(list(episodes), 0, a.t, b.t)
-        drinking = rest if seen > 0 else 0.0
+        # Never negative: when regeneration overstates a gap that reached full mana, the rest goes to `other`.
+        drinking = max(0.0, rest) if seen > 0 else 0.0
     other = rest - (drinking or 0.0)
     return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drinking, other=other,
                 capped=b.mana >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.before_cast / b.mana_max,
@@ -385,7 +386,10 @@ def healer_rate(gap):
     a, b = edges(gap.healer_readings, gap.end, gap.start, late=EDGE_S)
     if a is None or b is None or b.t <= a.t:
         return None
-    net = b.before_cast - a.mana - sum(gap.healer_gains.values()) + gap.healer_costs
+    # Only what falls strictly between the two readings: a reading's mana already includes its own cast's cost.
+    gains = sum(n for t, n in gap.healer_gains if a.t < t < b.t)
+    costs = sum(c for t, c in gap.healer_costs if a.t < t < b.t)
+    net = b.before_cast - a.mana - gains + costs
     return net / (b.t - a.t), net, b.t - a.t, b.mana >= (b.mana_max or math.inf)
 
 
@@ -416,21 +420,49 @@ def _gap_from(d):
     d["you"] = [Reading(**r) for r in d.get("you", [])]
     d["healer_readings"] = [Reading(**r) for r in d.get("healer_readings", [])]
     d["casts"] = [tuple(c) for c in d.get("casts", [])]
+    d["healer_gains"] = [tuple(c) for c in d.get("healer_gains", [])]
+    d["healer_costs"] = [tuple(c) for c in d.get("healer_costs", [])]
     return Gap(**d)
 
 
-def load_cache(root):
+def log_key(path):
+    """A log's cache key: its file name without the Archive- prefix fpl_logs gives a log it archives, so a moved log
+    stays one log."""
+    name = Path(path).name
+    return name[len("Archive-"):] if name.lower().startswith("archive-") else name
+
+
+def _entry_gaps(entry):
+    """The Gaps a cache entry holds, or None when it is damaged."""
+    try:
+        return [_gap_from(d) for d in entry["gaps"]]
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return None
+
+
+def load_cache(root, guid):
+    """{log key: (entry, [Gap])} from the cache, keeping only entries that read back whole for this character;
+    any damage leaves the log to be scanned again."""
     path = Path(root) / CACHE
     try:
         data = json.loads(path.read_text(encoding="utf8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
-    return data.get("logs", {}) if data.get("version") == SCAN_VERSION else {}
+    if not isinstance(data, dict) or data.get("version") != SCAN_VERSION or data.get("guid") != guid:
+        return {}
+    logs = data.get("logs")
+    out = {}
+    for key, entry in (logs.items() if isinstance(logs, dict) else ()):
+        gaps = _entry_gaps(entry) if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list) else None
+        if gaps is not None:
+            out[key] = (entry, gaps)
+    return out
 
 
 def scan_logs(logs, guid, root):
     """{log name: [Gap]} for `logs` (paths), reading only logs that changed since the cache."""
-    cache = load_cache(root)
+    loaded = load_cache(root, guid)
+    cache = {key: entry for key, (entry, _) in loaded.items()}
     out = {}
     for path in logs:
         p = Path(path)
@@ -438,18 +470,18 @@ def scan_logs(logs, guid, root):
             st = p.stat()
         except OSError:
             continue
-        key, fingerprint = p.name, [st.st_size, st.st_mtime_ns, guid]
+        key, fingerprint = log_key(p), [st.st_size, st.st_mtime_ns, guid]
         entry = cache.get(key)
         if entry and entry.get("fingerprint") == fingerprint:
-            out[key] = [_gap_from(d) for d in entry["gaps"]]
+            out[key] = loaded[key][1]
             continue
         gaps = scan(p, guid)
         after = p.stat()
         if [after.st_size, after.st_mtime_ns] == fingerprint[:2]:
             cache[key] = dict(fingerprint=fingerprint, gaps=[_gap_json(g) for g in gaps])
         out[key] = gaps
-    for key, entry in cache.items():          # a log no longer on disk keeps its rows
-        out.setdefault(key, [_gap_from(d) for d in entry["gaps"]])
+    for key, (_, gaps) in loaded.items():     # a log no longer on disk keeps its rows
+        out.setdefault(key, gaps)
     write_atomic(Path(root) / CACHE, json.dumps(dict(version=SCAN_VERSION, guid=guid, logs=cache),
                                                  allow_nan=False) + "\n")
     return out
@@ -514,7 +546,9 @@ def analyse(gaps, addon, snaps):
                                                if a and healer_member(a, g.healer) else None),
                          moving_s=a.moving_s if a else None, still_s=a.still_s if a else None,
                          rate=(rates[0] if rates else None)))
-    return dict(rows=rows, addon=[asdict(a) for a in addon])
+    # Drinking summaries cover the records matched to a dungeon gap; the rest (outdoors, unmatched) are only counted.
+    kept = [a for a in addon if any(m is a for m in paired.values())]
+    return dict(rows=rows, addon=[asdict(a) for a in kept], addon_other=len(addon) - len(kept))
 
 
 def report(result):
@@ -550,8 +584,12 @@ def report(result):
     lines += ["## Drinking and eating (addon)", ""]
     eps = [e for a in addon for e in a.episodes]
     mine = [e for e in eps if e.member == 0]
+    other = result.get("addon_other", 0)
+    if other:
+        lines += [f"- {other} record{'s' if other != 1 else ''} outside dungeon gaps (outdoors or unmatched to a log) "
+                  "left out of these lines."]
     if not eps:
-        lines += ["- No record yet: the addon records drinks from 0.5.155 on.", ""]
+        lines += ["- No record in a dungeon gap yet: the addon records drinks from 0.5.155 on.", ""]
     else:
         kinds = Counter((e.kind, e.how) for e in mine)
         lines += [f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
@@ -632,8 +670,8 @@ def refresh(consts, db, root=ROOT, snaps=None):
 
 def refresh_line(consts, db, root=ROOT, snaps=None):
     """refresh() for the background refresh: the line its log shows, also when the scan fails."""
-    from pipeline import fpl_common
+    # No advice or table reads this report, so no failure of it may stop the refresh that builds them.
     try:
         return f"Updated recovery.md from {len(refresh(consts, db, root, snaps)['rows'])} dungeon gaps."
-    except (OSError, ValueError, KeyError, fpl_common.Stop) as exc:
-        return f"Could not update the recovery report. {exc}"
+    except Exception as exc:
+        return f"Could not update the recovery report. {type(exc).__name__}: {exc}"

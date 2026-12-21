@@ -220,6 +220,17 @@ class Mana(unittest.TestCase):
         top = len(rec["ladder"].split(" "))
         self.assertEqual(rec["mana"], "0 %d" % top)
 
+    def test_a_spellbook_change_in_the_gap_keeps_the_gaps_ladder(self):
+        g = game()
+        g.G.TestMana = 1e6
+        pull(g)
+        g.advance(1)
+        g.fire("SPELLS_CHANGED")
+        pull(g)
+        rec = record(g, 2)
+        self.assertTrue(rec.get("ladder"), "the steps' ladder is saved with them")
+        self.assertEqual(rec["mana"], "0 %d" % len(rec["ladder"].split(" ")))
+
     def test_hidden_mana_answers_are_counted_not_stored(self):
         g = game()
         g.lua.execute("C_Spell.IsSpellUsable = function() return Mock.secret('boolean'), Mock.secret('boolean') end")

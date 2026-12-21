@@ -139,6 +139,67 @@ class Scan(unittest.TestCase):
         self.assertEqual(again[self.path.name][0].gains, {"Cannibalize": 200})
 
 
+    def test_a_damaged_cache_is_rescanned(self):
+        root = Path(self.dir.name)
+        for bad in ("null", "[]", '{"version": %d, "logs": null}' % rc.SCAN_VERSION,
+                    '{"version": %d, "guid": "%s", "logs": {"%s": {"fingerprint": 1, "gaps": [{}]}}}'
+                    % (rc.SCAN_VERSION, ME, self.path.name),
+                    '{"version": %d, "guid": "%s", "logs": {"gone.txt": {"gaps": [{"x": 1}]}, "w": 3}}'
+                    % (rc.SCAN_VERSION, ME)):
+            (root / rc.CACHE).write_text(bad, encoding="utf8")
+            out = rc.scan_logs([self.path], ME, root)
+            self.assertEqual(list(out), [self.path.name], bad)
+            self.assertEqual(len(out[self.path.name]), 1, bad)
+
+    def test_a_failed_report_never_stops_the_refresh(self):
+        from pipeline import fpl_logs
+        root = Path(self.dir.name)
+        (root / rc.CACHE).write_text('{"version": %d, "logs": {"a": {"gaps": [{}]}}}' % rc.SCAN_VERSION,
+                                     encoding="utf8")
+        real_find, real_refresh = fpl_logs.find_logs, rc.refresh
+        fpl_logs.find_logs = lambda *a: [self.path]
+        try:
+            line = rc.refresh_line({"character": {"guid": ME}}, {"pulls": []}, root, [])
+            self.assertTrue(line.startswith("Updated recovery.md"), line)
+
+            def broken(*a):
+                raise TypeError("damaged")
+            rc.refresh = broken
+            self.assertTrue(rc.refresh_line({}, {}, root, []).startswith("Could not update"))
+        finally:
+            fpl_logs.find_logs, rc.refresh = real_find, real_refresh
+
+    def test_a_log_moved_to_its_archive_name_counts_once(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        moved = self.path.with_name("Archive-" + self.path.name)
+        self.path.rename(moved)
+        out = rc.scan_logs([moved], ME, root)
+        self.assertEqual(sum(len(v) for v in out.values()), 1)
+
+    def test_another_characters_cache_is_dropped(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        self.assertEqual(rc.scan_logs([], PRIEST, root), {})
+
+    def test_the_healers_costs_count_only_between_its_readings(self):
+        # The priest's last reading of the pull is its own 400-mana heal just after the fight; the next reading is
+        # the same 1,000 mana, so the healer gained nothing.
+        text = log_text().replace(heal(5.5, 1000), cast(5.5, PRIEST, 1000, name="Greater Heal", cost=400, cap=3000))
+        text = text.replace(heal(66.5, 2800), heal(66.5, 1000))
+        self.path.write_text(text, encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual(rc.healer_rate(g)[1], 0)
+
+    def test_a_drink_near_full_mana_is_never_negative(self):
+        at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
+        full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, full])
+        parts = rc.gap_parts(g, (40.0, 2.0), [rc.Episode(0, 1135, "drink", 11.0, 30.0, 20.0, "combat")])
+        self.assertGreaterEqual(parts["drinking"], 0)
+        self.assertLessEqual(rc.without_drinks(2000, parts), 2000)
+
+
 class Regeneration(unittest.TestCase):
     def test_spirit_waits_for_the_five_second_rule(self):
         self.assertAlmostEqual(rc.regeneration(20.0, 2.0, 0.0, 10.0, None), 200.0)
@@ -178,6 +239,11 @@ class AddonRecords(unittest.TestCase):
         self.assertEqual(rc.drink_to_pull(a.episodes, 0, 1100.0), 0.0)
         self.assertIsNone(rc.drink_to_pull(a.episodes, 3, 1100.0))
 
+    def test_records_outside_dungeon_gaps_are_counted_apart(self):
+        result = rc.analyse([], rc.addon_gaps(self.db()), [])
+        self.assertEqual((result["addon"], result["addon_other"]), ([], 1))
+        self.assertIn("1 record outside", rc.report(result))
+
     def test_overlapping_drinks_count_once(self):
         eps = [rc.Episode(0, 1, "drink", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 10, 30, 25, "stopped")]
         self.assertEqual(rc.drink_seconds(eps), 25)
@@ -187,7 +253,7 @@ class AddonRecords(unittest.TestCase):
 class Report(unittest.TestCase):
     def test_empty_and_full(self):
         text = rc.report({"rows": [], "addon": []})
-        self.assertIn("No record yet", text)
+        self.assertIn("No record in a dungeon gap yet", text)
         self.assertIn("no data", text)
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "WoWCombatLog-121326_210000.txt"
