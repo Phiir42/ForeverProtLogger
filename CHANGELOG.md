@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21
+
+- The disagreement analysis replays each cast only when the replay's mana pays for it (`pull_sim.simulate(afford=True)`,
+  `pull_sim.afford_casts`): a cast short of mana waits for it until your next press on the same cooldown, and is
+  skipped after that. A pattern that spends mana early now loses the later casts it can't afford instead of being
+  marked simulator error. The probe takes an earlier pick's mana off before it asks for the next. Run files are
+  format 2, and older run files are analysed again. Other replays still force every cast.
+
 ## 2026-12-20
 
 - The PC service checks GitHub's certificate with the operating system's verifier (`truststore`, pinned in
