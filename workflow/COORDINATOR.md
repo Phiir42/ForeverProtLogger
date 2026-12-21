@@ -17,7 +17,8 @@ warrants it. State what was observed, what was estimated and what remains unknow
 
 ## Execution
 
-Check current work for overlap. Choose the sequence of checks, builds and [review](../REVIEW.md).
+Check current work for overlap. Apply the [desktop execution rule](../AGENTS.md#desktop-execution)
+when choosing where to run each command or worker. Choose the sequence of checks, builds and [review](../REVIEW.md).
 Parallelize independent work when worthwhile. Keep edits in separate worktrees and follow any order
 Chris specified. Wait for dependent jobs as needed. Use completion notifications where available.
 The [PC tools](DELEGATION.md) monitor usage automatically. Registration and job notes are optional.
