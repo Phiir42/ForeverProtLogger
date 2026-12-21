@@ -44,7 +44,7 @@ from model.pull_events import (
     EV_OGRE_EXPIRE, EV_GUARDIAN,
 )
 from model.pull_incoming import EnemyActions
-from model.pull_init import FLEE_HEALTH, PullInit
+from model.pull_init import FLEE_HEALTH, PullInit, afford_casts
 from model.pull_rules import (
     AURA_GCD, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY,
     FORBEARANCE_SPELLS,
@@ -782,7 +782,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             self._gone(i, died=True)
 
     def _on_cast(self, when, arg):
-        self.cast(arg[0], arg[1], forced=True)
+        if self._affordable(when, arg):
+            self.cast(arg[0], arg[1], forced=True)
 
     def _on_priest_shield(self, when, arg):
         self.priest_pool, self.priest_end = arg
@@ -976,10 +977,11 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
 
 
 def simulate(setup: Setup, encounter: Encounter, start: Start, policy: Callable | None = None,
-             casts: Iterable[tuple] = (), runs: int = 200, seed: int = 0) -> list[Result]:
+             casts: Iterable[tuple] = (), runs: int = 200, seed: int = 0, afford: bool = False) -> list[Result]:
     """`runs` results for one setup, encounter and way of playing: a policy (called with the Pull) or replayed
-    casts. Run k uses seed + k for every way of playing, so two policies meet the same enemy swing rolls and
-    their difference carries less chance."""
+    casts (with afford, only those the mana pays for: afford_casts). Run k uses seed + k for every way of playing,
+    so two policies meet the same enemy swing rolls and their difference carries less chance."""
+    casts = afford_casts(casts, setup, encounter.max_seconds) if afford else casts
     return [Pull(setup, encounter, start, policy, casts, seed + k).run() for k in range(runs)]
 
 

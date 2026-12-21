@@ -40,6 +40,41 @@ def random_stream(seed, name, i=0):
     return random.Random(int.from_bytes(digest, "big"))
 
 
+def afford_casts(casts, setup, end):
+    """Replayed (second, name, target) casts for a replay that casts each only when the mana pays for it, as
+    (second, name, target, latest second, second): PullInit._affordable puts a cast short of mana back until
+    regeneration pays for it, up to its latest second, and skips it after that. The latest second is your next
+    recorded cast on the global cooldown less this spell's global cooldown, or off it your next recorded cast of
+    the same family less this spell's cooldown; the end of the pull when there is none, and never before the cast's
+    own second. A wait up to there moves none of your later presses. A judgement: in game you might instead press
+    the spell late and push the rest back. In game you can't cast a spell you lack the mana for, so a replay of
+    edited casts that spends more mana than the recording loses the casts it can't pay for."""
+    casts = [tuple(c) for c in casts]
+    spells, scale = setup.spells, gcd_scale(setup.char)
+    order = sorted(range(len(casts)), key=lambda k: casts[k][0])
+    latest = [float(end)] * len(casts)
+    for pos, k in enumerate(order):
+        when, name = casts[k][0], casts[k][1]
+        spell = spells.get(name)
+        if spell is None:
+            latest[k] = when
+            continue
+        family = spell.family or name
+        gcd = spell.global_cooldown(family, scale) if spell.gcd else 0.0
+        for j in order[pos + 1:]:
+            other = spells.get(casts[j][1])
+            if other is None or casts[j][0] < when:
+                continue
+            if gcd and other.gcd:
+                latest[k] = casts[j][0] - gcd
+                break
+            if not gcd and (other.family or casts[j][1]) == family:
+                latest[k] = casts[j][0] - spell.cooldown
+                break
+        latest[k] = max(latest[k], when)
+    return [(when, name, target, last, when) for (when, name, target), last in zip(casts, latest)]
+
+
 class PullInit(PullState):
     """The setup half of Pull: __init__ calls these in order."""
 
@@ -363,8 +398,8 @@ class PullInit(PullState):
         if self.healer:
             # A pull that opens with health missing gets a look from the healer before the first hit.
             self.schedule(0.0, EV_HEALER, ("free", 0.0))
-        for when, name, target in casts:
-            self.schedule(when, EV_CAST, (name, target))
+        for when, name, target, *afford in casts:
+            self.schedule(when, EV_CAST, (name, target, *afford))
         self._queue_unattributed_damage()
         self._queue_party_heals()
         self._queue_specials(seed)
@@ -374,6 +409,26 @@ class PullInit(PullState):
         self._queue_policy_wakes()
         self._queue_recorded_attacks(seed)
         self.schedule(encounter.max_seconds, EV_END, 0)
+
+    def _affordable(self, when, arg):
+        """Whether a replayed cast goes now. A cast from afford_casts (name, target, latest second, recorded second)
+        that the mana can't pay for is put back at the moment regeneration pays for it if that comes by its
+        latest second, else skipped; one that waited is listed as delayed. The same 0.5 mana slack as
+        _forced_issues."""
+        if len(arg) == 2:
+            return True
+        name, _target, latest, recorded = arg
+        spell = self.spells.get(name)
+        if spell is None or spell.cost <= 0 or spell.lay_on_hands or self.mana + 0.5 >= spell.cost:
+            if when > recorded + 1e-9:
+                self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana"))
+            return True
+        later = when + self._mana_delay(spell.cost)
+        if later <= latest + 1e-9 and later < self.enc.max_seconds:
+            self.schedule(later, EV_CAST, arg)
+        else:
+            self.issues.append((when, name, f"skipped: {spell.cost - self.mana:.0f} mana missing"))
+        return False
 
     def _queue_state_changes(self):
         """Recorded changes of your state. A stretch without melee that starts with the pull has to be in force

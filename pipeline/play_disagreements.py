@@ -1,10 +1,13 @@
 """Where your casts and the advice disagreed in a finished dungeon run, what each disagreement was worth in the
 replay, and how far the evidence supports it.
 
-Each of the log's pulls is replayed with the casts you made (pull_replay, as the after-run report does). While it
-plays, the installed advice (switch_thresholds.Auto over RotationData.lua) is asked what it would cast at each moment
-you cast something and at each moment your global cooldown sat ready, in the pull's state at that moment: your mana,
-cooldowns, seal, Holy Shield's charges and the enemies alive then. Nothing it answers is cast. A disagreement is a
+Each of the log's pulls is replayed with the casts you made (pull_replay, as the after-run report does), each only
+when the replay's mana pays for it: a cast short of mana waits for it until your next press on the same timer, and is
+skipped if the mana doesn't come by then (pull_sim.afford_casts). A change that spends mana early therefore pays for
+it in the replay with the later casts it can no longer afford, as it would in game. While it plays, the installed
+advice (switch_thresholds.Auto over RotationData.lua) is asked what it would cast at each moment you cast something
+and at each moment your global cooldown sat ready, in the pull's state at that moment: your mana, cooldowns, seal,
+Holy Shield's charges and the enemies alive then. Nothing it answers is cast. A disagreement is a
 moment where its answer differs from what you did:
 
   instead   you cast one spell and the advice another
@@ -24,8 +27,7 @@ Each pattern gets one of five verdicts, in this order (the thresholds are judgem
   equivalent              no measure moves past advice_trials.TOLERANCE and twice its trial noise
   simulator error         the replay values a spell in the pattern differently from your log on the same casts by
                           enough to erase the effect, or the replay of these pulls misses the log by more than the
-                          effect, or the advice's gain needs SHORT or more casts a pull made without the mana, or
-                          the advice loses to your choice in its own replay
+                          effect, or the advice loses to your choice in its own replay
   missing information     the change spends mana (in the replay of the pattern) that, carried to the run's later
                           openings, would have opened one under LOW_MANA or empty; or it keeps mana that would have
                           lifted one you opened under LOW_MANA; or most instances happened where the log cannot say
@@ -75,10 +77,9 @@ LEVEL_MISS = 2.0        # the replay of the pattern's pulls missing the log by t
 MISS_SHARE = 0.25       # ... and by this share of the log's total (a judgement: the per-pull threat error of the
 MISS_POINTS = 0.15      # replay is 3.5-8.4% in docs/parser-validation.md), or by this many points of lowest health
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
-SHORT = 0.5             # added casts a pull that the replay makes without the mana for them before a gain is not
-                        # reachable in game (a judgement; the replay casts recorded and edited casts regardless)
 FULL = 0.98             # a pull opened at this share of maximum or more absorbs an earlier extra spend (optimistic)
 TOP = 3                 # ROADMAP.md milestone 1: the three largest
+FORMAT = 2              # run files of an earlier format (format 1 forced casts the mana couldn't pay for) are redone
 # The log's damage names and the simulator's damage sources for the same spell.
 SOURCES = {"Holy Shield": "holy_shield", "Consecration": "consecration", "Holy Strike": "holy_strike",
            "Seal of Fury": "seal", "Melee": "white", "Retribution Aura": "ret_aura", "Exorcism": "exorcism",
@@ -92,7 +93,9 @@ SOURCE_SPELLS = {"holy_shield": ps.SHIELD, "consecration": ps.GROUND, "holy_stri
 # ----- asking the advice without casting -----
 
 class _Probe:
-    """The pull as the advice reads it, with each cast it makes written down instead of done."""
+    """The pull as the advice reads it, with each cast it makes written down instead of done. A pick's mana is taken
+    off the pull's mana until the question ends (Shadow._ask puts it back), so a Judgement off the global cooldown
+    leaves the next pick only the mana that would be left after it."""
 
     def __init__(self, sim):
         self._sim = sim
@@ -103,6 +106,9 @@ class _Probe:
 
     def cast(self, name, target=None, forced=False):
         self.wanted.append(name)
+        spell = self._sim.spells.get(name)
+        if spell is not None and spell.cost > 0:
+            self._sim.mana = max(0.0, self._sim.mana - spell.cost)
         return True
 
     def wait_for_mana(self, price):
@@ -152,7 +158,7 @@ class Shadow(ps.Priority):
 
     def _ask(self, sim):
         now = sim.now
-        saved_gcd, saved_ready = sim.gcd_ready, dict(sim.ready)
+        saved_gcd, saved_ready, saved_mana = sim.gcd_ready, dict(sim.ready), sim.mana
         if now < sim.gcd_ready <= now + CLIP:
             sim.gcd_ready = now
         for family, ready in saved_ready.items():
@@ -162,7 +168,7 @@ class Shadow(ps.Priority):
         try:
             self.inner(self.probe)
         finally:
-            sim.gcd_ready, sim.ready = saved_gcd, saved_ready
+            sim.gcd_ready, sim.ready, sim.mana = saved_gcd, saved_ready, saved_mana
         return Query(now, tuple(self.probe.wanted), saved_gcd <= now + CLIP, sim.mana, sim.engaged)
 
 
@@ -225,9 +231,11 @@ def query_times(case, tm, reaction):
 
 
 def shadow_queries(case, policy, tm, reaction):
-    """[Query] from one run of your recorded casts (the case's seed) with the advice asked along the way."""
+    """[Query] from one run of your recorded casts (the case's seed, the casts the mana pays for) with the advice
+    asked along the way."""
     shadow = Shadow(policy, query_times(case, tm, reaction))
-    ps.Pull(case.setup, case.encounter, case.start, shadow, case.casts, case.seed).run()
+    casts = ps.afford_casts(case.casts, case.setup, case.encounter.max_seconds)
+    ps.Pull(case.setup, case.encounter, case.start, shadow, casts, case.seed).run()
     return shadow.queries
 
 
@@ -450,13 +458,17 @@ def _totals(results, max_hp):
                            taken=r.taken["melee"] + r.taken["other"], threat=r.threat, mana_end=r.mana_end)
                       for r in results],
                 issues=sum(len(r.issues) for r in results) / n,
-                short=sum(1 for r in results for i in r.issues if "mana short" in i[2]) / n)
+                skipped=sum(1 for r in results for i in r.issues if i[2].startswith("skipped")) / n,
+                delayed=sum(1 for r in results for i in r.issues if i[2].startswith("delayed")) / n)
 
 
 def replay(case, casts=None, policy=None):
+    """(totals, results) of the case's trials with `casts` (your recorded casts by default), each cast only when
+    the replay's mana pays for it (pull_sim.afford_casts): skipped and delayed count those it couldn't, per trial."""
     if casts is None:
         casts = case.casts
-    results = ps.simulate(case.setup, case.encounter, case.start, policy, casts=casts, runs=case.runs, seed=case.seed)
+    results = ps.simulate(case.setup, case.encounter, case.start, policy, casts=casts, runs=case.runs, seed=case.seed,
+                          afford=True)
     return _totals(results, case.setup.char["HP"]), results
 
 
@@ -550,7 +562,7 @@ def pattern_effects(case, instances, tm, base):
         out.append((key, dict(n=len(group), effect=_diff(new, base), trials=_run_diffs(new, base),
                               by_source={s: new["by_source"].get(s, 0.0) - base["by_source"].get(s, 0.0)
                                          for s in set(new["by_source"]) | set(base["by_source"])},
-                              short=new["short"] - base["short"],
+                              skipped=new["skipped"] - base["skipped"], delayed=new["delayed"] - base["delayed"],
                               instances=[dict(t=round(i.t, 2), **i.facts) for i in group])))
     return out
 
@@ -566,7 +578,7 @@ def analyse_pull(case, orders, band, reaction):
     record = dict(**case.identity(), band=band, mobs=len(case.encounter.mobs), seconds=round(case.trace["length"], 1),
                   engaged=engaged(case), mana_start=mana, mana_max=case.setup.char.get("MANA"),
                   log_values={k: log[k] for k in ("threat", "taken", "lowest")},
-                  replay={k: base[k] for k in ("threat", "taken", "lowest", "mana_end")},
+                  replay={k: base[k] for k in ("threat", "taken", "lowest", "mana_end", "skipped", "delayed")},
                   damage=dict(log=log["damage"], replay=damage), blocks=dict(log=log["blocks"], replay=blocks),
                   casts=dict(Counter(name for _, name, _ in case.casts)), patterns={},
                   advice=advice_ways(case, orders, reaction))
@@ -605,7 +617,7 @@ def analyse_run(cases, orders, zone, session, level):
     pulls = [analyse_pull(c, orders, band, reaction) for c, band in cases]
     ratios = spell_ratios(pulls)
     patterns = summarise(pulls, ratios)
-    return dict(format=1, zone=zone, session=session, level=level, reaction=round(reaction, 3),
+    return dict(format=FORMAT, zone=zone, session=session, level=level, reaction=round(reaction, 3),
                 written=dt.datetime.now().isoformat(timespec="seconds"), pulls=pulls, spell_ratios=ratios,
                 block_ratio=block_ratio(pulls), patterns=patterns)
 
@@ -741,7 +753,8 @@ def summarise(pulls, ratios):
                     instances=sum(e["n"] for e in entries), effect={k: round(v, 4) for k, v in eff.items()},
                     base={k: round(v, 1) for k, v in base.items()}, noise={k: round(v, 4) for k, v in noise.items()},
                     log_miss=miss, log_total=log_total, corrected_threat=round(corrected_threat(entries, ratios), 1),
-                    mana_carry=carry, short=round(sum(e.get("short", 0.0) for e in entries), 2),
+                    mana_carry=carry, skipped=round(sum(e.get("skipped", 0.0) for e in entries), 2),
+                    delayed=round(sum(e.get("delayed", 0.0) for e in entries), 2),
                     examples=_examples(entries, pulls_of))
         item["decided"] = deciding(eff, base, noise)
         item["agree"] = _agreement(entries, item["decided"])
@@ -802,10 +815,6 @@ def verdict(item, ratios):
         return "simulator error", (f"the replay of your casts in these pulls misses the log's {measure} by "
                                    f"{_amount(measure, item['log_miss'][measure])}, more than {LEVEL_MISS:g} times "
                                    "the effect")
-    if value > 0 and item.get("short", 0.0) >= SHORT * item["pulls"]:
-        return "simulator error", (f"the change leaves {item['short'] / item['pulls']:.1f} of your later casts a pull "
-                                   "without the mana for them; the replay still casts them and the game would not, "
-                                   "so the effect shown overstates the advice")
     if value < 0:
         if item["mana_carry"]["lifted"] and eff["mana_end"] > 0:
             return "missing information", (f"the advice keeps {eff['mana_end']:.0f} mana, which would have lifted "
