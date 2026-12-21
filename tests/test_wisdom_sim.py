@@ -120,6 +120,18 @@ class RecordedWindows(unittest.TestCase):
         self.assertEqual(events(trace, replace(s, wisdom_seal_mana=0)), ((1, SEAL), (6, 31)))
         self.assertEqual(events(trace, s, fixed=True), ((1, SEAL), (2, JUDGED), (3, 85), (6, 31)))
 
+    def test_rolled_sanctified_judgement_returns_replace_the_logged_ones(self):
+        """A setup that rolls Sanctified Judgement's return must not also receive the logged returns, which would
+        count each one twice (mana_error.py ledger, 21 December 2026)."""
+        trace = dict(casts=[], carry_in=dict(auras=[]), aura_events=[],
+                     mana_changes=[dict(t=4, name="Sanctified Judgement", amount=25), dict(t=6, name="Mana Spring",
+                                                                                       amount=10)])
+        events = report.recorded_mana_events
+        self.assertEqual(events(trace, replace(setup(), judgement_return=(0.33, 0.2))), ((6, 10),))
+        self.assertEqual(events(trace, setup()), ((4, 25), (6, 10)))
+        self.assertEqual(events(trace, replace(setup(), judgement_return=(0.33, 0.2)), fixed=True),
+                         ((4, 25), (6, 10)))
+
     def test_own_judgement_windows(self):
         jow = "Judgement of Wisdom"
         trace = dict(carry_in=dict(auras=[dict(name=jow, target="a", remaining=5.0)]),

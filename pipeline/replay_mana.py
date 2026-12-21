@@ -6,6 +6,7 @@ from pipeline import forecast_accuracy
 from model import pull_sim as ps
 
 WISDOM_JUDGED = "Judgement of Wisdom"
+SANCTIFIED = "Sanctified Judgement"
 LAY_ON_HANDS = "Lay on Hands"
 
 
@@ -33,9 +34,12 @@ def own_wisdom_windows(trace):
 
 
 def _modeled_gains(trace, setup, fixed):
-    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
-    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
+    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana and
+    # Sanctified Judgement's where the setup rolls it (with_saved_talents). A Judgement of Wisdom return while none
+    # of yours is on an enemy came from another paladin's and stays recorded.
     modeled_gains = set() if fixed else {"Shield Specialization"}
+    if not fixed and setup.judgement_return[0]:
+        modeled_gains.add(SANCTIFIED)
     own_judged: tuple[tuple[float, float], ...] = ()
     if not fixed and setup.wisdom_seal_mana:
         modeled_gains.add(ps.WISDOM)
