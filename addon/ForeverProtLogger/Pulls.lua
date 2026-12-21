@@ -476,7 +476,130 @@ function Threat.tick(c)
     end, "threat samples")
 end
 
--- Called from Pulls.start (after Pulls.cur, curUp and the token are set).
+-- Independent of target sampling and the rotation display. One scan per second is a
+-- recording cost judgement. Up to 40 plates as in RotationProfile, plus direct tokens.
+local actors = { "player", "party1", "party2", "party3", "party4" }
+local enemies = { "target", "focus", "mouseover", "party1target", "party2target", "party3target", "party4target" }
+for i = 1, 40 do enemies[#enemies + 1] = "nameplate" .. i end
+
+local function identity(unit, out)
+    local ok, id = pcall(UnitGUID, unit)
+    if ok and type(id) == "string" and not U.isSecret(id) and id ~= "" then return id end
+    if not ok or (type(id) ~= "nil" and U.isSecret(id)) then out.unknown_ids = out.unknown_ids + 1 end
+end
+
+local function indexOf(s, id)
+    if not s.index[id] then
+        -- Bound dictionary growth even with repeated party replacements.
+        if #s.ids >= 256 then s.out.stop = "identities"; return nil end
+        s.ids[#s.ids + 1] = id
+        s.index[id] = #s.ids
+    end
+    return s.index[id]
+end
+
+local function number(v)
+    if type(v) == "number" and v >= 0 and v < math.huge then return v end
+end
+
+-- Protect the API read and all three secret checks with one pcall per pair.
+local function readPair(actor, unit)
+    local tank, rank, _, _, amount = UnitDetailedThreatSituation(actor, unit)
+    local hidden = false
+    if issecretvalue then
+        if issecretvalue(tank) then tank, hidden = nil, true end
+        if issecretvalue(rank) then rank, hidden = nil, true end
+        if issecretvalue(amount) then amount, hidden = nil, true end
+    end
+    if type(tank) == "boolean" then tank = tank and 1 or 0 else tank = nil end
+    return tank, number(rank), number(amount), hidden
+end
+
+local function observePackUnit(s, unit, id)
+    local ok, dead = pcall(UnitIsDead, unit)
+    if ok and not U.isSecret(dead) and dead then return end
+    local previous = s.active[id]
+    local changed, engaged = not previous, false
+    local raw = s.raw
+    for i, actor in ipairs(actors) do
+        local who = s.members[i]
+        local tank, status, value
+        if who then
+            local success, t, rank, amount, hidden = pcall(readPair, actor, unit)
+            if success then
+                tank, status, value = t, rank, amount
+                if hidden then s.out.hidden = s.out.hidden + 1 end
+            else
+                s.out.errors = s.out.errors + 1
+            end
+            -- A false tank flag alone doesn't establish a threat list entry.
+            if tank == 1 or status or value then engaged = true end
+        end
+        local k = (i - 1) * 4
+        raw[k+1], raw[k+2], raw[k+3], raw[k+4] = who, tank, status, value
+    end
+    if not engaged then return end
+    s.seen[id] = s.out.scans
+    if previous then
+        for i = 1, 20 do
+            if previous[i] ~= raw[i] then changed = true; break end
+        end
+    end
+    if not changed then return end
+    local mob = indexOf(s, id)
+    if not mob then return end
+    local parts = s.parts
+    parts[1], parts[2] = s.time, mob
+    local n = 2
+    for k = 0, 16, 4 do
+        if raw[k+1] then
+            parts[n+1], parts[n+2] = raw[k+1], raw[k+2] or "?"
+            parts[n+3], parts[n+4] = raw[k+3] or "?", raw[k+4] or "?"
+            n = n + 4
+        end
+    end
+    s.active[id], s.raw = raw, previous or {}
+    s.append(table.concat(parts, " ", 1, n))
+end
+
+function Threat.beginPack(c)
+    local out = { v = 1, scans = 0, stored = 0, errors = 0, hidden = 0, unknown_ids = 0, last = 0 }
+    local s = { out = out, ids = {}, index = {}, active = {}, seen = {}, members = {}, parts = {}, raw = {}, rows = {} }
+    c.pack = s
+    local limit = math.min(600, tonumber(DB.settings.threat_max_samples) or 600)
+    function s.append(row)
+        if out.stored >= limit then out.stop = "cap"; return end
+        out.stored = out.stored + 1
+        s.rows[out.stored] = row
+    end
+    local function scan()
+        if out.stop or Threat.cur ~= c or Pulls.cur ~= c.pull then return end
+        if not DB.settings.threat then out.stop = "off"; return end
+        out.scans, out.last = out.scans + 1, U.round(GetTime() - c.up0, 3)
+        s.time = tostring(out.last)
+        for i, unit in ipairs(actors) do
+            local id = identity(unit, out)
+            s.members[i] = id and indexOf(s, id)
+            if i == 1 and id then out.player = s.members[i] end
+            if out.stop then return end
+        end
+        for _, unit in ipairs(enemies) do
+            local id = identity(unit, out)
+            if id and s.seen[id] ~= out.scans then observePackUnit(s, unit, id) end
+            if out.stop then return end
+        end
+        for id in pairs(s.active) do
+            if s.seen[id] ~= out.scans then
+                s.append(s.time .. " " .. s.index[id])
+                s.active[id] = nil
+                if out.stop then return end
+            end
+        end
+        U.after(Threat.TICK, scan, "pack threat")
+    end
+    scan()
+end
+
 function Threat.begin(p)
     Threat.cur = nil
     if not (DB.settings.threat and p and Pulls.cur == p) then return end
@@ -486,6 +609,8 @@ function Threat.begin(p)
     Threat.markTarget(c)
     Threat.read(c)
     Threat.tick(c)
+    local ok, err = pcall(Threat.beginPack, c)
+    if not ok then U.error("pack threat", err) end
 end
 
 -- Called from Pulls.stop: the record goes on the pull.
@@ -496,6 +621,11 @@ function Threat.finish(p)
     p.threat = { v = 1, reads = c.reads, stored = c.stored, stop = c.stop,
                  value_samples = c.valueSamples, aggro_losses = c.aggroLosses, zero_threat_losses = c.zeroThreatLosses,
                  samples = table.concat(c.buf, ";"), targets = table.concat(c.targets, ";") }
+    local s = c.pack
+    if s then
+        s.out.ids, s.out.samples = table.concat(s.ids, " "), table.concat(s.rows, ";")
+        p.threat.pack = s.out
+    end
 end
 
 Ev.on("UNIT_THREAT_LIST_UPDATE", function() Threat.request() end)

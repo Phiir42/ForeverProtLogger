@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.155 (2026-12-21)
+
+- Threat recording saves changes in your and your party's threat and tanking status for each
+  readable enemy in the pull. The panel and rotation advice do not use these records.
+
 ## 2026-12-21
 
 - Paired gear and rotation builds check whole-run picks against the same previous rotation the comparison used.

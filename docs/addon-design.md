@@ -372,6 +372,33 @@ zeros dropped; `tanking` is 1 or 0. Threat samples are kept on the last
 `settings.keep_threat_pulls` (default 100) pulls; older pulls lose `threat` when pulls are
 trimmed, and keep everything else.
 
+### Pack threat
+
+With threat recording enabled, a separate scan runs at combat start and once a second.
+It checks the target, focus, mouseover, four party targets and 40 nameplate tokens.
+It skips known dead units and needs a readable GUID and at least one group member
+with a numerical status, threat value or positive tanking flag. Hidden identities and
+enemies without a token cannot be tracked. Short changes between scans can be missed.
+A hidden target reading can stop the target series while this scan continues.
+
+The optional `threat.pack` record has its own version (`v = 1`). Its space-separated
+`ids` list assigns one-based indices to GUIDs. `player` identifies your index when
+readable. Each semicolon-separated row of `samples` starts with elapsed seconds and
+enemy index, then four space-separated fields per readable group identity in player
+and party slot order. These are actor index, tanking (1 or 0), status and threat value
+in client units. A question mark means unavailable. Zero is a reading. Each changed
+row replaces the whole enemy state. A row with only time and enemy ends coverage.
+A later appearance starts a new interval even if the values match.
+
+For silent checks, `scans` counts passes, `stored` counts rows and `last` gives the
+last scan time in seconds. `hidden` counts calls with hidden fields, `errors` failed
+threat calls and `unknown_ids` hidden or failed GUID reads. Treat a scan truncated
+by `stop` as incomplete. Recording stops on disable (`off`), at 256 distinct identities
+(`identities`) or when another row would exceed the smaller of 600 and
+`threat_max_samples` (`cap`). These limits and cadence are cost judgements.
+Pack data stays out of the popup export and expires with the target series.
+Only the original target series feeds existing analysis.
+
 ## Rotation display (`Rotation.lua`)
 
 The rotation display is seven files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
@@ -833,7 +860,7 @@ target          { name, level } at the start, or nil (inside Forever's instances
 died            boolean (PLAYER_DEAD during the pull)
 diag            { secrets = { health, power, aura, threat }, threat, restricted,
                   logging = { start, at_2s } }
-threat          { v, reads, stored, stop, samples, targets } (see "Threat samples")
+threat          { v, reads, stored, stop, samples, targets, pack } (see "Threat samples")
 meter           the built-in damage meter's totals, read 0.5 s after the pull ends and out of combat, as a
                 fallback for pulls without a combat log: { seconds, damage_done, damage_taken, healing_done,
                 absorbs }, each { total (everyone's), mine } from C_DamageMeter.GetCombatSessionFromType's Current
