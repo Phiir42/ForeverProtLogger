@@ -246,7 +246,8 @@ def _evidence(item, doc):
                        "assumption); the figures above assume no drinking, as you play.")
     if abs(item.get("skipped", 0.0)) >= 0.05 or abs(item.get("delayed", 0.0)) >= 0.05:
         out.append(f"Against the replay of your casts, the change makes {item['skipped']:+.1f} casts skip and "
-                   f"{item['delayed']:+.1f} wait for mana over those pulls; the difference above includes them.")
+                   f"{item['delayed']:+.1f} wait for mana or a seal over those pulls; the difference above includes "
+                   "them.")
     reasons = item["flagged"]["reasons"]
     if reasons:
         out.append("Moments the log cannot explain: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))

@@ -270,9 +270,9 @@ def effect(played, base, cases, own):
 
 def _lowest_change(played, base, cases, pulls, own):
     """Mean and two standard errors over paired trials of the summed change in lowest health over `pulls` (where you
-    acted and both have a reading), divided by the number of those pulls in `own`; (None, None) without one."""
+    acted and both have a reading), divided by the pulls in `own` where you acted; (None, None) without one."""
     counted = [i for i in pulls if cases[i].casts]
-    mine = [i for i in counted if i in own]
+    mine = [i for i in own if cases[i].casts]       # touched or not, as the pull-level mean counts them
     per_trial = []
     for row, brow in zip(played, base):
         d = [row[i].measures["lowest"] - brow[i].measures["lowest"] for i in counted

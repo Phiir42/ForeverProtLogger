@@ -179,6 +179,20 @@ class EffectTest(unittest.TestCase):
         sums = [sum(r[i].measures["lowest"] - b[i].measures["lowest"] for i in range(2)) for r, b in zip(played, base)]
         self.assertAlmostEqual(out["effect"]["lowest"], sum(sums) / len(sums), places=4)
 
+    def test_an_own_pull_the_change_leaves_alone_still_counts_in_the_divisor(self):
+        """The pull-level figure averages over all the pattern's pulls; the run figure divides by the same count."""
+        cases = [case("2026-12-18T19:40:00", 600.0, CASTS), case("2026-12-18T19:40:20", 330.0, CASTS),
+                 case("2026-12-18T21:00:00", 600.0, CASTS)]          # after a break: nothing carries into it
+        cases = [Case(**{**c.__dict__, "encounter": ps.Encounter(mobs=tps.mobs(1), max_seconds=12),
+                         "start": ps.Start(mana=c.start.mana, seal=None, health=c.setup.char["HP"] * 0.8)})
+                 for c in cases]
+        c = chain(cases)
+        base = c.play()
+        played = c.play(casts={0: sorted(CASTS + [(2.5, ps.GROUND, None)])}, base=base, anchor=base)
+        one = rm.effect(played, base, cases, {0})["effect"]["lowest"]
+        two = rm.effect(played, base, cases, {0, 2})["effect"]["lowest"]
+        self.assertAlmostEqual(two, one / 2, places=4)
+
     def test_the_outside_fit_skips_gaps_into_a_new_run(self):
         """A gap into a run's first pull is not one the carry crosses, so it doesn't feed the fitted outside gains."""
         a = case("2026-12-18T19:40:00", 300.0, [])

@@ -288,7 +288,7 @@ class ReportTest(unittest.TestCase):
         for words in ("Where your play and the advice disagreed", "What you did (log)", "Estimated difference",
                       "Evidence", "likely improvement", "Holy Shield damage in that replay is 1.30 times",
                       "1 had no swing, cast or hit", "1.0 of your 10 casts were skipped and 0.5 delayed",
-                      "the change makes +2.0 casts skip and +0.0 wait for mana"):
+                      "the change makes +2.0 casts skip and +0.0 wait for mana or a seal"):
             self.assertIn(words, text)
 
     def test_report_gives_the_whole_run_and_the_carry_check(self):
