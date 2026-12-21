@@ -74,6 +74,7 @@ Workflow:
   [independent review](REVIEW.md) has no unresolved failure. Report what merged without asking for approval.
 - Run PC commands yourself through Remote Control. Only the PC service installs master and rebuilds tables.
   Check `inputs/auto/last-update.md` for installation. Do not pull or deploy manually.
+- Follow the [desktop execution rule](#desktop-execution) for development, testing and review.
 - Batch addon releases: Lua changes join one pending version until the game has loaded it, so the in-game checks
   cover a stable version. Merges don't wait for play. The rule is under "Project checks".
 - A refactor must not change results. Compare the outputs of the changed functions, or the generated tables, on
@@ -141,6 +142,20 @@ Addon:
 - Check in-game behaviour with the addon's silent self-checks (`SelfCheck.lua`, read by `pipeline/self_checks.py`)
   instead of asking Chris to test by hand. Keep the short list of what needs him in
   [in-game checks](workflow/IN_GAME_CHECKS.md).
+
+## Desktop execution
+
+Until Chris lifts this preference, Claude and Codex default to the desktop for as much work as possible.
+Keep laptop CPU use low. Use the laptop for editing, light checks, monitoring and checks specific to that PC.
+
+- Before starting a heavy command, verify the host. Use Remote Control to run full test suites, simulations,
+  log replays, benchmarks, score comparisons and independent reviews on the desktop. Apply this rule to
+  delegated work too. Pairing routes automatic builds only. A command started in a laptop shell runs there.
+- Verify the desktop has the intended revision and required inputs. Follow the same review, privacy and
+  worktree rules there. Use the desktop's main checkout for the review launcher and score comparison.
+- If desktop access, tools or inputs are missing, continue light work and tell Chris what is blocked.
+  Ask before running a heavy job on the laptop. Never start overlapping heavy jobs there.
+  Keep required checks and each PC's automatic installation tests enabled.
 
 ## Accuracy benchmark
 
