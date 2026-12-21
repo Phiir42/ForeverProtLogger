@@ -91,7 +91,11 @@ Run `.venv\Scripts\ruff check .` and `.venv\Scripts\luacheck addon` from the rep
 
 Some tests read the recorded 9 December data: the game's SavedVariables and combat logs. The addon keeps whole only the newest 3 snapshots, so those tests skip, and say which snapshot, once the game has slimmed one they need. To keep them running, copy a SavedVariables file that still holds those snapshots whole to `inputs\sv-pinned\ForeverProtLogger.lua`; the tests read it instead of the game's file (`tests/local_data.py`). Like the rest of `inputs\`, it stays out of commits.
 
-That runs everything. To run only the mock's own tests, or only the addon's:
+For Markdown changes use `python tools/changed_parts.py --test docs`. For the addon and its listed tests use
+`python tools/changed_parts.py --test addon` and `python tests/measure_scenarios.py`. Other changes use the full
+suite above. The [CI rules](../docs/repo-standard.md#linting-and-tests) explain when Windows runs.
+
+To run only the mock's own tests, or only the addon's:
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v

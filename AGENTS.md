@@ -66,6 +66,10 @@ Workflow:
   Usage monitoring is automatic. Report unusual consumption or answer requests for usage figures.
 - Use parallel agents when useful. Isolate changes by branch and worktree and avoid overlapping edits.
   Respect requests for serial work. Waiting is fine when progress depends on a result.
+- Ordinary prose fixes to Markdown can go directly to master after the docs tests and staged diff review.
+  Use a separate branch and worktree based on current master, push the reviewed commit with a normal fast-forward
+  push, and verify the master gate. Never force a push or update the service checkout by hand. Use a pull request
+  for rules, workflow, installation instructions, game facts, generated files, code and any mixed change.
 - Merge your own pull request into `master` after `gate` passes, you review the diff and any required
   [independent review](REVIEW.md) has no unresolved failure. Report what merged without asking for approval.
 - Run PC commands yourself through Remote Control. Only the PC service installs master and rebuilds tables.
@@ -143,8 +147,8 @@ Addon:
 `tests/accuracy_benchmark.py` scores the simulator on fixed evidence: the replay fixture's Maraudon pulls of
 14 December replayed with the casts Chris made, and the same pulls predicted as a first visit from the history
 recorded before that session (`tests/fixtures/benchmark/`, written by `tests/make_benchmark_fixture.py`).
-`tests/test_accuracy_benchmark.py` compares the scores with `tests/fixtures/benchmark/baseline.json` on every pull
-request and fails when one gets worse by more than its tolerance. Run `python tests/accuracy_benchmark.py` to print
+The full suite runs `tests/test_accuracy_benchmark.py` against `tests/fixtures/benchmark/baseline.json`.
+It fails when a score gets worse by more than its tolerance. Run `python tests/accuracy_benchmark.py` to print
 the table (about 20 s), and add `--update` to rewrite the baseline when a change is meant to move a score.
 A score that gets worse in the baseline needs a reason in its `worse_because` table, added in the same change; CI
 checks it (`tests/baseline_guard.py`).
@@ -171,7 +175,7 @@ and lowest health are the survival scores.
 - A full-route pull request whose every changed file is addon Lua, the TOC, a test or documentation skips the score
   build, because the build runs only Python on config and inputs and can't detect a Lua failure (Chris, 19 December
   2026). The allowlist is `score_safe` in `tools/changed_parts.py`, and CI's `changes` job prints the verdict; any
-  other file keeps the comparison, and so does any doubt. Independent review, the full suite, ruff, luacheck,
+  other file keeps the comparison, and so does any doubt. Independent review, the applicable suite, ruff, luacheck,
   `tests/measure_scenarios.py` and the applicable in-game self-checks still apply. Lua that changes live advice,
   score display or combat cues ships with a regression test that runs the changed behaviour (`tests/change_guard.py`
   refuses Lua without a test change). Lua that changes what the addon records is checked against the pipeline's
@@ -204,9 +208,18 @@ When you hand over unfinished work, record the branch, revision, test results an
 
 ## Project checks
 
-- Run `ruff check .` and `luacheck addon` before pushing, and the whole suite
-  (`.\.venv\Scripts\python.exe -m unittest discover -s tests`, [setup](tests/README.md#running)) for changes to the
-  addon, scripts or model. Report any skips. CI runs all three.
+- Use Python 3.11 and the [test setup](tests/README.md#running). Before pushing, check the entire change
+  against master. Run `python tools/changed_parts.py --test docs` for Markdown alone. For addon changes with
+  only the tests listed in `tools/changed_parts.py` and Markdown, run `python tools/changed_parts.py --test addon`.
+  Run `python -m unittest discover -s tests` for other changes and whenever uncertain. Report any skips.
+- Run `ruff check .` for code, both mypy platforms for Python, and `luacheck addon` and
+  `python tests/measure_scenarios.py` for addon changes. Line length and complexity findings are advisory.
+  Keep failing tests, the benchmark, score comparisons and independent reviews wherever required above.
+- Batch related fixes. Run CI and review concurrently when they can use the same revision. Merge once the
+  applicable checks and review pass. CI verifies the tested parents and tree on master before reusing results.
+  The PC service still waits for the master gate and checks each installation. Use the manual diagnostics
+  workflow for coverage and Python 3.13 compatibility when changing dependencies or investigating a regression.
+  See [CI selection](docs/repo-standard.md#linting-and-tests).
 - The [repository standard](docs/repo-standard.md) says where files go and what each document is for.
 - Say whether a result comes from the mock client or from the Forever client. The Lua mock accepts calls the client
   refuses in combat (secret values), so an addon change is unverified until a self-check or a save shows it.

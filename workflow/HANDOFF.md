@@ -319,12 +319,9 @@ drift. These items remain open:
 - A timeout may leave grandchild processes running on Windows (`fpl_service.run` stops the child only).
 - `pipeline/healer_observations.py` names other players' GUIDs (game data, kept so the healer fit works).
 
-How installs work now: a pull request needs the `gate` check (Ubuntu Python 3.11 tests, ruff, mypy or luacheck for
-the parts changed, and the Windows 3.11 and 3.13 tests when pipeline Python, the PowerShell scripts, the lock or the
-workflow changed). After a merge, master runs the Windows and Python 3.13 tests and coverage when Python changed,
-and the PC installs only after `gate` passes on master. The service checks every minute. An addon-only update runs
-`ADDON_TESTS` (about 30 s); merge to install measured 5 min 10 s for PR 329. Lua changes join the pending version
-until the game loads it (AGENTS.md, "Project checks").
+The [CI rules](../docs/repo-standard.md#linting-and-tests) describe the checks on each revision.
+The PC service checks master every minute and installs only after its gate passes. Lua changes
+join the pending version until the game loads it (AGENTS.md, "Project checks").
 
 ## Dungeon mob identification, 17 December 2026
 
