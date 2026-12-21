@@ -422,8 +422,15 @@ drink in your bags.
 For every dungeon gap between two pulls in the combat logs on this PC, reads your and the healer's mana, health and
 position at the gap's edges and inside it, your logged mana gains and casts, and the addon's gap records
 (`Recovery.lua`: Drink and Food auras, moving and standing time, the mana ladder, the party's drinks). It splits your
-mana in each gap into logged gains, cast costs, regeneration, measured drinking and what is left, and reports the
-healer's mana rate, overlap of your drinks with the healer's and the time from a drink's end to the next pull. The
+mana in each gap into logged gains, cast costs, regeneration, drinking and what is left, and reports the
+healer's mana rate, overlap of your drinks with the healer's and the time from a drink's end to the next pull.
+Drinking is the drink's rate over its own seconds: the rise between the first and last ladder step-up inside the
+drink, less regeneration and logged gains in that span, with a low and high bound from the times the ladder was
+checked. A drink with fewer than two step-ups takes the median rate of the same drink at the same level, or stays
+unmeasured. Gaps whose aura reads were hidden are reported as hidden, not as gaps without drinks. The rates table
+lists each drink spell and level with its sample. Power updates during drinks are counted but not treated as
+ticks. The addon's records are kept in `recovery-archive.json.xz` beside the save copy, so a gap stays after its
+pull leaves the save; paired builds carry the archive and return both reports. The
 background refresh writes the same files after each update. Writes `inputs\auto\recovery.md` and `recovery.json`, or
 under the folder `--out-dir` names; `--sv` names the SavedVariables file (default: `constants.yaml`'s). The scan of
 each log is cached in `inputs\auto\recovery-history.json` by size and time.

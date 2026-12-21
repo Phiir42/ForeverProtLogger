@@ -127,6 +127,74 @@ class ExchangeTests(unittest.TestCase):
         self.assertNotIn(weights.name, self.box.read("reports")["files"])
         self.assertEqual(weights.read_text(), '{"runs":12}')
 
+    def test_recovery_reports_and_history_reach_the_player_and_follow_the_character(self):
+        self.transfer(case="recovery")
+
+    def test_a_locked_recovery_archive_is_left_out_of_the_request(self):
+        from unittest.mock import patch
+        real = pair.Exchange.send
+
+        def locked(box, source, *args, **kwargs):
+            if Path(source).name == pair.RECOVERY:
+                raise PermissionError("locked by another process")
+            return real(box, source, *args, **kwargs)
+
+        with patch.object(pair.Exchange, "send", locked):
+            self.transfer(case="recovery-locked")
+
+    def test_an_unwritable_recovery_report_never_stops_the_tables(self):
+        from unittest.mock import patch
+        from pipeline import table_install
+        real = table_install.publish
+
+        def deny(files, dest, *args, **kwargs):
+            files = list(files)
+            if any(p.name == "recovery.md" for p in files):
+                raise PermissionError("recovery.md is open in another program")
+            return real(files, dest, *args, **kwargs)
+
+        with patch.object(table_install, "publish", deny):
+            self.transfer(case="recovery-unwritable")
+
+    def test_a_recovery_archive_lost_in_transfer_never_stops_the_builder(self):
+        self.transfer(case="recovery-missing")
+
+    def test_recovery_files_the_builder_cannot_remove_never_stop_it_and_are_not_sent_stale(self):
+        from unittest.mock import patch
+        real = Path.unlink
+        stuck = {"recovery.md", "recovery.json", pair.RECOVERY}
+
+        def unlink(path, *args, **kwargs):
+            if path.name in stuck and "desktop" in path.parts:
+                raise PermissionError("read-only")
+            return real(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", unlink):
+            self.transfer(case="recovery-stuck")
+
+    def test_recovery_files_whose_details_cant_be_read_never_stop_a_build(self):
+        from unittest.mock import patch
+        real = Path.is_file
+
+        def is_file(path):
+            import sys
+            # Denied where the paired build asks; the test's own setup and the recovery modules still read it.
+            if path.name in pair.OPTIONAL and sys._getframe(1).f_code.co_filename == pair.__file__:
+                raise PermissionError("access denied")
+            return real(path)
+
+        with patch.object(Path, "is_file", is_file):
+            self.transfer(case="recovery-denied")
+
+    def test_a_truncated_recovery_report_never_stops_the_tables(self):
+        self.transfer(case="recovery-truncated")
+
+    def test_a_failing_recovery_archive_never_stops_a_paired_build(self):
+        from unittest.mock import patch
+        with patch("pipeline.recovery_archive.update", side_effect=OSError("locked")), \
+                patch("pipeline.recovery_archive.absorb", side_effect=ValueError("damaged")):
+            self.transfer(case="recovery-fails")
+
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
         self.transfer()
 
@@ -177,6 +245,12 @@ class ExchangeTests(unittest.TestCase):
         wanted = pair.TABLES if advice else pair.TABLES[:2]
         if case == "partial":
             (work / "weight-errors.json").write_text('{"runs":12}')
+        from pipeline import recovery_archive
+        record = {"id": 7, "start": 1000.0, "stop": 1020.0, "recovery": {"v": 1, "why": "pull", "ended": 30}}
+        if case in ("recovery", "recovery-locked", "recovery-missing", "recovery-denied"):
+            # The player's archive holds a record whose pull the save no longer has.
+            (work / "save-copy").mkdir(parents=True)
+            recovery_archive.update(str(work / "save-copy" / pair.SAVE), {"pulls": [record]})
         retained = {"exports": ["Dungeon_snap12.json", "Dungeon_reference.json"],
                     "plans": ["talent-plan.json", "consumables-kept.json"],
                     "rows": ["after-run/rows/2026-12-18T193952_Test.json", "weight-errors.json"]}.get(case, [])
@@ -208,6 +282,14 @@ class ExchangeTests(unittest.TestCase):
                         (outputs / name).write_text('{"runs":2}')
                 for name in wanted:
                     (outputs / name).write_bytes(b"result")
+                if case == "recovery-missing":
+                    self.assertFalse((outputs / "save-copy" / pair.RECOVERY).exists())
+                if case == "recovery":
+                    staged = recovery_archive.pulls(str(outputs / "save-copy" / pair.SAVE), {})
+                    self.assertEqual([p["id"] for p in staged], [7])
+                if case and case.startswith("recovery") and case != "recovery-stuck":
+                    (outputs / "recovery.md").write_text("recovery report")
+                    (outputs / "recovery.json").write_text('{"rows": []}')
             else:
                 self.assertTrue(self.box.read("tables"))
                 if case == "partial":
@@ -224,9 +306,24 @@ class ExchangeTests(unittest.TestCase):
         source.write_bytes(b"log keeps growing between checks")
         with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
             tick(job)
+        if case == "recovery-missing":
+            self.box.path(self.box.read("request")["files"]["history/" + pair.RECOVERY]).unlink()
+            earlier = pair.build_dir(builder, self.box.read("request")) / "inputs" / "auto" / "save-copy"
+            earlier.mkdir(parents=True)
+            (earlier / pair.RECOVERY).write_bytes(b"an earlier request's archive")
+        if case == "recovery-stuck":
+            # An earlier build of this revision left reports and another request's archive the builder can't remove.
+            old = pair.build_dir(builder, self.box.read("request")) / "inputs" / "auto"
+            (old / "save-copy").mkdir(parents=True)
+            (old / "recovery.md").write_text("stale")
+            (old / "recovery.json").write_text("stale")
+            (old / "save-copy" / pair.RECOVERY).write_bytes(b"stale")
         with patch.object(pair, "checkout", fake_checkout), patch.object(pair, "run_step", fake_run):
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
+        if case == "recovery-truncated":
+            sent = self.box.path(self.box.read("tables")["files"]["recovery.md"])
+            sent.write_bytes(sent.read_bytes()[:12])
         toc.write_text(pair.TABLES[0])
         with self.assertRaises(OSError):
             tick(job)
@@ -252,6 +349,17 @@ class ExchangeTests(unittest.TestCase):
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
         self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
+        if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated", "recovery-denied"):
+            self.assertFalse((work / "recovery.md").exists())
+        elif case and case.startswith("recovery"):
+            self.assertEqual((work / "recovery.md").read_text(), "recovery report")
+            self.assertEqual((work / "recovery.json").read_text(), '{"rows": []}')
+        if case in ("recovery-locked", "recovery-denied"):
+            self.assertNotIn("history/" + pair.RECOVERY, self.box.read("request")["files"])
+        if case == "recovery":
+            # The builder keeps the player's history, for the day it becomes the PC played on.
+            own = recovery_archive.pulls(str(builder / "inputs" / "auto" / "save-copy" / pair.SAVE), {})
+            self.assertEqual([p["id"] for p in own], [7])
         for name in retained:
             self.assertEqual((work / name).read_text(), '{"runs":2}')
         for name in wanted:

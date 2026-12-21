@@ -121,7 +121,9 @@ class Exchange:
 SAVE = "ForeverProtLogger.lua"
 PRIOR = "previous-rotation.lua"
 PRICES = "Auctionator.lua"
-ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
+# Kept beside the player's save copy and sent with each request; the builder reads them and keeps the recovery records.
+ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz", "recovery-archive.json.xz")
+RECOVERY = ARCHIVES[2]
 SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
          "wisdom.json", "defense.json", "enemy-profiles.json", "enemy-kinds.json", "boss-spells.json",
          "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json", "forecast-validation.json")
@@ -189,7 +191,21 @@ def inventory(paths):
     return sources, version
 
 
-REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md")
+REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md", "recovery.md",
+           "recovery.json")
+# Recovery reports and history feed no table or advice: they travel beside the build, and a file that can't be read
+# or replaced is left as it was without stopping the tables.
+OPTIONAL = ("recovery.md", "recovery.json", RECOVERY)
+
+
+def quietly(action, *args):
+    """Run an action on a recovery file; True when it worked. Any failure (locked, missing, damaged) leaves the
+    file as it was."""
+    try:
+        action(*args)
+        return True
+    except Exception:
+        return False
 REVIEW = "RunReviewData.lua"
 
 
@@ -206,8 +222,14 @@ def accept(box, request, reply, work, sv, verify):
         raise ValueError("Unexpected or incomplete build")
     with tempfile.TemporaryDirectory(dir=work) as folder:
         groups: dict[Path, list[Path]] = {}
+        optional: list[Path] = []
         for name, item in files.items():
             path = Path(folder) / name
+            if name in OPTIONAL:
+                # A damaged or missing report is left as it was; the next build sends it again.
+                if quietly(box.receive, item, path):
+                    optional.append(path)
+                continue
             box.receive(item, path)
             groups.setdefault((work / name).parent, []).append(path)
         tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
@@ -222,6 +244,11 @@ def accept(box, request, reply, work, sv, verify):
                 ok, note = table_install.install_tables(sv, tables, verify, errors)
                 if not ok:
                     raise OSError(note)
+        if optional:
+            def publish():
+                with table_install.publish(optional, work, verify):
+                    pass
+            quietly(publish)
 
 
 def submit(box, request, sources, work, verify):
@@ -234,6 +261,7 @@ def submit(box, request, sources, work, verify):
         saved = str(copy / SAVE)
         db = snapshot_archive.load(saved)
         client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)
+        keep_recovery(saved, db)
     inputs = dict(sources)
     rotation = work / "RotationData.lua"
     if rotation.is_file():
@@ -242,18 +270,63 @@ def submit(box, request, sources, work, verify):
     inputs.update({"reference/" + path.name: path for path in references(work.parent)})
     for group, folder, names in (("auto", work, SEEDS), ("history", copy, ARCHIVES)):
         for name in names:
-            if (folder / name).is_file():
+            # Asking whether a recovery file is there can itself fail (access denied); it then stays out.
+            if quietly(_require_file, folder / name) if name in OPTIONAL else (folder / name).is_file():
                 inputs[group + "/" + name] = folder / name
-    files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()}
+    files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()
+             if Path(name).name not in OPTIONAL}
+    files.update(send_optional(box, {name: path for name, path in inputs.items() if Path(name).name in OPTIONAL}))
     verify()
     box.write("request", dict(request, files=files))
+
+
+def _require_file(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+
+
+def send_optional(box, paths, group="request"):
+    """Send the files that only feed the recovery report; one that can't be read is left out."""
+    files = {}
+    for name, path in paths.items():
+        try:
+            files[name] = box.send(path, group)
+        except Exception:
+            pass
+    return files
+
+
+def keep_recovery(saved, db):
+    """Add the save's between-pull records to the archive beside the save copy before it is sent. The archive only
+    feeds a report, so a failure here never stops the request."""
+    from pipeline import recovery_archive
+    try:
+        recovery_archive.update(saved, db)
+    except Exception:
+        pass
+
+
+def absorb_recovery(root, work):
+    """Merge the player's recovery archive received in the sandbox into this PC's own, so the records follow the
+    character if this PC becomes the one played on. A failure changes nothing here."""
+    from pipeline import recovery_archive
+    try:
+        recovery_archive.absorb(root / "inputs" / "auto" / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+    except Exception:
+        pass
 
 
 def stage(box, files, root):
     if "save/" + SAVE not in files or not any(k.startswith(("logs/", "archive/")) for k in files):
         raise ValueError("Missing save or logs")
     for name, item in files.items():
-        box.receive(item, input_path(root, name))
+        dest = input_path(root, name)
+        if dest.name in OPTIONAL:
+            # An archive this request lost in transfer: don't build from an earlier request's copy.
+            if not quietly(box.receive, item, dest):
+                quietly(dest.unlink, True)
+        else:
+            box.receive(item, dest)
     game = root / "game"
     if "save/" + PRICES not in files:
         input_path(root, "save/" + PRICES).unlink(missing_ok=True)
@@ -273,7 +346,10 @@ def stage(box, files, root):
     for group, folder, names in (("auto", work, SEEDS), ("history", work / "save-copy", ARCHIVES)):
         for name in names:
             if group + "/" + name not in files:
-                (folder / name).unlink(missing_ok=True)
+                if name in OPTIONAL:
+                    quietly((folder / name).unlink, True)
+                else:
+                    (folder / name).unlink(missing_ok=True)
     paths = dict(forever_root=str(game), saved_variables=str(input_path(root, "save/" + SAVE)),
                  combat_logs_dir=str(game / "logs"), combat_log_archive=str(game / "archive"))
     write_atomic(root / "config" / "local.yaml", json.dumps(dict(paths=paths)))
@@ -307,7 +383,10 @@ def configure_paths(root, work):
     write_atomic(constants, yaml.safe_dump(data, sort_keys=False))
     work.mkdir(parents=True, exist_ok=True)
     for name in (*TABLES, *REPORTS, "after-run.md", "disagreements.md"):
-        (work / name).unlink(missing_ok=True)
+        if name in OPTIONAL:
+            quietly((work / name).unlink, True)
+        else:
+            (work / name).unlink(missing_ok=True)
     (work.parent / REVIEW).unlink(missing_ok=True)
 
 
@@ -333,7 +412,11 @@ def build(box, request, root, workers, verify):
     (sandbox / "job.txt").unlink(missing_ok=True)
     checkout(root, sandbox)
     work = stage(box, request["files"], sandbox)
+    absorb_recovery(root, work)
     configure_paths(sandbox, work)
+    # A recovery report an earlier build left and the builder could not remove is not this build's: send only those
+    # this refresh wrote.
+    earlier = {name: table_install.file_version(work / name) for name in REPORTS if name in OPTIONAL}
     identity = {key: request[key] for key in ("player", "builder", "job", "code")}
     verify()
     if request.get("reports_only"):
@@ -347,7 +430,9 @@ def build(box, request, root, workers, verify):
     if not all((work / name).is_file() for name in REQUIRED):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
     files = {name: box.send(work / name, "tables") for name in TABLES + REPORTS + SEEDS
-             if (work / name).is_file()}
+             if name not in OPTIONAL and (work / name).is_file()}
+    files.update(send_optional(box, {name: work / name for name, version in earlier.items()
+                                     if table_install.file_version(work / name) not in (None, version)}, "tables"))
     files.update(changed_files(box, request, work, "tables", EXPORT))
     verify()
     box.write("tables", dict(identity, phase="tables", files=files))

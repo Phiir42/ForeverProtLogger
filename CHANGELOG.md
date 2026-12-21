@@ -5,6 +5,27 @@
 - `pipeline/recovery.py` (command `pipeline/recovery_report.py`) scans the combat logs for your and the healer's mana, health and position around each gap
   between dungeon pulls, splits your mana change into logged gains, casts, regeneration, measured drinking and the
   rest, and joins the addon's gap records. The refresh writes `recovery.md` and `recovery.json`.
+- The addon's gap records are kept in `recovery-archive.json.xz` beside the save copy (`pipeline/recovery_archive.py`),
+  so they stay after their pull leaves the save's last 300 pulls. A pull is stored once by character and start
+  time, and the more complete record replaces the other. A damaged archive is moved aside and rebuilt from the
+  save; one that can't be opened at the moment is left as it is, and the report waits for the next refresh.
+- Paired builds send the recovery archive to the builder with the save and return `recovery.md` and
+  `recovery.json` with the tables. The builder merges the player's archive into its own, so the history follows a
+  switch of the PC played on. These files travel outside the table transaction at every step (send, stage, cleanup,
+  receive, publish): one that can't be read, received, removed or replaced is left as it was, a report the builder
+  didn't write in this build is not sent, and a failing recovery step never stops the build or the tables'
+  installation.
+- `recovery_report.py` reads and adds to the archive the background refresh keeps.
+- Drinking in a gap is the drink's own rate over the drink's own seconds, measured from the mana ladder's step-ups
+  inside the episode less the regeneration and logged gains in the same span, with bounds from the check times
+  (`pipeline/recovery_drinks.py`). A drink without two step-ups takes the median rate of that drink at that level
+  when one is measured and is otherwise unmeasured; so does a drink in a gap without the snapshot's regeneration
+  rates, or in a record with a hidden ladder answer or a capped list of checks. A record that hit its episode
+  limit or stopped before the gap ended is counted as incomplete, not as no drinking, and overlapping drinks count
+  each second once. Gaps with hidden aura reads are counted apart, not as no
+  drinking, and `recovery.without_drinks` returns nothing for them. The report lists rates by drink and level.
+- The self-check "Power updates while drinking" says whether `UNIT_POWER_FREQUENT` fired during your drinks. The
+  report shows the update counts and does not treat them as drink ticks.
 - Dungeon reports compare recorded player and party threat with replay predictions and report how long
   a rival exceeded the melee threat threshold using measured party readings where available.
 

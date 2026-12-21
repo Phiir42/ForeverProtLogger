@@ -18,7 +18,10 @@ def main():
     args = parser.parse_args()
     consts = fpl_common.load_constants()
     sv = args.sv or consts["paths"]["saved_variables"]
-    result = recovery.refresh(consts, fpl_sv.load_sv(sv), args.out_dir)
+    # The background refresh keeps the cumulative records beside its save copy; read and add to the same archive, so
+    # this report covers the pulls the save no longer holds.
+    archive = recovery.ROOT / "save-copy" / Path(sv).name
+    result = recovery.refresh(consts, fpl_sv.load_sv(sv), args.out_dir, sv=str(archive))
     print(f"{len(result['rows'])} dungeon gaps; see {args.out_dir / 'recovery.md'}")
 
 
