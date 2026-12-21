@@ -15,6 +15,9 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
   short of. Pricing that needs whole runs replayed in order with the mana carried (`whole_runs.py`) rather than the
   bounded carry below. A cast short of mana waits only while it moves none of your later presses; pressing it late
   and pushing the rest back is not modelled.
+- A Judgement that follows a seal the mana-aware replay delayed or skipped is still cast without a seal and pays its
+  mana (review 2 of PR 458: 70 mana, Seal of Fury at 1 s, Judgement at 2 s). Skipping a Judgement with no active seal
+  in that replay would close it; it would move the Sunken Temple figures a little and needs the run repeated.
 - The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
   between pulls are not modelled beyond that.
 - Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
