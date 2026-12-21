@@ -133,7 +133,11 @@ class Choice(unittest.TestCase):
                     patch.object(ro, "installed", return_value={"2-4 attackers": {"threat": (ORDER, False)}}), \
                     patch.object(ro, "code_files", return_value=[]), \
                     patch.object(ro, "play_logs", side_effect=lambda *a, **k: played.append(a) or self.full_rows()):
+                self.assertIn("No previous rotation", ro.auto(work, sv=work / "sv.lua"))
+                prior = work / "previous-rotation.lua"
+                prior.write_text("prior")
                 first = ro.auto(work, runs=6, workers=1, sv=work / "sv.lua")
+                self.assertEqual(played[0][4], prior)
                 second = ro.auto(work, runs=6, workers=1, sv=work / "sv.lua")
             self.assertEqual(first, "Whole-run orders: 4 runs; new picks for 2-4 attackers.")
             self.assertEqual(second, "Whole-run orders unchanged.")

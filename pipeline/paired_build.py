@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import fpl_logs, table_install
+from pipeline import build_revision, fpl_logs, table_install
 from pipeline.generated import write_atomic
 
 
@@ -119,6 +119,7 @@ class Exchange:
 
 
 SAVE = "ForeverProtLogger.lua"
+PRIOR = "previous-rotation.lua"
 PRICES = "Auctionator.lua"
 ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
 SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
@@ -160,7 +161,7 @@ def input_path(root, name):
         return root / "game" / "WTF" / "Account" / "player" / "SavedVariables" / leaf
     if group == "reference" and re.fullmatch(r"[\w.-]+\.json", leaf):
         return root / "inputs" / leaf
-    if group == "auto" and (leaf in SEEDS or EXPORT.fullmatch(leaf) or RECORD.fullmatch(leaf)):
+    if group == "auto" and (leaf == PRIOR or leaf in SEEDS or EXPORT.fullmatch(leaf) or RECORD.fullmatch(leaf)):
         return root / "inputs" / "auto" / leaf
     if group == "history" and leaf in ARCHIVES:
         return root / "inputs" / "auto" / "save-copy" / leaf
@@ -234,6 +235,9 @@ def submit(box, request, sources, work, verify):
         db = snapshot_archive.load(saved)
         client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)
     inputs = dict(sources)
+    rotation = work / "RotationData.lua"
+    if rotation.is_file():
+        inputs["auto/" + PRIOR] = rotation
     inputs.update({"auto/" + name: path for name, path in retained(work)})
     inputs.update({"reference/" + path.name: path for path in references(work.parent)})
     for group, folder, names in (("auto", work, SEEDS), ("history", copy, ARCHIVES)):
@@ -258,6 +262,8 @@ def stage(box, files, root):
             if fpl_logs.LOG_NAME.fullmatch(path.name) and group + "/" + path.name not in files:
                 path.unlink()
     work = root / "inputs" / "auto"
+    if "auto/" + PRIOR not in files:
+        (work / PRIOR).unlink(missing_ok=True)
     for name, path in retained(work):
         if "auto/" + name not in files:
             path.unlink()
@@ -285,6 +291,9 @@ def checkout(root, sandbox):
                         "config", "addon"], cwd=root, check=True, capture_output=True, stdin=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         with zipfile.ZipFile(archive) as files:
+            # Report deletions share a cache directory with the preceding revision.
+            for name in build_revision.REPORT_ONLY - set(files.namelist()):
+                (sandbox / name).unlink(missing_ok=True)
             files.extractall(sandbox)
 
 
@@ -315,16 +324,24 @@ def run_step(root, script, option, workers):
 
 
 def build_dir(root, request):
-    return root / "inputs" / "paired" / "build" / hashlib.sha256(request["code"].encode()).hexdigest()[:20]
+    tables = request["code"].partition(":")[0]
+    return root / "inputs" / "paired" / "build" / hashlib.sha256(tables.encode()).hexdigest()[:20]
 
 
 def build(box, request, root, workers, verify):
     sandbox = build_dir(root, request)
+    (sandbox / "job.txt").unlink(missing_ok=True)
     checkout(root, sandbox)
     work = stage(box, request["files"], sandbox)
     configure_paths(sandbox, work)
     identity = {key: request[key] for key in ("player", "builder", "job", "code")}
     verify()
+    if request.get("reports_only"):
+        # Only the report readers see this input. A full build must produce its own RotationData.lua.
+        os.replace(work / PRIOR, work / "RotationData.lua")
+        report(box, request, sandbox, workers, verify)
+        write_atomic(sandbox / "job.txt", identity["job"])
+        return
     run_step(sandbox, "fpl_refresh.py", "--no-deploy", workers)
     verify()
     if not all((work / name).is_file() for name in REQUIRED):
@@ -374,6 +391,24 @@ def paths_for_player():
     return combatlog_lines.read_constants()["paths"]
 
 
+def table_key(box, identity, version, sv, work, names):
+    # Same trigger as the watcher. Growing combat logs are picked up with the next save.
+    files = {name: digest(work / name) for name in names}
+    return box.sign("installed", [identity["player"], identity["builder"], identity["code"].partition(":")[0],
+                                  version, digest(Path(sv)), files])
+
+
+def reusable(box, identity, version, sv, work):
+    try:
+        state = json.loads((work / "state.json").read_text(encoding="utf-8"))
+        names = state["tables"]
+        return (names in (list(TABLES), list(REQUIRED))
+                and state["table_key"] == table_key(box, identity, version, sv, work, names)
+                and table_install.installed(sv, [work / name for name in names]))
+    except (OSError, KeyError, ValueError, TypeError):
+        return False
+
+
 def player_tick(box, identity, paths, work, previous, verify):
     from pipeline import service_health
 
@@ -396,9 +431,10 @@ def player_tick(box, identity, paths, work, previous, verify):
     if not matches(request, sent):
         if previous != version:
             return version, "Waiting for stable inputs"
+        request["reports_only"] = reusable(box, identity, version, sv, work)
         submit(box, request, sources, work, current)
         return version, "Waiting for the builder"
-    for phase in ("tables", "reports"):
+    for phase in (("reports",) if sent.get("reports_only") else ("tables", "reports")):
         marker = work / ("paired-" + phase + ".txt")
         try:
             reply = box.read(phase)
@@ -416,7 +452,11 @@ def player_tick(box, identity, paths, work, previous, verify):
 
         accept(box, request, reply, work, sv, still_saved)
         if phase == "tables":
-            write_atomic(work / "state.json", json.dumps(dict(mtime=save_version[0], paired=job)))
+            names = [name for name in TABLES if name in reply["files"]]
+            key = table_key(box, identity, version, sv, work, names)
+            still_saved()
+            write_atomic(work / "state.json", json.dumps(dict(mtime=save_version[0], paired=job,
+                                                              tables=names, table_key=key)))
             service_health.build_outcome(work, sv, True, [], True)
         write_atomic(marker, receipt)
     return version, "Tables and reports received"
@@ -433,7 +473,8 @@ def builder_tick(box, identity, root, workers, verify):
             raise OSError("A newer request is waiting")
 
     try:
-        done = matches(request, box.read("reports")) and matches(request, box.read("tables"))
+        done = matches(request, box.read("reports")) and (request.get("reports_only")
+                                                         or matches(request, box.read("tables")))
     except FileNotFoundError:
         done = False
     if not done:
