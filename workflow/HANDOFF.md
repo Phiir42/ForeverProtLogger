@@ -365,3 +365,21 @@ Open, in order:
    plate cast starts; a raid-marker convention (skull = long mob) if `GetRaidTargetIndex` is plain.
 
 Keep in-combat advice display-only. Use no screen reading and no outside programs (Blizzard addon policy).
+
+## Paired PC builds, 20 December 2026
+
+Branch `codex/remote-build`, implementation `f9fd24c` on `badfe21`. No service has switched roles.
+The feature is opt-in. See [paired builds](../docs/paired-builds.md). The desktop is the intended builder.
+
+The five paired tests use synthetic inputs and mock the expensive build. The refresh, import and size checks
+passed on rerun (57, 7 and 4 tests). Ruff and luacheck passed. Both real script help commands ran from an
+isolated source archive with synthetic paths. The full run of 2,849 tests skipped seven, had 28 errors cloning
+temporary repositories and 22 failures. Three failures in the import and file size checks were fixed.
+The other 19 failures were in the Bash review tests. Git for Windows could not start its shell in this sandbox.
+
+Rerun the suite outside the restricted shell. Check the sync folder on both machines, compare staged scores
+and check the paired output against a local refresh on identical staged inputs. Check cumulative history when
+switching roles, behavior during continuous logging and the after-run output. The draft keeps a separate
+builder folder per code revision and retains old compressed objects. Resolve retention before routine use.
+Open the pull request from an environment with repository write access. Run the required Claude review with
+`--no-fallback` and check the gate before merging. Wait for both services to install before pairing.
