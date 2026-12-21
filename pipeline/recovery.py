@@ -312,7 +312,7 @@ def _spans(episodes, member, since, until):
 
 
 def _merged(spans):
-    out = []
+    out: list[tuple[float, float]] = []
     for s, e in spans:
         if out and s <= out[-1][1]:
             out[-1] = (out[-1][0], max(out[-1][1], e))
@@ -455,8 +455,7 @@ def _gap_from(d):
         raise ValueError("gains")
     for v in gains.values():
         _number(v)
-    for key, kinds in (("casts", (_number, str, _number)), ("healer_gains", (_number, _number)),
-                       ("healer_costs", (_number, _number))):
+    for key, kinds in (("casts", "nsn"), ("healer_gains", "nn"), ("healer_costs", "nn")):   # n number, s text
         rows = d.get(key)
         if not isinstance(rows, list):
             raise ValueError(key)
@@ -464,11 +463,10 @@ def _gap_from(d):
             if not isinstance(row, list) or len(row) != len(kinds):
                 raise ValueError(key)
             for v, kind in zip(row, kinds):
-                if kind is str:
-                    if not isinstance(v, str):
-                        raise ValueError(key)
-                else:
-                    kind(v)
+                if kind == "s" and not isinstance(v, str):
+                    raise ValueError(key)
+                if kind == "n":
+                    _number(v)
     for key in ("you", "healer_readings"):
         if not isinstance(d.get(key), list) or not all(isinstance(r, dict) for r in d[key]):
             raise ValueError(key)
