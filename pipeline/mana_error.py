@@ -127,8 +127,15 @@ def log_ledger(case, payments=None):
     wisdom = sum(e["amount"] for e in trace["mana_changes"] if e["t"] <= at and e["name"] in (ps.WISDOM,
                  replay_mana.WISDOM_JUDGED)) - sum(a for t, a in _recorded_named(trace, setup, at,
                                                                              (ps.WISDOM, replay_mana.WISDOM_JUDGED)))
+    strikes = [c["t"] for c in trace["casts"] if c["name"] == ps.STRIKE and c["t"] <= at]
+    returns = [e["t"] for e in trace["mana_changes"] if e["name"] == SHIELD and e["t"] <= at]
+    # A landed Holy Strike's return follows the cast within 60 ms in all 160 Alcaz strikes (pull_attacks).
+    by_strike = sum(1 for t in returns if any(0 <= t - s <= 0.1 for s in strikes))
+    swings = [e for e in trace.get("incoming", ()) if e["t"] <= at and str(e.get("event", "")).startswith("SWING")]
+    blocks = sum(1 for e in swings if e.get("miss_type") == "BLOCK" or (e.get("blocked") or 0) > 0)
+    counts = dict(returns=len(returns), strike_returns=by_strike, swings=len(swings), blocks=blocks)
     return dict(at=at, start=case.start.mana, end=end, costs=costs, unknown_costs=unknown, gains=dict(gains),
-                recorded=recorded, modeled=modeled, shield=shield, wisdom=wisdom,
+                recorded=recorded, modeled=modeled, shield=shield, wisdom=wisdom, counts=counts,
                 cost_found=dict(how), residual=end - case.start.mana + costs - total,
                 by_spell=dict(by_spell))
 
@@ -154,8 +161,12 @@ def sim_ledger(case, at, trials):
     gained: Counter = Counter()
     made: Counter = Counter()
     strikes = 0.0
+    counts: Counter = Counter()
     refund = case.setup.values.get("SS_REFUND", 0.0) * case.setup.char["MANA"]
     for r in results:
+        k = r.counts
+        counts.update(returns=k.get("refunds", 0), strike_returns=k.get("strike_refunds", 0),
+                      swings=k.get("swings_in", 0), blocks=k.get("block", 0))
         gained.update(r.mana_gained)
         made.update(name for _, name in r.casts)
         # Shield Specialization's strike refunds share the talent kind with Sanctified Judgement's returns.
@@ -163,7 +174,7 @@ def sim_ledger(case, at, trials):
     n = len(results)
     return dict(end=statistics.fmean(r.mana_end for r in results), paid=statistics.fmean(r.paid for r in results),
                 gained={k: v / n for k, v in gained.items()}, made={k: v / n for k, v in made.items()},
-                strikes=strikes / n)
+                strikes=strikes / n, counts={key: v / n for key, v in counts.items()})
 
 
 def pull_row(case, trials, payments=None):
@@ -192,6 +203,7 @@ def pull_row(case, trials, payments=None):
     return dict(at=round(log["at"], 2), top=case.setup.char["MANA"], start=log["start"], log_end=log["end"],
                 sim_end=round(sim["end"], 1), diff=round(diff, 1), parts={k: round(v, 1) for k, v in parts.items()},
                 unknown_costs=log["unknown_costs"], cost_found=log["cost_found"], gains=log["gains"],
+                counts=dict(log=log["counts"], sim={k: round(v, 2) for k, v in sim["counts"].items()}),
                 auras=sorted({a["name"] for a in case.trace.get("aura_events", ()) if a.get("t", 0) <= log["at"]}
                              | {a["name"] for a in case.trace.get("carry_in", {}).get("auras", ())}),
                 sim_gains={k: round(v, 1) for k, v in g.items() if v}, spells=spells)
@@ -320,6 +332,17 @@ def report(found):
     for band, ps_ in sorted(bands.items(), key=lambda kv: str(kv[0])):
         s = summary(ps_)
         lines.append(f"| {band} | {s['pulls']} | {s['diff']:+.0f} ({s['abs']:.0f}) | {_part_cells(s)} |")
+    lines += ["", "Shield Specialization and the swings behind it, summed by band (log / replay mean). The replay's "
+              "returns include its strike returns; a log return within 0.1 s of a Holy Strike counts as a strike "
+              "return.", "", "| Band | Returns | Strike returns | Swings at you | Blocked swings |",
+              "|---|---:|---:|---:|---:|"]
+    for band, ps_ in sorted(bands.items(), key=lambda kv: str(kv[0])):
+        cells = []
+        for key in ("returns", "strike_returns", "swings", "blocks"):
+            log_n = sum(p["counts"]["log"][key] for p in ps_ if "counts" in p)
+            sim_n = sum(p["counts"]["sim"].get(key, 0) for p in ps_ if "counts" in p)
+            cells.append(f"{log_n:.0f} / {sim_n:.0f}")
+        lines.append(f"| {band} | " + " | ".join(cells) + " |")
     lines += ["", "Per spell over every pull:", "", "| Spell | Logged casts | Replayed casts | Native cost (median) "
               "| Modeled cost |", "|---|---:|---:|---:|---:|"]
     for name, s in spell_summary(every).items():
