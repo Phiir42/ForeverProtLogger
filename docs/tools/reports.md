@@ -363,6 +363,19 @@ file `--out` names. `--runs` sets the trials per pull (10) and `--zones` limits 
 .venv\Scripts\python pipeline\whole_run_mana.py --runs 10
 ```
 
+## Mana inside a pull against the log (`mana_error.py`)
+
+For every finished run in the dungeon history whose combat log is on this PC, replays each pull with your casts and
+only what the mana pays for, from its recorded opening to the last mana reading the log confirms, and splits the
+difference in mana there into costs, modeled returns (Shield Specialization, Wisdom, talents, items), gains copied
+from the log, regeneration and what the bar's limits took. It also lists each spell's logged and replayed casts with
+the log's native cost beside the model's. Writes `inputs\auto\mana-error.md` and a JSON row file beside it, or the
+file `--out` names. `--runs` sets the trials per pull (10) and `--zones` limits it to the comma-separated dungeons.
+
+```powershell
+.venv\Scripts\python pipeline\mana_error.py --runs 10
+```
+
 ## Advisor duration checks
 
 The watcher writes `forecast-validation.json` and `accuracy.md` under `inputs/auto/`. An advisor row matches a
