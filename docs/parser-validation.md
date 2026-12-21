@@ -8,6 +8,42 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Drinking over whole runs at Forever's drink rates, 21 December 2026
+
+Drink rates are the Wowhead Forever tooltips (facts `mana.drink_rates`): the best vendor drink gives 117.5 mana a
+second from level 45 (Morning Glory Dew), and Moonberry Juice, the only drink in the newest nine addon snapshots,
+79.8. The 5% of maximum a second assumed before is about 1.9 times Moonberry Juice at level 55 (2,975 mana). The
+Forever combat log records no drink aura and no drink mana for anyone (46 logs), so drinking can't be read from it;
+three failed Drink casts and a few gaps whose readings rise 40 to 60 mana a second while standing suggest occasional
+drinking. Cannibalize gave 66,000 mana between pulls in 20 runs (120 casts, at least 120 s apart) and stays a logged
+change in every chain.
+
+Gaps between pulls within a run (1,274 replayable): median 19 s, quartiles 10 and 39 s; after bosses median 43 s.
+The sparse position readings show standing still a median 16% of a gap, so the share of a gap spent drinking at no
+cost in time was played at 0, 20%, 50% and 100%.
+
+`mana_strategies.py --set drinking` at 55da77b on the desktop: 32 runs, 1,306 pulls, 10 trials a pull,
+`TZ=America/New_York`, `PYTHONHASHSEED=0`, 713 s (vendor) and 709 s (carried). Against the installed advice without
+drinking, summed over the runs, ± two standard errors. Survival in healer pools (26 runs with a modeled healer;
+lower is better). Waiting is the time added beyond the gap, over all 32 runs.
+
+| Drink to | Survival | Threat | Damage taken | Threat per second, 20% / 50% / 100% of gap | Waiting (s), 20% / 50% / 100% | Waiting with Moonberry Juice, 20% |
+|---|---:|---:|---:|---:|---:|---:|
+| 10% | -1.9 ± 0.8 | +0.8% | -5,133 ± 1,708 | +0.8 / +1.5 / +2.4% | 27 / 0 / 0 | 36 |
+| 20% | -3.0 ± 0.9 | +1.7% | -5,066 ± 2,900 | +1.3 / +2.6 / +3.9% | 195 / 29 / 0 | 242 |
+| 30% | -4.9 ± 0.9 | +2.9% | -5,010 ± 3,660 | +1.8 / +3.5 / +5.1% | 496 / 141 / 12 | 599 |
+| 40% | -6.9 ± 1.0 | +4.1% | -8,160 ± 3,949 | +2.1 / +4.1 / +5.7% | 892 / 352 / 66 | 1,060 |
+| 60% | -9.3 ± 1.0 | +6.3% | -13,980 ± 3,655 | +2.6 / +4.8 / +6.6% | 1,762 / 914 / 313 | 2,061 |
+| 100% | -11.8 ± 1.1 | +8.9% | -19,201 ± 3,452 | +0.6 / +3.6 / +6.1% | 3,999 / 2,485 / 1,271 | 4,654 |
+
+Survival, threat and damage taken are for 20% of the gap; drinking through all of it instead improves survival by
+a further 2.3 to 3.9 pools at lines up to 40% and 1.2 at 60%, and the drink's speed changes only the time. Every line of 30% or more
+removes every opening under 30% of maximum. Survival improves with every higher line. Threat per second of the run's
+time is highest at the 60% line for every share of the gap from 20% up and falls at 100%; with none of the gap
+spent drinking it stays within +0.3% up to 40%. The 60% line costs about 55 s a run with the vendor drink and 64 s
+with Moonberry Juice if a fifth of each gap is spent drinking. Pull lengths stay as recorded, the healer's own
+drinking is not modeled, and survival covers only the runs with a modeled healer.
+
 ## Pack threat units, 21 December 2026
 
 On the desktop, `python pipeline/threat_join.py --summary-only` fitted 1.400 ± 0.147 threat per physical damage

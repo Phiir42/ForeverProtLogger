@@ -38,6 +38,14 @@ Judgements under Seal of Righteousness go out; the anchored comparisons don't us
 PR 461: when a Holy Strike refund is cut short by a nearly full bar, `mana_error.sim_ledger` can book later Sanctified
 Judgement mana as Shield Specialization; tracking the refund actually credited would keep the parts apart.
 
+## Drinking over whole runs, 21 December 2026 (PR 467)
+
+Reported to Chris before any live change. Open: the share of a gap that can be spent drinking is unmeasured (sparse
+positions show a median 16% standing still); the healer's own drinking and pull lengths that shorten with more damage
+are not modeled; the disagreement and whole-run reports still drink at `pull_alternatives.DRINK` (5% of maximum a
+second), about 1.2 to 1.9 times the real drink at level 55. Several modules read the checkout's `inputs/auto`
+whatever `--work` says, so a worktree run needs a copy of it there.
+
 ## Tooltips without their spell text, 20 December 2026
 
 The PC fills item tooltips that a login snapshot took before the client had loaded their spell text

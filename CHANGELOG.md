@@ -12,6 +12,10 @@
 
 ## 2026-12-21
 
+- Whole-run drinking uses Forever's vendor drink rates by level (`run_mana.VENDOR_DRINKS`, facts
+  `mana.drink_rates`) and drinks through a share of the recorded gap before a pull at no cost in time
+  (`run_mana.Drink`). `mana_strategies.py --set drinking` sweeps the drinking line by that share, with the vendor
+  drink or the one you carry.
 - Paired gear and rotation builds check whole-run picks against the same previous rotation the comparison used.
 
 - Replays count Sanctified Judgement once: its returns are rolled by the simulator and no longer also copied from

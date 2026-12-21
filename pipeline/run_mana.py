@@ -15,7 +15,7 @@ Your casts are replayed only when the carried mana pays for them (pull_sim.affor
 loses the casts it can't afford. Drinking is one of two ways to play the openings:
 
   no drinking   every pull opens at the carried mana (Chris's observed habit: he rarely drinks and recovers with
-                Seal and Judgement of Wisdom; no drinking aura of his is in any recorded log)
+                Seal and Judgement of Wisdom; the Forever combat log records no drinking, so the logs can't show it)
   drinking      a pull that would open under RESERVE of maximum mana waits to drink up to it at DRINK of maximum a
                 second; the wait is downtime, and the pull opens at the reserve
 
@@ -33,10 +33,15 @@ from pipeline import pull_alternatives as pa
 from pipeline.survival_cost import survival_costs
 
 ps = cr.ps
-# Scenario assumptions shared with pull_alternatives and advice_trials, not measured: Chris's logs hold no drinking
-# of his, and the Forever drink tooltips are not in the repository's sources.
+# Scenario assumptions shared with pull_alternatives and advice_trials, not measured: the Forever combat log records
+# no drink aura or drink mana, so drinking can't be measured there (facts: mana.drink_rates).
 RESERVE = pa.RESERVE
 DRINK = pa.DRINK
+# Vendor drinks by (required level, mana, seconds), from Wowhead Forever's item tooltips read 21 December 2026
+# (facts: mana.drink_rates): Refreshing Spring Water, Ice Cold Milk, Melon Juice, Sweet Nectar, Moonberry Juice,
+# Morning Glory Dew. The tooltip total over the drink's length is used; the buff text says up to 4% more a second.
+VENDOR_DRINKS = ((0, 191.0, 18.0), (5, 546.0, 21.0), (15, 1046.0, 24.0), (25, 1679.0, 27.0), (35, 2394.0, 30.0),
+                 (45, 3525.0, 30.0))
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
 SAME = 1e-9             # mana; a chain whose opening equals the base chain's replays that pull as the base did (the
                         # same seed and state); any larger gap could move a cast across its mana cost
@@ -66,6 +71,31 @@ def links(cases, changes=()):
                 mana_end=replay_validation.observed(c.trace, c.setup)["mana_end"]) for c in cases]
     cr.attach_between(out, list(changes))
     return out
+
+
+@dataclass(frozen=True)
+class Drink:
+    """How the simulated player drinks between pulls. A pull that would open under `below` of maximum mana is a
+    reason to sit: the player drinks through `downtime` of the recorded gap before it (the share of the time between
+    the pulls spent standing still, which costs no time; drinking stops at maximum mana), and if the opening is still
+    under `below` waits, drinking, until it reaches it. Drinking adds to the gap's regeneration (carried_runs.gap_mana).
+
+    The rate is the best drink in `drinks` ((required level, mana, seconds), from the drink's tooltip) the pull's level
+    can use, in mana a second; without one, `share` of maximum mana a second."""
+    below: float
+    share: float = DRINK
+    downtime: float = 0.0
+    drinks: tuple = ()
+
+    def rate(self, setup):
+        level = setup.char.get("LEVEL", 0)
+        usable = [mana / seconds for need, mana, seconds in self.drinks if need <= level]
+        return max(usable) if usable else self.share * setup.char["MANA"]
+
+
+def as_drink(drink):
+    """A Drink from a Drink or the older (reserve, share of maximum a second) pair."""
+    return drink if isinstance(drink, Drink) else Drink(below=drink[0], share=drink[1])
 
 
 @dataclass
@@ -134,9 +164,15 @@ class Chain:
             mana = min(top, max(0.0, case.start.mana + self.gap(i, carry) - self.gap(i, ref)))
         wait = 0.0
         if drink is not None and carry is not None and i not in self.first:
-            reserve, rate = drink
-            if mana < reserve * top:
-                wait, mana = (reserve * top - mana) / (rate * top), reserve * top
+            drink = as_drink(drink)
+            if mana < drink.below * top:
+                rate = drink.rate(case.setup)
+                # The recorded gap: a simulated death ends the pull early, but the party's pace is the log's.
+                before = self.links[i - 1]
+                downtime = max(0.0, self.links[i].at - before.at - before.seconds)
+                mana = min(top, mana + rate * drink.downtime * downtime)
+                if mana < drink.below * top:
+                    wait, mana = (drink.below * top - mana) / rate, drink.below * top
         return mana, wait
 
     def play(self, casts=None, policies=None, drink=None, base=None, edited=(), anchor=None, absolute=False):
