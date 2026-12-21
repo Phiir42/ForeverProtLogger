@@ -364,6 +364,22 @@ class PublishTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_logout_adds_pack_readings_to_a_finished_run_once(self):
+        doc = run_doc()
+        name = dr.run_id(doc["session"], doc["zone"])
+        sessions = {doc["session"]: dict(rows=[dict(zone=doc["zone"], t0=100, t1=110)] * 20)}
+        path = dr.folder(self.work) / f"{name}.json"
+        (self.work / "after-run" / "rows" / f"{name}.json").write_text("{}")
+        doc["pack"] = dict(matched=0, starts=[])
+        path.write_text(json.dumps(doc))
+        with mock.patch.object(dr.pack_replay, "available", return_value=[100]):
+            self.assertEqual(len(dr.pending(self.work, sessions)), 1)
+            doc["pack"]["starts"] = [100]
+            path.write_text(json.dumps(doc))
+            self.assertEqual(dr.pending(self.work, sessions), [])
+        with mock.patch.object(dr.pack_replay, "available", return_value=[]):
+            self.assertEqual(dr.pending(self.work, sessions), [])
+
     def test_the_retry_state_is_not_a_run(self):
         doc = run_doc()
         (dr.folder(self.work) / f"{dr.run_id(doc['session'], doc['zone'])}.json").write_text(json.dumps(doc))

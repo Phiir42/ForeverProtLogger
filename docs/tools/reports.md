@@ -311,6 +311,26 @@ On its first start the job reports runs finished in the last day only; `after-ru
 `--pending` lists the finished runs without a report, `--auto` reports them, newest first, and `--summary` prints
 the report of a row file again.
 
+## Pack threat in dungeon reports
+
+The pack section of `inputs/auto/disagreements.md` and each new after-run summary compares two predictions
+with saved readings. The highest cumulative damage from one other player or pet estimates the top party threat.
+The recorded-cast replay estimates your threat at each change. Both use the same enemy and time as the reading.
+The comparison uses the saved pull start plus elapsed seconds, with zero lag as in `threat_join.py`.
+It accepts a unique start within one second and lengths within a factor of two. An exact enemy GUID wins.
+A different GUID needs a unique creature type and NPC ID on both sides.
+
+Only the diagnostic count of enemy-seconds at risk replaces the damage estimate with the highest complete
+party reading. Each reading lasts at most one second and ends at the next change, disappearance or last scan,
+whichever comes first. Missing amounts, uncertain identities, incomplete parties and drops in cumulative
+threat leave estimates in place. A measured zero counts. If your threat drops, later readings on that enemy
+are excluded from your comparison. The report compares change rows, so frequent changes count more often.
+Bias and mean absolute error are in threat points. No threshold changes advice or scores.
+
+A run without usable records shows Pending. A later save with new pack pull times can reopen a finished
+comparison. The existing disagreement JSON carries the summary through paired builds. Once a pull ages
+out of the save, the snapshot archive cannot reconstruct its readings. Keep the run report for its results.
+
 ## Where your play and the advice disagreed (`after_run.py --disagreements`)
 
 After its own reports, `after_run.py --auto` analyses each reported run with `pipeline/play_disagreements.py`. Each

@@ -44,6 +44,14 @@ spent drinking it stays within +0.3% up to 40%. The 60% line costs about 55 s a 
 with Moonberry Juice if a fifth of each gap is spent drinking. Pull lengths stay as recorded, the healer's own
 drinking is not modeled, and survival covers only the runs with a modeled healer.
 
+## Pack threat units, 21 December 2026
+
+On the desktop, `python pipeline/threat_join.py --summary-only` fitted 1.400 ± 0.147 threat per physical damage
+over 148 intervals and 3.579 ± 0.238 per Holy damage. These target readings support points as the unit of the
+fifth return from `UnitDetailedThreatSituation`. The pack recorder saves that same return. No pack records
+were present among the 300 saved pulls. The comparison has synthetic coverage only. The fit checks scale
+and does not replace the Righteous Fury measurements in the facts register.
+
 ## Mana strategies over whole runs, 21 December 2026
 
 `pipeline/mana_strategies.py` at 2ba288a on the laptop: 32 runs, 1,306 pulls, 10 trials a pull, `TZ=America/New_York`,

@@ -137,7 +137,7 @@ class ExchangeTests(unittest.TestCase):
         from pipeline.build_revision import revisions
         def key(name, blob):
             return revisions(f"100644 blob {blob}\t{name}\0".encode()).split(":")
-        for name in ("pipeline/after_run.py", "pipeline/run_mana.py"):
+        for name in ("pipeline/after_run.py", "pipeline/run_mana.py", "pipeline/pack_replay.py"):
             self.assertEqual(key(name, "a")[0], key(name, "b")[0])
             self.assertNotEqual(key(name, "a")[1], key(name, "b")[1])
         for name in ("pipeline/unknown.py", "requirements.lock", "model/pull_sim.py", "config/constants.yaml"):

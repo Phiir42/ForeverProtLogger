@@ -21,6 +21,7 @@ from pipeline import carried_runs
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import play_disagreements as pd
+from pipeline import pack_replay
 from pipeline import pull_bands
 from pipeline import run_predictions as rp
 from pipeline.generated import write_atomic
@@ -64,6 +65,9 @@ def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
     level = cases[0][0].level
     changes = carried_runs.own_mana(log, consts["character"]["guid"])
     doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level, changes)
+    pulls = fpl_sv.recorded_pulls(db)
+    doc["pack"] = pack_replay.compare(cases, pulls)
+    doc["pack"]["starts"] = pack_replay.in_run(pack_replay.starts(pulls), run, sessions)
     write_atomic(folder(work) / f"{run_id(run['session'], run['zone'])}.json", json.dumps(doc, default=str))
     return doc
 
@@ -395,6 +399,7 @@ def run_lines(doc, level=2):
            "The after-run report's figure presses the advice at once from the first second, on every pull. The "
            "next columns press it after your own reaction, and also not before your first action in the pull.", ""]
     out += advice_table(doc) + [""]
+    out += pack_replay.lines(doc.get("pack"))
     out += whole_run_lines(doc, h)
     out += carry_lines(doc)
     out += [f"{h}# The {len(top)} largest disagreements" if top else f"{h}# No disagreement passed its tolerance", ""]
@@ -479,7 +484,14 @@ def pending(work=WORK, sessions=None):
     if sessions is None:
         sessions = json.loads((work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
     state = _state(work)
-    done = set(_stamps(work)) | set(state.get("empty", []))   # a damaged run file is analysed again
+    docs = {name: doc for name, (_, doc) in _stamps(work).items()}
+    done = set(docs) | set(state.get("empty", []))
+    # A combat log can settle before the next logout saves its pack readings.
+    if any("pack" in doc for doc in docs.values()):
+        available = pack_replay.available()
+        for name, doc in docs.items():
+            if "pack" in doc and set(pack_replay.in_run(available, doc, sessions)) - set(doc["pack"].get("starts", [])):
+                done.discard(name)
     rows = {p.stem for p in (rp.folder(work) / "rows").glob("*.json")}
     failures = state.get("failures", {})
     return [r for r in rp.finished_runs(sessions, time.time())
