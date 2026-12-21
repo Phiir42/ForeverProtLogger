@@ -74,7 +74,34 @@ class ExchangeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pair.input_path(self.root, name)
 
+    def test_new_pairing_ignores_old_signed_manifests(self):
+        self.box.write("request", {"job": "old"})
+        other = pair.Exchange(self.root / "shared", b"b" * 32)
+        other.write("request", {"job": "new"})
+        self.assertEqual(self.box.read("request")["job"], "old")
+
+    def test_gear_and_rotation_install_when_optional_advice_times_out(self):
+        self.transfer(advice=False)
+
+    def test_retained_exports_and_references_round_trip(self):
+        self.transfer(case="exports")
+
+    def test_updated_plans_return_to_player(self):
+        self.transfer(case="plans")
+
+    def test_after_run_rows_and_weights_round_trip(self):
+        self.transfer(case="rows")
+
+    def test_later_report_for_same_save_reaches_player(self):
+        self.transfer(case="late")
+
+    def test_incomplete_rows_cannot_replace_larger_calibration(self):
+        self.transfer(case="partial")
+
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
+        self.transfer()
+
+    def transfer(self, advice=True, case=None):
         from unittest.mock import patch
         import json
         from pipeline import table_install
@@ -97,6 +124,15 @@ class ExchangeTests(unittest.TestCase):
                      combat_log_archive=str(source.parent / "archive"))
         identity = dict(player="laptop", builder="desktop", code="version")
         builder = self.root / "desktop"
+        wanted = pair.TABLES if advice else pair.TABLES[:2]
+        if case == "partial":
+            (work / "weight-errors.json").write_text('{"runs":12}')
+        retained = {"exports": ["Dungeon_snap12.json", "Dungeon_reference.json"],
+                    "plans": ["talent-plan.json", "consumables-kept.json"],
+                    "rows": ["after-run/rows/2026-12-18T193952_Test.json", "weight-errors.json"]}.get(case, [])
+        for name in retained:
+            (work / name).parent.mkdir(parents=True, exist_ok=True)
+            (work / name).write_text('{"runs":1}')
 
         def fake_checkout(root, sandbox):
             (sandbox / "config").mkdir(parents=True)
@@ -113,10 +149,19 @@ class ExchangeTests(unittest.TestCase):
             if script == "fpl_refresh.py":
                 self.assertEqual(option, "--no-deploy")
                 (outputs / "dungeon-history.json").write_bytes(b"cumulative")
-                for name in pair.TABLES:
+                for name in retained:
+                    self.assertEqual((outputs / name).read_text(), '{"runs":1}')
+                    if case != "rows":
+                        (outputs / name).write_text('{"runs":2}')
+                for name in wanted:
                     (outputs / name).write_bytes(b"result")
             else:
                 self.assertTrue(self.box.read("tables"))
+                if case == "partial":
+                    (outputs / "weight-errors.json").write_text('{"runs":1}')
+                if case == "rows":
+                    for name in retained:
+                        (outputs / name).write_text('{"runs":2}')
                 (outputs / "after-run.md").write_text("report")
 
         def tick(previous):
@@ -145,6 +190,16 @@ class ExchangeTests(unittest.TestCase):
         source.write_bytes(b"active log has grown")
         self.assertEqual(tick(job)[1], "Tables and reports received")
         self.assertEqual((work / "after-run.md").read_text(), "report")
+        if case == "partial":
+            self.assertEqual((work / "weight-errors.json").read_text(), '{"runs":12}')
+        if case == "late":
+            reply = self.box.read("reports")
+            reply["files"]["after-run.md"] = self.box.send(self.save, "reports")
+            self.box.write("reports", reply)
+            tick(job)
+            self.assertEqual((work / "after-run.md").read_bytes(), b"first")
         self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
-        for name in pair.TABLES:
+        for name in retained:
+            self.assertEqual((work / name).read_text(), '{"runs":2}')
+        for name in wanted:
             self.assertEqual((addon / name).read_bytes(), b"result")

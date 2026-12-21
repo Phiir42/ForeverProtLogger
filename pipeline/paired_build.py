@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+from contextlib import ExitStack
 import hashlib
 import hmac
 import json
@@ -33,10 +34,10 @@ class Exchange:
     """The pairing secret stays outside the sync folder. Data files can arrive after a manifest."""
 
     def __init__(self, root, key):
-        self.root = root
+        self.root = root / hmac.digest(key, b"paired builds", "sha256").hex()[:20]
         self.key = key
         self.cache = {}
-        root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True)
 
     def sign(self, name, data):
         return hmac.digest(self.key, canonical([name, data]), "sha256").hex()
@@ -123,8 +124,32 @@ ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
 SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
          "wisdom.json", "defense.json", "enemy-profiles.json", "enemy-kinds.json", "boss-spells.json",
          "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json", "forecast-validation.json")
-CALIBRATIONS = tuple(name for name in SEEDS if name not in ("talent-plan.json", "consumables-kept.json"))
 TABLES = ("ItemScoreData.lua", "RotationData.lua", "AdviceData.lua")
+REQUIRED = TABLES[:2]
+EXPORT = re.compile(r"[\w-]+_(?:snap\d+|reference)\.json")
+RUN = r"\d{4}-\d\d-\d\dT\d{6}_[\w-]+"
+RECORD = re.compile(rf"(?:after-run/rows/{RUN}\.json|after-run/{RUN}\.md|disagreements/{RUN}\.json"
+                    r"|(?:after-run|disagreements)/state\.json)")
+
+
+def retained(work):
+    for sub in ("", "after-run", "after-run/rows", "disagreements"):
+        for path in (work / sub).glob("*"):
+            name = path.relative_to(work).as_posix()
+            if (EXPORT.fullmatch(name) or RECORD.fullmatch(name)) and path.is_file():
+                yield name, path
+
+
+def references(folder):
+    for path in folder.glob("*.json"):
+        if not re.fullmatch(r"[\w.-]+\.json", path.name):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(data, dict) and {"selection", "snapshot", "per_pull"} <= data.keys():
+            yield path
 
 
 def input_path(root, name):
@@ -133,7 +158,9 @@ def input_path(root, name):
         return root / "game" / group / leaf
     if group == "save" and leaf in (SAVE, PRICES):
         return root / "game" / "WTF" / "Account" / "player" / "SavedVariables" / leaf
-    if group == "auto" and leaf in SEEDS:
+    if group == "reference" and re.fullmatch(r"[\w.-]+\.json", leaf):
+        return root / "inputs" / leaf
+    if group == "auto" and (leaf in SEEDS or EXPORT.fullmatch(leaf) or RECORD.fullmatch(leaf)):
         return root / "inputs" / "auto" / leaf
     if group == "history" and leaf in ARCHIVES:
         return root / "inputs" / "auto" / "save-copy" / leaf
@@ -169,21 +196,27 @@ def accept(box, request, reply, work, sv, verify):
     if not matches(request, reply) or reply.get("phase") not in ("tables", "reports"):
         raise ValueError("Reply belongs to another build")
     files = reply["files"]
-    allowed = ({REVIEW, "after-run.md", "disagreements.md"} if reply["phase"] == "reports"
-               else set(TABLES + REPORTS + CALIBRATIONS))
-    if not files.keys() <= allowed or (reply["phase"] == "tables" and not set(TABLES) <= files.keys()):
+    reports = reply["phase"] == "reports"
+    allowed = ({REVIEW, "after-run.md", "disagreements.md", "weight-errors.json"} if reports
+               else set(TABLES + REPORTS + SEEDS))
+    pattern = RECORD if reports else EXPORT
+    if (any(not pattern.fullmatch(n) for n in files.keys() - allowed)
+            or (not reports and not set(REQUIRED) <= files.keys())):
         raise ValueError("Unexpected or incomplete build")
     with tempfile.TemporaryDirectory(dir=work) as folder:
-        paths = []
+        groups: dict[Path, list[Path]] = {}
         for name, item in files.items():
             path = Path(folder) / name
             box.receive(item, path)
-            paths.append(path)
-        tables = [p for p in paths if p.suffix == ".lua"]
-        errors = []
+            groups.setdefault((work / name).parent, []).append(path)
+        tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
+        errors: list[str] = []
         verify()
-        with table_install.publish(paths, work, verify, errors), table_install.publish(
-                tables, work.parent, verify, errors):
+        with ExitStack() as stack:
+            for dest, paths in groups.items():
+                dest.mkdir(parents=True, exist_ok=True)
+                stack.enter_context(table_install.publish(paths, dest, verify, errors))
+            stack.enter_context(table_install.publish(tables, work.parent, verify, errors))
             if tables:
                 ok, note = table_install.install_tables(sv, tables, verify, errors)
                 if not ok:
@@ -201,6 +234,8 @@ def submit(box, request, sources, work, verify):
         db = snapshot_archive.load(saved)
         client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)
     inputs = dict(sources)
+    inputs.update({"auto/" + name: path for name, path in retained(work)})
+    inputs.update({"reference/" + path.name: path for path in references(work.parent)})
     for group, folder, names in (("auto", work, SEEDS), ("history", copy, ARCHIVES)):
         for name in names:
             if (folder / name).is_file():
@@ -223,6 +258,12 @@ def stage(box, files, root):
             if fpl_logs.LOG_NAME.fullmatch(path.name) and group + "/" + path.name not in files:
                 path.unlink()
     work = root / "inputs" / "auto"
+    for name, path in retained(work):
+        if "auto/" + name not in files:
+            path.unlink()
+    for path in references(work.parent):
+        if "reference/" + path.name not in files:
+            path.unlink()
     for group, folder, names in (("auto", work, SEEDS), ("history", work / "save-copy", ARCHIVES)):
         for name in names:
             if group + "/" + name not in files:
@@ -273,8 +314,12 @@ def run_step(root, script, option, workers):
     result.check_returncode()
 
 
+def build_dir(root, request):
+    return root / "inputs" / "paired" / "build" / hashlib.sha256(request["code"].encode()).hexdigest()[:20]
+
+
 def build(box, request, root, workers, verify):
-    sandbox = root / "inputs" / "paired" / "build" / hashlib.sha256(request["code"].encode()).hexdigest()[:20]
+    sandbox = build_dir(root, request)
     checkout(root, sandbox)
     work = stage(box, request["files"], sandbox)
     configure_paths(sandbox, work)
@@ -282,17 +327,40 @@ def build(box, request, root, workers, verify):
     verify()
     run_step(sandbox, "fpl_refresh.py", "--no-deploy", workers)
     verify()
-    if not all((work / name).is_file() for name in TABLES):
+    if not all((work / name).is_file() for name in REQUIRED):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
-    files = {name: box.send(work / name, "tables") for name in TABLES}
-    files.update({name: box.send(work / name, "tables") for name in REPORTS + CALIBRATIONS
-                  if (work / name).is_file()})
+    files = {name: box.send(work / name, "tables") for name in TABLES + REPORTS + SEEDS
+             if (work / name).is_file()}
+    files.update(changed_files(box, request, work, "tables", EXPORT))
+    verify()
     box.write("tables", dict(identity, phase="tables", files=files))
+    write_atomic(sandbox / "job.txt", identity["job"])
+    report(box, request, sandbox, workers, verify)
+
+
+def report(box, request, sandbox, workers, verify):
+    identity = {key: request[key] for key in ("player", "builder", "job", "code")}
+    work = sandbox / "inputs" / "auto"
+    weights = work / "weight-errors.json"
+    before = json.loads(weights.read_text(encoding="utf-8"))["runs"] if weights.exists() else 0
     run_step(sandbox, "after_run.py", "--auto", workers)
     verify()
     reports = [work.parent / REVIEW, work / "after-run.md", work / "disagreements.md"]
-    box.write("reports", dict(identity, phase="reports",
-                              files={p.name: box.send(p, "reports") for p in reports if p.is_file()}))
+    files = {p.name: box.send(p, "reports") for p in reports if p.is_file()}
+    files.update(changed_files(box, request, work, "reports", RECORD))
+    # A player migrated from another PC can have the aggregate but only some of its measured runs.
+    if weights.is_file() and json.loads(weights.read_text(encoding="utf-8"))["runs"] >= before:
+        files[weights.name] = box.send(weights, "reports")
+    verify()
+    box.write("reports", dict(identity, phase="reports", files=files))
+
+
+def changed_files(box, request, work, phase, pattern):
+    files = {}
+    for name, path in retained(work):
+        if pattern.fullmatch(name) and request["files"].get("auto/" + name, {}).get("sha") != digest(path):
+            files[name] = box.send(path, phase)
+    return files
 
 
 def paths_for_player():
@@ -327,14 +395,15 @@ def player_tick(box, identity, paths, work, previous, verify):
         return version, "Waiting for the builder"
     for phase in ("tables", "reports"):
         marker = work / ("paired-" + phase + ".txt")
-        if marker.exists() and marker.read_text(encoding="utf-8") == job:
-            continue
         try:
             reply = box.read(phase)
         except FileNotFoundError:
             reply = {}
         if not matches(request, reply) or reply.get("phase") != phase:
             return version, "Waiting for " + phase
+        receipt = box.sign(phase, reply)
+        if marker.exists() and marker.read_text(encoding="utf-8") == receipt:
+            continue
         def still_saved():
             verify()
             if table_install.file_version(sv) != save_version:
@@ -342,8 +411,9 @@ def player_tick(box, identity, paths, work, previous, verify):
 
         accept(box, request, reply, work, sv, still_saved)
         if phase == "tables":
+            write_atomic(work / "state.json", json.dumps(dict(mtime=save_version[0], paired=job)))
             service_health.build_outcome(work, sv, True, [], True)
-        write_atomic(marker, job)
+        write_atomic(marker, receipt)
     return version, "Tables and reports received"
 
 
@@ -351,18 +421,32 @@ def builder_tick(box, identity, root, workers, verify):
     request = box.read("request")
     if any(request.get(k) != value for k, value in identity.items()):
         return "Waiting for matching roles and code"
-    try:
-        if matches(request, box.read("reports")) and matches(request, box.read("tables")):
-            return "Build complete"
-    except FileNotFoundError:
-        pass
 
     def current():
         verify()
         if not matches(request, box.read("request")):
             raise OSError("A newer request is waiting")
 
-    build(box, request, root, workers, current)
+    try:
+        done = matches(request, box.read("reports")) and matches(request, box.read("tables"))
+    except FileNotFoundError:
+        done = False
+    if not done:
+        build(box, request, root, workers, current)
+    else:
+        import time
+        from pipeline import run_predictions
+        from pipeline.after_run_job import AfterRunJob
+
+        sandbox = build_dir(root, request)
+        marker = sandbox / "job.txt"
+        # A dungeon can reach its settlement time after the first report, without another save.
+        if (marker.is_file() and time.time() - marker.stat().st_mtime >= AfterRunJob.LOOK_S
+                and marker.read_text(encoding="utf-8") == request["job"]):
+            marker.touch()
+            if run_predictions.pending(sandbox / "inputs" / "auto"):
+                current()
+                report(box, request, sandbox, workers, current)
     return "Build complete"
 
 

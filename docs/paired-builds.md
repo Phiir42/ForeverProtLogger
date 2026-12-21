@@ -2,9 +2,14 @@
 
 Each PC keeps its own service, checkout and game installation. The player sends a stable save, its snapshot and
 text archives, Auctionator save for prices when present, combat logs and selected calibration files to the builder.
-The builder returns updated encounter history and calibrations with the tables. It runs the installed table code
+The player also sends kept exports, references, and earlier run reports and measurements. The builder returns
+changed exports, run records, plans and calibrations. It runs the installed table code
 in an isolated folder and returns tables before starting the after-run reports. It uses the configured number of
 simulation workers. The update tests still run on both PCs.
+
+The player keeps its previous advice if only the advice step fails. New scores and rotation install together.
+The builder checks for newly finished runs every five minutes while idle. A new save can wait for a running
+report. A new pairing passphrase starts a separate transfer folder.
 
 ## Setup
 
@@ -25,10 +30,12 @@ Use the same new random passphrase on both PCs. Keep it out of chat, shell histo
 
 ## Switching PCs
 
-Wait for the current job to finish. Transfer the latest saves and log history before switching where you play.
+Wait for the current job to finish. Transfer the latest saves, log history, kept exports, snapshot and text
+archives, and after-run records before switching where you play.
 This exchange never overwrites the other game's saves. Run the two commands again with roles reversed, setting
 the new builder first. Only a PC named as builder accepts the matching player's request.
 To stop pairing run `.venv\Scripts\python.exe tools\pair_build.py local` on each PC.
 This removes the local pairing settings. The watcher resumes local builds after its current job ends.
 Each new manifest removes the compressed objects its previous version no longer uses. Interrupted transfers
-can leave unused objects. Only clear the folder after both services are back in local mode.
+can leave unused objects. Only clear the folder after both services are back in local mode. While both services
+are local, old revision folders under inputs/paired/build can also be removed after saving any needed logs.
