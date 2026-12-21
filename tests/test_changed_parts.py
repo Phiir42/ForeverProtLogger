@@ -63,6 +63,7 @@ class Parts(unittest.TestCase):
             self.assertIn("needs.changes.outputs.reuse", jobs[name]["if"])
         self.assertEqual(jobs["quick"]["name"], "Ubuntu 3.11 ${{ needs.changes.outputs.proof }}")
         self.assertEqual(jobs["windows"]["name"], "Windows 3.11")
+        self.assertIn("python .github/windows_tests.py", [step.get("run") for step in jobs["windows"]["steps"]])
         self.assertIn("tools/ci_gate.py check", jobs["gate"]["steps"][-1]["run"])
         self.assertTrue(any("measure_scenarios" in s.get("run", "") for s in jobs["quick"]["steps"]))
 

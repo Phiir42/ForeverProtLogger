@@ -11,6 +11,7 @@ class AccuracyBenchmark(unittest.TestCase):
     def setUpClass(cls):
         cls.result = ab.run_child()
         cls.baseline = ab.load_baseline()
+        print(ab.report(cls.result, cls.baseline))
 
     def test_no_score_is_worse_than_the_baseline(self):
         rows = ab.compare(self.result["scores"], self.baseline)

@@ -163,8 +163,9 @@ Keep laptop CPU use low. Use the laptop for editing, light checks, monitoring an
 14 December replayed with the casts Chris made, and the same pulls predicted as a first visit from the history
 recorded before that session (`tests/fixtures/benchmark/`, written by `tests/make_benchmark_fixture.py`).
 The full suite runs `tests/test_accuracy_benchmark.py` against `tests/fixtures/benchmark/baseline.json`.
-It fails when a score gets worse by more than its tolerance. Run `python tests/accuracy_benchmark.py` to print
-the table (about 20 s), and add `--update` to rewrite the baseline when a change is meant to move a score.
+It fails when a score gets worse by more than its tolerance. The full suite prints the table.
+Use its output for the same revision or run `python tests/accuracy_benchmark.py` separately.
+Add `--update` to rewrite the baseline when a change is meant to move a score.
 A score that gets worse in the baseline needs a reason in its `worse_because` table, added in the same change; CI
 checks it (`tests/baseline_guard.py`).
 Threat and damage dealt against the log include the difference between the advice and Chris's play; damage taken

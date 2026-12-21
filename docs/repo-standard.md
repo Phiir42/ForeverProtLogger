@@ -61,6 +61,8 @@ repository does not meet these rules yet.
   changes run mypy for Linux and Windows, and addon changes run Luacheck.
 - Windows 3.11 runs for the PC service, pipeline modules outside the portable reports list, Windows integration
   tests, tools, workflows and dependency changes. [Path rules](../tools/changed_parts.py) select the jobs.
+  The [Windows runner](../.github/windows_tests.py) runs the Git integration classes in a second process
+  alongside the rest of discovery. Both must pass. Changes under `.github/` require fresh checks on master.
   Keep Windows coverage when a portable report starts managing processes or using platform-specific APIs.
 - After merge the [gate](../tools/ci_gate.py) checks for a successful PR workflow from this repository with
   the same parents, tree and required jobs. Direct pushes, different bases, workflow or verification changes
