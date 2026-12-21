@@ -42,6 +42,26 @@ class ExchangeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.box.read("request")
 
+    def test_live_log_transfer_stops_at_original_length(self):
+        from unittest.mock import patch
+        from pipeline import table_install
+        original = table_install.file_version(self.save)
+        self.save.write_bytes(b"first and more")
+        with patch.object(table_install, "file_version", side_effect=[original, table_install.file_version(self.save)]):
+            item = self.box.send(self.save, growing=True)
+        dest = self.root / "copy"
+        self.box.receive(item, dest)
+        self.assertEqual(dest.read_bytes(), b"first")
+
+    def test_replacing_manifest_retires_only_obsolete_objects(self):
+        first = self.box.send(self.save)
+        self.box.write("request", dict(files={"save": first}))
+        self.save.write_bytes(b"next save")
+        second = self.box.send(self.save)
+        self.box.write("request", dict(files={"save": second}))
+        self.assertTrue(self.box.path(second).exists())
+        self.assertFalse(self.box.path(first).exists())
+
     def test_matching_job_and_revision_required(self):
         req = dict(job="fresh", code="new", player="laptop", builder="desktop")
         self.assertTrue(pair.matches(req, dict(req, files={})))
@@ -63,6 +83,7 @@ class ExchangeTests(unittest.TestCase):
         sv = pair.input_path(game, "save/" + pair.SAVE)
         sv.parent.mkdir(parents=True)
         sv.write_bytes(b"fake")
+        sv.with_name("Auctionator.lua").write_bytes(b"prices")
         source = pair.input_path(game, "logs/WoWCombatLog-121226_123456.txt")
         source.parent.mkdir(parents=True)
         source.write_bytes(b"sample")
@@ -85,11 +106,13 @@ class ExchangeTests(unittest.TestCase):
             self.assertEqual(workers, 16)
             cfg = json.loads((sandbox / "config" / "local.yaml").read_text())["paths"]
             self.assertEqual(Path(cfg["saved_variables"]).read_bytes(), b"fake")
+            self.assertEqual(Path(cfg["saved_variables"]).with_name("Auctionator.lua").read_bytes(), b"prices")
             log = Path(cfg["combat_logs_dir"]) / source.name
             self.assertEqual(log.stat().st_mtime_ns, source.stat().st_mtime_ns)
             outputs = sandbox / "inputs" / "auto"
             if script == "fpl_refresh.py":
                 self.assertEqual(option, "--no-deploy")
+                (outputs / "dungeon-history.json").write_bytes(b"cumulative")
                 for name in pair.TABLES:
                     (outputs / name).write_bytes(b"result")
             else:
@@ -100,6 +123,7 @@ class ExchangeTests(unittest.TestCase):
             return pair.player_tick(self.box, identity, paths, work, previous, lambda: None)
 
         job, _ = tick(None)
+        source.write_bytes(b"log keeps growing between checks")
         with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
             tick(job)
         with patch.object(pair, "checkout", fake_checkout), patch.object(pair, "run_step", fake_run):
@@ -121,5 +145,6 @@ class ExchangeTests(unittest.TestCase):
         source.write_bytes(b"active log has grown")
         self.assertEqual(tick(job)[1], "Tables and reports received")
         self.assertEqual((work / "after-run.md").read_text(), "report")
+        self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
         for name in pair.TABLES:
             self.assertEqual((addon / name).read_bytes(), b"result")

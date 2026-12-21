@@ -42,7 +42,16 @@ class Exchange:
         return hmac.digest(self.key, canonical([name, data]), "sha256").hex()
 
     def write(self, name, data):
+        try:
+            old = self.read(name).get("files", {})
+        except FileNotFoundError:
+            old = {}
         write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
+        keep = {self.path(item) for item in data.get("files", {}).values()}
+        for item in old.values():
+            path = self.path(item)
+            if path not in keep:
+                path.unlink(missing_ok=True)
 
     def read(self, name):
         signature, data = json.loads((self.root / (name + ".json")).read_text(encoding="utf-8"))
@@ -54,30 +63,40 @@ class Exchange:
         key = item["sha"]
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
             raise ValueError("Invalid file identifier")
-        return self.root / (key + ".gz")
+        group = item.get("group", "request")
+        if group not in ("request", "tables", "reports"):
+            raise ValueError("Invalid file group")
+        return self.root / (group + "-" + key + ".gz")
 
-    def send(self, source):
+    def send(self, source, group="request", growing=False):
         version = table_install.file_version(source)
         if not version:
             raise FileNotFoundError(source)
-        if source in self.cache:
-            old, item = self.cache[source]
+        if (source, group) in self.cache:
+            old, item = self.cache[source, group]
             if old == version and self.path(item).is_file():
                 return item
-        item = dict(sha=digest(source), size=version[1], time=version[0])
-        target = self.path(item)
-        if not target.exists():
-            with tempfile.TemporaryDirectory(dir=self.root) as folder:
-                part = Path(folder) / "partial"
-                with source.open("rb") as src, gzip.open(part, "wb", compresslevel=1) as dst:
-                    while block := src.read(1024 * 1024):
-                        dst.write(block)
-                if table_install.file_version(source) != version:
-                    raise OSError("Input changed during transfer")
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            part = Path(folder) / "partial"
+            checksum = hashlib.sha256()
+            # The client appends combat events while a saved character waits for a build.
+            remaining = version[1]
+            with source.open("rb") as src, gzip.open(part, "wb", compresslevel=1) as dst:
+                while remaining:
+                    block = src.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise OSError("Input shortened during transfer")
+                    checksum.update(block)
+                    dst.write(block)
+                    remaining -= len(block)
+            now = table_install.file_version(source)
+            if now != version and not (growing and now and now[2] == version[2] and now[1] > version[1]):
+                raise OSError("Input changed during transfer")
+            item = dict(sha=checksum.hexdigest(), size=version[1], time=version[0], group=group)
+            target = self.path(item)
+            if not target.exists():
                 os.replace(part, target)
-        if table_install.file_version(source) != version:
-            raise OSError("Input changed during transfer")
-        self.cache[source] = (version, item)
+        self.cache[source, group] = (version, item)
         return item
 
     def receive(self, item, dest):
@@ -99,10 +118,12 @@ class Exchange:
 
 
 SAVE = "ForeverProtLogger.lua"
+PRICES = "Auctionator.lua"
 ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
 SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
          "wisdom.json", "defense.json", "enemy-profiles.json", "enemy-kinds.json", "boss-spells.json",
-         "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json")
+         "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json", "forecast-validation.json")
+CALIBRATIONS = tuple(name for name in SEEDS if name not in ("talent-plan.json", "consumables-kept.json"))
 TABLES = ("ItemScoreData.lua", "RotationData.lua", "AdviceData.lua")
 
 
@@ -110,7 +131,7 @@ def input_path(root, name):
     group, _, leaf = name.partition("/")
     if group in ("logs", "archive") and fpl_logs.LOG_NAME.fullmatch(leaf):
         return root / "game" / group / leaf
-    if group == "save" and leaf == SAVE:
+    if group == "save" and leaf in (SAVE, PRICES):
         return root / "game" / "WTF" / "Account" / "player" / "SavedVariables" / leaf
     if group == "auto" and leaf in SEEDS:
         return root / "inputs" / "auto" / leaf
@@ -121,6 +142,8 @@ def input_path(root, name):
 def inventory(paths):
     save = Path(paths["saved_variables"])
     sources = {"save/" + SAVE: save}
+    if save.with_name(PRICES).is_file():
+        sources["save/" + PRICES] = save.with_name(PRICES)
     for group, key in (("logs", "combat_logs_dir"), ("archive", "combat_log_archive")):
         folder = Path(paths[key])
         if not folder.is_dir():
@@ -130,12 +153,12 @@ def inventory(paths):
         for file in folder.iterdir():
             if fpl_logs.LOG_NAME.fullmatch(file.name) and file.is_file():
                 sources[group + "/" + file.name] = file
-    if len(sources) == 1:
+    if not any(k.startswith(("logs/", "archive/")) for k in sources):
         raise ValueError("No combat logs available")
-    versions = {name: table_install.file_version(path) for name, path in sources.items()}
-    if None in versions.values():
+    version = table_install.file_version(save)
+    if version is None:
         raise OSError("Waiting for stable inputs")
-    return sources, hashlib.sha256(canonical(versions)).hexdigest()
+    return sources, version
 
 
 REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md")
@@ -146,7 +169,8 @@ def accept(box, request, reply, work, sv, verify):
     if not matches(request, reply) or reply.get("phase") not in ("tables", "reports"):
         raise ValueError("Reply belongs to another build")
     files = reply["files"]
-    allowed = {REVIEW, "after-run.md", "disagreements.md"} if reply["phase"] == "reports" else set(TABLES + REPORTS)
+    allowed = ({REVIEW, "after-run.md", "disagreements.md"} if reply["phase"] == "reports"
+               else set(TABLES + REPORTS + CALIBRATIONS))
     if not files.keys() <= allowed or (reply["phase"] == "tables" and not set(TABLES) <= files.keys()):
         raise ValueError("Unexpected or incomplete build")
     with tempfile.TemporaryDirectory(dir=work) as folder:
@@ -181,7 +205,7 @@ def submit(box, request, sources, work, verify):
         for name in names:
             if (folder / name).is_file():
                 inputs[group + "/" + name] = folder / name
-    files = {name: box.send(path) for name, path in inputs.items()}
+    files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()}
     verify()
     box.write("request", dict(request, files=files))
 
@@ -192,6 +216,8 @@ def stage(box, files, root):
     for name, item in files.items():
         box.receive(item, input_path(root, name))
     game = root / "game"
+    if "save/" + PRICES not in files:
+        input_path(root, "save/" + PRICES).unlink(missing_ok=True)
     for group in ("logs", "archive"):
         for path in (game / group).glob("*WoWCombatLog-*.txt"):
             if fpl_logs.LOG_NAME.fullmatch(path.name) and group + "/" + path.name not in files:
@@ -258,14 +284,15 @@ def build(box, request, root, workers, verify):
     verify()
     if not all((work / name).is_file() for name in TABLES):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
-    files = {name: box.send(work / name) for name in TABLES}
-    files.update({name: box.send(work / name) for name in REPORTS if (work / name).is_file()})
+    files = {name: box.send(work / name, "tables") for name in TABLES}
+    files.update({name: box.send(work / name, "tables") for name in REPORTS + CALIBRATIONS
+                  if (work / name).is_file()})
     box.write("tables", dict(identity, phase="tables", files=files))
     run_step(sandbox, "after_run.py", "--auto", workers)
     verify()
     reports = [work.parent / REVIEW, work / "after-run.md", work / "disagreements.md"]
     box.write("reports", dict(identity, phase="reports",
-                              files={p.name: box.send(p) for p in reports if p.is_file()}))
+                              files={p.name: box.send(p, "reports") for p in reports if p.is_file()}))
 
 
 def paths_for_player():
@@ -279,14 +306,14 @@ def player_tick(box, identity, paths, work, previous, verify):
 
     sources, version = inventory(paths)
     # The live combat log grows every pull. Like the local watcher, request one build per saved character.
-    save_version = table_install.file_version(sources["save/" + SAVE])
+    save_version = version
     job = hashlib.sha256(canonical([identity, save_version])).hexdigest()
     request = dict(identity, job=job)
     sv = paths["saved_variables"]
 
     def current():
         verify()
-        if inventory(paths)[1] != version:
+        if table_install.file_version(sv) != version:
             raise OSError("Player inputs changed")
 
     try:

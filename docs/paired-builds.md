@@ -1,7 +1,8 @@
 # Paired table builds
 
 Each PC keeps its own service, checkout and game installation. The player sends a stable save, its snapshot and
-text archives, combat logs and selected calibration files to the builder. The builder runs the installed table code
+text archives, Auctionator save for prices when present, combat logs and selected calibration files to the builder.
+The builder returns updated encounter history and calibrations with the tables. It runs the installed table code
 in an isolated folder and returns tables before starting the after-run reports. It uses the configured number of
 simulation workers. The update tests still run on both PCs.
 
@@ -29,4 +30,5 @@ This exchange never overwrites the other game's saves. Run the two commands agai
 the new builder first. Only a PC named as builder accepts the matching player's request.
 To stop pairing run `.venv\Scripts\python.exe tools\pair_build.py local` on each PC.
 This removes the local pairing settings. The watcher resumes local builds after its current job ends.
-Old objects remain in the private folder. Only clear it after both services are back in local mode.
+Each new manifest removes the compressed objects its previous version no longer uses. Interrupted transfers
+can leave unused objects. Only clear the folder after both services are back in local mode.
