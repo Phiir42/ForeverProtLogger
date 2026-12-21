@@ -1,0 +1,32 @@
+# Paired table builds
+
+Each PC keeps its own service, checkout and game installation. The player sends a stable save, its snapshot and
+text archives, combat logs and selected calibration files to the builder. The builder runs the installed table code
+in an isolated folder and returns tables before starting the after-run reports. It uses the configured number of
+simulation workers. The update tests still run on both PCs.
+
+## Setup
+
+Wait for both services to install the reviewed change. Check inputs/auto/last-update.md on each PC.
+Create a private ForeverProtLogger Builds folder in personal OneDrive. Verify a small test file arrives on both PCs.
+Keep this folder private. It holds compressed game data in readable form. The pairing key authenticates messages.
+It does not encrypt the files.
+
+From each installed checkout, run the following with the other computer's Windows name in place of PEER.
+Use the same new random passphrase on both PCs. Keep it out of chat, shell history and OneDrive.
+
+1. On the idle PC run `.venv\Scripts\python.exe tools\pair_build.py builder PEER`. The default uses the
+   logical CPU count. Use `--workers N` to reduce it.
+2. On the gaming PC run `.venv\Scripts\python.exe tools\pair_build.py player PEER`.
+3. Check inputs/auto/paired-status.txt on each machine. The watcher picks up settings between jobs.
+   A missing reply leaves the previous tables installed. Check the builder's inputs/paired/build folder
+   for the individual step logs. Compare against the same staged inputs before relying on the first build.
+
+## Switching PCs
+
+Wait for the current job to finish. Transfer the latest saves and log history before switching where you play.
+This exchange never overwrites the other game's saves. Run the two commands again with roles reversed, setting
+the new builder first. Only a PC named as builder accepts the matching player's request.
+To stop pairing run `.venv\Scripts\python.exe tools\pair_build.py local` on each PC.
+This removes the local pairing settings. The watcher resumes local builds after its current job ends.
+Old objects remain in the private folder. Only clear it after both services are back in local mode.

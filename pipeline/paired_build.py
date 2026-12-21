@@ -1,0 +1,391 @@
+"""Exchange a stable save and its logs for tables built by the other PC's service."""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from pipeline import fpl_logs, table_install
+from pipeline.generated import write_atomic
+
+
+def canonical(data):
+    return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+
+
+def matches(request, reply):
+    return all(request.get(k) and request[k] == reply.get(k) for k in ("job", "code", "player", "builder"))
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+class Exchange:
+    """The pairing secret stays outside the sync folder. Data files can arrive after a manifest."""
+
+    def __init__(self, root, key):
+        self.root = root
+        self.key = key
+        self.cache = {}
+        root.mkdir(parents=True, exist_ok=True)
+
+    def sign(self, name, data):
+        return hmac.digest(self.key, canonical([name, data]), "sha256").hex()
+
+    def write(self, name, data):
+        write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
+
+    def read(self, name):
+        signature, data = json.loads((self.root / (name + ".json")).read_text(encoding="utf-8"))
+        if not hmac.compare_digest(signature, self.sign(name, data)):
+            raise ValueError("Invalid paired PC signature")
+        return data
+
+    def path(self, item):
+        key = item["sha"]
+        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            raise ValueError("Invalid file identifier")
+        return self.root / (key + ".gz")
+
+    def send(self, source):
+        version = table_install.file_version(source)
+        if not version:
+            raise FileNotFoundError(source)
+        if source in self.cache:
+            old, item = self.cache[source]
+            if old == version and self.path(item).is_file():
+                return item
+        item = dict(sha=digest(source), size=version[1], time=version[0])
+        target = self.path(item)
+        if not target.exists():
+            with tempfile.TemporaryDirectory(dir=self.root) as folder:
+                part = Path(folder) / "partial"
+                with source.open("rb") as src, gzip.open(part, "wb", compresslevel=1) as dst:
+                    while block := src.read(1024 * 1024):
+                        dst.write(block)
+                if table_install.file_version(source) != version:
+                    raise OSError("Input changed during transfer")
+                os.replace(part, target)
+        if table_install.file_version(source) != version:
+            raise OSError("Input changed during transfer")
+        self.cache[source] = (version, item)
+        return item
+
+    def receive(self, item, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.is_file() and digest(dest) == item["sha"]:
+            os.utime(dest, ns=(item["time"], item["time"]))
+            return
+        with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+            part = Path(folder) / "received"
+            with gzip.open(self.path(item), "rb") as src, part.open("wb") as dst:
+                while block := src.read(1024 * 1024):
+                    if dst.tell() + len(block) > item["size"]:
+                        raise ValueError("Oversized transfer")
+                    dst.write(block)
+            if part.stat().st_size != item["size"] or digest(part) != item["sha"]:
+                raise ValueError("Incomplete transfer")
+            os.utime(part, ns=(item["time"], item["time"]))
+            os.replace(part, dest)
+
+
+SAVE = "ForeverProtLogger.lua"
+ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
+SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
+         "wisdom.json", "defense.json", "enemy-profiles.json", "enemy-kinds.json", "boss-spells.json",
+         "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json")
+TABLES = ("ItemScoreData.lua", "RotationData.lua", "AdviceData.lua")
+
+
+def input_path(root, name):
+    group, _, leaf = name.partition("/")
+    if group in ("logs", "archive") and fpl_logs.LOG_NAME.fullmatch(leaf):
+        return root / "game" / group / leaf
+    if group == "save" and leaf == SAVE:
+        return root / "game" / "WTF" / "Account" / "player" / "SavedVariables" / leaf
+    if group == "auto" and leaf in SEEDS:
+        return root / "inputs" / "auto" / leaf
+    if group == "history" and leaf in ARCHIVES:
+        return root / "inputs" / "auto" / "save-copy" / leaf
+    raise ValueError("Unexpected paired input")
+
+def inventory(paths):
+    save = Path(paths["saved_variables"])
+    sources = {"save/" + SAVE: save}
+    for group, key in (("logs", "combat_logs_dir"), ("archive", "combat_log_archive")):
+        folder = Path(paths[key])
+        if not folder.is_dir():
+            if group == "logs":
+                raise FileNotFoundError(folder)
+            continue
+        for file in folder.iterdir():
+            if fpl_logs.LOG_NAME.fullmatch(file.name) and file.is_file():
+                sources[group + "/" + file.name] = file
+    if len(sources) == 1:
+        raise ValueError("No combat logs available")
+    versions = {name: table_install.file_version(path) for name, path in sources.items()}
+    if None in versions.values():
+        raise OSError("Waiting for stable inputs")
+    return sources, hashlib.sha256(canonical(versions)).hexdigest()
+
+
+REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md")
+REVIEW = "RunReviewData.lua"
+
+
+def accept(box, request, reply, work, sv, verify):
+    if not matches(request, reply) or reply.get("phase") not in ("tables", "reports"):
+        raise ValueError("Reply belongs to another build")
+    files = reply["files"]
+    allowed = {REVIEW, "after-run.md", "disagreements.md"} if reply["phase"] == "reports" else set(TABLES + REPORTS)
+    if not files.keys() <= allowed or (reply["phase"] == "tables" and not set(TABLES) <= files.keys()):
+        raise ValueError("Unexpected or incomplete build")
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        paths = []
+        for name, item in files.items():
+            path = Path(folder) / name
+            box.receive(item, path)
+            paths.append(path)
+        tables = [p for p in paths if p.suffix == ".lua"]
+        errors = []
+        verify()
+        with table_install.publish(paths, work, verify, errors), table_install.publish(
+                tables, work.parent, verify, errors):
+            if tables:
+                ok, note = table_install.install_tables(sv, tables, verify, errors)
+                if not ok:
+                    raise OSError(note)
+
+
+def submit(box, request, sources, work, verify):
+    from pipeline import client_checks, snapshot_archive
+
+    copy = work / "save-copy"
+    copy.mkdir(exist_ok=True)
+    sv = sources["save/" + SAVE]
+    with table_install.publish([sv], copy, verify):
+        saved = str(copy / SAVE)
+        db = snapshot_archive.load(saved)
+        client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)
+    inputs = dict(sources)
+    for group, folder, names in (("auto", work, SEEDS), ("history", copy, ARCHIVES)):
+        for name in names:
+            if (folder / name).is_file():
+                inputs[group + "/" + name] = folder / name
+    files = {name: box.send(path) for name, path in inputs.items()}
+    verify()
+    box.write("request", dict(request, files=files))
+
+
+def stage(box, files, root):
+    if "save/" + SAVE not in files or not any(k.startswith(("logs/", "archive/")) for k in files):
+        raise ValueError("Missing save or logs")
+    for name, item in files.items():
+        box.receive(item, input_path(root, name))
+    game = root / "game"
+    for group in ("logs", "archive"):
+        for path in (game / group).glob("*WoWCombatLog-*.txt"):
+            if fpl_logs.LOG_NAME.fullmatch(path.name) and group + "/" + path.name not in files:
+                path.unlink()
+    work = root / "inputs" / "auto"
+    for group, folder, names in (("auto", work, SEEDS), ("history", work / "save-copy", ARCHIVES)):
+        for name in names:
+            if group + "/" + name not in files:
+                (folder / name).unlink(missing_ok=True)
+    paths = dict(forever_root=str(game), saved_variables=str(input_path(root, "save/" + SAVE)),
+                 combat_logs_dir=str(game / "logs"), combat_log_archive=str(game / "archive"))
+    write_atomic(root / "config" / "local.yaml", json.dumps(dict(paths=paths)))
+    return work
+
+
+def checkout(root, sandbox):
+    """Copy only the installed revision's build code, never executable files from the shared folder."""
+    import zipfile
+
+    sandbox.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=sandbox) as temp:
+        archive = Path(temp) / "source.zip"
+        subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), "HEAD", "pipeline", "model",
+                        "config", "addon"], cwd=root, check=True, capture_output=True, stdin=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        with zipfile.ZipFile(archive) as files:
+            files.extractall(sandbox)
+
+
+def configure_paths(root, work):
+    # Some readers pass an explicit constants file and skip config/local.yaml.
+    import yaml
+
+    constants = root / "config" / "constants.yaml"
+    data = yaml.safe_load(constants.read_text(encoding="utf-8"))
+    data["paths"].update(json.loads((root / "config" / "local.yaml").read_text(encoding="utf-8"))["paths"])
+    write_atomic(constants, yaml.safe_dump(data, sort_keys=False))
+    work.mkdir(parents=True, exist_ok=True)
+    for name in (*TABLES, *REPORTS, "after-run.md", "disagreements.md"):
+        (work / name).unlink(missing_ok=True)
+    (work.parent / REVIEW).unlink(missing_ok=True)
+
+
+def run_step(root, script, option, workers):
+    from pipeline import child_process
+
+    env = dict(os.environ, FPL_SIM_WORKERS=str(workers), PYTHONHASHSEED="0", PYTHONIOENCODING="utf-8")
+    # Two hours per job allows several steps to reach the existing 15 minute limit.
+    python = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)
+    result = child_process.run([python, str(root / "pipeline" / script), option],
+                               7200, cwd=root, env=env, creationflags=child_process.NO_WINDOW)
+    write_atomic(root / (script + ".log"), result.stdout + result.stderr)
+    result.check_returncode()
+
+
+def build(box, request, root, workers, verify):
+    sandbox = root / "inputs" / "paired" / "build" / hashlib.sha256(request["code"].encode()).hexdigest()[:20]
+    checkout(root, sandbox)
+    work = stage(box, request["files"], sandbox)
+    configure_paths(sandbox, work)
+    identity = {key: request[key] for key in ("player", "builder", "job", "code")}
+    verify()
+    run_step(sandbox, "fpl_refresh.py", "--no-deploy", workers)
+    verify()
+    if not all((work / name).is_file() for name in TABLES):
+        raise subprocess.CalledProcessError(1, "Incomplete paired tables")
+    files = {name: box.send(work / name) for name in TABLES}
+    files.update({name: box.send(work / name) for name in REPORTS if (work / name).is_file()})
+    box.write("tables", dict(identity, phase="tables", files=files))
+    run_step(sandbox, "after_run.py", "--auto", workers)
+    verify()
+    reports = [work.parent / REVIEW, work / "after-run.md", work / "disagreements.md"]
+    box.write("reports", dict(identity, phase="reports",
+                              files={p.name: box.send(p) for p in reports if p.is_file()}))
+
+
+def paths_for_player():
+    from pipeline import combatlog_lines
+
+    return combatlog_lines.read_constants()["paths"]
+
+
+def player_tick(box, identity, paths, work, previous, verify):
+    from pipeline import service_health
+
+    sources, version = inventory(paths)
+    # The live combat log grows every pull. Like the local watcher, request one build per saved character.
+    save_version = table_install.file_version(sources["save/" + SAVE])
+    job = hashlib.sha256(canonical([identity, save_version])).hexdigest()
+    request = dict(identity, job=job)
+    sv = paths["saved_variables"]
+
+    def current():
+        verify()
+        if inventory(paths)[1] != version:
+            raise OSError("Player inputs changed")
+
+    try:
+        sent = box.read("request")
+    except FileNotFoundError:
+        sent = {}
+    if not matches(request, sent):
+        if previous != version:
+            return version, "Waiting for stable inputs"
+        submit(box, request, sources, work, current)
+        return version, "Waiting for the builder"
+    for phase in ("tables", "reports"):
+        marker = work / ("paired-" + phase + ".txt")
+        if marker.exists() and marker.read_text(encoding="utf-8") == job:
+            continue
+        try:
+            reply = box.read(phase)
+        except FileNotFoundError:
+            reply = {}
+        if not matches(request, reply) or reply.get("phase") != phase:
+            return version, "Waiting for " + phase
+        def still_saved():
+            verify()
+            if table_install.file_version(sv) != save_version:
+                raise OSError("A newer save is waiting")
+
+        accept(box, request, reply, work, sv, still_saved)
+        if phase == "tables":
+            service_health.build_outcome(work, sv, True, [], True)
+        write_atomic(marker, job)
+    return version, "Tables and reports received"
+
+
+def builder_tick(box, identity, root, workers, verify):
+    request = box.read("request")
+    if any(request.get(k) != value for k, value in identity.items()):
+        return "Waiting for matching roles and code"
+    try:
+        if matches(request, box.read("reports")) and matches(request, box.read("tables")):
+            return "Build complete"
+    except FileNotFoundError:
+        pass
+
+    def current():
+        verify()
+        if not matches(request, box.read("request")):
+            raise OSError("A newer request is waiting")
+
+    build(box, request, root, workers, current)
+    return "Build complete"
+
+
+def watch(config, interval, code_revision):
+    import time
+
+    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
+
+    raw = config.read_bytes()
+    settings = json.loads(raw)
+    key = bytes.fromhex(settings["key"])
+    if len(key) != 32:
+        raise ValueError("Pairing requires a 32-byte key")
+    box = Exchange(Path(settings["folder"]), key)
+    role = settings["role"]
+    if role not in ("player", "builder") or settings["player"] == settings["builder"]:
+        raise ValueError("Invalid paired roles")
+    if settings[role].casefold() != os.environ["COMPUTERNAME"].casefold():
+        raise ValueError("Wrong PC for this role")
+    root = config.parents[2]
+    work = root / "inputs" / "auto"
+    status = work / "paired-status.txt"
+    previous = None
+    failed = None
+    while config.exists() and config.read_bytes() == raw:
+        try:
+            with checkout_lock(work):
+                code = code_revision()
+                if not code or builds_held(work):
+                    raise RefreshBusy("Waiting for code update")
+                identity = dict(player=settings["player"], builder=settings["builder"], code=code)
+
+                def verify():
+                    if config.read_bytes() != raw or code_revision() != code or builds_held(work):
+                        raise OSError("Pairing or build revision changed")
+
+                if role == "player":
+                    previous, message = player_tick(box, identity, paths_for_player(), work, previous, verify)
+                else:
+                    job = box.read("request")["job"]
+                    if failed == job:
+                        message = "Build failed. Check the paired build logs before restarting the watcher."
+                    else:
+                        try:
+                            message = builder_tick(box, identity, root, settings["workers"], verify)
+                        except subprocess.SubprocessError:
+                            failed = job
+                            raise
+        except (OSError, ValueError, EOFError, RefreshBusy, subprocess.SubprocessError) as exc:
+            message = str(exc)
+        if not status.exists() or status.read_text(encoding="utf-8") != message:
+            write_atomic(status, message)
+        time.sleep(interval)
