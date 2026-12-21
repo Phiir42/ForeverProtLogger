@@ -94,6 +94,14 @@ class ChainTest(unittest.TestCase):
         same = self.chain.play(base=base, anchor=base)
         self.assertTrue(all(x is y for a, b in zip(same, base) for x, y in zip(a, b)))
 
+    def test_a_pull_is_reused_only_at_the_same_opening(self):
+        """Half a mana can decide whether a cast is affordable, so a base pull whose opening differs at all is replayed
+        (review of PR 460)."""
+        base = self.chain.play()
+        moved = [[rm.Opened(o.open + 0.5, o.wait, o.measures, o.carry, o.by_source) for o in row] for row in base]
+        again = self.chain.play(base=moved)
+        self.assertFalse(any(x is y for a, b in zip(again, moved) for x, y in zip(a, b)))
+
     def test_kept_mana_stops_at_a_full_bar_and_a_shortfall_at_empty(self):
         top = self.cases[0].setup.char["MANA"]
         full = [case("2026-12-18T19:40:00", top, []), case("2026-12-18T19:40:20", top - 10, [])]

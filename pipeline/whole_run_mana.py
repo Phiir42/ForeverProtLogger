@@ -64,7 +64,9 @@ def _cell(pair, base, pct=False, scale=1.0, fmt="+.0f"):
         return "-"
     value, se = pair
     if pct:
-        return "-" if not base else f"{100 * value / base:+.1f}% ± {100 * (se or 0) / base:.1f}"
+        if not base:
+            return "-"
+        return f"{100 * value / base:+.1f}%" + ("" if se is None else f" ± {100 * se / base:.1f}")
     return format(scale * value, fmt) + ("" if se is None else f" ± {format(scale * se, fmt.lstrip('+'))}")
 
 

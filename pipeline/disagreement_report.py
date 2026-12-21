@@ -416,19 +416,28 @@ def recurring_lines(runs):
              ""]
     repeats = sorted(((k, v) for k, v in seen.items() if len(v) >= 2), key=lambda kv: -len(kv[1]))
     if repeats:
-        lines += ["| Pull size | Disagreement | Runs | Verdicts | Threat, each run |", "|---|---|---:|---|---|"]
+        lines += ["| Pull size | Disagreement | Runs | Verdicts | Threat over each whole run |",
+                  "|---|---|---:|---|---|"]
         for (band, kind, yours, advice), found in repeats:
             what = (f"nothing → {advice}" if kind == "idle" else f"{yours} → nothing" if kind == "extra"
                     else f"{yours} → {advice}")
             verdicts = Counter(p["verdict"] for _, p in found)
             lines.append(f"| {band} | {what} | {len(found)} | "
                          + ", ".join(f"{v} {n}" for v, n in verdicts.most_common()) + " | "
-                         + ", ".join(_pct(p["effect"]["threat"], p["base"]["threat"]) for _, p in found) + " |")
+                         + ", ".join(_whole_threat(p) for _, p in found) + " |")
         lines.append("")
     else:
         lines += ["No disagreement has appeared in more than one run yet.", ""]
     lines += consistent_ratio_lines(runs)
     return lines
+
+
+def _whole_threat(p):
+    """A stored pattern's threat change over its whole run, or on its own pulls for a run file without it."""
+    run = p.get("run") if isinstance(p.get("run"), dict) else None
+    if run and isinstance(run.get("effect"), dict) and isinstance(run.get("base"), dict):
+        return _pct(run["effect"].get("threat") or 0.0, run["base"].get("threat") or 0.0)
+    return _pct(p["effect"]["threat"], p["base"]["threat"]) + " (its pulls)"
 
 
 def _is_pattern(p):

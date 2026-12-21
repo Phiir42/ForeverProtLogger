@@ -38,8 +38,8 @@ ps = cr.ps
 RESERVE = pa.RESERVE
 DRINK = pa.DRINK
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
-SAME = 1.0              # mana; a chain whose opening is this close to the base chain's replays that pull as the base
-                        # did (a judgement: under a Judgement's tenth, it saves replaying every later pull)
+SAME = 1e-9             # mana; a chain whose opening equals the base chain's replays that pull as the base did (the
+                        # same seed and state); any larger gap could move a cast across its mana cost
 MEASURES = ("survival", "lowest", "taken", "threat", "dealt")
 
 
@@ -149,7 +149,7 @@ class Chain:
         one-pull replay) unless drinking lifts it. absolute: carry the replay's own mana instead (check).
 
         base: an earlier play() with the same drink and anchor, whose pull is reused where the opening is within
-        SAME of its own and the pull is not in `edited` (nor in casts or policies)."""
+        SAME of its own (the same) and the pull is not in `edited` (nor in casts or policies)."""
         casts, policies = casts or {}, policies or {}
         changed = set(edited) | set(casts) | set(policies)
         out = []

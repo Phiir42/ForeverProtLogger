@@ -328,6 +328,15 @@ class ReportTest(unittest.TestCase):
         text = "\n".join(dr.recurring_lines([doc, dict(doc, session="2026-12-19T19:00:00")]))
         self.assertIn("| 1 attacker | nothing → Holy Shield | 2 |", text)
         self.assertIn("Holy Shield 1.30, 1.30", text)
+        self.assertIn("+6% (its pulls), +6% (its pulls)", text)        # run files without the whole run
+        it["run"] = run_effect(dict(threat=-2500.0))
+        text = "\n".join(dr.recurring_lines([doc, dict(doc, session="2026-12-19T19:00:00")]))
+        self.assertIn("| -5%, -5% |", text)                         # the whole-run threat beside its verdicts
+
+    def test_one_trial_shows_no_uncertainty(self):
+        from pipeline import whole_run_mana as wm
+        self.assertEqual(wm._cell([500.0, None], 10000.0, pct=True), "+5.0%")
+        self.assertEqual(wm._cell([500.0, 100.0], 10000.0, pct=True), "+5.0% ± 1.0")
 
 
 class RecurringTest(unittest.TestCase):
