@@ -132,6 +132,27 @@ class RecordedWindows(unittest.TestCase):
         self.assertEqual(events(trace, replace(setup(), judgement_return=(0.33, 0.2)), fixed=True),
                          ((4, 25), (6, 10)))
 
+    def test_logged_returns_show_a_sanctified_rank_taken_after_the_record(self):
+        """A rank-2 return (40% of Seal of Fury's cost) raises a rank-1 setup to rank 2 and rolls the returns
+        instead of copying them; a rank-1 return or none leaves it."""
+        from pipeline import replay_mana
+        s = replace(setup(), judgement_return=(0.33, 0.2))
+        fury = s.spells[ps.FURY].cost
+        two = dict(casts=[], carry_in=dict(auras=[]), aura_events=[],
+                   mana_changes=[dict(t=4, name="Sanctified Judgement", amount=round(0.4 * fury))])
+        one_ = dict(two, mana_changes=[dict(t=4, name="Sanctified Judgement", amount=round(0.2 * fury))])
+        self.assertEqual(replay_mana.sanctified_rank(two, s), 2)
+        self.assertEqual(replay_mana.sanctified_rank(one_, s), 1)
+        self.assertEqual(replay_mana.sanctified_rank(dict(two, mana_changes=[]), s), 0)
+        enc = ps.Encounter(mobs=mobs(1), max_seconds=10, mana_events=((4, 99.0),))
+        raised, enc2 = replay_mana.at_sanctified_rank(two, s, enc, 2)
+        self.assertEqual(raised.judgement_return, (0.66, 0.4))
+        self.assertEqual(enc2.mana_events, ())
+        self.assertEqual(replay_mana.at_sanctified_rank(two, s, enc, 1), (s, enc))
+        # A setup without the talent that the log shows at rank 1 starts rolling it.
+        plain, _ = replay_mana.at_sanctified_rank(one_, setup(), enc, 1)
+        self.assertEqual(plain.judgement_return, (0.33, 0.2))
+
     def test_own_judgement_windows(self):
         jow = "Judgement of Wisdom"
         trace = dict(carry_in=dict(auras=[dict(name=jow, target="a", remaining=5.0)]),

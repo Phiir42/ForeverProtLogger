@@ -48,6 +48,40 @@ def _modeled_gains(trace, setup, fixed):
     return modeled_gains, own_judged
 
 
+# Sanctified Judgement by rank (Wowhead /forever spell 1311074): chance 33%, 66%, 100%; 20% of the judged seal's
+# cost per rank. The same values as talent_effects and pull_replay.with_saved_talents use.
+SANCTIFIED_CHANCE = (0.0, 0.33, 0.66, 1.0)
+SANCTIFIED_SHARE = 0.2
+
+
+def sanctified_rank(trace, setup):
+    """The highest Sanctified Judgement rank the pull's logged returns show: each return over 20% of a seal's cost
+    in the setup, where one seal gives a whole rank within 0.1 (a return of 61 with Seal of Fury at 153 is rank 2).
+    0 without a return. A talent point taken between two COMBATANT_INFO records shows here before the next record:
+    the 18 December Sunken Temple log returned rank-2 amounts from its 16th pull, 26 pulls before its record."""
+    costs = [setup.spells[name].cost for name in ps.SEALS if name in setup.spells and setup.spells[name].cost > 0]
+    best = 0
+    for e in trace["mana_changes"]:
+        if e["name"] != SANCTIFIED or e["amount"] <= 0:
+            continue
+        for cost in costs:
+            r = e["amount"] / (SANCTIFIED_SHARE * cost)
+            if abs(r - round(r)) <= 0.1 and 1 <= round(r) < len(SANCTIFIED_CHANCE):
+                best = max(best, round(r))
+                break
+    return best
+
+
+def at_sanctified_rank(trace, setup, encounter, rank):
+    """The setup and encounter with Sanctified Judgement at `rank` where that is above the setup's own, the logged
+    returns then rolled instead of copied (recorded_mana_events). Unchanged otherwise."""
+    current = round(setup.judgement_return[1] / SANCTIFIED_SHARE) if setup.judgement_return[0] else 0
+    if rank <= current:
+        return setup, encounter
+    setup = replace(setup, judgement_return=(SANCTIFIED_CHANCE[rank], SANCTIFIED_SHARE * rank))
+    return setup, replace(encounter, mana_events=recorded_mana_events(trace, setup))
+
+
 def recorded_mana_events(trace, setup, *, fixed=False):
     """Logged mana changes the replay must supply. The fixed diagnostic uses every net return."""
     # Lay on Hands drains the caster before restoring mana to the recipient.

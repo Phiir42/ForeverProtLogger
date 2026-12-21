@@ -592,6 +592,10 @@ class Rules(unittest.TestCase):
         r = one(s, enc, ps.Start(mana=1000, seal=None), casts=ps.afford_casts(casts, s, 20))
         self.assertIn(ps.JUDGE, [n for _, n in r.casts])
         self.assertFalse(any(what.startswith("skipped") for _, _, what in r.issues))
+        # The same when the sheet lists the seal's price, as it does for the ranks you know.
+        priced = replace(s, spells=dict(s.spells, **{"Seal of Righteousness": s.spells[ps.FURY]}))
+        r = one(priced, enc, ps.Start(mana=1000, seal=None), casts=ps.afford_casts(casts, priced, 20))
+        self.assertIn(ps.JUDGE, [n for _, n in r.casts])
         # A Seal of Fury after it replaces it, as one seal replaces another in game.
         later = one(s, enc, ps.Start(mana=1000, seal=None),
                     casts=ps.afford_casts(casts[:1] + [(2.0, ps.FURY, None)], s, 20))
