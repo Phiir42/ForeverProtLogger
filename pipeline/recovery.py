@@ -411,9 +411,10 @@ def gap_parts(gap, rates, addon=None, pool=None):
     if addon is None:
         drink = dict(evidence="no record", seconds=None, mana=None, low=None, high=None)
     else:
+        # Without the snapshot's rates regeneration is unknown, so no drink gets a rate of its own (None).
         def between(t0, t1):
-            return regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends) if rates else 0.0
-        drink = recovery_drinks.attribute(addon, a.t, b.t, between, gap.gain_times, pool,
+            return regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends)
+        drink = recovery_drinks.attribute(addon, a.t, b.t, between if rates else None, gap.gain_times, pool,
                                           room=net - logged + costs)
     other = rest - (drink["mana"] or 0.0)
     return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drink["mana"],
@@ -643,7 +644,9 @@ def _still_addon(a):
 
 def _regen_fn(gap, rates):
     spends = [c[0] for c in gap.casts if c[2] > 0]
-    return lambda t0, t1: regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends) if rates else 0.0
+    if not rates:
+        return None     # regeneration unknown: no drink rate from this gap
+    return lambda t0, t1: regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends)
 
 
 def _party_readable(a):
@@ -779,7 +782,7 @@ def drinking_lines(result, addon, with_parts):
     evidence = Counter(r["parts"]["drink_evidence"] for r in with_parts)
     kinds = Counter((e.kind, e.how) for e in mine)
     lines += [f"- What the addon could see of your drinking, per gap with readings: "
-              f"{', '.join(f'{k} {n}' for k, n in sorted(evidence.items()))} (none: auras readable and no drink; "
+              f"{', '.join(f'{k} {n}' for k, n in sorted(evidence.items())) or 'no gap with readings'} (none: auras readable and no drink; "
               "measured: every drink had its own rate; pooled: some borrowed their spell and level's median; "
               "unmeasured: a drink with no rate, its mana left in `other`; hidden: auras unreadable).",
               f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
@@ -797,10 +800,11 @@ def drinking_lines(result, addon, with_parts):
         groups[(r["spell"], r["level"])].append(r)
     for (spell, level), rs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
         own = [r["drink"] for r in rs]
-        highs = [r["high"] for r in rs if r["high"] is not None]
+        # A drink without an upper bound counts as unbounded, so the median bound stays open when most are.
+        high = statistics.median([math.inf if r["high"] is None else r["high"] for r in rs])
         tip = TOOLTIP.get(spell)
         low = statistics.median([r["low"] for r in rs])
-        bounds = f"{low:.1f} to {statistics.median(highs):.1f}" if highs else f"{low:.1f} or more"
+        bounds = f"{low:.1f} to {high:.1f}" if math.isfinite(high) else f"{low:.1f} or more"
         lines.append(f"| {spell} | {level if level is not None else '?'} | {len(rs)} | {statistics.median(own):.1f} | "
                      f"{min(own):.1f} to {max(own):.1f} | {bounds} | {statistics.median([r['total'] for r in rs]):.1f} "
                      f"| {f'{tip[0]:.1f} ({tip[1]})' if tip else ''} |")

@@ -172,6 +172,20 @@ class ExchangeTests(unittest.TestCase):
         with patch.object(Path, "unlink", unlink):
             self.transfer(case="recovery-stuck")
 
+    def test_recovery_files_whose_details_cant_be_read_never_stop_a_build(self):
+        from unittest.mock import patch
+        real = Path.is_file
+
+        def is_file(path):
+            import sys
+            # Denied where the paired build asks; the test's own setup and the recovery modules still read it.
+            if path.name in pair.OPTIONAL and sys._getframe(1).f_code.co_filename == pair.__file__:
+                raise PermissionError("access denied")
+            return real(path)
+
+        with patch.object(Path, "is_file", is_file):
+            self.transfer(case="recovery-denied")
+
     def test_a_truncated_recovery_report_never_stops_the_tables(self):
         self.transfer(case="recovery-truncated")
 
@@ -233,7 +247,7 @@ class ExchangeTests(unittest.TestCase):
             (work / "weight-errors.json").write_text('{"runs":12}')
         from pipeline import recovery_archive
         record = {"id": 7, "start": 1000.0, "stop": 1020.0, "recovery": {"v": 1, "why": "pull", "ended": 30}}
-        if case in ("recovery", "recovery-locked", "recovery-missing"):
+        if case in ("recovery", "recovery-locked", "recovery-missing", "recovery-denied"):
             # The player's archive holds a record whose pull the save no longer has.
             (work / "save-copy").mkdir(parents=True)
             recovery_archive.update(str(work / "save-copy" / pair.SAVE), {"pulls": [record]})
@@ -335,12 +349,12 @@ class ExchangeTests(unittest.TestCase):
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
         self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
-        if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated"):
+        if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated", "recovery-denied"):
             self.assertFalse((work / "recovery.md").exists())
         elif case and case.startswith("recovery"):
             self.assertEqual((work / "recovery.md").read_text(), "recovery report")
             self.assertEqual((work / "recovery.json").read_text(), '{"rows": []}')
-        if case == "recovery-locked":
+        if case in ("recovery-locked", "recovery-denied"):
             self.assertNotIn("history/" + pair.RECOVERY, self.box.read("request")["files"])
         if case == "recovery":
             # The builder keeps the player's history, for the day it becomes the PC played on.

@@ -270,13 +270,19 @@ def submit(box, request, sources, work, verify):
     inputs.update({"reference/" + path.name: path for path in references(work.parent)})
     for group, folder, names in (("auto", work, SEEDS), ("history", copy, ARCHIVES)):
         for name in names:
-            if (folder / name).is_file():
+            # Asking whether a recovery file is there can itself fail (access denied); it then stays out.
+            if quietly(_require_file, folder / name) if name in OPTIONAL else (folder / name).is_file():
                 inputs[group + "/" + name] = folder / name
     files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()
              if Path(name).name not in OPTIONAL}
     files.update(send_optional(box, {name: path for name, path in inputs.items() if Path(name).name in OPTIONAL}))
     verify()
     box.write("request", dict(request, files=files))
+
+
+def _require_file(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
 
 
 def send_optional(box, paths, group="request"):
@@ -424,7 +430,7 @@ def build(box, request, root, workers, verify):
     if not all((work / name).is_file() for name in REQUIRED):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
     files = {name: box.send(work / name, "tables") for name in TABLES + REPORTS + SEEDS
-             if (work / name).is_file() and name not in OPTIONAL}
+             if name not in OPTIONAL and (work / name).is_file()}
     files.update(send_optional(box, {name: work / name for name, version in earlier.items()
                                      if table_install.file_version(work / name) not in (None, version)}, "tables"))
     files.update(changed_files(box, request, work, "tables", EXPORT))

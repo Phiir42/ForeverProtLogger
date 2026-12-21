@@ -19,7 +19,8 @@
 - Drinking in a gap is the drink's own rate over the drink's own seconds, measured from the mana ladder's step-ups
   inside the episode less the regeneration and logged gains in the same span, with bounds from the check times
   (`pipeline/recovery_drinks.py`). A drink without two step-ups takes the median rate of that drink at that level
-  when one is measured and is otherwise unmeasured. Gaps with hidden aura reads are counted apart, not as no
+  when one is measured and is otherwise unmeasured; so does a drink in a gap without the snapshot's regeneration
+  rates, or in a record with a hidden ladder answer. Gaps with hidden aura reads are counted apart, not as no
   drinking, and `recovery.without_drinks` returns nothing for them. The report lists rates by drink and level.
 - The self-check "Power updates while drinking" says whether `UNIT_POWER_FREQUENT` fired during your drinks. The
   report shows the update counts and does not treat them as drink ticks.

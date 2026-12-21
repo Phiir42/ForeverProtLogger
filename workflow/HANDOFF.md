@@ -22,7 +22,9 @@ addon's party records arrive. The whole-run drinking study (`mana_strategies.py 
 `recovery.json`; feeding it measured gaps should take the drink part out of the openings
 (`recovery.without_drinks`, which returns nothing for gaps with hidden auras or an unmeasured drink, so those gaps
 must stay out of a measured comparison). The archive (`recovery-archive.json.xz`) starts from the pulls still in the
-save when it is first written; pulls that had already left the save are not recoverable.
+save when it is first written; pulls that had already left the save are not recoverable. Two processes that update the archive at
+the same moment (the background refresh and `recovery_report.py`) can each replace the other's write; a record lost
+that way returns at the next update while its pull is still in the save, so the archive takes no lock.
 
 ## Your play against the advice, 20 December 2026 (PR 456)
 

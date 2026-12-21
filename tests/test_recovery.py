@@ -61,6 +61,10 @@ def measured_drink(g, start=20.0, rise_at=(27.0, 47.0)):
     return ep, record([ep], [100, 400, 700, 1000, 1300], steps, ticks)
 
 
+class SimpleGap:
+    end = 0.0
+
+
 def log_text():
     """Two pulls in Zul'Farrak with a 60 s gap. You end the first pull at 400 mana and open the next at 1,900, with a
     Cannibalize gain of 200 and a cast in the gap; the priest heals you at the end (1,000) and at the start (2,800)."""
@@ -126,6 +130,13 @@ class Scan(unittest.TestCase):
         self.assertEqual((r.total, r.drink, r.crossings), (30.0, 28.0, 2))
         self.assertLess(r.low, r.drink)
         self.assertGreater(r.high, r.drink)
+        # Without the snapshot's regeneration the drink's own share is unknown, not the whole rise.
+        self.assertEqual(rc.gap_parts(g, None, rec)["drink_evidence"], "unmeasured")
+
+    def test_unbounded_drinks_keep_the_median_bound_open(self):
+        rates = [dict(spell=1135, level=55, drink=30.0, low=25.0, high=h, total=32.0) for h in (None, None, 40.0)]
+        text = rc.report({"rows": [], "addon": [rc.asdict(measured_drink(SimpleGap)[1])], "drink_rates": rates})
+        self.assertIn("25.0 or more", text)
 
     def test_hidden_auras_are_missing_not_zero(self):
         [g] = rc.scan(self.path, ME)

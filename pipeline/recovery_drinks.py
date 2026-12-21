@@ -58,10 +58,11 @@ def crossings(gap, since, until):
 
 
 def episode_rate(gap, episode, regen=None, gains=()):
-    """Rate for one of your drink episodes, or None without two crossings that rise in cost. regen(t0, t1) gives the
-    regeneration in mana over that time; gains are (time, amount) logged gains."""
+    """Rate for one of your drink episodes, or None without two crossings that rise in cost or without regen.
+    regen(t0, t1) gives the regeneration in mana over that time (None: unknown); gains are (time, amount) logged
+    gains."""
     found = crossings(gap, episode.start, episode.stop)
-    if len(found) < 2:
+    if len(found) < 2 or regen is None:
         return None
     (t0, p0, c0), (t1, p1, c1) = found[0], found[-1]
     rise = c1 - c0
