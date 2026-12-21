@@ -409,11 +409,31 @@ class AddonRecords(unittest.TestCase):
         self.assertEqual(rc.drink_seconds(eps, since=5, until=15), 10)
 
 
+class DrinkBounds(unittest.TestCase):
+    def test_a_spend_before_the_window_keeps_the_five_second_rule(self):
+        # Spent at 8: full regeneration only from 12.6 (8 + 5 - 0.4), not from 10.
+        self.assertAlmostEqual(rc.regeneration(20.0, 2.0, 10.0, 20.0, None, [8.0]), 2.0 * 10 + 18.0 * (20 - 12.6))
+
+    def test_bounds_take_out_regeneration_over_their_own_intervals(self):
+        from types import SimpleNamespace
+        from pipeline import recovery_drinks as rd
+        gap = SimpleNamespace(ladder=[100, 400, 700, 1000], ticks=[1, 3, 5, 7, 9, 11],
+                              steps=[(0, 1), (3, 2), (9, 3)], level=50)
+        r = rd.episode_rate(gap, rc.Episode(0, 1135, "drink", 0, 30, 12, "finished"), lambda a, b: 10.0 * (b - a))
+        # Mana was under 400 at 1 and under 700 at 7: at least 300 rose over 1..9, at most 300 over 3..7.
+        self.assertAlmostEqual(r.low, (300 - 80) / 8)
+        self.assertAlmostEqual(r.high, (300 - 40) / 4)
+
+
 class Report(unittest.TestCase):
     def test_empty_and_full(self):
         text = rc.report({"rows": [], "addon": []})
         self.assertIn("No record in a dungeon gap yet", text)
         self.assertIn("no data", text)
+        hidden = rc.asdict(record(reads={"aura_plain": 0, "aura_hidden": 3}))
+        text = rc.report({"rows": [], "addon": [hidden]})
+        self.assertNotIn("No record in a dungeon gap yet", text)
+        self.assertIn("hidden 1", text)
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "WoWCombatLog-121326_210000.txt"
             path.write_text(log_text(), encoding="utf-8")

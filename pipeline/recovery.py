@@ -218,11 +218,13 @@ def edges(readings, end, start, late=0.0):
 
 def regeneration(rate_total, rate_casting, since, until, last_spend, spends=()):
     """Mana from regeneration between `since` and `until` (epoch): rate_casting throughout, rate_total outside the
-    five-second rule after `last_spend` and after each of `spends` (epochs of costed casts inside the interval),
-    SPIRIT_LEAD early as in the pull simulator."""
+    five-second rule after the latest of `last_spend` and `spends` at or before `since`, and after each of `spends`
+    inside the interval (epochs of costed casts), SPIRIT_LEAD early as in the pull simulator."""
     if until <= since:
         return 0.0
-    total, t, last = 0.0, since, last_spend
+    # A spend shortly before the interval still holds the five-second rule inside it.
+    last = max([x for x in spends if x <= since] + ([last_spend] if last_spend is not None else []), default=None)
+    total, t = 0.0, since
     for at in sorted(x for x in spends if since < x < until) + [until]:
         rule_end = (last + FIVE_S - SPIRIT_LEAD) if last is not None else -math.inf
         total += rate_casting * (at - t) + (rate_total - rate_casting) * max(0.0, at - max(t, rule_end))
@@ -766,8 +768,14 @@ def drinking_lines(result, addon, with_parts):
         lines.append(f"- {damaged} damaged record{'s' if damaged != 1 else ''} left out.")
     eps = [e for a in addon for e in a.episodes]
     mine = [e for e in eps if e.member == 0]
-    if not eps:
+    if not addon:
         return lines + ["- No record in a dungeon gap yet: the addon records drinks from 0.5.155 on.", ""]
+    if not eps:
+        from pipeline import recovery_drinks
+        seen = Counter(recovery_drinks.evidence(a) for a in addon)
+        return lines + [f"- No drink or food in the {len(addon)} dungeon gap record{'s' if len(addon) != 1 else ''}: "
+                        f"auras readable {seen['readable']}, hidden {seen['hidden']} (a hidden gap's drinks are "
+                        "unknown, not absent).", ""]
     evidence = Counter(r["parts"]["drink_evidence"] for r in with_parts)
     kinds = Counter((e.kind, e.how) for e in mine)
     lines += [f"- What the addon could see of your drinking, per gap with readings: "

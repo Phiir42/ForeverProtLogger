@@ -193,6 +193,9 @@ def inventory(paths):
 
 REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md", "recovery.md",
            "recovery.json")
+# Recovery reports and history feed no table or advice: they travel beside the build, and a file that can't be read
+# or replaced is left as it was without stopping the tables.
+OPTIONAL = ("recovery.md", "recovery.json", RECOVERY)
 REVIEW = "RunReviewData.lua"
 
 
@@ -209,8 +212,16 @@ def accept(box, request, reply, work, sv, verify):
         raise ValueError("Unexpected or incomplete build")
     with tempfile.TemporaryDirectory(dir=work) as folder:
         groups: dict[Path, list[Path]] = {}
+        optional: list[Path] = []
         for name, item in files.items():
             path = Path(folder) / name
+            if name in OPTIONAL:
+                try:
+                    box.receive(item, path)
+                    optional.append(path)
+                except (OSError, ValueError):
+                    pass  # A damaged or missing report is left as it was; the next build sends it again.
+                continue
             box.receive(item, path)
             groups.setdefault((work / name).parent, []).append(path)
         tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
@@ -225,6 +236,12 @@ def accept(box, request, reply, work, sv, verify):
                 ok, note = table_install.install_tables(sv, tables, verify, errors)
                 if not ok:
                     raise OSError(note)
+        if optional:
+            try:
+                with table_install.publish(optional, work, verify):
+                    pass
+            except OSError:
+                pass
 
 
 def submit(box, request, sources, work, verify):
@@ -248,9 +265,22 @@ def submit(box, request, sources, work, verify):
         for name in names:
             if (folder / name).is_file():
                 inputs[group + "/" + name] = folder / name
-    files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()}
+    files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()
+             if Path(name).name not in OPTIONAL}
+    files.update(send_optional(box, {name: path for name, path in inputs.items() if Path(name).name in OPTIONAL}))
     verify()
     box.write("request", dict(request, files=files))
+
+
+def send_optional(box, paths, group="request"):
+    """Send the files that only feed the recovery report; one that can't be read is left out."""
+    files = {}
+    for name, path in paths.items():
+        try:
+            files[name] = box.send(path, group)
+        except OSError:
+            pass
+    return files
 
 
 def keep_recovery(saved, db):
@@ -372,7 +402,9 @@ def build(box, request, root, workers, verify):
     if not all((work / name).is_file() for name in REQUIRED):
         raise subprocess.CalledProcessError(1, "Incomplete paired tables")
     files = {name: box.send(work / name, "tables") for name in TABLES + REPORTS + SEEDS
-             if (work / name).is_file()}
+             if (work / name).is_file() and name not in OPTIONAL}
+    files.update(send_optional(box, {name: work / name for name in REPORTS if name in OPTIONAL
+                                     and (work / name).is_file()}, "tables"))
     files.update(changed_files(box, request, work, "tables", EXPORT))
     verify()
     box.write("tables", dict(identity, phase="tables", files=files))

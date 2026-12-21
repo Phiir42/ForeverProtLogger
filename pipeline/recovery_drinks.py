@@ -62,12 +62,16 @@ def episode_rate(gap, episode, regen=None, gains=()):
     rise = c1 - c0
     if rise <= 0 or t1 <= t0:
         return None
-    other = (regen(t0, t1) if regen else 0.0) + sum(n for t, n in gains if t0 < t <= t1)
+    def other(a, b):
+        return (regen(a, b) if regen else 0.0) + sum(n for t, n in gains if a < t <= b)
+
+    # Mana was under c0 at p0 and under c1 at p1, and at least c0 at t0 and c1 at t1: so more than the rise came in
+    # over (p0, t1] and less than it over (t0, p1], which bounds the rate whatever the crossings overshot.
     total = rise / (t1 - t0)
-    low = (rise - other) / (t1 - p0)
-    high = max(0.0, (rise - other) / (p1 - t0)) if p1 > t0 else None
+    low = (rise - other(p0, t1)) / (t1 - p0)
+    high = max(0.0, (rise - other(t0, p1)) / (p1 - t0)) if p1 > t0 else None
     return Rate(episode.spell, getattr(gap, "level", None), episode.seconds, episode.how, total, max(0.0, low),
-                high, max(0.0, (rise - other) / (t1 - t0)), len(found))
+                high, max(0.0, (rise - other(t0, t1)) / (t1 - t0)), len(found))
 
 
 def pooled(rates):

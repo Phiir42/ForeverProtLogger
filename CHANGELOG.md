@@ -10,8 +10,10 @@
   time, and the more complete record replaces the other. A damaged archive is moved aside and rebuilt from the
   save.
 - Paired builds send the recovery archive to the builder with the save and return `recovery.md` and
-  `recovery.json` with the tables; the archive the build adds to comes back with them. A failing recovery step
-  never stops the build.
+  `recovery.json` with the tables. The builder merges the player's archive into its own, so the history follows a
+  switch of the PC played on. These files travel outside the table transaction: one that can't be read, received or
+  replaced is left as it was, and a failing recovery step never stops the build or the tables' installation.
+- `recovery_report.py` reads and adds to the archive the background refresh keeps.
 - Drinking in a gap is the drink's own rate over the drink's own seconds, measured from the mana ladder's step-ups
   inside the episode less the regeneration and logged gains in the same span, with bounds from the check times
   (`pipeline/recovery_drinks.py`). A drink without two step-ups takes the median rate of that drink at that level

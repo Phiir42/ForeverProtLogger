@@ -55,7 +55,9 @@ def read(file) -> dict:
 
 
 def _write(file: Path, pulls: dict) -> None:
-    partial = file.with_name(file.name + ".part")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    # Named per process: the background refresh and recovery_report.py may write the same archive.
+    partial = file.with_name(f"{file.name}.{os.getpid()}.part")
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
         json.dump(dict(format=FORMAT, pulls=pulls), fh, separators=(",", ":"), sort_keys=True)
     os.replace(partial, file)

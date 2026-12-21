@@ -130,6 +130,32 @@ class ExchangeTests(unittest.TestCase):
     def test_recovery_reports_and_history_reach_the_player_and_follow_the_character(self):
         self.transfer(case="recovery")
 
+    def test_a_locked_recovery_archive_is_left_out_of_the_request(self):
+        from unittest.mock import patch
+        real = pair.Exchange.send
+
+        def locked(box, source, *args, **kwargs):
+            if Path(source).name == pair.RECOVERY:
+                raise PermissionError("locked by another process")
+            return real(box, source, *args, **kwargs)
+
+        with patch.object(pair.Exchange, "send", locked):
+            self.transfer(case="recovery-locked")
+
+    def test_an_unwritable_recovery_report_never_stops_the_tables(self):
+        from unittest.mock import patch
+        from pipeline import table_install
+        real = table_install.publish
+
+        def deny(files, dest, *args, **kwargs):
+            files = list(files)
+            if any(p.name == "recovery.md" for p in files):
+                raise PermissionError("recovery.md is open in another program")
+            return real(files, dest, *args, **kwargs)
+
+        with patch.object(table_install, "publish", deny):
+            self.transfer(case="recovery-unwritable")
+
     def test_a_failing_recovery_archive_never_stops_a_paired_build(self):
         from unittest.mock import patch
         with patch("pipeline.recovery_archive.update", side_effect=OSError("locked")), \
@@ -188,7 +214,7 @@ class ExchangeTests(unittest.TestCase):
             (work / "weight-errors.json").write_text('{"runs":12}')
         from pipeline import recovery_archive
         record = {"id": 7, "start": 1000.0, "stop": 1020.0, "recovery": {"v": 1, "why": "pull", "ended": 30}}
-        if case == "recovery":
+        if case in ("recovery", "recovery-locked"):
             # The player's archive holds a record whose pull the save no longer has.
             (work / "save-copy").mkdir(parents=True)
             recovery_archive.update(str(work / "save-copy" / pair.SAVE), {"pulls": [record]})
@@ -273,9 +299,13 @@ class ExchangeTests(unittest.TestCase):
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
         self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
-        if case and case.startswith("recovery"):
+        if case == "recovery-unwritable":
+            self.assertFalse((work / "recovery.md").exists())
+        elif case and case.startswith("recovery"):
             self.assertEqual((work / "recovery.md").read_text(), "recovery report")
             self.assertEqual((work / "recovery.json").read_text(), '{"rows": []}')
+        if case == "recovery-locked":
+            self.assertNotIn("history/" + pair.RECOVERY, self.box.read("request")["files"])
         if case == "recovery":
             # The builder keeps the player's history, for the day it becomes the PC played on.
             own = recovery_archive.pulls(str(builder / "inputs" / "auto" / "save-copy" / pair.SAVE), {})
