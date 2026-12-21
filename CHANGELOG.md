@@ -2,6 +2,14 @@
 
 ## 2026-12-21
 
+- Replays count Sanctified Judgement once: its returns are rolled by the simulator and no longer also copied from
+  the log. Its rank is the higher of the talent record and the rank the run's logged returns show, and Swift
+  Judgement also returns the seal's share. A seal the simulator gives no effect, such as Seal of Righteousness,
+  counts as the active seal for the Judgement after it and for a pull that opens under it. Gear scores change with
+  the mana these replays leave.
+- `pipeline/mana_error.py` splits the replay's mana at the end of each pull against the log into costs, returns,
+  logged gains and regeneration. `pipeline/mana_strategies.py` compares mana strategies (no reserves, keeping mana
+  for Holy Shield, Seal and Judgement of Wisdom, drinking) with the advice over every recorded run.
 - The disagreement analysis prices each pattern over the whole run (`pipeline/run_mana.py`): every pull replayed in
   order, each opening at its recorded mana plus the mana difference the change carries through regeneration and
   your logged mana changes between pulls. That replaces the bounded carry, and the mana a pattern spends is no

@@ -8,6 +8,54 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Mana inside a pull against the log, 21 December 2026
+
+`pipeline/mana_error.py` replays each pull of the 32 recorded runs with your casts and only what the mana pays for,
+from its recorded opening to the last mana reading the log confirms (the reading `forecast_accuracy.ending_mana`
+accepts), and splits the difference in mana there into costs, Shield Specialization, Wisdom, other modeled returns
+(talents and items), gains copied from the log, regeneration and what the bar's limits took. Laptop, 10 trials,
+`TZ=America/New_York`, `PYTHONHASHSEED=0`, 239 s. Mana is the replay less the log, mean per pull (mean absolute).
+
+The first version showed costs +127 a pull against regeneration -106, cancelling. The log lists a spell's native cost
+before Benediction and Holy Conduit, so the model's discounted costs looked low against it. Measured from the drops
+of mana at each cast that no other change shares (`mana_order.untied_costs`; the exact median per spell and native
+cost with at least two drops, else the spell's ratio, else the run's), the costs part is +11 and regeneration +9,
+and no spell's cost is off by 3% or more where it has three drops or more. Three faults were found and fixed:
+
+- Sanctified Judgement was counted twice. Its returns were copied from the log as recorded gains while the replay
+  also rolled them (+45 a pull in Sunken Temple). They are now left out of the copied gains when the replay rolls
+  them (`replay_mana._modeled_gains`).
+- The talent's rank came from the newest talent record before the pull, which can be taken after you changed
+  talents: in Sunken Temple the log's returns show rank 2 from pull 15 while the record says so only from pull 41.
+  The rank is now the higher of the record and the rank the run's logged returns imply (a return of 20% of a known
+  seal's cost per rank, `replay_mana.sanctified_rank`), and Swift Judgement also rolls the return (101 returns at
+  rank 2 against 120 Judgements and 26 Swift Judgements, 69%, against the talent's 66%). Rolled returns in the run
+  are now 6,333 mana against 6,357 logged; the run's row went from -73 (122) to -24 (109).
+- A seal the model gives no effect, such as Seal of Righteousness, didn't count as a seal, so every Judgement after
+  it was skipped for having none (139 in Wailing Caverns of 7 November). It now counts for the Judgement and for a
+  pull that opens under it; that run's row went from +65 to +1 (7), and "no active seal" left the replay's issues.
+
+| Runs | Pulls (of replayable) | Ending difference | Costs | Shield Specialization | Wisdom | Other modeled | Copied from the log | Regeneration | Limits |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| All 32 | 1,302 (1,306) | -3 (65) | +9 (11) | -12 (57) | -3 (7) | -18 (19) | +12 (13) | +8 (27) | 0 |
+| 1 attacker | 182 | -9 (26) | +0 (1) | -8 (16) | -1 (1) | +0 (2) | -0 (0) | -0 (15) | 0 |
+| 2-4 attackers | 448 | -6 (53) | +3 (4) | -8 (43) | -1 (6) | -3 (3) | +2 (2) | +2 (18) | 0 |
+| 5+ attackers | 424 | -7 (87) | +22 (22) | -22 (81) | -4 (10) | -38 (40) | +24 (26) | +11 (40) | 0 |
+| Single boss | 248 | +15 (80) | +6 (13) | -4 (70) | -3 (10) | -24 (25) | +17 (19) | +22 (33) | 0 |
+
+The ending mana is unbiased within a pull. The largest absolute part is Shield Specialization (57 a pull), whose
+returns depend on which swings are blocked; the replay blocks about 8% more swings than the log but returns 3% less
+mana, 22 a pull short on 5+ attackers, likely its 3 s internal cooldown against the timing of the blocks (not
+checked). "Other modeled" and "copied from the log" cancel: Lay on Hands drains all your mana, which the ledger
+records as a logged change while the model's own spend of it counts as a return. Regeneration is +22 a pull on
+single bosses and unexplained.
+
+Over whole runs (`whole_run_mana.py`, same commit, 448 s) 11 of 32 rows changed against PR 460, all within or near
+their error: Sunken Temple's advice over your casts went from +8.6% to +7.9% threat and -0.49 to -0.42 healer pools.
+Wailing Caverns of 7 November, now with its Judgements, carries -112 mana (112) from the log's openings on the
+replay's own mana, against -33 (64) before, while the error inside its pulls is +1 (7); the anchored comparisons
+don't use that carry.
+
 ## Your casts against the advice in Sunken Temple, 20 December 2026
 
 Run on the PC from the 18 December Sunken Temple log (65 pulls, levels 53 and 54, grouped with a healer) with
