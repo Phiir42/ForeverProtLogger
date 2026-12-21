@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import ability_formulas as af
 from model import forever_prot_weights_model as m
+from model import pull_init
 from model import pull_sim as ps
 from pipeline import recorded_sheet
 from pipeline import pull_replay as report
@@ -540,6 +541,57 @@ class Rules(unittest.TestCase):
         self.assertEqual([(n, what.split()[-1]) for _, n, what in r.issues],
                          [(ps.SHIELD, "cooldown"), (ps.SHIELD, "short"), (ps.GROUND, "cooldown"),
                           (ps.GROUND, "short"), ("Cleanse", "modeled")])
+
+    def test_an_affordable_replay_waits_for_mana_until_your_next_press_then_skips(self):
+        # 2 mana a second from MP5 and 15 from Spirit with no spend in the last five seconds: 117 mana at 1.0 s.
+        s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
+        start = ps.Start(mana=100, seal=None)
+        room = [(1.0, ps.FURY, None), (9.0, ps.STRIKE, None)]
+        forced = one(s, enc, start, casts=room)
+        self.assertEqual([(t, n) for t, n, _ in forced.issues], [(1.0, ps.FURY)])     # the default forces it
+        waited = one(s, enc, start, casts=ps.afford_casts(room, s, 20))
+        (t_fury, _), (t_strike, _) = waited.casts
+        # Paid for between 8.5 and 9 mana later (the 0.5 mana slack of a replayed cast), looked at in steps.
+        self.assertTrue(1.0 + 8.5 / 17 - 1e-9 <= t_fury <= 1.0 + 9 / 17 + 1e-9)
+        self.assertEqual(t_strike, 9.0)
+        self.assertEqual([(n, what.split()[0]) for _, n, what in waited.issues], [(ps.FURY, "delayed")])
+        self.assertFalse(any("mana short" in what for _, _, what in waited.issues))
+        # Your next press on the global cooldown comes before the mana: the seal is skipped.
+        tight = one(s, enc, start, casts=ps.afford_casts([(1.0, ps.FURY, None), (2.0, ps.STRIKE, None)], s, 20))
+        self.assertEqual([n for _, n in tight.casts], [ps.STRIKE])
+        self.assertEqual([(t, n, what.split(":")[0]) for t, n, what in tight.issues], [(1.0, ps.FURY, "skipped")])
+        # Off the global cooldown the limit is your next cast of the same spell less its cooldown.
+        judged = one(s, enc, ps.Start(mana=0, seal=None),
+                     casts=ps.afford_casts([(1.0, ps.JUDGE, None), (9.5, ps.JUDGE, None)], s, 20))
+        self.assertEqual([what.split(":")[0] for _, _, what in judged.issues][:1], ["skipped"])
+
+    def test_an_affordable_wait_respects_the_spells_own_cooldown_and_mana_that_arrives(self):
+        s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
+        # Holy Strike's 10 s cooldown, not the global cooldown, limits the wait for the first of two Strikes.
+        strikes = one(s, enc, ps.Start(mana=0, seal=None),
+                      casts=ps.afford_casts([(0.1, ps.STRIKE, None), (10.1, ps.STRIKE, None)], s, 20))
+        self.assertFalse(any(what == "cooldown" for _, _, what in strikes.issues))
+        self.assertEqual([n for _, n in strikes.casts], [ps.STRIKE])
+        # A recorded gain of 150 mana at 1.2 s pays for the seal before regeneration alone would (7.4 s, after the
+        # 2.5 s limit that Holy Strike at 4.0 s sets): it goes out within a step of the gain instead of being skipped.
+        gain = replace(enc, mana_events=((1.2, 150.0),))
+        sealed = one(s, gain, ps.Start(mana=0, seal=None),
+                     casts=ps.afford_casts([(1.0, ps.FURY, None), (4.0, ps.STRIKE, None)], s, 20))
+        self.assertEqual([n for _, n in sealed.casts], [ps.FURY, ps.STRIKE])
+        self.assertLessEqual(sealed.casts[0][0], 1.2 + pull_init.AFFORD_STEP + 1e-9)
+
+    def test_an_affordable_replay_of_casts_with_the_mana_is_the_forced_replay(self):
+        enc = ps.Encounter(mobs=mobs(2), max_seconds=30)
+        casts = [(0.5, ps.FURY, None), (2.0, ps.SHIELD, None), (3.6, ps.STRIKE, None), (4.0, ps.JUDGE, None),
+                 (5.2, ps.GROUND, None), (13.0, ps.SHIELD, None)]
+        for seed in (1, 2):
+            a = one(setup(), enc, casts=casts, seed=seed)
+            b = ps.simulate(setup(), enc, ps.Start(mana=setup().char["MANA"]), casts=casts, runs=1, seed=seed,
+                            afford=True)[0]
+            self.assertEqual(a.issues, [])
+            self.assertEqual((a.threat, a.casts, a.mana_end, a.taken), (b.threat, b.casts, b.mana_end, b.taken))
 
     def test_holy_shield_blocks_four_times_and_each_block_answers(self):
         # every swing that is not avoided is blocked, and the block value stops it whole

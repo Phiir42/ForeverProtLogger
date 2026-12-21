@@ -83,8 +83,10 @@ RUN_TYPES: tuple[type | tuple[type, ...], ...] = (str, str, (int, float), list, 
 
 
 def is_run(doc):
-    """Whether a loaded file has the fields the report reads, of analyse_run's types."""
-    return isinstance(doc, dict) and all(isinstance(doc.get(k), t) for k, t in zip(RUN_KEYS, RUN_TYPES))
+    """Whether a loaded file is of the current format and has the fields the report reads, of analyse_run's types.
+    A file of an earlier format is pending again (pending), so the run is analysed again."""
+    return (isinstance(doc, dict) and doc.get("format") == pd.FORMAT
+            and all(isinstance(doc.get(k), t) for k, t in zip(RUN_KEYS, RUN_TYPES)))
 
 
 def write_report(work=WORK):
@@ -217,6 +219,9 @@ def _evidence(item, doc):
                    f"{pd.LOW_MANA:.0%} ({m['worst']:.0%} of maximum short at most, {m['empty']} with none).")
     elif item["effect"]["mana_end"] > 0 and m["lifted"]:
         out.append(f"The mana it keeps would have lifted {m['lifted']} later pulls above {pd.LOW_MANA:.0%}.")
+    if abs(item.get("skipped", 0.0)) >= 0.05 or abs(item.get("delayed", 0.0)) >= 0.05:
+        out.append(f"Against the replay of your casts, the change makes {item['skipped']:+.1f} casts skip and "
+                   f"{item['delayed']:+.1f} wait for mana over those pulls; the difference above includes them.")
     reasons = item["flagged"]["reasons"]
     if reasons:
         out.append("Moments the log cannot explain: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
@@ -260,6 +265,19 @@ def ratio_lines(doc):
     return lines
 
 
+def afford_line(pulls):
+    """How many of your own casts the replay's mana couldn't pay for on time: a measure of its mana against yours."""
+    acted = [p for p in pulls if p["engaged"]]
+    casts = sum(sum(p.get("casts", {}).values()) for p in acted)
+    skipped = sum(p["replay"].get("skipped", 0.0) for p in acted)
+    delayed = sum(p["replay"].get("delayed", 0.0) for p in acted)
+    return ("A cast the replay's mana can't pay for waits for the mana until your next press on the same cooldown, "
+            "and is skipped if it doesn't come by then, so a change that spends mana early loses the later casts it "
+            f"can't afford. In the replay of your own casts, {skipped:.1f} of your {casts} casts were skipped and "
+            f"{delayed:.1f} delayed on average, where the game let you cast them: the replay's mana runs that much "
+            "below yours.")
+
+
 def run_lines(doc, level=2):
     h = "#" * level
     pulls = doc["pulls"]
@@ -274,7 +292,7 @@ def run_lines(doc, level=2):
            f"the installed advice was asked what it would cast in the pull's state then; nothing it answered was "
            f"cast. A disagreement's effect is the replay with only those moments changed, on the same dice. Your "
            f"median reaction after a global cooldown: {doc['reaction']:.2f} s. Observed facts come from the log; "
-           "differences are simulated.", "",
+           "differences are simulated.", "", afford_line(pulls), "",
            f"{h}# The advice alone against your casts", "",
            "The after-run report's figure presses the advice at once from the first second, on every pull. The "
            "next columns press it after your own reaction, and also not before your first action in the pull.", ""]

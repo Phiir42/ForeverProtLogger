@@ -11,7 +11,11 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from types import SimpleNamespace
+
 from model import pull_rules as pr
+from model import pull_sim as ps
+import test_pull_sim as tps
 from pipeline import disagreement_report as dr
 from pipeline import play_disagreements as pd
 
@@ -191,13 +195,6 @@ class VerdictTest(unittest.TestCase):
         inst = pd.Instance("idle", None, "Holy Shield", 3.0, facts=dict(swinging=True, utility=[]))
         self.assertEqual(pd.flags(inst), [])
 
-    def test_casts_the_replay_forces_without_mana_are_a_simulator_error(self):
-        it = item(dict(threat=3000.0), short=4.0)          # 1 cast a pull short of mana over 4 pulls
-        out = pd.verdict(it, {})
-        self.assertEqual(out[0], "simulator error")
-        self.assertIn("without the mana", out[1])
-        self.assertEqual(pd.verdict(item(dict(threat=3000.0), short=1.0), {})[0], "likely improvement")
-
     def test_flagged_instances_are_missing_information(self):
         it = item(dict(threat=3000.0), flagged=dict(reasons={"not swinging": 6}, share=0.75))
         self.assertEqual(pd.verdict(it, {})[0], "missing information")
@@ -241,10 +238,59 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(sorted([once, repeated], key=pd.consequence), [repeated, once])
 
 
+class ProbeTest(unittest.TestCase):
+    def test_an_earlier_pick_is_paid_for_before_the_next_one_is_asked(self):
+        """An off-global-cooldown Judgement the advice picks leaves less mana for the Seal of Fury after it; the
+        pull's own mana is unchanged after the question."""
+        sim = SimpleNamespace(now=5.0, gcd_ready=0.0, ready={}, mana=150.0, engaged=1, spells=SPELLS,
+                              wake_at=lambda when: None)
+
+        def advice(probe):
+            for name in ("Judgement", "Seal of Fury"):
+                if probe.mana >= SPELLS[name].cost:
+                    probe.cast(name)
+
+        shadow = pd.Shadow(advice, [5.0])
+        shadow(sim)
+        query, = shadow.queries
+        self.assertEqual(query.wanted, ("Judgement",))       # 150 - 67 = 83 is short of the seal's 126
+        self.assertEqual((sim.mana, query.mana), (150.0, 150.0))
+
+
+def regen_case(casts, mana=300.0):
+    """A one-enemy pull of the simulator's test character with known regeneration, as a replay case."""
+    s = tps.setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
+    return SimpleNamespace(setup=s, encounter=ps.Encounter(mobs=tps.mobs(1, swing=0.0), max_seconds=20),
+                           start=ps.Start(mana=mana, seal=None), casts=casts, runs=2, seed=1)
+
+
+class AffordTest(unittest.TestCase):
+    def test_the_replay_skips_what_the_mana_cannot_pay_for(self):
+        case = regen_case([(1.0, ps.GROUND, None), (2.5, ps.FURY, None), (4.0, ps.STRIKE, None)])
+        totals, results = pd.replay(case)
+        self.assertEqual(totals["skipped"], 1.0)                          # the seal: 300 - 288 leaves too little
+        self.assertTrue(all(ps.FURY not in [n for _, n in r.casts] for r in results))
+        self.assertFalse(any("mana short" in what for r in results for _, _, what in r.issues))
+
+    def test_a_change_that_spends_mana_you_lack_loses_the_casts_it_cannot_pay_for(self):
+        """The advice's Consecration in an unused moment takes the mana your later seal needed: the edited replay
+        skips the seal instead of casting it without the mana (your Holy Strike follows before the mana would come),
+        and the record counts it."""
+        case = regen_case([(4.0, ps.FURY, None), (5.0, ps.STRIKE, None)], mana=300.0)
+        base, _ = pd.replay(case)
+        self.assertEqual(base["skipped"], 0.0)
+        tm = pd.timing(case)
+        (key, rec), = pd.pattern_effects(case, [pd.Instance("idle", None, ps.GROUND, 1.0)], tm, base)
+        self.assertEqual(key, ("idle", None, ps.GROUND))
+        self.assertEqual(rec["skipped"], 1.0)
+        self.assertGreater(rec["effect"]["mana_end"], -288.0 - 1e-6)     # the seal's 126 was never spent
+
+
 class ReportTest(unittest.TestCase):
     def doc(self, patterns):
         pulls = [dict(index=1, start="2026-12-18T19:40:00", band="1 attacker", engaged=True, seconds=10.0, mobs=1,
-                      replay=dict(threat=4000.0, taken=300.0, lowest=0.9, mana_end=500.0),
+                      replay=dict(threat=4000.0, taken=300.0, lowest=0.9, mana_end=500.0, skipped=1.0, delayed=0.5),
+                      casts={"Holy Shield": 4, "Seal of Fury": 6},
                       advice={w: dict(threat=5000.0, taken=280.0, lowest=0.9, mana_end=300.0)
                               for w in ("instant", "delayed", "from first action")}),
                  dict(index=2, start="2026-12-18T19:42:00", band="1 attacker", engaged=False, seconds=5.0, mobs=1,
@@ -258,12 +304,14 @@ class ReportTest(unittest.TestCase):
     def test_report_names_what_you_did_the_difference_and_the_verdict(self):
         it = item(dict(threat=3000.0))
         it.update(weight=[2, 3.0], verdict="likely improvement", why="the advice does better on 100% of the 4 pulls",
+                  skipped=2.0, delayed=0.0,
                   examples=dict(pull=1, start="2026-12-18T19:40:00", seconds=10.0, mobs=1,
                                 instances=[dict(t=2.0, mana=0.4, swinging=True, alive=1, attacking=1, utility=[])]))
         text = "\n".join(dr.run_lines(self.doc([it])))
         for words in ("Where your play and the advice disagreed", "What you did (log)", "Estimated difference",
                       "Evidence", "likely improvement", "Holy Shield damage in that replay is 1.30 times",
-                      "1 had no swing, cast or hit"):
+                      "1 had no swing, cast or hit", "1.0 of your 10 casts were skipped and 0.5 delayed",
+                      "the change makes +2.0 casts skip and +0.0 wait for mana"):
             self.assertIn(words, text)
 
     def test_after_run_figure_counts_pulls_without_action(self):
@@ -290,7 +338,8 @@ class RecurringTest(unittest.TestCase):
 
 
 def run_doc(session="2026-12-18T19:39:52", zone="Zone"):
-    return dict(zone=zone, session=session, reaction=0.3, pulls=[], spell_ratios={}, block_ratio={}, patterns=[])
+    return dict(format=pd.FORMAT, zone=zone, session=session, reaction=0.3, pulls=[], spell_ratios={}, block_ratio={},
+                patterns=[])
 
 
 class PublishTest(unittest.TestCase):
@@ -447,6 +496,13 @@ class PublishTest(unittest.TestCase):
         lines = dr.recurring_lines([older, run_doc()])
         self.assertEqual(lines[0], "## Across runs")
 
+    def test_a_run_file_of_an_earlier_format_is_analysed_again(self):
+        """Run files written before the replay skipped unaffordable casts are not runs: pending treats them as damaged
+        and analyses the run again."""
+        self.assertTrue(dr.is_run(run_doc()))
+        self.assertFalse(dr.is_run(dict(run_doc(), format=1)))
+        self.assertFalse(dr.is_run({k: v for k, v in run_doc().items() if k != "format"}))
+
     def test_null_fields_are_not_a_run(self):
         doc = dict(run_doc(), pulls=None)
         (dr.folder(self.work) / "nulls.json").write_text(json.dumps(doc))
@@ -561,6 +617,16 @@ class FixtureRun(unittest.TestCase):
         self.assertEqual(len(doc["pulls"]), 8)
         self.assertTrue(all(p["engaged"] for p in doc["pulls"]))
         self.assertIn("holy_shield", doc["spell_ratios"])
+
+    def test_the_replay_of_your_casts_rarely_lacks_the_mana_you_had(self):
+        """Your casts all went out in game; the replay's mana skips or delays only a few of them (0.7 skipped and 1.8
+        delayed of 143 on this fixture when written), and every record says how many."""
+        doc = self.result["doc"]
+        self.assertEqual(doc["format"], pd.FORMAT)
+        casts = sum(sum(p["casts"].values()) for p in doc["pulls"])
+        lost = sum(p["replay"]["skipped"] + p["replay"]["delayed"] for p in doc["pulls"])
+        self.assertLess(lost, 0.05 * casts)
+        self.assertTrue(all("skipped" in p and "delayed" in p for p in doc["patterns"]))
 
 
 if __name__ == "__main__":

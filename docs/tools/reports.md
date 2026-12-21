@@ -314,7 +314,8 @@ the report of a row file again.
 ## Where your play and the advice disagreed (`after_run.py --disagreements`)
 
 After its own reports, `after_run.py --auto` analyses each reported run with `pipeline/play_disagreements.py`. Each
-of the log's pulls is replayed with your casts, and at each moment you cast something and each moment a cooldown of
+of the log's pulls is replayed with your casts, each only when the replay's mana pays for it (a cast short of mana
+waits for it until your next press on the same cooldown, and is skipped after that), and at each moment you cast something and each moment a cooldown of
 yours sat ready past your own median reaction time, the installed advice is asked what it would cast in the replay's
 state then (your mana, cooldowns, seal, Holy Shield's charges, the enemies alive); nothing it answers is cast.
 Disagreements of the same kind (you cast another spell, you cast nothing, or you cast a spell where the advice casts
@@ -333,7 +334,7 @@ fails three times, or whose log has no replayable pull, is skipped (`disagreemen
 job for a pending analysis even when no after-run report is pending, and a job stopped before it finished publishing
 (each run file's hash goes into the state file last) publishes again at its next start. A job that ends by itself
 with the same work left (a file it can't write) isn't started again until that work changes. A run analysed again
-replaces its section in the after-run report; unchanged runs are not rewritten. The 65 pulls of the Sunken Temple run took 26 s on the PC.
+replaces its section in the after-run report; unchanged runs are not rewritten. Run files of an earlier format are analysed again. The 65 pulls of the Sunken Temple run took 26 s on the PC.
 
 ```powershell
 .venv\Scripts\python pipeline\after_run.py --disagreements 2026-12-18T19:39:52 "The Temple of Atal'Hakkar"

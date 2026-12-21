@@ -54,9 +54,29 @@ largest disagreements are all on 5+ attacker pulls (effects summed over the patt
 
 Over the 65 patterns: 28 equivalent, 17 simulator error, 13 missing information, 4 cannot conclude, 3 likely
 improvement (Holy Shield in place of Holy Strike on 2-4 attacker and boss pulls, Holy Strike in an unused moment on
-boss pulls; each 3 to 7 moments, +3 to +4% threat). The replay casts recorded casts whether or not the mana is there,
-so a change that spends mana early overstates its gain; a replay that drops or delays casts the mana can't pay for
-would price those patterns.
+boss pulls; each 3 to 7 moments, +3 to +4% threat). That replay cast recorded casts whether or not the mana was there,
+so a change that spends mana early overstated its gain.
+
+### The same run with only the casts the mana pays for, 21 December 2026
+
+Run on the laptop from the same log and inputs, PR 458 (d8e036c) against master (eda31e5), 20 trials a replay,
+`TZ=America/New_York`, `PYTHONHASHSEED=0`, 82 s against 49 s. A cast short of mana now waits for it, looked at every
+0.25 s, until your next press on the same cooldown would have to move, and is skipped after that
+(`pull_sim.afford_casts`). In the replay of your own casts 0.95 of 859 casts are skipped and 0.75 delayed on average,
+where the game let you cast them. Damage ratios against the log moved by 0.007 at most.
+
+| Pattern (5+ attackers) | Moments (pulls) | Threat | Taken | Lowest health | Your casts skipped | Verdict |
+|---|---|---:|---:|---:|---:|---|
+| Seal of Fury where you cast nothing | 56 (14) | +5.1% → +2.0% | -4.4% → -3.7% | +0.85 → +0.68 pts | 14.9 | simulator error → missing information: 16 later pulls under 30% mana, 9 with none |
+| Seal of Fury where you cast Holy Strike | 28 (16) | +3.7% → +0.9% | -3.9% → -3.1% | +0.76 → +0.57 pts | 7.9 | simulator error → missing information: 13 later pulls under 30%, 7 with none |
+| Seal of Fury where you cast Consecration | 15 (11) | +2.3% → +0.6% | -2.8% | +0.68 → +0.69 pts | 3.0 | simulator error → missing information: 8 later pulls under 30%, 2 with none |
+| Holy Shield where you cast nothing | 52 (30) | +2.4% → +2.7% | -1.3% | +0.28 pts | 0.5 | missing information (12 later pulls under 30%) |
+
+Over 64 patterns (65 before; a one-pull pattern no longer occurs): simulator error 17 → 10, missing information
+13 → 19, equivalent 28 → 29, cannot conclude 4 → 3, likely improvement 3 (unchanged). The Seal of Fury patterns keep
+most of their survival gain and lose most of their threat gain once the mana limits them, and what decides them now is
+the mana they take from later pulls, which a replay of one pull doesn't price. A pattern's skipped and delayed counts
+are its replay's less your casts' replay, so a change that spares a wait shows a negative count.
 
 ## Item tooltips without their spell text, 20 December 2026
 

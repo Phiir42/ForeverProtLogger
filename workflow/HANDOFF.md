@@ -10,13 +10,14 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Your play against the advice, 20 December 2026 (PR 456)
 
-- The replay casts recorded casts whether or not the mana is there, so a pattern that spends mana early overstates
-  its gain; such patterns are marked simulator error (`play_disagreements.SHORT`). A replay that drops or delays the
-  casts the mana can't pay for would price them, and with them the 5+ attacker Seal of Fury patterns that top the
-  Sunken Temple list.
-- The probe asks the advice in the replay's state without spending: an off-global-cooldown Judgement and a
-  following Seal of Fury can be asked together with less mana than both cost (review 4, Maraudon fixture pull 8 at
-  8.1 s; no disagreement came of it). Subtracting the earlier pick's cost before the next query would close it.
+- The replay casts each recorded or edited cast only when its mana pays for it (PR 458). The three Seal of Fury
+  patterns that topped the Sunken Temple list are now missing information: they take mana that later pulls opened
+  short of. Pricing that needs whole runs replayed in order with the mana carried (`whole_runs.py`) rather than the
+  bounded carry below. A cast short of mana waits only while it moves none of your later presses; pressing it late
+  and pushing the rest back is not modelled.
+- A Judgement that follows a seal the mana-aware replay delayed or skipped is still cast without a seal and pays its
+  mana (review 2 of PR 458: 70 mana, Seal of Fury at 1 s, Judgement at 2 s). Skipping a Judgement with no active seal
+  in that replay would close it; it would move the Sunken Temple figures a little and needs the run repeated.
 - The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
   between pulls are not modelled beyond that.
 - Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
