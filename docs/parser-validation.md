@@ -8,6 +8,57 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Recovery between pulls, 21 December 2026
+
+Sources. The Forever combat log writes no Drink or Food aura and no drink or food mana for anyone: none in 46 logs
+(7 November to 19 December), and none for spell IDs 1135, 1127, 1129 or 1249521 or those names in the 31 laptop logs
+of 6 to 20 December, also not in the seconds of 12 December 18:20:23-24 when the addon first saw Drink 1135 and Food
+1127 while the log wrote other auras. Regeneration, Mana Well and Warchief's Blessing are not logged either. The client
+does show these auras to an addon out of combat with plain start, duration and amount: the SavedVariables'
+`buff_info` holds Drink 1135 ("Restores 2,394 mana over 30 sec", aura text "Restores 83 mana per second"), Food 1127
+(1,054 health over 27 s, 40 a second), Food 1129 (1,673 over 30 s, 58 a second) and Well Fed 1249521 (Fishing +18,
+eaten at full health on 13 December). `buff_info` keeps each aura's first sighting only, and the 429 saved pulls with
+start buffs (ids 1 to 132 and 751 to 1,050; 133 to 750 survive in no copy) show no Drink or Food at a pull's start, so
+the addon's history can't say how often you drank. Bag counts in 265 snapshots give an upper bound: Moonberry Juice
+went 6 to 4 between 16 and 18 December and one Morning Glory Dew came and went on 16 December, so at most two or three
+drinks in those five days (purchases and sales look the same). Your current mana and health are secret to addons out
+of combat too (probe of 9 December); `UnitPowerMax` and `GetManaRegen` are plain.
+
+The 12 December drink in the log. The pull ended at 18:20:16; your readings were 81, 12 and 90 mana between 18:20:20
+and 18:20:24.7 and 2,033 of 2,033 at the next event, 18:21:20.2. The drink began about 7 s after combat and filled the
+bar within 55.5 s; nothing in between was logged.
+
+Gaps in the logs. `pipeline/recovery_report.py` at b900a25 on the desktop, without `TZ` (Windows Python with
+`TZ=America/New_York` shifts the log's local times by five hours), 46 logs, 13.9 s: 1,270 dungeon gaps in 27 logs,
+1,265 with your mana at both edges. A gap is the time between two combat windows of at least 3 s in one visit to an
+instance, at most 1,800 s, with no hostile exchange inside; the outside-instance zone that shares a dungeon's name
+(difficulty 0) is excluded, which is why Maraudon of 14 December has 70 gaps here against 83 in the dungeon history.
+Gap length median 16.9 s (quartiles 9.6 and 33.9). Your mana at a pull's end median 45% (20 and 71), at the next
+pull's start 72% (48 and 92); 165 starts under 30%, 66 full.
+
+Your mana in a gap splits into logged gains (median 24), cast costs (120: seals, Blessings, the next pull's first
+cast before its first exchange), regeneration from the snapshot's `GetManaRegen` outside the five-second rule (273) and
+the rest (-2), median net +191. Over the 1,199 gaps that don't end at full mana the rest is a median 0.1 mana a second
+(deciles -9.2 and 9.6, minimum -24.1, maximum 100.2), so the model explains the typical gap; before cast costs were
+counted the median was -9.8. 17 of the 1,199 rise more than 30 a second above the model; the five largest are Temple of
+Atal'Hakkar on 19 December (15.9 s at 100.2 a second and 5.9 s at 85.9) and Krol'dok on 6 and 8 December (20.9 to 24.7
+s at 65.5 to 69.5). A Moonberry Juice gives 79.8 a second, so the two fastest need something besides one drink.
+
+Position readings put you standing still a median 27% of a gap (quartiles 15% and 42%, 1,270 gaps). This counts time
+between two readings less than 0.5 apart in the log's position units, so moving between readings that agree counts as standing. The
+drinking study's 16% came from a calculation on the same positions that the repository doesn't keep; the difference is
+not explained.
+
+The healer, taken as the party member who healed you most in that visit, has mana at both edges in 909 of 1,143 gaps.
+Over the 671 where the later reading isn't full, the healer gained a median 28.6 mana a second after their in-gap cast
+costs (deciles 8.2 and 71.5, maximum 505.7); 320 exceed 30 a second and 156 of 909 exceed 50, the report's judgement
+line for an inferred drink. These are inferred drinks: a healer's regeneration rate and auras are unknown.
+
+The addon records from `Recovery.lua` (mock client only; no Forever save has one yet): your and the party's Drink,
+Food and Well Fed auras with start, length, amount, end and why it ended (finished, moved, stopped, combat, left the
+world, cap, death); moving and standing time from the moving events; power update times while you drink; and the
+mana ladder, the highest cost among your spells' ranks you could pay each time it changed, as a lower bound on mana.
+
 ## Drinking over whole runs at Forever's drink rates, 21 December 2026
 
 Drink rates are the Wowhead Forever tooltips (facts `mana.drink_rates`): the best vendor drink gives 117.5 mana a
@@ -59,7 +110,7 @@ and does not replace the Righteous Fury measurements in the facts register.
 advice after your reaction on the pulls where you did something), paired against the installed advice and summed over
 the runs, ± two standard errors. Survival is in healer pools (lower is better) and shows nothing for the six runs
 without a modeled healer. Pull lengths stay as recorded, so more damage doesn't shorten a pull, and drinking at 5% of
-maximum mana a second is an assumption: no drinking of yours is in the logs.
+maximum mana a second is an assumption: the combat log records no drinking for anyone.
 
 | Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Drinking (s) | Openings under 30% | Runs safer | Runs more threat |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -246,7 +297,7 @@ for your casts without drinking (+7.4%) and 830 with it. On the 32 recorded runs
 Caverns of 7 November +82.8% at level 20, and Wailing Caverns of 10 November -1.7%), damage taken lower or level in
 every run but three (each within +1.3%), and survival cost lower or level within its error in every run but Ruins of
 Lordaeron (+0.55 ± 0.15) and Wailing Caverns of 10 November (+0.16 ± 0.10). Pull lengths stay as recorded, so damage
-dealt does not shorten a pull, and the drinking rate is an assumption: no drinking of yours is in the logs.
+dealt does not shorten a pull, and the drinking rate is an assumption: the combat log records no drinking for anyone.
 
 ## Item tooltips without their spell text, 20 December 2026
 

@@ -2,7 +2,7 @@
 
 ## 2026-12-21
 
-- `pipeline/recovery.py` scans the combat logs for your and the healer's mana, health and position around each gap
+- `pipeline/recovery.py` (command `pipeline/recovery_report.py`) scans the combat logs for your and the healer's mana, health and position around each gap
   between dungeon pulls, splits your mana change into logged gains, casts, regeneration, measured drinking and the
   rest, and joins the addon's gap records. The refresh writes `recovery.md` and `recovery.json`.
 - Dungeon reports compare recorded player and party threat with replay predictions and report how long

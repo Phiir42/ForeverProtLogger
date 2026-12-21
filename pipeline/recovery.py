@@ -7,7 +7,7 @@ What each source can show (docs/parser-validation.md, "Recovery between pulls"):
                health and position at that moment; Cannibalize, Blessing of Wisdom, Mana Spring and Wisdom returns are
                logged mana gains. Forever writes no Drink or Food aura and no drink or food gain for anyone, so a
                drink shows only as mana that rose faster than regeneration between two readings.
-  addon        out of combat (0.5.155 on): when your and your party's Drink and Food auras began and ended and why,
+  addon        out of combat (Recovery.lua): when your and your party's Drink and Food auras began and ended and why,
                moving and standing time, power update times while you drink, and the highest mana cost you could pay
                each time it changed (the ladder: a lower bound on mana, with measured crossing times).
   neither      your current mana or health between readings (secret to addons even out of combat), the healer's
@@ -23,9 +23,8 @@ regeneration (the snapshot's GetManaRegen, outside the five-second rule after yo
 addon's drink seconds) and what is left. A simulation that replaces your drinking with its own takes the measured
 drink part out of the recorded opening first (without_drinks), so no drink is counted twice.
 
-    python pipeline/recovery.py [--sv <ForeverProtLogger.lua>] [--out-dir inputs/auto]
+    python pipeline/recovery_report.py [--sv <ForeverProtLogger.lua>] [--out-dir inputs/auto]
 """
-import argparse
 import json
 import math
 import statistics
@@ -631,17 +630,10 @@ def refresh(consts, db, root=ROOT, snaps=None):
     return result
 
 
-def main():
+def refresh_line(consts, db, root=ROOT, snaps=None):
+    """refresh() for the background refresh: the line its log shows, also when the scan fails."""
     from pipeline import fpl_common
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sv", help="the addon's SavedVariables (default: constants.yaml's)")
-    parser.add_argument("--out-dir", type=Path, default=ROOT)
-    args = parser.parse_args()
-    consts = fpl_common.load_constants()
-    sv = args.sv or consts["paths"]["saved_variables"]
-    result = refresh(consts, fpl_sv.load_sv(sv), args.out_dir)
-    print(f"{len(result['rows'])} dungeon gaps; see {args.out_dir / 'recovery.md'}")
-
-
-if __name__ == "__main__":
-    main()
+    try:
+        return f"Updated recovery.md from {len(refresh(consts, db, root, snaps)['rows'])} dungeon gaps."
+    except (OSError, ValueError, KeyError, fpl_common.Stop) as exc:
+        return f"Could not update the recovery report. {exc}"

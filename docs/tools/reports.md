@@ -417,6 +417,21 @@ drink in your bags.
 .venv\Scripts\python pipeline\mana_strategies.py --runs 10
 ```
 
+## Recovery between pulls (`recovery_report.py`)
+
+For every dungeon gap between two pulls in the combat logs on this PC, reads your and the healer's mana, health and
+position at the gap's edges and inside it, your logged mana gains and casts, and the addon's gap records
+(`Recovery.lua`: Drink and Food auras, moving and standing time, the mana ladder, the party's drinks). It splits your
+mana in each gap into logged gains, cast costs, regeneration, measured drinking and what is left, and reports the
+healer's mana rate, overlap of your drinks with the healer's and the time from a drink's end to the next pull. The
+background refresh writes the same files after each update. Writes `inputs\auto\recovery.md` and `recovery.json`, or
+under the folder `--out-dir` names; `--sv` names the SavedVariables file (default: `constants.yaml`'s). The scan of
+each log is cached in `inputs\auto\recovery-history.json` by size and time.
+
+```powershell
+.venv\Scripts\python pipeline\recovery_report.py
+```
+
 ## Advisor duration checks
 
 The watcher writes `forecast-validation.json` and `accuracy.md` under `inputs/auto/`. An advisor row matches a
