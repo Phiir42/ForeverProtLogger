@@ -884,7 +884,9 @@ def _measure_name(measure):
 
 def _misses(item, measure):
     """Whether the replay of your casts misses the log on the pattern's pulls by more than MISS_SHARE of the log's
-    total (MISS_POINTS of health for lowest) and by more than LEVEL_MISS times the pattern's effect."""
+    total (MISS_POINTS of health for lowest) and by more than LEVEL_MISS times the pattern's effect on those pulls.
+    Both sides are on the pattern's own pulls, the only ones where the log can be set against the change, even when
+    the whole run decides the verdict."""
     miss = item["log_miss"].get(measure)
     if miss is None or miss <= LEVEL_MISS * abs(item["effect"][measure]):
         return False

@@ -367,7 +367,8 @@ def afford_line(pulls):
     skipped = sum(p["replay"].get("skipped", 0.0) for p in acted)
     delayed = sum(p["replay"].get("delayed", 0.0) for p in acted)
     return ("A cast the replay's mana can't pay for waits for the mana until your next press on the same cooldown, "
-            "and is skipped if it doesn't come by then, so a change that spends mana early loses the later casts it "
+            "and is skipped if it doesn't come by then (a Judgement whose seal didn't go up waits for the seal the "
+            "same way), so a change that spends mana early loses the later casts it "
             f"can't afford. In the replay of your own casts, {skipped:.1f} of your {casts} casts were skipped and "
             f"{delayed:.1f} delayed on average, where the game let you cast them: the replay's mana runs that much "
             "below yours.")

@@ -165,6 +165,27 @@ class EffectTest(unittest.TestCase):
         unchanged = rm.effect(base, base, cases, {0})
         self.assertEqual((unchanged["pulls"], unchanged["effect"]["threat"]), (0, 0.0))
 
+    def test_lowest_health_sums_the_later_pulls_at_the_scale_of_its_own(self):
+        """The whole run's lowest-health change is the summed change over the touched pulls divided by the pulls the
+        change was made in, so later pulls add to it rather than dilute it (review of PR 460)."""
+        cases = [case("2026-12-18T19:40:00", 600.0, CASTS), case("2026-12-18T19:40:20", 330.0, CASTS)]
+        cases = [Case(**{**c.__dict__, "encounter": ps.Encounter(mobs=tps.mobs(1), max_seconds=12),
+                         "start": ps.Start(mana=c.start.mana, seal=None, health=c.setup.char["HP"] * 0.8)})
+                 for c in cases]
+        c = chain(cases)
+        base = c.play()
+        played = c.play(casts={0: sorted(CASTS + [(2.5, ps.GROUND, None)])}, base=base, anchor=base)
+        out = rm.effect(played, base, cases, {0})
+        sums = [sum(r[i].measures["lowest"] - b[i].measures["lowest"] for i in range(2)) for r, b in zip(played, base)]
+        self.assertAlmostEqual(out["effect"]["lowest"], sum(sums) / len(sums), places=4)
+
+    def test_the_outside_fit_skips_gaps_into_a_new_run(self):
+        """A gap into a run's first pull is not one the carry crosses, so it doesn't feed the fitted outside gains."""
+        a = case("2026-12-18T19:40:00", 300.0, [])
+        b = case("2026-12-18T21:00:00", 900.0, [])
+        links = [link(a, mana_end=300.0), link(b)]
+        self.assertEqual(rm.Chain([a, b], links).outside, (0.0, 0.0))
+
     def test_paired_noise_and_missing_measures(self):
         a = [dict(x=1.0), dict(x=3.0)]
         b = [dict(x=0.0), dict(x=0.0)]

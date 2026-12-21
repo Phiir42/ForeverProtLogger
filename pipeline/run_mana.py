@@ -100,15 +100,17 @@ class Chain:
 
     def __init__(self, cases, run_links, outside=None):
         self.cases, self.links = list(cases), list(run_links)
-        if outside is None:
-            outside = cr.fit_outside(self.links, cr.gap_check(self.links))
-        self.outside = outside
         self.first = set()
         last = None
         for i, link in enumerate(self.links):
             if last is None or link.at - last > cr.RUN_BREAK_S or link.zone != self.links[i - 1].zone:
                 self.first.add(i)
             last = link.at + link.seconds
+        if outside is None:
+            # Gaps into a run's first pull (a break or another dungeon) are not gaps the carry crosses.
+            checks = [None if i in self.first else c for i, c in enumerate(cr.gap_check(self.links))]
+            outside = cr.fit_outside(self.links, checks)
+        self.outside = outside
         self.trials = min((c.runs for c in self.cases), default=0)
 
     def gap(self, i, carry):
@@ -238,18 +240,20 @@ def touched(played, base):
 
 def effect(played, base, cases, own):
     """A changed chain against the base chain over the whole run: the change in each measure summed over the pulls
-    it touched (lowest health: the mean change per touched pull), two standard errors over paired trials, the base's
-    totals over those pulls, the part on later pulls (outside `own`, the pulls the change was made in), the change in
-    pulls opened under LOW_MANA or empty, in casts skipped for mana and in drinking seconds a drinking player would
-    have needed (each opening's shortfall from RESERVE at DRINK, without carrying the drink forward), and the change
-    in threat by source summed over the run."""
+    it touched, two standard errors over paired trials, the base's totals over those pulls, the part on later pulls
+    (outside `own`, the pulls the change was made in), the change in pulls opened under LOW_MANA or empty, in casts
+    skipped for mana and in drinking seconds a drinking player would have needed (each opening's shortfall from
+    RESERVE at DRINK, without carrying the drink forward), and the change in threat by source summed over the run.
+    Lowest health is the changes over the touched pulls summed and divided by the pulls in `own`, so a survival
+    effect on later pulls adds to it at the scale of the pattern's own pulls."""
     pulls = touched(played, base)
     a, b = totals(played, cases, pulls), totals(base, cases, pulls)
     later = [i for i in pulls if i not in own]
     la, lb = totals(played, cases, later), totals(base, cases, later)
     eff, noise = {}, {}
-    for key in ("survival", "lowest", "taken", "threat", "dealt", "low", "empty", "skipped"):
+    for key in ("survival", "taken", "threat", "dealt", "low", "empty", "skipped"):
         eff[key], noise[key] = paired(a, b, key)
+    eff["lowest"], noise["lowest"] = _lowest_change(played, base, cases, pulls, own)
     eff["mana_end"] = 0.0
     sources: dict = {}
     for row, brow in zip(played, base):
@@ -262,6 +266,22 @@ def effect(played, base, cases, own):
                 base={k: _round(mean_of(b, k)) for k in ("survival", "lowest", "taken", "threat", "dealt")},
                 later_effect={k: _round(paired(la, lb, k)[0]) for k in ("survival", "taken", "threat")},
                 drink_s=round(shortfall, 1), by_source={s: v / n for s, v in sources.items() if v})
+
+
+def _lowest_change(played, base, cases, pulls, own):
+    """Mean and two standard errors over paired trials of the summed change in lowest health over `pulls` (where you
+    acted and both have a reading), divided by the number of those pulls in `own`; (None, None) without one."""
+    counted = [i for i in pulls if cases[i].casts]
+    mine = [i for i in counted if i in own]
+    per_trial = []
+    for row, brow in zip(played, base):
+        d = [row[i].measures["lowest"] - brow[i].measures["lowest"] for i in counted
+             if row[i].measures["lowest"] is not None and brow[i].measures["lowest"] is not None]
+        if d:
+            per_trial.append(dict(x=sum(d) / max(1, len(mine)), y=0.0))
+    if not per_trial:
+        return None, None
+    return paired(per_trial, [dict(x=0.0)] * len(per_trial), "x")
 
 
 def _drink_need(row, cases):

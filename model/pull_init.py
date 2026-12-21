@@ -427,11 +427,13 @@ class PullInit(PullState):
             return True
         name, _target, latest, recorded = arg
         spell = self.spells.get(name)
-        if spell is not None and name in JUDGEMENTS and not (self.seal is not None and self.seal_end > when + 1e-9):
+        judged = spell is not None and name in JUDGEMENTS
+        if judged and not (self.seal is not None and self.seal_end > when + 1e-9):
             wait, why = AFFORD_STEP, "skipped: no active seal"
         elif spell is None or spell.cost <= 0 or spell.lay_on_hands or self.mana + 0.5 >= spell.cost:
             if when > recorded + 1e-9:
-                self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana"))
+                self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana or a seal" if judged
+                                    else f"delayed {when - recorded:.2f} s for mana"))
             return True
         else:
             wait, why = self._mana_delay(spell.cost), f"skipped: {spell.cost - self.mana:.0f} mana missing"
