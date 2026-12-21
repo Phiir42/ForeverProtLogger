@@ -40,6 +40,28 @@ class RecoveryChecks(unittest.TestCase):
         self.assertEqual(out["Mana ladder between pulls"], "no data")
 
 
+    def test_damaged_records_never_raise(self):
+        session = dict(version="0.5.155", view=True, ended=1, blocked=0, errors=0)
+        for rec in ({"reads": [123]}, {"reads": "x"}, {"reads": {"aura_plain": [1], "ladder_bad": {}}},
+                    {"why": [1], "mana": {}, "reads": None}):
+            out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": rec}]})}
+            self.assertEqual(out["Between-pull records"], "pass", rec)
+            sc.checks(dict(self_checks=dict(sessions=[session])), {"pulls": [{"recovery": rec}]}, INSTALLED)
+
+    def test_the_refresh_path_survives_a_damaged_record(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        session = dict(version="0.5.155", view=True, ended=1, blocked=0, errors=0)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(sc, "rotation_db", return_value=dict(self_checks=dict(sessions=[session]))), \
+                mock.patch.object(sc, "installed_state", return_value=INSTALLED):
+            out = Path(d) / "in-game-checks.md"
+            results = sc.refresh("sv", Path(d), out, {"pulls": [{"recovery": {"reads": [123]}}]})
+            self.assertTrue(out.exists())
+            self.assertIn("Between-pull records", [n for n, _, _ in results])
+
+
 class Checks(unittest.TestCase):
     def test_no_session_is_no_data(self):
         self.assertEqual(sc.checks({}, {}, INSTALLED)[0][1], "no data")

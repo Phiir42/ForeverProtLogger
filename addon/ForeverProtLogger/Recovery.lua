@@ -202,6 +202,14 @@ function Rec.scanUnit(unit, now, reads)
     return found
 end
 
+-- Adds the time since the last change of moving state to its total; counted apart from the stored changes, which
+-- stop at MAX_MOVES. The time before the first change is unknown when IsPlayerMoving was unreadable at the open.
+local function settle(g, t)
+    if g.moving == true then g.moving_s = g.moving_s + (t - g.moveSince)
+    elseif g.moving == false then g.still_s = g.still_s + (t - g.moveSince) end
+    g.moveSince = t
+end
+
 local function movedAt(g, t)
     return g.moving or (g.lastMoveStart and t - g.lastMoveStart <= Rec.EDGE_S)
 end
@@ -296,7 +304,7 @@ function Rec.open(p)
     local moving = U.get("IsPlayerMoving")
     if U.isSecret(moving) or type(moving) ~= "boolean" then moving = nil end
     g.moving, g.movingAtOpen = moving, moving
-    g.moveSince = 0
+    g.moveSince, g.moving_s, g.still_s = 0, 0, 0
     if not Rec.ladder then pcall(Rec.buildLadder) end
     -- Every rung is read at the first gap after a ladder is built and every CHECK_EVERY gaps after it, to test the
     -- binary search's assumption that paying is monotone in cost; the other gaps search.
@@ -335,13 +343,8 @@ function Rec.close(why)
     local rec = g.rec
     rec.why, rec.ended = why, U.round(t, 2)
     -- Moving time: the open's state is unknown when IsPlayerMoving was unreadable; the first event settles it.
-    local moving_s, still_s, state, since = 0, 0, g.movingAtOpen, 0
-    for _, m in ipairs(g.moves) do
-        if state == true then moving_s = moving_s + (m.t - since) elseif state == false then still_s = still_s + (m.t - since) end
-        state, since = m.on, m.t
-    end
-    if state == true then moving_s = moving_s + (t - since) elseif state == false then still_s = still_s + (t - since) end
-    rec.moving_s, rec.still_s = U.round(moving_s, 2), U.round(still_s, 2)
+    settle(g, t)
+    rec.moving_s, rec.still_s = U.round(g.moving_s, 2), U.round(g.still_s, 2)
     rec.moving_at_open = g.movingAtOpen
     local mv = {}
     for i, m in ipairs(g.moves) do mv[i] = num(m.t) .. (m.on and " 1" or " 0") end
@@ -372,6 +375,7 @@ local function moved(on)
     g.reads.move_events = g.reads.move_events + 1
     if on then g.lastMoveStart = t end
     if g.moving == on then return end
+    settle(g, t)
     g.moving = on
     if #g.moves < Rec.MAX_MOVES then g.moves[#g.moves + 1] = { t = t, on = on } else g.reads.moves_capped = true end
 end

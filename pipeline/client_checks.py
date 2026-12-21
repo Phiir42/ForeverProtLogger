@@ -132,17 +132,19 @@ def recovery_checks(recorder):
             if isinstance(p, dict) and isinstance(p.get("recovery"), dict)]
     if not recs:
         return [("Between-pull records", "no data", "no gap recorded yet (0.5.155 on)")]
-    reads = [r.get("reads") or {} for r in recs]
+    # A damaged or older record must not stop the refresh: a counter that isn't a number counts as zero.
+    reads = [r["reads"] for r in recs if isinstance(r.get("reads"), dict)]
 
     def total(key):
-        return sum(fpl_sv.saved_num(x.get(key)) or 0 for x in reads)
+        values = (x.get(key) for x in reads)
+        return sum(fpl_sv.saved_num(v) or 0 for v in values if isinstance(v, (int, float, str)))
 
     closed = sum(1 for r in recs if r.get("why") == "pull")
     out = [("Between-pull records", "pass", f"{len(recs)} gaps, {closed} closed by the next pull")]
     plain, hidden = total("aura_plain"), total("aura_hidden")
     out.append(("Your auras readable between pulls", "pass" if plain and not hidden else "fail" if hidden else "no data",
                 f"{plain} plain, {hidden} hidden reads"))
-    steps = sum(1 for r in recs if r.get("mana"))
+    steps = sum(1 for r in recs if isinstance(r.get("mana"), str) and r["mana"])
     bad, checked, hidden = total("ladder_bad"), total("ladder_checked"), total("ladder_hidden")
     out.append(("Mana ladder between pulls", "fail" if bad or (hidden and not steps) else "pass" if steps else "no data",
                 f"{steps} gaps with readings, {checked} full checks, {bad} out of order, {hidden} hidden answers"))

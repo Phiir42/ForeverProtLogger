@@ -220,6 +220,20 @@ class Scan(unittest.TestCase):
         self.assertEqual(list(out), [self.path.name])
         self.assertIsInstance(out[self.path.name][0].start, float)
 
+    def test_cached_collections_of_the_wrong_shape_are_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        good = json.loads((root / rc.CACHE).read_text(encoding="utf8"))["logs"][self.path.name]
+        for field, bad in (("gains", None), ("gains", {"x": "y"}), ("casts", [[1]]), ("casts", None),
+                           ("healer_gains", [["a", 1]]), ("healer_costs", 5), ("zone", 3), ("hostile", "1")):
+            entry = json.loads(json.dumps(good))
+            entry["gaps"][0][field] = bad
+            data = {"version": rc.SCAN_VERSION, "guid": ME, "logs": {self.path.name: entry}}
+            (root / rc.CACHE).write_text(json.dumps(data), encoding="utf8")
+            out = rc.scan_logs([self.path], ME, root)
+            self.assertEqual(out[self.path.name][0].gains, {"Cannibalize": 200}, field)
+            rc.gap_parts(out[self.path.name][0], (20.0, 2.0), [])
+
     def test_a_drink_near_full_mana_is_never_negative(self):
         at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
         full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
@@ -285,6 +299,8 @@ class AddonRecords(unittest.TestCase):
 
     def test_overlapping_drinks_count_once(self):
         eps = [rc.Episode(0, 1, "drink", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 10, 30, 25, "stopped")]
+        healer = [rc.Episode(1, 1, "drink", 0, 30, 25, "stopped")]
+        self.assertEqual(rc.overlap(eps + healer, 0, 1), 25)
         self.assertEqual(rc.drink_seconds(eps), 25)
         self.assertEqual(rc.drink_seconds(eps, since=5, until=15), 10)
 

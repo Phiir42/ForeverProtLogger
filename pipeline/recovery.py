@@ -311,11 +311,22 @@ def _spans(episodes, member, since, until):
                   if e.member == member and e.kind in ("drink", "both") and min(e.stop, until) > max(e.start, since))
 
 
+def _merged(spans):
+    out = []
+    for s, e in spans:
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
 def overlap(episodes, a, b, since=-math.inf, until=math.inf):
-    """Seconds within [since, until] in which members a and b both had a drink on."""
+    """Seconds within [since, until] in which members a and b both had a drink on (each member's overlapping drinks
+    merged first, so no second counts twice)."""
     total = 0.0
-    for s1, e1 in _spans(episodes, a, since, until):
-        for s2, e2 in _spans(episodes, b, since, until):
+    for s1, e1 in _merged(_spans(episodes, a, since, until)):
+        for s2, e2 in _merged(_spans(episodes, b, since, until)):
             total += max(0.0, min(e1, e2) - max(s1, s2))
     return total
 
@@ -435,6 +446,32 @@ def _gap_from(d):
     for k in ("end", "start", "pull_before"):
         _number(d.get(k))
     _number(d.get("last_spend"), optional=True)
+    _number(d.get("hostile"))
+    if not (isinstance(d.get("log"), str) and isinstance(d.get("zone"), str) and isinstance(d.get("instance"), bool)
+            and (d.get("healer") is None or isinstance(d.get("healer"), str))):
+        raise ValueError("gap labels")
+    gains = d.get("gains")
+    if not isinstance(gains, dict) or not all(isinstance(k, str) for k in gains):
+        raise ValueError("gains")
+    for v in gains.values():
+        _number(v)
+    for key, kinds in (("casts", (_number, str, _number)), ("healer_gains", (_number, _number)),
+                       ("healer_costs", (_number, _number))):
+        rows = d.get(key)
+        if not isinstance(rows, list):
+            raise ValueError(key)
+        for row in rows:
+            if not isinstance(row, list) or len(row) != len(kinds):
+                raise ValueError(key)
+            for v, kind in zip(row, kinds):
+                if kind is str:
+                    if not isinstance(v, str):
+                        raise ValueError(key)
+                else:
+                    kind(v)
+    for key in ("you", "healer_readings"):
+        if not isinstance(d.get(key), list) or not all(isinstance(r, dict) for r in d[key]):
+            raise ValueError(key)
     d["you"] = [_cached_reading(r) for r in d.get("you", [])]
     d["healer_readings"] = [_cached_reading(r) for r in d.get("healer_readings", [])]
     d["casts"] = [tuple(c) for c in d.get("casts", [])]

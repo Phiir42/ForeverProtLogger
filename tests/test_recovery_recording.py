@@ -326,6 +326,19 @@ class Bounds(unittest.TestCase):
         self.assertEqual(len(rec["moves"].split(";")), 80)
         self.assertTrue(rec["reads"]["moves_capped"])
 
+    def test_time_after_the_movement_cap_still_counts(self):
+        g = game()
+        pull(g)
+        for i in range(81):
+            g.G.TestMoving = i % 2 == 0
+            g.fire("PLAYER_STARTED_MOVING" if i % 2 == 0 else "PLAYER_STOPPED_MOVING")
+            g.advance(0.05)
+        g.advance(60)            # the 81st change started moving
+        pull(g)
+        rec = record(g, 2)
+        self.assertGreater(rec["moving_s"], 60)
+        self.assertLess(rec["still_s"], 3)
+
     def test_no_recording_during_a_pull(self):
         g = game()
         g.enter_combat()
