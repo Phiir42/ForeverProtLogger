@@ -23,7 +23,7 @@ from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model import pull_sim as ps
-from pipeline import forecast_accuracy, fpl_common, fpl_sv
+from pipeline import forecast_accuracy, fpl_common, fpl_sv, mana_order
 from pipeline import play_disagreements as pd
 from pipeline import replay_mana
 from pipeline import run_predictions as rp
@@ -31,7 +31,47 @@ from pipeline import run_predictions as rp
 WORK = rp.WORK
 RUNS = 10
 MODELED_KEYS = ("refund", "talent", "wisdom_seal", "wisdom_judged", "item")
-PARTS = ("cost", "modeled", "recorded", "regen", "remainder")
+PARTS = ("cost", "shield", "wisdom", "other_modeled", "recorded", "regen", "remainder")
+SHIELD = "Shield Specialization"
+
+
+class Payments:
+    """What your casts paid in one run, measured where the log allows: mana_order.untied_costs gives the drop from a
+    cast's reading to the next one within 0.1 s with nothing else between. The log's native cost is the spell's
+    listed price before talent discounts (Benediction, Holy Conduit: 38 Bulwark drops were 90% of the native cost,
+    docs/archive/validation/2026-12-13.md), so a cast is charged its measured drop for that spell ID and native
+    cost where the run has at least MIN_SAMPLES of them, else its native cost times the ratio of drops to native
+    costs over that spell's samples in the run, else times the ratio over every sample in the run, else its native
+    cost."""
+    MIN_SAMPLES = 2
+
+    def __init__(self, traces):
+        counts = mana_order.untied_costs(traces)
+        self.exact: dict = {}
+        by_spell: defaultdict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        drops = natives = 0.0
+        for (spell_id, native), seen in counts.items():
+            n = sum(seen.values())
+            total = sum(drop * k for drop, k in seen.items())
+            if n >= self.MIN_SAMPLES:
+                self.exact[spell_id, native] = statistics.median(seen.elements())
+            by_spell[spell_id][0] += total
+            by_spell[spell_id][1] += native * n
+            drops, natives = drops + total, natives + native * n
+        self.ratio = {k: d / c for k, (d, c) in by_spell.items() if c}
+        self.overall = drops / natives if natives else None
+        self.samples = {k: sum(v.values()) for k, v in counts.items()}
+
+    def cost(self, cast):
+        """(mana paid, how it was found: exact, spell, run or native)."""
+        native, spell_id = cast["native_cost"], cast.get("spell_id")
+        if (spell_id, native) in self.exact:
+            return self.exact[spell_id, native], "exact"
+        if spell_id in self.ratio:
+            return native * self.ratio[spell_id], "spell"
+        if self.overall is not None:
+            return native * self.overall, "run"
+        return native, "native"
 
 
 def measure_point(trace, cap):
@@ -47,15 +87,18 @@ def measure_point(trace, cap):
     return None
 
 
-def log_ledger(case):
-    """The log's mana over the pull up to measure_point: opening, reading, costs paid, gains by spell, the gains
-    the replay copies (replay_mana.recorded_mana_events) and the residual. None when no reading qualifies."""
+def log_ledger(case, payments=None):
+    """The log's mana over the pull up to measure_point: opening, reading, costs paid (Payments; native costs
+    without them), gains by spell, the gains the replay copies (replay_mana.recorded_mana_events) and the residual.
+    None when no reading qualifies."""
     trace, setup = case.trace, case.setup
     point = measure_point(trace, setup.char["MANA"])
     if point is None or case.start.mana is None:
         return None
     at, end = point
-    costs, unknown, by_spell = 0.0, 0, defaultdict(list)
+    costs, unknown = 0.0, 0
+    by_spell: defaultdict[str, list] = defaultdict(list)
+    how: Counter = Counter()
     for c in trace["casts"]:
         if c["t"] > at:
             continue
@@ -63,18 +106,43 @@ def log_ledger(case):
         if native is None:
             unknown += 1
             spell = setup.spells.get(c["name"])
-            native = spell.cost if spell else 0.0
-        costs += native
-        by_spell[c["name"]].append(native)
+            paid = spell.cost if spell else 0.0
+            how["model"] += 1
+        elif payments is None or native == 0:
+            paid = native
+            how["native"] += native > 0
+        else:
+            paid, found = payments.cost(c)
+            how[found] += 1
+        costs += paid
+        by_spell[c["name"]].append(paid)
     gains: Counter = Counter()
     for e in trace["mana_changes"]:
         if e["t"] <= at:
             gains[e["name"]] += e["amount"]
     recorded = sum(amount for t, amount in replay_mana.recorded_mana_events(trace, setup) if t <= at)
     total = sum(gains.values())
+    modeled = total - recorded
+    shield = gains.get(SHIELD, 0.0)
+    wisdom = sum(e["amount"] for e in trace["mana_changes"] if e["t"] <= at and e["name"] in (ps.WISDOM,
+                 replay_mana.WISDOM_JUDGED)) - sum(a for t, a in _recorded_named(trace, setup, at,
+                                                                             (ps.WISDOM, replay_mana.WISDOM_JUDGED)))
     return dict(at=at, start=case.start.mana, end=end, costs=costs, unknown_costs=unknown, gains=dict(gains),
-                recorded=recorded, modeled=total - recorded, residual=end - case.start.mana + costs - total,
+                recorded=recorded, modeled=modeled, shield=shield, wisdom=wisdom,
+                cost_found=dict(how), residual=end - case.start.mana + costs - total,
                 by_spell=dict(by_spell))
+
+
+def _recorded_named(trace, setup, at, names):
+    """The (t, amount) gains of `names` up to `at` that the replay copies from the log rather than models."""
+    named = [(e["t"], e["amount"]) for e in trace["mana_changes"] if e["name"] in names and e["t"] <= at]
+    copied = Counter(x for x in replay_mana.recorded_mana_events(trace, setup) if x[0] <= at)
+    out = []
+    for x in named:
+        if copied[x] > 0:
+            copied[x] -= 1
+            out.append(x)
+    return out
 
 
 def sim_ledger(case, at, trials):
@@ -85,24 +153,32 @@ def sim_ledger(case, at, trials):
     results = [ps.Pull(case.setup, encounter, case.start, None, casts, case.seed + k).run() for k in range(trials)]
     gained: Counter = Counter()
     made: Counter = Counter()
+    strikes = 0.0
+    refund = case.setup.values.get("SS_REFUND", 0.0) * case.setup.char["MANA"]
     for r in results:
         gained.update(r.mana_gained)
         made.update(name for _, name in r.casts)
+        # Shield Specialization's strike refunds share the talent kind with Sanctified Judgement's returns.
+        strikes += min(r.mana_gained.get("talent", 0.0), r.counts.get("strike_refunds", 0) * refund)
     n = len(results)
     return dict(end=statistics.fmean(r.mana_end for r in results), paid=statistics.fmean(r.paid for r in results),
-                gained={k: v / n for k, v in gained.items()}, made={k: v / n for k, v in made.items()})
+                gained={k: v / n for k, v in gained.items()}, made={k: v / n for k, v in made.items()},
+                strikes=strikes / n)
 
 
-def pull_row(case, trials):
+def pull_row(case, trials, payments=None):
     """One pull's two ledgers and the split of the ending difference (replay less log): PARTS, each the effect on
     the ending mana, so they add up to the difference. None when the log has no usable reading."""
-    log = log_ledger(case)
+    log = log_ledger(case, payments)
     if log is None:
         return None
     sim = sim_ledger(case, log["at"], trials)
     g = sim["gained"]
-    parts = dict(cost=log["costs"] - sim["paid"],
-                 modeled=sum(g.get(k, 0.0) for k in MODELED_KEYS) - log["modeled"],
+    modeled = sum(g.get(k, 0.0) for k in MODELED_KEYS)
+    shield = g.get("refund", 0.0) + sim["strikes"]
+    wisdom = g.get("wisdom_seal", 0.0) + g.get("wisdom_judged", 0.0)
+    parts = dict(cost=log["costs"] - sim["paid"], shield=shield - log["shield"], wisdom=wisdom - log["wisdom"],
+                 other_modeled=(modeled - shield - wisdom) - (log["modeled"] - log["shield"] - log["wisdom"]),
                  recorded=g.get("events", 0.0) - log["recorded"],
                  regen=g.get("regen", 0.0) - log["residual"])
     diff = sim["end"] - log["end"]
@@ -115,8 +191,31 @@ def pull_row(case, trials):
                             modeled=spell.cost if spell else None)
     return dict(at=round(log["at"], 2), top=case.setup.char["MANA"], start=log["start"], log_end=log["end"],
                 sim_end=round(sim["end"], 1), diff=round(diff, 1), parts={k: round(v, 1) for k, v in parts.items()},
-                unknown_costs=log["unknown_costs"], gains=log["gains"],
+                unknown_costs=log["unknown_costs"], cost_found=log["cost_found"], gains=log["gains"],
+                auras=sorted({a["name"] for a in case.trace.get("aura_events", ()) if a.get("t", 0) <= log["at"]}
+                             | {a["name"] for a in case.trace.get("carry_in", {}).get("auras", ())}),
                 sim_gains={k: round(v, 1) for k, v in g.items() if v}, spells=spells)
+
+
+def cost_check(cases, payments):
+    """Per spell of the run's latest setup, at the highest native cost your casts of it showed (its current rank):
+    the drops measured for it, the native cost, the measured payment and the model's cost."""
+    if not cases:
+        return {}
+    setup = cases[-1][0].setup
+    top: dict = {}
+    for c, _ in cases:
+        for cast in c.trace["casts"]:
+            native, spell_id = cast.get("native_cost"), cast.get("spell_id")
+            if native and cast["name"] in setup.spells and native >= top.get(cast["name"], (0, None))[0]:
+                top[cast["name"]] = (native, spell_id)
+    out = {}
+    for name, (native, spell_id) in sorted(top.items()):
+        n = payments.samples.get((spell_id, native), 0)
+        measured, found = payments.cost(dict(native_cost=native, spell_id=spell_id))
+        out[name] = dict(native=native, samples=n, measured=round(measured, 1), found=found,
+                         modeled=round(setup.spells[name].cost, 1))
+    return out
 
 
 def summary(rows):
@@ -174,12 +273,14 @@ def rows(consts, sessions, trials=RUNS, zones=None, work=WORK):
         if log is None:
             continue
         cases = pd.collect_cases(template, log, run["zone"], sessions, trials)
+        payments = Payments([c.trace for c, _ in cases])
         pulls = []
         for c, band in cases:
-            p = pull_row(c, trials)
+            p = pull_row(c, trials, payments)
             if p is not None:
                 pulls.append(dict(p, band=band))
-        out.append(dict(zone=run["zone"], session=run["session"][:10], pulls=pulls, replayable=len(cases)))
+        out.append(dict(zone=run["zone"], session=run["session"][:10], pulls=pulls, replayable=len(cases),
+                        costs=cost_check(cases, payments)))
         print(f"{run['zone']} {run['session'][:10]}: {len(pulls)} of {len(cases)} pulls", flush=True)
     return out
 
@@ -199,6 +300,10 @@ def report(found):
              "less the log's. Recorded: gains the replay copies from the log (clipped at a full bar). Regeneration: "
              "the replay's regeneration less the log's residual (ending less opening plus costs less logged gains). "
              "Remainder: what the bar's limits took.", "",
+             "Costs: what the log's casts paid (measured drops, see Payments) less the replay's. Shield: the replay's "
+             "Shield Specialization returns (blocks and strikes) less the log's. Wisdom: the replay's Seal and "
+             "Judgement of Wisdom returns less the log's own ones. Other modeled: the rest of the replay's talent and "
+             "item returns less the log's other modeled gains.", "",
              "| Run | Pulls (of replayable) | Ending difference | " + " | ".join(PARTS) + " |",
              "|---|---:|---:|" + "---:|" * len(PARTS)]
     for r in found + [dict(zone="All runs", session="", pulls=every, replayable=sum(x["replayable"] for x in found))]:
@@ -221,6 +326,25 @@ def report(found):
         native = "-" if s["native"] is None else f"{s['native']:.0f}"
         modeled = "-" if s["modeled"] is None else f"{s['modeled']:.0f}"
         lines.append(f"| {name} | {s['log']} | {s['sim']:.1f} | {native} | {modeled} |")
+    how: Counter = Counter()
+    for p in every:
+        how.update(p.get("cost_found", {}))
+    lines += ["", "How the log's costs were found (casts): " + ", ".join(f"{k} {v}" for k, v in sorted(how.items())),
+              "", "Costs at each spell's current rank where the measured payment and the model differ by 3% or more "
+              "(measured from at least 3 drops):", "",
+              "| Run | Spell | Native | Drops | Measured | Modeled |", "|---|---|---:|---:|---:|---:|"]
+    for r in found:
+        for name, c in r.get("costs", {}).items():
+            if c["samples"] >= 3 and c["measured"] and abs(c["modeled"] / c["measured"] - 1) >= 0.03:
+                lines.append(f"| {r['zone']} {r['session']} | {name} | {c['native']:.0f} | {c['samples']} "
+                             f"| {c['measured']:.0f} | {c['modeled']:.0f} |")
+    worst = sorted(every, key=lambda p: -abs(p["parts"]["regen"]))[:15]
+    lines += ["", "The 15 pulls with the largest regeneration part, with the auras the log tracked in them:", "",
+              "| Band | Seconds | Maximum | Opening | Log end | Replay end | Regeneration part | Auras |",
+              "|---|---:|---:|---:|---:|---:|---:|---|"]
+    for p in worst:
+        lines.append(f"| {p.get('band')} | {p['at']:.0f} | {p['top']:.0f} | {p['start']:.0f} | {p['log_end']:.0f} "
+                     f"| {p['sim_end']:.0f} | {p['parts']['regen']:+.0f} | {', '.join(p.get('auras', ()))} |")
     g = gain_summary(every)
     lines += ["", "Gains over every pull, logged by spell: " + ", ".join(f"{k} {v:.0f}" for k, v in
                                                                          sorted(g["log"].items())),

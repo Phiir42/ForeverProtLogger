@@ -38,6 +38,33 @@ def recorded_case(extra_cost=0.0, gain=None, paid_last=False):
                 when="2026-12-18T19:40:00", trace=trace)
 
 
+def drop_trace(t, before, after, native=100.0, spell_id=1, order=0):
+    """A cast's reading and the next reading 50 ms later with nothing between them."""
+    return [dict(t=t, mana=before, mana_max=2000, order=order, spell_id=spell_id, player_cast=True,
+                 native_cost=native, name="Judgement"),
+            dict(t=t + 0.05, mana=after, mana_max=2000, order=order + 1, name="Judgement")]
+
+
+class PaymentsTest(unittest.TestCase):
+    def test_a_cast_pays_its_measured_drop_and_other_ranks_the_spells_ratio(self):
+        readings = drop_trace(1.0, 1000, 910) + drop_trace(5.0, 900, 810, order=2)
+        casts = [dict(t=r["t"], name="Judgement", spell_id=1, order=r["order"], native_cost=100.0)
+                 for r in readings if r.get("player_cast")]
+        pay = me.Payments([dict(mana_readings=readings, casts=casts, mana_changes=[])])
+        self.assertEqual(pay.cost(dict(native_cost=100.0, spell_id=1)), (90, "exact"))
+        self.assertEqual(pay.cost(dict(native_cost=50.0, spell_id=1)), (45.0, "spell"))
+        self.assertEqual(pay.cost(dict(native_cost=50.0, spell_id=9)), (45.0, "run"))
+        self.assertEqual(me.Payments([]).cost(dict(native_cost=50.0, spell_id=9)), (50.0, "native"))
+
+    def test_a_drop_beside_a_gain_is_not_a_payment(self):
+        readings = drop_trace(1.0, 1000, 910) + drop_trace(5.0, 900, 810, order=3)
+        casts = [dict(t=r["t"], name="Judgement", spell_id=1, order=r["order"], native_cost=100.0)
+                 for r in readings if r.get("player_cast")]
+        gains = [dict(t=1.0, name="Shield Specialization", amount=80, order=5)]
+        pay = me.Payments([dict(mana_readings=readings, casts=casts, mana_changes=gains)])
+        self.assertNotIn((1, 100.0), pay.exact)          # one clean drop left, under MIN_SAMPLES
+
+
 class LedgerTest(unittest.TestCase):
     def test_a_log_matching_the_replay_leaves_every_part_at_zero(self):
         row = me.pull_row(recorded_case(), 1)
