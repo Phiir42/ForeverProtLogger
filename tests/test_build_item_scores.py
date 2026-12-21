@@ -1,6 +1,7 @@
 """Tests of pipeline/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
 export comes from the same recording, item variant keys, and scoring with adjusted fight inputs."""
 
+import json
 from pathlib import Path
 import tempfile
 import types
@@ -13,6 +14,43 @@ from pipeline import item_score_report
 from pipeline import fpl_logs
 from pipeline import combatlog_pulls
 class ScoreProvenance(unittest.TestCase):
+    def test_paired_rotation_holds_only_matching_orders_and_invalidates_old_measurements(self):
+        from pipeline import paired_build
+        data = dict(snapshot=dict(level=54, id=1))
+        cfg = dict(character=dict(guid="me"))
+        band = "Single boss"
+        base = ["Seal of the Crusader", "Judgement", "Seal of Fury", "Holy Shield"]
+        pick = base[1:]
+
+        def write_rotation(path, spells):
+            priority = ",".join(json.dumps(spell) for spell in spells)
+            path.write_text('FPLRotationData = {profiles={{label="Single boss",priority={' + priority + '}}}}')
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("pipeline.rotation_cumulative.planning_sessions", return_value={"run": {}}), \
+                patch.object(scores, "history_enemies", return_value={"pack": {}}), \
+                patch("pipeline.gear_trials.rt.Character"), \
+                patch("pipeline.gear_trials.pack_measurements", return_value=dict(blocks={})) as compute:
+            work = Path(folder)
+            history = work / "dungeon-history.json"
+            saved = work / "measurements.json"
+            (work / "run-orders.json").write_text(json.dumps(
+                dict(bands={band: dict(base=[base, False], pick=[pick, False])})))
+            scores.gear_inputs(data, {}, cfg, history, write=saved)
+            self.assertEqual(scores.saved_installed(saved, "held"), {})
+            write_rotation(work / paired_build.PRIOR, base)
+            scores.gear_inputs(data, {}, cfg, history, read=saved, write=saved)
+            self.assertEqual(compute.call_count, 2)
+            self.assertEqual(compute.call_args.args[-1], {band: (tuple(pick), False)})
+            self.assertEqual(scores.saved_installed(saved), {band: (tuple(base), False)})
+            self.assertEqual(scores.saved_installed(saved, "held"), {band: (tuple(pick), False)})
+            scores.gear_inputs(data, {}, cfg, history, read=saved)
+            self.assertEqual(compute.call_count, 2)
+            write_rotation(work / "RotationData.lua", pick)
+            scores.gear_inputs(data, {}, cfg, history, read=saved)
+            self.assertEqual(compute.call_count, 3)
+            self.assertEqual(compute.call_args.args[-1], {})
+
     def test_event_choice_does_not_replace_cumulative_ability_evidence(self):
         from pipeline import live_encounters as comparison
         band = "5+ attackers"

@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+- Paired gear and rotation builds check whole-run picks against the same previous rotation the comparison used.
+
 - Replays count Sanctified Judgement once: its returns are rolled by the simulator and no longer also copied from
   the log. Its rank is the higher of the talent record and the rank the run's logged returns show, and Swift
   Judgement also returns the seal's share. A seal the simulator gives no effect, such as Seal of Righteousness,

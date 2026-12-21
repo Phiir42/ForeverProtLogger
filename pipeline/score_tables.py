@@ -838,10 +838,10 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     from pipeline import live_encounters
     # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
     # finds a better one on both trial batches (live_encounters.incumbent).
-    installed = live_encounters.installed_orders(path.with_name("RotationData.lua")) if path else {}
-    # The whole-run picks (run_orders.py) hold their bands' orders.
     from pipeline import carried_runs
-    held = carried_runs.whole_run_picks(path.with_name("RotationData.lua"), installed) if path else {}
+    rotation = carried_runs.rotation_input(path.parent) if path else None
+    installed = live_encounters.installed_orders(rotation) if rotation else {}
+    held = carried_runs.whole_run_picks(rotation, installed) if rotation else {}
     key = measurement_key(data, consts["character"]["guid"], sessions, corrections,
                           installed, held) if read or write else None
     evidence = read_measurements(read, key)
