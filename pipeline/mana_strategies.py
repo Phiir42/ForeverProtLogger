@@ -222,9 +222,10 @@ def report(found):
              "summed over the runs (± two standard errors over paired trials, runs independent). Survival cost is "
              "in healer pools, lower is better; lowest health is the change in the mean per pull in points; time is "
              "the pulls plus drinking, at the rate of the drink table's best drink for each pull's level (Forever "
-             "tooltips); a share of the gap before a pull spent drinking costs no time.", "",
+             "tooltips); a share of the gap before a pull spent drinking costs no time, and waiting to drink counts "
+             "only the time added beyond it.", "",
              "| Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Time (s) "
-             "| Drinking (s) | Openings under 30% | Runs safer | Runs more threat |",
+             "| Waiting to drink (s) | Openings under 30% | Runs safer | Runs more threat |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, e in summed.items():
         lowest = e["lowest"]

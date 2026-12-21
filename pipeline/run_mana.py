@@ -167,7 +167,9 @@ class Chain:
             drink = as_drink(drink)
             if mana < drink.below * top:
                 rate = drink.rate(case.setup)
-                downtime = max(0.0, self.links[i].at - min(carry.ended, self.links[i].at))
+                # The recorded gap: a simulated death ends the pull early, but the party's pace is the log's.
+                before = self.links[i - 1]
+                downtime = max(0.0, self.links[i].at - before.at - before.seconds)
                 mana = min(top, mana + rate * drink.downtime * downtime)
                 if mana < drink.below * top:
                     wait, mana = (drink.below * top - mana) / rate, drink.below * top

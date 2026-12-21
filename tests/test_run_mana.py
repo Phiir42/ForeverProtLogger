@@ -181,6 +181,14 @@ class DrinkTest(unittest.TestCase):
             self.assertGreater(h[1].wait, 0.0)
             self.assertGreater(f[1].wait, 0.0)
 
+    def test_a_pull_that_ends_early_drinks_only_in_the_recorded_gap(self):
+        # A death ends the simulated pull before its recorded end; the gap to drink in is still the recorded one.
+        prev = self.chain.links[0]
+        early = cr.Carry(mana=0.0, ended=prev.at + 1.0, spent=prev.at + 1.0)
+        on_time = cr.Carry(mana=0.0, ended=prev.at + prev.seconds, spent=prev.at + 1.0)
+        drink = rm.Drink(1.0, 0.01, downtime=1.0)
+        self.assertEqual(self.chain.opening(1, early, early, drink)[1], self.chain.opening(1, on_time, on_time, drink)[1])
+
     def test_no_drinking_above_the_line_even_with_downtime(self):
         played = self.chain.play(drink=rm.Drink(0.01, 0.05, downtime=1.0), anchor=self.base)
         self.assertEqual([[o.open for o in row] for row in played], [[o.open for o in row] for row in self.base])
