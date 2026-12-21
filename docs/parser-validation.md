@@ -80,8 +80,9 @@ are its replay's less your casts' replay, so a change that spares a wait shows a
 
 ### The same run with the mana carried through the whole run, 21 December 2026
 
-Run on the laptop from the same log and inputs, PR (c4b5a49) against master (d47e1ce), 20 trials a replay,
-`TZ=America/New_York`, `PYTHONHASHSEED=0`, 201 s against 82 s (`pipeline/run_mana.py`). Each pattern is replayed over
+Run on the laptop from the same log and inputs, PR (c4b5a49, repeated at dbf0a8e with every figure below unchanged)
+against master (d47e1ce), 20 trials a replay, `TZ=America/New_York`, `PYTHONHASHSEED=0`, 201 to 221 s against 82 s
+(`pipeline/run_mana.py`). Each pattern is replayed over
 all 65 pulls in order, each pull opening at its recorded mana plus the mana difference the change carries through the
 regeneration and your logged mana changes between pulls. The replay of a Judgement whose seal the mana delayed or
 skipped now waits for a seal: 1.10 of your 859 casts are skipped and 0.85 delayed (0.95 and 0.75 before).
