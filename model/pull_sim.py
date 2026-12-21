@@ -528,6 +528,10 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             if forced:
                 self.issues.append((now, name, "not modeled"))
                 self.casts.append((now, name))
+                if name.startswith("Seal of "):
+                    # A seal the model doesn't play (Seal of Righteousness) still replaces the active one, and a
+                    # recorded Judgement after it goes out (_affordable); it deals nothing modeled.
+                    self.seal, self.seal_end = name, now + self.setup.seal_seconds
             return False
         family = spell.family or name
         if forced:
