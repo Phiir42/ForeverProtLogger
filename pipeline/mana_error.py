@@ -225,7 +225,9 @@ def pull_row(case, trials, payments=None):
                 unknown_costs=log["unknown_costs"], cost_found=log["cost_found"], gains=log["gains"],
                 counts=dict(log=log["counts"], sim={k: round(v, 2) for k, v in sim["counts"].items()}),
                 issues={k: round(v, 2) for k, v in sim["issues"].items()},
-                sanctified=sanctified_sources(case.trace, log["at"]),
+                sanctified=dict(sanctified_sources(case.trace, log["at"]),
+                                rolled=round(g.get("talent", 0.0) - sim["strikes"], 1),
+                                setup=list(case.setup.judgement_return)),
                 auras=sorted({a["name"] for a in case.trace.get("aura_events", ()) if a.get("t", 0) <= log["at"]}
                              | {a["name"] for a in case.trace.get("carry_in", {}).get("auras", ())}),
                 sim_gains={k: round(v, 1) for k, v in g.items() if v}, spells=spells)
