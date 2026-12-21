@@ -582,6 +582,25 @@ class Rules(unittest.TestCase):
         self.assertEqual([n for _, n in sealed.casts], [ps.FURY, ps.STRIKE])
         self.assertLessEqual(sealed.casts[0][0], 1.2 + pull_init.AFFORD_STEP + 1e-9)
 
+    def test_a_seal_the_model_does_not_play_still_lets_its_judgement_go(self):
+        """A recorded Seal of Righteousness is not among the modeled spells, but it is a seal in game: the
+        Judgement after it goes out (mana_error.py ledger: 139 Judgements of the 7 November Wailing Caverns run,
+        level 19, were skipped as having no seal)."""
+        s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
+        casts = [(1.0, "Seal of Righteousness", None), (3.0, ps.JUDGE, None)]
+        r = one(s, enc, ps.Start(mana=1000, seal=None), casts=ps.afford_casts(casts, s, 20))
+        self.assertIn(ps.JUDGE, [n for _, n in r.casts])
+        self.assertFalse(any(what.startswith("skipped") for _, _, what in r.issues))
+        # The same when the sheet lists the seal's price, as it does for the ranks you know.
+        priced = replace(s, spells=dict(s.spells, **{"Seal of Righteousness": s.spells[ps.FURY]}))
+        r = one(priced, enc, ps.Start(mana=1000, seal=None), casts=ps.afford_casts(casts, priced, 20))
+        self.assertIn(ps.JUDGE, [n for _, n in r.casts])
+        # A Seal of Fury after it replaces it, as one seal replaces another in game.
+        later = one(s, enc, ps.Start(mana=1000, seal=None),
+                    casts=ps.afford_casts(casts[:1] + [(2.0, ps.FURY, None)], s, 20))
+        self.assertEqual(later.casts[-1][1], ps.FURY)
+
     def test_an_affordable_judgement_waits_for_its_seal_and_is_skipped_without_one(self):
         """A Judgement whose seal the mana delayed or skipped is cast only once a seal is up: in game it can't be cast
         without one. Review 2 of PR 458: 70 mana, Seal of Fury at 1 s, Judgement at 2 s."""
@@ -964,6 +983,14 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_a_carried_seal_the_model_gives_no_effect_is_the_opening_seal(self):
+        """A pull that opens under Seal of Righteousness judges it: the recorded Judgement goes out (the 7 November
+        Wailing Caverns run judged twice in a pull with no seal cast)."""
+        tr = trace()
+        tr["carry_in"]["auras"] = [dict(name="Seal of Righteousness", remaining=20.0)]
+        _, _, start, _, _ = report.recorded_pull(tr, CONDITIONS, setup(), {20922: ps.GROUND})
+        self.assertEqual((start.seal, start.seal_left), ("Seal of Righteousness", 20.0))
+
     def test_rallying_cry_requires_both_sheet_and_opening_buff_evidence(self):
         sheet = setup()
         snap = dict(time=10, auras=[dict(spell_id=22888)],

@@ -564,7 +564,8 @@ def _replay_start(trace, cond, setup, ids, modeled, last_ground):
     """ps.Start from the pull's carried-in auras, cooldowns and mana for recorded_pull."""
     carry = trace["carry_in"]
     auras = {a["name"]: a for a in carry["auras"]}
-    seal = next((name for name in auras if name in ps.SEALS), None)
+    # A seal the model gives no effect (Seal of Righteousness) still stands as the seal a Judgement judges.
+    seal = next((name for name in auras if name in ps.SEALS or name.startswith("Seal of ")), None)
     shield = auras.get(SHIELD) or {}
     redoubt = auras.get("Redoubt") or {}
     refund = carry["last_mana_gains"].get("Shield Specialization")
@@ -892,8 +893,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         lowest = trial_lowest_stats(results)
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
-        fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,
-                              wisdom_judged_mana=0)
+        fixed_setup = replay_mana.fixed_setup(setup)
         fixed_encounter = replace(encounter, mana_events=recorded_mana_events(trace, setup, fixed=True))
         fixed = ps.Pull(fixed_setup, fixed_encounter, start, casts=row["casts"], seed=seed).run()
         issues = cast_issues(results)

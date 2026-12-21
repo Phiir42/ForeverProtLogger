@@ -71,6 +71,18 @@ class SimulatorTalents(unittest.TestCase):
         self.assertEqual(none.damage_by_source, r.damage_by_source)
 
 
+    def test_a_swift_judgement_also_returns_the_seal_share(self):
+        """In the Sunken Temple log the 101 rank-2 returns came from 120 Judgements and 26 Swift Judgements: 69% of
+        both (the talent's 66%), against 84% of the Judgements alone, and 16 returns followed a Swift Judgement in
+        the same millisecond (mana_error.py, 21 December 2026)."""
+        s = setup(char=dict(CRIT=0), judgement_return=(1.0, 0.4))
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=5.0)
+        start = ps.Start(mana=300, seal=ps.FURY, seal_left=30)
+        r = one(s, enc, start, casts=[(1.0, ps.SWIFT, None)])
+        self.assertEqual(r.counts["judgements"], 1)
+        self.assertAlmostEqual(r.mana_gained["talent"], 0.4 * SPELLS[ps.FURY].cost)
+
+
 class SavedTalents(unittest.TestCase):
     def test_saved_ranks_set_the_simulator_fields(self):
         from pipeline import pull_replay as report

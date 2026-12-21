@@ -528,6 +528,10 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             if forced:
                 self.issues.append((now, name, "not modeled"))
                 self.casts.append((now, name))
+                if name.startswith("Seal of "):
+                    # A seal the model doesn't play (Seal of Righteousness) still replaces the active one, and a
+                    # recorded Judgement after it goes out (_affordable); it deals nothing modeled.
+                    self.seal, self.seal_end = name, now + self.setup.seal_seconds
             return False
         family = spell.family or name
         if forced:
@@ -573,7 +577,8 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
             self._self_heal(name, self.max_hp)
             self.mana = min(self.max_mana, spell.mana_to_target)
             self.mana_gained["events"] += self.mana
-        elif name in SEALS:
+        elif name in SEALS or name.startswith("Seal of "):
+            # A seal the model gives no effect (Seal of Righteousness) still replaces the active one.
             self._set_seal(name, now)
         elif name in JUDGEMENTS:
             self._cast_judgement(name, target, now, forced)
@@ -629,18 +634,6 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         self.ground_spell = name
         self.schedule(now + self.setup.ground_interval, EV_TICK, self.ground_ver)
         self.schedule(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, EV_WAKE, "ground")
-
-    def _cast_judgement(self, name, target, now, forced):
-        if self.seal is not None and self.seal_end > now + EPS:
-            # In Alcaz 86 of 136 pack Fury Judgements matched focus, 46 matched minimum threat.
-            i = target if target is not None and self.state[target] == 1 else self.focus
-            seal = self.seal
-            if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
-                chance, share = self.setup.judgement_return
-                if self.rng_talent.random() < chance and seal in self.spells:
-                    self._gain(share * self.spells[seal].cost, "talent")
-        elif forced:
-            self.issues.append((now, name, "no active seal"))
 
     def _forced_issues(self, name, spell, family, now):
         """Record what a replayed cast of name breaks: Forbearance, the global cooldown, its cooldown or mana."""

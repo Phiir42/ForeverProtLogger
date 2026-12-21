@@ -8,6 +8,85 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Mana strategies over whole runs, 21 December 2026
+
+`pipeline/mana_strategies.py` at 2ba288a on the laptop: 32 runs, 1,306 pulls, 10 trials a pull, `TZ=America/New_York`,
+`PYTHONHASHSEED=0`, 692 s. Each strategy plays every run with mana carried and anchored to the log's openings (the
+advice after your reaction on the pulls where you did something), paired against the installed advice and summed over
+the runs, ± two standard errors. Survival is in healer pools (lower is better) and shows nothing for the six runs
+without a modeled healer. Pull lengths stay as recorded, so more damage doesn't shorten a pull, and drinking at 5% of
+maximum mana a second is an assumption: no drinking of yours is in the logs.
+
+| Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Drinking (s) | Openings under 30% | Runs safer | Runs more threat |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Your casts | +19.20 ± 2.28 | -0.74 ± 0.08 pts | +113,873 ± 5,695 | -9.5% | -9.6% | 0 | -412 | 6 | 1 |
+| Your casts, drinking to 40% | +18.93 ± 2.31 | -0.73 ± 0.08 pts | +113,310 ± 5,719 | -9.3% | -10.3% | +480 | -563 | 6 | 1 |
+| Advice, drinking to 20% | -3.94 ± 1.26 | +0.07 ± 0.05 pts | -6,720 ± 3,126 | +2.4% | +0.5% | +880 | -6 | 21 | 32 |
+| Advice, drinking to 40% | -9.95 ± 1.40 | +0.10 ± 0.05 pts | -17,476 ± 3,622 | +6.7% | +0.8% | +2,845 | -563 | 25 | 32 |
+| Advice, drinking to 60% | -14.14 ± 1.48 | +0.16 ± 0.05 pts | -27,889 ± 3,273 | +10.8% | +0.5% | +4,978 | -563 | 26 | 32 |
+| No mana reserves | +1.33 ± 1.09 | -0.03 ± 0.03 pts | +2,642 ± 2,203 | -0.3% | -0.3% | 0 | +7 | 6 | 4 |
+| Keep 20% for Holy Shield | -1.75 ± 1.63 | +0.04 ± 0.05 pts | -20,963 ± 3,706 | -1.4% | -1.3% | 0 | -272 | 14 | 10 |
+| Keep 40% for Holy Shield | +0.61 ± 1.55 | -0.01 ± 0.06 pts | -15,940 ± 3,937 | -3.7% | -3.7% | 0 | -521 | 12 | 5 |
+| Wisdom under 20% | +9.26 ± 1.77 | -0.21 ± 0.05 pts | +30,902 ± 4,104 | -4.9% | -5.0% | 0 | -12 | 2 | 1 |
+| Wisdom under 30%, hold to 50% | +14.97 ± 2.04 | -0.57 ± 0.06 pts | +89,618 ± 3,822 | -0.1% | -0.0% | 0 | -216 | 1 | 16 |
+| Wisdom under 50%, hold to 70% | +19.44 ± 2.14 | -0.77 ± 0.07 pts | +114,045 ± 3,835 | -1.2% | -1.1% | 0 | -373 | 1 | 11 |
+
+No strategy without drinking beats the installed advice on survival beyond its error. Seal and Judgement of Wisdom cost
+survival at every threshold, as the single-export plans of 15 December did. Removing the reserves changes nothing
+beyond the error. Keeping 20% for Holy Shield takes less damage but its survival change is inside the error and it
+loses 1.4% threat, so it ties with the installed rule. Drinking gains survival and threat in proportion to the time it
+adds (about 28 s a run at 20%, 89 s at 40%, 156 s at 60%), and threat per second of the run's time stays level.
+
+## Mana inside a pull against the log, 21 December 2026
+
+`pipeline/mana_error.py` replays each pull of the 32 recorded runs with your casts and only what the mana pays for,
+from its recorded opening to the last mana reading the log confirms (the reading `forecast_accuracy.ending_mana`
+accepts), and splits the difference in mana there into costs, Shield Specialization, Wisdom, other modeled returns
+(talents and items), gains copied from the log, regeneration and what the bar's limits took. Laptop, 10 trials,
+`TZ=America/New_York`, `PYTHONHASHSEED=0`, 239 s. Mana is the replay less the log, mean per pull (mean absolute).
+
+The first version showed costs +127 a pull against regeneration -106, cancelling. The log lists a spell's native cost
+before Benediction and Holy Conduit, so the model's discounted costs looked low against it. Measured from the drops
+of mana at each cast that no other change shares (`mana_order.untied_costs`; the exact median per spell and native
+cost with at least two drops, else the spell's ratio, else the run's), the costs part is +11 and regeneration +9,
+and no spell's cost is off by 3% or more where it has three drops or more. Three faults were found and fixed:
+
+- Sanctified Judgement was counted twice. Its returns were copied from the log as recorded gains while the replay
+  also rolled them (+45 a pull in Sunken Temple). They are now left out of the copied gains when the replay rolls
+  them (`replay_mana._modeled_gains`).
+- The talent's rank came from the newest talent record before the pull, which can be taken after you changed
+  talents: in Sunken Temple the log's returns show rank 2 from pull 15 while the record says so only from pull 41.
+  The rank is now the higher of the record and the rank the run's logged returns imply (a return of 20% of a known
+  seal's cost per rank, `replay_mana.sanctified_rank`), and Swift Judgement also rolls the return (101 returns at
+  rank 2 against 120 Judgements and 26 Swift Judgements, 69%, against the talent's 66%). Rolled returns in the run
+  are now 6,333 mana against 6,357 logged; the run's row went from -73 (122) to -24 (109).
+- A seal the model gives no effect, such as Seal of Righteousness, didn't count as a seal, so every Judgement after
+  it was skipped for having none (139 in Wailing Caverns of 7 November). It now counts for the Judgement and for a
+  pull that opens under it; that run's row went from +65 to +1 (7), and "no active seal" left the replay's issues.
+
+| Runs | Pulls (of replayable) | Ending difference | Costs | Shield Specialization | Wisdom | Other modeled | Copied from the log | Regeneration | Limits |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| All 32 | 1,302 (1,306) | -3 (65) | +9 (11) | -12 (57) | -3 (7) | -18 (19) | +12 (13) | +8 (27) | 0 |
+| 1 attacker | 182 | -9 (26) | +0 (1) | -8 (16) | -1 (1) | +0 (2) | -0 (0) | -0 (15) | 0 |
+| 2-4 attackers | 448 | -6 (53) | +3 (4) | -8 (43) | -1 (6) | -3 (3) | +2 (2) | +2 (18) | 0 |
+| 5+ attackers | 424 | -7 (87) | +22 (22) | -22 (81) | -4 (10) | -38 (40) | +24 (26) | +11 (40) | 0 |
+| Single boss | 248 | +15 (80) | +6 (13) | -4 (70) | -3 (10) | -24 (25) | +17 (19) | +22 (33) | 0 |
+
+The ending mana is unbiased within a pull. The largest absolute part is Shield Specialization (57 a pull), whose
+returns depend on which swings are blocked; the replay blocks about 8% more swings than the log but returns 3% less
+mana, 22 a pull short on 5+ attackers, likely its 3 s internal cooldown against the timing of the blocks (not
+checked). "Other modeled" and "copied from the log" cancel: Lay on Hands drains all your mana, which the ledger
+records as a logged change while the model's own spend of it counts as a return. Regeneration is +22 a pull on
+single bosses and unexplained.
+
+Over whole runs (`whole_run_mana.py`, same commit, 448 s) 11 of 32 rows changed against PR 460, all within or near
+their error: Sunken Temple's advice over your casts went from +8.6% to +7.9% threat and -0.49 to -0.42 healer pools.
+Wailing Caverns of 7 November, now with its Judgements, carries -112 mana (112) from the log's openings on the
+replay's own mana, against -33 (64) before. Before the fix the replay cast 92 of its 151 Judgements and spent 32.7
+mana a pull on them against the log's 53.7, about 1,239 less over the run, which hid that drift; it now spends the
+log's 53.7 and each pull ends +1 (7) from the log, so the drift comes from between the pulls (the gap model or the
+carried chain), not measured yet. The anchored comparisons don't use that carry.
+
 ## Your casts against the advice in Sunken Temple, 20 December 2026
 
 Run on the PC from the 18 December Sunken Temple log (65 pulls, levels 53 and 54, grouped with a healer) with

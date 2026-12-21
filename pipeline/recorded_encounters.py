@@ -16,6 +16,7 @@ from pipeline import fpl_logvalues
 from pipeline import fpl_sv
 from pipeline import healer_observations
 from pipeline import pull_replay as replay
+from pipeline import replay_mana
 from pipeline import rotation_conditions
 from pipeline import rotation_cumulative
 from pipeline import rotation_observations as observations
@@ -611,6 +612,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
     samples = [passive_sample(traces[s["log"], s["index"]], consts["pulls"]["five_second_rule_s"])
                for s, _ in pairs]
     rows, past = [], defaultdict(Counter)
+    sanctified = 0          # the highest Sanctified Judgement rank the log's returns have shown so far
     for i, (saved, lp) in enumerate(pairs):
         trace = traces[saved["log"], saved["index"]]
         cond = dict(conds[lp["index"]])
@@ -627,6 +629,8 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
             cond.update(camp_mana_per_second=well / 5, camp_mp5=well)
         speed = speeds[main_hand(lp["_record"])]
         setup, encounter, start, casts = pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual)
+        sanctified = max(sanctified, replay_mana.sanctified_rank(trace, setup))
+        setup, encounter = replay_mana.at_sanctified_rank(trace, setup, encounter, sanctified)
         if trace["start"] >= rotation_cumulative.FURY_TUNING:
             # As prepared_pulls: an enemy's Light's Fury share comes from earlier pulls in the zone at its level.
             mobs = []

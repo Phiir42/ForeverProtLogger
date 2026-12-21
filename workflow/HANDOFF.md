@@ -27,6 +27,17 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
   whether the ended job left that work unfinished would close it. Review 9 also suggested showing a measured zero
   replay damage or block count in the report and reusing loaded run files within one watcher look.
 
+## Mana inside a pull against the log, 21 December 2026 (PR 461)
+
+Open from `pipeline/mana_error.py` ([parser validation](../docs/parser-validation.md)): Shield Specialization returns
+3% less mana than the log while the replay blocks about 8% more swings (22 a pull short on 5+ attackers; the 3 s
+internal cooldown against block timing is the untested suspect); regeneration is +22 a pull high on single bosses,
+unexplained; the ledger books Lay on Hands' drain as a logged change, which cancels against "other modeled" and hides
+nothing but reads oddly. Wailing Caverns of 7 November carries -112 mana on the replay's own mana since its
+Judgements under Seal of Righteousness go out; the anchored comparisons don't use that carry. Codex suggestion 3 on
+PR 461: when a Holy Strike refund is cut short by a nearly full bar, `mana_error.sim_ledger` can book later Sanctified
+Judgement mana as Shield Specialization; tracking the refund actually credited would keep the parts apart.
+
 ## Tooltips without their spell text, 20 December 2026
 
 The PC fills item tooltips that a login snapshot took before the client had loaded their spell text

@@ -41,7 +41,7 @@ PLANS = ((0.1, None, None), (0.2, None, None), (0.3, None, None), (0.5, None, No
          (0.3, 0.5, 2), (0.3, 1.01, 1),
          (0.08, 0.57, 1), (0.12, 0.57, 1), (0.12, 0.57, None))
 BASE = "Advice without Wisdom"
-JUDGE_SOON = 1.5    # s: a Judgement ready within this long lets the seal change to Wisdom
+Bank = st.Bank
 
 
 def plan_name(below, hold, hold_most=None):
@@ -50,44 +50,6 @@ def plan_name(below, hold, hold_most=None):
     where = "" if not hold or hold_most is None else (f" with {hold_most} "
         f"enem{'y' if hold_most == 1 else 'ies'} or fewer")
     return f"Judge Wisdom {judge}{held}{where}"
-
-
-class Bank(ps.Priority):
-    """Plays `inner` and judges Wisdom on your target while mana is under `below` of maximum (see the module
-    docstring). A Priority with no order of its own, so the simulator wakes it when a cooldown or a seal ends."""
-
-    def __init__(self, inner, below, hold=None, hold_most=None):
-        super().__init__(())
-        self.inner, self.below, self.hold, self.hold_most = inner, below, hold, hold_most
-        self.sim, self.holding = None, False
-
-    def __call__(self, sim):
-        if sim is not self.sim:
-            self.sim, self.holding = sim, False
-        share = sim.mana / sim.max_mana
-        crowded = self.hold_most is not None and sim.engaged > self.hold_most
-        if self.holding and (share >= self.hold or crowded):
-            self.holding = False
-        judged = sim.wisdom_on_target()
-        want = sim.focus is not None and share < self.below and not judged
-        lock = False
-        if want or self.holding:
-            if not sim.seal_up(ps.WISDOM):
-                soon = any(name in sim.spells and sim.ready.get(name, 0.0) <= sim.now + JUDGE_SOON
-                           for name in ps.JUDGEMENTS)
-                if (soon or self.holding) and sim.usable(ps.WISDOM):
-                    sim.cast(ps.WISDOM)
-                    return
-            else:
-                lock = True
-            if (self.hold is not None and share < self.hold and not crowded
-                    and (judged or sim.seal_up(ps.WISDOM))):
-                self.holding = True
-        sim.seal_lock = lock or (self.holding and sim.seal_up(ps.WISDOM))
-        try:
-            self.inner(sim)
-        finally:
-            sim.seal_lock = False
 
 
 def chain(data, db, consts, orders, plans=PLANS, runs=10, seed=0, sessions=None, reserve=pa.RESERVE,

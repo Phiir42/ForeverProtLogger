@@ -7,6 +7,7 @@ from dataclasses import replace
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import pull_sim as ps
 from pipeline import pull_replay as report
+from pipeline import replay_mana
 from test_pull_sim import SPELLS, mobs, one, setup
 
 WISDOM_SPELLS = dict(SPELLS, **{ps.WISDOM: ps.Spell(cost=153)})
@@ -120,6 +121,39 @@ class RecordedWindows(unittest.TestCase):
         self.assertEqual(events(trace, replace(s, wisdom_seal_mana=0)), ((1, SEAL), (6, 31)))
         self.assertEqual(events(trace, s, fixed=True), ((1, SEAL), (2, JUDGED), (3, 85), (6, 31)))
 
+    def test_rolled_sanctified_judgement_returns_replace_the_logged_ones(self):
+        """A setup that rolls Sanctified Judgement's return must not also receive the logged returns, which would
+        count each one twice (mana_error.py ledger, 21 December 2026)."""
+        trace = dict(casts=[], carry_in=dict(auras=[]), aura_events=[],
+                     mana_changes=[dict(t=4, name="Sanctified Judgement", amount=25), dict(t=6, name="Mana Spring",
+                                                                                       amount=10)])
+        events = report.recorded_mana_events
+        self.assertEqual(events(trace, replace(setup(), judgement_return=(0.33, 0.2))), ((6, 10),))
+        self.assertEqual(events(trace, setup()), ((4, 25), (6, 10)))
+        self.assertEqual(events(trace, replace(setup(), judgement_return=(0.33, 0.2)), fixed=True),
+                         ((4, 25), (6, 10)))
+
+    def test_logged_returns_show_a_sanctified_rank_taken_after_the_record(self):
+        """A rank-2 return (40% of Seal of Fury's cost) raises a rank-1 setup to rank 2 and rolls the returns
+        instead of copying them; a rank-1 return or none leaves it."""
+        from pipeline import replay_mana
+        s = replace(setup(), judgement_return=(0.33, 0.2))
+        fury = s.spells[ps.FURY].cost
+        two = dict(casts=[], carry_in=dict(auras=[]), aura_events=[],
+                   mana_changes=[dict(t=4, name="Sanctified Judgement", amount=round(0.4 * fury))])
+        one_ = dict(two, mana_changes=[dict(t=4, name="Sanctified Judgement", amount=round(0.2 * fury))])
+        self.assertEqual(replay_mana.sanctified_rank(two, s), 2)
+        self.assertEqual(replay_mana.sanctified_rank(one_, s), 1)
+        self.assertEqual(replay_mana.sanctified_rank(dict(two, mana_changes=[]), s), 0)
+        enc = ps.Encounter(mobs=mobs(1), max_seconds=10, mana_events=((4, 99.0),))
+        raised, enc2 = replay_mana.at_sanctified_rank(two, s, enc, 2)
+        self.assertEqual(raised.judgement_return, (0.66, 0.4))
+        self.assertEqual(enc2.mana_events, ())
+        self.assertEqual(replay_mana.at_sanctified_rank(two, s, enc, 1), (s, enc))
+        # A setup without the talent that the log shows at rank 1 starts rolling it.
+        plain, _ = replay_mana.at_sanctified_rank(one_, setup(), enc, 1)
+        self.assertEqual(plain.judgement_return, (0.33, 0.2))
+
     def test_own_judgement_windows(self):
         jow = "Judgement of Wisdom"
         trace = dict(carry_in=dict(auras=[dict(name=jow, target="a", remaining=5.0)]),
@@ -129,6 +163,18 @@ class RecordedWindows(unittest.TestCase):
                                   dict(t=70.0, name=jow, event="refresh", target="b", duration=40)])
         windows = sorted(report.own_wisdom_windows(trace))
         self.assertEqual(windows, [(0.0, 10.0), (20.0, 60.0), (70.0, 110.0)])
+
+
+class FixedReturnsTest(unittest.TestCase):
+    """The fixed-return replay (pull_replay.validate) copies every logged return, so it rolls none of its own."""
+
+    def test_the_fixed_setup_rolls_no_return_the_log_already_gives(self):
+        s = replace(setup(char=dict(MANA=2000)), judgement_return=(0.66, 0.4), wisdom_seal_mana=71,
+                    wisdom_judged_mana=46)
+        fixed = replay_mana.fixed_setup(s)
+        self.assertEqual(fixed.judgement_return, (0.0, 0.0))
+        self.assertEqual((fixed.wisdom_seal_mana, fixed.wisdom_judged_mana), (0, 0))
+        self.assertEqual(fixed.values["SS_REFUND"], 0)
 
 
 if __name__ == "__main__":
