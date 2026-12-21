@@ -80,6 +80,13 @@ class StrategiesTest(unittest.TestCase):
         found = ms.play_strategies(chain, orders(True), 0.4, wisdom, chain.play())
         self.assertNotEqual(found["Wisdom under 50%, hold to 70%"], found[ms.BASE])
 
+    def test_a_strategy_listed_before_the_advice_compares_with_it(self):
+        played = ms.play_strategies(self.chain, orders(True), 0.4,
+                                    [s for s in ms.STRATEGIES if s[0] in (ms.YOURS, ms.BASE)], self.base)
+        self.assertEqual(list(played), [ms.YOURS, ms.BASE])
+        compared = ms.compare(played)
+        self.assertIsNotNone(compared[ms.YOURS]["vs_advice"]["threat_per_s"][0])
+
     def test_a_strategy_against_itself_differs_by_nothing_and_the_summary_sums_runs(self):
         played = ms.play_strategies(self.chain, orders(True), 0.4,
                                     [s for s in ms.STRATEGIES if s[0] in (ms.BASE, "Wisdom under 50%, hold to 70%")],

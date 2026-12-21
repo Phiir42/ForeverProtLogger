@@ -109,11 +109,12 @@ def play_strategies(chain, orders, reaction, strategies=STRATEGIES, base=None):
 def compare(played):
     """Per strategy: its mean totals and, against the installed advice, the paired mean difference and two
     standard errors of each measure, with threat per second of run time."""
+    for trials in played.values():
+        for t in trials:
+            t["threat_per_s"] = t["threat"] / t["time"] if t["time"] else 0.0
     base = played[BASE]
     out = {}
     for name, trials in played.items():
-        for t in trials:
-            t["threat_per_s"] = t["threat"] / t["time"] if t["time"] else 0.0
         means = {k: rm.mean_of(trials, k) for k in MEASURES + ("threat_per_s",)}
         vs = {k: list(rm.paired(trials, base, k)) for k in MEASURES + ("threat_per_s",)}
         out[name] = dict(means=means, vs_advice=vs)
