@@ -130,6 +130,25 @@ class ExchangeTests(unittest.TestCase):
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
         self.transfer()
 
+    def test_only_report_changes_reuse_installed_tables_for_the_same_save(self):
+        self.transfer(case="reports")
+
+    def test_revision_separates_only_known_reports(self):
+        from pipeline.build_revision import revisions
+        def key(name, blob):
+            return revisions(f"100644 blob {blob}\t{name}\0".encode()).split(":")
+        for name in ("pipeline/after_run.py", "pipeline/run_mana.py"):
+            self.assertEqual(key(name, "a")[0], key(name, "b")[0])
+            self.assertNotEqual(key(name, "a")[1], key(name, "b")[1])
+        for name in ("pipeline/unknown.py", "requirements.lock", "model/pull_sim.py", "config/constants.yaml"):
+            self.assertNotEqual(key(name, "a")[0], key(name, "b")[0])
+
+    def test_report_edits_preserve_the_step_cache_but_table_edits_isolate_it(self):
+        def folder(code):
+            return pair.build_dir(self.root, dict(code=code))
+        self.assertEqual(folder("tables:a"), folder("tables:b"))
+        self.assertNotEqual(folder("tables:a"), folder("new:a"))
+
     def transfer(self, advice=True, case=None):
         from unittest.mock import patch
         import json
@@ -149,6 +168,8 @@ class ExchangeTests(unittest.TestCase):
         toc.write_text("\n".join(pair.TABLES))
         work = game / "inputs" / "auto"
         work.mkdir(parents=True)
+        if case == "reports":
+            (work / "RotationData.lua").write_bytes(b"prior")
         paths = dict(saved_variables=str(sv), combat_logs_dir=str(source.parent),
                      combat_log_archive=str(source.parent / "archive"))
         identity = dict(player="laptop", builder="desktop", code="version")
@@ -164,7 +185,7 @@ class ExchangeTests(unittest.TestCase):
             (work / name).write_text('{"runs":1}')
 
         def fake_checkout(root, sandbox):
-            (sandbox / "config").mkdir(parents=True)
+            (sandbox / "config").mkdir(parents=True, exist_ok=True)
             (sandbox / "config" / "constants.yaml").write_text("paths: {}")
 
         def fake_run(sandbox, script, option, workers):
@@ -176,6 +197,9 @@ class ExchangeTests(unittest.TestCase):
             self.assertEqual(log.stat().st_mtime_ns, source.stat().st_mtime_ns)
             outputs = sandbox / "inputs" / "auto"
             if script == "fpl_refresh.py":
+                if case == "reports":
+                    self.assertEqual((outputs / "previous-rotation.lua").read_bytes(), b"prior")
+                    self.assertFalse((outputs / "RotationData.lua").exists())
                 self.assertEqual(option, "--no-deploy")
                 (outputs / "dungeon-history.json").write_bytes(b"cumulative")
                 for name in retained:
@@ -232,3 +256,23 @@ class ExchangeTests(unittest.TestCase):
             self.assertEqual((work / name).read_text(), '{"runs":2}')
         for name in wanted:
             self.assertEqual((addon / name).read_bytes(), b"result")
+        if case == "reports":
+            identity["code"] = "version:reports2"
+            with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
+                tick(job)
+            self.assertTrue(self.box.read("request")["reports_only"])
+            with patch.object(pair, "checkout", fake_checkout), patch.object(pair, "run_step", wraps=fake_run) as run:
+                pair.builder_tick(self.box, identity, builder, 16, lambda: None)
+                self.assertEqual([call.args[1] for call in run.call_args_list], ["after_run.py"])
+                self.assertEqual((run.call_args.args[0] / "inputs/auto/RotationData.lua").read_bytes(), b"result")
+            with patch.object(pair, "accept", wraps=pair.accept) as accept:
+                tick(job)
+                self.assertEqual([c.args[2]["phase"] for c in accept.call_args_list], ["reports"])
+            with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
+                identity["code"] = "other:reports2"
+                tick(job)
+                self.assertFalse(self.box.read("request")["reports_only"])
+                identity["code"] = "version:reports3"
+                sv.write_bytes(b"a different save")
+                tick(tick(job)[0])
+                self.assertFalse(self.box.read("request")["reports_only"])

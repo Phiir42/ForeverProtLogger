@@ -10,6 +10,14 @@
 - `pipeline/mana_error.py` splits the replay's mana at the end of each pull against the log into costs, returns,
   logged gains and regeneration. `pipeline/mana_strategies.py` compares mana strategies (no reserves, keeping mana
   for Holy Shield, Seal and Judgement of Wisdom, drinking) with the advice over every recorded run.
+
+- The PC service selects installation tests by the files that changed. Paired PCs reuse verified tables for
+  after-run script changes. Whole-run comparisons read the previous rotation before generating its replacement.
+
+- CI selects documentation, addon or full tests and reuses verified pull request results on matching merges.
+  Windows 3.11 checks platform-sensitive changes. Coverage and Python 3.13 are available on demand.
+  Line length and complexity checks report advice.
+
 - The disagreement analysis prices each pattern over the whole run (`pipeline/run_mana.py`): every pull replayed in
   order, each opening at its recorded mana plus the mana difference the change carries through regeneration and
   your logged mana changes between pulls. That replaces the bounded carry, and the mana a pattern spends is no

@@ -38,6 +38,7 @@ import yaml
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import child_process, game_paths, service_health, table_install
+from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,10 +60,9 @@ TEST_TIMEOUT_S = 900
 # Folders whose files build the tables; fpl_refresh.code_revision names the same three.
 TABLE_CODE = ("pipeline/", "model/", "config/")
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
-# The tests an update must pass on this PC. ADDON_TESTS load the addon and the tables in the mock and run
-# deploy.ps1: on the PC about 32 s, enough for a change to the addon or the docs alone. Any other change also runs
-# the refresh, the score pipeline on the PC's own data (about 200 s on 17 December while a build ran) and this
-# service. The full suite runs on GitHub.
+INSTALL_TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_table_format",
+                 "tests.test_fpl_service.RequiredChecks")
+SERVICE_TESTS = (*INSTALL_TESTS, "tests.test_fpl_service", "tests.test_paired_build")
 ADDON_TESTS = ("tests.test_deploy", "tests.test_load_order", "tests.test_addon", "tests.test_rotation_display",
                "tests.test_workarounds", "tests.test_table_format")
 FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
@@ -70,14 +70,15 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
 # requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
 # three installs the lock.
 LOCK = "requirements.lock"
-REQUIREMENTS = (LOCK, "pipeline/requirements.txt", "tests/requirements-test.txt")
+REQUIREMENTS = build_revision.PACKAGES
 # The lines deploy.ps1 adds to the toc.
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", service_health.FILE}
 # The metadata line deploy.ps1 adds to the toc: the commit the addon was installed from.
 BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
-SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/checkout_lock.py", "pipeline/child_process.py",
+SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/build_revision.py", "pipeline/checkout_lock.py",
+                "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
@@ -516,9 +517,26 @@ class UpdateWaiting(RefreshBusy):
 
 
 def tests_for(changed: list[str]) -> tuple[str, ...]:
-    """ADDON_TESTS when changed holds only files under addon/ and documentation, else FAST_TESTS."""
-    addon_only = all(name.startswith("addon/") or name.endswith(".md") for name in changed)
-    return ADDON_TESTS if changed and addon_only else FAST_TESTS
+    """Keep score generation for every unknown path and every possible score input."""
+    if not changed:
+        return FAST_TESTS
+    checks: list[str] = []
+    for name in changed:
+        if name in REQUIREMENTS:
+            return FAST_TESTS
+        if name.startswith("addon/"):
+            checks.extend(ADDON_TESTS)
+        elif name in build_revision.REPORT_ONLY:
+            checks.extend(INSTALL_TESTS)
+            checks.extend(("tests.test_after_run", "tests.test_play_disagreements", "tests.test_run_mana"))
+        elif name in {"pipeline/fpl_service.py", "pipeline/paired_build.py", "pipeline/build_revision.py"}:
+            checks.extend(SERVICE_TESTS)
+        elif name.endswith(".md") or name.startswith((".github/", "tests/")) or name in {
+                "tools/changed_parts.py", "tools/ci_gate.py", "pyproject.toml", ".luacheckrc"}:
+            checks.extend(INSTALL_TESTS)
+        else:
+            return FAST_TESTS
+    return tuple(dict.fromkeys(checks))
 
 
 def touches_tables(changed: list[str]) -> bool:
@@ -676,7 +694,10 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         raise RefreshBusy("A build is running and no update waits.")
     if found:
         head, target = found
-        changed = [name for name in git("diff", "-z", "--name-only", head, target).stdout.split("\0") if name]
+        diff = git("diff", "-z", "--no-renames", "--name-only", head, target)
+        if diff.returncode:
+            raise OSError("Cannot determine the files changed by the update.")
+        changed = [name for name in diff.stdout.split("\0") if name]
         tables = touches_tables(changed)
         if build_running and tables:
             if state.get("waiting") != target:

@@ -311,6 +311,8 @@ def main():
     print(f"  with the addon: {start:.0f} KB -> {end:.0f} KB ({end - start:+.1f}); "
           f"mock without the addon: {bstart:.0f} -> {bend:.0f} ({bend - bstart:+.1f})")
     print(f"  errors: {errors}")
+    if errors:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

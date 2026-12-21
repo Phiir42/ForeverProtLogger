@@ -43,7 +43,9 @@ class Update(unittest.TestCase):
         work = self.pc / "inputs" / "auto"
         work.mkdir(parents=True)
         for patch in (mock.patch.object(fs, "ROOT", self.pc), mock.patch.object(fs, "WORK", work),
-                      mock.patch.object(fs, "FAST_TESTS", ("t_fast",)), mock.patch.object(fs, "PY", sys.executable)):
+                      mock.patch.object(fs, "FAST_TESTS", ("t_fast",)),
+                      mock.patch.object(fs, "SERVICE_TESTS", ("t_fast",)),
+                      mock.patch.object(fs, "PY", sys.executable)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -473,12 +475,22 @@ class Update(unittest.TestCase):
 
 class FastTests(unittest.TestCase):
     def test_an_addon_or_docs_change_runs_the_addon_tests(self):
-        self.assertEqual(fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "CHANGELOG.md"]), fs.ADDON_TESTS)
+        checks = fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "CHANGELOG.md"])
+        self.assertTrue(set(fs.ADDON_TESTS) <= set(checks))
 
-    def test_any_other_change_runs_every_fast_test(self):
+    def test_only_known_paths_can_omit_the_private_score_test(self):
         self.assertEqual(fs.tests_for(["addon/ForeverProtLogger/Rotation.lua", "pipeline/fpl_refresh.py"]),
                          fs.FAST_TESTS)
-        self.assertEqual(fs.tests_for([".github/workflows/tests.yml"]), fs.FAST_TESTS)
+        for path in ("pipeline/unknown.py", "config/constants.yaml", "model/pull_sim.py", "requirements.lock"):
+            self.assertIn("tests.test_score_pipeline", fs.tests_for(["pipeline/run_mana.py", path]))
+        for path in (".github/workflows/tests.yml", "README.md", "tests/test_after_run.py",
+                     "pipeline/run_mana.py", "pipeline/paired_build.py"):
+            checks = fs.tests_for([path])
+            self.assertIn("tests.test_deploy", checks)
+            self.assertNotIn("tests.test_score_pipeline", checks)
+        self.assertIn("tests.test_paired_build", fs.tests_for(["pipeline/paired_build.py"]))
+        self.assertIn("tests.test_after_run", fs.tests_for(["pipeline/run_mana.py"]))
+        self.assertIn("tests.test_fpl_service.RequiredChecks", fs.tests_for([".github/workflows/tests.yml"]))
         self.assertEqual(fs.tests_for([]), fs.FAST_TESTS)
 
     def test_the_addon_tests_are_fast_tests_that_exist(self):

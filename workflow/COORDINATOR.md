@@ -26,7 +26,9 @@ Use only the effort needed. Ask Chris before changing goals, widening scope or p
 private data, enabling paid usage or continuing after repeated failures or unexpected expense.
 Report unusual consumption and provide usage figures on request. Keep private evidence on the PC.
 
-Finish required checks and corrections, merge when eligible and report outcomes and remaining uncertainty.
+Use the [shared test selection](../AGENTS.md#project-checks). Batch related fixes and overlap CI with independent
+review of the same head. Ordinary Markdown prose may follow the direct-push rule in AGENTS.md. Keep the service
+checkout untouched and verify the master gate on either route. Finish corrections and report the outcome.
 Distinguish merged, installed and verified in the Forever client. Preserve unfinished work in the handoff
 and close any optional records you opened. Stop at the requested boundary.
 
