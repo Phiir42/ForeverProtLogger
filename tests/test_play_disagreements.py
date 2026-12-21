@@ -97,56 +97,29 @@ class IdleTest(unittest.TestCase):
         self.assertFalse(pd._gcd_idle(casts, 4.0, 1.5, 0.3))       # would push your 5.0 s cast
 
 
-def pull(index, share, engaged=True, mana_max=1000):
-    return dict(index=index, mana_start=share, mana_max=mana_max, engaged=engaged)
+def run_effect(effect, later=3, drink_s=0.0, **extra):
+    """A run_mana.effect record over a run of 50,000 threat and 10,000 damage taken."""
+    return dict(dict(pulls=7, later=later, drink_s=drink_s, by_source={},
+                     effect=dict(dict(survival=0.0, lowest=0.0, taken=0.0, threat=0.0, dealt=0.0, low=0.0, empty=0.0,
+                                      skipped=0.0), **effect),
+                     noise=dict(survival=0.01, lowest=0.001, taken=10.0, threat=100.0, dealt=50.0, low=0.1, empty=0.1,
+                                skipped=0.1),
+                     base=dict(survival=3.0, lowest=0.7, taken=10000.0, threat=50000.0, dealt=20000.0)), **extra)
 
 
-class ManaCarryTest(unittest.TestCase):
-    def test_extra_spend_carries_until_a_full_opening(self):
-        pulls = [pull(1, 0.9), pull(2, 0.35), pull(3, 0.5), pull(4, 1.0), pull(5, 0.4)]
-        out = pd.mana_carry(pulls, {1: 100.0})
-        # Pull 2 opens at 25% instead of 35%; pull 3 at 40%; the full opening of pull 4 absorbs it.
-        self.assertEqual(out["newly_low"], 1)
-        self.assertEqual(out["worst"], 0.1)
-        self.assertEqual(out["empty"], 0)
-
-    def test_kept_mana_lifts_low_openings(self):
-        out = pd.mana_carry([pull(1, 0.9), pull(2, 0.2)], {1: -150.0})
-        self.assertEqual(out["lifted"], 1)
-        self.assertEqual(out["newly_low"], 0)
-
-    def test_shortfall_is_bounded_by_each_opening(self):
-        # Spending 300 more on each of five pulls opened at 20-40% never carries more than the opening held.
-        pulls = [pull(i, 0.2 + 0.05 * (i % 5)) for i in range(1, 11)]
-        out = pd.mana_carry(pulls, {i: 300.0 for i in range(1, 6)})
-        self.assertLessEqual(out["worst"], 0.4)
-        self.assertEqual(out["empty"], 6)          # pulls 2-6 and 10
-
-    def test_kept_mana_does_not_pass_a_full_bar(self):
-        out = pd.mana_carry([pull(1, 0.5), pull(2, 0.9), pull(3, 0.1)], {1: -600.0})
-        # Pull 2 can only gain 10%, so pull 3 opens at 20%, not 70%.
-        self.assertEqual(out["lifted"], 0)
-
-    def test_spend_on_a_pull_without_a_mana_reading_still_carries(self):
-        pulls = [dict(index=1, mana_start=None, mana_max=1000, engaged=True), pull(2, 0.35)]
-        self.assertEqual(pd.mana_carry(pulls, {1: 100.0})["newly_low"], 1)
-
-    def test_pulls_without_action_are_skipped(self):
-        out = pd.mana_carry([pull(1, 0.9), pull(2, 0.2, engaged=False), pull(3, 0.25)], {1: 100.0})
-        self.assertEqual(out["newly_low"], 0)
-        self.assertEqual(out["empty"], 0)
-
-
-def item(effect, base=None, noise=None, **extra):
+def item(effect, base=None, noise=None, run=None, **extra):
     base = base or dict(lowest=0.0, taken=10000.0, threat=50000.0)
     out = dict(band="1 attacker", kind="idle", yours=None, advice="Holy Shield", pulls=4, instances=8,
                effect=dict(dict(lowest=0.0, taken=0.0, threat=0.0, dealt=0.0, mana_end=0.0), **effect), base=base,
-               noise=noise or dict(lowest=0.001, taken=10.0, threat=100.0), corrected_threat=effect.get("threat", 0.0),
+               noise=noise or dict(lowest=0.001, taken=10.0, threat=100.0), corrected_threat=None,
                log_miss=dict(lowest=0.01, taken=100.0, threat=500.0), log_total=dict(taken=10000.0, threat=50000.0),
-               mana_carry=dict(newly_low=0, lifted=0, worst=0.0, empty=0), flagged=dict(reasons={}, share=0.0),
-               agree=1.0)
+               run=run, flagged=dict(reasons={}, share=0.0), agree=1.0)
     out.update(extra)
-    out["decided"] = pd.deciding(out["effect"], out["base"], out["noise"])
+    out["pull_decided"] = pd.deciding(out["effect"], out["base"], out["noise"])
+    measured = run or out
+    out["decided"] = pd.deciding(measured["effect"], measured["base"], measured["noise"])
+    if out["corrected_threat"] is None:
+        out["corrected_threat"] = measured["effect"].get("threat", 0.0)
     return out
 
 
@@ -173,23 +146,26 @@ class VerdictTest(unittest.TestCase):
     def test_advice_losing_in_its_own_replay(self):
         self.assertEqual(pd.verdict(item(dict(threat=-3000.0), agree=0.0), {})[0], "simulator error")
 
-    def test_kept_mana_that_lifts_later_pulls_is_missing_information(self):
-        it = item(dict(threat=-3000.0, mana_end=300.0), agree=0.0,
-                  mana_carry=dict(newly_low=0, lifted=2, worst=0.0, empty=0))
-        self.assertEqual(pd.verdict(it, {})[0], "missing information")
+    def test_the_whole_run_decides_over_its_own_pulls(self):
+        """A change that wins its own pulls but whose spent mana costs more in the later pulls is better as you
+        played; one level on its pulls that wins through the mana it keeps is decided by the run as well."""
+        spends = item(dict(threat=3000.0, mana_end=-400.0), run=run_effect(dict(threat=-2500.0)))
+        out = pd.verdict(spends, {})
+        self.assertEqual(out[0], pd.BETTER_YOURS)
+        self.assertIn("3 later pulls", out[1])
+        keeps = item(dict(threat=200.0, mana_end=300.0), run=run_effect(dict(threat=4000.0)))
+        self.assertEqual(pd.verdict(keeps, {})[0], "likely improvement")
+        washed = item(dict(threat=3000.0), run=run_effect(dict(threat=300.0)))
+        self.assertEqual(pd.verdict(washed, {})[0], "equivalent")
 
-    def test_extra_spend_that_empties_later_pulls_is_missing_information(self):
-        it = item(dict(threat=3000.0, mana_end=-4000.0), mana_carry=dict(newly_low=3, lifted=0, worst=0.4, empty=1))
-        out = pd.verdict(it, {})
-        self.assertEqual(out[0], "missing information")
-        self.assertIn("4000 more mana", out[1])
+    def test_a_change_that_loses_its_own_pulls_and_the_run_is_a_simulator_error(self):
+        it = item(dict(threat=-3000.0), agree=0.0, run=run_effect(dict(threat=-3000.0)))
+        self.assertEqual(pd.verdict(it, {})[0], "simulator error")
 
-    def test_extra_spend_judged_by_replayed_mana_not_spell_cost(self):
-        # A cheaper spell can still leave less mana (more Judgements follow); the replay's mana decides.
-        it = item(dict(threat=3000.0, mana_end=-4000.0), mana_carry=dict(newly_low=2, lifted=0, worst=0.3, empty=0))
-        self.assertEqual(pd.verdict(it, {})[0], "missing information")
-        cheap = item(dict(threat=3000.0, mana_end=200.0), mana_carry=dict(newly_low=2, lifted=0, worst=0.3, empty=0))
-        self.assertEqual(pd.verdict(cheap, {})[0], "likely improvement")
+    def test_a_missing_run_lowest_health_falls_to_the_next_measure(self):
+        it = item(dict(threat=3000.0), run=run_effect(dict(lowest=None, threat=3000.0)))
+        self.assertEqual(it["decided"][0], "threat")
+        self.assertEqual(pd.weight(it, dict(taken=20000.0, threat=200000.0))[0], 3)
 
     def test_instance_flags_come_from_the_log_only(self):
         inst = pd.Instance("idle", None, "Holy Shield", 3.0, facts=dict(swinging=True, utility=[]))
@@ -280,7 +256,8 @@ class AffordTest(unittest.TestCase):
         base, _ = pd.replay(case)
         self.assertEqual(base["skipped"], 0.0)
         tm = pd.timing(case)
-        (key, rec), = pd.pattern_effects(case, [pd.Instance("idle", None, ps.GROUND, 1.0)], tm, base)
+        (key, rec, edited), = pd.pattern_effects(case, [pd.Instance("idle", None, ps.GROUND, 1.0)], tm, base)
+        self.assertIn((1.0, ps.GROUND, None), edited)
         self.assertEqual(key, ("idle", None, ps.GROUND))
         self.assertEqual(rec["skipped"], 1.0)
         self.assertGreater(rec["effect"]["mana_end"], -288.0 - 1e-6)     # the seal's 126 was never spent
@@ -312,6 +289,31 @@ class ReportTest(unittest.TestCase):
                       "Evidence", "likely improvement", "Holy Shield damage in that replay is 1.30 times",
                       "1 had no swing, cast or hit", "1.0 of your 10 casts were skipped and 0.5 delayed",
                       "the change makes +2.0 casts skip and +0.0 wait for mana"):
+            self.assertIn(words, text)
+
+    def test_report_gives_the_whole_run_and_the_carry_check(self):
+        it = item(dict(threat=3000.0), run=run_effect(dict(threat=-2500.0, low=1.5), drink_s=12.0))
+        it.update(weight=[2, 3.0], verdict=pd.BETTER_YOURS, why="the advice is better on the 4 pulls", skipped=0.0,
+                  delayed=0.0, examples=dict(pull=1, start="2026-12-18T19:40:00", seconds=10.0, mobs=1,
+                                             instances=[dict(t=2.0, mana=0.4, swinging=True, alive=1, attacking=1,
+                                                             utility=[])]))
+        doc = self.doc([it])
+        vs = dict(survival=[-0.1, 0.05], lowest=[0.01, 0.005], least=[0.02, 0.01], taken=[-200.0, 50.0],
+                  threat=[900.0, 400.0], dealt=[100.0, 50.0], wait=[0.0, 0.0], time=[0.0, 0.0], low=[1.0, 0.5],
+                  empty=[0.0, 0.0], deaths=[0.0, 0.0])
+        yours = dict(survival=3.0, lowest=0.7, least=0.5, taken=10000.0, threat=50000.0, dealt=20000.0, deaths=0.0,
+                     wait=0.0, time=600.0, low=2.0, empty=0.0)
+        doc["whole_run"] = {label: {"yours": yours, **{w: dict(yours, vs_yours=vs) for w in pd.rm.WAYS[1:]}}
+                            for label, _ in pd.rm.DRINKS}
+        doc["carry_check"] = dict(pulls=7, carry=[-188.0, 194.0], gap=[-3.0, 13.0], top=2111, outside=[13.3, 0.0],
+                                  runs=1)
+        text = "\n".join(dr.run_lines(doc))
+        for words in ("The advice against your casts over the whole run", "No drinking:", "Drinking:",
+                      "| Threat | 50,000 | +900 ± 400 | +900 ± 400 |", "Run time, pulls and drinking (s)",
+                      "open the 7 pulls after each run's first -188 mana", "Over the whole run, your mana carried",
+                      "of the 7 pulls it changed, 3 of them later pulls", "would drink +12 s more",
+                      "changes the pulls you open under 30% mana by +1.5", pd.BETTER_YOURS,
+                      "| +6% | -5% | +0% | +0.0 pts |"):
             self.assertIn(words, text)
 
     def test_after_run_figure_counts_pulls_without_action(self):
@@ -606,7 +608,8 @@ class FixtureRun(unittest.TestCase):
     def test_every_pattern_has_a_verdict_and_the_order_holds(self):
         patterns = self.result["doc"]["patterns"]
         self.assertTrue(patterns)
-        verdicts = {"equivalent", "simulator error", "missing information", "likely improvement", "cannot conclude"}
+        verdicts = {"equivalent", "simulator error", pd.BETTER_YOURS, "missing information", "likely improvement",
+                    "cannot conclude"}
         self.assertTrue(all(p["verdict"] in verdicts for p in patterns))
         keys = [pd.consequence(p) for p in patterns]
         self.assertEqual(keys, sorted(keys))
@@ -617,6 +620,20 @@ class FixtureRun(unittest.TestCase):
         self.assertEqual(len(doc["pulls"]), 8)
         self.assertTrue(all(p["engaged"] for p in doc["pulls"]))
         self.assertIn("holy_shield", doc["spell_ratios"])
+
+    def test_the_whole_run_of_your_casts_anchored_to_the_log_is_the_one_pull_replay(self):
+        """Without drinking your casts' chain opens every pull at its recorded mana, so its totals are the per-pull
+        replays' (the same dice); every pattern carries its whole-run effect, and the carry check reads the log."""
+        doc = self.result["doc"]
+        dry = doc["whole_run"]["no drinking"]
+        self.assertEqual(set(dry), set(pd.rm.WAYS))
+        self.assertEqual(set(doc["whole_run"]), {label for label, _ in pd.rm.DRINKS})
+        self.assertAlmostEqual(dry["yours"]["threat"], sum(p["replay"]["threat"] for p in doc["pulls"]), places=2)
+        self.assertAlmostEqual(dry["yours"]["taken"], sum(p["replay"]["taken"] for p in doc["pulls"]), places=2)
+        self.assertEqual(dry["yours"]["wait"], 0.0)
+        self.assertGreaterEqual(doc["whole_run"]["drinking"]["yours"]["wait"], 0.0)
+        self.assertTrue(all(p["run"] is not None and p["run"]["pulls"] >= 1 for p in doc["patterns"]))
+        self.assertEqual(doc["carry_check"]["pulls"], 7)
 
     def test_the_replay_of_your_casts_rarely_lacks_the_mana_you_had(self):
         """Your casts all went out in game; the replay's mana skips or delays only a few of them (0.7 skipped and 1.8

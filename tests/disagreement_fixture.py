@@ -12,7 +12,7 @@ import tempfile
 import checkout_paths  # noqa: F401
 import replay_fixture as rf
 
-from pipeline import fpl_build, fpl_common, fpl_sv
+from pipeline import carried_runs, fpl_build, fpl_common, fpl_sv
 from pipeline import play_disagreements as pd
 from pipeline import recorded_encounters as lsr
 from pipeline.replay_experiment import load_orders
@@ -40,7 +40,8 @@ def cases(folder):
     with contextlib.redirect_stdout(sys.stderr):
         found = pd.collect_cases(lsr.Template(data, fpl_sv.load_sv(sv), consts), log, rf.SELECTION["instance"],
                                  sessions, RUNS)
-    return found, load_orders(os.path.join(BENCH, "RotationData.lua"))
+    changes = carried_runs.own_mana(log, consts["character"]["guid"])
+    return found, load_orders(os.path.join(BENCH, "RotationData.lua")), changes
 
 
 def shadow_drift(case, orders):
@@ -55,11 +56,12 @@ def shadow_drift(case, orders):
 
 def main(out):
     with tempfile.TemporaryDirectory() as folder:
-        found, orders = cases(folder)
+        found, orders, changes = cases(folder)
         drift = [shadow_drift(c, orders) for c, _ in found]
         unchanged = all(pd.apply(c.casts, [], pd.timing(c), c.encounter.max_seconds) == [tuple(x) for x in c.casts]
                         for c, _ in found)
-        doc = pd.analyse_run(found, orders, rf.SELECTION["instance"], "2026-12-14T21:44:28", found[0][0].level)
+        doc = pd.analyse_run(found, orders, rf.SELECTION["instance"], "2026-12-14T21:44:28", found[0][0].level,
+                             changes)
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(dict(doc=doc, drift=drift, unchanged=unchanged), fh, default=str)
 

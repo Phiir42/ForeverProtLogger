@@ -16,25 +16,34 @@ moment where its answer differs from what you did:
   extra     you cast a spell where the advice casts nothing (it keeps the mana)
 
 Disagreements of the same kind, pull size, spell you cast and spell the advice casts form one pattern. Its value is
-measured by replaying each pull twice with the same dice: your casts, and your casts with every instance of the
-pattern in that pull changed to the advice's choice and nothing else (a spell the change puts on cooldown earlier
-gives its later cast to the spell it replaced). The difference is the pattern's estimated effect. Observed facts come
-from the log and are kept apart from it: what you cast, your mana reading, whether you were swinging at an enemy,
-the enemies alive, and casts the advice does not choose (Cleanse, Hammer of Justice, blessings) near the moment.
+measured twice with the same dice. On its own pulls: each pull replayed at its recorded opening mana with your casts,
+and with every instance of the pattern in that pull changed to the advice's choice and nothing else (a spell the
+change puts on cooldown earlier gives its later cast to the spell it replaced). Over the whole run: every pull of the
+run replayed in order with the mana difference carried from one pull to the next (run_mana.Chain: each pull opens at
+its recorded mana plus what the change left after regeneration and your logged mana changes between pulls; Wisdom
+returns inside them; no drinking), once with your casts and once with the pattern changed in each pull where it
+occurs, so the mana it spends or keeps reaches the pulls after it. The whole-run
+difference decides the pattern; the one on its own pulls is kept beside it. Observed facts come from the log and are
+kept apart from both: what you cast, your mana reading, whether you were swinging at an enemy, the enemies alive, and
+casts the advice does not choose (Cleanse, Hammer of Justice, blessings) near the moment.
 
-Each pattern gets one of five verdicts, in this order (the thresholds are judgements named where they are defined):
+Each pattern gets one of six verdicts, in this order (the thresholds are judgements named where they are defined):
 
-  equivalent              no measure moves past advice_trials.TOLERANCE and twice its trial noise
+  equivalent              no measure moves past advice_trials.TOLERANCE and twice its trial noise over the run
   simulator error         the replay values a spell in the pattern differently from your log on the same casts by
                           enough to erase the effect, or the replay of these pulls misses the log by more than the
-                          effect, or the advice loses to your choice in its own replay
-  missing information     the change spends mana (in the replay of the pattern) that, carried to the run's later
-                          openings, would have opened one under LOW_MANA or empty; or it keeps mana that would have
-                          lifted one you opened under LOW_MANA; or most instances happened where the log cannot say
-                          why you did it: you were not swinging at an enemy (moving or out of reach) or you cast a
-                          spell the advice does not choose next to it
-  likely improvement      the advice wins on most pulls where the pattern occurs, and none of the above applies
+                          effect, or the advice loses to your choice on its own pulls as well as over the run
+  better as you played    the advice is level or better on its own pulls but worse over the run: the mana it spends
+                          costs the pulls after it more than it gains
+  missing information     most instances happened where the log cannot say why you did it: you were not swinging at
+                          an enemy (moving or out of reach) or you cast a spell the advice does not choose next to it
+  likely improvement      the advice wins over the run and on most pulls where the pattern occurs, and none of the
+                          above applies
   cannot conclude         anything else, such as too few instances or pulls that disagree
+
+The whole-run figures assume Chris's habit of not drinking; each pattern also gives the drinking a player who tops
+every opening up to run_mana.RESERVE would have needed, and the run's file compares your casts with the advice over
+the whole run both ways (run_mana.whole_run).
 
 Patterns are ranked by the owner's objective (lowest health, then damage taken, then threat) and the size of the
 effect against its tolerance; the report gives the three largest. It also replays every pull with the advice alone
@@ -56,6 +65,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
     import _paths  # noqa: F401
 from pipeline import advice_trials as at
 from pipeline import rotation_cumulative as rc
+from pipeline import run_mana as rm
 from pipeline import switch_trials as st
 from pipeline.live_encounters import LOW_HEALTH, SAVE_SHARE
 
@@ -76,10 +86,10 @@ SPELL_SAMPLE = 5        # log hits a spell needs before its replay-to-log ratio 
 LEVEL_MISS = 2.0        # the replay of the pattern's pulls missing the log by this many times the effect (a judgement)
 MISS_SHARE = 0.25       # ... and by this share of the log's total (a judgement: the per-pull threat error of the
 MISS_POINTS = 0.15      # replay is 3.5-8.4% in docs/parser-validation.md), or by this many points of lowest health
-LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
-FULL = 0.98             # a pull opened at this share of maximum or more absorbs an earlier extra spend (optimistic)
+LOW_MANA = rm.LOW_MANA
 TOP = 3                 # ROADMAP.md milestone 1: the three largest
-FORMAT = 2              # run files of an earlier format (format 1 forced casts the mana couldn't pay for) are redone
+FORMAT = 3              # run files of an earlier format are redone (format 1 forced casts the mana couldn't pay for;
+                        # format 2 priced the mana a pattern spends with a bounded carry instead of the whole run)
 # The log's damage names and the simulator's damage sources for the same spell.
 SOURCES = {"Holy Shield": "holy_shield", "Consecration": "consecration", "Holy Strike": "holy_strike",
            "Seal of Fury": "seal", "Melee": "white", "Retribution Aura": "ret_aura", "Exorcism": "exorcism",
@@ -548,8 +558,8 @@ def _run_diffs(new, base):
 
 
 def pattern_effects(case, instances, tm, base):
-    """[(key, record)] for each pattern in one pull: the pull's casts with only that pattern changed, replayed with
-    the same dice as `base`."""
+    """[(key, record, casts)] for each pattern in one pull: the pull's casts with only that pattern changed, replayed
+    with the same dice as `base`, and those casts."""
     groups = defaultdict(list)
     for inst in instances:
         groups[(inst.kind, inst.yours, inst.advice)].append(inst)
@@ -563,13 +573,13 @@ def pattern_effects(case, instances, tm, base):
                               by_source={s: new["by_source"].get(s, 0.0) - base["by_source"].get(s, 0.0)
                                          for s in set(new["by_source"]) | set(base["by_source"])},
                               skipped=new["skipped"] - base["skipped"], delayed=new["delayed"] - base["delayed"],
-                              instances=[dict(t=round(i.t, 2), **i.facts) for i in group])))
+                              instances=[dict(t=round(i.t, 2), **i.facts) for i in group]), edited))
     return out
 
 
 def analyse_pull(case, orders, band, reaction):
-    """The record of one replayed pull: identity, log values, your casts' replay, the advice three ways and each
-    pattern's effect."""
+    """(record, {pattern key: edited casts}) of one replayed pull: the record holds identity, log values, your casts'
+    replay, the advice three ways and each pattern's effect at the pull's recorded opening mana."""
     tm = timing(case)
     base, results = replay(case)
     log = observed(case)
@@ -582,15 +592,18 @@ def analyse_pull(case, orders, band, reaction):
                   damage=dict(log=log["damage"], replay=damage), blocks=dict(log=log["blocks"], replay=blocks),
                   casts=dict(Counter(name for _, name, _ in case.casts)), patterns={},
                   advice=advice_ways(case, orders, reaction))
+    edits = {}
     if not record["engaged"]:
-        return record
+        return record, edits
     queries = shadow_queries(case, advice_policy(orders, case), tm, reaction)
     instances = cast_disagreements(case, queries, tm) + idle_disagreements(case, queries, tm, reaction)
     for inst in instances:
         inst.facts = log_facts(case, inst.t, case.setup)
-    for key, effect in pattern_effects(case, instances, tm, base):
-        record["patterns"]["|".join(str(k) for k in key)] = dict(effect, base={k: base[k] for k in MEASURES})
-    return record
+    for key, effect, edited in pattern_effects(case, instances, tm, base):
+        name = "|".join(str(k) for k in key)
+        record["patterns"][name] = dict(effect, base={k: base[k] for k in MEASURES})
+        edits[name] = edited
+    return record, edits
 
 
 # ----- one run -----
@@ -611,15 +624,46 @@ def collect_cases(template, log, zone, sessions, runs):
             for c in sorted(cases, key=lambda c: c.when)]
 
 
-def analyse_run(cases, orders, zone, session, level):
-    """The run's file: every pull's record, the spell checks and the patterns with their verdicts."""
+def analyse_run(cases, orders, zone, session, level, changes=()):
+    """The run's file: every pull's record, the spell checks, the patterns with their verdicts priced over the whole
+    run with your mana carried (run_mana.Chain; changes: carried_runs.own_mana of the run's log), the carry against
+    the log's opening mana, and your casts against the advice over the whole run with and without drinking."""
     reaction = run_reaction([c for c, _ in cases])
-    pulls = [analyse_pull(c, orders, band, reaction) for c, band in cases]
+    analysed = [analyse_pull(c, orders, band, reaction) for c, band in cases]
+    pulls = [record for record, _ in analysed]
     ratios = spell_ratios(pulls)
-    patterns = summarise(pulls, ratios)
+    plain = [c for c, _ in cases]
+    chain = rm.Chain(plain, rm.links(plain, changes))
+    base = chain.play()
+    patterns = summarise(pulls, ratios, run_effects(chain, base, cases, analysed))
+    whole = rm.whole_run(chain, lambda way: way_policies(plain, orders, reaction, way), base)
     return dict(format=FORMAT, zone=zone, session=session, level=level, reaction=round(reaction, 3),
                 written=dt.datetime.now().isoformat(timespec="seconds"), pulls=pulls, spell_ratios=ratios,
-                block_ratio=block_ratio(pulls), patterns=patterns)
+                block_ratio=block_ratio(pulls), patterns=patterns,
+                carry_check=rm.check(chain.play(absolute=True), chain), whole_run=rm.whole_run_summary(whole))
+
+
+def run_effects(chain, base, cases, analysed):
+    """{(band, pattern key): run_mana.effect} of each pattern: the whole run replayed with your mana carried and the
+    pattern's edited casts in each pull where it occurs, against the run with your casts, on the same dice."""
+    edits = defaultdict(dict)
+    for i, ((_, band), (_, pull_edits)) in enumerate(zip(cases, analysed)):
+        for key, casts in pull_edits.items():
+            edits[(band, key)][i] = casts
+    return {name: rm.effect(chain.play(casts=by_pull, base=base, anchor=base), base, chain.cases, set(by_pull))
+            for name, by_pull in edits.items()}
+
+
+def way_policies(cases, orders, reaction, way):
+    """{position: policy} of an advice way of run_mana.WAYS on the pulls where you did something: the advice after
+    your reaction, or also not before your first action in the pull."""
+    out = {}
+    for i, case in enumerate(cases):
+        if not engaged(case):
+            continue
+        policy = at.Delayed(advice_policy(orders, case), reaction)
+        out[i] = NotBefore(policy, first_action(case)) if way == rm.WAYS[2] else policy
+    return out
 
 
 def spell_ratios(pulls):
@@ -702,40 +746,20 @@ def deciding(eff, base, noise):
     """(measure, effect) of the first measure in the owner's order whose effect passes its tolerance and twice the
     trial noise, positive when the advice did better; None when none does."""
     for m in MEASURES:
+        if eff.get(m) is None:
+            continue
         value = eff[m] if m != "taken" else -eff[m]
-        if abs(eff[m]) >= _tolerance(m, base.get(m, 0.0)) and abs(eff[m]) > noise[m]:
+        if abs(eff[m]) >= _tolerance(m, base.get(m) or 0.0) and abs(eff[m]) > (math.inf if noise.get(m) is None
+                                                                               else noise[m]):
             return m, value
     return None
 
 
-def mana_carry(pulls, extra_by_pull):
-    """What spending `extra_by_pull` more mana (pull index: mana, negative for mana kept) would have done to the
-    run's later openings. The difference carries forward until a pull you opened at FULL (taken as rest long
-    enough to absorb it), bounded at each opening by what that opening could hold: a shortfall larger than the
-    mana you opened with is taken as made up by waiting or drinking before the pull, and kept mana beyond a full
-    bar is lost. Both bounds are assumptions, and the first flatters a change that spends more.
-    Returns {newly_low: later pulls that would have opened under LOW_MANA, lifted: pulls you opened under
-    LOW_MANA that would have opened above it, worst: the largest shortfall as a share of maximum mana, at most 1,
-    empty: pulls that would have opened with none}."""
-    carried, out = 0.0, dict(newly_low=0, lifted=0, worst=0.0, empty=0)
-    for p in pulls:
-        if not p["engaged"] or p["mana_start"] is None or not p.get("mana_max"):
-            carried += extra_by_pull.get(p["index"], 0.0)   # no opening to judge here, but the spend carries on
-            continue
-        share, top = p["mana_start"], p["mana_max"]
-        carried = 0.0 if share >= FULL else min(max(carried, -(1.0 - share) * top), share * top)
-        if carried:
-            after = share - carried / top
-            out["worst"] = round(max(out["worst"], carried / top), 3)
-            out["newly_low"] += share >= LOW_MANA > after
-            out["lifted"] += share < LOW_MANA <= after
-            out["empty"] += after <= 1e-9
-        carried += extra_by_pull.get(p["index"], 0.0)
-    return out
-
-
-def summarise(pulls, ratios):
-    """[pattern] over the run with effects, noise, evidence and verdict, most consequential first."""
+def summarise(pulls, ratios, runs=None):
+    """[pattern] over the run with effects, noise, evidence and verdict, most consequential first. runs: {(band,
+    pattern key): run_mana.effect}, the pattern over the whole run with your mana carried, which decides it where
+    given; the effect on its own pulls at their recorded opening mana is kept beside it."""
+    runs = runs or {}
     pulls_of = {p["index"]: p for p in pulls}
     run_base = {m: sum(p["replay"][m] for p in pulls if p["engaged"]) for m in ("taken", "threat")}
     grouped = defaultdict(list)
@@ -748,15 +772,20 @@ def summarise(pulls, ratios):
         eff, base, miss = _effects(entries, pulls_of)
         log_total = miss.pop("totals")
         noise = {m: _noise(entries, m) for m in MEASURES}
-        carry = mana_carry(pulls, {e["pull"]: -e["effect"]["mana_end"] for e in entries})
+        run = runs.get((band, key))
         item = dict(band=band, kind=kind, yours=yours, advice=advice, pulls=len(entries),
                     instances=sum(e["n"] for e in entries), effect={k: round(v, 4) for k, v in eff.items()},
                     base={k: round(v, 1) for k, v in base.items()}, noise={k: round(v, 4) for k, v in noise.items()},
                     log_miss=miss, log_total=log_total, corrected_threat=round(corrected_threat(entries, ratios), 1),
-                    mana_carry=carry, skipped=round(sum(e.get("skipped", 0.0) for e in entries), 2),
+                    run=run, skipped=round(sum(e.get("skipped", 0.0) for e in entries), 2),
                     delayed=round(sum(e.get("delayed", 0.0) for e in entries), 2),
                     examples=_examples(entries, pulls_of))
-        item["decided"] = deciding(eff, base, noise)
+        item["pull_decided"] = deciding(eff, base, noise)
+        if run is not None:
+            item["decided"] = deciding(run["effect"], run["base"], run["noise"])
+            item["corrected_threat"] = round(corrected_threat([run], ratios), 1)
+        else:
+            item["decided"] = item["pull_decided"]
         item["agree"] = _agreement(entries, item["decided"])
         item["flagged"] = _flagged(entries, item)
         item["verdict"], item["why"] = verdict(item, ratios)
@@ -799,13 +828,25 @@ def _flagged(entries, item):
     return dict(reasons=dict(reasons), share=round(flagged / max(1, item["instances"]), 3))
 
 
+BETTER_YOURS = "better as you played"
+
+
+def measured(item):
+    """(effect, base) that decide the pattern: over the whole run with your mana carried when the item has it, else
+    on its own pulls."""
+    run = item.get("run")
+    return (run["effect"], run["base"]) if run else (item["effect"], item["base"])
+
+
 def verdict(item, ratios):
     """(verdict, reason) for one pattern, in the order of the module docstring."""
     decided = item["decided"]
+    run = item.get("run")
+    where = "over the whole run with your mana carried" if run else "on its pulls"
     if decided is None:
-        return "equivalent", "no measure moves past its tolerance and twice the trial noise"
+        return "equivalent", f"no measure moves past its tolerance and twice the trial noise {where}"
     measure, value = decided
-    eff, base = item["effect"], item["base"]
+    eff, base = measured(item)
     if measure == "threat":
         corrected = item["corrected_threat"]
         if abs(corrected) < _tolerance("threat", base["threat"]) or corrected * eff["threat"] < 0:
@@ -816,25 +857,26 @@ def verdict(item, ratios):
                                    f"{_amount(measure, item['log_miss'][measure])}, more than {LEVEL_MISS:g} times "
                                    "the effect")
     if value < 0:
-        if item["mana_carry"]["lifted"] and eff["mana_end"] > 0:
-            return "missing information", (f"the advice keeps {eff['mana_end']:.0f} mana, which would have lifted "
-                                           f"{item['mana_carry']['lifted']} later pulls you opened under "
-                                           f"{LOW_MANA:.0%} mana; the replay of one pull cannot price that")
+        pull = item.get("pull_decided")
+        if run and (pull is None or pull[1] > 0):
+            return BETTER_YOURS, (f"the advice is {'level' if pull is None else 'better'} on the {item['pulls']} "
+                                  f"pulls where it differs, but carried through the run its {_measure_name(measure)} "
+                                  f"is {_amount(measure, abs(eff[measure]))} worse: what it spends there leaves "
+                                  f"{run['later']} later pulls with other mana")
         return "simulator error", "the advice loses to your choice in its own replay"
-    carry = item["mana_carry"]
-    if eff["mana_end"] < 0 and (carry["newly_low"] or carry["empty"]):
-        return "missing information", (f"the advice spends {-eff['mana_end']:.0f} more mana over {item['pulls']} "
-                                       f"pulls; carried forward, that opens {carry['newly_low']} later pulls under "
-                                       f"{LOW_MANA:.0%} ({carry['empty']} with none, at most {carry['worst']:.0%} of "
-                                       "maximum short); the replay of one pull cannot price that")
     if item["flagged"]["share"] >= FLAGGED:
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(item["flagged"]["reasons"].items()))
         return "missing information", (f"{item['flagged']['share']:.0%} of the instances have a reason the log "
                                        f"cannot settle ({reasons})")
     if item["instances"] >= MIN_INSTANCES and item["pulls"] >= MIN_PULLS and (item["agree"] or 0) >= AGREE:
-        return "likely improvement", f"the advice does better on {item['agree']:.0%} of the {item['pulls']} pulls"
+        return "likely improvement", (f"the advice does better {where}, and on {item['agree']:.0%} of the "
+                                      f"{item['pulls']} pulls where it differs")
     return "cannot conclude", (f"{item['instances']} instances in {item['pulls']} pulls, the advice better on "
                                f"{(item['agree'] or 0):.0%} of them")
+
+
+def _measure_name(measure):
+    return {"lowest": "lowest health", "taken": "damage taken"}.get(measure, measure)
 
 
 def _misses(item, measure):
@@ -856,7 +898,8 @@ def weight(item, run_base):
     """(tier, size) of a pattern for the run: the first measure in the owner's order whose effect passes its
     tolerance against the whole run's total (tier 0 lowest health, 1 damage taken, 2 threat, 3 none), and that
     effect over its tolerance (for tier 3 the largest of the three)."""
-    sizes = [abs(item["effect"][m]) / _tolerance(m, run_base.get(m, 0.0)) for m in MEASURES]
+    eff, _ = measured(item)
+    sizes = [abs(eff[m] or 0.0) / _tolerance(m, run_base.get(m, 0.0)) for m in MEASURES]
     tier = next((k for k, size in enumerate(sizes) if size >= 1), len(MEASURES))
     return [tier, round(sizes[tier] if tier < len(MEASURES) else max(sizes), 3)]
 
