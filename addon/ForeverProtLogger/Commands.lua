@@ -81,7 +81,7 @@ end
 Cmd.EXPORT = { pretty = 3, strip = true, dropKey = function(k) return k == "link" end }
 -- The pulls export leaves the threat samples out (only the SavedVariables file has them).
 Cmd.EXPORT_PULLS = { pretty = 3, strip = true,
-                     dropKey = function(k) return k == "link" or k == "samples" or k == "targets" end }
+                     dropKey = function(k) return k == "link" or k == "samples" or k == "targets" or k == "pack" end }
 Cmd.BRIEF_DROP = { link = true, tooltip = true, spellbook = true, desc = true, desc_rank = true, groups_raw = true }
 
 function Cmd.export(arg)
@@ -161,6 +161,10 @@ function Cmd.threat(arg)
         DB.settings.threat = true
     elseif arg == "off" then
         DB.settings.threat = false
+        if Threat.cur and Threat.cur.pack then
+            local out = Threat.cur.pack.out
+            out.stop = out.stop or "off"
+        end
         if Threat.cur and not Threat.cur.stop then Threat.cur.stop = "off" end
     elseif arg ~= nil then
         U.say("/fpl threat on|off")

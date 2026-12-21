@@ -160,7 +160,7 @@ DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
 # Design: "Threat samples" (0.3.0).
 THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples",
-    "aggro_losses", "zero_threat_losses"})
+    "aggro_losses", "zero_threat_losses", "pack"})
 MOCK_TARGET_GUID = "Creature-0-3657-0-2229222-2734-F46CCDB5F0"   # the mock's default target GUID
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
@@ -2171,6 +2171,94 @@ class S20SchemaNamesTest(AddonTest):
 
 class S21ThreatSamplesTest(AddonTest):
     # Design: "Threat samples" (0.3.0); "Test scenarios" 21.
+
+    def pack_game(self):
+        g = self.start()
+        g.lua.execute("""
+            ids = {player="P", party1="A", nameplate1="M", party1target="M", nameplate2="N"}
+            UnitGUID = function(u) return ids[u] end
+            UnitExists = function(u) return ids[u] ~= nil end
+            UnitIsDead = function() return false end
+            UnitDetailedThreatSituation = function(a,u)
+                if u == "target" then return Mock.secret("boolean") end
+                if a == "player" then return true,3,100,100,0 end
+                return false,1,80,80,hidden and Mock.secret("number") or 123
+            end
+        """)
+        return g
+
+    def test_pack_identity_changes_gaps_and_secret_fields(self):
+        g = self.pack_game()
+        g.enter_combat()
+        g.advance(1.2)
+        g.lua.execute('hidden=true; ids.nameplate2=nil')
+        g.advance(1)
+        g.lua.execute('ids.nameplate2="O"; ids.party1="B"; ids.target="M"; hidden=false')
+        g.fire("PLAYER_TARGET_CHANGED")
+        g.advance(1.2)
+        g.leave_combat()
+        t = self.last_pull(g)["threat"]
+        self.assertEqual(t["stop"], "secret")
+        pack = t["pack"]
+        self.assertGreater(pack["hidden"], 0)
+        self.assertEqual(pack["player"], 1)
+        self.assertClean(g)
+        self.assertEqual(pack["stored"], 6)
+        self.assertEqual(pack["ids"], "P A M N B O")
+        rows = [r.split()[1:] for r in pack["samples"].split(";")]
+        self.assertIn(["3", "1", "1", "3", "0", "2", "0", "1", "123"], rows)
+        self.assertIn(["3", "1", "1", "3", "0", "2", "0", "1", "?"], rows)
+        self.assertIn(["4"], rows)
+        self.assertIn(["6", "1", "1", "3", "0", "5", "0", "1", "123"], rows)
+
+    def test_pack_round_trip_preserves_target_reader(self):
+        from pipeline.threat_observations import parse_threat
+
+        g = self.start()
+        g.setTarget(TARGET)
+        self.pull(g)
+        t = self.last_pull(g)["threat"]
+        self.assertEqual(parse_saved(g.save_sv()), saved_view(g.db()))
+        self.assertEqual(t["pack"]["stored"], 1)
+        self.assertEqual(parse_threat(t), parse_threat({k: v for k, v in t.items() if k != "pack"}))
+        self.assertClean(g)
+
+    def test_pack_party_only_and_hidden_identity(self):
+        g = self.pack_game()
+        g.lua.execute("""
+            ids.nameplate1 = Mock.secret("string")
+            UnitDetailedThreatSituation = function(a,u)
+                if a == "party1" then return true,3,100,100,80 end
+            end
+        """)
+        self.pull(g)
+        pack = self.last_pull(g)["threat"]["pack"]
+        self.assertGreater(pack["unknown_ids"], 0)
+        self.assertEqual(pack["stored"], 2)
+        self.assertEqual(pack["samples"].count("1 ? ? ? 2 1 3 80"), 2)
+        self.assertClean(g)
+
+    def test_pack_off_stops_even_if_enabled_again(self):
+        g = self.pack_game()
+        g.enter_combat()
+        g.slash("/fpl threat off")
+        g.slash("/fpl threat on")
+        g.advance(2)
+        g.leave_combat()
+        pack = self.last_pull(g)["threat"]["pack"]
+        self.assertEqual((pack["scans"], pack["stop"]), (1, "off"))
+        self.assertClean(g)
+
+    def test_pack_cap_and_retention(self):
+        g = self.pack_game()
+        g.db_lua()["settings"]["threat_max_samples"] = 1
+        self.pull(g)
+        pack = self.last_pull(g)["threat"]["pack"]
+        self.assertEqual((pack["stored"], pack["stop"]), (1, "cap"))
+        g.db_lua()["settings"]["keep_threat_pulls"] = 1
+        g.db_lua()["settings"]["threat"] = False
+        self.pull(g)
+        self.assertTrue(all("threat" not in p for p in self.pulls(g)))
 
     def threat(self, p):
         """The pull's threat record, its samples split into [t, values..., serial] lists and its
