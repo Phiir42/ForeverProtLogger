@@ -8,6 +8,35 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Mana strategies over whole runs, 21 December 2026
+
+`pipeline/mana_strategies.py` at 2ba288a on the laptop: 32 runs, 1,306 pulls, 10 trials a pull, `TZ=America/New_York`,
+`PYTHONHASHSEED=0`, 692 s. Each strategy plays every run with mana carried and anchored to the log's openings (the
+advice after your reaction on the pulls where you did something), paired against the installed advice and summed over
+the runs, ± two standard errors. Survival is in healer pools (lower is better) and shows nothing for the six runs
+without a modeled healer. Pull lengths stay as recorded, so more damage doesn't shorten a pull, and drinking at 5% of
+maximum mana a second is an assumption: no drinking of yours is in the logs.
+
+| Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Drinking (s) | Openings under 30% | Runs safer | Runs more threat |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Your casts | +19.20 ± 2.28 | -0.74 ± 0.08 pts | +113,873 ± 5,695 | -9.5% | -9.6% | 0 | -412 | 6 | 1 |
+| Your casts, drinking to 40% | +18.93 ± 2.31 | -0.73 ± 0.08 pts | +113,310 ± 5,719 | -9.3% | -10.3% | +480 | -563 | 6 | 1 |
+| Advice, drinking to 20% | -3.94 ± 1.26 | +0.07 ± 0.05 pts | -6,720 ± 3,126 | +2.4% | +0.5% | +880 | -6 | 21 | 32 |
+| Advice, drinking to 40% | -9.95 ± 1.40 | +0.10 ± 0.05 pts | -17,476 ± 3,622 | +6.7% | +0.8% | +2,845 | -563 | 25 | 32 |
+| Advice, drinking to 60% | -14.14 ± 1.48 | +0.16 ± 0.05 pts | -27,889 ± 3,273 | +10.8% | +0.5% | +4,978 | -563 | 26 | 32 |
+| No mana reserves | +1.33 ± 1.09 | -0.03 ± 0.03 pts | +2,642 ± 2,203 | -0.3% | -0.3% | 0 | +7 | 6 | 4 |
+| Keep 20% for Holy Shield | -1.75 ± 1.63 | +0.04 ± 0.05 pts | -20,963 ± 3,706 | -1.4% | -1.3% | 0 | -272 | 14 | 10 |
+| Keep 40% for Holy Shield | +0.61 ± 1.55 | -0.01 ± 0.06 pts | -15,940 ± 3,937 | -3.7% | -3.7% | 0 | -521 | 12 | 5 |
+| Wisdom under 20% | +9.26 ± 1.77 | -0.21 ± 0.05 pts | +30,902 ± 4,104 | -4.9% | -5.0% | 0 | -12 | 2 | 1 |
+| Wisdom under 30%, hold to 50% | +14.97 ± 2.04 | -0.57 ± 0.06 pts | +89,618 ± 3,822 | -0.1% | -0.0% | 0 | -216 | 1 | 16 |
+| Wisdom under 50%, hold to 70% | +19.44 ± 2.14 | -0.77 ± 0.07 pts | +114,045 ± 3,835 | -1.2% | -1.1% | 0 | -373 | 1 | 11 |
+
+No strategy without drinking beats the installed advice on survival beyond its error. Seal and Judgement of Wisdom cost
+survival at every threshold, as the single-export plans of 15 December did. Removing the reserves changes nothing
+beyond the error. Keeping 20% for Holy Shield takes less damage but its survival change is inside the error and it
+loses 1.4% threat, so it ties with the installed rule. Drinking gains survival and threat in proportion to the time it
+adds (about 28 s a run at 20%, 89 s at 40%, 156 s at 60%), and threat per second of the run's time stays level.
+
 ## Mana inside a pull against the log, 21 December 2026
 
 `pipeline/mana_error.py` replays each pull of the 32 recorded runs with your casts and only what the mana pays for,
