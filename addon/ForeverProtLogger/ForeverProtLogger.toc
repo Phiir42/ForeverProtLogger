@@ -15,6 +15,7 @@ Events.lua
 Snapshots.lua
 SnapshotStore.lua
 Pulls.lua
+Recovery.lua
 Autolog.lua
 Probe.lua
 Commands.lua

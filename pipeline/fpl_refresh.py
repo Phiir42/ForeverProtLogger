@@ -417,6 +417,12 @@ def refresh_calibrations(consts: dict, db: dict, snaps: list[Snapshot], sv: str,
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
+        from pipeline import recovery
+        try:
+            result = recovery.refresh(consts, db, WORK, snaps)
+            log.append(f"Updated recovery.md from {len(result['rows'])} dungeon gaps.")
+        except (OSError, ValueError, KeyError, fpl_common.Stop) as exc:
+            log.append(f"Could not update the recovery report. {exc}")
         from pipeline import enemy_observations
         try:
             kinds = enemy_observations.refresh(consts, WORK)
