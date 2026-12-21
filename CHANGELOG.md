@@ -8,11 +8,13 @@
 - The addon's gap records are kept in `recovery-archive.json.xz` beside the save copy (`pipeline/recovery_archive.py`),
   so they stay after their pull leaves the save's last 300 pulls. A pull is stored once by character and start
   time, and the more complete record replaces the other. A damaged archive is moved aside and rebuilt from the
-  save.
+  save; one that can't be opened at the moment is left as it is, and the report waits for the next refresh.
 - Paired builds send the recovery archive to the builder with the save and return `recovery.md` and
   `recovery.json` with the tables. The builder merges the player's archive into its own, so the history follows a
-  switch of the PC played on. These files travel outside the table transaction: one that can't be read, received or
-  replaced is left as it was, and a failing recovery step never stops the build or the tables' installation.
+  switch of the PC played on. These files travel outside the table transaction at every step (send, stage, cleanup,
+  receive, publish): one that can't be read, received, removed or replaced is left as it was, a report the builder
+  didn't write in this build is not sent, and a failing recovery step never stops the build or the tables'
+  installation.
 - `recovery_report.py` reads and adds to the archive the background refresh keeps.
 - Drinking in a gap is the drink's own rate over the drink's own seconds, measured from the mana ladder's step-ups
   inside the episode less the regeneration and logged gains in the same span, with bounds from the check times

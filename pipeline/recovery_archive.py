@@ -42,8 +42,8 @@ def _valid(entry) -> bool:
 
 
 def read(file) -> dict:
-    """{key: entry} from the archive file; entries that don't read back whole are left out. Raises on a damaged
-    file (OSError, ValueError, EOFError, lzma.LZMAError)."""
+    """{key: entry} from the archive file; entries that don't read back whole are left out. Raises DAMAGE on a damaged
+    file and OSError when it can't be read now."""
     file = Path(file)
     if not file.is_file():
         return {}
@@ -116,10 +116,15 @@ def merge(old: dict, new: dict) -> tuple[dict, int]:
     return merged, changed
 
 
+# A file that reads back wrong. An OSError (locked, denied) is a failure to read now, not damage: it propagates, so
+# the archive is neither set aside nor replaced by the save's subset.
+DAMAGE = (ValueError, EOFError, lzma.LZMAError)
+
+
 def _load(file: Path) -> dict:
     try:
         return read(file)
-    except (OSError, ValueError, EOFError, lzma.LZMAError):
+    except DAMAGE:
         os.replace(file, file.with_name(DAMAGED_NAME))
         return {}
 
@@ -153,7 +158,7 @@ def pulls(sv, db) -> list[dict]:
     `start`, `stop`, `guid`, the context fields and `recovery`."""
     try:
         archived = read(path(sv)) if sv else {}
-    except (OSError, ValueError, EOFError, lzma.LZMAError):
+    except DAMAGE:
         archived = {}
     merged, _ = merge(archived, entries(db))
     return sorted(merged.values(), key=lambda e: e["start"])

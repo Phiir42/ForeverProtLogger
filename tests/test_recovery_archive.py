@@ -78,6 +78,18 @@ class Archive(unittest.TestCase):
             self.assertEqual(path.with_name(ra.DAMAGED_NAME).read_bytes(), bad)
             self.assertEqual(len(ra.pulls(self.sv, {})), 1)
 
+    def test_an_archive_that_cant_be_opened_now_is_kept(self):
+        ra.update(self.sv, save(pull(1, 1000.0, rec())))
+        path = ra.path(self.sv)
+        before = path.read_bytes()
+        with mock.patch.object(ra.lzma, "open", side_effect=PermissionError("locked")):
+            with self.assertRaises(OSError):
+                ra.update(self.sv, save(pull(2, 2000.0, rec())))
+            with self.assertRaises(OSError):
+                ra.pulls(self.sv, save(pull(2, 2000.0, rec())))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(path.with_name(ra.DAMAGED_NAME).exists())
+
     def test_damaged_entries_and_records_are_left_out(self):
         good = ra.entries(save(pull(1, 1000.0, rec())))
         pulls = dict(good, x={"recovery": "no"}, y={"start": "a", "stop": 1, "recovery": {}})

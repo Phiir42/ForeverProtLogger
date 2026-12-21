@@ -12,7 +12,8 @@ A drink with fewer than two crossings has no rate of its own. A power update is 
 reports, not necessarily a drink tick, so the times are kept as power updates.
 
 Unknown: the drink's mana when the ladder didn't cross two costs during it (common near full mana, where the costs are
-far apart), and everything when the auras were hidden.
+far apart) or when any ladder answer in the record was hidden or out of order, and everything when the auras were
+hidden.
 """
 from __future__ import annotations
 
@@ -40,7 +41,11 @@ class Rate:
 def crossings(gap, since, until):
     """[(time, previous check, cost)] for each step up of the ladder within (since, until]: your mana reached cost
     after the previous check (a power update or an earlier step) and by time."""
-    if not gap.ladder:
+    reads = getattr(gap, "reads", None) or {}
+    # A power update whose ladder answer was hidden, or a check whose answers fell out of cost order, is a reading of
+    # unknown mana, so no check time in the record can bound a crossing.
+    if not gap.ladder or any(isinstance(reads.get(k), (int, float)) and reads[k] > 0
+                             for k in ("ladder_hidden", "ladder_bad")):
         return []
     checks = sorted(set([t for t in gap.ticks] + [t for t, _ in gap.steps]))
     out, last = [], None

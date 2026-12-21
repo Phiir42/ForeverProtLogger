@@ -25,10 +25,13 @@ otherwise the stored copy stays. Pulls that had left the save before the archive
 recoverable from any copy.
 
 Drink attribution (`pipeline/recovery_drinks.py`) is an estimate from three readings, none a direct drink amount.
-The ladder gives a lower bound on mana at each step-up time; between the first and last step-up inside one drink the
-rise is at least the difference of the two rungs. From that rise the attribution takes out regeneration from
-`GetManaRegen` outside the five-second rule and the logged gains in the same span, and divides by the span; the
-bounds use the previous check time before each step-up. A drink with fewer than two step-ups takes the median rate
+A ladder step-up at time t to a cost c says your mana was under c at the previous check p and at least c at t.
+For the first and last step-up inside one drink (costs c0 and c1), the rise over (p0, t1] is more than c1 - c0 and
+the rise over (t0, p1] is less than it, however far either reading overshot its cost. The low bound takes out
+regeneration from `GetManaRegen` outside the five-second rule (counting a spend just before the span) and logged
+gains over (p0, t1] and divides by that span; the high bound does the same over (t0, p1]. The central rate uses
+c1 - c0 over (t0, t1], which reads low when the first step-up overshot. A record with any hidden or out-of-order
+ladder answer gives no rate, since its check times are then not readings of known mana. A drink with fewer than two step-ups takes the median rate
 of the same spell at the same level, or stays unmeasured, and attributed mana never exceeds the gap's unexplained
 rise. Direct: aura spell, start, length, end and why it ended; ladder rungs and check times; power update times.
 Estimated: drink mana and rate, regeneration. Unavailable: current mana, drink mana as such, and whether a power

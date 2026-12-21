@@ -423,6 +423,10 @@ class DrinkBounds(unittest.TestCase):
         # Mana was under 400 at 1 and under 700 at 7: at least 300 rose over 1..9, at most 300 over 3..7.
         self.assertAlmostEqual(r.low, (300 - 80) / 8)
         self.assertAlmostEqual(r.high, (300 - 40) / 4)
+        # A hidden or out-of-order ladder answer makes an update an unknown reading, so no crossing is trusted.
+        for bad in ({"ladder_hidden": 1}, {"ladder_bad": 1}):
+            gap.reads = bad
+            self.assertIsNone(rd.episode_rate(gap, rc.Episode(0, 1135, "drink", 0, 30, 12, "finished")))
 
 
 class Report(unittest.TestCase):
