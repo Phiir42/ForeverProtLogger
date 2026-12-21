@@ -8,6 +8,14 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Pack threat units, 21 December 2026
+
+On the desktop, `python pipeline/threat_join.py --summary-only` fitted 1.400 ± 0.147 threat per physical damage
+over 148 intervals and 3.579 ± 0.238 per Holy damage. These target readings support points as the unit of the
+fifth return from `UnitDetailedThreatSituation`. The pack recorder saves that same return. No pack records
+were present among the 300 saved pulls. The comparison has synthetic coverage only. The fit checks scale
+and does not replace the Righteous Fury measurements in the facts register.
+
 ## Mana strategies over whole runs, 21 December 2026
 
 `pipeline/mana_strategies.py` at 2ba288a on the laptop: 32 runs, 1,306 pulls, 10 trials a pull, `TZ=America/New_York`,
