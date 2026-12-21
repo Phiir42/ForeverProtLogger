@@ -36,6 +36,8 @@ Rec.MAX_EPISODES = 24
 Rec.MAX_TICKS = 120
 Rec.MAX_STEPS = 120
 Rec.MAX_LADDER = 48
+-- Gaps between two full checks of the ladder's order, a judgement: a check costs one IsSpellUsable call a rung.
+Rec.CHECK_EVERY = 20
 -- A drink that ends within this many seconds of its full length ran out, and one that ends within this long of a
 -- movement start was ended by moving. A judgement: one frame at 10 frames a second plus the event's own delay.
 Rec.EDGE_S = 0.3
@@ -118,9 +120,9 @@ function Rec.buildLadder()
         for i = 1, Rec.MAX_LADDER do kept[i] = costs[math.floor(1 + (i - 1) * (#costs - 1) / (Rec.MAX_LADDER - 1))] end
         costs = kept
     end
-    local ids = {}
-    for i, cost in ipairs(costs) do ids[i] = byCost[cost] end
-    Rec.ladder = { costs = costs, ids = ids, whole = ok and whole or false }
+    local ids, text = {}, {}
+    for i, cost in ipairs(costs) do ids[i], text[i] = byCost[cost], num(cost) end
+    Rec.ladder = { costs = costs, ids = ids, whole = ok and whole or false, text = table.concat(text, " ") }
     return Rec.ladder
 end
 
@@ -295,7 +297,15 @@ function Rec.open(p)
     g.moving, g.movingAtOpen = moving, moving
     g.moveSince = 0
     if not Rec.ladder then pcall(Rec.buildLadder) end
-    g.rung = Rec.checkLadder(g.reads)
+    -- Every rung is read at the first gap after a ladder is built and every CHECK_EVERY gaps after it, to test the
+    -- binary search's assumption that paying is monotone in cost; the other gaps search.
+    Rec.gaps = (Rec.gaps or 0) + 1
+    if Rec.ladder and (Rec.ladder.checked == nil or Rec.gaps - Rec.ladder.checked >= Rec.CHECK_EVERY) then
+        Rec.ladder.checked = Rec.gaps
+        g.rung = Rec.checkLadder(g.reads)
+    else
+        g.rung = Rec.rung(g.reads)
+    end
     g.rungAtOpen = g.rung
     if g.rung then g.steps[1] = "0 " .. g.rung end
     partyMembers(g)
@@ -342,11 +352,7 @@ function Rec.close(why)
     rec.auras = table.concat(eps, ";")
     rec.ticks = table.concat(g.ticks, " ")
     rec.power_events = g.power_events
-    if Rec.ladder and #Rec.ladder.costs > 0 then
-        local costs = {}
-        for i, c in ipairs(Rec.ladder.costs) do costs[i] = num(c) end
-        rec.ladder = table.concat(costs, " ")
-    end
+    if Rec.ladder and #Rec.ladder.costs > 0 then rec.ladder = Rec.ladder.text end
     rec.mana = table.concat(g.steps, ";")
     local party = {}
     for i, m in ipairs(g.party or {}) do

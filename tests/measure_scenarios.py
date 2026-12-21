@@ -96,6 +96,7 @@ WRAP = """
 # recorder in Pulls.lua runs, so the scenarios define one that answers "usable, mana not short".
 USABLE = """
     C_Spell.IsSpellUsable = function() return true, false end
+    Mock.allowEvents({ "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING" })
 """
 
 PRELUDE = TOOLTIP_PRELUDE + SETTINGS_STUB + MINIMAP_STUB + BAR + trd.RotationDisplay.PLATES + USABLE + WRAP
@@ -231,6 +232,33 @@ class Run:
             self.g.leave_combat()
             self.g.advance(2)
 
+    def gap_with_a_drink(self):
+        """A 5 s pull, then a 40 s gap in a dungeon: two moves, a 30 s drink with a power update a second, the
+        next pull."""
+        g = self.g
+        g.setInstance()
+        g.enter_combat()
+        g.advance(5)
+        g.leave_combat()
+        g.fire("PLAYER_STARTED_MOVING")
+        g.advance(3)
+        g.fire("PLAYER_STOPPED_MOVING")
+        g.addAura({"spellId": 1135, "name": "Drink", "duration": 30,
+                   "desc": "Restores 2394 mana over 30 sec. Must remain seated while drinking."})
+        for _ in range(30):
+            g.advance(1)
+            g.fire("UNIT_POWER_FREQUENT", "player", "MANA")
+        g.removeAura(1135)
+        g.fire("PLAYER_STARTED_MOVING")
+        g.advance(3)
+        g.fire("PLAYER_STOPPED_MOVING")
+        g.advance(4)
+        g.enter_combat()
+        g.advance(1)
+        g.leave_combat()
+        g.advance(1)
+        g.leaveInstance()
+
     def hover_20_tooltips(self):
         g = self.g
         G = g.G
@@ -256,6 +284,7 @@ SCENARIOS = [("idle in town, 60 s", Run.idle_town),
              ("dungeon out of combat, 60 s", Run.dungeon_out_of_combat),
              ("60 s pull, 3 mobs", Run.pull_3_mobs),
              ("five 5 s pulls with unchanged equipment and talents", Run.repeated_pulls),
+             ("a 40 s gap with a 30 s drink", Run.gap_with_a_drink),
              ("hover 20 item tooltips", Run.hover_20_tooltips),
              ("bag updates x3", Run.open_bags)]
 

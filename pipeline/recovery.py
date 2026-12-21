@@ -42,7 +42,7 @@ from pipeline.generated import write_atomic
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 CACHE = "recovery-history.json"
 # Bump when the scan's rows change; cached logs are read again.
-SCAN_VERSION = 1
+SCAN_VERSION = 2
 # Seconds between two hostile exchanges involving you that end a combat window (constants.yaml pulls.gap_s, the
 # parser's rule), and the shortest window counted as a pull (pulls.min_pull_s). Shorter windows still mark combat.
 GAP_S, MIN_PULL_S = 5.0, 3.0
@@ -57,6 +57,11 @@ EDGE_S = 5.0
 DRINK_EXCESS = 30.0
 # The five-second rule (pull_rules.FIVE_SECONDS) and the measured early credit (pull_rules.SPIRIT_LEAD).
 FIVE_S, SPIRIT_LEAD = 5.0, 0.4
+# Mana a second over a gap above which the healer is taken to have drunk, from readings alone. A judgement between a
+# healer's spirit regeneration out of combat (the healer's gap rates had a median of 14 and a 90th percentile of 41
+# over 671 gaps of 7 November to 19 December; a priest's Spirit Tap can raise it) and the slowest drink at those levels
+# (62 a second). A drink through part of a gap gives a lower average, so this counts too few drinks, not too many.
+HEALER_DRINK = 50.0
 PARTY = 0x2
 
 
@@ -69,6 +74,13 @@ class Reading:
     hp_max: int | None
     x: float | None
     y: float | None
+    cost: int = 0         # the cost of this unit's own cast whose advanced block this is (its mana is after it)
+
+    @property
+    def before_cast(self):
+        """Mana before the cast this reading comes from (the log's cost is before talent discounts, so this can read
+        high by a discount)."""
+        return None if self.mana is None else self.mana + self.cost
 
 
 @dataclass
@@ -95,8 +107,9 @@ class Gap:
     healer_readings: list = field(default_factory=list)
     gains: dict = field(default_factory=dict)     # your logged mana gains in the gap by spell name
     healer_gains: dict = field(default_factory=dict)
-    casts: list = field(default_factory=list)     # (epoch, spell name) of your casts in the gap
+    casts: list = field(default_factory=list)     # (epoch, spell name, mana cost) of your casts in the gap
     last_spend: float | None = None               # your last cast with a mana cost at or before the gap's end
+    healer_costs: float = 0.0                     # the healer's cast costs in the gap
     hostile: int = 0                              # hostile exchanges inside the gap (a short fight)
 
     @property
@@ -104,7 +117,7 @@ class Gap:
         return self.start - self.end
 
 
-def _reading(e):
+def _reading(e, cost=0):
     a = e.adv
     num = cl.int_or_none
     ptype = num(a[cl.A_PTYPE])
@@ -116,7 +129,7 @@ def _reading(e):
         x, y = float(a[cl.A_X]), float(a[cl.A_Y])
     except (TypeError, ValueError):
         x = y = None
-    return Reading(e.ts.timestamp(), mana, cap, num(a[cl.A_HP]), num(a[cl.A_HPMAX]), x, y)
+    return Reading(e.ts.timestamp(), mana, cap, num(a[cl.A_HP]), num(a[cl.A_HPMAX]), x, y, cost)
 
 
 def _hostile_exchange(e, guid):
@@ -132,7 +145,7 @@ def scan(path, guid):
     windows: list[Window] = []
     readings: dict[str, list[Reading]] = defaultdict(list)
     gains: list[tuple[float, str, str, float]] = []
-    casts: list[tuple[float, str, int]] = []
+    casts: dict[str, list[tuple[float, str, int]]] = defaultdict(list)
     heals: dict[int, Counter] = defaultdict(Counter)          # zone visit -> healer GUID -> heals on you
     zone, instance, visit = "", False, 0
     cur: Window | None = None
@@ -141,8 +154,13 @@ def scan(path, guid):
         if e.ev == "ZONE_CHANGE" and len(e.row) >= 4:
             zone, instance, visit = e.row[2], (cl.int_or_none(e.row[3]) or 0) > 0, visit + 1
             continue
+        cost = 0
+        if e.ev == "SPELL_CAST_SUCCESS" and e.src.startswith("Player-") and e.adv is not None \
+                and e.adv[cl.A_GUID] == e.src:
+            cost = max(0, cl.int_or_none(e.adv[cl.A_COST]) or 0)
+            casts[e.src].append((t, e.spell_name or "?", cost))
         if e.adv is not None and e.adv[cl.A_GUID].startswith("Player-"):
-            readings[e.adv[cl.A_GUID]].append(_reading(e))
+            readings[e.adv[cl.A_GUID]].append(_reading(e, cost))
         if _hostile_exchange(e, guid):
             if cur and t - cur.t1 <= GAP_S:
                 cur.t1 = t
@@ -155,9 +173,6 @@ def scan(path, guid):
         if e.ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE") and e.sfx:
             amount = cl.log_num(e.sfx[0])
             gains.append((t, e.dst, e.spell_name or "?", amount))
-        if e.ev == "SPELL_CAST_SUCCESS" and e.src == guid:
-            cost = cl.int_or_none(e.adv[cl.A_COST]) if e.adv else None
-            casts.append((t, e.spell_name or "?", cost or 0))
     healer_of = {v: c.most_common(1)[0][0] for v, c in heals.items() if c}
     out = []
     pulls = [w for w in windows if w.t1 - w.t0 >= MIN_PULL_S]
@@ -176,9 +191,11 @@ def scan(path, guid):
                     gap.gains[name] = gap.gains.get(name, 0) + amount
                 elif dst == gap.healer:
                     gap.healer_gains[name] = gap.healer_gains.get(name, 0) + amount
-        gap.casts = [(t, name) for t, name, _ in casts if gap.end < t < gap.start]
-        spends = [t for t, _, cost in casts if cost > 0 and t <= gap.end]
+        gap.casts = [c for c in casts[guid] if gap.end < c[0] < gap.start]
+        spends = [t for t, _, cost in casts[guid] if cost > 0 and t <= gap.end]
         gap.last_spend = spends[-1] if spends else None
+        if gap.healer:
+            gap.healer_costs = sum(c for t, _, c in casts[gap.healer] if gap.end < t < gap.start)
         out.append(gap)
     # Short fights between two pulls: counted; analyse() leaves such gaps out.
     for gap in out:
@@ -198,14 +215,18 @@ def edges(readings, end, start, late=0.0):
     return (before[-1] if before else None), (after[0] if after else None)
 
 
-def regeneration(rate_total, rate_casting, since, until, last_spend):
+def regeneration(rate_total, rate_casting, since, until, last_spend, spends=()):
     """Mana from regeneration between `since` and `until` (epoch): rate_casting throughout, rate_total outside the
-    five-second rule after `last_spend` (SPIRIT_LEAD early, as in the pull simulator)."""
+    five-second rule after `last_spend` and after each of `spends` (epochs of costed casts inside the interval),
+    SPIRIT_LEAD early as in the pull simulator."""
     if until <= since:
         return 0.0
-    rule_end = (last_spend + FIVE_S - SPIRIT_LEAD) if last_spend is not None else -math.inf
-    free = max(0.0, until - max(since, rule_end))
-    return rate_casting * (until - since) + (rate_total - rate_casting) * free
+    total, t, last = 0.0, since, last_spend
+    for at in sorted(x for x in spends if since < x < until) + [until]:
+        rule_end = (last + FIVE_S - SPIRIT_LEAD) if last is not None else -math.inf
+        total += rate_casting * (at - t) + (rate_total - rate_casting) * max(0.0, at - max(t, rule_end))
+        t, last = at, (at if at < until else last)
+    return total
 
 
 @dataclass
@@ -279,6 +300,35 @@ def addon_gaps(db):
     return out
 
 
+def healer_member(gap, healer):
+    """The party position (1 to 4) of the log's healer in an addon record, matched by GUID, or None."""
+    for i, m in enumerate(gap.party, 1):
+        if m and m[0] == healer:
+            return i
+    return None
+
+
+def _spans(episodes, member, since, until):
+    return sorted((max(e.start, since), min(e.stop, until)) for e in episodes
+                  if e.member == member and e.kind in ("drink", "both") and min(e.stop, until) > max(e.start, since))
+
+
+def overlap(episodes, a, b, since=-math.inf, until=math.inf):
+    """Seconds within [since, until] in which members a and b both had a drink on."""
+    total = 0.0
+    for s1, e1 in _spans(episodes, a, since, until):
+        for s2, e2 in _spans(episodes, b, since, until):
+            total += max(0.0, min(e1, e2) - max(s1, s2))
+    return total
+
+
+def drink_to_pull(episodes, member, start):
+    """Seconds from the end of `member`'s last drink before the pull to the pull's start (negative: the pull cut the
+    drink short), or None without a drink."""
+    ends = [e.stop for e in episodes if e.member == member and e.kind in ("drink", "both") and e.start < start]
+    return start - max(ends) if ends else None
+
+
 def drink_seconds(episodes, member=0, since=-math.inf, until=math.inf):
     """Seconds within [since, until] in which `member` had a drink on (overlapping drinks counted once)."""
     spans = sorted((max(e.start, since), min(e.stop, until)) for e in episodes
@@ -294,25 +344,29 @@ def drink_seconds(episodes, member=0, since=-math.inf, until=math.inf):
 
 def gap_parts(gap, rates, episodes=()):
     """The change of your mana across a gap split into parts, or None without readings at both edges:
-    {net, logged, regeneration, drinking, other, capped, seconds}. `rates` is (total, casting) mana a second from
+    {net, logged, costs, regeneration, drinking, other, capped, seconds} with net = logged - costs + regeneration +
+    drinking + other. `rates` is (total, casting) mana a second from
     GetManaRegen. `drinking` is what is left after logged gains and regeneration on the seconds the addon saw a drink
     (0 when it saw none, None without an addon record); `other` is the rest. The parts add up to `net`. `capped`: the
     later reading is at maximum, so drinking and other are lower bounds."""
     a, b = edges(gap.you, gap.end, gap.start)
     if a is None or b is None:
         return None
-    net = b.mana - a.mana
+    net = b.before_cast - a.mana
     logged = sum(gap.gains.values())
-    regen = regeneration(rates[0], rates[1], a.t, b.t, gap.last_spend) if rates else 0.0
-    rest = net - logged - regen
+    paid = [c for c in gap.casts if a.t < c[0] < b.t]
+    costs = sum(c[2] for c in paid)
+    spends = [c[0] for c in paid if c[2] > 0]
+    regen = regeneration(rates[0], rates[1], a.t, b.t, gap.last_spend, spends) if rates else 0.0
+    rest = net - logged + costs - regen
     if episodes is None:
         drinking = None
     else:
         seen = drink_seconds(list(episodes), 0, a.t, b.t)
         drinking = rest if seen > 0 else 0.0
     other = rest - (drinking or 0.0)
-    return dict(net=net, logged=logged, regeneration=regen, drinking=drinking, other=other,
-                capped=b.mana >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.mana / b.mana_max,
+    return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drinking, other=other,
+                capped=b.mana >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.before_cast / b.mana_max,
                 end_share=a.mana / a.mana_max)
 
 
@@ -326,12 +380,13 @@ def without_drinks(opening, parts):
 
 
 def healer_rate(gap):
-    """(mana a second between the healer's readings at the gap's edges, net change, seconds, capped), or None."""
+    """(mana a second between the healer's readings at the gap's edges, after their logged gains and with their
+    casts' costs added back, the net change so counted, seconds, capped), or None."""
     # The healer's last reading is often a top-off heal just after the fight; its mana is after that heal's cost.
     a, b = edges(gap.healer_readings, gap.end, gap.start, late=EDGE_S)
     if a is None or b is None or b.t <= a.t:
         return None
-    net = b.mana - a.mana - sum(gap.healer_gains.values())
+    net = b.before_cast - a.mana - sum(gap.healer_gains.values()) + gap.healer_costs
     return net / (b.t - a.t), net, b.t - a.t, b.mana >= (b.mana_max or math.inf)
 
 
@@ -451,7 +506,13 @@ def analyse(gaps, addon, snaps):
                          healer=heal, healer_cast=bool(g.healer), still_log=still_share(g.you),
                          addon=a.pull_id if a else None, casts=len(g.casts),
                          drink_s=drink_seconds(a.episodes, 0, g.end, g.start) if a else None,
-                         healer_drink_s=(drink_seconds(a.episodes, 1, g.end, g.start) if a and a.party else None),
+                         healer_drink_s=(drink_seconds(a.episodes, healer_member(a, g.healer), g.end, g.start)
+                                         if a and healer_member(a, g.healer) else None),
+                         overlap_s=(overlap(a.episodes, 0, healer_member(a, g.healer), g.end, g.start)
+                                    if a and healer_member(a, g.healer) else None),
+                         your_drink_to_pull=drink_to_pull(a.episodes, 0, g.start) if a else None,
+                         healer_drink_to_pull=(drink_to_pull(a.episodes, healer_member(a, g.healer), g.start)
+                                               if a and healer_member(a, g.healer) else None),
                          moving_s=a.moving_s if a else None, still_s=a.still_s if a else None,
                          rate=(rates[0] if rates else None)))
     return dict(rows=rows, addon=[asdict(a) for a in addon])
@@ -478,6 +539,8 @@ def report(result):
     lines += ["## Your mana in a gap", "",
               f"- Logged gains (Cannibalize, Wisdom, Mana Spring and others) per gap: "
               f"{_q([r['parts']['logged'] for r in with_parts])}.",
+              f"- Your casts' costs in the gap (blessings, seals, pre-pull spells): "
+              f"{_q([r['parts']['costs'] for r in with_parts])}.",
               f"- Regeneration from GetManaRegen per gap: {_q([r['parts']['regeneration'] for r in with_parts])}.",
               f"- Left unexplained, mana a second over the gap (gaps not ending full): "
               f"{_q([r['parts']['other'] / r['seconds'] for r in uncapped], 1)}.",
@@ -510,9 +573,14 @@ def report(result):
               f"- Gaps with the healer's mana at both edges: {len(heal)} of {sum(1 for r in rows if r['healer_cast'])} "
               f"with a healer.",
               f"- Healer mana a second over a gap (not ending full): {_q([h[0] for h in heal if not h[3]], 1)}.",
-              f"- Gaps where the healer rose more than {DRINK_EXCESS:.0f} mana a second (drinking, inferred): "
-              f"{sum(1 for h in heal if h[0] > DRINK_EXCESS)}.",
+              f"- Gaps where the healer rose more than {HEALER_DRINK:.0f} mana a second (drinking, inferred; a drink "
+              f"through part of a gap can stay under it): {sum(1 for h in heal if h[0] > HEALER_DRINK)} of {len(heal)}.",
               f"- Healer drink seconds the addon saw: {_q([r['healer_drink_s'] for r in rows if r['healer_drink_s']], 1)}.",
+              f"- Seconds you and the healer drank at once: {_q([r['overlap_s'] for r in rows if r['overlap_s'] is not None], 1)}.",
+              f"- From the healer's drink's end to the pull (s; negative: the pull cut it short): "
+              f"{_q([r['healer_drink_to_pull'] for r in rows if r['healer_drink_to_pull'] is not None], 1)}.",
+              f"- From your drink's end to the pull (s): "
+              f"{_q([r['your_drink_to_pull'] for r in rows if r['your_drink_to_pull'] is not None], 1)}.",
               ""]
     lines += ["## Against the simulation's assumptions", "",
               "- `run_mana.VENDOR_DRINKS`: Moonberry Juice 79.8 mana a second (tooltip total over 30 s; the aura says "

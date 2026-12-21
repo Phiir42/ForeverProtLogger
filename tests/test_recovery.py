@@ -70,7 +70,7 @@ class Scan(unittest.TestCase):
         a, b = rc.edges(g.you, g.end, g.start)
         self.assertEqual((a.mana, b.mana), (400, 1900))
         self.assertEqual(g.gains, {"Cannibalize": 200})
-        self.assertEqual([n for _, n in g.casts], ["Blessing of Kings"])
+        self.assertEqual([c[1] for c in g.casts], ["Blessing of Kings"])
         rate, net, seconds, capped = rc.healer_rate(g)
         self.assertEqual(net, 1800)
         self.assertFalse(capped)
@@ -79,13 +79,35 @@ class Scan(unittest.TestCase):
         [g] = rc.scan(self.path, ME)
         for episodes in (None, [], [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")]):
             parts = rc.gap_parts(g, (20.0, 2.0), episodes)
-            total = parts["logged"] + parts["regeneration"] + (parts["drinking"] or 0) + parts["other"]
+            total = (parts["logged"] - parts["costs"] + parts["regeneration"] + (parts["drinking"] or 0)
+                     + parts["other"])
             self.assertAlmostEqual(total, parts["net"])
         self.assertIsNone(rc.gap_parts(g, (20.0, 2.0), None)["drinking"])
         self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["drinking"], 0.0)
         drank = rc.gap_parts(g, (20.0, 2.0), [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
         self.assertGreater(drank["drinking"], 0)
         self.assertEqual(drank["other"], 0)
+
+    def test_casts_in_the_gap_are_paid_for(self):
+        # A 100-mana blessing in the gap and a 150-mana seal just before the first hostile exchange: both are costs
+        # in the gap, and each restarts the five-second rule.
+        text = log_text().replace(cast(30, ME, 900, name="Blessing of Kings", cost=0, x=5.0),
+                                  cast(30, ME, 900, name="Blessing of Kings", cost=100, x=5.0))
+        text = text.replace(swing(66, 1900), cast(65.5, ME, 1900, name="Seal of Fury", cost=150) + swing(66, 1900))
+        self.path.write_text(text, encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        parts = rc.gap_parts(g, (20.0, 2.0), [])
+        self.assertEqual((parts["costs"], parts["net"]), (250, 1500))
+        self.assertLess(parts["regeneration"], rc.regeneration(20.0, 2.0, g.end, g.start, None))
+        total = parts["logged"] - parts["costs"] + parts["regeneration"] + parts["drinking"] + parts["other"]
+        self.assertAlmostEqual(total, parts["net"])
+
+    def test_an_opening_read_from_your_own_cast_counts_its_cost_back(self):
+        at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
+        opener = rc.Reading(20.0, 1750, 2000, 1, 1, 0.0, 0.0, cost=150)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener])
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["net"], 1500)
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["open_share"], 0.95)
 
     def test_a_drink_is_taken_out_of_an_opening_once(self):
         [g] = rc.scan(self.path, ME)
@@ -144,6 +166,17 @@ class AddonRecords(unittest.TestCase):
         self.assertEqual(rc.drink_seconds(a.episodes, 1), 30.0)
         self.assertEqual(rc._together([e for e in a.episodes if e.member == 0]), 1)
         self.assertEqual(rc._first_ticks([a]), [1.0])
+
+    def test_you_and_the_healer_drinking_at_once_and_the_wait_to_the_pull(self):
+        [a] = rc.addon_gaps(self.db())
+        healer = rc.healer_member(a, PRIEST)
+        self.assertEqual(healer, 1)
+        self.assertIsNone(rc.healer_member(a, "Player-1-00000099"))
+        # You drank 1072 to 1100 (cut by combat), the healer 1065 to 1095.
+        self.assertEqual(rc.overlap(a.episodes, 0, healer), 23.0)
+        self.assertEqual(rc.drink_to_pull(a.episodes, healer, 1100.0), 5.0)
+        self.assertEqual(rc.drink_to_pull(a.episodes, 0, 1100.0), 0.0)
+        self.assertIsNone(rc.drink_to_pull(a.episodes, 3, 1100.0))
 
     def test_overlapping_drinks_count_once(self):
         eps = [rc.Episode(0, 1, "drink", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 10, 30, 25, "stopped")]
