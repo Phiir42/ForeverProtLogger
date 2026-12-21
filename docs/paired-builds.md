@@ -7,6 +7,14 @@ changed exports, run records, plans and calibrations. It runs the installed tabl
 in an isolated folder and returns tables before starting the after-run reports. It uses the configured number of
 simulation workers. The update tests still run on both PCs.
 
+The player sends its last rotation as a separate input for the whole-run comparison. A first build without
+a rotation skips that comparison. Only a newly generated rotation and scores can complete a table build.
+
+For changes limited to the after-run scripts in `pipeline/build_revision.py`, the builder runs the reports
+against the player's rotation. The player checks the pairing, save, table revision and installed table contents
+against the last successful installation before requesting reports alone. Missing evidence requires a full build.
+The builder keeps the same step cache across these report edits. Each cached step verifies its inputs before use.
+
 The player keeps its previous advice if only the advice step fails. New scores and rotation install together.
 The builder checks for newly finished runs every five minutes while idle. A new save can wait for a running
 report. A new pairing passphrase starts a separate transfer folder.

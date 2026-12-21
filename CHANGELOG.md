@@ -2,6 +2,9 @@
 
 ## 2026-12-21
 
+- The PC service selects installation tests by the files that changed. Paired PCs reuse verified tables for
+  after-run script changes. Whole-run comparisons read the previous rotation before generating its replacement.
+
 - CI selects documentation, addon or full tests and reuses verified pull request results on matching merges.
   Windows 3.11 checks platform-sensitive changes. Coverage and Python 3.13 are available on demand.
   Line length and complexity checks report advice.

@@ -29,6 +29,7 @@ from uuid import uuid4
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.after_run_job import AfterRunJob
+from pipeline import build_revision
 from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import write_atomic
@@ -899,14 +900,14 @@ def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature 
 
 
 def code_revision() -> str | None:
-    """The git trees of the folders whose code and data build the tables (fpl_service.TABLE_CODE), or None outside
-    a git checkout."""
+    """The installed table and report revisions, or None outside a git checkout."""
     try:
-        result = subprocess.run(["git", "rev-parse", "HEAD:pipeline", "HEAD:model", "HEAD:config"], cwd=ROOT,
-                                capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60)
+        result = subprocess.run(["git", "ls-tree", "-rz", "HEAD", "--", "pipeline", "model", "config",
+                                 *build_revision.PACKAGES], cwd=ROOT,
+                                capture_output=True, creationflags=NO_WINDOW, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return " ".join(result.stdout.split()) if result.returncode == 0 else None
+    return build_revision.revisions(result.stdout) if result.returncode == 0 and result.stdout else None
 
 
 def drop_old_builds() -> None:
