@@ -415,7 +415,7 @@ def gap_parts(gap, rates, addon=None, pool=None):
         def between(t0, t1):
             return regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends)
         drink = recovery_drinks.attribute(addon, a.t, b.t, between if rates else None, gap.gain_times, pool,
-                                          room=net - logged + costs)
+                                          room=net - logged + costs, ends=gap.start)
     other = rest - (drink["mana"] or 0.0)
     return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drink["mana"],
                 drinking_low=drink["low"], drinking_high=drink["high"], drink_seconds=drink["seconds"],
@@ -775,10 +775,12 @@ def drinking_lines(result, addon, with_parts):
         return lines + ["- No record in a dungeon gap yet: the addon records drinks from 0.5.155 on.", ""]
     if not eps:
         from pipeline import recovery_drinks
-        seen = Counter(recovery_drinks.evidence(a) for a in addon)
+        # Per gap where the log has readings, as gap_parts judged it; else per record, without the gap's end.
+        seen = (Counter(r["parts"]["drink_evidence"] for r in with_parts if r["addon"] is not None)
+                or Counter(recovery_drinks.evidence(a) for a in addon))
         return lines + [f"- No drink or food in the {len(addon)} dungeon gap record{'s' if len(addon) != 1 else ''}: "
-                        f"auras readable {seen['readable']}, hidden {seen['hidden']} (a hidden gap's drinks are "
-                        "unknown, not absent).", ""]
+                        f"{', '.join(f'{k} {n}' for k, n in sorted(seen.items()))} (in a hidden or incomplete "
+                        "record drinks are unknown, not absent).", ""]
     evidence = Counter(r["parts"]["drink_evidence"] for r in with_parts)
     kinds = Counter((e.kind, e.how) for e in mine)
     lines += [f"- What the addon could see of your drinking, per gap with readings: "

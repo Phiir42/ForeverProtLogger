@@ -107,13 +107,15 @@ def evidence(gap, until=None):
     return "readable"
 
 
-def attribute(gap, since, until, regen=None, gains=(), pool=None, room=math.inf):
+def attribute(gap, since, until, regen=None, gains=(), pool=None, room=math.inf, ends=None):
     """Your drinking in (since, until] of one addon record: {evidence, seconds, mana, low, high}. evidence is
     "hidden" (auras unreadable: all None), "incomplete" (the record missed part of the gap: all None), "none"
     (readable and no drink: zeros), "measured" (every drink has its own
     rate), "pooled" (some use the median of measured drinks of that spell and level) or "unmeasured" (a drink with no
     rate: seconds only). Mana and its bounds never exceed room, the mana the gap could hold beyond logged gains."""
-    seen = evidence(gap, until)
+    # Completeness is judged at the gap's end (ends: the next pull's start), the same point the report's drink seconds
+    # use, not at the later mana reading.
+    seen = evidence(gap, until if ends is None else ends)
     if seen != "readable":
         return dict(evidence=seen, seconds=None, mana=None, low=None, high=None)
     mine = [e for e in gap.episodes if e.member == 0 and e.kind in DRINKS and min(e.stop, until) > max(e.start, since)]

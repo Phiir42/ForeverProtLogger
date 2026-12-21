@@ -455,6 +455,10 @@ class DrinkBounds(unittest.TestCase):
             self.assertEqual((got["evidence"], got["mana"]), ("incomplete", None))
         self.assertEqual(rd.attribute(record(ended=18.0), 0, 20, lambda a, b: 0.0)["evidence"], "none")
         self.assertIsNone(rc.without_drinks(1900, dict(drink_evidence="incomplete", drinking=None)))
+        # Judged at the next pull's start when given, not at a mana reading 4 s later.
+        self.assertEqual(rd.attribute(record(ended=20.0), 0, 24, lambda a, b: 0.0, ends=20)["evidence"], "none")
+        row = dict(addon=2, parts=dict(drink_evidence="incomplete"))
+        self.assertIn("incomplete 1", "\n".join(rc.drinking_lines({}, [record(ended=10.0)], [row])))
 
 
 class Report(unittest.TestCase):
