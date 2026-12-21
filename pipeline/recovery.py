@@ -394,7 +394,7 @@ def gap_parts(gap, rates, addon=None, pool=None):
     cast costs. Estimated: regeneration (rates = (total, casting) mana a second from GetManaRegen, after the five-second
     rule) and drinking (recovery_drinks.attribute: the drinks' own rates from the mana ladder, None when they can't be
     measured). `other` is what neither explains, model error included. drink_evidence says what the addon could see:
-    "no record" (no addon record: drinking None, and a drink, if any, is in other), "hidden", "none" (readable, no
+    "no record" (no addon record: drinking None, and a drink, if any, is in other), "hidden", "incomplete", "none" (readable, no
     drink: drinking 0), "measured", "pooled" or "unmeasured" (a drink with no rate: drinking None, its mana in other).
     `capped`: the later reading is at maximum, so drinking, regeneration and other may hold mana that overflowed."""
     from pipeline import recovery_drinks
@@ -434,7 +434,7 @@ def without_drinks(opening, parts):
     if not parts:
         return opening
     evidence = parts.get("drink_evidence")
-    if evidence in ("hidden", "unmeasured"):
+    if evidence in ("hidden", "incomplete", "unmeasured"):
         return None
     return max(0.0, opening - (parts.get("drinking") or 0.0))
 
@@ -664,7 +664,7 @@ def analyse(gaps, addon, snaps):
     measured = []
     for g in gaps:
         a = paired.get(id(g))
-        if a is None or a.why == "open" or rd.evidence(a) == "hidden":
+        if a is None or a.why == "open" or rd.evidence(a) != "readable":
             continue
         regen = _regen_fn(g, rates_for(snaps, g.end))
         for e in a.episodes:
@@ -677,7 +677,7 @@ def analyse(gaps, addon, snaps):
     for g in gaps:
         a = paired.get(id(g))
         m = a if a and a.why != "open" else None    # an unfinished record saved no observations
-        seen = m if m and rd.evidence(m) == "readable" else None
+        seen = m if m and rd.evidence(m, g.start) == "readable" else None
         healer = healer_member(m, g.healer) if m and _party_readable(m) else None
         rates = rates_for(snaps, g.end)
         parts = gap_parts(g, rates, m, pool)
@@ -784,7 +784,8 @@ def drinking_lines(result, addon, with_parts):
     lines += [f"- What the addon could see of your drinking, per gap with readings: "
               f"{', '.join(f'{k} {n}' for k, n in sorted(evidence.items())) or 'no gap with readings'} (none: auras readable and no drink; "
               "measured: every drink had its own rate; pooled: some borrowed their spell and level's median; "
-              "unmeasured: a drink with no rate, its mana left in `other`; hidden: auras unreadable).",
+              "unmeasured: a drink with no rate, its mana left in `other`; hidden: auras unreadable; incomplete: the record "
+              "stopped early or hit its episode limit).",
               f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
               f"- Your drink length (s): {_q([e.seconds for e in mine if e.kind in ('drink', 'both')], 1)}.",
               f"- Eating and drinking at once: "

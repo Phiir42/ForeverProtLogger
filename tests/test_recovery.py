@@ -45,9 +45,10 @@ def energize(sec, amount, name="Cannibalize", dst=ME):
                      f"{adv(ME, 500)},{amount},0,0,2000")
 
 
-def record(episodes=(), ladder=(), steps=(), ticks=(), reads=None, level=55):
-    """An addon record with readable auras unless reads says otherwise."""
-    return rc.AddonGap(2, 0.0, "pull", None, None, None, [], list(episodes), list(ticks), list(ladder), list(steps),
+def record(episodes=(), ladder=(), steps=(), ticks=(), reads=None, level=55, ended=4.0e9):
+    """An addon record with readable auras unless reads says otherwise, kept until ended (epoch; default after every
+    gap here)."""
+    return rc.AddonGap(2, 0.0, "pull", ended, None, None, [], list(episodes), list(ticks), list(ladder), list(steps),
                        [], {"aura_plain": 2, "aura_hidden": 0} if reads is None else reads, level)
 
 
@@ -435,9 +436,25 @@ class DrinkBounds(unittest.TestCase):
         self.assertAlmostEqual(r.low, (300 - 80) / 8)
         self.assertAlmostEqual(r.high, (300 - 40) / 4)
         # A hidden or out-of-order ladder answer makes an update an unknown reading, so no crossing is trusted.
-        for bad in ({"ladder_hidden": 1}, {"ladder_bad": 1}):
+        for bad in ({"ladder_hidden": 1}, {"ladder_bad": 1}, {"steps_capped": True}, {"ticks_capped": True}):
             gap.reads = bad
-            self.assertIsNone(rd.episode_rate(gap, rc.Episode(0, 1135, "drink", 0, 30, 12, "finished")))
+            self.assertIsNone(rd.episode_rate(gap, rc.Episode(0, 1135, "drink", 0, 30, 12, "finished"),
+                                              lambda a, b: 10.0 * (b - a)))
+
+    def test_overlapping_drinks_count_each_second_once(self):
+        from pipeline import recovery_drinks as rd
+        eps = [rc.Episode(0, 1135, "drink", 0, 30, 10, "stopped"), rc.Episode(0, 1135, "drink", 5, 30, 15, "stopped")]
+        got = rd.attribute(record(eps), 0, 20, lambda a, b: 0.0, pool={(1135, 55): 50.0})
+        self.assertEqual((got["seconds"], got["mana"]), (15, 750))
+        self.assertEqual(got["seconds"], rc.drink_seconds(eps))
+
+    def test_a_record_that_missed_part_of_the_gap_is_incomplete_not_zero(self):
+        from pipeline import recovery_drinks as rd
+        for rec in (record(reads={"aura_plain": 2, "aura_hidden": 0, "episodes_capped": True}), record(ended=10.0)):
+            got = rd.attribute(rec, 0, 20, lambda a, b: 0.0)
+            self.assertEqual((got["evidence"], got["mana"]), ("incomplete", None))
+        self.assertEqual(rd.attribute(record(ended=18.0), 0, 20, lambda a, b: 0.0)["evidence"], "none")
+        self.assertIsNone(rc.without_drinks(1900, dict(drink_evidence="incomplete", drinking=None)))
 
 
 class Report(unittest.TestCase):

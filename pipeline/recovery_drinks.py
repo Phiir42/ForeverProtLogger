@@ -22,6 +22,13 @@ import statistics
 from dataclasses import dataclass
 
 DRINKS = ("drink", "both")
+# Seconds a record may end before the log's first reading of the next pull and still cover the gap: the addon closes
+# a record when combat starts, the log's reading can come a little later. A judgement, unmeasured.
+COVER_S = 3.0
+
+
+def _flag(reads, *keys):
+    return any(reads.get(k) not in (None, False, 0) for k in keys)
 
 
 @dataclass
@@ -43,9 +50,8 @@ def crossings(gap, since, until):
     after the previous check (a power update or an earlier step) and by time."""
     reads = getattr(gap, "reads", None) or {}
     # A power update whose ladder answer was hidden, or a check whose answers fell out of cost order, is a reading of
-    # unknown mana, so no check time in the record can bound a crossing.
-    if not gap.ladder or any(isinstance(reads.get(k), (int, float)) and reads[k] > 0
-                             for k in ("ladder_hidden", "ladder_bad")):
+    # unknown mana, and a capped list of steps or updates misses checks, so no check time can bound a crossing.
+    if not gap.ladder or _flag(reads, "ladder_hidden", "ladder_bad", "steps_capped", "ticks_capped"):
         return []
     checks = sorted(set([t for t in gap.ticks] + [t for t, _ in gap.steps]))
     out, last = [], None
@@ -88,31 +94,40 @@ def pooled(rates):
     return {k: statistics.median(v) for k, v in groups.items()}
 
 
-def evidence(gap):
-    """Whether the record can show your drinks: "hidden" when an aura read was hidden or none was plain, else
-    "readable"."""
+def evidence(gap, until=None):
+    """Whether the record can show your drinks: "hidden" when an aura read was hidden or none was plain,
+    "incomplete" when it hit its episode limit or stopped more than COVER_S before until (epoch), else "readable"."""
     reads = gap.reads or {}
     plain, hidden = reads.get("aura_plain"), reads.get("aura_hidden")
     if not isinstance(plain, (int, float)) or plain <= 0 or (isinstance(hidden, (int, float)) and hidden > 0):
         return "hidden"
+    ended = getattr(gap, "ended", None)
+    if _flag(reads, "episodes_capped") or (until is not None and (ended is None or ended < until - COVER_S)):
+        return "incomplete"
     return "readable"
 
 
 def attribute(gap, since, until, regen=None, gains=(), pool=None, room=math.inf):
     """Your drinking in (since, until] of one addon record: {evidence, seconds, mana, low, high}. evidence is
-    "hidden" (auras unreadable: all None), "none" (readable and no drink: zeros), "measured" (every drink has its own
+    "hidden" (auras unreadable: all None), "incomplete" (the record missed part of the gap: all None), "none"
+    (readable and no drink: zeros), "measured" (every drink has its own
     rate), "pooled" (some use the median of measured drinks of that spell and level) or "unmeasured" (a drink with no
     rate: seconds only). Mana and its bounds never exceed room, the mana the gap could hold beyond logged gains."""
-    if evidence(gap) == "hidden":
-        return dict(evidence="hidden", seconds=None, mana=None, low=None, high=None)
+    seen = evidence(gap, until)
+    if seen != "readable":
+        return dict(evidence=seen, seconds=None, mana=None, low=None, high=None)
     mine = [e for e in gap.episodes if e.member == 0 and e.kind in DRINKS and min(e.stop, until) > max(e.start, since)]
     if not mine:
         return dict(evidence="none", seconds=0.0, mana=0.0, low=0.0, high=0.0)
     seconds = mana = low = 0.0
     high: float | None = 0.0
     kind = "measured"
-    for e in mine:
-        s = min(e.stop, until) - max(e.start, since)
+    covered = since     # overlapping drinks count each second once, at the rate of the drink that began first
+    for e in sorted(mine, key=lambda e: e.start):
+        s = max(0.0, min(e.stop, until) - max(e.start, covered))
+        covered = max(covered, min(e.stop, until))
+        if s <= 0:
+            continue
         seconds += s
         r = episode_rate(gap, e, regen, gains)
         if r is not None:
