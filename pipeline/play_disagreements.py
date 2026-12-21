@@ -34,7 +34,8 @@ Each pattern gets one of six verdicts, in this order (the thresholds are judgeme
                           enough to erase the effect, or the replay of these pulls misses the log by more than the
                           effect, or the advice loses to your choice on its own pulls as well as over the run
   better as you played    the advice is level or better on its own pulls but worse over the run: the mana it spends
-                          costs the pulls after it more than it gains
+                          costs the pulls after it more than it gains, with the rest of your casts as you made them
+                          (a cast short of mana is skipped, not replaced with a cheaper one)
   missing information     most instances happened where the log cannot say why you did it: you were not swinging at
                           an enemy (moving or out of reach) or you cast a spell the advice does not choose next to it
   likely improvement      the advice wins over the run and on most pulls where the pattern occurs, and none of the
@@ -862,7 +863,9 @@ def verdict(item, ratios):
             return BETTER_YOURS, (f"the advice is {'level' if pull is None else 'better'} on the {item['pulls']} "
                                   f"pulls where it differs, but carried through the run its {_measure_name(measure)} "
                                   f"is {_amount(measure, abs(eff[measure]))} worse: what it spends there leaves "
-                                  f"{run['later']} later pulls with other mana")
+                                  f"{run['later']} later pulls with other mana, and {eff.get('skipped') or 0:+.0f} "
+                                  "of your casts go unpaid (your other casts replay as recorded; in game you might "
+                                  "cast something cheaper instead)")
         return "simulator error", "the advice loses to your choice in its own replay"
     if item["flagged"]["share"] >= FLAGGED:
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(item["flagged"]["reasons"].items()))
