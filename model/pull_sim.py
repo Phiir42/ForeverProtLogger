@@ -635,20 +635,6 @@ class Pull(PullInit, YourAttacks, EnemyActions, Guardians):
         self.schedule(now + self.setup.ground_interval, EV_TICK, self.ground_ver)
         self.schedule(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, EV_WAKE, "ground")
 
-    def _cast_judgement(self, name, target, now, forced):
-        if self.seal is not None and self.seal_end > now + EPS:
-            # In Alcaz 86 of 136 pack Fury Judgements matched focus, 46 matched minimum threat.
-            i = target if target is not None and self.state[target] == 1 else self.focus
-            seal = self.seal
-            # Sanctified Judgement returns on Swift Judgement too: in the Sunken Temple log the 101 rank-2 returns
-            # were 69% of 120 Judgements and 26 Swift Judgements (the talent's 66%), 84% of the Judgements alone.
-            if i is not None and self._judge(i) and self.setup.judgement_return[0]:
-                chance, share = self.setup.judgement_return
-                if self.rng_talent.random() < chance and seal in self.spells:
-                    self._gain(share * self.spells[seal].cost, "talent")
-        elif forced:
-            self.issues.append((now, name, "no active seal"))
-
     def _forced_issues(self, name, spell, family, now):
         """Record what a replayed cast of name breaks: Forbearance, the global cooldown, its cooldown or mana."""
         if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:

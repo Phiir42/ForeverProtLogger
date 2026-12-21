@@ -297,6 +297,20 @@ class YourAttacks(PullState):
         if left > floor:
             self._next_mob_swing(i, self.now + max(floor, left - PARRY_HASTE * m.speed))
     # ----- Judgement, procs and spells -----
+    def _cast_judgement(self, name, target, now, forced):
+        if self.seal is not None and self.seal_end > now + EPS:
+            # In Alcaz 86 of 136 pack Fury Judgements matched focus, 46 matched minimum threat.
+            i = target if target is not None and self.state[target] == 1 else self.focus
+            seal = self.seal
+            # Sanctified Judgement returns on Swift Judgement too: in the Sunken Temple log the 101 rank-2 returns
+            # were 69% of 120 Judgements and 26 Swift Judgements (the talent's 66%), 84% of the Judgements alone.
+            if i is not None and self._judge(i) and self.setup.judgement_return[0]:
+                chance, share = self.setup.judgement_return
+                if self.rng_talent.random() < chance and seal in self.spells:
+                    self._gain(share * self.spells[seal].cost, "talent")
+        elif forced:
+            self.issues.append((now, name, "no active seal"))
+
     def _judge(self, i):
         a, tb = self.a, self.tables[i]
         now = self.now
