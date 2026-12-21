@@ -14,6 +14,7 @@ compared too. Writes inputs/auto/mana-error.md (aggregate figures, no names) and
 """
 import argparse
 import json
+import re
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -152,6 +153,22 @@ def _recorded_named(trace, setup, at, names):
     return out
 
 
+def sanctified_sources(trace, at):
+    """Each logged Sanctified Judgement return up to `at`: (amount, the latest cast of yours within 1 s before it,
+    seconds between them), and the pull's Judgement and Swift Judgement casts, to compare the return's trigger and
+    rate with the replay's (pull_sim rolls it on a landed Judgement only)."""
+    casts = sorted((c["t"], c["name"]) for c in trace["casts"] if c["t"] <= at)
+    out = []
+    for e in trace["mana_changes"]:
+        if e["name"] != replay_mana.SANCTIFIED or e["t"] > at:
+            continue
+        before = [(t, name) for t, name in casts if 0 <= e["t"] - t <= 1.0]
+        t, name = before[-1] if before else (None, None)
+        out.append((e["amount"], name, None if t is None else round(e["t"] - t, 3)))
+    judged = Counter(name for _, name in casts if name in (ps.JUDGE, ps.SWIFT))
+    return dict(returns=out, judgements=dict(judged))
+
+
 def sim_ledger(case, at, trials):
     """The replay's mana over the same seconds, means over trials: ending mana, costs paid, gains by kind, and per
     spell the casts made."""
@@ -161,6 +178,7 @@ def sim_ledger(case, at, trials):
     gained: Counter = Counter()
     made: Counter = Counter()
     strikes = 0.0
+    issues: Counter = Counter()
     counts: Counter = Counter()
     refund = case.setup.values.get("SS_REFUND", 0.0) * case.setup.char["MANA"]
     for r in results:
@@ -169,12 +187,14 @@ def sim_ledger(case, at, trials):
                       swings=k.get("swings_in", 0), blocks=k.get("block", 0))
         gained.update(r.mana_gained)
         made.update(name for _, name in r.casts)
+        issues.update(f"{name}: {re.sub(r'[0-9.]+ ', '', why)}" for _, name, why in r.issues)
         # Shield Specialization's strike refunds share the talent kind with Sanctified Judgement's returns.
         strikes += min(r.mana_gained.get("talent", 0.0), r.counts.get("strike_refunds", 0) * refund)
     n = len(results)
     return dict(end=statistics.fmean(r.mana_end for r in results), paid=statistics.fmean(r.paid for r in results),
                 gained={k: v / n for k, v in gained.items()}, made={k: v / n for k, v in made.items()},
-                strikes=strikes / n, counts={key: v / n for key, v in counts.items()})
+                strikes=strikes / n, counts={key: v / n for key, v in counts.items()},
+                issues={k: v / n for k, v in issues.items()})
 
 
 def pull_row(case, trials, payments=None):
@@ -204,6 +224,8 @@ def pull_row(case, trials, payments=None):
                 sim_end=round(sim["end"], 1), diff=round(diff, 1), parts={k: round(v, 1) for k, v in parts.items()},
                 unknown_costs=log["unknown_costs"], cost_found=log["cost_found"], gains=log["gains"],
                 counts=dict(log=log["counts"], sim={k: round(v, 2) for k, v in sim["counts"].items()}),
+                issues={k: round(v, 2) for k, v in sim["issues"].items()},
+                sanctified=sanctified_sources(case.trace, log["at"]),
                 auras=sorted({a["name"] for a in case.trace.get("aura_events", ()) if a.get("t", 0) <= log["at"]}
                              | {a["name"] for a in case.trace.get("carry_in", {}).get("auras", ())}),
                 sim_gains={k: round(v, 1) for k, v in g.items() if v}, spells=spells)
@@ -343,6 +365,27 @@ def report(found):
             sim_n = sum(p["counts"]["sim"].get(key, 0) for p in ps_ if "counts" in p)
             cells.append(f"{log_n:.0f} / {sim_n:.0f}")
         lines.append(f"| {band} | " + " | ".join(cells) + " |")
+    issues: Counter = Counter()
+    for p in every:
+        issues.update(p.get("issues", {}))
+    lines += ["", "Replay issues summed over pulls (mean over trials), the 25 most frequent:", ""]
+    lines += [f"- {k}: {v:.1f}" for k, v in issues.most_common(25)]
+    trig: Counter = Counter()
+    amounts: list = []
+    judged: Counter = Counter()
+    for p in every:
+        sj = p.get("sanctified") or {}
+        for amount, name, _ in sj.get("returns", ()):
+            trig[name] += 1
+            amounts.append(amount)
+        if sj.get("returns"):
+            judged.update(sj.get("judgements", {}))
+    if amounts:
+        median = statistics.median(amounts)
+        after = ", ".join(f"{k} {v}" for k, v in trig.most_common())
+        cast = ", ".join(f"{k} {v}" for k, v in sorted(judged.items()))
+        lines += ["", f"Sanctified Judgement in the log: {len(amounts)} returns, median {median:.0f} mana, after: "
+                  f"{after}; in those pulls you cast {cast}."]
     lines += ["", "Per spell over every pull:", "", "| Spell | Logged casts | Replayed casts | Native cost (median) "
               "| Modeled cost |", "|---|---:|---:|---:|---:|"]
     for name, s in spell_summary(every).items():
