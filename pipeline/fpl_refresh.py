@@ -3,15 +3,9 @@
 The game writes SavedVariables only on /reload or logout, and loads the addon's tables only on /reload
 or launch, so a refresh shows in game on the next /reload after it finishes.
 
-The first successful dungeon export supplies the performance report. If the gear model cannot score
-that run or its rotation lacks a reference, try older runs for both tables. A failed report does
-not block their installation. The export that builds the two tables also builds the advice table
-(talent order and consumables) and rewrites the upgrade plan for the candidate list
-(inputs/gear-plan.md), which is a report and not a table the addon loads. A run whose enemies are more
-than LEVEL_GAP levels below the character is passed over for all of them when a recent run is nearer;
-it still gets the performance report. The advice and the
-upgrade plan are each left as they were when their step fails.
-`--watch` repeats the refresh whenever the SavedVariables file changes.
+The first successful export supplies the performance report. A rejected score or missing reference
+tries an older run. Optional reports and advice keep their previous files on failure.
+With --watch, local builds follow stable saves unless this PC has a paired role.
 """
 import argparse
 import datetime as dt
@@ -67,7 +61,6 @@ PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
 PLAN_HARDER = ("5", "1.5")
-
 
 
 def reference_snapshot(snaps: list[Snapshot], run: Run) -> Snapshot | None:
@@ -940,7 +933,13 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
     after = AfterRunJob(WORK)
+    paired = ROOT / "inputs" / "paired" / "settings.json"
     while True:
+        if deploy and paired.exists():
+            from pipeline import paired_build
+            after.stop()
+            paired_build.watch(paired, interval, code_revision)
+            return
         version = file_version(sv)
         if version and version[0] != seen:
             after.stop()
@@ -971,7 +970,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
-    ap.add_argument("--watch", action="store_true", help="keep running and refresh after each save")
+    ap.add_argument("--watch", action="store_true", help="watch saves or run the paired PC role")
     ap.add_argument("--interval", type=float, default=15, help="seconds between checks in --watch (default 15)")
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
@@ -981,7 +980,7 @@ def main() -> None:
     STEP_CACHE = not args.no_cache
     sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())
     if args.watch:
-        watch(sv, args.interval, not args.fast, not args.no_deploy)
+        return watch(sv, args.interval, not args.fast, not args.no_deploy)
     try:
         ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
     except StepTimeout as exc:

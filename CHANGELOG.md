@@ -2,6 +2,9 @@
 
 ## 2026-12-21
 
+- The refresh watcher can send a saved character and logs to a paired PC for table builds and after-run reports.
+  Both services still install their own tested code. Pairing is off until configured.
+
 - The disagreement analysis replays each cast only when the replay's mana pays for it (`pull_sim.simulate(afford=True)`,
   `pull_sim.afford_casts`): a cast short of mana waits for it until your next press on the same cooldown, and is
   skipped after that. A pattern that spends mana early now loses the later casts it can't afford instead of being
