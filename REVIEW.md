@@ -50,6 +50,12 @@ It keeps a checkout whose commit changed and refuses to reuse an existing folder
 
 The author fixes every failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
+Batch confirmed fixes and their regression tests before pushing. A clean review is sufficient. Leave optional
+suggestions out of the correction cycle unless they are worth the additional verification. Compare the reviewed
+commit with the final head before merging. If an edit changes behaviour materially, including cache validity,
+parsing or timer lifetime, get independent review of that change and its effects. For edits that cannot affect
+the verdict, explain why the existing evidence still applies. Always check the final diff and applicable gate.
+
 ## What counts as a failure
 
 A finding is a failure when the change can cause one of these. Everything else is a suggestion, and suggestions do
@@ -80,6 +86,30 @@ not hold up a merge.
   `No-test-change:` reason in a commit message is true.
 - List what was run and its result, and what could not be checked (in-game behaviour, the PC's game data).
 - Do not edit the branch. The author makes the changes.
+
+## Selecting review checks
+
+The author runs the applicable project suite before pushing. Independently exercise the changed behaviour and
+its callers. For a follow-up, read the full diff and earlier findings, then concentrate on the intervening edits,
+their consumers and interactions with earlier fixes. For unattended readers, try missing, malformed and older
+records through the refresh path, including damaged cache entries. Expand coverage when uncertain. A full suite
+already runs the accuracy benchmark and prints the table. Use the standalone command when the required benchmark
+has not run on this revision in your review.
+
+Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows starts MSYS even for a local
+clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
+the same checkout with the launcher's Python. The first runs inside the sandbox. Inspect the two integration
+classes and their dependencies before requesting normal command approval for just the second command.
+
+```sh
+python .github/windows_tests.py --sandbox
+python -m unittest tests.test_fpl_service.Update tests.test_review_script.ReviewScript
+```
+
+For focused checks involving either class, request approval only for the needed targets. Never grant standing
+access or disable the sandbox. Report both results for a split run. A failed command, a missing Git or shell,
+or a skip of a required integration class leaves verification incomplete. Report BLOCKED if you cannot complete
+a required check. The regular developer and CI suite still discovers every test.
 
 ## Prompt
 

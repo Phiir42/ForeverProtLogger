@@ -4,10 +4,43 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
+from unittest.mock import Mock, patch
 
 SH = r"C:\Program Files\Git\bin\sh.exe" if os.name == "nt" else shutil.which("sh")
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "review.sh"
+
+
+with patch.object(sys, "path", [str(SCRIPT.parents[1] / ".github"), *sys.path]):
+    import windows_tests as checks
+
+
+class ReviewChecks(unittest.TestCase):
+    def test_either_process_can_fail_the_job(self):
+        runner = Mock()
+        for status, passed in ((0, True), (0, False), (1, True), (1, False)):
+            with self.subTest(status=status, passed=passed), patch.object(subprocess, "Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+                child.wait.return_value = status
+                runner.run.return_value.wasSuccessful.return_value = passed
+                self.assertEqual(checks.parallel(unittest.TestSuite(), runner), bool(status) or not passed)
+                child.wait.assert_called_once()
+
+    def test_partition_keeps_every_other_test_and_detects_missing_classes(self):
+        def case(name):
+            test = unittest.FunctionTestCase(lambda: None)
+            test.id = lambda: name + ".test_example"
+            return test
+
+        other = case("test_fpl_service.UpdateOther")
+        git = [case(name) for name in checks.GIT_CLASSES]
+        suite = unittest.TestSuite([unittest.TestSuite(git), other])
+        remaining, external = checks.sandbox_suite(suite)
+        self.assertEqual(list(remaining), [other])
+        self.assertEqual(external, [test.id() for test in git])
+        with self.assertRaises(ValueError):
+            checks.sandbox_suite(unittest.TestSuite([git[0], other]))
 
 
 @unittest.skipUnless(SH and Path(SH).exists() and shutil.which("git"), "requires Git and sh")
@@ -47,7 +80,7 @@ class ReviewScript(unittest.TestCase):
             "claude": 'echo DONE "$(git rev-parse HEAD)"; case "$MODE" in fail) exit 1;; '
                       'edit) touch new-file;; stop) kill -TERM "$PPID";; '
                       'commit) git -c user.name=Test -c user.email=t@ex.org commit -q --allow-empty -m local;; esac',
-            "codex": 'while [ "$1" != "-o" ]; do shift; done; echo DONE > "$2"',
+            "codex": 'while [ "$1" != "-o" ]; do shift; done; cat > "$HOME/prompt"; echo DONE > "$2"',
             "gh": 'test "$1" != pr || { test "$MODE" != offline && cp "$7" "$HOME/posted.md"; }',
         }.items():
             path = root / name
@@ -76,6 +109,10 @@ class ReviewScript(unittest.TestCase):
         result = self.launch("codex", extra=())
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.check_args(), "review-check codex 17 --fallback-ok")
+        prompt = (self.home / "prompt").read_text()
+        self.assertIn(".github/windows_tests.py --sandbox", prompt)
+        self.assertIn("changed behaviour", prompt)
+        self.assertIn("suggestions do not block", prompt)
 
     def test_invalid_and_retired_options_are_rejected(self):
         for extra in (("--autonomous", "a"), ("--interactive", "a"), ("--fallback", "x", "--no-fallback")):

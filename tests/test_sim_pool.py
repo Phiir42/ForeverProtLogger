@@ -18,15 +18,21 @@ def calls():
 
 
 class SimPool(unittest.TestCase):
+    def setUp(self):
+        # Windows drops empty Git config values when a mock clears the native environment.
+        clear = self.enterContext(patch.object(os.environ, "clear", wraps=os.environ.clear))
+        self.addCleanup(clear.assert_not_called)
+
     def test_workers_return_the_in_process_results_in_order(self):
         serial = [ps.simulate(s, e, st, p, c, runs=runs, seed=seed) for s, e, st, p, c, runs, seed in calls()]
-        with patch.dict(os.environ, FPL_SIM_WORKERS="2"), patch.object(sim_pool, "MIN_PARALLEL_RUNS", 1):
+        with patch.object(os, "environ", dict(os.environ, FPL_SIM_WORKERS="2")), \
+                patch.object(sim_pool, "MIN_PARALLEL_RUNS", 1):
             pooled = sim_pool.simulate_many(calls())
         self.assertEqual([len(r) for r in pooled], [7, 5])
         self.assertEqual(pooled, serial)
 
     def test_one_worker_runs_in_this_process(self):
-        with patch.dict(os.environ, FPL_SIM_WORKERS="1"), \
+        with patch.object(os, "environ", dict(os.environ, FPL_SIM_WORKERS="1")), \
                 patch.object(sim_pool, "_get_pool", side_effect=AssertionError("pool used")):
             self.assertEqual(len(sim_pool.simulate_many(calls())[0]), 7)
 

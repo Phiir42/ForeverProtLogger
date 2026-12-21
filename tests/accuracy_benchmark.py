@@ -161,6 +161,13 @@ def table(rows):
     return "\n".join(lines)
 
 
+def report(result, baseline):
+    """Show the same scores in the suite and the standalone command, including new measures."""
+    rows = compare(result["scores"], baseline)
+    new = [(n, None, v, None, False) for n, v in result["scores"].items() if n not in baseline["scores"]]
+    return table(rows + new)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--update", action="store_true", help="Rewrite the baseline with this run's scores")
@@ -174,9 +181,7 @@ def main():
         return
     result = run_child()
     baseline = load_baseline() if os.path.exists(BASELINE) else dict(scores={})
-    rows = compare(result["scores"], baseline)
-    new = [(n, None, v, None, False) for n, v in result["scores"].items() if n not in baseline["scores"]]
-    print(table(rows + new))
+    print(report(result, baseline))
     if args.update:
         with open(BASELINE, "w", encoding="utf-8", newline="\n") as fh:
             scores = {k: round(v, 5) for k, v in result["scores"].items()}

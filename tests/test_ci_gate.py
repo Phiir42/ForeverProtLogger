@@ -46,6 +46,7 @@ class Proof(unittest.TestCase):
         for parents, names in (([self.base], ["README.md"]), ([self.head, self.base], ["README.md"]),
                                ([self.base, self.head], [".github/workflows/tests.yml"]),
                                ([self.base, self.head], ["tools/ci_gate.py"]),
+                               ([self.base, self.head], [".github/windows_tests.py"]),
                                ([self.base, self.head], None)):
             with patch.object(gate, "api", side_effect=AssertionError):
                 self.assertFalse(gate.reuse(self.repo, self.base, parents, names, self.token, True))
@@ -62,7 +63,7 @@ class Proof(unittest.TestCase):
         def plan(event, tree):
             output = io.StringIO()
             env = dict(BASE=self.base, GITHUB_EVENT_NAME=event, GITHUB_REPOSITORY=self.repo)
-            with patch.dict(os.environ, env), \
+            with patch.object(os, "environ", {**os.environ, **env}), \
                     patch.object(gate.changed_parts, "changed", return_value=["tools/x.py"]), \
                     patch.object(subprocess, "check_output", return_value=f"{tree} {self.base} {self.head}"), \
                     patch.object(gate, "api", side_effect=[{"workflow_runs": [self.run]}, {"jobs": self.jobs}]), \
@@ -70,7 +71,10 @@ class Proof(unittest.TestCase):
                 gate.plan()
             return dict(line.split("=") for line in output.getvalue().splitlines())
 
-        pr = plan("pull_request", self.tree)
+        # Clearing os.environ loses empty Git config values in Windows subprocesses.
+        with patch.object(os.environ, "clear", wraps=os.environ.clear) as clear:
+            pr = plan("pull_request", self.tree)
+            clear.assert_not_called()
         self.assertEqual(pr["proof"], self.token)
         self.assertEqual(pr["reuse"], "false")
         self.assertEqual(plan("push", self.tree)["reuse"], "true")

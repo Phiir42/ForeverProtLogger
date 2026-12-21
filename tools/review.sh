@@ -120,7 +120,11 @@ else
   SEEN="The earlier reviews of this pull request could not be read from GitHub; treat every failure as new."
 fi
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
-in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first. Report failures as REVIEW.md
+in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first.
+Test the changed behaviour and its consumers as REVIEW.md specifies. The full author suite is not a reviewer
+default. For broad Windows Codex coverage use both parts in REVIEW.md (.github/windows_tests.py --sandbox and the two Git
+classes). Never relax sandbox policy. Check earlier failures and subsequent edits; suggestions do not block.
+Report failures as REVIEW.md
 defines them, each with file:line, the triggering input and the effect, then suggestions, then the checks you ran with
 their results and what you could not check. Run Python with $REPO/.venv/Scripts/python.exe. Do not edit tracked files,
 commit or push. This run is unattended and has no time limit: a partial report is a failed run. Begin your final

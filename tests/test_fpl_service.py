@@ -24,22 +24,33 @@ def run(cwd, *args):
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
 class Update(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template = root = Path(tmp.name)
+        origin, dev, pc = root / "origin.git", root / "dev", root / "pc"
+        run(root, "git", "init", "--bare", "-q", "-b", "main", str(origin))
+        run(root, "git", "clone", "-q", str(origin), str(dev))
+        run(dev, "git", "config", "user.email", "t@example.com")
+        run(dev, "git", "config", "user.name", "t")
+        run(dev, "git", "checkout", "-q", "-b", "main")
+        (dev / "t_fast.py").write_text(PASS, encoding="utf-8")
+        run(dev, "git", "add", "t_fast.py")
+        run(dev, "git", "commit", "-q", "-m", "change t_fast.py")
+        run(dev, "git", "push", "-q", "origin", "main")
+        run(root, "git", "clone", "-q", str(origin), str(pc))
+        run(pc, "git", "config", "user.email", "t@example.com")
+        run(pc, "git", "config", "user.name", "t")
+        # Both clones must fetch and push within each copy, never into the template.
+        for repo in (dev, pc):
+            run(repo, "git", "remote", "set-url", "origin", "../origin.git")
+
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        origin = self.tmp / "origin.git"
-        run(self.tmp, "git", "init", "--bare", "-q", "-b", "main", str(origin))
-        self.dev = self.tmp / "dev"
-        run(self.tmp, "git", "clone", "-q", str(origin), str(self.dev))
-        self.pc = self.tmp / "pc"
-        for repo in (self.dev,):
-            run(repo, "git", "config", "user.email", "t@example.com")
-            run(repo, "git", "config", "user.name", "t")
-            run(repo, "git", "checkout", "-q", "-b", "main")
-        self.commit("t_fast.py", PASS)
-        run(self.tmp, "git", "clone", "-q", str(origin), str(self.pc))
-        run(self.pc, "git", "config", "user.email", "t@example.com")
-        run(self.pc, "git", "config", "user.name", "t")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = shutil.copytree(self.template, Path(tmp.name) / "case")
+        self.dev, self.pc = self.tmp / "dev", self.tmp / "pc"
         work = self.pc / "inputs" / "auto"
         work.mkdir(parents=True)
         for patch in (mock.patch.object(fs, "ROOT", self.pc), mock.patch.object(fs, "WORK", work),
@@ -700,6 +711,11 @@ def http_error(code):
 
 
 class CiGate(unittest.TestCase):
+    def setUp(self):
+        # Windows drops empty Git config values when a mock clears the native environment.
+        clear = self.enterContext(mock.patch.object(fs.os.environ, "clear", wraps=fs.os.environ.clear))
+        self.addCleanup(clear.assert_not_called)
+
     URL = "https://github.com/Owner/Repo.git"
     REQUIRED = {"unittest", "lint"}
 
@@ -758,7 +774,7 @@ class CiGate(unittest.TestCase):
         opener = mock.MagicMock(side_effect=[http_error(404), body])
         filled = subprocess.CompletedProcess([], 0, "protocol=https\nhost=github.com\nusername=x\npassword=tok\n", "")
         with mock.patch.object(fs.urllib.request, "urlopen", opener), \
-                mock.patch.dict(fs.os.environ, {}, clear=False), \
+                mock.patch.object(fs.os, "environ", fs.os.environ.copy()), \
                 mock.patch.object(fs.subprocess, "run", return_value=filled) as run:
             fs.os.environ.pop("FPL_GITHUB_TOKEN", None)
             self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
@@ -772,12 +788,12 @@ class CiGate(unittest.TestCase):
         failed = subprocess.CompletedProcess([], 1, "", "no credential")
         with mock.patch.object(fs.urllib.request, "urlopen", opener), \
                 mock.patch.object(fs.subprocess, "run", return_value=failed), \
-                mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": ""}):
+                mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": ""}):
             found = fs.ci_result(self.URL, "a" * 40, self.REQUIRED)
         self.assertIn("HTTP 404 without a login, and no GitHub credential", found)
 
     def test_token_from_the_environment_comes_first(self):
-        with mock.patch.dict(fs.os.environ, {"FPL_GITHUB_TOKEN": "env"}), \
+        with mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": "env"}), \
                 mock.patch.object(fs.subprocess, "run") as run:
             self.assertEqual(fs.github_token(), "env")
         run.assert_not_called()
