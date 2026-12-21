@@ -369,5 +369,5 @@ Keep in-combat advice display-only. Use no screen reading and no outside program
 ## Paired PC builds
 
 PR 459, branch `codex/remote-build` based on `badfe21`. The first score comparison at `6b5e078` produced
-byte-identical tables and measurements. Fourteen transfer tests pass after the first review. Check the pull
+byte-identical tables and measurements. Fifteen transfer tests cover both reviews. Check the pull
 request for the latest comparison and review before enabling roles. See [paired builds](../docs/paired-builds.md).

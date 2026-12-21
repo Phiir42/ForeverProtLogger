@@ -342,14 +342,19 @@ def report(box, request, sandbox, workers, verify):
     identity = {key: request[key] for key in ("player", "builder", "job", "code")}
     work = sandbox / "inputs" / "auto"
     weights = work / "weight-errors.json"
-    before = json.loads(weights.read_text(encoding="utf-8"))["runs"] if weights.exists() else 0
+    previous = weights.read_text(encoding="utf-8") if weights.exists() else None
     run_step(sandbox, "after_run.py", "--auto", workers)
+    # Later reports reuse this sandbox when another run settles without a new save.
+    reduced = previous is not None and (
+        not weights.exists() or json.loads(weights.read_text(encoding="utf-8"))["runs"] < json.loads(previous)["runs"])
+    if reduced and previous is not None:
+        write_atomic(weights, previous)
     verify()
     reports = [work.parent / REVIEW, work / "after-run.md", work / "disagreements.md"]
     files = {p.name: box.send(p, "reports") for p in reports if p.is_file()}
     files.update(changed_files(box, request, work, "reports", RECORD))
     # A player migrated from another PC can have the aggregate but only some of its measured runs.
-    if weights.is_file() and json.loads(weights.read_text(encoding="utf-8"))["runs"] >= before:
+    if weights.is_file() and not reduced:
         files[weights.name] = box.send(weights, "reports")
     verify()
     box.write("reports", dict(identity, phase="reports", files=files))

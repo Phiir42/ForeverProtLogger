@@ -98,6 +98,35 @@ class ExchangeTests(unittest.TestCase):
     def test_incomplete_rows_cannot_replace_larger_calibration(self):
         self.transfer(case="partial")
 
+    def test_second_report_keeps_the_original_larger_calibration(self):
+        import os
+        from unittest.mock import patch
+
+        identity = dict(player="laptop", builder="desktop", code="version")
+        request = dict(identity, job="job", files={})
+        sandbox = pair.build_dir(self.root, request)
+        work = sandbox / "inputs" / "auto"
+        work.mkdir(parents=True)
+        marker = sandbox / "job.txt"
+        marker.write_text("job")
+        os.utime(marker, (1, 1))
+        weights = work / "weight-errors.json"
+        weights.write_text('{"runs":12}')
+        self.box.write("request", request)
+        self.box.write("tables", request)
+        counts = iter((1, 2))
+
+        def refresh(*args):
+            weights.write_text('{"runs":%d}' % next(counts))
+
+        with patch.object(pair, "run_step", side_effect=refresh) as step, patch(
+                "pipeline.run_predictions.pending", return_value=True):
+            pair.report(self.box, request, sandbox, 1, lambda: None)
+            pair.builder_tick(self.box, identity, self.root, 1, lambda: None)
+            self.assertEqual(step.call_count, 2)
+        self.assertNotIn(weights.name, self.box.read("reports")["files"])
+        self.assertEqual(weights.read_text(), '{"runs":12}')
+
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
         self.transfer()
 
