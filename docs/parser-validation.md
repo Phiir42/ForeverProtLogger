@@ -8,6 +8,34 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Recovery records, paired delivery and drink attribution, 21 December 2026
+
+Three faults in the first recovery release (master 1442105), each shown on that revision before the fix. A paired
+build left the player PC without `recovery.md` and `recovery.json`: neither file was in the paired transfer or
+acceptance lists, so the paired test's player folder raised `FileNotFoundError` on `recovery.md`. The addon's gap
+records lived only in the save's last 300 pulls: `recovery.addon_gaps` gave one record with the pull present and none
+after removing it. Drinking took the whole positive rest of a gap whenever a drink aura was seen: a 2 s drink in a
+synthetic gap with 1,180 unexplained mana gave drinking 1,180; and a gap whose aura reads were hidden gave drinking
+0, the same as a gap without a drink.
+
+The archive (`pipeline/recovery_archive.py`) keeps each pull's `recovery` record with its character, level, zone,
+date, addon and schema version, keyed by character and pull start, in `recovery-archive.json.xz` beside the save
+copy. A record closed by the next pull or a cap replaces one still `open`, and a later end time replaces an earlier;
+otherwise the stored copy stays. Pulls that had left the save before the archive was first written are not
+recoverable from any copy.
+
+Drink attribution (`pipeline/recovery_drinks.py`) is an estimate from three readings, none a direct drink amount.
+The ladder gives a lower bound on mana at each step-up time; between the first and last step-up inside one drink the
+rise is at least the difference of the two rungs. From that rise the attribution takes out regeneration from
+`GetManaRegen` outside the five-second rule and the logged gains in the same span, and divides by the span; the
+bounds use the previous check time before each step-up. A drink with fewer than two step-ups takes the median rate
+of the same spell at the same level, or stays unmeasured, and attributed mana never exceeds the gap's unexplained
+rise. Direct: aura spell, start, length, end and why it ended; ladder rungs and check times; power update times.
+Estimated: drink mana and rate, regeneration. Unavailable: current mana, drink mana as such, and whether a power
+update is a drink tick. The rate for Moonberry Juice (1135) and the 29-tick reading of its aura text (2,394 / 29 =
+82.6, text 83 a second) stay unmeasured until saves from the current addon version carry drink records; no Forever save has one yet.
+Tests: `tests/test_recovery.py`, `tests/test_recovery_archive.py`, `tests/test_paired_build.py` (mock data).
+
 ## Recovery between pulls, 21 December 2026
 
 Sources. The Forever combat log writes no Drink or Food aura and no drink or food mana for anyone: none in 46 logs

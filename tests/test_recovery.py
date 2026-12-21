@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from pipeline import recovery as rc
+from pipeline import recovery_drinks as rc_drinks
 
 ME = "Player-1-0000000A"
 PRIEST = "Player-1-0000000B"
@@ -44,6 +45,22 @@ def energize(sec, amount, name="Cannibalize", dst=ME):
                      f"{adv(ME, 500)},{amount},0,0,2000")
 
 
+def record(episodes=(), ladder=(), steps=(), ticks=(), reads=None, level=55):
+    """An addon record with readable auras unless reads says otherwise."""
+    return rc.AddonGap(2, 0.0, "pull", None, None, None, [], list(episodes), list(ticks), list(ladder), list(steps),
+                       [], {"aura_plain": 2, "aura_hidden": 0} if reads is None else reads, level)
+
+
+def measured_drink(g, start=20.0, rise_at=(27.0, 47.0)):
+    """A Drink 1135 from g.end + start for 30 s with power updates every 2 s and ladder crossings of 400 and 1000 at
+    g.end + rise_at: 600 mana in 20 s, 30 a second in all."""
+    t0 = g.end + start
+    ep = rc.Episode(0, 1135, "drink", t0, 30.0, t0 + 30, "finished")
+    ticks = [t0 + 2 * i for i in range(16)]
+    steps = [(t0, 1), (g.end + rise_at[0], 2), (g.end + rise_at[1], 4)]
+    return ep, record([ep], [100, 400, 700, 1000, 1300], steps, ticks)
+
+
 def log_text():
     """Two pulls in Zul'Farrak with a 60 s gap. You end the first pull at 400 mana and open the next at 1,900, with a
     Cannibalize gain of 200 and a cast in the gap; the priest heals you at the end (1,000) and at the start (2,800)."""
@@ -78,16 +95,68 @@ class Scan(unittest.TestCase):
 
     def test_parts_add_up_to_the_change(self):
         [g] = rc.scan(self.path, ME)
-        for episodes in (None, [], [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")]):
-            parts = rc.gap_parts(g, (20.0, 2.0), episodes)
+        unmeasured = record([rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
+        for addon in (None, record(), unmeasured, measured_drink(g)[1]):
+            parts = rc.gap_parts(g, (2.0, 0.0), addon)
             total = (parts["logged"] - parts["costs"] + parts["regeneration"] + (parts["drinking"] or 0)
                      + parts["other"])
             self.assertAlmostEqual(total, parts["net"])
-        self.assertIsNone(rc.gap_parts(g, (20.0, 2.0), None)["drinking"])
-        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["drinking"], 0.0)
-        drank = rc.gap_parts(g, (20.0, 2.0), [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
-        self.assertGreater(drank["drinking"], 0)
-        self.assertEqual(drank["other"], 0)
+        none = rc.gap_parts(g, (2.0, 0.0), None)
+        self.assertEqual((none["drinking"], none["drink_evidence"]), (None, "no record"))
+        self.assertEqual(rc.gap_parts(g, (2.0, 0.0), record())["drinking"], 0.0)
+        # A drink the ladder couldn't measure leaves its mana in `other` instead of taking the whole rest.
+        seen = rc.gap_parts(g, (2.0, 0.0), unmeasured)
+        self.assertEqual((seen["drinking"], seen["drink_evidence"], seen["drink_seconds"]), (None, "unmeasured", 30))
+        self.assertGreater(seen["other"], 0)
+
+    def test_a_drink_with_unrelated_gains_elsewhere_in_the_gap(self):
+        # Cannibalize gives 200 at 20 s, before the drink; the drink's ladder rises 600 in 20 s with 2 a second of
+        # regeneration, so the drink's own rate is 28 a second over its 30 s: 840, not the gap's whole rest.
+        [g] = rc.scan(self.path, ME)
+        ep, rec = measured_drink(g)
+        parts = rc.gap_parts(g, (2.0, 0.0), rec)
+        self.assertEqual(parts["drink_evidence"], "measured")
+        self.assertAlmostEqual(parts["drinking"], 840)
+        self.assertLessEqual(parts["drinking_low"], 840)
+        self.assertGreaterEqual(parts["drinking_high"], 840)
+        rest = parts["net"] - parts["logged"] + parts["costs"] - parts["regeneration"]
+        self.assertAlmostEqual(parts["other"], rest - 840)
+        self.assertEqual(parts["logged"], 200)
+        r = rc_drinks.episode_rate(rec, ep, lambda t0, t1: 2.0 * (t1 - t0), g.gain_times)
+        self.assertEqual((r.total, r.drink, r.crossings), (30.0, 28.0, 2))
+        self.assertLess(r.low, r.drink)
+        self.assertGreater(r.high, r.drink)
+
+    def test_hidden_auras_are_missing_not_zero(self):
+        [g] = rc.scan(self.path, ME)
+        hidden = rc.gap_parts(g, (2.0, 0.0), record(reads={"aura_plain": 0, "aura_hidden": 3}))
+        self.assertEqual((hidden["drinking"], hidden["drink_evidence"], hidden["drink_seconds"]),
+                         (None, "hidden", None))
+        self.assertIsNone(rc.without_drinks(1900, hidden))
+        self.assertEqual(rc.gap_parts(g, (2.0, 0.0), record(reads={}))["drink_evidence"], "hidden")
+
+    def test_several_and_interrupted_drinks(self):
+        # A drink of 1135 cut short by moving with no crossing, then a measured one of the same spell: alone it is
+        # unmeasured; with the pooled rate of its spell and level it borrows 28 a second.
+        [g] = rc.scan(self.path, ME)
+        ep, rec = measured_drink(g)
+        cut = rc.Episode(0, 1135, "drink", g.end + 8, 30.0, g.end + 13, "moved")
+        rec.episodes.append(cut)
+        alone = rc.gap_parts(g, (2.0, 0.0), rec)
+        self.assertEqual((alone["drink_evidence"], alone["drinking"], alone["drink_seconds"]), ("unmeasured", None, 35))
+        pooled = rc.gap_parts(g, (2.0, 0.0), rec, {(1135, 55): 28.0})
+        self.assertEqual(pooled["drink_evidence"], "pooled")
+        self.assertAlmostEqual(pooled["drinking"], 28.0 * 35)
+
+    def test_drinking_never_exceeds_what_the_gap_gained(self):
+        # Full mana: the reading at the next pull is at maximum, so the drink's estimate is cut to the room left.
+        [g] = rc.scan(self.path, ME)
+        g.you = [r if r.t < g.start else rc.Reading(r.t, 2000, 2000, r.hp, r.hp_max, r.x, r.y) for r in g.you]
+        parts = rc.gap_parts(g, (2.0, 0.0), measured_drink(g)[1])
+        room = parts["net"] - parts["logged"] + parts["costs"]
+        self.assertTrue(parts["capped"])
+        self.assertLessEqual(parts["drinking"], room)
+        self.assertLessEqual(parts["drinking_high"], room)
 
     def test_casts_in_the_gap_are_paid_for(self):
         # A 100-mana blessing in the gap and a 150-mana seal just before the first hostile exchange: both are costs
@@ -97,7 +166,7 @@ class Scan(unittest.TestCase):
         text = text.replace(swing(66, 1900), cast(65.5, ME, 1900, name="Seal of Fury", cost=150) + swing(66, 1900))
         self.path.write_text(text, encoding="utf-8")
         [g] = rc.scan(self.path, ME)
-        parts = rc.gap_parts(g, (20.0, 2.0), [])
+        parts = rc.gap_parts(g, (20.0, 2.0), record())
         self.assertEqual((parts["costs"], parts["net"]), (250, 1500))
         self.assertLess(parts["regeneration"], rc.regeneration(20.0, 2.0, g.end, g.start, None))
         total = parts["logged"] - parts["costs"] + parts["regeneration"] + parts["drinking"] + parts["other"]
@@ -107,17 +176,18 @@ class Scan(unittest.TestCase):
         at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
         opener = rc.Reading(20.0, 1750, 2000, 1, 1, 0.0, 0.0, cost=150)
         g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener])
-        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["net"], 1500)
-        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["open_share"], 0.95)
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), record())["net"], 1500)
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), record())["open_share"], 0.95)
 
     def test_a_drink_is_taken_out_of_an_opening_once(self):
         [g] = rc.scan(self.path, ME)
-        drank = rc.gap_parts(g, (20.0, 2.0), [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
+        drank = rc.gap_parts(g, (2.0, 0.0), measured_drink(g)[1])
         opening = 1900
-        once = rc.without_drinks(opening, drank)
-        self.assertAlmostEqual(once, opening - drank["drinking"])
-        self.assertEqual(rc.without_drinks(opening, rc.gap_parts(g, (20.0, 2.0), [])), opening)
+        self.assertAlmostEqual(rc.without_drinks(opening, drank), opening - 840)
+        self.assertEqual(rc.without_drinks(opening, rc.gap_parts(g, (2.0, 0.0), record())), opening)
         self.assertEqual(rc.without_drinks(opening, None), opening)
+        unmeasured = record([rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
+        self.assertIsNone(rc.without_drinks(opening, rc.gap_parts(g, (2.0, 0.0), unmeasured)))
 
     def test_a_short_fight_inside_a_gap_is_marked(self):
         extra = swing(40, 900)
@@ -197,7 +267,7 @@ class Scan(unittest.TestCase):
         opener = rc.Reading(20.0, 1700, 2000, 1, 1, 0.0, 0.0, cost=300)
         g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener],
                    healer="h", healer_readings=[at_end, opener])
-        self.assertTrue(rc.gap_parts(g, (20.0, 2.0), [])["capped"])
+        self.assertTrue(rc.gap_parts(g, (20.0, 2.0), record())["capped"])
         self.assertTrue(rc.healer_rate(g)[3])
 
     def test_the_healers_gain_before_its_first_reading_of_the_pull_counts(self):
@@ -232,7 +302,7 @@ class Scan(unittest.TestCase):
             (root / rc.CACHE).write_text(json.dumps(data), encoding="utf8")
             out = rc.scan_logs([self.path], ME, root)
             self.assertEqual(out[self.path.name][0].gains, {"Cannibalize": 200}, field)
-            rc.gap_parts(out[self.path.name][0], (20.0, 2.0), [])
+            rc.gap_parts(out[self.path.name][0], (20.0, 2.0), record())
 
     def test_a_cache_written_in_another_time_zone_is_rescanned(self):
         root = Path(self.dir.name)
@@ -250,7 +320,9 @@ class Scan(unittest.TestCase):
         at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
         full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
         g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, full])
-        parts = rc.gap_parts(g, (40.0, 2.0), [rc.Episode(0, 1135, "drink", 11.0, 30.0, 20.0, "combat")])
+        ep = rc.Episode(0, 1135, "drink", 11.0, 30.0, 20.0, "combat")
+        rec = record([ep], [100, 1900, 1950], [(11.0, 1), (12.0, 2), (19.0, 3)], [11.0 + i for i in range(9)])
+        parts = rc.gap_parts(g, (40.0, 2.0), rec)
         self.assertGreaterEqual(parts["drinking"], 0)
         self.assertLessEqual(rc.without_drinks(2000, parts), 2000)
 

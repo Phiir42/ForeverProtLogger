@@ -42,7 +42,7 @@ from pipeline.generated import write_atomic
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 CACHE = "recovery-history.json"
 # Bump when the scan's rows change; cached logs are read again.
-SCAN_VERSION = 4
+SCAN_VERSION = 5
 # Seconds between two hostile exchanges involving you that end a combat window (constants.yaml pulls.gap_s, the
 # parser's rule), and the shortest window counted as a pull (pulls.min_pull_s). Shorter windows still mark combat.
 GAP_S, MIN_PULL_S = 5.0, 3.0
@@ -106,6 +106,7 @@ class Gap:
     you: list = field(default_factory=list)       # Readings from EDGE_S before end to EDGE_S after start
     healer_readings: list = field(default_factory=list)
     gains: dict = field(default_factory=dict)     # your logged mana gains in the gap by spell name
+    gain_times: list = field(default_factory=list)  # (epoch, amount) of the same gains
     healer_gains: list = field(default_factory=list)  # (epoch, amount) of the healer's logged gains in the gap
     casts: list = field(default_factory=list)     # (epoch, spell name, mana cost) of your casts in the gap
     last_spend: float | None = None               # your last cast with a mana cost at or before the gap's end
@@ -188,6 +189,7 @@ def scan(path, guid):
         for t, dst, name, amount in gains:
             if dst == guid and gap.end < t < gap.start:
                 gap.gains[name] = gap.gains.get(name, 0) + amount
+                gap.gain_times.append((t, amount))
             elif dst == gap.healer and lo < t < hi:     # healer_rate keeps those between its two readings
                 gap.healer_gains.append((t, amount))
         gap.casts = [c for c in casts[guid] if gap.end < c[0] < gap.start]
@@ -259,44 +261,75 @@ class AddonGap:
     steps: list           # (epoch, rung)
     party: list           # (guid, role, class, max mana)
     reads: dict
+    level: int | None = None
+    guid: str | None = None
 
 
 def _floats(text, sep=" "):
     return [float(x) for x in (text or "").split(sep) if x not in ("", "?")]
 
 
-def addon_gaps(db):
-    """[AddonGap] for the saved pulls with a recovery record; older pulls have none (missing, not zero)."""
-    out = []
-    for p in fpl_sv.recorded_pulls(db):
-        rec, stop = p.get("recovery"), fpl_sv.saved_num(p.get("stop"))
-        if not isinstance(rec, dict) or stop is None:
+def _addon_gap(p):
+    """One saved pull's record as an AddonGap; raises ValueError, TypeError or IndexError on a damaged record."""
+    rec, stop = p["recovery"], fpl_sv.saved_num(p.get("stop"))
+    if not isinstance(rec, dict) or not isinstance(stop, (int, float)):
+        raise ValueError("no record")
+    text: dict[str, str] = {}
+    for k in ("auras", "mana", "moves", "party", "ticks", "ladder"):
+        v = rec.get(k)
+        text[k] = v if isinstance(v, str) else ""
+    episodes = []
+    for part in filter(None, text["auras"].split(";")):
+        f = part.split(" ")
+        if len(f) < 7:
             continue
-        episodes = []
-        for part in filter(None, (rec.get("auras") or "").split(";")):
-            f = part.split(" ")
-            if len(f) < 7:
-                continue
-            start, length, stop_t = (None if v == "?" else float(v) for v in (f[3], f[4], f[5]))
-            if start is None or stop_t is None:
-                continue
-            episodes.append(Episode(int(f[0]), int(f[1]), f[2], stop + start, length, stop + stop_t, f[6]))
-        steps = []
-        for part in filter(None, (rec.get("mana") or "").split(";")):
-            t, rung = part.split(" ")
-            steps.append((stop + float(t), int(rung)))
-        moves = []
-        for part in filter(None, (rec.get("moves") or "").split(";")):
-            t, on = part.split(" ")
-            moves.append((stop + float(t), on == "1"))
-        party = [tuple(m.split(" ")) for m in (rec.get("party") or "").split(";") if m]
-        ended = fpl_sv.saved_num(rec.get("ended"))
-        out.append(AddonGap(int(p.get("id") or 0), stop, rec.get("why") or "?",
-                            None if ended is None else stop + ended, fpl_sv.saved_num(rec.get("moving_s")),
-                            fpl_sv.saved_num(rec.get("still_s")), moves, episodes,
-                            [stop + t for t in _floats(rec.get("ticks"))], _floats(rec.get("ladder")), steps, party,
-                            dict(rec["reads"]) if isinstance(rec.get("reads"), dict) else {}))
-    return out
+        start, length, stop_t = (None if v == "?" else float(v) for v in (f[3], f[4], f[5]))
+        if start is None or stop_t is None:
+            continue
+        episodes.append(Episode(int(f[0]), int(f[1]), f[2], stop + start, length, stop + stop_t, f[6]))
+    steps = []
+    for part in filter(None, text["mana"].split(";")):
+        t, rung = part.split(" ")
+        steps.append((stop + float(t), int(rung)))
+    moves = []
+    for part in filter(None, text["moves"].split(";")):
+        t, on = part.split(" ")
+        moves.append((stop + float(t), on == "1"))
+    party = [tuple(m.split(" ")) for m in text["party"].split(";") if m]
+    ended = fpl_sv.saved_num(rec.get("ended"))
+    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    level = number(fpl_sv.saved_num(p.get("level")))
+    return AddonGap(int(number(fpl_sv.saved_num(p.get("id"))) or 0), stop,
+                    str(rec["why"]) if isinstance(rec.get("why"), str) else "?",
+                    None if number(ended) is None else stop + ended, number(fpl_sv.saved_num(rec.get("moving_s"))),
+                    number(fpl_sv.saved_num(rec.get("still_s"))), moves, episodes,
+                    [stop + t for t in _floats(text["ticks"])], _floats(text["ladder"]), steps, party,
+                    dict(rec["reads"]) if isinstance(rec.get("reads"), dict) else {},
+                    int(level) if level is not None else None, p.get("guid") if isinstance(p.get("guid"), str) else None)
+
+
+def addon_gaps(pulls, guid=None):
+    """[AddonGap] for the pulls with a recovery record (addon_records without the count)."""
+    return addon_records(pulls, guid)[0]
+
+
+def addon_records(pulls, guid=None):
+    """([AddonGap], damaged records left out) for the pulls (a save's DB, or recovery_archive.pulls) with a recovery
+    record. Pulls without a record have none (missing, not zero). With guid, records of another known character are
+    left out."""
+    if isinstance(pulls, dict):     # a save's DB
+        pulls = fpl_sv.recorded_pulls(pulls)
+    out, damaged = [], 0
+    for p in pulls:
+        if not isinstance(p, dict) or not isinstance(p.get("recovery"), dict):
+            continue
+        if guid and isinstance(p.get("guid"), str) and p["guid"] != guid:
+            continue
+        try:
+            out.append(_addon_gap(p))
+        except (ValueError, TypeError, IndexError, KeyError):
+            damaged += 1
+    return out, damaged
 
 
 def healer_member(gap, healer):
@@ -352,13 +385,17 @@ def drink_seconds(episodes, member=0, since=-math.inf, until=math.inf):
     return total
 
 
-def gap_parts(gap, rates, episodes=()):
-    """The change of your mana across a gap split into parts, or None without readings at both edges:
-    {net, logged, costs, regeneration, drinking, other, capped, seconds} with net = logged - costs + regeneration +
-    drinking + other. `rates` is (total, casting) mana a second from
-    GetManaRegen. `drinking` is what is left after logged gains and regeneration on the seconds the addon saw a drink
-    (0 when it saw none, None without an addon record); `other` is the rest. The parts add up to `net`. `capped`: the
-    later reading is at maximum, so drinking and other are lower bounds."""
+def gap_parts(gap, rates, addon=None, pool=None):
+    """The change of your mana across a gap split into parts, or None without readings at both edges.
+
+    net = logged - costs + regeneration + (drinking or 0) + other. Directly observed: net (log readings), logged gains,
+    cast costs. Estimated: regeneration (rates = (total, casting) mana a second from GetManaRegen, after the five-second
+    rule) and drinking (recovery_drinks.attribute: the drinks' own rates from the mana ladder, None when they can't be
+    measured). `other` is what neither explains, model error included. drink_evidence says what the addon could see:
+    "no record" (no addon record: drinking None, and a drink, if any, is in other), "hidden", "none" (readable, no
+    drink: drinking 0), "measured", "pooled" or "unmeasured" (a drink with no rate: drinking None, its mana in other).
+    `capped`: the later reading is at maximum, so drinking, regeneration and other may hold mana that overflowed."""
+    from pipeline import recovery_drinks
     a, b = edges(gap.you, gap.end, gap.start)
     if a is None or b is None:
         return None
@@ -369,25 +406,34 @@ def gap_parts(gap, rates, episodes=()):
     spends = [c[0] for c in paid if c[2] > 0]
     regen = regeneration(rates[0], rates[1], a.t, b.t, gap.last_spend, spends) if rates else 0.0
     rest = net - logged + costs - regen
-    if episodes is None:
-        drinking = None
+    if addon is None:
+        drink = dict(evidence="no record", seconds=None, mana=None, low=None, high=None)
     else:
-        seen = drink_seconds(list(episodes), 0, a.t, b.t)
-        # Never negative: when regeneration overstates a gap that reached full mana, the rest goes to `other`.
-        drinking = max(0.0, rest) if seen > 0 else 0.0
-    other = rest - (drinking or 0.0)
-    return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drinking, other=other,
-                capped=b.before_cast >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.before_cast / b.mana_max,
-                end_share=a.mana / a.mana_max)
+        def between(t0, t1):
+            return regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends) if rates else 0.0
+        drink = recovery_drinks.attribute(addon, a.t, b.t, between, gap.gain_times, pool,
+                                          room=net - logged + costs)
+    other = rest - (drink["mana"] or 0.0)
+    return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drink["mana"],
+                drinking_low=drink["low"], drinking_high=drink["high"], drink_seconds=drink["seconds"],
+                drink_evidence=drink["evidence"], other=other,
+                capped=b.before_cast >= (b.mana_max or math.inf), seconds=b.t - a.t,
+                open_share=b.before_cast / b.mana_max, end_share=a.mana / a.mana_max)
 
 
 def without_drinks(opening, parts):
-    """The opening mana a replay should start from when it models drinking itself: the recorded opening less the
-    drinking the addon measured in the gap before it, so a simulated drink never adds to a recorded one. Unchanged
-    when no drink was measured or the gap has no record."""
-    if not parts or not parts.get("drinking"):
+    """The opening mana a replay should start from when it models drinking itself, or None when that can't be known.
+
+    The recorded opening less the drinking estimated in the gap before it, so a simulated drink never adds to a
+    recorded one; unchanged when the addon saw no drink. None when the addon saw a drink it couldn't measure or the
+    auras were hidden: the replay should leave such a gap out or carry the drinking bounds. Without an addon record
+    (older pulls) the opening is returned unchanged, and any drink in it is unseen (parts["drink_evidence"])."""
+    if not parts:
         return opening
-    return max(0.0, opening - parts["drinking"])
+    evidence = parts.get("drink_evidence")
+    if evidence in ("hidden", "unmeasured"):
+        return None
+    return max(0.0, opening - (parts.get("drinking") or 0.0))
 
 
 def healer_rate(gap):
@@ -456,7 +502,8 @@ def _gap_from(d):
         raise ValueError("gains")
     for v in gains.values():
         _number(v)
-    for key, kinds in (("casts", "nsn"), ("healer_gains", "nn"), ("healer_costs", "nn")):   # n number, s text
+    # n number, s text
+    for key, kinds in (("casts", "nsn"), ("healer_gains", "nn"), ("healer_costs", "nn"), ("gain_times", "nn")):
         rows = d.get(key)
         if not isinstance(rows, list):
             raise ValueError(key)
@@ -475,6 +522,7 @@ def _gap_from(d):
     d["healer_readings"] = [_cached_reading(r) for r in d.get("healer_readings", [])]
     d["casts"] = [tuple(c) for c in d.get("casts", [])]
     d["healer_gains"] = [tuple(c) for c in d.get("healer_gains", [])]
+    d["gain_times"] = [tuple(c) for c in d.get("gain_times", [])]
     d["healer_costs"] = [tuple(c) for c in d.get("healer_costs", [])]
     return Gap(**d)
 
@@ -591,34 +639,58 @@ def _still_addon(a):
     return a.still_s / (a.still_s + a.moving_s)
 
 
+def _regen_fn(gap, rates):
+    spends = [c[0] for c in gap.casts if c[2] > 0]
+    return lambda t0, t1: regeneration(rates[0], rates[1], t0, t1, gap.last_spend, spends) if rates else 0.0
+
+
+def _party_readable(a):
+    reads = a.reads or {}
+    plain, hidden = reads.get("party_plain"), reads.get("party_hidden")
+    return isinstance(plain, (int, float)) and plain > 0 and not (isinstance(hidden, (int, float)) and hidden > 0)
+
+
 def analyse(gaps, addon, snaps):
     """The cumulative measures over dungeon gaps, as a dict the report and later simulations read."""
+    from pipeline import recovery_drinks as rd
     gaps = [g for g in gaps if g.instance and g.hostile == 0]
     paired = match(addon, gaps)
+    # First the drinks with a rate of their own, so a drink without one can borrow its spell and level's median.
+    measured = []
+    for g in gaps:
+        a = paired.get(id(g))
+        if a is None or a.why == "open" or rd.evidence(a) == "hidden":
+            continue
+        regen = _regen_fn(g, rates_for(snaps, g.end))
+        for e in a.episodes:
+            if e.member == 0 and e.kind in rd.DRINKS:
+                r = rd.episode_rate(a, e, regen, g.gain_times)
+                if r is not None:
+                    measured.append(r)
+    pool = rd.pooled(measured)
     rows = []
     for g in gaps:
         a = paired.get(id(g))
         m = a if a and a.why != "open" else None    # an unfinished record saved no observations
+        seen = m if m and rd.evidence(m) == "readable" else None
+        healer = healer_member(m, g.healer) if m and _party_readable(m) else None
         rates = rates_for(snaps, g.end)
-        parts = gap_parts(g, rates, m.episodes if m else None)
-        heal = healer_rate(g)
+        parts = gap_parts(g, rates, m, pool)
         rows.append(dict(log=g.log, zone=g.zone, end=g.end, start=g.start, seconds=g.seconds, parts=parts,
-                         healer=heal, healer_cast=bool(g.healer), still_log=still_share(g.you),
+                         healer=healer_rate(g), healer_cast=bool(g.healer), still_log=still_share(g.you),
                          addon=a.pull_id if a else None, casts=len(g.casts),
-                         drink_s=drink_seconds(m.episodes, 0, g.end, g.start) if m else None,
-                         healer_drink_s=(drink_seconds(m.episodes, healer_member(m, g.healer), g.end, g.start)
-                                         if m and healer_member(m, g.healer) else None),
-                         overlap_s=(overlap(m.episodes, 0, healer_member(m, g.healer), g.end, g.start)
-                                    if m and healer_member(m, g.healer) else None),
-                         your_drink_to_pull=drink_to_pull(m.episodes, 0, g.start) if m else None,
-                         healer_drink_to_pull=(drink_to_pull(m.episodes, healer_member(m, g.healer), g.start)
-                                               if m and healer_member(m, g.healer) else None),
+                         drink_s=drink_seconds(seen.episodes, 0, g.end, g.start) if seen else None,
+                         healer_drink_s=drink_seconds(m.episodes, healer, g.end, g.start) if m and healer else None,
+                         overlap_s=overlap(m.episodes, 0, healer, g.end, g.start) if m and healer and seen else None,
+                         your_drink_to_pull=drink_to_pull(seen.episodes, 0, g.start) if seen else None,
+                         healer_drink_to_pull=drink_to_pull(m.episodes, healer, g.start) if m and healer else None,
                          moving_s=m.moving_s if m else None, still_s=m.still_s if m else None,
                          still_addon=_still_addon(m),
                          rate=(rates[0] if rates else None)))
     # Drinking summaries cover the records matched to a dungeon gap; the rest (outdoors, unmatched) are only counted.
     kept = [a for a in addon if any(m is a for m in paired.values())]
-    return dict(rows=rows, addon=[asdict(a) for a in kept], addon_other=len(addon) - len(kept))
+    return dict(rows=rows, addon=[asdict(a) for a in kept], addon_other=len(addon) - len(kept),
+                drink_rates=[asdict(r) for r in measured])
 
 
 def report(result):
@@ -650,26 +722,7 @@ def report(result):
               f"- Gaps rising more than {DRINK_EXCESS:.0f} mana a second above the model (a drink or another unlogged "
               f"source, inferred): {sum(1 for r in uncapped if r['parts']['other'] / r['seconds'] > DRINK_EXCESS)} "
               f"of {len(uncapped)}.", ""]
-    measured = [r for r in rows if r["drink_s"]]
-    lines += ["## Drinking and eating (addon)", ""]
-    eps = [e for a in addon for e in a.episodes]
-    mine = [e for e in eps if e.member == 0]
-    other = result.get("addon_other", 0)
-    if other:
-        lines += [f"- {other} record{'s' if other != 1 else ''} outside dungeon gaps (outdoors or unmatched to a log) "
-                  "left out of these lines."]
-    if not eps:
-        lines += ["- No record in a dungeon gap yet: the addon records drinks from 0.5.155 on.", ""]
-    else:
-        kinds = Counter((e.kind, e.how) for e in mine)
-        lines += [f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
-                  f"- Your drink length (s): {_q([e.seconds for e in mine if e.kind in ('drink', 'both')], 1)}.",
-                  f"- Eating and drinking at once: {sum(1 for a in addon if _together([e for e in a.episodes if e.member == 0]))} gaps."]
-        rates = [r["parts"]["drinking"] / r["drink_s"] for r in measured
-                 if r["parts"] and r["parts"]["drinking"] is not None and not r["parts"]["capped"]]
-        lines += [f"- Measured drink mana a second (gaps not ending full): {_q(rates, 1)}.",
-                  f"- First power update after a drink began (s): {_q(_first_ticks(addon), 2)}.",
-                  f"- Seconds between power updates while drinking: {_q(_tick_gaps(addon), 2)}.", ""]
+    lines += ["## Drinking and eating (addon)", ""] + drinking_lines(result, addon, with_parts)
     lines += ["## Moving and standing", "",
               f"- Addon, share of a gap standing: "
               f"{_q([r['still_addon'] * 100 for r in rows if r.get('still_addon') is not None])}%.",
@@ -695,6 +748,73 @@ def report(result):
               "- `mana_strategies` drinks through 20% of each gap at no cost in time; the addon's standing share above "
               "is the measured counterpart, and it is an upper bound on time free to drink.", ""]
     return "\n".join(lines) + "\n"
+
+
+# Drink 1135 (Moonberry Juice): the spell says 2,394 mana over 30 s (79.8 a second), its aura says 83 a second; 29
+# updates of 82.6 would fit both. An unverified hypothesis until finished drinks show their power updates.
+TOOLTIP = {1135: (2394 / 30, "Moonberry Juice, 2,394 over 30 s; aura text 83 a second")}
+
+
+def drinking_lines(result, addon, with_parts):
+    """The report's drinking section: what the addon saw, what was measured from the ladder, and what is unknown."""
+    lines = []
+    other, damaged = result.get("addon_other", 0), result.get("addon_damaged", 0)
+    if other:
+        lines.append(f"- {other} record{'s' if other != 1 else ''} outside dungeon gaps (outdoors or unmatched to a "
+                     "log) left out of these lines.")
+    if damaged:
+        lines.append(f"- {damaged} damaged record{'s' if damaged != 1 else ''} left out.")
+    eps = [e for a in addon for e in a.episodes]
+    mine = [e for e in eps if e.member == 0]
+    if not eps:
+        return lines + ["- No record in a dungeon gap yet: the addon records drinks from 0.5.155 on.", ""]
+    evidence = Counter(r["parts"]["drink_evidence"] for r in with_parts)
+    kinds = Counter((e.kind, e.how) for e in mine)
+    lines += [f"- What the addon could see of your drinking, per gap with readings: "
+              f"{', '.join(f'{k} {n}' for k, n in sorted(evidence.items()))} (none: auras readable and no drink; "
+              "measured: every drink had its own rate; pooled: some borrowed their spell and level's median; "
+              "unmeasured: a drink with no rate, its mana left in `other`; hidden: auras unreadable).",
+              f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
+              f"- Your drink length (s): {_q([e.seconds for e in mine if e.kind in ('drink', 'both')], 1)}.",
+              f"- Eating and drinking at once: "
+              f"{sum(1 for a in addon if _together([e for e in a.episodes if e.member == 0]))} gaps.",
+              f"- Drinking per gap, estimated from the drinks' rates: "
+              f"{_q([r['parts']['drinking'] for r in with_parts if r['parts']['drink_evidence'] in ('measured', 'pooled')])}.",
+              "", "Drink rates from the mana ladder (mana a second; the drink's own rate is the total less regeneration "
+              "and logged gains; bounds from the times between checks; a drink needs two ladder crossings):", "",
+              "| Spell | Level | Drinks | Drink's own, median | Range | Bounds, median | Total, median | Tooltip |",
+              "|---|---:|---:|---:|---:|---:|---:|---|"]
+    groups: dict = defaultdict(list)
+    for r in result.get("drink_rates", []):
+        groups[(r["spell"], r["level"])].append(r)
+    for (spell, level), rs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
+        own = [r["drink"] for r in rs]
+        highs = [r["high"] for r in rs if r["high"] is not None]
+        tip = TOOLTIP.get(spell)
+        low = statistics.median([r["low"] for r in rs])
+        bounds = f"{low:.1f} to {statistics.median(highs):.1f}" if highs else f"{low:.1f} or more"
+        lines.append(f"| {spell} | {level if level is not None else '?'} | {len(rs)} | {statistics.median(own):.1f} | "
+                     f"{min(own):.1f} to {max(own):.1f} | {bounds} | {statistics.median([r['total'] for r in rs]):.1f} "
+                     f"| {f'{tip[0]:.1f} ({tip[1]})' if tip else ''} |")
+    if not groups:
+        lines.append("| no drink with two crossings yet | | | | | | | |")
+    finished = [e for a in addon for e in a.episodes if e.member == 0 and e.kind in ("drink", "both")
+                and e.how == "finished"]
+    updates = [_power_updates(addon, e) for e in finished]
+    lines += ["", "Power updates are any change of your mana the client reported while a drink was on you; they are "
+              "not necessarily drink ticks.", "",
+              f"- Power updates in a drink that ran its length: {_q([u for u in updates if u is not None])} "
+              f"(29 for Drink 1135 would fit its 83-a-second aura text; unverified).",
+              f"- First power update after a drink began (s): {_q(_first_ticks(addon), 2)}.",
+              f"- Seconds between power updates while drinking: {_q(_tick_gaps(addon), 2)}.", ""]
+    return lines
+
+
+def _power_updates(addon, episode):
+    for a in addon:
+        if episode in a.episodes:
+            return sum(1 for t in a.ticks if episode.start <= t <= episode.stop)
+    return None
 
 
 def _together(episodes):
@@ -727,23 +847,29 @@ def _tick_gaps(addon):
     return out
 
 
-def refresh(consts, db, root=ROOT, snaps=None):
-    """Scan the logs that changed, write recovery.json and recovery.md under root; returns the analysis."""
-    from pipeline import fpl_logs
+def refresh(consts, db, root=ROOT, snaps=None, sv=None):
+    """Scan the logs that changed, add the save's records to the archive beside the save copy sv (recovery_archive),
+    and write recovery.json and recovery.md under root from the logs and every archived record; returns the
+    analysis."""
+    from pipeline import fpl_logs, recovery_archive
     guid = consts["character"]["guid"]
     logs = fpl_logs.find_logs(consts, None, 0, 4102444800)
     gaps = [g for rows in scan_logs(logs, guid, root).values() for g in rows]
     snaps = snaps if snaps is not None else fpl_sv.snapshots(db)
-    result = analyse(gaps, addon_gaps(db), snaps)
+    if sv:
+        recovery_archive.update(sv, db)
+    records, damaged = addon_records(recovery_archive.pulls(sv, db), guid)
+    result = analyse(gaps, records, snaps)
+    result["addon_damaged"] = damaged
     write_atomic(Path(root) / "recovery.json", json.dumps(result, allow_nan=False, default=str) + "\n")
     write_atomic(Path(root) / "recovery.md", report(result))
     return result
 
 
-def refresh_line(consts, db, root=ROOT, snaps=None):
+def refresh_line(consts, db, root=ROOT, snaps=None, sv=None):
     """refresh() for the background refresh: the line its log shows, also when the scan fails."""
     # No advice or table reads this report, so no failure of it may stop the refresh that builds them.
     try:
-        return f"Updated recovery.md from {len(refresh(consts, db, root, snaps)['rows'])} dungeon gaps."
+        return f"Updated recovery.md from {len(refresh(consts, db, root, snaps, sv)['rows'])} dungeon gaps."
     except Exception as exc:
         return f"Could not update the recovery report. {type(exc).__name__}: {exc}"

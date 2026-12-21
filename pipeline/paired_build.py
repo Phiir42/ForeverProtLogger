@@ -121,7 +121,9 @@ class Exchange:
 SAVE = "ForeverProtLogger.lua"
 PRIOR = "previous-rotation.lua"
 PRICES = "Auctionator.lua"
-ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz")
+# Kept beside the player's save copy and sent with each request; the builder reads them and keeps the recovery records.
+ARCHIVES = ("snapshot-archive.json.xz", "text-archive.json.xz", "recovery-archive.json.xz")
+RECOVERY = ARCHIVES[2]
 SEEDS = ("talent-plan.json", "consumables-kept.json", "run-orders.json", "dungeon-history.json",
          "wisdom.json", "defense.json", "enemy-profiles.json", "enemy-kinds.json", "boss-spells.json",
          "conditions-on-you.json", "ability-modifiers.json", "weight-errors.json", "forecast-validation.json")
@@ -189,7 +191,8 @@ def inventory(paths):
     return sources, version
 
 
-REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md")
+REPORTS = ("gear-plan.md", "rotation-comparison.md", "encounter-gear-scores.md", "last-refresh.md", "recovery.md",
+           "recovery.json")
 REVIEW = "RunReviewData.lua"
 
 
@@ -234,6 +237,7 @@ def submit(box, request, sources, work, verify):
         saved = str(copy / SAVE)
         db = snapshot_archive.load(saved)
         client_checks.refresh(saved, table_install.addon_dir(sv), work / "in-game-checks.md", db)
+        keep_recovery(saved, db)
     inputs = dict(sources)
     rotation = work / "RotationData.lua"
     if rotation.is_file():
@@ -247,6 +251,26 @@ def submit(box, request, sources, work, verify):
     files = {name: box.send(path, growing=name.startswith("logs/")) for name, path in inputs.items()}
     verify()
     box.write("request", dict(request, files=files))
+
+
+def keep_recovery(saved, db):
+    """Add the save's between-pull records to the archive beside the save copy before it is sent. The archive only
+    feeds a report, so a failure here never stops the request."""
+    from pipeline import recovery_archive
+    try:
+        recovery_archive.update(saved, db)
+    except Exception:
+        pass
+
+
+def absorb_recovery(root, work):
+    """Merge the player's recovery archive received in the sandbox into this PC's own, so the records follow the
+    character if this PC becomes the one played on. A failure changes nothing here."""
+    from pipeline import recovery_archive
+    try:
+        recovery_archive.absorb(root / "inputs" / "auto" / "save-copy" / SAVE, work / "save-copy" / RECOVERY)
+    except Exception:
+        pass
 
 
 def stage(box, files, root):
@@ -333,6 +357,7 @@ def build(box, request, root, workers, verify):
     (sandbox / "job.txt").unlink(missing_ok=True)
     checkout(root, sandbox)
     work = stage(box, request["files"], sandbox)
+    absorb_recovery(root, work)
     configure_paths(sandbox, work)
     identity = {key: request[key] for key in ("player", "builder", "job", "code")}
     verify()

@@ -5,6 +5,20 @@
 - `pipeline/recovery.py` (command `pipeline/recovery_report.py`) scans the combat logs for your and the healer's mana, health and position around each gap
   between dungeon pulls, splits your mana change into logged gains, casts, regeneration, measured drinking and the
   rest, and joins the addon's gap records. The refresh writes `recovery.md` and `recovery.json`.
+- The addon's gap records are kept in `recovery-archive.json.xz` beside the save copy (`pipeline/recovery_archive.py`),
+  so they stay after their pull leaves the save's last 300 pulls. A pull is stored once by character and start
+  time, and the more complete record replaces the other. A damaged archive is moved aside and rebuilt from the
+  save.
+- Paired builds send the recovery archive to the builder with the save and return `recovery.md` and
+  `recovery.json` with the tables; the archive the build adds to comes back with them. A failing recovery step
+  never stops the build.
+- Drinking in a gap is the drink's own rate over the drink's own seconds, measured from the mana ladder's step-ups
+  inside the episode less the regeneration and logged gains in the same span, with bounds from the check times
+  (`pipeline/recovery_drinks.py`). A drink without two step-ups takes the median rate of that drink at that level
+  when one is measured and is otherwise unmeasured. Gaps with hidden aura reads are counted apart, not as no
+  drinking, and `recovery.without_drinks` returns nothing for them. The report lists rates by drink and level.
+- The self-check "Power updates while drinking" says whether `UNIT_POWER_FREQUENT` fired during your drinks. The
+  report shows the update counts and does not treat them as drink ticks.
 - Dungeon reports compare recorded player and party threat with replay predictions and report how long
   a rival exceeded the melee threat threshold using measured party readings where available.
 

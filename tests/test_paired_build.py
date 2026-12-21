@@ -127,6 +127,15 @@ class ExchangeTests(unittest.TestCase):
         self.assertNotIn(weights.name, self.box.read("reports")["files"])
         self.assertEqual(weights.read_text(), '{"runs":12}')
 
+    def test_recovery_reports_and_history_reach_the_player_and_follow_the_character(self):
+        self.transfer(case="recovery")
+
+    def test_a_failing_recovery_archive_never_stops_a_paired_build(self):
+        from unittest.mock import patch
+        with patch("pipeline.recovery_archive.update", side_effect=OSError("locked")), \
+                patch("pipeline.recovery_archive.absorb", side_effect=ValueError("damaged")):
+            self.transfer(case="recovery-fails")
+
     def test_two_pcs_preserve_log_time_and_install_only_a_complete_current_build(self):
         self.transfer()
 
@@ -177,6 +186,12 @@ class ExchangeTests(unittest.TestCase):
         wanted = pair.TABLES if advice else pair.TABLES[:2]
         if case == "partial":
             (work / "weight-errors.json").write_text('{"runs":12}')
+        from pipeline import recovery_archive
+        record = {"id": 7, "start": 1000.0, "stop": 1020.0, "recovery": {"v": 1, "why": "pull", "ended": 30}}
+        if case == "recovery":
+            # The player's archive holds a record whose pull the save no longer has.
+            (work / "save-copy").mkdir(parents=True)
+            recovery_archive.update(str(work / "save-copy" / pair.SAVE), {"pulls": [record]})
         retained = {"exports": ["Dungeon_snap12.json", "Dungeon_reference.json"],
                     "plans": ["talent-plan.json", "consumables-kept.json"],
                     "rows": ["after-run/rows/2026-12-18T193952_Test.json", "weight-errors.json"]}.get(case, [])
@@ -208,6 +223,12 @@ class ExchangeTests(unittest.TestCase):
                         (outputs / name).write_text('{"runs":2}')
                 for name in wanted:
                     (outputs / name).write_bytes(b"result")
+                if case == "recovery":
+                    staged = recovery_archive.pulls(str(outputs / "save-copy" / pair.SAVE), {})
+                    self.assertEqual([p["id"] for p in staged], [7])
+                if case and case.startswith("recovery"):
+                    (outputs / "recovery.md").write_text("recovery report")
+                    (outputs / "recovery.json").write_text('{"rows": []}')
             else:
                 self.assertTrue(self.box.read("tables"))
                 if case == "partial":
@@ -252,6 +273,13 @@ class ExchangeTests(unittest.TestCase):
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
         self.assertEqual((work / "dungeon-history.json").read_bytes(), b"cumulative")
+        if case and case.startswith("recovery"):
+            self.assertEqual((work / "recovery.md").read_text(), "recovery report")
+            self.assertEqual((work / "recovery.json").read_text(), '{"rows": []}')
+        if case == "recovery":
+            # The builder keeps the player's history, for the day it becomes the PC played on.
+            own = recovery_archive.pulls(str(builder / "inputs" / "auto" / "save-copy" / pair.SAVE), {})
+            self.assertEqual([p["id"] for p in own], [7])
         for name in retained:
             self.assertEqual((work / name).read_text(), '{"runs":2}')
         for name in wanted:

@@ -16,7 +16,8 @@ def results(db, recorder=None, installed=INSTALLED):
 
 READS = dict(aura_plain=3, aura_hidden=0, party_plain=2, party_hidden=0, ladder_hidden=0, ladder_checked=1,
              ladder_bad=0, move_events=4)
-CLEAN_GAP = dict(pulls=[dict(start=1, recovery=dict(v=1, why="pull", mana="0 3;2 4", reads=READS))])
+CLEAN_GAP = dict(pulls=[dict(start=1, recovery=dict(v=1, why="pull", mana="0 3;2 4", reads=READS,
+                                                     auras="0 1135 drink 0 30 30 finished 83", ticks="1 2"))])
 
 
 class RecoveryChecks(unittest.TestCase):
@@ -30,7 +31,7 @@ class RecoveryChecks(unittest.TestCase):
                                                                                 "reads": reads}}]})}
         self.assertEqual(out, {"Between-pull records": "pass", "Your auras readable between pulls": "fail",
                                "Mana ladder between pulls": "fail", "Moving events between pulls": "pass",
-                               "Party auras readable between pulls": "fail"})
+                               "Party auras readable between pulls": "fail", "Power updates while drinking": "no data"})
 
     def test_a_ladder_never_read_fails_when_hidden_and_waits_when_absent(self):
         hidden = dict(READS, ladder_hidden=5)
@@ -39,6 +40,16 @@ class RecoveryChecks(unittest.TestCase):
         out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": {"mana": "", "reads": READS}}]})}
         self.assertEqual(out["Mana ladder between pulls"], "no data")
 
+
+    def test_power_updates_while_drinking(self):
+        drink = {"auras": "0 1135 drink 1 30 31 finished 83", "reads": READS}
+        out = dict((n, r) for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": dict(drink, ticks="2 4 6")}]}))
+        self.assertEqual(out["Power updates while drinking"], "pass")
+        out = dict((n, r) for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": dict(drink, ticks="")}]}))
+        self.assertEqual(out["Power updates while drinking"], "fail")
+        out = dict((n, r) for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": {"auras": "1 1135 drink 1 30 31 "
+                                                                                              "finished ?"}}]}))
+        self.assertEqual(out["Power updates while drinking"], "no data")
 
     def test_damaged_records_never_raise(self):
         session = dict(version="0.5.155", view=True, ended=1, blocked=0, errors=0)

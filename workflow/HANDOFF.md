@@ -14,12 +14,15 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 on 0.5.155, read the self-checks "Between-pull records", "Your auras readable between pulls", "Mana ladder between
 pulls", "Moving events between pulls" and "Party auras readable between pulls", and `inputs\auto\recovery.md`. Unchecked
 on Forever: whether `IsPlayerMoving`, `UnitGroupRolesAssigned`, party aura reads and the moving events work out of
-combat, and whether `UNIT_POWER_FREQUENT` fires per drink tick. Open: the two fastest gaps of 19 December (86 and 100
+combat, and whether `UNIT_POWER_FREQUENT` fires per drink tick (self-check "Power updates while drinking" says only
+whether it fired; the report's update counts are not taken as ticks). Open: the two fastest gaps of 19 December (86 and 100
 mana a second) are above one Moonberry Juice; the still share (27% here, 16% in the drinking study) differs by method;
 the healer is the member who healed you most, and their drinks are inferred from mana above 50 a second until the
 addon's party records arrive. The whole-run drinking study (`mana_strategies.py --set drinking`) doesn't yet read
-`recovery.json`; feeding it measured gaps should take the measured drink part out of the openings
-(`recovery.without_drinks`).
+`recovery.json`; feeding it measured gaps should take the drink part out of the openings
+(`recovery.without_drinks`, which returns nothing for gaps with hidden auras or an unmeasured drink, so those gaps
+must stay out of a measured comparison). The archive (`recovery-archive.json.xz`) starts from the pulls still in the
+save when it is first written; pulls that had already left the save are not recoverable.
 
 ## Your play against the advice, 20 December 2026 (PR 456)
 

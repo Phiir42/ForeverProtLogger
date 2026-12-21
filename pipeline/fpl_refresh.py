@@ -417,7 +417,7 @@ def refresh_calibrations(consts: dict, db: dict, snaps: list[Snapshot], sv: str,
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
-        log.append(recovery.refresh_line(consts, db, WORK, snaps))
+        log.append(recovery.refresh_line(consts, db, WORK, snaps, sv))
         from pipeline import enemy_observations
         try:
             kinds = enemy_observations.refresh(consts, WORK)

@@ -153,7 +153,23 @@ def recovery_checks(recorder):
     plain, hidden = total("party_plain"), total("party_hidden")
     out.append(("Party auras readable between pulls", "pass" if plain and not hidden else "fail" if hidden else "no data",
                 f"{plain} plain, {hidden} hidden reads"))
+    out.append(power_updates_check(recs))
     return out
+
+
+def power_updates_check(recs):
+    """Whether UNIT_POWER_FREQUENT reached the addon while you drank: the record's `ticks` are those updates. A
+    drink with none means the client didn't send it out of combat (or sent it under another name), so drink timing
+    must come from the ladder alone. Updates are any mana change, not necessarily drink ticks."""
+    drinks = updates = 0
+    for r in recs:
+        auras = r.get("auras") if isinstance(r.get("auras"), str) else ""
+        if any(len(f) > 2 and f[0] == "0" and f[2] in ("drink", "both") for f in (a.split(" ") for a in auras.split(";"))):
+            drinks += 1
+            ticks = r.get("ticks") if isinstance(r.get("ticks"), str) else ""
+            updates += len([t for t in ticks.split(" ") if t])
+    result = "no data" if not drinks else "pass" if updates else "fail"
+    return ("Power updates while drinking", result, f"{updates} updates in {drinks} gaps with a drink of yours")
 
 
 def checks(db, recorder, installed):

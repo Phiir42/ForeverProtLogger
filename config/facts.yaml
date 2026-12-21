@@ -520,8 +520,9 @@ facts:
   checks:
     - {at: pipeline/run_mana.py, expr: "VENDOR_DRINKS[-1]", equals: [45, 3525.0, 30.0]}
     - {at: pipeline/run_mana.py, expr: "len(VENDOR_DRINKS)", equals: 6}
-  refit_if: The addon's drink records (recovery.md) with the log's readings give another rate, or tick times that
-    show fewer than 30 ticks.
+  refit_if: The per-drink rates by spell and level in recovery.md (ladder step-ups inside the drink, less
+    regeneration and logged gains) differ from the tooltip rate beyond their bounds. Power update counts during a
+    drink are not ticks; the 29-tick reading of the aura text stays a hypothesis.
   recipe: pipeline/recovery_report.py
   notes: The pull_alternatives DRINK share (5% of maximum a second) used by the disagreement and whole-run reports is
     about 1.9 times Moonberry Juice and 1.2 times Morning Glory Dew at level 55 (2,975 mana).
