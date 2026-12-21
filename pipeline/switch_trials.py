@@ -28,6 +28,8 @@ def band_of_count(n):
     return BANDS[0] if n <= 1 else BANDS[1] if n <= 4 else BANDS[2]
 
 
+JUDGE_SOON = 1.5    # s: a Judgement ready within this long lets Bank change the seal to Wisdom (a judgement)
+
 def priority(order, reserve, spells):
     names = [n for n in order if n in spells]
     if ps.HAMMER in spells and ps.HAMMER not in names:
@@ -83,6 +85,46 @@ class Pressure:
         if demand < self.save * own:
             return "save"
         return None
+
+
+class Bank(ps.Priority):
+    """Plays `inner` and judges Wisdom on your target while mana is under `below` of maximum: Seal of Wisdom,
+    Judgement, then back to the inner order's seal; with `hold`, keeps Seal of Wisdom up until mana reaches `hold`
+    of maximum, unless more than `hold_most` enemies are engaged. A Priority with no order of its own, so the
+    simulator wakes it when a cooldown or a seal ends."""
+
+    def __init__(self, inner, below, hold=None, hold_most=None):
+        super().__init__(())
+        self.inner, self.below, self.hold, self.hold_most = inner, below, hold, hold_most
+        self.sim, self.holding = None, False
+
+    def __call__(self, sim):
+        if sim is not self.sim:
+            self.sim, self.holding = sim, False
+        share = sim.mana / sim.max_mana
+        crowded = self.hold_most is not None and sim.engaged > self.hold_most
+        if self.holding and (share >= self.hold or crowded):
+            self.holding = False
+        judged = sim.wisdom_on_target()
+        want = sim.focus is not None and share < self.below and not judged
+        lock = False
+        if want or self.holding:
+            if not sim.seal_up(ps.WISDOM):
+                soon = any(name in sim.spells and sim.ready.get(name, 0.0) <= sim.now + JUDGE_SOON
+                           for name in ps.JUDGEMENTS)
+                if (soon or self.holding) and sim.usable(ps.WISDOM):
+                    sim.cast(ps.WISDOM)
+                    return
+            else:
+                lock = True
+            if (self.hold is not None and share < self.hold and not crowded
+                    and (judged or sim.seal_up(ps.WISDOM))):
+                self.holding = True
+        sim.seal_lock = lock or (self.holding and sim.seal_up(ps.WISDOM))
+        try:
+            self.inner(sim)
+        finally:
+            sim.seal_lock = False
 
 
 class Auto(ps.Priority):

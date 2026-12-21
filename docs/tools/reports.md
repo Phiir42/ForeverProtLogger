@@ -376,6 +376,22 @@ file `--out` names. `--runs` sets the trials per pull (10) and `--zones` limits 
 .venv\Scripts\python pipeline\mana_error.py --runs 10
 ```
 
+## Mana strategies over whole runs (`mana_strategies.py`)
+
+For every finished run in the dungeon history whose combat log is on this PC, plays the run's pulls in order with
+mana carried and anchored to the log's openings (`pipeline/run_mana.py`) under each strategy: your casts, the installed
+advice after your reaction, the advice with no mana reserves, the advice keeping 20% or 40% of maximum mana for Holy
+Shield, the advice with Seal and Judgement of Wisdom under 20%, 30% or 50% of maximum mana (`wisdom_plan.Bank`), and
+your casts or the advice drinking before a pull that would open under 20%, 40% or 60%. Each strategy is compared with
+the installed advice over paired trials: survival cost, lowest health, damage taken, threat, threat per second of the
+run's time, the run's time with drinking, and the pulls that open under 30% of maximum mana. Writes
+`inputs\auto\mana-strategies.md` and a JSON row file beside it, or the file `--out` names. `--runs` sets the trials
+per pull (10) and `--zones` limits it to the comma-separated dungeons.
+
+```powershell
+.venv\Scripts\python pipeline\mana_strategies.py --runs 10
+```
+
 ## Advisor duration checks
 
 The watcher writes `forecast-validation.json` and `accuracy.md` under `inputs/auto/`. An advisor row matches a

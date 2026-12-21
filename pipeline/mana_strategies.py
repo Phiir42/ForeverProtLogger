@@ -1,0 +1,231 @@
+"""Mana strategies over whole dungeon runs: your casts, the installed advice, and the advice changed in how it spends
+mana, when it changes to Seal of Wisdom and whether you drink, each played through every recorded run with the mana
+carried from pull to pull (run_mana.Chain, anchored to the log's openings, the same dice for every strategy).
+
+The advice plays the pulls where you did something, after your reaction time (play_disagreements.way_policies, the
+"advice after your reaction" way); other pulls keep your casts. The strategies:
+
+- Spend: the installed orders with no mana reserves (not even Holy Shield's cost before Consecration), so every
+  ability goes out whenever the mana is there.
+- Conserve N%: every ability but Holy Shield keeps N% of maximum mana after it is cast, so Holy Shield stays
+  affordable (Holy Shield keeps its own reserve).
+- Wisdom under N% (hold to M%): switch_trials.Bank around the advice: Seal of Wisdom and its Judgement on your target
+  while mana is under N%, back to Seal of Fury after, or holding Seal of Wisdom up until mana reaches M%.
+- Drinking to N%: a pull that would open under N% of maximum waits to drink up to it at run_mana.DRINK of maximum a
+  second (an assumption: no drinking of yours is in the logs). The wait counts in the run's time.
+
+Every strategy is compared with the advice as installed, paired over trials: survival cost (healer pools, lower is
+better), mean lowest health, damage taken, threat, damage dealt, the run's time with drinking and threat per second
+of that time. Writes inputs/auto/mana-strategies.md (aggregate figures, no names) and a JSON row file beside it.
+
+  python pipeline/mana_strategies.py [--runs 10] [--zones "Maraudon,..."] [--out FILE]
+"""
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from model import pull_sim as ps
+from pipeline import advice_trials as at
+from pipeline import carried_runs as cr
+from pipeline import fpl_common, fpl_sv
+from pipeline import play_disagreements as pd
+from pipeline import run_mana as rm
+from pipeline import run_predictions as rp
+from pipeline import switch_trials as st
+from pipeline.live_encounters import LOW_HEALTH, SAVE_SHARE
+from pipeline.replay_experiment import load_orders
+
+WORK = rp.WORK
+RUNS = 10
+BASE = "advice"
+YOURS = "your casts"
+# (name, kind, parameter, drinking reserve): kind is yours, advice, spend, conserve (share kept after each ability
+# but Holy Shield) or wisdom ((below, hold)); drinking None or the share of maximum a pull opens at least with.
+STRATEGIES = (
+    (YOURS, "yours", None, None),
+    ("your casts, drinking to 40%", "yours", None, 0.4),
+    (BASE, "advice", None, None),
+    ("advice, drinking to 20%", "advice", None, 0.2),
+    ("advice, drinking to 40%", "advice", None, 0.4),
+    ("advice, drinking to 60%", "advice", None, 0.6),
+    ("spend: no mana reserves", "spend", None, None),
+    ("conserve 20% for Holy Shield", "conserve", 0.2, None),
+    ("conserve 40% for Holy Shield", "conserve", 0.4, None),
+    ("Wisdom under 20%", "wisdom", (0.2, None), None),
+    ("Wisdom under 30%, hold to 50%", "wisdom", (0.3, 0.5), None),
+    ("Wisdom under 50%, hold to 70%", "wisdom", (0.5, 0.7), None),
+)
+MEASURES = ("survival", "lowest", "taken", "threat", "dealt", "time", "wait", "low", "empty", "deaths")
+
+
+def reserved(policies, kind, share, spells, top):
+    """The advice's policies ({objective: Priority}, advice_trials.policies_for) with the reserves `kind` sets:
+    spend clears them (Holy Shield's cost kept before Consecration and Exorcism included); conserve keeps share of
+    `top` (maximum mana) after every ability but Holy Shield, or the order's own reserve where that is larger."""
+    for policy in policies.values():
+        if kind == "spend":
+            policy.reserve = {}
+            continue
+        kept = dict(policy.reserve)
+        for name, spell in spells.items():
+            if name != ps.SHIELD and spell.family != ps.SHIELD:
+                kept[name] = max(kept.get(name, 0.0), share * top)
+        policy.reserve = kept
+    return policies
+
+
+def strategy_policy(kind, parameter, orders, case, reaction):
+    """The policy a strategy plays one engaged pull with (after your reaction time)."""
+    policies = at.policies_for(orders, case.setup, case.encounter)
+    if kind in ("spend", "conserve"):
+        policies = reserved(policies, kind, parameter, case.setup.spells, case.setup.char["MANA"])
+    inner: ps.Priority = st.Auto(policies, LOW_HEALTH, SAVE_SHARE)
+    if kind == "wisdom" and ps.WISDOM in case.setup.spells:  # a pull before you learned the seal plays the advice
+        below, hold = parameter
+        inner = st.Bank(inner, below, hold)
+    return at.Delayed(inner, reaction)
+
+
+def play_strategies(chain, orders, reaction, strategies=STRATEGIES, base=None):
+    """{strategy name: per-trial totals (run_mana.totals)} over the chain's pulls."""
+    base = chain.play() if base is None else base
+    engaged = [i for i, c in enumerate(chain.cases) if pd.engaged(c)]
+    out = {}
+    for name, kind, parameter, drink in strategies:
+        drinking = None if drink is None else (drink, rm.DRINK)
+        if kind == "yours":
+            played = base if drinking is None else chain.play(drink=drinking, anchor=base)
+        else:
+            policies = {i: strategy_policy(kind, parameter, orders, chain.cases[i], reaction) for i in engaged}
+            played = chain.play(policies=policies, drink=drinking, anchor=base)
+        out[name] = rm.totals(played, chain.cases)
+    return out
+
+
+def compare(played):
+    """Per strategy: its mean totals and, against the installed advice, the paired mean difference and two
+    standard errors of each measure, with threat per second of run time."""
+    base = played[BASE]
+    out = {}
+    for name, trials in played.items():
+        for t in trials:
+            t["threat_per_s"] = t["threat"] / t["time"] if t["time"] else 0.0
+        means = {k: rm.mean_of(trials, k) for k in MEASURES + ("threat_per_s",)}
+        vs = {k: list(rm.paired(trials, base, k)) for k in MEASURES + ("threat_per_s",)}
+        out[name] = dict(means=means, vs_advice=vs)
+    return out
+
+
+def run_row(cases, orders, changes, strategies=STRATEGIES):
+    plain = [c for c, _ in cases]
+    chain = rm.Chain(plain, rm.links(plain, changes))
+    played = play_strategies(chain, orders, pd.run_reaction(plain), strategies)
+    return dict(pulls=len(plain), seconds=round(sum(c.trace["length"] for c in plain)), strategies=compare(played))
+
+
+def rows(consts, sessions, trials=RUNS, zones=None, work=WORK, strategies=STRATEGIES):
+    db = fpl_sv.load_sv(consts["paths"]["saved_variables"])
+    template, _ = rp.template(consts, db, work)
+    orders = load_orders(work / "RotationData.lua")
+    out = []
+    for run in sorted(rp.finished_runs(sessions, time.time()), key=lambda r: r["end"]):
+        if zones and run["zone"] not in zones:
+            continue
+        log = rp.log_for(consts, run["session"])
+        if log is None:
+            continue
+        cases = pd.collect_cases(template, log, run["zone"], sessions, trials)
+        if len(cases) < 2:
+            continue
+        row = run_row(cases, orders, cr.own_mana(log, consts["character"]["guid"]), strategies)
+        out.append(dict(row, zone=run["zone"], session=run["session"][:10]))
+        print(f"{run['zone']} {run['session'][:10]}: {row['pulls']} pulls", flush=True)
+    return out
+
+
+def overall(found):
+    """Per strategy over every run: the summed difference from the advice of each measure with two standard errors
+    (runs independent), the runs where its survival cost is lower and where its threat is higher."""
+    names = list(found[0]["strategies"]) if found else []
+    out = {}
+    for name in names:
+        entry: dict = {}
+        for k in MEASURES:
+            pairs = [r["strategies"][name]["vs_advice"][k] for r in found]
+            pairs = [p for p in pairs if p[0] is not None]
+            se = [p[1] for p in pairs if p[1] is not None and math.isfinite(p[1])]
+            entry[k] = [sum(p[0] for p in pairs), math.sqrt(sum(s * s for s in se)) if se else None]
+        base_threat = sum(r["strategies"][BASE]["means"]["threat"] for r in found)
+        base_time = sum(r["strategies"][BASE]["means"]["time"] for r in found)
+        mine_threat = sum(r["strategies"][name]["means"]["threat"] for r in found)
+        mine_time = sum(r["strategies"][name]["means"]["time"] for r in found)
+        entry["threat_pct"] = 100 * entry["threat"][0] / base_threat if base_threat else None
+        entry["threat_per_s_pct"] = (100 * ((mine_threat / mine_time) / (base_threat / base_time) - 1)
+                                     if base_time and mine_time and base_threat else None)
+        entry["safer_runs"] = sum(1 for r in found if (r["strategies"][name]["vs_advice"]["survival"][0] or 0) < 0)
+        entry["threat_runs"] = sum(1 for r in found if (r["strategies"][name]["vs_advice"]["threat"][0] or 0) > 0)
+        out[name] = entry
+    return out
+
+
+def _cell(pair, fmt):
+    if not pair or pair[0] is None:
+        return "-"
+    value, se = pair
+    return format(value, fmt) + ("" if se is None else f" ± {format(se, fmt.lstrip('+'))}")
+
+
+def report(found):
+    summed = overall(found)
+    lines = ["# Mana strategies over whole runs", "",
+             f"{len(found)} runs, {sum(r['pulls'] for r in found)} pulls. Each strategy against the installed advice, "
+             "summed over the runs (± two standard errors over paired trials, runs independent). Survival cost is "
+             "in healer pools, lower is better; lowest health is the change in the mean per pull in points; time is "
+             f"the pulls plus drinking (drinking at {rm.DRINK:.0%} of maximum a second is an assumption).", "",
+             "| Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Time (s) "
+             "| Drinking (s) | Openings under 30% | Runs safer | Runs more threat |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for name, e in summed.items():
+        lowest = e["lowest"]
+        lowest = [None if lowest[0] is None else 100 * lowest[0] / max(1, len(found)),
+                  None if lowest[1] is None else 100 * lowest[1] / max(1, len(found))]
+        threat = "-" if e["threat_pct"] is None else f"{e['threat_pct']:+.1f}%"
+        per_s = "-" if e["threat_per_s_pct"] is None else f"{e['threat_per_s_pct']:+.1f}%"
+        lines.append(f"| {name} | {_cell(e['survival'], '+.2f')} | {_cell(lowest, '+.2f')} pts "
+                     f"| {_cell(e['taken'], '+,.0f')} | {threat} | {per_s} | {_cell(e['time'], '+.0f')} "
+                     f"| {_cell(e['wait'], '+.0f')} | {_cell(e['low'], '+.1f')} | {e['safer_runs']} "
+                     f"| {e['threat_runs']} |")
+    lines += ["", "Lowest health is the per-run change averaged over runs. Per run (survival, then threat against "
+              "the advice):", "", "| Run | Pulls | " + " | ".join(summed) + " |",
+              "|---|---:|" + "---|" * len(summed)]
+    for r in found:
+        cells = []
+        for name in summed:
+            v = r["strategies"][name]["vs_advice"]
+            base = r["strategies"][BASE]["means"]["threat"] or 1.0
+            s = "-" if v["survival"][0] is None else f"{v['survival'][0]:+.2f}"
+            cells.append(f"{s} / {100 * v['threat'][0] / base:+.1f}%")
+        lines.append(f"| {r['zone']} {r['session']} | {r['pulls']} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--runs", type=int, default=RUNS, help="trials per pull")
+    ap.add_argument("--zones", help="comma-separated dungeons (default: every one)")
+    ap.add_argument("--out", type=Path, default=WORK / "mana-strategies.md")
+    args = ap.parse_args()
+    consts = fpl_common.load_constants()
+    sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+    found = rows(consts, sessions, args.runs, set(args.zones.split(",")) if args.zones else None)
+    args.out.write_text(report(found), encoding="utf-8")
+    args.out.with_suffix(".json").write_text(json.dumps(found, default=str), encoding="utf-8")
+    print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()
