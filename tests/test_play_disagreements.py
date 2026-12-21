@@ -619,7 +619,7 @@ class FixtureRun(unittest.TestCase):
         self.assertIn("holy_shield", doc["spell_ratios"])
 
     def test_the_replay_of_your_casts_rarely_lacks_the_mana_you_had(self):
-        """Your casts all went out in game; the replay's mana skips or delays only a few of them (0.5 skipped and 1.5
+        """Your casts all went out in game; the replay's mana skips or delays only a few of them (0.7 skipped and 1.8
         delayed of 143 on this fixture when written), and every record says how many."""
         doc = self.result["doc"]
         self.assertEqual(doc["format"], pd.FORMAT)

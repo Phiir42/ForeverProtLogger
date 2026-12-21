@@ -40,15 +40,20 @@ def random_stream(seed, name, i=0):
     return random.Random(int.from_bytes(digest, "big"))
 
 
+# Seconds between looks at a replayed cast waiting for mana. A judgement, of the order of your median reaction after a
+# global cooldown (0.12 s in the Sunken Temple run, docs/parser-validation.md).
+AFFORD_STEP = 0.25
+
+
 def afford_casts(casts, setup, end):
     """Replayed (second, name, target) casts for a replay that casts each only when the mana pays for it, as
     (second, name, target, latest second, second): PullInit._affordable puts a cast short of mana back until
     regeneration pays for it, up to its latest second, and skips it after that. The latest second is your next
-    recorded cast on the global cooldown less this spell's global cooldown, or off it your next recorded cast of
-    the same family less this spell's cooldown; the end of the pull when there is none, and never before the cast's
-    own second. A wait up to there moves none of your later presses. A judgement: in game you might instead press
-    the spell late and push the rest back. In game you can't cast a spell you lack the mana for, so a replay of
-    edited casts that spends more mana than the recording loses the casts it can't pay for."""
+    recorded cast on the global cooldown less this spell's global cooldown or your next recorded cast of the same
+    family less this spell's cooldown, whichever comes first; the end of the pull when there is neither, and never
+    before the cast's own second. A wait up to there moves none of your later presses. A judgement: in game you
+    might instead press the spell late and push the rest back. In game you can't cast a spell you lack the mana
+    for, so a replay of edited casts that spends more mana than the recording loses the casts it can't pay for."""
     casts = [tuple(c) for c in casts]
     spells, scale = setup.spells, gcd_scale(setup.char)
     order = sorted(range(len(casts)), key=lambda k: casts[k][0])
@@ -61,17 +66,18 @@ def afford_casts(casts, setup, end):
             continue
         family = spell.family or name
         gcd = spell.global_cooldown(family, scale) if spell.gcd else 0.0
+        on_gcd = same = None
         for j in order[pos + 1:]:
             other = spells.get(casts[j][1])
             if other is None or casts[j][0] < when:
                 continue
-            if gcd and other.gcd:
-                latest[k] = casts[j][0] - gcd
+            if on_gcd is None and gcd and other.gcd:
+                on_gcd = casts[j][0] - gcd
+            if same is None and (other.family or casts[j][1]) == family:
+                same = casts[j][0] - spell.cooldown
+            if same is not None and (on_gcd is not None or not gcd):
                 break
-            if not gcd and (other.family or casts[j][1]) == family:
-                latest[k] = casts[j][0] - spell.cooldown
-                break
-        latest[k] = max(latest[k], when)
+        latest[k] = max(when, min(x for x in (on_gcd, same, float(end)) if x is not None))
     return [(when, name, target, last, when) for (when, name, target), last in zip(casts, latest)]
 
 
@@ -412,9 +418,9 @@ class PullInit(PullState):
 
     def _affordable(self, when, arg):
         """Whether a replayed cast goes now. A cast from afford_casts (name, target, latest second, recorded second)
-        that the mana can't pay for is put back at the moment regeneration pays for it if that comes by its
-        latest second, else skipped; one that waited is listed as delayed. The same 0.5 mana slack as
-        _forced_issues."""
+        that the mana can't pay for is looked at again when regeneration pays for it, every AFFORD_STEP seconds
+        before that (a recorded gain or a refund may pay sooner), and at its latest second, after which it is
+        skipped. One that waited is listed as delayed. The same 0.5 mana slack as _forced_issues."""
         if len(arg) == 2:
             return True
         name, _target, latest, recorded = arg
@@ -423,8 +429,8 @@ class PullInit(PullState):
             if when > recorded + 1e-9:
                 self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana"))
             return True
-        later = when + self._mana_delay(spell.cost)
-        if later <= latest + 1e-9 and later < self.enc.max_seconds:
+        later = min(when + self._mana_delay(spell.cost), when + AFFORD_STEP, latest)
+        if later > when + 1e-9 and later < self.enc.max_seconds:
             self.schedule(later, EV_CAST, arg)
         else:
             self.issues.append((when, name, f"skipped: {spell.cost - self.mana:.0f} mana missing"))

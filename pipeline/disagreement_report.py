@@ -219,7 +219,7 @@ def _evidence(item, doc):
                    f"{pd.LOW_MANA:.0%} ({m['worst']:.0%} of maximum short at most, {m['empty']} with none).")
     elif item["effect"]["mana_end"] > 0 and m["lifted"]:
         out.append(f"The mana it keeps would have lifted {m['lifted']} later pulls above {pd.LOW_MANA:.0%}.")
-    if item.get("skipped", 0.0) >= 0.05 or item.get("delayed", 0.0) >= 0.05:
+    if abs(item.get("skipped", 0.0)) >= 0.05 or abs(item.get("delayed", 0.0)) >= 0.05:
         out.append(f"Against the replay of your casts, the change makes {item['skipped']:+.1f} casts skip and "
                    f"{item['delayed']:+.1f} wait for mana over those pulls; the difference above includes them.")
     reasons = item["flagged"]["reasons"]
