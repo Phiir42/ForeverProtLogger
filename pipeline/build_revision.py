@@ -3,7 +3,7 @@ import hashlib
 
 # These scripts run after publication. Move a script out if the table build starts using it.
 REPORT_ONLY = frozenset("pipeline/" + name + ".py" for name in (
-    "after_run", "disagreement_report", "play_disagreements", "run_mana", "whole_run_mana",
+    "after_run", "pack_replay", "disagreement_report", "play_disagreements", "run_mana", "whole_run_mana",
 ))
 PACKAGES = ("requirements.lock", "pipeline/requirements.txt", "tests/requirements-test.txt")
 

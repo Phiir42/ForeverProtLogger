@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-21
+
+- Dungeon reports compare recorded player and party threat with replay predictions and report how long
+  a rival exceeded the melee threat threshold using measured party readings where available.
+
 ## 0.5.155 (2026-12-21)
 
 - Threat recording saves changes in your and your party's threat and tanking status for each
