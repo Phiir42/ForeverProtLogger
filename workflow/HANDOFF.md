@@ -10,16 +10,16 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Your play against the advice, 20 December 2026 (PR 456)
 
-- The replay casts each recorded or edited cast only when its mana pays for it (PR 458). The three Seal of Fury
-  patterns that topped the Sunken Temple list are now missing information: they take mana that later pulls opened
-  short of. Pricing that needs whole runs replayed in order with the mana carried (`whole_runs.py`) rather than the
-  bounded carry below. A cast short of mana waits only while it moves none of your later presses; pressing it late
-  and pushing the rest back is not modelled.
-- A Judgement that follows a seal the mana-aware replay delayed or skipped is still cast without a seal and pays its
-  mana (review 2 of PR 458: 70 mana, Seal of Fury at 1 s, Judgement at 2 s). Skipping a Judgement with no active seal
-  in that replay would close it; it would move the Sunken Temple figures a little and needs the run repeated.
-- The mana carried to later pulls is bounded at each opening and reset at a 98% opening; drinking and regeneration
-  between pulls are not modelled beyond that.
+- Patterns are priced over the whole run with the mana difference carried (`run_mana.py`, 21 December 2026), and a
+  Judgement with no seal waits for one. Limits: a pattern replays the rest of your casts as recorded, so a later cast
+  short of mana is skipped rather than replaced with a cheaper one, which weighs against any change that spends mana
+  (the three Sunken Temple Seal of Fury patterns are "better as you played" on that basis while the advice as a whole
+  wins the run). Re-planning your later casts around the new mana would close it. Pull lengths stay as recorded, and
+  the drinking rate (5% of maximum a second up to 40%) is an assumption. The absolute carry drifts 30 to 505 mana from
+  the log's openings over a run; the anchored difference assumes both chains share that drift. A pattern's drinking
+  seconds are an estimate that carries each drink's mana to the next pull; the drinking replay is measured only for
+  the advice as a whole. Open from the Codex review of PR 460: the whole-run lowest health counts pulls where you cast
+  something, while `play_disagreements.engaged` also counts pulls with only incoming damage or melee swings.
 - Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
   need the job's own files damaged by hand): if a run's disagreement file is deleted or truncated after a job that
   analysed it ended and before the watcher's next look, the watcher treats the returning work as the work that job

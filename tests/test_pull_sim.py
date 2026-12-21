@@ -582,6 +582,30 @@ class Rules(unittest.TestCase):
         self.assertEqual([n for _, n in sealed.casts], [ps.FURY, ps.STRIKE])
         self.assertLessEqual(sealed.casts[0][0], 1.2 + pull_init.AFFORD_STEP + 1e-9)
 
+    def test_an_affordable_judgement_waits_for_its_seal_and_is_skipped_without_one(self):
+        """A Judgement whose seal the mana delayed or skipped is cast only once a seal is up: in game it can't be cast
+        without one. Review 2 of PR 458: 70 mana, Seal of Fury at 1 s, Judgement at 2 s."""
+        s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
+        start = ps.Start(mana=70, seal=None)
+        casts = [(1.0, ps.FURY, None), (2.0, ps.JUDGE, None), (2.5, ps.STRIKE, None)]
+        r = one(s, enc, start, casts=ps.afford_casts(casts, s, 20))
+        self.assertNotIn(ps.JUDGE, [n for _, n in r.casts])
+        # No seal comes before the end of the pull (its latest second: no later Judgement), so it is skipped there.
+        self.assertIn((ps.JUDGE, "skipped: no active seal"), [(n, w) for _, n, w in r.issues])
+        unjudged = one(s, enc, start, casts=ps.afford_casts([casts[0], casts[2]], s, 20))
+        self.assertEqual(r.mana_end, unjudged.mana_end)                  # it paid nothing
+        self.assertFalse(any(what == "no active seal" for _, _, what in r.issues))
+        # A seal that arrives while the Judgement waits lets it go out after the seal, before its latest second.
+        # The seal waits for a recorded gain of 300 mana at 1.4 s; the Judgement at 1.2 s waits for the seal.
+        gain = replace(enc, mana_events=((1.4, 300.0),))
+        late = one(s, gain, start,
+                   casts=ps.afford_casts([(1.0, ps.FURY, None), (1.2, ps.JUDGE, None), (9.0, ps.STRIKE, None)], s, 20))
+        (t_fury, n1), (t_judge, n2) = late.casts[:2]
+        self.assertEqual((n1, n2), (ps.FURY, ps.JUDGE))
+        self.assertLessEqual(t_fury, t_judge)
+        self.assertLessEqual(t_judge, t_fury + pull_init.AFFORD_STEP + 1e-9)
+
     def test_an_affordable_replay_of_casts_with_the_mana_is_the_forced_replay(self):
         enc = ps.Encounter(mobs=mobs(2), max_seconds=30)
         casts = [(0.5, ps.FURY, None), (2.0, ps.SHIELD, None), (3.6, ps.STRIKE, None), (4.0, ps.JUDGE, None),

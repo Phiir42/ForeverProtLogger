@@ -2,6 +2,19 @@
 
 ## 2026-12-21
 
+- The disagreement analysis prices each pattern over the whole run (`pipeline/run_mana.py`): every pull replayed in
+  order, each opening at its recorded mana plus the mana difference the change carries through regeneration and
+  your logged mana changes between pulls. That replaces the bounded carry, and the mana a pattern spends is no
+  longer a reason for "missing information". A pattern that wins its own pulls but loses more on the pulls after
+  them is "better as you played". The run's file adds your casts against the advice over the whole run, without
+  and with drinking, and the carry on the replay's own mana against the log's openings. Run files are format 3,
+  and older run files are analysed again. `pipeline/whole_run_mana.py` runs the check and the comparison over
+  every recorded run.
+- A replayed Judgement whose seal the mana delayed or skipped waits for a seal, and is skipped without one, in the
+  replays that cast only what the mana pays for.
+- A pattern's extra drinking seconds carry each drink's mana to the next pull instead of adding every opening's
+  shortfall, and a run without a modeled healer shows its survival cost as unavailable rather than zero.
+
 - The refresh watcher can send a saved character and logs to a paired PC for table builds and after-run reports.
   Both services still install their own tested code. Pairing is off until configured.
 

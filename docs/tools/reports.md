@@ -323,8 +323,13 @@ nothing), pull size and pair of spells form a pattern, valued by replaying each 
 changed and the same dice. The run's file records each pull's log values, your casts' replay, the advice alone
 three ways (at once as the after-run figure presses it, after your reaction, and not before your first action), the
 log's facts at each moment, the damage of each source in your casts' replay against the log, and each pattern's
-effect, trial noise, evidence and verdict: equivalent, simulator error, missing information, likely improvement or
-cannot conclude. The method and its limits are in the module's docstring.
+effect, trial noise, evidence and verdict: equivalent, simulator error, better as you played, missing information,
+likely improvement or cannot conclude. Each pattern is also replayed over the whole run (`pipeline/run_mana.py`):
+every pull in order, each opening at its recorded mana plus the mana difference the change carries through the
+regeneration and your logged mana changes between pulls, and that whole-run difference decides it. The run's file
+also compares your casts with the advice over the whole run without drinking and with a player who drinks every
+opening up to 40% at 5% of maximum a second (both drinking figures are assumptions), and checks the carry with the
+replay's own mana against the log's opening readings. The method and its limits are in the module's docstring.
 
 The run's section is added to its after-run report, and `inputs\auto\disagreements.md` holds the newest run's
 findings, the patterns that appeared in two or more runs with their verdicts, and the damage sources the replay
@@ -334,7 +339,7 @@ fails three times, or whose log has no replayable pull, is skipped (`disagreemen
 job for a pending analysis even when no after-run report is pending, and a job stopped before it finished publishing
 (each run file's hash goes into the state file last) publishes again at its next start. A job that ends by itself
 with the same work left (a file it can't write) isn't started again until that work changes. A run analysed again
-replaces its section in the after-run report; unchanged runs are not rewritten. Run files of an earlier format are analysed again. The 65 pulls of the Sunken Temple run took 26 s on the PC.
+replaces its section in the after-run report; unchanged runs are not rewritten. Run files of an earlier format are analysed again. The 65 pulls of the Sunken Temple run took 201 to 221 s on the laptop (82 s before the whole-run replay).
 
 ```powershell
 .venv\Scripts\python pipeline\after_run.py --disagreements 2026-12-18T19:39:52 "The Temple of Atal'Hakkar"
@@ -342,10 +347,21 @@ replaces its section in the after-run report; unchanged runs are not rewritten. 
 ```
 
 `--disagreements` with a session key and a zone writes that run's file again and rebuilds `disagreements.md`; with
-nothing after it, it only rebuilds the report from the run files. The mana a pattern spends or keeps is carried to
-later openings until one you opened at 98% or more; a shortfall is capped at what each opening held (taken as made
-up by waiting) and kept mana at a full bar. Patterns with fewer than three instances or two pulls rank after the
-rest, so one pull's chance doesn't fill the top three.
+nothing after it, it only rebuilds the report from the run files. A carried opening stays between empty and a full
+bar. Patterns with fewer than three instances or two pulls rank after the rest, so one pull's chance doesn't fill the
+top three.
+
+## Mana carried through whole runs (`whole_run_mana.py`)
+
+For every finished run in the dungeon history whose combat log is on this PC, plays the run's pulls in order with your
+casts carried on the replay's own mana (the error of its openings against the log's readings, beside the gap model
+alone), and your casts against the advice after your reaction anchored to the log's openings, without and with
+drinking (`pipeline/run_mana.py`). Writes `inputs\auto\whole-run-mana.md` and a JSON row file beside it, or the
+file `--out` names. `--runs` sets the trials per pull (10) and `--zones` limits it to the comma-separated dungeons.
+
+```powershell
+.venv\Scripts\python pipeline\whole_run_mana.py --runs 10
+```
 
 ## Advisor duration checks
 

@@ -14,8 +14,8 @@ from model.pull_events import (
 from model.pull_healer import attacked_chance
 from model.pull_state import PullState
 from model.pull_rules import (
-    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, ITEM_RATE_KEYS, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS, REDOUBT_CHANCE,
-    REPENTANCE, SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
+    EXORCISM, HOLY_SHOCK, HOLY_WRATH, IMMUNITY, ITEM_RATE_KEYS, JUDGEMENTS, JUSTICE, JUSTICE_SEAL, REDOUBT_BLOCKS,
+    REDOUBT_CHANCE, REPENTANCE, SOURCES, TURN, HealerState, OgreState, Priority, gcd_scale, regen,
 )
 
 
@@ -420,20 +420,28 @@ class PullInit(PullState):
         """Whether a replayed cast goes now. A cast from afford_casts (name, target, latest second, recorded second)
         that the mana can't pay for is looked at again when regeneration pays for it, every AFFORD_STEP seconds
         before that (a recorded gain or a refund may pay sooner), and at its latest second, after which it is
-        skipped. One that waited is listed as delayed. The same 0.5 mana slack as _forced_issues."""
+        skipped. A Judgement with no active seal (its seal was delayed or skipped for mana) waits the same way for a
+        seal: in game it can't be cast without one. One that waited is listed as delayed. The same 0.5 mana slack as
+        _forced_issues."""
         if len(arg) == 2:
             return True
         name, _target, latest, recorded = arg
         spell = self.spells.get(name)
-        if spell is None or spell.cost <= 0 or spell.lay_on_hands or self.mana + 0.5 >= spell.cost:
+        judged = spell is not None and name in JUDGEMENTS
+        if judged and not (self.seal is not None and self.seal_end > when + 1e-9):
+            wait, why = AFFORD_STEP, "skipped: no active seal"
+        elif spell is None or spell.cost <= 0 or spell.lay_on_hands or self.mana + 0.5 >= spell.cost:
             if when > recorded + 1e-9:
-                self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana"))
+                self.issues.append((when, name, f"delayed {when - recorded:.2f} s for mana or a seal" if judged
+                                    else f"delayed {when - recorded:.2f} s for mana"))
             return True
-        later = min(when + self._mana_delay(spell.cost), when + AFFORD_STEP, latest)
+        else:
+            wait, why = self._mana_delay(spell.cost), f"skipped: {spell.cost - self.mana:.0f} mana missing"
+        later = min(when + wait, when + AFFORD_STEP, latest)
         if later > when + 1e-9 and later < self.enc.max_seconds:
             self.schedule(later, EV_CAST, arg)
         else:
-            self.issues.append((when, name, f"skipped: {spell.cost - self.mana:.0f} mana missing"))
+            self.issues.append((when, name, why))
         return False
 
     def _queue_state_changes(self):

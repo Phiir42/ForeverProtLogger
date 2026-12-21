@@ -17,6 +17,7 @@ import time
 import traceback
 from collections import Counter, defaultdict
 from pathlib import Path
+from pipeline import carried_runs
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import play_disagreements as pd
@@ -61,7 +62,8 @@ def run_file(run, consts, sessions, work=WORK, runs=RUNS, log=None, sv=None):
     if not cases:
         return None
     level = cases[0][0].level
-    doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level)
+    changes = carried_runs.own_mana(log, consts["character"]["guid"])
+    doc = pd.analyse_run(cases, load_orders(work / "RotationData.lua"), run["zone"], run["session"], level, changes)
     write_atomic(folder(work) / f"{run_id(run['session'], run['zone'])}.json", json.dumps(doc, default=str))
     return doc
 
@@ -196,6 +198,23 @@ def _difference(item):
             f"lowest health {100 * e['lowest']:+.1f} pts on average, mana left {e['mana_end']:+,.0f}")
 
 
+def _num(value, fmt):
+    return "-" if value is None else format(value, fmt)
+
+
+def _run_difference(item):
+    """The pattern over the whole run with your mana carried, or None for a run file without it."""
+    run = item.get("run")
+    if not run:
+        return None
+    e, b, noise = run["effect"], run["base"], run["noise"]
+    lowest = "-" if e.get("lowest") is None else f"{100 * e['lowest']:+.1f} pts"
+    return (f"threat {_num(e['threat'], '+,.0f')} ({_pct(e['threat'] or 0.0, b['threat'])} of the {run['pulls']} pulls "
+            f"it changed, {run['later']} of them later pulls; trial noise ±{_num(noise['threat'], ',.0f')}), damage "
+            f"taken {_num(e['taken'], '+,.0f')} ({_pct(e['taken'] or 0.0, b['taken'])}), lowest health {lowest} per "
+            f"pull, survival cost {_num(e.get('survival'), '+.2f')} healer pools")
+
+
 def _evidence(item, doc):
     out = []
     lt, b = item["log_total"], item["base"]
@@ -211,17 +230,25 @@ def _evidence(item, doc):
         br = doc["block_ratio"]
         if br.get("ratio"):
             out.append(f"Blocks in the replay: {br['replay']:.0f} against the log's {br['log']} ({br['ratio']:.2f}).")
-    if abs(item["corrected_threat"] - item["effect"]["threat"]) >= 0.05 * max(abs(item["effect"]["threat"]), 1):
+    threat = pd.measured(item)[0]["threat"] or 0.0
+    if abs(item["corrected_threat"] - threat) >= 0.05 * max(abs(threat), 1):
         out.append(f"Valued as the log values each spell, the threat change is {item['corrected_threat']:+,.0f}.")
-    m = item["mana_carry"]
-    if item["effect"]["mana_end"] < 0 and (m["newly_low"] or m["empty"]):
-        out.append(f"The mana it spends would have opened {m['newly_low']} later pulls under "
-                   f"{pd.LOW_MANA:.0%} ({m['worst']:.0%} of maximum short at most, {m['empty']} with none).")
-    elif item["effect"]["mana_end"] > 0 and m["lifted"]:
-        out.append(f"The mana it keeps would have lifted {m['lifted']} later pulls above {pd.LOW_MANA:.0%}.")
+    run = item.get("run")
+    if run:
+        e = run["effect"]
+        low, empty = e.get("low") or 0.0, e.get("empty") or 0.0
+        if abs(low) >= 0.05 or abs(empty) >= 0.05:
+            out.append(f"Carried through the run, it changes the pulls you open under {pd.LOW_MANA:.0%} mana by "
+                       f"{low:+.1f} and those you open empty by {empty:+.1f} per trial.")
+        if abs(run.get("drink_s") or 0.0) >= 1:
+            out.append(f"A player who drinks every opening up to {pd.rm.RESERVE:.0%} would drink about "
+                       f"{run['drink_s']:+.0f} s more over the run (at {pd.rm.DRINK:.0%} of maximum a second, an "
+                       "assumption, with each drink's mana carried to the next pull); the figures above assume no "
+                       "drinking, as you play.")
     if abs(item.get("skipped", 0.0)) >= 0.05 or abs(item.get("delayed", 0.0)) >= 0.05:
         out.append(f"Against the replay of your casts, the change makes {item['skipped']:+.1f} casts skip and "
-                   f"{item['delayed']:+.1f} wait for mana over those pulls; the difference above includes them.")
+                   f"{item['delayed']:+.1f} wait for mana or a seal over those pulls; the difference above includes "
+                   "them.")
     reasons = item["flagged"]["reasons"]
     if reasons:
         out.append("Moments the log cannot explain: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
@@ -236,22 +263,92 @@ def pattern_lines(item, doc, k):
            f"- What you did (log): {_did(item)} For example pull {ex['pull']} at {start} ({ex['mobs']} enemies, "
            f"{ex['seconds']:.0f} s): " + "; then ".join(_moment(i) for i in ex["instances"][:3]) + ".",
            f"- Estimated difference (replay of your casts with only these moments changed, same dice, summed over "
-           f"those pulls): {_difference(item)}.",
+           f"those pulls at their recorded opening mana): {_difference(item)}."]
+    run = _run_difference(item)
+    if run:
+        out.append(f"- Over the whole run, your mana carried from pull to pull: {run}.")
+    out += [
            "- Evidence: " + " ".join(_evidence(item, doc)), ""]
     return out
 
 
 def pattern_table(items):
-    lines = ["| Pull size | Disagreement | Times (pulls) | Threat | Damage taken | Lowest health | Mana left | "
-             "Verdict |", "|---|---|---:|---:|---:|---:|---:|---|"]
+    lines = ["| Pull size | Disagreement | Times (pulls) | Threat, its pulls | Threat, whole run | Damage taken, "
+             "whole run | Lowest health, whole run | Mana left, its pulls | Verdict |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---|"]
     for it in items:
         what = (f"nothing → {it['advice']}" if it["kind"] == "idle" else f"{it['yours']} → nothing"
                 if it["kind"] == "extra" else f"{it['yours']} → {it['advice']}")
         e, b = it["effect"], it["base"]
+        run = it.get("run")
+        if run:
+            re_, rb = run["effect"], run["base"]
+            whole = [_pct(re_["threat"] or 0.0, rb["threat"]), _pct(re_["taken"] or 0.0, rb["taken"]),
+                     "-" if re_.get("lowest") is None else f"{100 * re_['lowest']:+.1f} pts"]
+        else:
+            whole = ["-", "-", "-"]
         lines.append(f"| {it['band']} | {what} | {it['instances']} ({it['pulls']}) | {_pct(e['threat'], b['threat'])} "
-                     f"| {_pct(e['taken'], b['taken'])} | {100 * e['lowest']:+.1f} pts | {e['mana_end']:+,.0f} | "
-                     f"{it['verdict']} |")
+                     f"| " + " | ".join(whole) + f" | {e['mana_end']:+,.0f} | {it['verdict']} |")
     return lines
+
+
+def carry_lines(doc):
+    """The carried opening mana against the log's, for a run file that has it."""
+    c = doc.get("carry_check")
+    if not c or not c.get("pulls"):
+        return []
+    gap = "" if c["gap"][0] is None else (f" From the log's own ending mana of the pull before, the gap model alone "
+                                         f"misses by {c['gap'][0]:+.0f} on average ({c['gap'][1]:.0f} absolute).")
+    return [f"Your casts replayed through the run with the mana carried open the {c['pulls']} pulls after each run's "
+            f"first {c['carry'][0]:+.0f} mana from the log's reading on average ({c['carry'][1]:.0f} absolute; maximum "
+            f"mana {c['top']}).{gap} Gains between pulls that the model doesn't explain, fitted on this run: "
+            f"{c['outside'][0]:.0f} mana per gap and {c['outside'][1]:.1f} a second.", ""]
+
+
+WHOLE_ROWS = (("threat", "Threat", "+,.0f"), ("dealt", "Damage dealt", "+,.0f"), ("taken", "Damage taken", "+,.0f"),
+              ("survival", "Survival cost (healer pools)", "+.2f"), ("lowest", "Lowest health, mean per pull", "pts"),
+              ("least", "Lowest health, worst pull", "pts"), ("deaths", "Deaths", "+.2f"),
+              ("wait", "Drinking (s)", "+.0f"), ("time", "Run time, pulls and drinking (s)", "+.0f"),
+              ("low", f"Pulls opened under {pd.LOW_MANA:.0%} mana", "+.1f"),
+              ("empty", "Pulls opened empty", "+.1f"))
+
+
+def _whole_cell(value, se, fmt):
+    if value is None:
+        return "-"
+    if fmt == "pts":
+        return f"{100 * value:+.1f} pts" + ("" if se is None else f" ± {100 * se:.1f}")
+    return format(value, fmt) + ("" if se is None else f" ± {format(se, fmt.lstrip('+'))}")
+
+
+def whole_run_lines(doc, h):
+    """Your casts against the advice over the whole run with the mana carried, without and with drinking."""
+    whole = doc.get("whole_run")
+    if not whole:
+        return []
+    ways = [w for w in pd.rm.WAYS[1:]]
+    out = [f"{h}# The advice against your casts over the whole run", "",
+           "Every pull replayed in order, the advice on the pulls where you did something, the same dice. Each pull "
+           "opens at its recorded mana plus the difference the advice's mana carries against your casts' through "
+           "the pulls before (regeneration and your logged mana changes between pulls, Wisdom returns inside them). "
+           f"Without drinking, every pull opens at that mana, as you play. With drinking, a pull that would "
+           f"open under {pd.rm.RESERVE:.0%} of maximum waits to drink up to it at {pd.rm.DRINK:.0%} of maximum a "
+           "second (an assumption: no drinking of yours is in your logs); that wait is the downtime. Pull lengths "
+           "stay as recorded. Each cell is the advice less your casts, ± two standard errors over paired trials.", ""]
+    for label, entry in whole.items():
+        yours = entry.get("yours", {})
+        out += [f"{label.capitalize()}:", "", "| Measure | Your casts | " + " | ".join(w.capitalize() for w in ways)
+                + " |", "|---|---:|" + "---:|" * len(ways)]
+        for key, name, fmt in WHOLE_ROWS:
+            base = yours.get(key)
+            own = "-" if base is None else (f"{100 * base:.1f}%" if fmt == "pts" else format(base, fmt.lstrip("+")))
+            cells = []
+            for w in ways:
+                pair = entry.get(w, {}).get("vs_yours", {}).get(key) or [None, None]
+                cells.append(_whole_cell(pair[0], pair[1], fmt))
+            out.append(f"| {name} | {own} | " + " | ".join(cells) + " |")
+        out.append("")
+    return out
 
 
 def ratio_lines(doc):
@@ -272,7 +369,8 @@ def afford_line(pulls):
     skipped = sum(p["replay"].get("skipped", 0.0) for p in acted)
     delayed = sum(p["replay"].get("delayed", 0.0) for p in acted)
     return ("A cast the replay's mana can't pay for waits for the mana until your next press on the same cooldown, "
-            "and is skipped if it doesn't come by then, so a change that spends mana early loses the later casts it "
+            "and is skipped if it doesn't come by then (a Judgement whose seal didn't go up waits for the seal the "
+            "same way), so a change that spends mana early loses the later casts it "
             f"can't afford. In the replay of your own casts, {skipped:.1f} of your {casts} casts were skipped and "
             f"{delayed:.1f} delayed on average, where the game let you cast them: the replay's mana runs that much "
             "below yours.")
@@ -297,6 +395,8 @@ def run_lines(doc, level=2):
            "The after-run report's figure presses the advice at once from the first second, on every pull. The "
            "next columns press it after your own reaction, and also not before your first action in the pull.", ""]
     out += advice_table(doc) + [""]
+    out += whole_run_lines(doc, h)
+    out += carry_lines(doc)
     out += [f"{h}# The {len(top)} largest disagreements" if top else f"{h}# No disagreement passed its tolerance", ""]
     for k, item in enumerate(top, 1):
         out += pattern_lines(item, doc, k)
@@ -319,19 +419,28 @@ def recurring_lines(runs):
              ""]
     repeats = sorted(((k, v) for k, v in seen.items() if len(v) >= 2), key=lambda kv: -len(kv[1]))
     if repeats:
-        lines += ["| Pull size | Disagreement | Runs | Verdicts | Threat, each run |", "|---|---|---:|---|---|"]
+        lines += ["| Pull size | Disagreement | Runs | Verdicts | Threat over each whole run |",
+                  "|---|---|---:|---|---|"]
         for (band, kind, yours, advice), found in repeats:
             what = (f"nothing → {advice}" if kind == "idle" else f"{yours} → nothing" if kind == "extra"
                     else f"{yours} → {advice}")
             verdicts = Counter(p["verdict"] for _, p in found)
             lines.append(f"| {band} | {what} | {len(found)} | "
                          + ", ".join(f"{v} {n}" for v, n in verdicts.most_common()) + " | "
-                         + ", ".join(_pct(p["effect"]["threat"], p["base"]["threat"]) for _, p in found) + " |")
+                         + ", ".join(_whole_threat(p) for _, p in found) + " |")
         lines.append("")
     else:
         lines += ["No disagreement has appeared in more than one run yet.", ""]
     lines += consistent_ratio_lines(runs)
     return lines
+
+
+def _whole_threat(p):
+    """A stored pattern's threat change over its whole run, or on its own pulls for a run file without it."""
+    run = p.get("run") if isinstance(p.get("run"), dict) else None
+    if run and isinstance(run.get("effect"), dict) and isinstance(run.get("base"), dict):
+        return _pct(run["effect"].get("threat") or 0.0, run["base"].get("threat") or 0.0)
+    return _pct(p["effect"]["threat"], p["base"]["threat"]) + " (its pulls)"
 
 
 def _is_pattern(p):

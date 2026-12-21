@@ -78,6 +78,53 @@ most of their survival gain and lose most of their threat gain once the mana lim
 the mana they take from later pulls, which a replay of one pull doesn't price. A pattern's skipped and delayed counts
 are its replay's less your casts' replay, so a change that spares a wait shows a negative count.
 
+### The same run with the mana carried through the whole run, 21 December 2026
+
+Run on the laptop from the same log and inputs, PR (c4b5a49, repeated at dbf0a8e with every figure below unchanged)
+against master (d47e1ce), 20 trials a replay, `TZ=America/New_York`, `PYTHONHASHSEED=0`, 201 to 221 s against 82 s
+(`pipeline/run_mana.py`). Each pattern is replayed over
+all 65 pulls in order, each pull opening at its recorded mana plus the mana difference the change carries through the
+regeneration and your logged mana changes between pulls. The replay of a Judgement whose seal the mana delayed or
+skipped now waits for a seal: 1.10 of your 859 casts are skipped and 0.85 delayed (0.95 and 0.75 before).
+
+The carry is anchored to the log's openings because the replay's own mana drifts. Carried absolutely, your casts open
+the 64 later pulls +124 mana from the log's readings on average, 266 absolute (maximum mana 2,973); the gap model alone,
+from the log's ending mana of the pull before, misses by -1.5 and 34. On the 32 recorded runs (10 trials) the absolute
+carry misses by 30 to 505 mana absolute and the gap model by 5 to 229, so the drift comes from the mana inside the pulls,
+which the anchored difference cancels where both chains share it.
+
+| Pattern (5+ attackers) | Moments (pulls) | Threat, its pulls | Threat, whole run (pulls changed) | Taken, whole run | Your later casts unpaid | Verdict |
+|---|---|---:|---:|---:|---:|---|
+| Seal of Fury where you cast nothing | 56 (14) | +2.0% | -5.6% (45) | -0.8% | 44.0 | better as you played (was missing information) |
+| Seal of Fury where you cast Holy Strike | 28 (16) | +0.9% | -4.8% (42) | -1.2% | 32.0 | better as you played (was missing information) |
+| Seal of Fury where you cast Consecration | 15 (11) | +0.6% | -2.4% (45) | -0.9% | 19.0 | better as you played (was missing information) |
+
+Over 65 patterns: equivalent 31 to 57, missing information 19 to 0, simulator error 9 to 3, better as you played 4
+(the three above and Seal of Fury in an unused moment on 2 boss pulls), cannot conclude 3 to 1, likely improvement 3
+to 0. A pattern changes only its own moments and replays the rest of your casts as recorded, so a later cast short of
+mana is skipped rather than replaced by a cheaper one: "better as you played" says adding those seals and changing
+nothing else would have cost threat, not that the seal is the wrong spell.
+
+The advice as a whole over the run (after your reaction, anchored, 20 trials; ± two standard errors):
+
+| Measure | Your casts | No drinking | Drinking up to 40% at 5% a second |
+|---|---:|---:|---:|
+| Threat | 1,527,685 | +136,456 ± 10,192 (+8.9%) | +230,743 ± 9,269 (+15.1%) |
+| Damage taken | 139,215 | -10,109 ± 571 (-7.3%) | -10,737 ± 604 (-7.7%) |
+| Survival cost (healer pools, lower is better) | 16.23 | -0.62 ± 0.23 | -0.96 ± 0.21 |
+| Lowest health, mean per pull | 83.5% | +1.1 pts ± 0.2 | +1.1 pts ± 0.1 |
+| Drinking (s), run time 1,829 s | 0 | 0 | +120 ± 5 |
+| Pulls opened under 30% mana | 7.0 | +27.8 | 0 |
+| Pulls opened empty | 0.0 | +4.7 | 0 |
+
+The advice wins over the whole run on every measure even though it opens far more pulls short of mana, because its
+priority picks what the mana pays for in each pull. With drinking its threat per second of run time is 897, against 835
+for your casts without drinking (+7.4%) and 830 with it. On the 32 recorded runs without drinking, the advice's threat is higher in 31 (+1.6% to +29.5%, Wailing
+Caverns of 7 November +82.8% at level 20, and Wailing Caverns of 10 November -1.7%), damage taken lower or level in
+every run but three (each within +1.3%), and survival cost lower or level within its error in every run but Ruins of
+Lordaeron (+0.55 ± 0.15) and Wailing Caverns of 10 November (+0.16 ± 0.10). Pull lengths stay as recorded, so damage
+dealt does not shorten a pull, and the drinking rate is an assumption: no drinking of yours is in the logs.
+
 ## Item tooltips without their spell text, 20 December 2026
 
 Read on the PC from the save copy, `snapshot-archive.json.xz` (snapshots 50 to 310: 81 whole, 180 slimmed) and
