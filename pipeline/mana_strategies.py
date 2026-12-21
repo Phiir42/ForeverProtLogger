@@ -23,6 +23,7 @@ of that time. Writes inputs/auto/mana-strategies.md (aggregate figures, no names
 import argparse
 import json
 import math
+import statistics
 import time
 from pathlib import Path
 
@@ -44,7 +45,8 @@ RUNS = 10
 BASE = "advice"
 YOURS = "your casts"
 # (name, kind, parameter, drinking reserve): kind is yours, advice, spend, conserve (share kept after each ability
-# but Holy Shield) or wisdom ((below, hold)); drinking None or the share of maximum a pull opens at least with.
+# but Holy Shield) or wisdom ((below, hold)); drinking None, the share of maximum a pull opens at least with, or
+# (that share, share of the recorded gap spent drinking at no cost in time) as run_mana.Drink takes them.
 STRATEGIES = (
     (YOURS, "yours", None, None),
     ("your casts, drinking to 40%", "yours", None, 0.4),
@@ -59,6 +61,14 @@ STRATEGIES = (
     ("Wisdom under 30%, hold to 50%", "wisdom", (0.3, 0.5), None),
     ("Wisdom under 50%, hold to 70%", "wisdom", (0.5, 0.7), None),
 )
+# --set drinking: the advice drinking to each line, with none, half or all of the recorded gap between pulls spent
+# standing still (Drink.downtime). Logs can't show how much of a gap is walking, so the three bound it.
+DOWNTIME = (0.0, 0.5, 1.0)
+LINES = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0)
+DRINKING = ((YOURS, "yours", None, None), (BASE, "advice", None, None)) + tuple(
+    (f"advice, drinking to {line:.0%}, {share:.0%} of gaps still", "advice", None, (line, share))
+    for share in DOWNTIME for line in LINES)
+SETS = dict(default=STRATEGIES, drinking=DRINKING)
 MEASURES = ("survival", "lowest", "taken", "threat", "dealt", "time", "wait", "low", "empty", "deaths")
 
 
@@ -90,13 +100,22 @@ def strategy_policy(kind, parameter, orders, case, reaction):
     return at.Delayed(inner, reaction)
 
 
-def play_strategies(chain, orders, reaction, strategies=STRATEGIES, base=None):
-    """{strategy name: per-trial totals (run_mana.totals)} over the chain's pulls."""
+def drink_for(drink, drinks=()):
+    """The run_mana.Drink of a strategy's drinking entry (None for no drinking)."""
+    if drink is None:
+        return None
+    line, downtime = drink if isinstance(drink, tuple) else (drink, 0.0)
+    return rm.Drink(line, rm.DRINK, downtime, tuple(drinks))
+
+
+def play_strategies(chain, orders, reaction, strategies=STRATEGIES, base=None, drinks=()):
+    """{strategy name: per-trial totals (run_mana.totals)} over the chain's pulls. drinks: the drink table
+    (run_mana.Drink.drinks) the drinking strategies use."""
     base = chain.play() if base is None else base
     engaged = [i for i, c in enumerate(chain.cases) if pd.engaged(c)]
     out = {}
     for name, kind, parameter, drink in strategies:
-        drinking = None if drink is None else (drink, rm.DRINK)
+        drinking = drink_for(drink, drinks)
         if kind == "yours":
             played = base if drinking is None else chain.play(drink=drinking, anchor=base)
         else:
@@ -121,11 +140,19 @@ def compare(played):
     return out
 
 
-def run_row(cases, orders, changes, strategies=STRATEGIES):
+def run_row(cases, orders, changes, strategies=STRATEGIES, drinks=rm.DRINKS):
     plain = [c for c, _ in cases]
     chain = rm.Chain(plain, rm.links(plain, changes))
-    played = play_strategies(chain, orders, pd.run_reaction(plain), strategies)
-    return dict(pulls=len(plain), seconds=round(sum(c.trace["length"] for c in plain)), strategies=compare(played))
+    played = play_strategies(chain, orders, pd.run_reaction(plain), strategies, drinks=drinks)
+    return dict(pulls=len(plain), seconds=round(sum(c.trace["length"] for c in plain)), gaps=gap_seconds(chain),
+                strategies=compare(played))
+
+
+def gap_seconds(chain):
+    """The recorded seconds from the end of each pull to the start of the next within a run (not across a break)."""
+    links = chain.links
+    return [round(links[i].at - links[i - 1].at - links[i - 1].seconds, 1)
+            for i in range(1, len(links)) if i not in chain.first]
 
 
 def rows(consts, sessions, trials=RUNS, zones=None, work=WORK, strategies=STRATEGIES):
@@ -182,7 +209,10 @@ def _cell(pair, fmt):
 
 def report(found):
     summed = overall(found)
-    lines = ["# Mana strategies over whole runs", "",
+    gaps = sorted(g for r in found for g in r.get("gaps", ()))
+    gap_line = (f"Gaps between pulls within a run: {len(gaps)}, median {statistics.median(gaps):.0f} s, quartiles "
+                f"{gaps[len(gaps) // 4]:.0f} and {gaps[3 * len(gaps) // 4]:.0f} s." if gaps else "")
+    lines = ["# Mana strategies over whole runs", "", gap_line, "",
              f"{len(found)} runs, {sum(r['pulls'] for r in found)} pulls. Each strategy against the installed advice, "
              "summed over the runs (± two standard errors over paired trials, runs independent). Survival cost is "
              "in healer pools, lower is better; lowest health is the change in the mean per pull in points; time is "
@@ -218,14 +248,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", type=int, default=RUNS, help="trials per pull")
     ap.add_argument("--zones", help="comma-separated dungeons (default: every one)")
-    ap.add_argument("--out", type=Path, default=WORK / "mana-strategies.md")
+    ap.add_argument("--set", choices=sorted(SETS), default="default",
+                    help="default: the mana strategies; drinking: drinking lines by the share of gaps spent still")
+    ap.add_argument("--work", type=Path, default=WORK, help="the inputs folder (default: this checkout's inputs/auto)")
+    ap.add_argument("--out", type=Path, help="report file (default: mana-strategies.md in the inputs folder)")
     args = ap.parse_args()
+    out = args.out or args.work / ("mana-strategies.md" if args.set == "default" else f"mana-{args.set}.md")
     consts = fpl_common.load_constants()
-    sessions = json.loads((WORK / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
-    found = rows(consts, sessions, args.runs, set(args.zones.split(",")) if args.zones else None)
-    args.out.write_text(report(found), encoding="utf-8")
-    args.out.with_suffix(".json").write_text(json.dumps(found, default=str), encoding="utf-8")
-    print(f"wrote {args.out}")
+    sessions = json.loads((args.work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
+    found = rows(consts, sessions, args.runs, set(args.zones.split(",")) if args.zones else None, args.work,
+                 SETS[args.set])
+    out.write_text(report(found), encoding="utf-8")
+    out.with_suffix(".json").write_text(json.dumps(found, default=str), encoding="utf-8")
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":

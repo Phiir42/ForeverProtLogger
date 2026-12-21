@@ -149,6 +149,50 @@ class ChainTest(unittest.TestCase):
         self.assertTrue(all(x["time"] >= x["wait"] + sum(c.trace["length"] for c in self.cases) - 1e-9 for x in t))
 
 
+class DrinkTest(unittest.TestCase):
+    """run_mana.Drink: drinking in the recorded gap between pulls costs no time, only the rest is waited for, and
+    the rate is the best drink the pull's level can use."""
+
+    def setUp(self):
+        self.cases = [trm_case for trm_case in (
+            case("2026-12-18T19:40:00", 600.0, CASTS), case("2026-12-18T19:40:30", 400.0, CASTS),
+            case("2026-12-18T19:41:00", 300.0, CASTS))]
+        self.chain = chain(self.cases)
+        self.base = self.chain.play()
+        self.top = self.cases[2].setup.char["MANA"]
+
+    def test_the_pair_form_is_a_drink_with_no_downtime(self):
+        pair = self.chain.play(drink=(0.4, 0.05), anchor=self.base)
+        same = self.chain.play(drink=rm.Drink(0.4, 0.05), anchor=self.base)
+        self.assertEqual([[(o.open, o.wait) for o in row] for row in pair],
+                         [[(o.open, o.wait) for o in row] for row in same])
+
+    def test_drinking_in_the_gap_costs_no_time_and_only_the_rest_is_waited(self):
+        rate = 0.01 * self.top
+        none = self.chain.play(drink=rm.Drink(0.4, 0.01), anchor=self.base)
+        half = self.chain.play(drink=rm.Drink(0.4, 0.01, downtime=0.5), anchor=self.base)
+        full = self.chain.play(drink=rm.Drink(1.0, 0.01, downtime=1.0), anchor=self.base)
+        for n, h, f, b in zip(none, half, full, self.base):
+            gap = 30.0 - 12.0                                       # pulls 30 s apart, each 12 s long
+            # pull 1 follows the run's first pull, which opens as recorded in every chain
+            self.assertAlmostEqual(h[1].wait, max(0.0, n[1].wait - 0.5 * gap), places=6)
+            self.assertAlmostEqual(f[1].wait, max(0.0, (self.top - b[1].open - gap * rate) / rate), places=6)
+            self.assertEqual(f[0].wait, 0.0)
+            self.assertGreater(h[1].wait, 0.0)
+            self.assertGreater(f[1].wait, 0.0)
+
+    def test_no_drinking_above_the_line_even_with_downtime(self):
+        played = self.chain.play(drink=rm.Drink(0.01, 0.05, downtime=1.0), anchor=self.base)
+        self.assertEqual([[o.open for o in row] for row in played], [[o.open for o in row] for row in self.base])
+
+    def test_the_rate_is_the_best_drink_the_level_can_use(self):
+        drinks = ((25, 1344.0, 30.0), (45, 2934.0, 30.0), (55, 4200.0, 30.0))
+        setup = tps.setup(char=dict(LEVEL=50, MANA=3000.0))
+        self.assertAlmostEqual(rm.Drink(0.2, drinks=drinks).rate(setup), 2934.0 / 30.0)
+        self.assertAlmostEqual(rm.Drink(0.2, drinks=drinks).rate(tps.setup(char=dict(LEVEL=20, MANA=900.0))),
+                               rm.DRINK * 900.0)
+
+
 class EffectTest(unittest.TestCase):
     def test_the_whole_run_effect_counts_later_pulls_and_their_openings(self):
         cases = [case("2026-12-18T19:40:00", 600.0, CASTS), case("2026-12-18T19:40:20", 330.0, CASTS),

@@ -89,6 +89,19 @@ class StrategiesTest(unittest.TestCase):
         self.assertIn("| spend: no mana reserves |", ms.report([dict(pulls=3, seconds=60, zone="Maraudon",
                                                                       session="2026-12-18", strategies=compared)]))
 
+    def test_the_drinking_set_drinks_free_in_the_gaps_and_reports_them(self):
+        self.assertIsNone(ms.drink_for(None))
+        self.assertEqual(ms.drink_for(0.4), rm.Drink(0.4, rm.DRINK, 0.0, ()))
+        table = ((1, 100.0, 10.0),)
+        self.assertEqual(ms.drink_for((0.4, 0.5), table), rm.Drink(0.4, rm.DRINK, 0.5, table))
+        self.assertEqual(ms.gap_seconds(self.chain), [20.0, 20.0])
+        found = ms.compare(ms.play_strategies(self.chain, orders(True), 0.4, ms.DRINKING, self.base))
+        row = dict(pulls=3, seconds=60, gaps=ms.gap_seconds(self.chain), strategies=found)
+        still = found["advice, drinking to 40%, 100% of gaps still"]["means"]["wait"]
+        walking = found["advice, drinking to 40%, 0% of gaps still"]["means"]["wait"]
+        self.assertLessEqual(still, walking)
+        self.assertIn("median 20 s", ms.report([dict(row, zone="Maraudon", session="2026-12-18")]))
+
     def test_a_strategy_against_itself_differs_by_nothing_and_the_summary_sums_runs(self):
         played = ms.play_strategies(self.chain, orders(True), 0.4,
                                     [s for s in ms.STRATEGIES if s[0] in (ms.BASE, "Wisdom under 50%, hold to 70%")],

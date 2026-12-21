@@ -37,6 +37,9 @@ ps = cr.ps
 # of his, and the Forever drink tooltips are not in the repository's sources.
 RESERVE = pa.RESERVE
 DRINK = pa.DRINK
+# Drinks by (required level, mana, seconds) from their Forever tooltips; empty until sourced (Drink falls back to
+# DRINK of maximum mana a second).
+DRINKS: tuple = ()
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
 SAME = 1e-9             # mana; a chain whose opening equals the base chain's replays that pull as the base did (the
                         # same seed and state); any larger gap could move a cast across its mana cost
@@ -66,6 +69,31 @@ def links(cases, changes=()):
                 mana_end=replay_validation.observed(c.trace, c.setup)["mana_end"]) for c in cases]
     cr.attach_between(out, list(changes))
     return out
+
+
+@dataclass(frozen=True)
+class Drink:
+    """How the simulated player drinks between pulls. A pull that would open under `below` of maximum mana is a
+    reason to sit: the player drinks through `downtime` of the recorded gap before it (the share of the time between
+    the pulls spent standing still, which costs no time; drinking stops at maximum mana), and if the opening is still
+    under `below` waits, drinking, until it reaches it. Drinking adds to the gap's regeneration (carried_runs.gap_mana).
+
+    The rate is the best drink in `drinks` ((required level, mana, seconds), from the drink's tooltip) the pull's level
+    can use, in mana a second; without one, `share` of maximum mana a second."""
+    below: float
+    share: float = DRINK
+    downtime: float = 0.0
+    drinks: tuple = ()
+
+    def rate(self, setup):
+        level = setup.char.get("LEVEL", 0)
+        usable = [mana / seconds for need, mana, seconds in self.drinks if need <= level]
+        return max(usable) if usable else self.share * setup.char["MANA"]
+
+
+def as_drink(drink):
+    """A Drink from a Drink or the older (reserve, share of maximum a second) pair."""
+    return drink if isinstance(drink, Drink) else Drink(below=drink[0], share=drink[1])
 
 
 @dataclass
@@ -134,9 +162,13 @@ class Chain:
             mana = min(top, max(0.0, case.start.mana + self.gap(i, carry) - self.gap(i, ref)))
         wait = 0.0
         if drink is not None and carry is not None and i not in self.first:
-            reserve, rate = drink
-            if mana < reserve * top:
-                wait, mana = (reserve * top - mana) / (rate * top), reserve * top
+            drink = as_drink(drink)
+            if mana < drink.below * top:
+                rate = drink.rate(case.setup)
+                downtime = max(0.0, self.links[i].at - min(carry.ended, self.links[i].at))
+                mana = min(top, mana + rate * drink.downtime * downtime)
+                if mana < drink.below * top:
+                    wait, mana = (drink.below * top - mana) / rate, drink.below * top
         return mana, wait
 
     def play(self, casts=None, policies=None, drink=None, base=None, edited=(), anchor=None, absolute=False):
