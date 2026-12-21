@@ -28,19 +28,19 @@ The 12 December drink in the log. The pull ended at 18:20:16; your readings were
 and 18:20:24.7 and 2,033 of 2,033 at the next event, 18:21:20.2. The drink began about 7 s after combat and filled the
 bar within 55.5 s; nothing in between was logged.
 
-Gaps in the logs. `pipeline/recovery_report.py` at b900a25 on the desktop, without `TZ` (Windows Python with
+Gaps in the logs. `pipeline/recovery_report.py` at 330391e on the desktop, without `TZ` (Windows Python with
 `TZ=America/New_York` shifts the log's local times by five hours), 46 logs, 13.9 s: 1,270 dungeon gaps in 27 logs,
 1,265 with your mana at both edges. A gap is the time between two combat windows of at least 3 s in one visit to an
 instance, at most 1,800 s, with no hostile exchange inside; the outside-instance zone that shares a dungeon's name
 (difficulty 0) is excluded, which is why Maraudon of 14 December has 70 gaps here against 83 in the dungeon history.
 Gap length median 16.9 s (quartiles 9.6 and 33.9). Your mana at a pull's end median 45% (20 and 71), at the next
-pull's start 72% (48 and 92); 165 starts under 30%, 66 full.
+pull's start 72% (48 and 92); 165 starts under 30%, 75 full before their first cast.
 
 Your mana in a gap splits into logged gains (median 24), cast costs (120: seals, Blessings, the next pull's first
 cast before its first exchange), regeneration from the snapshot's `GetManaRegen` outside the five-second rule (273) and
-the rest (-2), median net +191. Over the 1,199 gaps that don't end at full mana the rest is a median 0.1 mana a second
-(deciles -9.2 and 9.6, minimum -24.1, maximum 100.2), so the model explains the typical gap; before cast costs were
-counted the median was -9.8. 17 of the 1,199 rise more than 30 a second above the model; the five largest are Temple of
+the rest (-2), median net +191. Over the 1,190 gaps that don't end at full mana the rest is a median 0.1 mana a second
+(deciles -9.2 and 9.4, minimum -24.1, maximum 100.2), so the model explains the typical gap; before cast costs were
+counted the median was -9.8. 17 of the 1,190 rise more than 30 a second above the model; the five largest are Temple of
 Atal'Hakkar on 19 December (15.9 s at 100.2 a second and 5.9 s at 85.9) and Krol'dok on 6 and 8 December (20.9 to 24.7
 s at 65.5 to 69.5). A Moonberry Juice gives 79.8 a second, so the two fastest need something besides one drink.
 
@@ -50,9 +50,9 @@ drinking study's 16% came from a calculation on the same positions that the repo
 not explained.
 
 The healer, taken as the party member who healed you most in that visit, has mana at both edges in 909 of 1,143 gaps.
-Over the 671 where the later reading isn't full, the healer gained a median 28.6 mana a second after their in-gap cast
-costs (deciles 8.2 and 71.5, maximum 505.7); 320 exceed 30 a second and 156 of 909 exceed 50, the report's judgement
-line for an inferred drink. These are inferred drinks: a healer's regeneration rate and auras are unknown.
+Over the 631 where the later reading isn't full before its cast, the healer gained a median 23.2 mana a second, with
+logged gains taken out and cast costs added back between the two readings only (deciles 0.7 and 50.8, minimum -380.1,
+maximum 168.8); 232 exceed 30 a second and 91 of 909 exceed 50, the report's judgement line for an inferred drink. These are inferred drinks: a healer's regeneration rate and auras are unknown.
 
 The addon records from `Recovery.lua` (mock client only; no Forever save has one yet): your and the party's Drink,
 Food and Well Fed auras with start, length, amount, end and why it ended (finished, moved, stopped, combat, left the

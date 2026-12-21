@@ -512,7 +512,7 @@ facts:
     No drink aura or drink energize in 46 logs (7 November to 19 December), also not while the log wrote other auras
     in the seconds the addon first saw Drink 1135 and Food 1127 (12 December 18:20:23-24); none of the three failed
     Drink casts reported earlier is in the 31 logs of 6 to 20 December. Conjured Crystal Water (level 55) gives 5,048
-    over 30 s but needs a mage. From the log readings alone, 17 of the 1,199 dungeon gaps that don't end at full
+    over 30 s but needs a mage. From the log readings alone, 17 of the 1,190 dungeon gaps that don't end at full
     mana rose more than 30 mana a second above logged gains, costs and regeneration (top five 66 to 100 a second, two
     of them faster than Moonberry Juice), and the median gap is within 0.1 a second of the model (desktop scan, 21
     December 2026, parser validation "Recovery between pulls").
