@@ -13,6 +13,7 @@ import json
 import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from pathlib import Path
 
 from pipeline import defensive_spells as dt
 from pipeline import pull_replay as replay
@@ -29,6 +30,15 @@ RUN_BREAK_S = 1800.0
 BAND_PROFILES = frozenset({"Solo", "1", "2–4", "2-4", "5+"})
 # The whole-run comparison's picks (run_orders.py), written beside RotationData.lua.
 RUN_ORDERS = "run-orders.json"
+
+
+def rotation_input(work: Path) -> Path:
+    """The baseline for both the whole-run comparison and the build that checks its picks.
+
+    A paired build clears its outputs and stages the player's rotation separately.
+    """
+    local = work / "RotationData.lua"
+    return local if local.is_file() else work / "previous-rotation.lua"
 
 
 class Ladder(ps.Priority):

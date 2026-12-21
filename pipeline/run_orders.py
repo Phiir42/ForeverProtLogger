@@ -266,7 +266,7 @@ def auto(work: Path = WORK, runs: int = RUNS, workers: int | None = None, sv: Pa
     db = fpl_sv.load_sv(sv)
     tmpl, template = rp.template(consts, db, work)
     level = tmpl.base.char["LEVEL"]
-    history, rotation = work / "dungeon-history.json", work / "RotationData.lua"
+    history, rotation = work / "dungeon-history.json", wr.rotation_input(work)
     sessions = rx.history(history, consts)
     lowest = level - MAX_LEVELS_BELOW - ABOVE - LEVEL_GAP
     logs = [rp.log_for(consts, key) for key, session in sorted(sessions.items())
@@ -275,9 +275,7 @@ def auto(work: Path = WORK, runs: int = RUNS, workers: int | None = None, sv: Pa
     if not logs:
         return "No near dungeon run in the history."
     if not rotation.is_file():
-        rotation = work / "previous-rotation.lua"
-        if not rotation.is_file():
-            return "No previous rotation to compare on the first build."
+        return "No previous rotation to compare on the first build."
     target = work / wr.RUN_ORDERS
     # The key holds the installed orders and the template's level and spells, not the files: each save writes a new
     # export and each build a new RotationData.lua, and neither changes the comparison unless these change.
