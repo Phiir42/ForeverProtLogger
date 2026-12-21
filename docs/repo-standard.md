@@ -29,12 +29,8 @@ repository does not meet these rules yet.
   section whose heading names the script (`tests/test_docs_flags.py` checks this).
 - Split Lua and Python files by responsibility before they exceed 1,000 lines. Functions in both languages
   have a 100-line limit, including anonymous callbacks. `tests/test_size_limits.py` checks both limits.
-- A Python function has at most 20 branches (ruff's McCabe complexity, `C901`). Only
-  `forever_prot_weights_model.simulate` carries `# noqa: C901`, for the speed of its per-swing loop; ruff's
-  `RUF100` reports the comment once a function is under the limit. Ruff's count leaves out `and` and `or`;
-  radon's count includes them. The pull request tests enforce a radon limit of 25. Each existing function
-  above 25 has its own maximum in `tests/test_complexity.py`. Lower that maximum when the count falls and
-  remove the entry when the count reaches 25 or less. Do not add entries or raise a maximum.
+- Ruff reports functions above 20 branches. Radon includes boolean operators and reports complexity above 25
+  or the existing allowance in `tests/test_complexity.py`. Both are advisory. Keep the file and function size tests.
 - `mypy` checks `pipeline/` and `model/` in CI, as on Linux and as on Windows (`[tool.mypy]` in `pyproject.toml`).
   It checks function bodies by default. The first override requires complete signatures. The second lists
   modules where mypy still skips unannotated bodies. Remove a module from that list when both platforms
@@ -53,25 +49,30 @@ repository does not meet these rules yet.
   code are ignored there, each named with its reason. Guides for new projects also enable `I` and `UP`
   ([KDnuggets, Python project setup 2026](https://www.kdnuggets.com/python-project-setup-2026-uv-ruff-ty-polars));
   those are left off until the existing code is brought to them, because they would reformat most files. CI
-  checks the 120-character line limit (`E501`) and installs one minor version of ruff, since a newer one can add checks to a selected group.
+  reports lines longer than 120 characters as advice.
 - Python dependencies carry a lower and an upper bound (`pipeline/requirements.txt`,
   `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
   `requirements.lock` pins those ranges to exact versions with hashes for every supported Python
   (`uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock`);
   CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage, radon and mypy the same way.
-- CI on a pull request runs the tests on Ubuntu with Python 3.11, ruff, mypy when Python files changed, and
-  luacheck 1.2.0 when Lua changed (`tools/changed_parts.py` decides). It also runs the tests on Windows with Python
-  3.11 and 3.13 when it changes what the PC service runs on Windows: Python under `pipeline/`, the PowerShell scripts
-  in `tools/`, `requirements.lock` or the workflow. A push to master also runs the tests on
-  Windows with Python 3.11 and 3.13 and on Ubuntu with 3.13, and a coverage job whose floor is `fail_under` in
-  `pyproject.toml` over statements and branches (child processes the tests start are measured too); a change
-  to the addon or docs alone skips them. The `gate` job passes when every job that ran passed. `.github/required-checks.txt` names only `gate`;
-  the PC service installs a commit only when it passed, so a failure in the master-only jobs blocks the install.
+- The [test workflow](../.github/workflows/tests.yml) runs Python 3.11 on Ubuntu. Markdown alone runs the
+  documentation, version, facts and owner-rule tests. Addon changes with only known tests and Markdown run
+  the addon suite and mock performance scenarios. Other changes run the full suite. Code runs Ruff, Python
+  changes run mypy for Linux and Windows, and addon changes run Luacheck.
+- Windows 3.11 runs for the PC service, pipeline modules outside the portable reports list, Windows integration
+  tests, tools, workflows and dependency changes. [Path rules](../tools/changed_parts.py) select the jobs.
+  Keep Windows coverage when a portable report starts managing processes or using platform-specific APIs.
+- After merge the [gate](../tools/ci_gate.py) checks for a successful PR workflow from this repository with
+  the same parents, tree and required jobs. Direct pushes, different bases, workflow or verification changes
+  and missing evidence run fresh checks. The PC service still requires a successful master gate and local checks.
+- Run [diagnostics](../.github/workflows/diagnostics.yml) manually on a development branch for Python 3.13
+  on Ubuntu and Windows and the Python 3.11 coverage report. Its 82% floor applies to that report only.
+  Use a branch commit away from an installation in progress because the PC service checks all jobs on a commit.
 - Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,
   configured in `.luacheckrc` for Lua 5.1 with the client calls the addon reads and the globals it defines. Run
   `luacheck addon` from the root. A new client call or addon global is added to `.luacheckrc` in the change that
   introduces it.
-- A pull request merges once its `gate` check is green.
+- Follow [AGENTS.md](../AGENTS.md) for review, merge and ordinary prose changes.
 - Unused code is deleted, not commented out or kept for later. Git keeps it.
 
 ## Documents

@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+- CI selects documentation, addon or full tests and reuses verified pull request results on matching merges.
+  Windows 3.11 checks platform-sensitive changes. Coverage and Python 3.13 are available on demand.
+  Line length and complexity checks report advice.
+
 - The disagreement analysis prices each pattern over the whole run (`pipeline/run_mana.py`): every pull replayed in
   order, each opening at its recorded mana plus the mana difference the change carries through regeneration and
   your logged mana changes between pulls. That replaces the bounded carry, and the mana a pattern spends is no

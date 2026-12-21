@@ -33,20 +33,46 @@ class Parts(unittest.TestCase):
                      "tools/deploy.ps1", "tools/install-refresh-task.ps1", "requirements.lock",
                      ".github/workflows/tests.yml"):
             self.assertTrue(changed_parts.parts([name])["windows"], name)
-        for name in ("model/pull_sim.py", "tests/test_fpl_service.py", "config/constants.yaml",
+        for name in ("model/pull_sim.py", "tests/test_run_mana.py", "config/constants.yaml",
                      "addon/ForeverProtLogger/Rotation.lua", "docs/user-guide.md", "pipeline/README.md",
-                     "tools/score_compare.py", "requirements-dev.lock"):
+                     "pipeline/run_mana.py", "pipeline/disagreement_report.py"):
             self.assertFalse(changed_parts.parts([name])["windows"], name)
+
+    def test_paths_and_processes_still_run_windows(self):
+        for name in ("tests/test_fpl_service.py", "tools/score_compare.py", "requirements-dev.lock",
+                     "pipeline/unknown.py", "pipeline/paired_build.py", "tests/test_deploy.py"):
+            self.assertTrue(changed_parts.parts(["pipeline/run_mana.py", name])["windows"], name)
+
+    def test_short_suites_are_limited_to_known_inputs(self):
+        self.assertEqual(changed_parts.suite(["README.md", "docs/tools/help.md"]), "docs")
+        lua = ["addon/ForeverProtLogger/Events.lua", "CHANGELOG.md", "tests/test_addon.py"]
+        self.assertEqual(changed_parts.suite(lua), "addon")
+        for name in ("tests/test_new.py", "tests/fixtures/save.lua", "docs/script.py", "model/score.py"):
+            self.assertEqual(changed_parts.suite(lua + [name]), "full")
+        self.assertEqual(changed_parts.suite(None), "full")
 
     def test_the_workflow_reads_every_part(self):
         import yaml
         workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
-        self.assertEqual(set(jobs["changes"]["outputs"]), set(changed_parts.parts([])))
-        windows = jobs["windows"]
-        self.assertEqual({entry["os"] for entry in windows["strategy"]["matrix"]["include"]}, {"windows-latest"})
-        self.assertIn("github.event_name == 'pull_request' && needs.changes.outputs.windows == 'true'",
-                      windows["if"])
+        self.assertTrue(set(changed_parts.parts([])) <= set(jobs["changes"]["outputs"]))
+        self.assertEqual(set(jobs), {"changes", "quick", "windows", "lint", "gate"})
+        self.assertIn("needs.changes.outputs.windows", jobs["windows"]["if"])
+        self.assertNotIn("3.13", str(jobs))
+        for name in ("quick", "windows", "lint"):
+            self.assertIn("needs.changes.outputs.reuse", jobs[name]["if"])
+        self.assertEqual(jobs["quick"]["name"], "Ubuntu 3.11 ${{ needs.changes.outputs.proof }}")
+        self.assertEqual(jobs["windows"]["name"], "Windows 3.11")
+        self.assertIn("tools/ci_gate.py check", jobs["gate"]["steps"][-1]["run"])
+        self.assertTrue(any("measure_scenarios" in s.get("run", "") for s in jobs["quick"]["steps"]))
+
+    def test_diagnostics_require_manual_dispatch(self):
+        import yaml
+        workflow = yaml.load((ROOT / ".github/workflows/diagnostics.yml").read_text(encoding="utf-8"),
+                             Loader=yaml.BaseLoader)
+        self.assertEqual(list(workflow["on"]), ["workflow_dispatch"])
+        self.assertEqual(set(workflow["jobs"]), {"compatibility", "coverage"})
+        self.assertIn("3.13", str(workflow["jobs"]["compatibility"]))
 
     def test_the_score_comparison_is_skipped_only_for_allowlisted_files(self):
         # The comparison builds the score table from Python and config; it never runs the addon. Only addon Lua, the

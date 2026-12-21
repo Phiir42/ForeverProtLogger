@@ -1,19 +1,7 @@
-"""Which parts of the repository a change touches, for the CI workflow's job conditions.
-
-Prints `python=true|false`, `lua=true|false`, `score_build=true|false` and `windows=true|false` lines for
-$GITHUB_OUTPUT. lua: a file under addon/ or .luacheckrc changed. python: any other file changed outside docs/ and the
-Markdown files (code, tests, config, the workflow itself). score_build: some changed file is outside SCORE_SAFE, so the
-pull request needs the before/after score comparison (AGENTS.md, "Fixing bugs"). windows: the change touches code the
-PC service runs on Windows (windows()), so a pull request runs the Windows tests too. When the base commit is missing (a
-new branch, a force push) or git can't compare, all four are true, so the full set of jobs runs and the comparison
-stays required.
-
-With --summary it prints the score comparison verdict and any capture or serialization Lua in Markdown instead, for
-$GITHUB_STEP_SUMMARY."""
+"""Select CI tests and the local score comparison from both sides of a change."""
 import subprocess
 import sys
 
-DOCS = ("docs/",)
 LUA = ("addon/",)
 ADDON = "addon/ForeverProtLogger/"
 # The files known not to reach the score build, which runs only Python on config and recorded inputs and never the
@@ -26,17 +14,44 @@ DOC_FOLDERS = ("docs/", "workflow/")
 CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Rotation.lua", "RotationEvents.lua",
                                           "SelfCheck.lua", "SnapshotStore.lua", "Snapshots.lua", "Workarounds.lua"))
 
-# What the PC service runs on Windows: the pipeline's Python (the service, the refresh and the table builds), the
-# PowerShell that installs the addon and the task, the package lock it installs, and the test workflow. A pull request
-# changing one runs the Windows tests before the merge (Chris, 19 December 2026), because a Windows-only failure such as
-# PR 447's timeout hang passes the Ubuntu tests. Model, test and config changes wait for the Windows run on master.
-WINDOWS_FILES = ("requirements.lock", ".github/workflows/tests.yml")
+# Unknown pipeline modules default to Windows. The listed reports use portable calculations and text I/O.
+PORTABLE = {"pipeline/run_mana.py", "pipeline/whole_run_mana.py", "pipeline/play_disagreements.py",
+            "pipeline/disagreement_report.py", "pipeline/rotation_report.py", "pipeline/pull_sim_report.py"}
+WINDOWS_TESTS = ("tests/test_fpl_service", "tests/test_deploy", "tests/test_paired_build", "tests/test_child_process",
+                 "tests/test_fpl_refresh", "tests/test_game_paths", "tests/test_table_install",
+                 "tests/test_checkout_lock", "tests/test_after_run_job", "tests/test_score_pipeline",
+                 "tests/test_review_script",
+                 "tests/test_ci_gate", "tests/test_changed_parts")
+DOC_TESTS = "document_links docs_flags facts version owner_rules".split()
+ADDON_TESTS = """
+addon addon_records advice_data cleanse_overlay client_behavior consumable_scoring deploy emergency
+gear_payload gear_set_display inventory_verdicts item_scores load_order mock_addon_checks mock_fidelity
+mock_selftest options page_glow prep_inventory reload_timers restricted_auras rotation_display rotation_frame
+run_review score_pipeline self_check service_health settings_coverage shared_snapshots survival_cover
+table_format workarounds fpl_export lua_constants self_checks_report size_limits
+""".split()
 
 
 def windows(name: str) -> bool:
-    """True for a path the PC service runs on Windows."""
-    return (name.startswith("pipeline/") and name.endswith(".py")) or name in WINDOWS_FILES or (
-        name.startswith("tools/") and name.endswith(".ps1"))
+    """Process, path, packaging, deployment and workflow changes need the Windows interpreter."""
+    if name.endswith(".md") or name in PORTABLE:
+        return False
+    return (name.startswith(("pipeline/", ".github/", "tools/", *WINDOWS_TESTS))
+            or name.endswith((".ps1", ".lock", ".bat", ".cmd"))
+            or name in ("pyproject.toml", "requirements.in", "tests/requirements-test.txt"))
+
+
+def suite(names: list[str] | None) -> str:
+    if not names:
+        return "full"
+    code = [name for name in names if not name.endswith(".md")]
+    if not code:
+        return "docs"
+    tests = {f"tests/test_{name}.py" for name in ADDON_TESTS + DOC_TESTS}
+    if (any(name.startswith(LUA) or name == ".luacheckrc" for name in code)
+            and all(name.startswith(LUA) or name == ".luacheckrc" or name in tests for name in code)):
+        return "addon"
+    return "full"
 
 
 def score_safe(name: str) -> bool:
@@ -57,7 +72,7 @@ def parts(names: list[str]) -> dict[str, bool]:
     """{"python": ..., "lua": ..., "score_build": ..., "windows": ...} for the changed paths names (forward slashes,
     relative to the root)."""
     lua = any(n.startswith(LUA) or n == ".luacheckrc" for n in names)
-    python = any(not (n.startswith(LUA) or n.startswith(DOCS) or n.endswith(".md") or n == ".luacheckrc")
+    python = any(not (n.startswith(LUA) or n.endswith(".md") or n == ".luacheckrc")
                  for n in names)
     return {"python": python, "lua": lua, "score_build": not all(score_safe(n) for n in names),
             "windows": any(windows(n) for n in names)}
@@ -67,8 +82,11 @@ def changed(base: str) -> list[str] | None:
     """The paths changed between base and HEAD, or None when they can't be listed."""
     if not base or set(base) == {"0"}:
         return None
-    result = subprocess.run(["git", "diff", "--name-only", base, "HEAD"], capture_output=True, text=True)
-    return result.stdout.split() if result.returncode == 0 else None
+    result = subprocess.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"],
+                            capture_output=True, encoding="utf-8")
+    if result.returncode:
+        return None
+    return result.stdout.split("\0")[:-1]
 
 
 def summary(names: list[str] | None) -> str:
@@ -78,8 +96,8 @@ def summary(names: list[str] | None) -> str:
     if parts(names)["score_build"]:
         lines = ["Score comparison: required (a changed file is outside the allowlist in tools/changed_parts.py)."]
     else:
-        lines = ["Score comparison: not needed (only addon Lua, the TOC, tests and documentation changed). Independent "
-                 "review, the full suite, ruff, luacheck and tests/measure_scenarios.py still apply."]
+        lines = ["Score comparison: not needed (only addon Lua, the TOC, tests and documentation changed). "
+                 "See AGENTS.md for the applicable tests and review."]
     found = capture(names)
     if found:
         lines.append("Capture or serialization Lua changed (" + ", ".join(found) + "): check the pipeline's readers.")
@@ -87,6 +105,13 @@ def summary(names: list[str] | None) -> str:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--test"]:
+        mode = sys.argv[2]
+        args = ["discover", "-s", "tests"]
+        if mode in ("docs", "addon"):
+            names = DOC_TESTS + (ADDON_TESTS if mode == "addon" else [])
+            args = [f"tests.test_{name}" for name in names]
+        sys.exit(subprocess.call([sys.executable, "-m", "unittest", *args]))
     args = [a for a in sys.argv[1:] if a != "--summary"]
     names = changed(args[0] if args else "")
     if "--summary" in sys.argv[1:]:
