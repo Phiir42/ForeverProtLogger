@@ -11,7 +11,7 @@ DOC_FOLDERS = ("docs/", "workflow/")
 # Addon files that write what the PC pipeline reads (snapshots, pulls, self-checks, the rotation's pull records). A
 # change to one is checked against the pipeline's readers (tests/test_fpl_export.py, test_addon_records.py,
 # test_self_checks*.py) as well as the mock tests.
-CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Rotation.lua", "RotationEvents.lua",
+CAPTURE = tuple(ADDON + name for name in ("Events.lua", "Pulls.lua", "Recovery.lua", "Rotation.lua", "RotationEvents.lua",
                                           "SelfCheck.lua", "SnapshotStore.lua", "Snapshots.lua", "Workarounds.lua"))
 
 # Unknown pipeline modules default to Windows. The listed reports use portable calculations and text I/O.
@@ -28,7 +28,7 @@ addon addon_records advice_data cleanse_overlay client_behavior consumable_scori
 gear_payload gear_set_display inventory_verdicts item_scores load_order mock_addon_checks mock_fidelity
 mock_selftest options page_glow prep_inventory reload_timers restricted_auras rotation_display rotation_frame
 run_review score_pipeline self_check service_health settings_coverage shared_snapshots survival_cover
-table_format workarounds fpl_export lua_constants self_checks_report size_limits
+table_format workarounds fpl_export lua_constants self_checks_report size_limits recovery_recording
 """.split()
 
 

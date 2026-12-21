@@ -2,11 +2,19 @@
 
 ## 2026-12-21
 
+- `pipeline/recovery.py` (command `pipeline/recovery_report.py`) scans the combat logs for your and the healer's mana, health and position around each gap
+  between dungeon pulls, splits your mana change into logged gains, casts, regeneration, measured drinking and the
+  rest, and joins the addon's gap records. The refresh writes `recovery.md` and `recovery.json`.
 - Dungeon reports compare recorded player and party threat with replay predictions and report how long
   a rival exceeded the melee threat threshold using measured party readings where available.
 
 ## 0.5.155 (2026-12-21)
 
+- The addon records each gap between pulls (`Recovery.lua`, the pull's `recovery` field): when your and your party's
+  Drink and Food auras began and ended and how they ended (ran out, moved, stopped, combat), moving and standing
+  time, your power update times while drinking, and the highest mana cost `C_Spell.IsSpellUsable` says you can pay,
+  each time it changes. It reads only out of combat, and nothing is shown. The PC's self-check report says whether
+  the client showed these reads.
 - Threat recording saves changes in your and your party's threat and tanking status for each
   readable enemy in the pull. The panel and rotation advice do not use these records.
 

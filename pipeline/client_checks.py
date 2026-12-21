@@ -125,6 +125,37 @@ def _pull_checks(pulls):
     return out
 
 
+def recovery_checks(recorder):
+    """Checks over the newest pulls' between-pull records (Recovery.lua): whether the client showed the auras, the mana
+    ladder, the moving events and the party's auras out of combat. "no data" until a gap is recorded."""
+    recs = [p["recovery"] for p in fpl_sv.as_list(recorder.get("pulls"))[-PULLS:]
+            if isinstance(p, dict) and isinstance(p.get("recovery"), dict)]
+    if not recs:
+        return [("Between-pull records", "no data", "no gap recorded yet (0.5.155 on)")]
+    # A damaged or older record must not stop the refresh: a counter that isn't a number counts as zero.
+    reads = [r["reads"] for r in recs if isinstance(r.get("reads"), dict)]
+
+    def total(key):
+        values = (x.get(key) for x in reads)
+        return sum(fpl_sv.saved_num(v) or 0 for v in values if isinstance(v, (int, float, str)))
+
+    closed = sum(1 for r in recs if r.get("why") == "pull")
+    out = [("Between-pull records", "pass", f"{len(recs)} gaps, {closed} closed by the next pull")]
+    plain, hidden = total("aura_plain"), total("aura_hidden")
+    out.append(("Your auras readable between pulls", "pass" if plain and not hidden else "fail" if hidden else "no data",
+                f"{plain} plain, {hidden} hidden reads"))
+    steps = sum(1 for r in recs if isinstance(r.get("mana"), str) and r["mana"])
+    bad, checked, hidden = total("ladder_bad"), total("ladder_checked"), total("ladder_hidden")
+    out.append(("Mana ladder between pulls", "fail" if bad or (hidden and not steps) else "pass" if steps else "no data",
+                f"{steps} gaps with readings, {checked} full checks, {bad} out of order, {hidden} hidden answers"))
+    moves = total("move_events")
+    out.append(("Moving events between pulls", "pass" if moves else "no data", f"{moves} events"))
+    plain, hidden = total("party_plain"), total("party_hidden")
+    out.append(("Party auras readable between pulls", "pass" if plain and not hidden else "fail" if hidden else "no data",
+                f"{plain} plain, {hidden} hidden reads"))
+    return out
+
+
 def checks(db, recorder, installed):
     """[(name, "pass" | "fail" | "no data", detail)] for the newest session and the newest pulls."""
     out = []
@@ -146,6 +177,7 @@ def checks(db, recorder, installed):
     out.append(("Styled panel attached", "pass" if last.get("view") and not last.get("view_error") else "fail",
                 last.get("view_error") or ("attached" if last.get("view") else "not attached")))
     out += _session_checks(sessions, recorder)
+    out += recovery_checks(recorder)
     pulls = [p for p in fpl_sv.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
     if not pulls:
         out.append(("Panel in pulls", "no data", "no pull since the self-check was installed"))

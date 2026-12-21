@@ -14,6 +14,54 @@ def results(db, recorder=None, installed=INSTALLED):
     return {name: (result, detail) for name, result, detail in sc.checks(db, recorder or {}, installed)}
 
 
+READS = dict(aura_plain=3, aura_hidden=0, party_plain=2, party_hidden=0, ladder_hidden=0, ladder_checked=1,
+             ladder_bad=0, move_events=4)
+CLEAN_GAP = dict(pulls=[dict(start=1, recovery=dict(v=1, why="pull", mana="0 3;2 4", reads=READS))])
+
+
+class RecoveryChecks(unittest.TestCase):
+    def test_no_record_is_no_data(self):
+        self.assertEqual(sc.recovery_checks({"pulls": [{"start": 1}]}), [("Between-pull records", "no data",
+                                                                           "no gap recorded yet (0.5.155 on)")])
+
+    def test_hidden_answers_and_out_of_order_rungs_fail(self):
+        reads = dict(READS, aura_plain=0, aura_hidden=2, ladder_bad=1, party_plain=0, party_hidden=3)
+        out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": {"why": "left", "mana": "0 1",
+                                                                                "reads": reads}}]})}
+        self.assertEqual(out, {"Between-pull records": "pass", "Your auras readable between pulls": "fail",
+                               "Mana ladder between pulls": "fail", "Moving events between pulls": "pass",
+                               "Party auras readable between pulls": "fail"})
+
+    def test_a_ladder_never_read_fails_when_hidden_and_waits_when_absent(self):
+        hidden = dict(READS, ladder_hidden=5)
+        out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": {"mana": "", "reads": hidden}}]})}
+        self.assertEqual(out["Mana ladder between pulls"], "fail")
+        out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": {"mana": "", "reads": READS}}]})}
+        self.assertEqual(out["Mana ladder between pulls"], "no data")
+
+
+    def test_damaged_records_never_raise(self):
+        session = dict(version="0.5.155", view=True, ended=1, blocked=0, errors=0)
+        for rec in ({"reads": [123]}, {"reads": "x"}, {"reads": {"aura_plain": [1], "ladder_bad": {}}},
+                    {"why": [1], "mana": {}, "reads": None}):
+            out = {n: r for n, r, _ in sc.recovery_checks({"pulls": [{"recovery": rec}]})}
+            self.assertEqual(out["Between-pull records"], "pass", rec)
+            sc.checks(dict(self_checks=dict(sessions=[session])), {"pulls": [{"recovery": rec}]}, INSTALLED)
+
+    def test_the_refresh_path_survives_a_damaged_record(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        session = dict(version="0.5.155", view=True, ended=1, blocked=0, errors=0)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(sc, "rotation_db", return_value=dict(self_checks=dict(sessions=[session]))), \
+                mock.patch.object(sc, "installed_state", return_value=INSTALLED):
+            out = Path(d) / "in-game-checks.md"
+            results = sc.refresh("sv", Path(d), out, {"pulls": [{"recovery": {"reads": [123]}}]})
+            self.assertTrue(out.exists())
+            self.assertIn("Between-pull records", [n for n, _, _ in results])
+
+
 class Checks(unittest.TestCase):
     def test_no_session_is_no_data(self):
         self.assertEqual(sc.checks({}, {}, INSTALLED)[0][1], "no data")
@@ -21,7 +69,7 @@ class Checks(unittest.TestCase):
     def test_a_clean_session_and_pulls_pass(self):
         session = dict(version="0.5.112", rotation_data=216, gear_scores=216, view=True, ended=1, blocked=0, errors=0)
         pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0))
-        out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}]))
+        out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}]), recorder=CLEAN_GAP)
         self.assertTrue(all(r == "pass" for r, _ in out.values()), out)
         self.assertIn("mean 0.50 ms, longest 2.50 ms", out["Panel refresh under one frame"][1])
         self.assertNotIn("AdviceData.lua loaded", out)

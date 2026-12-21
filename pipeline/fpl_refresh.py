@@ -33,7 +33,7 @@ from pipeline import build_revision
 from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import write_atomic
-from pipeline import service_health, snapshot_archive
+from pipeline import recovery, service_health, snapshot_archive
 from model import run_rejected
 from pipeline.run_windows import local, runs, slug
 from pipeline import step_cache
@@ -417,6 +417,7 @@ def refresh_calibrations(consts: dict, db: dict, snaps: list[Snapshot], sv: str,
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
+        log.append(recovery.refresh_line(consts, db, WORK, snaps))
         from pipeline import enemy_observations
         try:
             kinds = enemy_observations.refresh(consts, WORK)

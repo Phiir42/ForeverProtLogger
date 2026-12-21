@@ -151,7 +151,7 @@ CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "us
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
              {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat",
-              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s"})
+              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s", "recovery"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})

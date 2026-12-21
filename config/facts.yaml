@@ -500,20 +500,29 @@ facts:
 - id: mana.drink_rates
   fact: A vendor drink restores its tooltip's mana evenly over its length while you sit; the best one a level can
     use gives 10.6 (level 1) to 117.5 (level 45, Morning Glory Dew) mana a second. The combat log records no drink
-    aura and no drink mana, so drinking can't be measured from the logs.
+    aura and no drink mana, so the logs show a drink only as mana rising faster than regeneration; the client shows
+    the Drink and Food auras to the addon out of combat, which records them between pulls (Recovery.lua).
   value: "(level, mana, s): (0, 191, 18), (5, 546, 21), (15, 1046, 24), (25, 1679, 27), (35, 2394, 30), (45, 3525, 30)"
   source: Wowhead Forever
   confidence: C
   evidence: Wowhead Forever item tooltips read 21 December 2026 (nether.wowhead.com/forever/tooltip/item); the Forever
     client's bag tooltip in the addon snapshot confirms Moonberry Juice's 2,394 over 30 s. The buff text gives up to 4%
-    more a second than total over length. No drink aura or drink energize in 46 logs (7 November to 19 December);
-    three failed Drink casts show the client does log the attempt. Conjured Crystal Water (level 55) gives 5,048
-    over 30 s but needs a mage.
+    more a second than total over length. The Drink aura (1135) the addon saw on 12 December reads "Restores 83 mana
+    per second" against the spell's "2,394 mana over 30 sec" (2,394 / 29 = 82.6, so perhaps 29 ticks, unmeasured).
+    No drink aura or drink energize in 46 logs (7 November to 19 December), also not while the log wrote other auras
+    in the seconds the addon first saw Drink 1135 and Food 1127 (12 December 18:20:23-24); none of the three failed
+    Drink casts reported earlier is in the 31 logs of 6 to 20 December. Conjured Crystal Water (level 55) gives 5,048
+    over 30 s but needs a mage. From the log readings alone, 17 of the 1,190 dungeon gaps that don't end at full
+    mana rose more than 30 mana a second above logged gains, costs and regeneration (top five 66 to 100 a second, two
+    of them faster than Moonberry Juice), and the median gap is within 0.1 a second of the model (desktop scan, 21
+    December 2026, parser validation "Recovery between pulls").
   feeds: [pipeline/run_mana.py]
   checks:
     - {at: pipeline/run_mana.py, expr: "VENDOR_DRINKS[-1]", equals: [45, 3525.0, 30.0]}
     - {at: pipeline/run_mana.py, expr: "len(VENDOR_DRINKS)", equals: 6}
-  refit_if: Mana readings rising at another rate while you sit with a drink.
+  refit_if: The addon's drink records (recovery.md) with the log's readings give another rate, or tick times that
+    show fewer than 30 ticks.
+  recipe: pipeline/recovery_report.py
   notes: The pull_alternatives DRINK share (5% of maximum a second) used by the disagreement and whole-run reports is
     about 1.9 times Moonberry Juice and 1.2 times Morning Glory Dew at level 55 (2,975 mana).
 

@@ -1,0 +1,360 @@
+"""pipeline/recovery.py on made-up combat logs and gap records: combat windows and the gaps between them, readings
+at a gap's edges, the healer, logged gains, the mana parts adding up, drinking taken out of an opening once, the
+addon's records parsed (older pulls without one stay missing), the cache, and the report on empty and full data."""
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+from pipeline import recovery as rc
+
+ME = "Player-1-0000000A"
+PRIEST = "Player-1-0000000B"
+MOB = "Creature-0-1-1-1-1001-000000000A"
+ZONE = 'ZONE_CHANGE,1176,"Zul\'Farrak",1'
+
+
+def adv(guid, mana, cap=2000, x=1.0, y=2.0, cost=0, hp=1000):
+    return f"{guid},0000000000000000,{hp},{hp},10,0,100,0,0,0,0,{mana},{cap},{cost},{x},{y},1,0.5,50"
+
+
+def line(sec, body):
+    m, s = divmod(sec, 60)
+    return f"12/13/2026 21:{int(m):02d}:{s:06.3f}-5  {body}\n"
+
+
+def swing(sec, mana, x=1.0):
+    return line(sec, f'SWING_DAMAGE,{MOB},"Mob",0xa48,0x0,{ME},"Me",0x511,0x0,{adv(ME, mana, x=x)},'
+                     f"50,60,-1,1,0,0,0,nil,nil,nil")
+
+
+def cast(sec, who, mana, name="Holy Light", cost=0, x=1.0, cap=2000):
+    return line(sec, f'SPELL_CAST_SUCCESS,{who},"P",0x512,0x0,0000000000000000,nil,0x80000000,0x80000000,'
+                     f'1,"{name}",0x2,{adv(who, mana, cap=cap, cost=cost, x=x)}')
+
+
+def heal(sec, mana):
+    return line(sec, f'SPELL_HEAL,{PRIEST},"Priest",0x512,0x0,{ME},"Me",0x511,0x0,2060,"Greater Heal",0x2,'
+                     f"{adv(PRIEST, mana, cap=3000)},500,500,0,0,nil")
+
+
+def energize(sec, amount, name="Cannibalize", dst=ME):
+    return line(sec, f'SPELL_PERIODIC_ENERGIZE,{ME},"Me",0x511,0x0,{dst},"Me",0x511,0x0,20578,"{name}",0x1,'
+                     f"{adv(ME, 500)},{amount},0,0,2000")
+
+
+def log_text():
+    """Two pulls in Zul'Farrak with a 60 s gap. You end the first pull at 400 mana and open the next at 1,900, with a
+    Cannibalize gain of 200 and a cast in the gap; the priest heals you at the end (1,000) and at the start (2,800)."""
+    return "".join([
+        line(0, ZONE),
+        swing(1, 1000), swing(3, 700), swing(5, 400), heal(5.5, 1000),
+        energize(20, 200), cast(30, ME, 900, name="Blessing of Kings", cost=0, x=5.0),
+        swing(66, 1900), heal(66.5, 2800), swing(68, 1800), swing(70, 1700),
+    ])
+
+
+class Scan(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "WoWCombatLog-121326_210000.txt"
+        self.path.write_text(log_text(), encoding="utf-8")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_one_gap_with_edges_gains_casts_and_healer(self):
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual((g.zone, g.instance, g.healer, g.hostile), ("Zul'Farrak", True, PRIEST, 0))
+        self.assertAlmostEqual(g.seconds, 61.0)
+        a, b = rc.edges(g.you, g.end, g.start)
+        self.assertEqual((a.mana, b.mana), (400, 1900))
+        self.assertEqual(g.gains, {"Cannibalize": 200})
+        self.assertEqual([c[1] for c in g.casts], ["Blessing of Kings"])
+        rate, net, seconds, capped = rc.healer_rate(g)
+        self.assertEqual(net, 1800)
+        self.assertFalse(capped)
+
+    def test_parts_add_up_to_the_change(self):
+        [g] = rc.scan(self.path, ME)
+        for episodes in (None, [], [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")]):
+            parts = rc.gap_parts(g, (20.0, 2.0), episodes)
+            total = (parts["logged"] - parts["costs"] + parts["regeneration"] + (parts["drinking"] or 0)
+                     + parts["other"])
+            self.assertAlmostEqual(total, parts["net"])
+        self.assertIsNone(rc.gap_parts(g, (20.0, 2.0), None)["drinking"])
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["drinking"], 0.0)
+        drank = rc.gap_parts(g, (20.0, 2.0), [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
+        self.assertGreater(drank["drinking"], 0)
+        self.assertEqual(drank["other"], 0)
+
+    def test_casts_in_the_gap_are_paid_for(self):
+        # A 100-mana blessing in the gap and a 150-mana seal just before the first hostile exchange: both are costs
+        # in the gap, and each restarts the five-second rule.
+        text = log_text().replace(cast(30, ME, 900, name="Blessing of Kings", cost=0, x=5.0),
+                                  cast(30, ME, 900, name="Blessing of Kings", cost=100, x=5.0))
+        text = text.replace(swing(66, 1900), cast(65.5, ME, 1900, name="Seal of Fury", cost=150) + swing(66, 1900))
+        self.path.write_text(text, encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        parts = rc.gap_parts(g, (20.0, 2.0), [])
+        self.assertEqual((parts["costs"], parts["net"]), (250, 1500))
+        self.assertLess(parts["regeneration"], rc.regeneration(20.0, 2.0, g.end, g.start, None))
+        total = parts["logged"] - parts["costs"] + parts["regeneration"] + parts["drinking"] + parts["other"]
+        self.assertAlmostEqual(total, parts["net"])
+
+    def test_an_opening_read_from_your_own_cast_counts_its_cost_back(self):
+        at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
+        opener = rc.Reading(20.0, 1750, 2000, 1, 1, 0.0, 0.0, cost=150)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener])
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["net"], 1500)
+        self.assertEqual(rc.gap_parts(g, (20.0, 2.0), [])["open_share"], 0.95)
+
+    def test_a_drink_is_taken_out_of_an_opening_once(self):
+        [g] = rc.scan(self.path, ME)
+        drank = rc.gap_parts(g, (20.0, 2.0), [rc.Episode(0, 1135, "drink", g.end + 10, 30.0, g.end + 40, "finished")])
+        opening = 1900
+        once = rc.without_drinks(opening, drank)
+        self.assertAlmostEqual(once, opening - drank["drinking"])
+        self.assertEqual(rc.without_drinks(opening, rc.gap_parts(g, (20.0, 2.0), [])), opening)
+        self.assertEqual(rc.without_drinks(opening, None), opening)
+
+    def test_a_short_fight_inside_a_gap_is_marked(self):
+        extra = swing(40, 900)
+        text = log_text().replace(cast(30, ME, 900, name="Blessing of Kings", cost=0, x=5.0), extra)
+        self.path.write_text(text, encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual(g.hostile, 1)
+        self.assertEqual(rc.analyse([g], [], [])["rows"], [])
+
+    def test_the_cache_reads_a_log_once(self):
+        root = Path(self.dir.name)
+        first = rc.scan_logs([self.path], ME, root)
+        real = rc.scan
+        rc.scan = lambda *a: self.fail("read again")
+        try:
+            again = rc.scan_logs([self.path], ME, root)
+        finally:
+            rc.scan = real
+        self.assertEqual(len(first[self.path.name]), len(again[self.path.name]))
+        self.assertEqual(again[self.path.name][0].gains, {"Cannibalize": 200})
+
+
+    def test_a_damaged_cache_is_rescanned(self):
+        root = Path(self.dir.name)
+        for bad in ("null", "[]", '{"version": %d, "logs": null}' % rc.SCAN_VERSION,
+                    '{"version": %d, "guid": "%s", "logs": {"%s": {"fingerprint": 1, "gaps": [{}]}}}'
+                    % (rc.SCAN_VERSION, ME, self.path.name),
+                    '{"version": %d, "guid": "%s", "logs": {"gone.txt": {"gaps": [{"x": 1}]}, "w": 3}}'
+                    % (rc.SCAN_VERSION, ME)):
+            (root / rc.CACHE).write_text(bad, encoding="utf8")
+            out = rc.scan_logs([self.path], ME, root)
+            self.assertEqual(list(out), [self.path.name], bad)
+            self.assertEqual(len(out[self.path.name]), 1, bad)
+
+    def test_a_failed_report_never_stops_the_refresh(self):
+        from pipeline import fpl_logs
+        root = Path(self.dir.name)
+        (root / rc.CACHE).write_text('{"version": %d, "logs": {"a": {"gaps": [{}]}}}' % rc.SCAN_VERSION,
+                                     encoding="utf8")
+        real_find, real_refresh = fpl_logs.find_logs, rc.refresh
+        fpl_logs.find_logs = lambda *a: [self.path]
+        try:
+            line = rc.refresh_line({"character": {"guid": ME}}, {"pulls": []}, root, [])
+            self.assertTrue(line.startswith("Updated recovery.md"), line)
+
+            def broken(*a):
+                raise TypeError("damaged")
+            rc.refresh = broken
+            self.assertTrue(rc.refresh_line({}, {}, root, []).startswith("Could not update"))
+        finally:
+            fpl_logs.find_logs, rc.refresh = real_find, real_refresh
+
+    def test_a_log_moved_to_its_archive_name_counts_once(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        moved = self.path.with_name("Archive-" + self.path.name)
+        self.path.rename(moved)
+        out = rc.scan_logs([moved], ME, root)
+        self.assertEqual(sum(len(v) for v in out.values()), 1)
+
+    def test_another_characters_cache_is_dropped(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        self.assertEqual(rc.scan_logs([], PRIEST, root), {})
+
+    def test_the_healers_costs_count_only_between_its_readings(self):
+        # The priest's last reading of the pull is its own 400-mana heal just after the fight; the next reading is
+        # the same 1,000 mana, so the healer gained nothing.
+        text = log_text().replace(heal(5.5, 1000), cast(5.5, PRIEST, 1000, name="Greater Heal", cost=400, cap=3000))
+        text = text.replace(heal(66.5, 2800), heal(66.5, 1000))
+        self.path.write_text(text, encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual(rc.healer_rate(g)[1], 0)
+
+    def test_an_opening_full_before_its_cast_is_capped(self):
+        at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
+        opener = rc.Reading(20.0, 1700, 2000, 1, 1, 0.0, 0.0, cost=300)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener],
+                   healer="h", healer_readings=[at_end, opener])
+        self.assertTrue(rc.gap_parts(g, (20.0, 2.0), [])["capped"])
+        self.assertTrue(rc.healer_rate(g)[3])
+
+    def test_the_healers_gain_before_its_first_reading_of_the_pull_counts(self):
+        # Mana Spring gives the priest 200 just after the next pull's first exchange and before its first reading.
+        spring = line(66.2, f'SPELL_PERIODIC_ENERGIZE,{ME},"Me",0x511,0x0,{PRIEST},"Priest",0x512,0x0,10491,'
+                            f'"Mana Spring",0x8,{adv(ME, 1900)},200,0,0,3000')
+        self.path.write_text(log_text().replace(heal(66.5, 2800), spring + heal(66.5, 2800)), encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual(rc.healer_rate(g)[1], 1600)
+
+    def test_a_cached_gap_with_a_wrong_field_type_is_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        data = json.loads((root / rc.CACHE).read_text(encoding="utf8"))
+        data["logs"][self.path.name]["gaps"][0]["start"] = None
+        data["logs"]["gone.txt"] = {"fingerprint": [1, 2, ME], "gaps": [{**data["logs"][self.path.name]["gaps"][0],
+                                                                         "you": [{"t": "x"}]}]}
+        (root / rc.CACHE).write_text(json.dumps(data), encoding="utf8")
+        out = rc.scan_logs([self.path], ME, root)
+        self.assertEqual(list(out), [self.path.name])
+        self.assertIsInstance(out[self.path.name][0].start, float)
+
+    def test_cached_collections_of_the_wrong_shape_are_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        good = json.loads((root / rc.CACHE).read_text(encoding="utf8"))["logs"][self.path.name]
+        for field, bad in (("gains", None), ("gains", {"x": "y"}), ("casts", [[1]]), ("casts", None),
+                           ("healer_gains", [["a", 1]]), ("healer_costs", 5), ("zone", 3), ("hostile", "1")):
+            entry = json.loads(json.dumps(good))
+            entry["gaps"][0][field] = bad
+            data = {"version": rc.SCAN_VERSION, "guid": ME, "logs": {self.path.name: entry}}
+            (root / rc.CACHE).write_text(json.dumps(data), encoding="utf8")
+            out = rc.scan_logs([self.path], ME, root)
+            self.assertEqual(out[self.path.name][0].gains, {"Cannibalize": 200}, field)
+            rc.gap_parts(out[self.path.name][0], (20.0, 2.0), [])
+
+    def test_a_cache_written_in_another_time_zone_is_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        real_clock, real_scan, calls = rc._clock, rc.scan, []
+        rc._clock = lambda: [real_clock()[0] + 3600, real_clock()[1] + 3600, ["X", "Y"]]
+        rc.scan = lambda *a: calls.append(a) or real_scan(*a)
+        try:
+            rc.scan_logs([self.path], ME, root)
+        finally:
+            rc._clock, rc.scan = real_clock, real_scan
+        self.assertEqual(len(calls), 1)
+
+    def test_a_drink_near_full_mana_is_never_negative(self):
+        at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
+        full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, full])
+        parts = rc.gap_parts(g, (40.0, 2.0), [rc.Episode(0, 1135, "drink", 11.0, 30.0, 20.0, "combat")])
+        self.assertGreaterEqual(parts["drinking"], 0)
+        self.assertLessEqual(rc.without_drinks(2000, parts), 2000)
+
+
+class Regeneration(unittest.TestCase):
+    def test_spirit_waits_for_the_five_second_rule(self):
+        self.assertAlmostEqual(rc.regeneration(20.0, 2.0, 0.0, 10.0, None), 200.0)
+        self.assertAlmostEqual(rc.regeneration(20.0, 2.0, 0.0, 10.0, 0.0), 2.0 * 10 + 18.0 * (10 - 4.6))
+        self.assertEqual(rc.regeneration(20.0, 2.0, 5.0, 5.0, None), 0.0)
+
+
+class AddonRecords(unittest.TestCase):
+    def db(self):
+        rec = {"v": 1, "why": "pull", "ended": 40, "moving_s": 10, "still_s": 30, "moves": "0 1;10 0",
+               "auras": "0 1135 drink 12 30 40 combat 83;1 1135 drink 5 30 35 finished ?;0 1127 food 12 30 40 combat ?",
+               "ticks": "13 14 15", "ladder": "35 60 110", "mana": "0 1;20 2;30 3",
+               "party": "Player-1-0000000B HEALER PRIEST 3000", "reads": {"aura_plain": 4}}
+        return {"pulls": [{"id": 1, "start": 900.0, "stop": 1000.0},
+                          {"id": 2, "start": 1040.0, "stop": 1060.0, "recovery": rec}]}
+
+    def test_older_pulls_have_no_record_and_newer_ones_parse(self):
+        [a] = rc.addon_gaps(self.db())
+        self.assertEqual((a.pull_id, a.why, a.ended), (2, "pull", 1100.0))
+        self.assertEqual([(e.member, e.kind, e.how) for e in a.episodes],
+                         [(0, "drink", "combat"), (1, "drink", "finished"), (0, "food", "combat")])
+        self.assertEqual(a.steps[-1], (1090.0, 3))
+        self.assertEqual(a.ticks, [1073.0, 1074.0, 1075.0])
+        self.assertEqual(rc.drink_seconds(a.episodes, 0), 28.0)
+        self.assertEqual(rc.drink_seconds(a.episodes, 1), 30.0)
+        self.assertEqual(rc._together([e for e in a.episodes if e.member == 0]), True)
+        self.assertEqual(rc._first_ticks([a]), [1.0])
+
+    def test_you_and_the_healer_drinking_at_once_and_the_wait_to_the_pull(self):
+        [a] = rc.addon_gaps(self.db())
+        healer = rc.healer_member(a, PRIEST)
+        self.assertEqual(healer, 1)
+        self.assertIsNone(rc.healer_member(a, "Player-1-00000099"))
+        # You drank 1072 to 1100 (cut by combat), the healer 1065 to 1095.
+        self.assertEqual(rc.overlap(a.episodes, 0, healer), 23.0)
+        self.assertEqual(rc.drink_to_pull(a.episodes, healer, 1100.0), 5.0)
+        self.assertEqual(rc.drink_to_pull(a.episodes, 0, 1100.0), 0.0)
+        self.assertIsNone(rc.drink_to_pull(a.episodes, 3, 1100.0))
+
+    def test_the_addons_standing_share_uses_its_own_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "WoWCombatLog-121326_210000.txt"
+            path.write_text(log_text(), encoding="utf-8")
+            gaps = rc.scan(path, ME)
+        db = self.db()
+        db["pulls"][1]["stop"] = gaps[0].end
+        [row] = rc.analyse(gaps, rc.addon_gaps(db), [])["rows"]
+        self.assertEqual(row["still_addon"], 0.75)
+
+    def test_damaged_reads_and_unfinished_records(self):
+        db = self.db()
+        db["pulls"][1]["recovery"]["reads"] = [123]
+        [a] = rc.addon_gaps(db)
+        self.assertEqual(a.reads, {})
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "WoWCombatLog-121326_210000.txt"
+            path.write_text(log_text(), encoding="utf-8")
+            gaps = rc.scan(path, ME)
+        db["pulls"][1]["stop"] = gaps[0].end
+        db["pulls"][1]["recovery"] = {"v": 1, "why": "open"}
+        [row] = rc.analyse(gaps, rc.addon_gaps(db), [])["rows"]
+        self.assertIsNone(row["parts"]["drinking"])
+        self.assertIsNone(row["drink_s"])
+
+    def test_eating_and_drinking_together_counts_gaps(self):
+        eps = [rc.Episode(0, 1, "both", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 25, 30, 40, "stopped")]
+        gap = rc.AddonGap(1, 0.0, "pull", 50.0, None, None, [], eps, [], [], [], [], {})
+        self.assertIn("Eating and drinking at once: 1 gaps", rc.report({"rows": [], "addon": [rc.asdict(gap)]}))
+
+    def test_records_outside_dungeon_gaps_are_counted_apart(self):
+        result = rc.analyse([], rc.addon_gaps(self.db()), [])
+        self.assertEqual((result["addon"], result["addon_other"]), ([], 1))
+        self.assertIn("1 record outside", rc.report(result))
+
+    def test_overlapping_drinks_count_once(self):
+        eps = [rc.Episode(0, 1, "drink", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 10, 30, 25, "stopped")]
+        healer = [rc.Episode(1, 1, "drink", 0, 30, 25, "stopped")]
+        self.assertEqual(rc.overlap(eps + healer, 0, 1), 25)
+        self.assertEqual(rc.drink_seconds(eps), 25)
+        self.assertEqual(rc.drink_seconds(eps, since=5, until=15), 10)
+
+
+class Report(unittest.TestCase):
+    def test_empty_and_full(self):
+        text = rc.report({"rows": [], "addon": []})
+        self.assertIn("No record in a dungeon gap yet", text)
+        self.assertIn("no data", text)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "WoWCombatLog-121326_210000.txt"
+            path.write_text(log_text(), encoding="utf-8")
+            gaps = rc.scan(path, ME)
+        db = AddonRecords().db()
+        db["pulls"][1]["stop"] = gaps[0].end
+        result = rc.analyse(gaps, rc.addon_gaps(db), [])
+        self.assertEqual(result["rows"][0]["addon"], 2)
+        text = rc.report(result)
+        self.assertIn("Your episodes: 2", text)
+        self.assertNotIn("nan", text)
+        self.assertFalse(math.isnan(result["rows"][0]["seconds"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
