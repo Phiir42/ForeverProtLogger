@@ -34,7 +34,9 @@ Open from `pipeline/mana_error.py` ([parser validation](../docs/parser-validatio
 internal cooldown against block timing is the untested suspect); regeneration is +22 a pull high on single bosses,
 unexplained; the ledger books Lay on Hands' drain as a logged change, which cancels against "other modeled" and hides
 nothing but reads oddly. Wailing Caverns of 7 November carries -112 mana on the replay's own mana since its
-Judgements under Seal of Righteousness go out; the anchored comparisons don't use that carry.
+Judgements under Seal of Righteousness go out; the anchored comparisons don't use that carry. Codex suggestion 3 on
+PR 461: when a Holy Strike refund is cut short by a nearly full bar, `mana_error.sim_ledger` can book later Sanctified
+Judgement mana as Shield Specialization; tracking the refund actually credited would keep the parts apart.
 
 ## Tooltips without their spell text, 20 December 2026
 

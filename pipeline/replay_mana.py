@@ -33,6 +33,13 @@ def own_wisdom_windows(trace):
     return tuple(windows)
 
 
+def fixed_setup(setup):
+    """The setup of the fixed-return replay: no Shield Specialization refund, Wisdom return or Sanctified Judgement
+    roll, because its encounter copies every return the log shows (recorded_mana_events with fixed)."""
+    return replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0, wisdom_judged_mana=0,
+                   judgement_return=(0.0, 0.0))
+
+
 def _modeled_gains(trace, setup, fixed):
     # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana and
     # Sanctified Judgement's where the setup rolls it (with_saved_talents). A Judgement of Wisdom return while none

@@ -7,6 +7,7 @@ from dataclasses import replace
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
 from model import pull_sim as ps
 from pipeline import pull_replay as report
+from pipeline import replay_mana
 from test_pull_sim import SPELLS, mobs, one, setup
 
 WISDOM_SPELLS = dict(SPELLS, **{ps.WISDOM: ps.Spell(cost=153)})
@@ -162,6 +163,18 @@ class RecordedWindows(unittest.TestCase):
                                   dict(t=70.0, name=jow, event="refresh", target="b", duration=40)])
         windows = sorted(report.own_wisdom_windows(trace))
         self.assertEqual(windows, [(0.0, 10.0), (20.0, 60.0), (70.0, 110.0)])
+
+
+class FixedReturnsTest(unittest.TestCase):
+    """The fixed-return replay (pull_replay.validate) copies every logged return, so it rolls none of its own."""
+
+    def test_the_fixed_setup_rolls_no_return_the_log_already_gives(self):
+        s = replace(setup(char=dict(MANA=2000)), judgement_return=(0.66, 0.4), wisdom_seal_mana=71,
+                    wisdom_judged_mana=46)
+        fixed = replay_mana.fixed_setup(s)
+        self.assertEqual(fixed.judgement_return, (0.0, 0.0))
+        self.assertEqual((fixed.wisdom_seal_mana, fixed.wisdom_judged_mana), (0, 0))
+        self.assertEqual(fixed.values["SS_REFUND"], 0)
 
 
 if __name__ == "__main__":

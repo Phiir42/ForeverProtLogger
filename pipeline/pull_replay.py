@@ -893,8 +893,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         lowest = trial_lowest_stats(results)
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
-        fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,
-                              wisdom_judged_mana=0)
+        fixed_setup = replay_mana.fixed_setup(setup)
         fixed_encounter = replace(encounter, mana_events=recorded_mana_events(trace, setup, fixed=True))
         fixed = ps.Pull(fixed_setup, fixed_encounter, start, casts=row["casts"], seed=seed).run()
         issues = cast_issues(results)
