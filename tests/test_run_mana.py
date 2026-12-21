@@ -202,6 +202,30 @@ class EffectTest(unittest.TestCase):
         self.assertGreater(cr.fit_outside(links, cr.gap_check(links))[0], 0.0)
         self.assertEqual(rm.Chain([a, b], links).outside, (0.0, 0.0))
 
+    def test_a_drink_carries_forward_to_the_next_opening(self):
+        """Drinking the first short opening up to the reserve leaves that mana for the next pull, so a second opening
+        at the same shortfall needs no more drinking (Codex review of PR 460: the sum of opening shortfalls counted
+        one deficit twice)."""
+        cases = [case("2026-12-18T19:40:00", 900.0, []), case("2026-12-18T19:40:13", 200.0, []),
+                 case("2026-12-18T19:40:26", 200.0, [])]
+        top = cases[0].setup.char["MANA"]
+        row = [rm.Opened(open=o, wait=0.0, measures={}, carry=None) for o in (900.0, 200.0, 200.0)]
+        need = (rm.RESERVE * top - 200.0) / (rm.DRINK * top)
+        self.assertAlmostEqual(rm._drink_need(row, cases, first={0}), need)
+        cases.append(case("2026-12-18T19:40:39", 200.0, []))
+        row.append(rm.Opened(open=200.0, wait=0.0, measures={}, carry=None))
+        # a run that starts at pull 2 opens as recorded without a drink, and nothing carries past it into pull 3
+        self.assertAlmostEqual(rm._drink_need(row, cases, first={0, 2}), 2 * need)
+
+    def test_survival_stays_unavailable_without_a_modeled_healer(self):
+        """A run whose pulls carry no survival measure reports None, not a cost of zero (Codex review of PR 460)."""
+        cases = [case("2026-12-18T19:40:00", 600.0, CASTS)]
+        m = dict(taken=0.0, threat=0.0, dealt=0.0, skipped=0, delayed=0, survival=None, died=False, seconds=12.0,
+                 lowest=None)
+        row = [rm.Opened(open=600.0, wait=0.0, measures=m, carry=None)]
+        self.assertIsNone(rm.totals([row], cases)[0]["survival"])
+        self.assertEqual(rm.paired(rm.totals([row], cases), rm.totals([row], cases), "survival"), (None, None))
+
     def test_paired_noise_and_missing_measures(self):
         a = [dict(x=1.0), dict(x=3.0)]
         b = [dict(x=0.0), dict(x=0.0)]

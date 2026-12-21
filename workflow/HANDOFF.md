@@ -16,7 +16,10 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
   (the three Sunken Temple Seal of Fury patterns are "better as you played" on that basis while the advice as a whole
   wins the run). Re-planning your later casts around the new mana would close it. Pull lengths stay as recorded, and
   the drinking rate (5% of maximum a second up to 40%) is an assumption. The absolute carry drifts 30 to 505 mana from
-  the log's openings over a run; the anchored difference assumes both chains share that drift.
+  the log's openings over a run; the anchored difference assumes both chains share that drift. A pattern's drinking
+  seconds are an estimate that carries each drink's mana to the next pull; the drinking replay is measured only for
+  the advice as a whole. Open from the Codex review of PR 460: the whole-run lowest health counts pulls where you cast
+  something, while `play_disagreements.engaged` also counts pulls with only incoming damage or melee swings.
 - Merged with one open review failure (review 9, Chris's 20 December decision to merge when the remaining failures
   need the job's own files damaged by hand): if a run's disagreement file is deleted or truncated after a job that
   analysed it ended and before the watcher's next look, the watcher treats the returning work as the work that job

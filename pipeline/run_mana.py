@@ -197,13 +197,15 @@ def totals(played, cases, pulls=None):
     for row in played:
         t: dict[str, float] = dict(survival=0.0, taken=0.0, threat=0.0, dealt=0.0, deaths=0, skipped=0, delayed=0,
                                    wait=0.0, low=0, empty=0, time=0.0)
-        lows = []
+        lows, rated = [], False
         for i in pulls:
             o, top = row[i], cases[i].setup.char["MANA"]
             m = o.measures
             for key in ("taken", "threat", "dealt", "skipped", "delayed"):
                 t[key] += m[key]
-            t["survival"] += m["survival"] or 0.0
+            if m["survival"] is not None:
+                t["survival"] += m["survival"]
+                rated = True
             t["deaths"] += m["died"]
             t["wait"] += o.wait
             t["time"] += m["seconds"] + o.wait
@@ -211,7 +213,8 @@ def totals(played, cases, pulls=None):
             t["empty"] += o.open < 1.0
             if m["lowest"] is not None and cases[i].casts:
                 lows.append(m["lowest"])
-        out.append(dict(t, lowest=statistics.fmean(lows) if lows else None, least=min(lows) if lows else None))
+        out.append(dict(t, survival=t["survival"] if rated else None, lowest=statistics.fmean(lows) if lows else None,
+                        least=min(lows) if lows else None))
     return out
 
 
@@ -238,12 +241,12 @@ def touched(played, base):
     return out
 
 
-def effect(played, base, cases, own):
+def effect(played, base, cases, own, first=None):
     """A changed chain against the base chain over the whole run: the change in each measure summed over the pulls
     it touched, two standard errors over paired trials, the base's totals over those pulls, the part on later pulls
     (outside `own`, the pulls the change was made in), the change in pulls opened under LOW_MANA or empty, in casts
-    skipped for mana and in drinking seconds a drinking player would have needed (each opening's shortfall from
-    RESERVE at DRINK, without carrying the drink forward), and the change in threat by source summed over the run.
+    skipped for mana and in drinking seconds a drinking player would have needed (_drink_need; `first`: the
+    chain's run starts, by default the first pull), and the change in threat by source summed over the run.
     Lowest health is the changes over the touched pulls summed and divided by the pulls in `own`, so a survival
     effect on later pulls adds to it at the scale of the pattern's own pulls."""
     pulls = touched(played, base)
@@ -261,7 +264,9 @@ def effect(played, base, cases, own):
             for s in set(row[i].by_source) | set(brow[i].by_source):
                 sources[s] = sources.get(s, 0.0) + (row[i].by_source.get(s, 0.0) - brow[i].by_source.get(s, 0.0))
     n = max(1, len(played))
-    shortfall = statistics.fmean(_drink_need(row, cases) - _drink_need(brow, cases) for row, brow in zip(played, base))
+    first = {0} if first is None else first
+    shortfall = statistics.fmean(_drink_need(row, cases, first) - _drink_need(brow, cases, first)
+                                 for row, brow in zip(played, base))
     return dict(pulls=len(pulls), later=len(later), effect=_rounded(eff), noise=_rounded(noise),
                 base={k: _round(mean_of(b, k)) for k in ("survival", "lowest", "taken", "threat", "dealt")},
                 later_effect={k: _round(paired(la, lb, k)[0]) for k in ("survival", "taken", "threat")},
@@ -284,9 +289,22 @@ def _lowest_change(played, base, cases, pulls, own):
     return paired(per_trial, [dict(x=0.0)] * len(per_trial), "x")
 
 
-def _drink_need(row, cases):
-    """Seconds a drinking player would have spent topping each opening of the chain up to RESERVE at DRINK."""
-    return sum(max(0.0, RESERVE - o.open / c.setup.char["MANA"]) / DRINK for o, c in zip(row, cases))
+def _drink_need(row, cases, first):
+    """Seconds a drinking player would have spent topping the openings of the chain up to RESERVE at DRINK. The mana
+    a drink adds is carried to the next opening (within maximum mana) until a run starts again (`first`), where the
+    pull opens as recorded and nobody drinks, as in Chain.opening. The carried mana assumes the pull spends the same
+    after the drink, so it is an estimate; the drinking replay (Chain.play with drink) is the measurement."""
+    total = extra = 0.0
+    for i, (o, c) in enumerate(zip(row, cases)):
+        if i in first:
+            extra = 0.0
+            continue
+        top = c.setup.char["MANA"]
+        mana = min(top, o.open + extra)
+        need = max(0.0, RESERVE * top - mana)
+        total += need / (DRINK * top)
+        extra = mana + need - o.open
+    return total
 
 
 def _round(v, places=4):

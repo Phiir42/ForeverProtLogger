@@ -651,7 +651,8 @@ def run_effects(chain, base, cases, analysed):
     for i, ((_, band), (_, pull_edits)) in enumerate(zip(cases, analysed)):
         for key, casts in pull_edits.items():
             edits[(band, key)][i] = casts
-    return {name: rm.effect(chain.play(casts=by_pull, base=base, anchor=base), base, chain.cases, set(by_pull))
+    return {name: rm.effect(chain.play(casts=by_pull, base=base, anchor=base), base, chain.cases, set(by_pull),
+                            chain.first)
             for name, by_pull in edits.items()}
 
 

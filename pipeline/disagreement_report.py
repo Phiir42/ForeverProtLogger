@@ -241,9 +241,10 @@ def _evidence(item, doc):
             out.append(f"Carried through the run, it changes the pulls you open under {pd.LOW_MANA:.0%} mana by "
                        f"{low:+.1f} and those you open empty by {empty:+.1f} per trial.")
         if abs(run.get("drink_s") or 0.0) >= 1:
-            out.append(f"A player who drinks every opening up to {pd.rm.RESERVE:.0%} would drink "
+            out.append(f"A player who drinks every opening up to {pd.rm.RESERVE:.0%} would drink about "
                        f"{run['drink_s']:+.0f} s more over the run (at {pd.rm.DRINK:.0%} of maximum a second, an "
-                       "assumption); the figures above assume no drinking, as you play.")
+                       "assumption, with each drink's mana carried to the next pull); the figures above assume no "
+                       "drinking, as you play.")
     if abs(item.get("skipped", 0.0)) >= 0.05 or abs(item.get("delayed", 0.0)) >= 0.05:
         out.append(f"Against the replay of your casts, the change makes {item['skipped']:+.1f} casts skip and "
                    f"{item['delayed']:+.1f} wait for mana or a seal over those pulls; the difference above includes "

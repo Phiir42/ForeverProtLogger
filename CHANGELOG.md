@@ -12,6 +12,8 @@
   every recorded run.
 - A replayed Judgement whose seal the mana delayed or skipped waits for a seal, and is skipped without one, in the
   replays that cast only what the mana pays for.
+- A pattern's extra drinking seconds carry each drink's mana to the next pull instead of adding every opening's
+  shortfall, and a run without a modeled healer shows its survival cost as unavailable rather than zero.
 
 - The refresh watcher can send a saved character and logs to a paired PC for table builds and after-run reports.
   Both services still install their own tested code. Pairing is off until configured.

@@ -311,7 +311,7 @@ class ReportTest(unittest.TestCase):
         for words in ("The advice against your casts over the whole run", "No drinking:", "Drinking:",
                       "| Threat | 50,000 | +900 ± 400 | +900 ± 400 |", "Run time, pulls and drinking (s)",
                       "open the 7 pulls after each run's first -188 mana", "Over the whole run, your mana carried",
-                      "of the 7 pulls it changed, 3 of them later pulls", "would drink +12 s more",
+                      "of the 7 pulls it changed, 3 of them later pulls", "would drink about +12 s more",
                       "changes the pulls you open under 30% mana by +1.5", pd.BETTER_YOURS,
                       "| +6% | -5% | +0% | +0.0 pts |"):
             self.assertIn(words, text)
