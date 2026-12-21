@@ -983,6 +983,14 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_a_carried_seal_the_model_gives_no_effect_is_the_opening_seal(self):
+        """A pull that opens under Seal of Righteousness judges it: the recorded Judgement goes out (the 7 November
+        Wailing Caverns run judged twice in a pull with no seal cast)."""
+        tr = trace()
+        tr["carry_in"]["auras"] = [dict(name="Seal of Righteousness", remaining=20.0)]
+        _, _, start, _, _ = report.recorded_pull(tr, CONDITIONS, setup(), {20922: ps.GROUND})
+        self.assertEqual((start.seal, start.seal_left), ("Seal of Righteousness", 20.0))
+
     def test_rallying_cry_requires_both_sheet_and_opening_buff_evidence(self):
         sheet = setup()
         snap = dict(time=10, auras=[dict(spell_id=22888)],

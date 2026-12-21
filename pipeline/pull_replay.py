@@ -564,7 +564,8 @@ def _replay_start(trace, cond, setup, ids, modeled, last_ground):
     """ps.Start from the pull's carried-in auras, cooldowns and mana for recorded_pull."""
     carry = trace["carry_in"]
     auras = {a["name"]: a for a in carry["auras"]}
-    seal = next((name for name in auras if name in ps.SEALS), None)
+    # A seal the model gives no effect (Seal of Righteousness) still stands as the seal a Judgement judges.
+    seal = next((name for name in auras if name in ps.SEALS or name.startswith("Seal of ")), None)
     shield = auras.get(SHIELD) or {}
     redoubt = auras.get("Redoubt") or {}
     refund = carry["last_mana_gains"].get("Shield Specialization")
