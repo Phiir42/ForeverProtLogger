@@ -1,6 +1,7 @@
 """pipeline/recovery.py on made-up combat logs and gap records: combat windows and the gaps between them, readings
 at a gap's edges, the healer, logged gains, the mana parts adding up, drinking taken out of an opening once, the
 addon's records parsed (older pulls without one stay missing), the cache, and the report on empty and full data."""
+import json
 import math
 import tempfile
 import unittest
@@ -191,6 +192,34 @@ class Scan(unittest.TestCase):
         [g] = rc.scan(self.path, ME)
         self.assertEqual(rc.healer_rate(g)[1], 0)
 
+    def test_an_opening_full_before_its_cast_is_capped(self):
+        at_end = rc.Reading(10.0, 400, 2000, 1, 1, 0.0, 0.0)
+        opener = rc.Reading(20.0, 1700, 2000, 1, 1, 0.0, 0.0, cost=300)
+        g = rc.Gap(log="x", zone="z", instance=True, end=10.0, start=20.0, pull_before=5.0, you=[at_end, opener],
+                   healer="h", healer_readings=[at_end, opener])
+        self.assertTrue(rc.gap_parts(g, (20.0, 2.0), [])["capped"])
+        self.assertTrue(rc.healer_rate(g)[3])
+
+    def test_the_healers_gain_before_its_first_reading_of_the_pull_counts(self):
+        # Mana Spring gives the priest 200 just after the next pull's first exchange and before its first reading.
+        spring = line(66.2, f'SPELL_PERIODIC_ENERGIZE,{ME},"Me",0x511,0x0,{PRIEST},"Priest",0x512,0x0,10491,'
+                            f'"Mana Spring",0x8,{adv(ME, 1900)},200,0,0,3000')
+        self.path.write_text(log_text().replace(heal(66.5, 2800), spring + heal(66.5, 2800)), encoding="utf-8")
+        [g] = rc.scan(self.path, ME)
+        self.assertEqual(rc.healer_rate(g)[1], 1600)
+
+    def test_a_cached_gap_with_a_wrong_field_type_is_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        data = json.loads((root / rc.CACHE).read_text(encoding="utf8"))
+        data["logs"][self.path.name]["gaps"][0]["start"] = None
+        data["logs"]["gone.txt"] = {"fingerprint": [1, 2, ME], "gaps": [{**data["logs"][self.path.name]["gaps"][0],
+                                                                         "you": [{"t": "x"}]}]}
+        (root / rc.CACHE).write_text(json.dumps(data), encoding="utf8")
+        out = rc.scan_logs([self.path], ME, root)
+        self.assertEqual(list(out), [self.path.name])
+        self.assertIsInstance(out[self.path.name][0].start, float)
+
     def test_a_drink_near_full_mana_is_never_negative(self):
         at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
         full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
@@ -238,6 +267,16 @@ class AddonRecords(unittest.TestCase):
         self.assertEqual(rc.drink_to_pull(a.episodes, healer, 1100.0), 5.0)
         self.assertEqual(rc.drink_to_pull(a.episodes, 0, 1100.0), 0.0)
         self.assertIsNone(rc.drink_to_pull(a.episodes, 3, 1100.0))
+
+    def test_the_addons_standing_share_uses_its_own_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "WoWCombatLog-121326_210000.txt"
+            path.write_text(log_text(), encoding="utf-8")
+            gaps = rc.scan(path, ME)
+        db = self.db()
+        db["pulls"][1]["stop"] = gaps[0].end
+        [row] = rc.analyse(gaps, rc.addon_gaps(db), [])["rows"]
+        self.assertEqual(row["still_addon"], 0.75)
 
     def test_records_outside_dungeon_gaps_are_counted_apart(self):
         result = rc.analyse([], rc.addon_gaps(self.db()), [])

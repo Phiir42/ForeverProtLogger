@@ -42,7 +42,8 @@ C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
 end
 local exists, guid = UnitExists, UnitGUID
 UnitExists = function(unit) if unit == "party1" then return TestParty end return exists(unit) end
-UnitGUID = function(unit) if unit == "party1" then return TestParty and "Player-1-00000001" or nil end return guid(unit) end
+TestPartyGuid = "Player-1-00000001"
+UnitGUID = function(unit) if unit == "party1" then return TestParty and TestPartyGuid or nil end return guid(unit) end
 UnitGroupRolesAssigned = function(unit) if unit == "party1" then return "HEALER" end return "TANK" end
 """
 
@@ -283,6 +284,24 @@ class Party(unittest.TestCase):
         [ep] = episodes(rec)
         self.assertEqual((ep["member"], ep["id"], ep["how"]), (1, DRINK, "stopped"))
         self.assertAlmostEqual(ep["stop"] - ep["start"], 10, delta=0.1)
+
+    def test_a_new_player_in_the_slot_is_not_the_old_members_drink(self):
+        g = game()
+        g.G.TestParty = True
+        pull(g)
+        g.advance(1)
+        g.lua.execute("PartyAuras[1] = { name = 'Drink', spellId = 1135, duration = 30, applied = GetTime() }")
+        g.fire("UNIT_AURA", "party1", {"isFullUpdate": True})
+        g.advance(5)
+        g.lua.execute("TestPartyGuid = 'Player-1-00000002'")
+        g.lua.execute("PartyAuras[1] = { name = 'Drink', spellId = 1135, duration = 30, applied = GetTime() }")
+        g.fire("UNIT_AURA", "party1", {"isFullUpdate": True})
+        g.advance(10)
+        pull(g)
+        rec = record(g, 2)
+        [ep] = episodes(rec)
+        self.assertEqual((ep["member"], ep["how"]), (1, "left"))
+        self.assertAlmostEqual(ep["stop"] - ep["start"], 5, delta=0.1)
 
     def test_party_auras_of_strangers_are_ignored(self):
         g = game()

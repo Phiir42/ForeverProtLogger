@@ -405,6 +405,15 @@ Ev.on("UNIT_AURA", function(_, unit)
         if member == 0 then
             scanPlayer(g, t)
         else
+            -- Another player in the slot is not this member: close the member's episodes and stop following the slot.
+            local m = g.party[member]
+            local now = plainText(U.get("UnitGUID", unit))
+            if m.guid ~= "?" and now ~= m.guid then
+                for key, ep in pairs(g.open[member] or {}) do closeEpisode(g, ep, t, "left"); g.open[member][key] = nil end
+                g.partyIndex[unit] = nil
+                g.reads.party_changed = (g.reads.party_changed or 0) + 1
+                return
+            end
             local found = Rec.scanUnit(unit, GetTime(), g.reads)
             if found then Rec.update(g, member, found, t) end
         end

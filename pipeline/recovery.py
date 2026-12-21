@@ -41,7 +41,7 @@ from pipeline.generated import write_atomic
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 CACHE = "recovery-history.json"
 # Bump when the scan's rows change; cached logs are read again.
-SCAN_VERSION = 3
+SCAN_VERSION = 4
 # Seconds between two hostile exchanges involving you that end a combat window (constants.yaml pulls.gap_s, the
 # parser's rule), and the shortest window counted as a pull (pulls.min_pull_s). Shorter windows still mark combat.
 GAP_S, MIN_PULL_S = 5.0, 3.0
@@ -185,16 +185,15 @@ def scan(path, guid):
         if gap.healer:
             gap.healer_readings = [r for r in readings[gap.healer] if lo <= r.t <= hi]
         for t, dst, name, amount in gains:
-            if gap.end < t < gap.start:
-                if dst == guid:
-                    gap.gains[name] = gap.gains.get(name, 0) + amount
-                elif dst == gap.healer:
-                    gap.healer_gains.append((t, amount))
+            if dst == guid and gap.end < t < gap.start:
+                gap.gains[name] = gap.gains.get(name, 0) + amount
+            elif dst == gap.healer and lo < t < hi:     # healer_rate keeps those between its two readings
+                gap.healer_gains.append((t, amount))
         gap.casts = [c for c in casts[guid] if gap.end < c[0] < gap.start]
         spends = [t for t, _, cost in casts[guid] if cost > 0 and t <= gap.end]
         gap.last_spend = spends[-1] if spends else None
         if gap.healer:
-            gap.healer_costs = [(t, c) for t, _, c in casts[gap.healer] if gap.end < t < gap.start + EDGE_S]
+            gap.healer_costs = [(t, c) for t, _, c in casts[gap.healer] if lo < t < hi]
         out.append(gap)
     # Short fights between two pulls: counted; analyse() leaves such gaps out.
     for gap in out:
@@ -366,7 +365,7 @@ def gap_parts(gap, rates, episodes=()):
         drinking = max(0.0, rest) if seen > 0 else 0.0
     other = rest - (drinking or 0.0)
     return dict(net=net, logged=logged, costs=costs, regeneration=regen, drinking=drinking, other=other,
-                capped=b.mana >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.before_cast / b.mana_max,
+                capped=b.before_cast >= (b.mana_max or math.inf), seconds=b.t - a.t, open_share=b.before_cast / b.mana_max,
                 end_share=a.mana / a.mana_max)
 
 
@@ -390,7 +389,7 @@ def healer_rate(gap):
     gains = sum(n for t, n in gap.healer_gains if a.t < t < b.t)
     costs = sum(c for t, c in gap.healer_costs if a.t < t < b.t)
     net = b.before_cast - a.mana - gains + costs
-    return net / (b.t - a.t), net, b.t - a.t, b.mana >= (b.mana_max or math.inf)
+    return net / (b.t - a.t), net, b.t - a.t, b.before_cast >= (b.mana_max or math.inf)
 
 
 def still_share(readings):
@@ -415,10 +414,29 @@ def _gap_json(g):
     return d
 
 
+def _number(v, optional=False):
+    if (v is None and optional) or (isinstance(v, (int, float)) and not isinstance(v, bool)):
+        return v
+    raise ValueError(f"not a number: {v!r}")
+
+
+def _cached_reading(d):
+    r = Reading(**d)
+    _number(r.t)
+    for v in (r.mana, r.mana_max, r.hp, r.hp_max, r.x, r.y):
+        _number(v, optional=True)
+    _number(r.cost)
+    return r
+
+
 def _gap_from(d):
+    """A cached Gap, or ValueError/TypeError when a field has the wrong type."""
     d = dict(d)
-    d["you"] = [Reading(**r) for r in d.get("you", [])]
-    d["healer_readings"] = [Reading(**r) for r in d.get("healer_readings", [])]
+    for k in ("end", "start", "pull_before"):
+        _number(d.get(k))
+    _number(d.get("last_spend"), optional=True)
+    d["you"] = [_cached_reading(r) for r in d.get("you", [])]
+    d["healer_readings"] = [_cached_reading(r) for r in d.get("healer_readings", [])]
     d["casts"] = [tuple(c) for c in d.get("casts", [])]
     d["healer_gains"] = [tuple(c) for c in d.get("healer_gains", [])]
     d["healer_costs"] = [tuple(c) for c in d.get("healer_costs", [])]
@@ -523,6 +541,13 @@ def match(addon, gaps, tolerance=3.0):
     return out
 
 
+def _still_addon(a):
+    """Share of the addon's own record standing (moving and standing seconds cover the same interval), or None."""
+    if a is None or a.still_s is None or a.moving_s is None or a.still_s + a.moving_s <= 0:
+        return None
+    return a.still_s / (a.still_s + a.moving_s)
+
+
 def analyse(gaps, addon, snaps):
     """The cumulative measures over dungeon gaps, as a dict the report and later simulations read."""
     gaps = [g for g in gaps if g.instance and g.hostile == 0]
@@ -545,6 +570,7 @@ def analyse(gaps, addon, snaps):
                          healer_drink_to_pull=(drink_to_pull(a.episodes, healer_member(a, g.healer), g.start)
                                                if a and healer_member(a, g.healer) else None),
                          moving_s=a.moving_s if a else None, still_s=a.still_s if a else None,
+                         still_addon=_still_addon(a),
                          rate=(rates[0] if rates else None)))
     # Drinking summaries cover the records matched to a dungeon gap; the rest (outdoors, unmatched) are only counted.
     kept = [a for a in addon if any(m is a for m in paired.values())]
@@ -602,7 +628,7 @@ def report(result):
                   f"- Seconds between power updates while drinking: {_q(_tick_gaps(addon), 2)}.", ""]
     lines += ["## Moving and standing", "",
               f"- Addon, share of a gap standing: "
-              f"{_q([r['still_s'] / r['seconds'] * 100 for r in rows if r['still_s'] is not None and r['seconds'] > 0])}%.",
+              f"{_q([r['still_addon'] * 100 for r in rows if r.get('still_addon') is not None])}%.",
               f"- Log positions, share of the time between readings at one place (sparse): "
               f"{_q([r['still_log'] * 100 for r in rows if r['still_log'] is not None])}%.", ""]
     heal = [r["healer"] for r in rows if r["healer"]]
