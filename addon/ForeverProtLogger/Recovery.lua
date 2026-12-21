@@ -325,8 +325,13 @@ function Rec.open(p)
         if found then Rec.update(g, m, found, 0) end
     end
     if powerFrame then pcall(powerFrame.RegisterUnitEvent, powerFrame, "UNIT_POWER_FREQUENT", "player") end
-    local token = g
-    U.after(Rec.MAX_GAP_S, function() if Rec.gap == token then Rec.close("cap") end end, "recovery cap")
+    -- The timer holds a number, not the gap, so a closed gap is freed at once rather than after MAX_GAP_S.
+    Rec.generation = (Rec.generation or 0) + 1
+    g.generation = Rec.generation
+    local token = Rec.generation
+    U.after(Rec.MAX_GAP_S, function()
+        if Rec.gap and Rec.gap.generation == token then Rec.close("cap") end
+    end, "recovery cap")
 end
 
 -- why: "pull", "cap", "left" or "dead".

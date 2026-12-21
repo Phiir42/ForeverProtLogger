@@ -234,6 +234,18 @@ class Scan(unittest.TestCase):
             self.assertEqual(out[self.path.name][0].gains, {"Cannibalize": 200}, field)
             rc.gap_parts(out[self.path.name][0], (20.0, 2.0), [])
 
+    def test_a_cache_written_in_another_time_zone_is_rescanned(self):
+        root = Path(self.dir.name)
+        rc.scan_logs([self.path], ME, root)
+        real_clock, real_scan, calls = rc._clock, rc.scan, []
+        rc._clock = lambda: [real_clock()[0] + 3600, real_clock()[1] + 3600, ["X", "Y"]]
+        rc.scan = lambda *a: calls.append(a) or real_scan(*a)
+        try:
+            rc.scan_logs([self.path], ME, root)
+        finally:
+            rc._clock, rc.scan = real_clock, real_scan
+        self.assertEqual(len(calls), 1)
+
     def test_a_drink_near_full_mana_is_never_negative(self):
         at_end = rc.Reading(10.0, 1900, 2000, 1, 1, 0.0, 0.0)
         full = rc.Reading(20.0, 2000, 2000, 1, 1, 0.0, 0.0)
@@ -268,7 +280,7 @@ class AddonRecords(unittest.TestCase):
         self.assertEqual(a.ticks, [1073.0, 1074.0, 1075.0])
         self.assertEqual(rc.drink_seconds(a.episodes, 0), 28.0)
         self.assertEqual(rc.drink_seconds(a.episodes, 1), 30.0)
-        self.assertEqual(rc._together([e for e in a.episodes if e.member == 0]), 1)
+        self.assertEqual(rc._together([e for e in a.episodes if e.member == 0]), True)
         self.assertEqual(rc._first_ticks([a]), [1.0])
 
     def test_you_and_the_healer_drinking_at_once_and_the_wait_to_the_pull(self):
@@ -291,6 +303,26 @@ class AddonRecords(unittest.TestCase):
         db["pulls"][1]["stop"] = gaps[0].end
         [row] = rc.analyse(gaps, rc.addon_gaps(db), [])["rows"]
         self.assertEqual(row["still_addon"], 0.75)
+
+    def test_damaged_reads_and_unfinished_records(self):
+        db = self.db()
+        db["pulls"][1]["recovery"]["reads"] = [123]
+        [a] = rc.addon_gaps(db)
+        self.assertEqual(a.reads, {})
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "WoWCombatLog-121326_210000.txt"
+            path.write_text(log_text(), encoding="utf-8")
+            gaps = rc.scan(path, ME)
+        db["pulls"][1]["stop"] = gaps[0].end
+        db["pulls"][1]["recovery"] = {"v": 1, "why": "open"}
+        [row] = rc.analyse(gaps, rc.addon_gaps(db), [])["rows"]
+        self.assertIsNone(row["parts"]["drinking"])
+        self.assertIsNone(row["drink_s"])
+
+    def test_eating_and_drinking_together_counts_gaps(self):
+        eps = [rc.Episode(0, 1, "both", 0, 30, 20, "stopped"), rc.Episode(0, 2, "both", 25, 30, 40, "stopped")]
+        gap = rc.AddonGap(1, 0.0, "pull", 50.0, None, None, [], eps, [], [], [], [], {})
+        self.assertIn("Eating and drinking at once: 1 gaps", rc.report({"rows": [], "addon": [rc.asdict(gap)]}))
 
     def test_records_outside_dungeon_gaps_are_counted_apart(self):
         result = rc.analyse([], rc.addon_gaps(self.db()), [])

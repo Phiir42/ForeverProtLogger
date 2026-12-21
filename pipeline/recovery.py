@@ -28,6 +28,7 @@ drink part out of the recorded opening first (without_drinks), so no drink is co
 import json
 import math
 import statistics
+import time
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -294,7 +295,7 @@ def addon_gaps(db):
                             None if ended is None else stop + ended, fpl_sv.saved_num(rec.get("moving_s")),
                             fpl_sv.saved_num(rec.get("still_s")), moves, episodes,
                             [stop + t for t in _floats(rec.get("ticks"))], _floats(rec.get("ladder")), steps, party,
-                            dict(rec.get("reads") or {})))
+                            dict(rec["reads"]) if isinstance(rec.get("reads"), dict) else {}))
     return out
 
 
@@ -478,6 +479,12 @@ def _gap_from(d):
     return Gap(**d)
 
 
+def _clock():
+    """The local time settings the log's times were converted with (the log writes local time): a cache built under
+    another time zone, such as TZ set on Windows, holds times shifted by hours."""
+    return [time.timezone, time.altzone, list(time.tzname)]
+
+
 def log_key(path):
     """A log's cache key: its file name without the Archive- prefix fpl_logs gives a log it archives, so a moved log
     stays one log."""
@@ -501,7 +508,8 @@ def load_cache(root, guid):
         data = json.loads(path.read_text(encoding="utf8"))
     except (OSError, ValueError):
         return {}
-    if not isinstance(data, dict) or data.get("version") != SCAN_VERSION or data.get("guid") != guid:
+    if (not isinstance(data, dict) or data.get("version") != SCAN_VERSION or data.get("guid") != guid
+            or data.get("clock") != _clock()):
         return {}
     logs = data.get("logs")
     out = {}
@@ -535,7 +543,7 @@ def scan_logs(logs, guid, root):
         out[key] = gaps
     for key, (_, gaps) in loaded.items():     # a log no longer on disk keeps its rows
         out.setdefault(key, gaps)
-    write_atomic(Path(root) / CACHE, json.dumps(dict(version=SCAN_VERSION, guid=guid, logs=cache),
+    write_atomic(Path(root) / CACHE, json.dumps(dict(version=SCAN_VERSION, guid=guid, clock=_clock(), logs=cache),
                                                  allow_nan=False) + "\n")
     return out
 
@@ -590,22 +598,23 @@ def analyse(gaps, addon, snaps):
     rows = []
     for g in gaps:
         a = paired.get(id(g))
+        m = a if a and a.why != "open" else None    # an unfinished record saved no observations
         rates = rates_for(snaps, g.end)
-        parts = gap_parts(g, rates, a.episodes if a else None)
+        parts = gap_parts(g, rates, m.episodes if m else None)
         heal = healer_rate(g)
         rows.append(dict(log=g.log, zone=g.zone, end=g.end, start=g.start, seconds=g.seconds, parts=parts,
                          healer=heal, healer_cast=bool(g.healer), still_log=still_share(g.you),
                          addon=a.pull_id if a else None, casts=len(g.casts),
-                         drink_s=drink_seconds(a.episodes, 0, g.end, g.start) if a else None,
-                         healer_drink_s=(drink_seconds(a.episodes, healer_member(a, g.healer), g.end, g.start)
-                                         if a and healer_member(a, g.healer) else None),
-                         overlap_s=(overlap(a.episodes, 0, healer_member(a, g.healer), g.end, g.start)
-                                    if a and healer_member(a, g.healer) else None),
-                         your_drink_to_pull=drink_to_pull(a.episodes, 0, g.start) if a else None,
-                         healer_drink_to_pull=(drink_to_pull(a.episodes, healer_member(a, g.healer), g.start)
-                                               if a and healer_member(a, g.healer) else None),
-                         moving_s=a.moving_s if a else None, still_s=a.still_s if a else None,
-                         still_addon=_still_addon(a),
+                         drink_s=drink_seconds(m.episodes, 0, g.end, g.start) if m else None,
+                         healer_drink_s=(drink_seconds(m.episodes, healer_member(m, g.healer), g.end, g.start)
+                                         if m and healer_member(m, g.healer) else None),
+                         overlap_s=(overlap(m.episodes, 0, healer_member(m, g.healer), g.end, g.start)
+                                    if m and healer_member(m, g.healer) else None),
+                         your_drink_to_pull=drink_to_pull(m.episodes, 0, g.start) if m else None,
+                         healer_drink_to_pull=(drink_to_pull(m.episodes, healer_member(m, g.healer), g.start)
+                                               if m and healer_member(m, g.healer) else None),
+                         moving_s=m.moving_s if m else None, still_s=m.still_s if m else None,
+                         still_addon=_still_addon(m),
                          rate=(rates[0] if rates else None)))
     # Drinking summaries cover the records matched to a dungeon gap; the rest (outdoors, unmatched) are only counted.
     kept = [a for a in addon if any(m is a for m in paired.values())]
@@ -655,7 +664,7 @@ def report(result):
         kinds = Counter((e.kind, e.how) for e in mine)
         lines += [f"- Your episodes: {len(mine)} ({', '.join(f'{k} {h} {n}' for (k, h), n in sorted(kinds.items()))}).",
                   f"- Your drink length (s): {_q([e.seconds for e in mine if e.kind in ('drink', 'both')], 1)}.",
-                  f"- Eating and drinking at once: {_together(mine)} gaps."]
+                  f"- Eating and drinking at once: {sum(1 for a in addon if _together([e for e in a.episodes if e.member == 0]))} gaps."]
         rates = [r["parts"]["drinking"] / r["drink_s"] for r in measured
                  if r["parts"] and r["parts"]["drinking"] is not None and not r["parts"]["capped"]]
         lines += [f"- Measured drink mana a second (gaps not ending full): {_q(rates, 1)}.",
@@ -689,10 +698,12 @@ def report(result):
 
 
 def _together(episodes):
+    """Whether one gap's episodes hold eating and drinking at once (a combined item, or a drink and a food that
+    overlap)."""
     drinks = [e for e in episodes if e.kind in ("drink", "both")]
     food = [e for e in episodes if e.kind in ("food", "both")]
-    return sum(1 for d in drinks if any(f.start < d.stop and d.start < f.stop and f is not d for f in food)
-               or d.kind == "both")
+    return any(d.kind == "both" or any(f.start < d.stop and d.start < f.stop and f is not d for f in food)
+               for d in drinks)
 
 
 def _first_ticks(addon):

@@ -339,6 +339,18 @@ class Bounds(unittest.TestCase):
         self.assertGreater(rec["moving_s"], 60)
         self.assertLess(rec["still_s"], 3)
 
+    def test_a_closed_gap_is_not_kept_by_its_cap_timer(self):
+        g = game()
+        pull(g)
+        g.lua.execute("RecWeak = setmetatable({}, { __mode = 'v' })")
+        weak = g.lua.eval("RecWeak")
+        weak[1] = g.ns.core.Recovery.gap
+        g.advance(1)
+        pull(g)
+        g.advance(1)
+        g.lua.execute("collectgarbage('collect'); collectgarbage('collect')")
+        self.assertIsNone(weak[1])
+
     def test_no_recording_during_a_pull(self):
         g = game()
         g.enter_combat()
