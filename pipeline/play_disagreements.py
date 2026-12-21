@@ -593,7 +593,7 @@ def analyse_pull(case, orders, band, reaction):
                   damage=dict(log=log["damage"], replay=damage), blocks=dict(log=log["blocks"], replay=blocks),
                   casts=dict(Counter(name for _, name, _ in case.casts)), patterns={},
                   advice=advice_ways(case, orders, reaction))
-    edits = {}
+    edits: dict[str, list] = {}
     if not record["engaged"]:
         return record, edits
     queries = shadow_queries(case, advice_policy(orders, case), tm, reaction)
@@ -647,7 +647,7 @@ def analyse_run(cases, orders, zone, session, level, changes=()):
 def run_effects(chain, base, cases, analysed):
     """{(band, pattern key): run_mana.effect} of each pattern: the whole run replayed with your mana carried and the
     pattern's edited casts in each pull where it occurs, against the run with your casts, on the same dice."""
-    edits = defaultdict(dict)
+    edits: defaultdict[tuple, dict[int, list]] = defaultdict(dict)
     for i, ((_, band), (_, pull_edits)) in enumerate(zip(cases, analysed)):
         for key, casts in pull_edits.items():
             edits[(band, key)][i] = casts

@@ -193,8 +193,8 @@ def totals(played, cases, pulls=None):
     pulls = range(len(cases)) if pulls is None else pulls
     out = []
     for row in played:
-        t = dict(survival=0.0, taken=0.0, threat=0.0, dealt=0.0, deaths=0, skipped=0, delayed=0, wait=0.0, low=0,
-                 empty=0, time=0.0)
+        t: dict[str, float] = dict(survival=0.0, taken=0.0, threat=0.0, dealt=0.0, deaths=0, skipped=0, delayed=0,
+                                   wait=0.0, low=0, empty=0, time=0.0)
         lows = []
         for i in pulls:
             o, top = row[i], cases[i].setup.char["MANA"]
@@ -209,9 +209,7 @@ def totals(played, cases, pulls=None):
             t["empty"] += o.open < 1.0
             if m["lowest"] is not None and cases[i].casts:
                 lows.append(m["lowest"])
-        t["lowest"] = statistics.fmean(lows) if lows else None
-        t["least"] = min(lows) if lows else None
-        out.append(t)
+        out.append(dict(t, lowest=statistics.fmean(lows) if lows else None, least=min(lows) if lows else None))
     return out
 
 
