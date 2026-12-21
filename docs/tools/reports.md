@@ -387,9 +387,11 @@ the installed advice over paired trials: survival cost, lowest health, damage ta
 run's time, the run's time with drinking, and the pulls that open under 30% of maximum mana. Writes
 `inputs\auto\mana-strategies.md` and a JSON row file beside it, or the file `--out` names. `--runs` sets the trials
 per pull (10), `--zones` limits it to the comma-separated dungeons and `--work` names the inputs folder (default
-`inputs\auto`). `--set drinking` plays the advice drinking to each line from 10% to full instead, with none, half or
+`inputs\auto`). `--set drinking` plays the advice drinking to each line from 10% to full instead, with none, a fifth, half or
 all of the recorded gap before each pull spent drinking at no cost in time (`run_mana.Drink`), and writes
-`mana-drinking.md`; the report also gives the gaps between pulls.
+`mana-drinking-vendor.md`; the report also gives the gaps between pulls. Drinks restore mana at the best vendor drink
+of each pull's level (`run_mana.VENDOR_DRINKS`, Forever tooltips); `--drinks carried` stops at Moonberry Juice, the
+drink in your bags.
 
 ```powershell
 .venv\Scripts\python pipeline\mana_strategies.py --runs 10

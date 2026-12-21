@@ -15,7 +15,7 @@ Your casts are replayed only when the carried mana pays for them (pull_sim.affor
 loses the casts it can't afford. Drinking is one of two ways to play the openings:
 
   no drinking   every pull opens at the carried mana (Chris's observed habit: he rarely drinks and recovers with
-                Seal and Judgement of Wisdom; no drinking aura of his is in any recorded log)
+                Seal and Judgement of Wisdom; the Forever combat log records no drinking, so the logs can't show it)
   drinking      a pull that would open under RESERVE of maximum mana waits to drink up to it at DRINK of maximum a
                 second; the wait is downtime, and the pull opens at the reserve
 
@@ -33,13 +33,15 @@ from pipeline import pull_alternatives as pa
 from pipeline.survival_cost import survival_costs
 
 ps = cr.ps
-# Scenario assumptions shared with pull_alternatives and advice_trials, not measured: Chris's logs hold no drinking
-# of his, and the Forever drink tooltips are not in the repository's sources.
+# Scenario assumptions shared with pull_alternatives and advice_trials, not measured: the Forever combat log records
+# no drink aura or drink mana, so drinking can't be measured there (facts: mana.drink_rates).
 RESERVE = pa.RESERVE
 DRINK = pa.DRINK
-# Drinks by (required level, mana, seconds) from their Forever tooltips; empty until sourced (Drink falls back to
-# DRINK of maximum mana a second).
-DRINKS: tuple = ()
+# Vendor drinks by (required level, mana, seconds), from Wowhead Forever's item tooltips read 21 December 2026
+# (facts: mana.drink_rates): Refreshing Spring Water, Ice Cold Milk, Melon Juice, Sweet Nectar, Moonberry Juice,
+# Morning Glory Dew. The tooltip total over the drink's length is used; the buff text says up to 4% more a second.
+VENDOR_DRINKS = ((0, 191.0, 18.0), (5, 546.0, 21.0), (15, 1046.0, 24.0), (25, 1679.0, 27.0), (35, 2394.0, 30.0),
+                 (45, 3525.0, 30.0))
 LOW_MANA = 0.3          # run_review.LOW_MANA: a share of maximum mana under which a pull opens short
 SAME = 1e-9             # mana; a chain whose opening equals the base chain's replays that pull as the base did (the
                         # same seed and state); any larger gap could move a cast across its mana cost

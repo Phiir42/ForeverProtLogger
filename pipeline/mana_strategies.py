@@ -11,8 +11,9 @@ The advice plays the pulls where you did something, after your reaction time (pl
   affordable (Holy Shield keeps its own reserve).
 - Wisdom under N% (hold to M%): switch_trials.Bank around the advice: Seal of Wisdom and its Judgement on your target
   while mana is under N%, back to Seal of Fury after, or holding Seal of Wisdom up until mana reaches M%.
-- Drinking to N%: a pull that would open under N% of maximum waits to drink up to it at run_mana.DRINK of maximum a
-  second (an assumption: no drinking of yours is in the logs). The wait counts in the run's time.
+- Drinking to N%: a pull that would open under N% of maximum waits to drink up to it with the best vendor drink of
+  its level (run_mana.VENDOR_DRINKS, Forever tooltips). The wait counts in the run's time. With --set drinking, part of the
+  recorded gap before the pull is spent drinking first at no cost in time (run_mana.Drink.downtime).
 
 Every strategy is compared with the advice as installed, paired over trials: survival cost (healer pools, lower is
 better), mean lowest health, damage taken, threat, damage dealt, the run's time with drinking and threat per second
@@ -61,14 +62,18 @@ STRATEGIES = (
     ("Wisdom under 30%, hold to 50%", "wisdom", (0.3, 0.5), None),
     ("Wisdom under 50%, hold to 70%", "wisdom", (0.5, 0.7), None),
 )
-# --set drinking: the advice drinking to each line, with none, half or all of the recorded gap between pulls spent
-# standing still (Drink.downtime). Logs can't show how much of a gap is walking, so the three bound it.
-DOWNTIME = (0.0, 0.5, 1.0)
-LINES = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0)
+# --set drinking: the advice drinking to each line, with none, a fifth, half or all of the recorded gap between pulls
+# spent drinking (Drink.downtime). The logs' sparse positions show you standing still about a sixth of a gap (median),
+# but that is where you stood, not where you could sit, so the four bound it.
+DOWNTIME = (0.0, 0.2, 0.5, 1.0)
+LINES = (0.1, 0.2, 0.3, 0.4, 0.6, 1.0)
 DRINKING = ((YOURS, "yours", None, None), (BASE, "advice", None, None)) + tuple(
     (f"advice, drinking to {line:.0%}, {share:.0%} of gaps still", "advice", None, (line, share))
     for share in DOWNTIME for line in LINES)
 SETS = dict(default=STRATEGIES, drinking=DRINKING)
+# --drinks: vendor is the best vendor drink of each pull's level; carried stops at Moonberry Juice (level 35), the
+# only drink the newest nine addon snapshots show in your bags.
+TABLES = dict(vendor=rm.VENDOR_DRINKS, carried=tuple(d for d in rm.VENDOR_DRINKS if d[0] <= 35))
 MEASURES = ("survival", "lowest", "taken", "threat", "dealt", "time", "wait", "low", "empty", "deaths")
 
 
@@ -140,7 +145,7 @@ def compare(played):
     return out
 
 
-def run_row(cases, orders, changes, strategies=STRATEGIES, drinks=rm.DRINKS):
+def run_row(cases, orders, changes, strategies=STRATEGIES, drinks=rm.VENDOR_DRINKS):
     plain = [c for c, _ in cases]
     chain = rm.Chain(plain, rm.links(plain, changes))
     played = play_strategies(chain, orders, pd.run_reaction(plain), strategies, drinks=drinks)
@@ -155,7 +160,7 @@ def gap_seconds(chain):
             for i in range(1, len(links)) if i not in chain.first]
 
 
-def rows(consts, sessions, trials=RUNS, zones=None, work=WORK, strategies=STRATEGIES):
+def rows(consts, sessions, trials=RUNS, zones=None, work=WORK, strategies=STRATEGIES, drinks=rm.VENDOR_DRINKS):
     db = fpl_sv.load_sv(consts["paths"]["saved_variables"])
     template, _ = rp.template(consts, db, work)
     orders = load_orders(work / "RotationData.lua")
@@ -169,7 +174,7 @@ def rows(consts, sessions, trials=RUNS, zones=None, work=WORK, strategies=STRATE
         cases = pd.collect_cases(template, log, run["zone"], sessions, trials)
         if len(cases) < 2:
             continue
-        row = run_row(cases, orders, cr.own_mana(log, consts["character"]["guid"]), strategies)
+        row = run_row(cases, orders, cr.own_mana(log, consts["character"]["guid"]), strategies, drinks)
         out.append(dict(row, zone=run["zone"], session=run["session"][:10]))
         print(f"{run['zone']} {run['session'][:10]}: {row['pulls']} pulls", flush=True)
     return out
@@ -216,7 +221,8 @@ def report(found):
              f"{len(found)} runs, {sum(r['pulls'] for r in found)} pulls. Each strategy against the installed advice, "
              "summed over the runs (± two standard errors over paired trials, runs independent). Survival cost is "
              "in healer pools, lower is better; lowest health is the change in the mean per pull in points; time is "
-             f"the pulls plus drinking (drinking at {rm.DRINK:.0%} of maximum a second is an assumption).", "",
+             "the pulls plus drinking, at the rate of the drink table's best drink for each pull's level (Forever "
+             "tooltips); a share of the gap before a pull spent drinking costs no time.", "",
              "| Strategy | Survival | Lowest health | Damage taken | Threat | Threat per second | Time (s) "
              "| Drinking (s) | Openings under 30% | Runs safer | Runs more threat |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -250,14 +256,17 @@ def main():
     ap.add_argument("--zones", help="comma-separated dungeons (default: every one)")
     ap.add_argument("--set", choices=sorted(SETS), default="default",
                     help="default: the mana strategies; drinking: drinking lines by the share of gaps spent still")
+    ap.add_argument("--drinks", choices=sorted(TABLES), default="vendor",
+                    help="vendor: the best vendor drink of each level; carried: up to Moonberry Juice")
     ap.add_argument("--work", type=Path, default=WORK, help="the inputs folder (default: this checkout's inputs/auto)")
     ap.add_argument("--out", type=Path, help="report file (default: mana-strategies.md in the inputs folder)")
     args = ap.parse_args()
-    out = args.out or args.work / ("mana-strategies.md" if args.set == "default" else f"mana-{args.set}.md")
+    out = args.out or args.work / ("mana-strategies.md" if args.set == "default"
+                                   else f"mana-{args.set}-{args.drinks}.md")
     consts = fpl_common.load_constants()
     sessions = json.loads((args.work / "dungeon-history.json").read_text(encoding="utf-8"))["sessions"]
     found = rows(consts, sessions, args.runs, set(args.zones.split(",")) if args.zones else None, args.work,
-                 SETS[args.set])
+                 SETS[args.set], TABLES[args.drinks])
     out.write_text(report(found), encoding="utf-8")
     out.with_suffix(".json").write_text(json.dumps(found, default=str), encoding="utf-8")
     print(f"wrote {out}")

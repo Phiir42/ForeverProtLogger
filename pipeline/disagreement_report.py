@@ -333,7 +333,7 @@ def whole_run_lines(doc, h):
            "the pulls before (regeneration and your logged mana changes between pulls, Wisdom returns inside them). "
            f"Without drinking, every pull opens at that mana, as you play. With drinking, a pull that would "
            f"open under {pd.rm.RESERVE:.0%} of maximum waits to drink up to it at {pd.rm.DRINK:.0%} of maximum a "
-           "second (an assumption: no drinking of yours is in your logs); that wait is the downtime. Pull lengths "
+           "second (an assumption: the combat log doesn't record drinking); that wait is the downtime. Pull lengths "
            "stay as recorded. Each cell is the advice less your casts, ± two standard errors over paired trials.", ""]
     for label, entry in whole.items():
         yours = entry.get("yours", {})
