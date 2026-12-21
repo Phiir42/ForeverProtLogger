@@ -53,8 +53,10 @@ single bosses and unexplained.
 Over whole runs (`whole_run_mana.py`, same commit, 448 s) 11 of 32 rows changed against PR 460, all within or near
 their error: Sunken Temple's advice over your casts went from +8.6% to +7.9% threat and -0.49 to -0.42 healer pools.
 Wailing Caverns of 7 November, now with its Judgements, carries -112 mana (112) from the log's openings on the
-replay's own mana, against -33 (64) before, while the error inside its pulls is +1 (7); the anchored comparisons
-don't use that carry.
+replay's own mana, against -33 (64) before. Before the fix the replay cast 92 of its 151 Judgements and spent 32.7
+mana a pull on them against the log's 53.7, about 1,239 less over the run, which hid that drift; it now spends the
+log's 53.7 and each pull ends +1 (7) from the log, so the drift comes from between the pulls (the gap model or the
+carried chain), not measured yet. The anchored comparisons don't use that carry.
 
 ## Your casts against the advice in Sunken Temple, 20 December 2026
 
