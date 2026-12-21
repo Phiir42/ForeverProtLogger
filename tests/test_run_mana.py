@@ -182,8 +182,10 @@ class EffectTest(unittest.TestCase):
     def test_the_outside_fit_skips_gaps_into_a_new_run(self):
         """A gap into a run's first pull is not one the carry crosses, so it doesn't feed the fitted outside gains."""
         a = case("2026-12-18T19:40:00", 300.0, [])
-        b = case("2026-12-18T21:00:00", 900.0, [])
+        b = case("2026-12-18T19:40:20", 900.0, [])          # another dungeon 8 s after the first pull ended
+        b.zone = "Zul'Farrak"
         links = [link(a, mana_end=300.0), link(b)]
+        self.assertGreater(cr.fit_outside(links, cr.gap_check(links))[0], 0.0)
         self.assertEqual(rm.Chain([a, b], links).outside, (0.0, 0.0))
 
     def test_paired_noise_and_missing_measures(self):
