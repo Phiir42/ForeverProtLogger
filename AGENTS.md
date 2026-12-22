@@ -36,9 +36,10 @@ This applies to every rule and constant in the rotation advice, the gear scores 
   the [archive](docs/archive/README.md). A citation to `archive validation/<date>.md` points to
   `docs/archive/validation/<date>.md`. Use the register for current values.
 - The advice weighs survival most, then holding threat, then damage
-  ([objective](docs/project-vision.md#objective)). Survival covers your lowest health, the healer's work and the damage the rest of the group takes, weighted by what each costs
-  the healer on the same pulls (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's
-  decision before it changes what the game shows.
+  ([objective](docs/project-vision.md#objective)). Survival covers your lowest health, the healer's work and the
+  damage the rest of the group takes, weighted by what each costs the healer on the same pulls
+  (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's decision before it changes what the
+  game shows.
 - The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
   level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
 - Check a formula against the logs before it decides advice, and record the comparison in
