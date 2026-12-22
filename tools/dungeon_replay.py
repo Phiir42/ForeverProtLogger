@@ -102,7 +102,9 @@ def add_trace(pulls, events, me):
         elif e.dst == me and e.ev in cl.DAMAGE_EVENTS and e.sfx:
             p["events"].append([t, "Hit", cl.damage_fields(e.sfx)["amount"]])
         elif e.dst == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
-            amount = cl.log_num(e.sfx[0]) - cl.log_num(e.sfx[2])
+            # The fourth field is absorbed healing, as in fpl_logs' Resolve totals.
+            absorbed = cl.log_num(e.sfx[3]) if len(e.sfx) >= 4 else 0
+            amount = cl.log_num(e.sfx[0]) - cl.log_num(e.sfx[2]) - absorbed
             if amount > 0:
                 p["events"].append([t, "Heal", amount])
         elif e.ev == "UNIT_DIED" and cl.is_hostile_npc(e.dst, e.dst_flags):

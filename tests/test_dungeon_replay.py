@@ -71,6 +71,14 @@ class Viewer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No adaptive pattern"):
             viewer.prepare(doc, side)
 
+    def test_heals_show_only_the_amount_restored(self):
+        start = datetime.fromisoformat(START)
+        events = [SimpleNamespace(ts=start, src="other", dst="me", ev="SPELL_HEAL", adv=None,
+                                  sfx=["100", "100", "10", str(absorbed)]) for absorbed in (90, 30)]
+        p = viewer.prepare(run())["pulls"][0]
+        viewer.add_trace([p], events, "me")
+        self.assertEqual(p["events"], [[0, "Heal", 60]])
+
     def test_native_events_keep_health_zeros_and_cast_times_without_names(self):
         from pipeline import combatlog_lines as cl
         first = datetime.fromisoformat(START)

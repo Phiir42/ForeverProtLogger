@@ -12,7 +12,7 @@ Run these commands on the desktop from the checkout root. Keep the HTML, reports
 Open `inputs/auto/replay.html` locally. The command reads the last file by session and zone in
 `inputs/auto/disagreements/`. To choose a run, give its JSON path. Use `--out` to save a separate HTML file.
 With `--trace` the tool also scans the native log for health and mana readings, successful casts, damage to you,
-healing on you less overheal and enemy deaths in each recorded window. A death in the window can belong to a
+healing on you less overheal and absorbed healing, and enemy deaths in each window. A death can belong to a
 nearby fight. Pull lengths in the saved report are rounded to tenths of a second.
 
 Choose a pull by its log number. The percentage beside each pull is your lowest recorded health. Use the gold
