@@ -24,13 +24,17 @@ from pipeline import child_process
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
 # Both services end the one before, claim the PC and record their process number, as the real ones do, and then wait.
-END = """import os, signal, subprocess, sys, time
+END = f"""import os, signal, subprocess, sys, time
 from pathlib import Path
+sys.path.append({str(ROOT / "pipeline")!r})
+from child_process import began
+""" + """
 def end(work):
     try:
+        written = (work / "service.pid").stat().st_mtime
         pid = int((work / "service.pid").read_text())
-        # Windows gives an ended process's number to a new one, also to this one or the environment's Python that began it.
-        if pid in (os.getpid(), os.getppid()):
+        # Windows gives an ended process's number to a new one, which end_stale() in pc_service.py leaves alone too.
+        if (began(pid) or 0) > written:
             pass
         elif os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
