@@ -511,10 +511,8 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
         # save that started this refresh, so its failure moves on to the next one.
         log.append("The kept export did not score. Skipping it.")
         return None
-    if scored is False:
-        return Built(False, log)
-    if scored is None:
-        return None
+    if not scored:
+        return None if scored is None else Built(False, log)
     # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
     # nothing else. It scores every candidate twice: about two minutes for 393 items. It reads only the export and
     # the gear measurements, so it runs beside the rotation.
@@ -554,10 +552,7 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
     restore_errors: list[str] = []
     with table_install.publish(built, WORK, verify, restore_errors):
-        try:  # outside the tables' transaction: diagnostics that can't be replaced must not hold the tables back
-            os.replace(sampling, WORK / sampling.name)
-        except OSError as exc:
-            log.append(f"The sampling errors keep their previous file: {exc}")
+        table_install.keep_report(sampling, WORK, log)
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
             return Built(True, log)

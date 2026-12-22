@@ -505,7 +505,7 @@ class Refresh(unittest.TestCase):
             (root / "addon" / "ItemScoreData.lua").write_text("older")
             done, log = fr.refresh("sv")
             self.assertTrue(done)
-            self.assertIn("The sampling errors keep their previous file", "\n".join(log))
+            self.assertIn("sampling-errors.json keeps its previous version", "\n".join(log))
             self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
             self.assertFalse((root / "inputs" / "gear-plan.md").exists())
             items = root / fr.PLAN_ITEMS

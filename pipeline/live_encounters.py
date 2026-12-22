@@ -5,7 +5,9 @@ from dataclasses import replace
 from functools import lru_cache
 
 from model.pull_healer import sized_for
-from pipeline import dungeon_tips
+from pipeline.creature_targets import (  # noqa: F401  (le.typed_cases etc. stay readable here)
+    UNDEAD, UNDEAD_OR_DEMON, creature_types, eligible_share, typed_cases,
+)
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
 from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
@@ -316,15 +318,11 @@ def held_result(cases, key, mana_value, runs):
     """compare()'s result for a held order: both trial batches pooled, each removal measured, no faults."""
     order, reserve = key
 
-    batches: tuple[list, list] = ([], [])
-    keys = []
+    trials = {}
 
     def pooled_key(k):
-        rows = [measure(cases, k, mana_value, runs, batch * len(cases) * runs) for batch in range(2)]
-        keys.append(k)
-        for batch, row in zip(batches, rows):
-            batch.append(row)
-        return pooled(rows)
+        trials[k] = [measure(cases, k, mana_value, runs, batch * len(cases) * runs) for batch in range(2)]
+        return pooled(trials[k])
     best = pooled_key(key)
     without = {}
     for name in order:
@@ -332,7 +330,7 @@ def held_result(cases, key, mana_value, runs):
             continue
         remaining = tuple(s for s in order if s != name and not (name == ps.JUDGE and s == ps.SWIFT))
         without[name] = pooled_key((remaining, reserve and ps.GROUND in remaining and ps.SHIELD in remaining))
-    sampling_errors.compare("order", keys, batches[0], key, batches)
+    sampling_errors.compare("order", list(trials), [r[0] for r in trials.values()], key, list(zip(*trials.values())))
     single = [name for name in (ps.STRIKE, ps.GROUND) if name in without and select([best, without[name]]) is not best]
     return dict(choice=best, without=without, faults=[], single_pull_faults=single, original=best, agree=True,
                 verification=None, tiebreak=None, rejected=False, runs=2 * runs, candidates=1, held=True)
@@ -421,44 +419,6 @@ def pooled(rows):
             out[field] = sum(r[field] for r in rows) / len(rows)
         out["survival_se"] = sum(r["survival_se"] ** 2 for r in rows) ** 0.5 / len(rows)
     return out
-
-
-UNDEAD_OR_DEMON = frozenset(("Undead", "Demon"))      # Exorcism and Holy Wrath (Wowhead /forever spells 879, 2812)
-UNDEAD = frozenset(("Undead",))                      # Turn Undead (Wowhead /forever spell 2878)
-
-
-@lru_cache(maxsize=1)
-def creature_types():
-    """{creature ID: type} for the Undead and Demon creatures of config/creature_types.txt."""
-    return dungeon_tips.creature_types()
-
-
-def typed_cases(full, kinds, target_only=False):
-    """The cases the Undead and Demon checks play, and how they were typed. Each enemy takes its type from its creature
-    ID (config/creature_types.txt), so a pack counts only its logged eligible enemies, and the pulls with none of
-    `kinds` are left out: the addon adds these spells only against such a target. When no case has a logged eligible
-    enemy (outdoor pulls, dungeons missing from the list), every enemy is typed Undead, an upper bound ("assumed").
-    With `target_only` (a spell on your target, which the addon adds only while the target is eligible) the kept
-    pulls type every enemy Undead, since the simulator's choice of target does not follow the enemies' types."""
-    types = creature_types()
-    logged = []
-    for w, (sheet, enc, start) in full:
-        mobs = tuple(replace(m, creature_type=types.get(m.creature_id)) for m in enc.mobs)
-        if any(m.creature_type in kinds for m in mobs):
-            if target_only:
-                mobs = tuple(replace(m, creature_type="Undead") for m in enc.mobs)
-            logged.append((w, (sheet, replace(enc, mobs=mobs), start)))
-    if logged:
-        return logged, "target" if target_only else "logged"
-    return [(w, (sheet, replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
-            for w, (sheet, enc, start) in full], "assumed"
-
-
-def eligible_share(cases, kinds):
-    """The weighted mean share of each case's enemies whose type is in `kinds`."""
-    total = sum(w for w, _ in cases)
-    return sum(w * sum(m.creature_type in kinds for m in enc.mobs) / len(enc.mobs)
-               for w, (_, enc, _) in cases if enc.mobs) / total if total else 0.0
 
 
 # Where Exorcism can go in an order: before the first of Holy Strike, Consecration and Hammer of Wrath ("early"),

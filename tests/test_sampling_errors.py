@@ -15,6 +15,7 @@ from pipeline import gear_trials
 from pipeline import live_encounters as le
 from pipeline import run_predictions
 from pipeline import sampling_errors as se
+from pipeline import sampling_report
 from pipeline import survival_cost
 from test_pull_sim import mobs, setup
 
@@ -107,7 +108,7 @@ class Measured(unittest.TestCase):
             self.assertEqual(le.aura_check(full, (ORDER, False), 0.5, 3, 500), plain)
         self.assertEqual(recorder.comparisons, [])
         self.assertEqual(recorder.result()["problems"], ["Single boss: aura: ZeroDivisionError: no"])
-        self.assertIn("ZeroDivisionError", se.describe(recorder.result()))
+        self.assertIn("ZeroDivisionError", sampling_report.describe(recorder.result()))
 
 
 class Differences(unittest.TestCase):
@@ -269,7 +270,7 @@ class Written(unittest.TestCase):
         self.assertEqual(found["reference"], " > ".join(ORDER) + " (keeps Holy Shield mana)")
         self.assertEqual(found["picked"], " > ".join(SHORT))
         self.assertIsNone(found["alternatives"][0]["survival"]["se_pulls"])
-        self.assertIn("| 1 attacker | order | " + " > ".join(SHORT), se.describe(saved))
+        self.assertIn("| 1 attacker | order | " + " > ".join(SHORT), sampling_report.describe(saved))
 
 
 class StoredErrors(unittest.TestCase):

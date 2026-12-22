@@ -66,7 +66,7 @@ from the simulator runs the build makes anyway.
 A fault while measuring is listed under `problems` and doesn't stop the build. To read the file:
 
 ```powershell
-.venv\Scripts\python pipeline\sampling_errors.py inputs\auto\sampling-errors.json
+.venv\Scripts\python pipeline\sampling_report.py inputs\auto\sampling-errors.json
 ```
 
 ### Enchants
