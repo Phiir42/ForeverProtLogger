@@ -113,18 +113,37 @@ end
 -- archived it, up to Snap.WAIT_FULL whole snapshots. Without them (no PC refresh) the newest
 -- settings.keep_full_snapshots stay whole.
 -- Beyond settings.keep_snapshots the oldest are dropped.
+-- The PC builds from the newest complete snapshot (pipeline/fpl_sv.py pick_snapshot), so that one stays, whole, while
+-- every newer one is incomplete: one snapshot more than these limits.
 -- Measured in the mock with the 16 December 2026 save (30 snapshots): Lua memory 14.8 MB with 20 whole and 9.8 MB
 -- with 3 whole; the written file 5.0 MB and 3.0 MB.
 Snap.WAIT_FULL = 20
+
+-- The index of the newest complete snapshot when it is older than the newest `keep`, else nil. It then holds its own
+-- copy of the sections it shared, because the newer snapshots that hold them can be slimmed or dropped before it.
+local function lastComplete(list, keep)
+    for i = #list, 1, -1 do
+        local s = list[i]
+        if type(s) == "table" and s.complete and s.stats then
+            if i > #list - keep or s.slim then return nil end
+            for _, name in ipairs(Snap.SHARED) do
+                if type(s[name]) == "table" and s[name].same_as ~= nil then s[name] = U.copy(Snap.section(s, name)) end
+            end
+            return i
+        end
+    end
+end
+
 function Snap.slimOld()
     local list = DB.snapshots
     -- At least the newest stays whole: its texts are archived after it is stored.
     local keep = math.max(math.floor(tonumber(DB.settings.keep_full_snapshots) or 3), 1)
+    local needed = lastComplete(list, keep)
     for i = 1, #list - keep do
         local s = list[i]
         local through = Snap.archivedThrough(s)
         local archived = through == nil or (tonumber(s.id) or math.huge) <= through or i <= #list - Snap.WAIT_FULL
-        if type(s) == "table" and not s.slim and archived then
+        if type(s) == "table" and not s.slim and archived and i ~= needed then
             -- Archived tooltips can span a respec. Keep the observed ranks
             -- separately so the exporter can exclude spells lost in between.
             local book, ids = Snap.section(s, "spellbook"), {}
@@ -154,7 +173,14 @@ function Snap.slimOld()
         end
     end
     local cap = math.max(tonumber(DB.settings.keep_snapshots) or 30, keep, 1)
-    while #list > cap do table.remove(list, 1) end
+    while #list > cap + (needed and 1 or 0) do
+        if needed == 1 then
+            table.remove(list, 2)
+        else
+            table.remove(list, 1)
+            needed = needed and needed - 1
+        end
+    end
 end
 
 -- Shared sections: a large section equal to the next snapshot's is stored once, in the newer snapshot, and the

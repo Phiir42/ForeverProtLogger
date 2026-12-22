@@ -246,7 +246,8 @@ line unreadable or its offset or size secret, or slots unreadable).
 **Size:** the latest `settings.keep_full_snapshots` (default 3, at least 1) snapshots are
 kept whole, and every snapshot newer than the one the installed gear scores were built from (the PC has not
 archived it yet), up to 20 whole; and `settings.keep_snapshots` (default 30) in all; beyond that the oldest are
-dropped.
+dropped. The newest complete snapshot stays whole beyond both limits while every newer one is incomplete, because the
+PC builds from it.
 Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`, raw item
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,

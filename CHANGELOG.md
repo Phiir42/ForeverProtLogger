@@ -52,6 +52,7 @@
   Sell total. Another character's table gives no Wear, Keep or Sell lines.
 - A snapshot with a worn item it can't read is taken again 3 seconds later, up to three times, and stays marked
   incomplete if the item never loads, so the PC doesn't score against a slot that only looked empty.
+  The newest complete snapshot stays whole until there is a newer complete one, so the PC can always build from it.
 - The self-check "Worn items readable" records how often the game withheld a worn item, in which way, and how long until
   it was readable again.
 
