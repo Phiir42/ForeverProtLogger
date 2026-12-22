@@ -216,6 +216,16 @@ class Service(Folder):
             vs.serve(self.base, versions.load_settings(self.base), False, stop)
         self.assertEqual(done, ["looked"])
 
+    def test_a_newer_version_that_can_not_start_is_reported_once(self):
+        state = {}
+        vs.report_unstarted(self.base, state)
+        self.add("0003-cccccccccccc", "ready", "start-1", "start-2", "start-3")
+        for _ in range(2):
+            vs.report_unstarted(self.base, state)
+        [said] = vs.health.call_args_list
+        self.assertEqual(said.args[:2], ("update", False))
+        self.assertIn("ccccccc could not start", said.args[2])
+
     def test_history_waits_for_the_refresh_lock(self):
         with checkout_lock.checkout_lock(self.work):
             self.assertFalse(vs.prepare_history())

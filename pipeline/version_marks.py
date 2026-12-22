@@ -22,6 +22,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import sys
+import time
 
 MAX_STARTS = 3
 REST_S = 4 * 3600           # a judgement: a fault outside the version has probably passed, and a try takes minutes
@@ -42,7 +43,13 @@ def put_mark(version: Path, mark: str, text: str = "") -> None:
         out.write(text)
         out.flush()
         os.fsync(out.fileno())
-    os.replace(part, folder / mark)
+    for wait in (0.1, 0.4, 1.5, None):
+        try:
+            return os.replace(part, folder / mark)
+        except PermissionError:             # Windows, while another program has the file open
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def recent(path: Path, now: float) -> bool:

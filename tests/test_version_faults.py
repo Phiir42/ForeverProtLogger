@@ -68,7 +68,7 @@ class Faults(unittest.TestCase):
         for name, verdict in COMMITS.items():
             files = {f"{ADDON}/A.lua": f"-- {name}\n", f"{ADDON}/ForeverProtLogger.toc": f"## Version: {name}\nA.lua\n",
                      "name.txt": name, "verdict.json": json.dumps(verdict), versions.LOCK: "a\n" if name == "good" else "b\n",
-                     ".gitignore": "inputs/\n.venv/\n/.data-home\n/.data-home.part\n"}
+                     ".gitignore": "inputs/\n.venv/\n/.data-home\n"}
             for path, text in files.items():
                 (dev / path).parent.mkdir(parents=True, exist_ok=True)
                 (dev / path).write_text(text, encoding="utf-8", newline="\n")
@@ -94,7 +94,7 @@ class Faults(unittest.TestCase):
 
         def replace(source, target, **kw):
             if self.at(f"write {Path(target).name}"):
-                raise PermissionError("in use")
+                raise OSError("disk full")
             REAL_REPLACE(source, target, **kw)
             self.stamp(Path(target))
         for target, name, value in (

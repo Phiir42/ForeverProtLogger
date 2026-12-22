@@ -117,7 +117,7 @@ class UpdateState(TypedDict, total=False):
     failure (reported once), the commit to move back to after a failed update that could not move back, the
     short hash of a commit whose CI failed with the time that was read, since when the checkout has been
     blocked and since when an update has waited for a build, each with whether that was reported in game
-    (service_health)."""
+    (service_health), and the version whose failed start was reported (version_service.py)."""
     blocked: str
     rejected: str
     retrying: str
@@ -132,6 +132,7 @@ class UpdateState(TypedDict, total=False):
     blocked_reported: bool
     waiting_since: float
     waiting_reported: bool
+    not_started: str
 
 
 class ServiceCodeChanged(Exception):

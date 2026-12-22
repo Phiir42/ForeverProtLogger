@@ -19,6 +19,7 @@ import time
 from typing import NamedTuple
 
 from pipeline import child_process, locations
+from pipeline.generated import replace, write_atomic
 from pipeline.version_marks import marked, number, only_one, put_mark, versions
 
 Run = subprocess.CompletedProcess[str]
@@ -178,7 +179,7 @@ def environment(base: Path, lock: Path) -> Path:
         json.dump({"identity": wanted, "packages": listed}, out)
         out.flush()
         os.fsync(out.fileno())
-    os.replace(part, env / COMPLETE)
+    replace(part, env / COMPLETE)
     return env
 
 
@@ -204,9 +205,7 @@ def wait_reason(base: Path, commit: str, now: float) -> str | None:
 
 
 def set_home(code: Path, home: Path) -> None:
-    part = code / f"{locations.HOME_FILE}.part"
-    part.write_text(str(home), encoding="utf-8")
-    os.replace(part, code / locations.HOME_FILE)
+    write_atomic(code / locations.HOME_FILE, str(home))
 
 
 def test_home(version: Path, home: Path) -> Path:

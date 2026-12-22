@@ -24,8 +24,9 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import history_files, locations, service_health, table_install, versions
+from pipeline import history_files, locations, service_health, table_install, version_marks, versions
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
 from pipeline.version_marks import HANDOVER, UP, marked, only_one, pick, put_mark
 
@@ -53,17 +54,11 @@ def check() -> None:
         raise NotStarted(last_line(done))
 
 
-def write(path: Path, text: str) -> None:
-    part = path.with_name(f"{path.name}.{os.getpid()}.part")
-    part.write_text(text, encoding="utf-8")
-    os.replace(part, path)
-
-
 def confirm() -> None:
     """From here on this version publishes and any other stops doing so."""
     if not marked(VERSION, "confirmed"):
         put_mark(VERSION, "confirmed")
-    write(WORK / locations.PUBLISHER, VERSION.name)
+    write_atomic(WORK / locations.PUBLISHER, VERSION.name)
 
 
 class Follower:
@@ -139,7 +134,7 @@ class Follower:
         self.packages_at = time.time() + versions.RETRY_LATER_S
         versions.must(versions.call([str(versions.env_python(env)), "-m", "pip", "install", "--quiet", "--require-hashes",
                                      "-r", str(lock)], PIP_LIMIT_S, self.settings.home), "pip install failed")
-        write(stamp, wanted)
+        write_atomic(stamp, wanted)
 
 
 class Updates:
@@ -246,6 +241,20 @@ def give_way(base: Path, watcher: service.Watcher, state: UpdateState) -> bool:
     return True
 
 
+def report_unstarted(base: Path, state: UpdateState) -> None:
+    """Say in service.log and in the game, once, that this version runs because a newer one could not start."""
+    newer = next((v for v in version_marks.versions(base) if marked(v, "ready") and not marked(v, "rejected")), VERSION)
+    if version_marks.number(newer) <= version_marks.number(VERSION):
+        state.pop("not_started", None)
+    elif state.get("not_started") != newer.name:
+        state["not_started"] = newer.name
+        short = newer.name.partition("-")[2][:7]
+        note(f"{newer.name} could not start; {VERSION.name} runs. The newer one is tried again every "
+             f"{version_marks.REST_S // 3600} h.")
+        health("update", False, f"Update {short} could not start; the PC keeps the version it had. See service.log.",
+               commit=short)
+
+
 def deploy(dest: Path, state: UpdateState) -> None:
     report: list[str] = []
     service.deploy_if_needed(dest, state, report)
@@ -280,6 +289,7 @@ def serve(base: Path, settings: versions.Settings, new: bool, wait: Callable[[fl
                     release_builds(WORK)            # a hold left by the version before this one
                     if new:
                         health("update", True, f"Installed {commit}.", commit=commit)
+                    report_unstarted(base, state)
             if prepared and now - last_check >= service.CHECK_S:
                 last_check = now
                 attempt(deploy, dest, state)
@@ -331,7 +341,7 @@ def start(base: Path) -> int:
         check()
         new = not marked(VERSION, "confirmed")
         confirm()
-        write(base / UP, str(os.getpid()))
+        write_atomic(base / UP, str(os.getpid()))
         note(f"Service started: {VERSION.name}.")
         return serve(base, settings, new)
 
