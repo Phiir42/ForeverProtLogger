@@ -1,5 +1,8 @@
 # Prompt for Claude Code: ForeverProtLogger addon + model feed
 
+This is the original project brief, kept as a record. It assigns no work. Its setup steps, folder layout, phases and
+chat output have been replaced. Follow [AGENTS.md](../AGENTS.md) where they differ.
+
 Give Claude Code this file together with `forever-prot-model-files.zip`, and paste everything below the line as the prompt.
 
 ---

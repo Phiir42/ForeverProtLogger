@@ -35,10 +35,11 @@ This applies to every rule and constant in the rotation advice, the gear scores 
   page with `python pipeline/facts.py`; `tests/test_facts.py` fails otherwise. Dated research is history, kept in
   the [archive](docs/archive/README.md). A citation to `archive validation/<date>.md` points to
   `docs/archive/validation/<date>.md`. Use the register for current values.
-- The advice follows one objective in this order: survival, then holding threat, then damage. Survival covers
-  your lowest health, the healer's work and the damage the rest of the group takes, weighted by what each costs
-  the healer on the same pulls (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's
-  decision before it changes what the game shows.
+- The advice weighs survival most, then holding threat, then damage
+  ([objective](docs/project-vision.md#objective)). Survival covers your lowest health, the healer's work and the
+  damage the rest of the group takes, weighted by what each costs the healer on the same pulls
+  (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's decision before it changes what the
+  game shows.
 - The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
   level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
 - Check a formula against the logs before it decides advice, and record the comparison in
@@ -88,8 +89,11 @@ Workflow:
 
 Advice and scores:
 
-- The objective is weighted, not a strict filter: survival (lowest health with the group healer modeled, then
-  the healer's and group's burden), then threat, then damage, with weights justified by data.
+- The objective is a weighted trade-off, not a strict filter (Chris, 21 December 2026): survival (lowest health with
+  the group healer modeled, then the healer's and group's burden) weighs most, then threat, then damage, with weights
+  justified by data. `live_encounters.select` approximates it: it keeps the orders tied for the best survival, then
+  those tied for the most threat net of mana, then picks on damage. Replacing that with weights is a scoring change
+  that Chris has to assign.
 - Never blank or withhold a gear score or rotation advice because of a new item, a level up or stale inputs.
   Show the value from the cumulative model and refine it at the next reload, logout or background refresh.
 - Recommend a mana set only if survival and threat stay within the simulator's error margins relative to
@@ -133,11 +137,12 @@ Addon:
 
 - Keep the addon's CPU and memory use as low as the features allow, and measure changes with
   `tests/measure_scenarios.py`.
-- The addon prints nothing to chat unless `/fpl debug on` is set.
+- The addon prints no automatic chat lines unless `/fpl debug on` is set. The one exception is a line saying that the
+  addon failed to start, when its own status display can't show it (`Ev.startFailed` in `Events.lua`).
 - Support EllesmereUI action bars and panels.
 - Show dispellable effects only on the addon's own frames. `CleanseOverlay.lua` makes its own `AuraContainer`
   frames over the Cleanse button and colours them by dispel type, as EllesmereUI does on its raid frames. Never
-  write to, hook or reparent Blizzard's frames: the earlier cue (`Dispel.lua`) wrote to them and tainted them.
+  write to, hook or reparent Blizzard's frames, because that taints them.
 - Advice in combat is display only: no screen reading and no outside programs (Blizzard addon policy).
 - Check in-game behaviour with the addon's silent self-checks (`SelfCheck.lua`, read by `pipeline/self_checks.py`)
   instead of asking Chris to test by hand. Keep the short list of what needs him in

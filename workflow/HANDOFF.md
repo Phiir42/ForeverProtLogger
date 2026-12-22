@@ -104,8 +104,8 @@ eligible, and outdoor creatures are not in `config/creature_types.txt`.
 - Dungeon card. The tips window (`DungeonCard.lua`, `/fpl card`) and the `undead_order`/`exorcism_answer` reads are
   built and tested on 43bcc4b (62 tests in test_dungeon_tips, test_load_order, test_rotation_frame pass, luacheck
   clean) but not pushed: apply `/mnt/project-files/dungeon-card/dungeon-card-on-43bcc4b.patch` (one commit) on
-  master after PR 438 merges, resolve `undeadOrder` in RotationAdvice.lua, and open it as its own PR under 0.5.151
-  or the next version.
+  master (PR 438 has merged), resolve `undeadOrder` in RotationAdvice.lua, and open it as its own PR under the
+  pending addon version.
 
 ## Carried Ogre Dominance stacks, 19 December 2026 (PR 443)
 
@@ -165,9 +165,9 @@ little weight on item damage, so check that weight against the cloud's 4,439 dam
 verdict. Next: a live cue for the moment (the addon reads no positions in instances; the number of enemies attacking
 you is the readable stand-in, untested).
 
-State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to finish only essential work):
+State on 19 December 2026, 22:30Z:
 
-- 19 December 22:30Z: resumed. The objective check ran on the PC (docs/parser-validation.md, "Long cooldowns over
+- The objective check ran on the PC (docs/parser-validation.md, "Long cooldowns over
   whole runs"): the rates stay, labelled preliminary. Open from it: the defensive rows depend on the survival score
   (fitted on the full cost, the 10 min defensive use goes on 0.184 of boss pulls instead of 0.026); a refit of
   `USE_POLICY` on the full cost needs more visits first, because the fitted rows are noisy (5 min defensive boss 0.039
@@ -176,12 +176,6 @@ State on 19 December 2026, 08:30Z (stopped for weekly pacing; Chris asked to fin
   fixed with a test that fails without it. Score build 93d459a against master 8e753ea: gear-measurements identical;
   Chained Essence against the Jewel on 5+ attackers -5.2 to +26.5 (margin 22.4), bosses about a quarter of before.
   Open suggestions: the study counts enemies the group fought while profiles count attackers on you.
-- Chris asked (08:19Z) to check the optimizer's score (damage you would not have taken + 0.001 x damage) against
-  the full survival cost (healer pools for you and the group, lowest health) before calling results validated,
-  and to report hindsight's 1.34x damage and 2.57x survival over the estimate policy separately. An unfinished
-  check (`full`, `score_full`, `agreement` in `cooldown_runs.py`, with tests) is saved as
-  `/mnt/project-files/cooldown-runs/objective-check.patch` in the project files; `agreement` needs splitting for
-  `test_complexity`, and it has not run on the logs. Deferred by the coordinator for pacing.
 
 ## Chained Essence of Eranikus, 19 December 2026
 
@@ -342,8 +336,7 @@ Open, in order:
 
 ## Open items from review 7, 17 December 2026
 
-Claude merged PRs 315 to 329 for reviews 6 and 7. Master `1c5c2a2` (addon 0.5.144) is installed, and the
-service task runs this code since 05:01 UTC. The [review 7 report](../docs/archive/reviews/review-7-2026-12-17.md) (an independent
+Claude merged PRs 315 to 329 for reviews 6 and 7. The [review 7 report](../docs/archive/reviews/review-7-2026-12-17.md) (an independent
 Claude agent on master `89f59ad`) scored 7.0/10; PRs 328 and 329 fixed its findings 1, 2, 8, 12 and the docs
 drift. These items remain open:
 
@@ -353,7 +346,6 @@ drift. These items remain open:
   with its maximum in `tests/test_complexity.py`, which runs on pull requests.
 - The service installs and uninstalls pip packages in the `.venv` that every worktree shares.
 - `tools/deploy.ps1` is tested under pwsh 7; the service runs it with Windows PowerShell 5.1.
-- A timeout may leave grandchild processes running on Windows (`fpl_service.run` stops the child only).
 - `pipeline/healer_observations.py` names other players' GUIDs (game data, kept so the healer fit works).
 
 The [CI rules](../docs/repo-standard.md#linting-and-tests) describe the checks on each revision.
@@ -399,9 +391,3 @@ Open, in order:
    plate cast starts; a raid-marker convention (skull = long mob) if `GetRaidTargetIndex` is plain.
 
 Keep in-combat advice display-only. Use no screen reading and no outside programs (Blizzard addon policy).
-
-## Paired PC builds
-
-PR 459, branch `codex/remote-build` based on `badfe21`. The first score comparison at `6b5e078` produced
-byte-identical tables and measurements. Fifteen transfer tests cover both reviews. Check the pull
-request for the latest comparison and review before enabling roles. See [paired builds](../docs/paired-builds.md).

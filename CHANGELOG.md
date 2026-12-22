@@ -2,6 +2,7 @@
 
 ## 2026-12-21
 
+- `tools/review.sh` reviews Codex's pull requests with Claude Opus 5.6 at medium effort.
 - `pipeline/recovery.py` (command `pipeline/recovery_report.py`) scans the combat logs for your and the healer's mana, health and position around each gap
   between dungeon pulls, splits your mana change into logged gains, casts, regeneration, measured drinking and the
   rest, and joins the addon's gap records. The refresh writes `recovery.md` and `recovery.json`.

@@ -5,7 +5,7 @@
 #   sh tools/review.sh <codex|claude> <number> --fallback "<reason>"
 #   sh tools/review.sh --cleanup <pull request number>
 # codex: Codex CLI, GPT-6.3 Astra at medium effort, reviews a pull request Claude wrote.
-# claude: Claude Code CLI, Opus 5.5 at medium effort, reviews a pull request Codex wrote.
+# claude: Claude Code CLI, Opus 5.6 at medium effort, reviews a pull request Codex wrote.
 # The PR number identifies a review.
 # --no-fallback requires the named provider even when the other one is available.
 # --fallback: the named reviewer is already the fallback from the author's own provider, because the other one is
@@ -146,7 +146,7 @@ if [ "$AGENT" = codex ]; then
   done
   WHO="Codex CLI ($MODEL, $EFFORT effort, $ROUND round(s))"
 else
-  MODEL=claude-opus-5-5; EFFORT=medium
+  MODEL=claude-opus-5-6; EFFORT=medium
   claude --print "$PROMPT" --model $MODEL --effort $EFFORT --permission-mode bypassPermissions \
     --no-session-persistence --output-format text > "$REPORT" 2> "$LOG" || {
     echo "claude failed; its output is in $REPORT and $LOG"; mv "$REPORT" "$REPORT.failed"; exit 1; }
