@@ -273,30 +273,43 @@ class CandidateRows(Base):
         self.assertIn(enchanted, lines)
 
 
-    def test_two_rings_that_swapped_places_change_no_comparison(self):
-        """The same two rings are worn, so the rows, their enchants, the baseline and the verdict stay."""
-        g = self.game.G
+    def test_swapping_a_pair_preserves_the_comparison(self):
         scores.ItemScoresTest.enchant_table(self)
-        links = {slot: g.GetInventoryItemLink("player", slot) for slot in (11, 12, 13, 14)}
-        for first, second in ((11, 12), (13, 14)):
-            with self.subTest(slot=first):
-                self.sell("Wear", "replaces the first")
-                self.cache["equipped"][first]["enchant"] = "853"
-                self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([dict(delta=3.0, slot=first)] * 2)
-                # the stronger item of the pair, scored as a copy against the weaker one
-                self.cache["items"][variant(links[second])] = self.game.to_lua(
-                    dict(name="Copy", scores=[dict(delta=10.0, slot=first)] * 2))
-                before = self.render()
-                self.assertIn(("  Boss", "+3.0"), before)
-                self.game.lua.execute(f"""TestReads.link = function(_, slot)
-                        return slot == {first} and [=[{links[second]}]=] or [=[{links[first]}]=] end
-                    TestSlots[{first}], TestSlots[{second}] = true, true""")
-                self.assertEqual(self.render(), before)
-                self.assertEqual(self.verdict(), ("Wear", "replaces the first"))
+        worn = self.game.mock.S.equipped
+        built = self.cache["equipped"]
+
+        def comparison():
+            lines = self.render()
+            return lines, self.upgrades(), self.verdict()
+
+        for (first, second), empty in itertools.product(((11, 12), (12, 11), (13, 14), (14, 13)), (False, True)):
+            with self.subTest(slot=first, empty=empty):
+                # Move the instance so its link, ID, icon and tooltip all move together.
                 self.restore()
+                original, saved = worn[first], built[first]
+                if empty:
+                    worn[first], built[first] = None, None
+                else:
+                    built[first]["enchant"] = "853"
+                self.sell("Wear", "fits")
+                other = self.game.G.GetInventoryItemLink("player", second)
+                for link, delta in ((self.link, 3.0), (other, 10.0)):
+                    self.cache["items"][variant(link)] = self.game.to_lua(
+                        dict(name="Copy", scores=[dict(delta=delta, slot=first)] * 2))
+                before = comparison()
+                worn[first], worn[second] = worn[second], worn[first]
+                after = comparison()
+                worn[first], worn[second] = original, worn[first]
+                built[first] = saved
+                self.assertIn(("  Boss", "+3.0"), before[0])
+                self.assertIn("+3.0", before[1])
+                self.assertEqual(before[2], ("Wear", "fits"))
+                self.assertEqual(after, before)
+                if empty:
+                    continue
                 # the same with the second slot unreadable: the swap is possible, so nothing is concluded
                 self.game.lua.execute(f"""TestReads.link = function(_, slot)
-                        if slot == {first} then return [=[{links[second]}]=] end end
+                        if slot == {first} then return [=[{other}]=] end end
                     TestReads.id = function() end
                     TestSlots[{first}], TestSlots[{second}] = true, true""")
                 self.assertIn(("  Boss", "+3.0"), self.render())
@@ -304,39 +317,12 @@ class CandidateRows(Base):
                 self.assertEqual(self.verdict()[0], "Keep")
                 self.restore()
                 # one of the two replaced as well: the slot's own item counts again
-                self.game.lua.execute(f"""TestReads.link = function() return [=[{links[second]}]=] end
+                self.game.lua.execute(f"""TestReads.link = function() return [=[{other}]=] end
                     TestSlots[{first}] = true""")
                 self.assertIn(("  Boss", "-7.0"), self.render())
                 self.assertEqual(self.verdict()[0], "Keep")
                 self.restore()
 
-
-    def test_a_ring_moved_to_the_empty_slot_changes_no_comparison(self):
-        """The review's case: the candidate still fits the empty slot, whichever of the two it is."""
-        ring = self.game.G.GetInventoryItemLink("player", 12)
-        self.sell("Wear", "fits an empty slot")
-        self.cache["equipped"][11] = None
-        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([dict(delta=3.0, slot=11)] * 2)
-        self.cache["items"][variant(ring)] = self.game.to_lua(dict(name="Copy", scores=[dict(delta=10.0, slot=11)] * 2))
-        self.game.equip(11, None)
-        before = self.render()
-        self.assertIn(("  Boss", "+3.0"), before)
-        # slot 11 now answers as slot 12 did, and slot 12 as an empty slot
-        self.game.lua.execute("""
-            for _, name in ipairs({ "GetInventoryItemLink", "GetInventoryItemID", "GetInventoryItemTexture" }) do
-                local real = _G[name]
-                _G[name] = function(unit, slot)
-                    if slot == 12 then return nil end
-                    return real(unit, slot == 11 and 12 or slot)
-                end
-            end
-            local real = C_TooltipInfo.GetInventoryItem
-            C_TooltipInfo.GetInventoryItem = function(unit, slot)
-                if slot == 12 then return nil end
-                return real(unit, slot == 11 and 12 or slot)
-            end""")
-        self.assertEqual(self.render(), before)
-        self.assertEqual(self.verdict(), ("Wear", "fits an empty slot"))
 
     def test_a_pair_slot_never_contradicts_the_worn_gear(self):
         """Every pair of rings the table can have seen against every pair worn now, each readable, late or hidden."""
