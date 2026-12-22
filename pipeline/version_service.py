@@ -31,7 +31,7 @@ from pipeline import child_process, destinations, locations, ownership, service_
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import T, UpdateState, git, health, last_line, note
-from pipeline.version_marks import HANDOVER, PROBLEM, STEADY_S, STOPPED, UP, marked, pick, put_mark
+from pipeline.version_marks import HANDOVER, STEADY_S, STOPPED, UP, marked, pick, put_mark
 
 VERSION = locations.CODE.parent
 WORK = locations.WORK
@@ -397,6 +397,7 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
                 return HANDOVER
         if publishes and now - last_check >= service.CHECK_S:
             last_check = now
+            service.clear_problem()
             if watcher.runs():
                 attempt(deploy, dest, state)
             if attempt(marked, VERSION, "proven"):      # until then the service may go back to the version before
@@ -428,7 +429,6 @@ def start(base: Path) -> int:
             if not marked(VERSION, "confirmed"):
                 put_mark(VERSION, "confirmed")
             write_atomic(base / UP, str(os.getpid()))
-            (WORK / PROBLEM).unlink(missing_ok=True)
             note(f"Service started: {VERSION.name}.")
             return serve(base, settings, watcher)
         finally:

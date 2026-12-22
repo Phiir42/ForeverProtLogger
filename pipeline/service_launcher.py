@@ -89,7 +89,7 @@ def run_version(base: Path, version: Path) -> tuple[int | None, float]:
 
 def report(base: Path, version: Path | None) -> None:
     """Say in the data folder that no installed version works, and what a person can do. The game shows a red minimap button
-    because the service's heartbeat stops. The version that runs next deletes the file (version_service.start)."""
+    because the service's heartbeat stops. The service that runs next deletes the file (pc_service.clear_problem)."""
     try:
         home = Path(json.loads((base / "settings.json").read_text(encoding="utf-8"))["home"])
         try:

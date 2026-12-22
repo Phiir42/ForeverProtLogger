@@ -1,5 +1,7 @@
 """pipeline/version_service.py and version_setup.py: the start checks, the change to another version between two builds,
 and the person's checkout, which only ever moves by a fast-forward. Git is real."""
+import contextlib
+import functools
 import json
 import os
 from pathlib import Path
@@ -254,7 +256,7 @@ class Checkout(Folder):
         old = self.base / "versions" / "0001-x"
         vs.put_mark(old, "ready", "env")
         vs.put_mark(old, "confirmed")
-        problem = destinations.record_path(self.home).with_name(vs.PROBLEM)
+        problem = destinations.record_path(self.home).with_name(fs.PROBLEM)
         problem.parent.mkdir(parents=True, exist_ok=True)
         for works, reported, wanted in ((True, False, old.name), (False, False, "0009-x"), (True, True, "0009-x")):
             with self.subTest(works=works, reported=reported), mock.patch.object(version_setup, "record", return_value=b"{}"), \
@@ -480,6 +482,35 @@ class Service(Folder):
             vs.Updates.look.reset_mock()
             vs.versions.clean.reset_mock()
         self.assertIn("load_state failed", self.notes[0])
+
+    def test_a_message_that_a_person_has_open_does_not_end_the_service(self):
+        """The launcher's message that no version works. Windows refuses to delete a file that another program holds."""
+        problem, unlink, seen = self.work / fs.PROBLEM, Path.unlink, []
+
+        def held_at_first(path, missing_ok=False):
+            if path == problem and not seen:
+                raise PermissionError("in use")
+            unlink(path, missing_ok)
+
+        def wait(_seconds):
+            seen.append(problem.exists())
+            if len(seen) == 2:
+                raise KeyboardInterrupt
+        watcher = mock.Mock(return_value=mock.Mock(started=0.0, failures=0, silent_since=None))
+        self.patched((fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")), (fs, "CHECK_S", 0),
+                     (fs, "UsageMeter", mock.Mock()), (fs, "Watcher", watcher), (vs, "Watcher", watcher),
+                     (fs, "only_service", contextlib.nullcontext), (vs, "take_over", lambda: True),
+                     (vs.service_health, "Heartbeat", mock.Mock()), (fs.time, "sleep", wait),
+                     (vs, "serve", functools.partial(vs.serve, wait=wait)), (Path, "unlink", held_at_first))
+        for module, part in ((vs, "check"), (vs, "deploy"), (vs.versions, "clean"), (vs.Follower, "follow"),
+                             (vs.Updates, "look")):
+            self.patched((module, part, mock.Mock(__name__=part)))
+        for service, start in (("checkout", lambda: fs.serve_alone(False)), ("version", lambda: vs.start(self.base))):
+            seen.clear()
+            problem.write_text("no version works", encoding="utf-8")
+            with self.subTest(service), self.assertRaises(KeyboardInterrupt):
+                start()
+            self.assertEqual(seen, [True, False])
 
     def test_the_pc_is_not_taken_while_nobody_can_say_whose_it_is(self):
         with mock.patch.object(locations, "there", side_effect=PermissionError("in use")), self.assertRaises(OSError):

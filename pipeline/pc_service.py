@@ -925,10 +925,18 @@ def only_service() -> Iterator[None]:
         yield
 
 
+def clear_problem() -> None:
+    """Delete the launcher's message that no service runs. Every check tries it, because Windows refuses while a program
+    in which a person reads the message holds the file."""
+    try:
+        (WORK / PROBLEM).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def serve_alone(update_code: bool) -> int:
     """serve() once no other service or watcher is there."""
     note("Service started.")
-    (WORK / PROBLEM).unlink(missing_ok=True)
     sv = saved_variables()
     dest = table_install.addon_dir(sv)
     state = load_state()
@@ -944,6 +952,7 @@ def serve_alone(update_code: bool) -> int:
             return NOT_OWNER
         if now - last_check >= CHECK_S:
             last_check = now
+            clear_problem()
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
