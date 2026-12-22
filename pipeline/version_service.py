@@ -73,6 +73,8 @@ class Watcher(service.Watcher):
                 self.failures = 0
             elif self.proc.returncode != 0:         # it ends with 0 when the pairing settings changed
                 self.failures += 1
+                health("update", False, f"The watcher of {VERSION.name.partition('-')[2][:7]} stopped "
+                       f"({self.failures} of {version_marks.MAX_STARTS} tries). See watcher.log.")
         super().keep_running(now)
 
     def runs(self) -> bool:
@@ -307,6 +309,9 @@ def deploy(dest: Path, state: UpdateState) -> None:
     service.deploy_if_needed(dest, state, report)
     if report:
         service.write_report(report)
+        if not marked(VERSION, "proven") and "deploy_failed" not in state:
+            short = VERSION.name.partition("-")[2][:7]
+            health("update", True, f"Trying update {short}. Its addon is copied; /reload loads it.", commit=short)
 
 
 def attempt(part: Callable[..., None], *args: object) -> None:
@@ -342,10 +347,14 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
         if publishes:
             watcher.keep_running(now)
             attempt(rest, base, watcher)
-            if not marked(VERSION, "proven") and watcher.runs() and now - max(since, watcher.started) >= STEADY_S:
-                attempt(put_mark, VERSION, "proven")
-                note(f"{VERSION.name} works.")
-                health("update", True, f"Installed {commit}.", commit=commit)
+            if watcher.runs() and now - max(since, watcher.started) >= STEADY_S:
+                new = not marked(VERSION, "proven")
+                if new:
+                    attempt(put_mark, VERSION, "proven")
+                    note(f"{VERSION.name} works.")
+                if new or watcher.failures:
+                    health("update", True, f"Installed {commit}." if new else "The watcher runs again.", commit=commit)
+                watcher.failures = 0
             if give_way(base, watcher, state):
                 return HANDOVER
         if publishes and now - last_check >= service.CHECK_S:

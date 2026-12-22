@@ -246,6 +246,7 @@ class Service(Folder):
             self.assertEqual(watcher.failures, failures, (lasted, code))
             vs.rest(self.base, watcher)
             self.assertFalse(vs.marked(self.version, "resting"))        # there is no other version
+        self.assertEqual([call.args[1] for call in vs.health.call_args_list], [False] * 4)
         other = self.add("0001-aaaaaaaaaaaa", "ready", "confirmed", "resting")
         vs.rest(self.base, watcher)
         self.assertFalse(vs.marked(self.version, "resting"))            # the other one rests too
@@ -276,6 +277,31 @@ class Service(Folder):
         with self.assertRaises(KeyboardInterrupt):
             vs.serve(self.base, versions.load_settings(self.base), mock.Mock(started=0.0, failures=0), stop)
         self.assertEqual(done, ["looked"])
+
+    def test_the_game_hears_of_an_installed_update_when_its_watcher_has_run_for_ten_minutes(self):
+        clock, said = [1000.0], []
+        watcher = vs.Watcher()
+        self.patched((fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")), (fs, "UsageMeter", mock.Mock()),
+                     (vs.service_health, "Heartbeat", mock.Mock()), (fs, "addon_differs", mock.Mock(side_effect=[["A"], []])),
+                     (fs, "deploy", lambda dest: (True, "")), (vs.Follower, "follow", mock.Mock(__name__="follow")),
+                     (vs.Updates, "look", mock.Mock(__name__="look")), (vs.time, "monotonic", lambda: clock[0]),
+                     (vs.Watcher, "start", lambda w: setattr(w, "proc", mock.Mock(**{"poll.return_value": None}))
+                      or setattr(w, "started", clock[0])))
+        (self.version / "code" / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
+
+        def wait(_seconds):
+            fs.addon_differs.side_effect = None
+            fs.addon_differs.return_value = []
+            said.append([call.args[2] for call in vs.health.call_args_list])
+            clock[0] += vs.STEADY_S - 1 if len(said) == 1 else 1
+            self.assertEqual(vs.marked(self.version, "proven"), len(said) == 3)
+            self.assertEqual(vs.Follower.follow.called, len(said) == 3)
+            if len(said) == 3:
+                raise KeyboardInterrupt
+        with mock.patch.object(fs, "CHECK_S", 0), self.assertRaises(KeyboardInterrupt):
+            vs.serve(self.base, versions.load_settings(self.base), watcher, wait)
+        trying = "Trying update bbbbbbb. Its addon is copied; /reload loads it."
+        self.assertEqual(said, [[trying], [trying], [trying, "Installed bbbbbbb."]])
 
     def test_a_newer_version_that_can_not_start_is_reported_once(self):
         state = {}
