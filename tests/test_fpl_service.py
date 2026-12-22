@@ -12,6 +12,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import fpl_service as fs
+from pipeline import github_checks
 from pipeline.checkout_lock import builds_held
 
 PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
@@ -453,6 +454,85 @@ class Update(unittest.TestCase):
         self.assertIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
         self.assertEqual(calls[-1], ["install", "--quiet", "--require-hashes", "-r", fs.LOCK])
         self.assertNotIn("packages_before", state)
+
+    def test_a_failed_package_restore_is_tried_again(self):
+        before = self.head()
+        self.commit_requirements(FAIL)
+        calls, pip = self.fake_pip(install_ok=True)
+        with pip:
+            real, offline = fs.run, [True]
+
+            def no_index(cmd, timeout):
+                if cmd[1:4] == ["-m", "pip", "install"] and offline[0] and self.head() == before:
+                    return subprocess.CompletedProcess(cmd, 1, "", "no connection")
+                return real(cmd, timeout)
+            with mock.patch.object(fs, "run", no_index):
+                self.update({})
+                self.assertEqual(self.head(), before)
+                self.assertTrue(builds_held(fs.WORK))
+                self.assertEqual(fs.load_state()["move_back_to"], before)
+                offline[0] = False
+                state = fs.load_state()
+                self.update(state)
+        self.assertNotIn("move_back_to", state)
+        self.assertFalse(builds_held(fs.WORK))
+
+    def test_a_damaged_state_file_does_not_release_a_failed_update(self):
+        good = self.install_first_version()
+        self.commit_files({"pipeline/x.py": "x = 'bad'\n", f"{self.ADDON}/A.lua": "-- bad\n", "t_fast.py": FAIL})
+        with self.after_tests(self.index_lock().touch):
+            self.serve(1)
+        self.index_lock().unlink()
+        bad, saved = self.head(), (fs.WORK / "update-state.json").read_text(encoding="utf-8")
+        for text in (saved[:20], "", "null", "[]"):
+            with self.subTest(text=text), mock.patch.object(fs, "end_stale"):
+                run(self.pc, "git", "reset", "-q", "--hard", bad)
+                (fs.WORK / "update-undo.json").write_text(saved, encoding="utf-8")
+                (fs.WORK / "update-state.json").write_text(text, encoding="utf-8")
+                self.assertTrue(fs.checkout_ready())
+                self.assertEqual(self.head(), good)
+        with self.subTest("both copies damaged"):
+            run(self.pc, "git", "reset", "-q", "--hard", bad)
+            for name in ("update-undo.json", "update-state.json"):
+                (fs.WORK / name).write_text("", encoding="utf-8")
+            self.assertEqual(self.serve(2), [])
+            self.assertEqual(self.installed(), "-- good\n")
+
+    def test_a_damaged_state_file_without_an_update_under_way_starts_afresh(self):
+        for text in ("{", "null", "[]"):
+            (fs.WORK / "update-state.json").write_text(text, encoding="utf-8")
+            self.assertEqual(fs.load_state(), {})
+            self.assertTrue(fs.checkout_ready())
+
+    def test_an_unreadable_state_file_is_not_an_empty_one(self):
+        (fs.WORK / "update-state.json").write_text("{}", encoding="utf-8")
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("in use")):
+            self.assertRaises(PermissionError, fs.load_state)
+            self.assertFalse(fs.checkout_ready())
+
+    def test_a_cold_start_recovers_when_the_failed_update_broke_an_import(self):
+        # A new interpreter runs the task's command on an interrupted checkout. --no-update and a child that exits at
+        # once keep it away from the network and the watcher.
+        source = Path(fs.__file__).resolve().parents[1]
+        code = {f"pipeline/{path.name}": path.read_text(encoding="utf-8")
+                for path in (source / "pipeline").glob("*.py")
+                if f"pipeline/{path.name}" in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
+        # The restored version reports that it started, in place of supervising for ever.
+        code["pipeline/fpl_service.py"] = code["pipeline/fpl_service.py"].replace(
+            "\nif __name__ == \"__main__\":\n    main()",
+            "\nif __name__ == \"__main__\" and '--help' not in sys.argv:\n"
+            "    print('ready', checkout_ready())\n    sys.exit(0)\n")
+        good = self.commit_files(code)
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        bad = self.commit_files({"pipeline/generated.py": "raise RuntimeError('broken')\n"})
+        state = {"move_back_to": good, "applying": bad}
+        self.assertTrue(fs.save_state(state))
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        started = subprocess.run([sys.executable, str(self.pc / "pipeline" / "fpl_service.py")], cwd=self.tmp,
+                                 capture_output=True, text=True, timeout=60)
+        self.assertIn("ready True", started.stdout, started.stderr)
+        self.assertEqual(self.head(), good)
+        self.assertEqual(json.loads((fs.WORK / "update-state.json").read_text(encoding="utf-8"))["retrying"], bad)
 
     def test_an_update_whose_undo_cannot_be_recorded_is_not_applied(self):
         before = self.head()
@@ -938,13 +1018,13 @@ class Logs(unittest.TestCase):
 
 
 def http_error(code):
-    return fs.urllib.error.HTTPError("https://api.github.com/x", code, "error", {}, io.BytesIO(b"{}"))
+    return github_checks.urllib.error.HTTPError("https://api.github.com/x", code, "error", {}, io.BytesIO(b"{}"))
 
 
 class CiGate(unittest.TestCase):
     def setUp(self):
         # Windows drops empty Git config values when a mock clears the native environment.
-        clear = self.enterContext(mock.patch.object(fs.os.environ, "clear", wraps=fs.os.environ.clear))
+        clear = self.enterContext(mock.patch.object(github_checks.os.environ, "clear", wraps=github_checks.os.environ.clear))
         self.addCleanup(clear.assert_not_called)
 
     URL = "https://github.com/Owner/Repo.git"
@@ -953,11 +1033,11 @@ class CiGate(unittest.TestCase):
     def result(self, runs=None, error=None, required=REQUIRED):
         body = io.BytesIO(json.dumps({"check_runs": runs or []}).encode())
         opener = mock.MagicMock(side_effect=error) if error else mock.MagicMock(return_value=body)
-        with mock.patch.object(fs.urllib.request, "urlopen", opener):
-            return fs.ci_result(self.URL, "a" * 40, required), opener
+        with mock.patch.object(github_checks.urllib.request, "urlopen", opener):
+            return github_checks.ci_result(self.URL, "a" * 40, required), opener
 
     def test_a_remote_outside_github_has_no_ci_to_wait_for(self):
-        self.assertIsNone(fs.ci_result("/tmp/origin.git", "a" * 40, None))
+        self.assertIsNone(github_checks.ci_result("/tmp/origin.git", "a" * 40, None))
 
     def test_every_required_check_passed(self):
         runs = [dict(name="unittest", status="completed", conclusion="success"),
@@ -1004,11 +1084,11 @@ class CiGate(unittest.TestCase):
         body = io.BytesIO(json.dumps({"check_runs": runs}).encode())
         opener = mock.MagicMock(side_effect=[http_error(404), body])
         filled = subprocess.CompletedProcess([], 0, "protocol=https\nhost=github.com\nusername=x\npassword=tok\n", "")
-        with mock.patch.object(fs.urllib.request, "urlopen", opener), \
-                mock.patch.object(fs.os, "environ", fs.os.environ.copy()), \
-                mock.patch.object(fs.subprocess, "run", return_value=filled) as run:
-            fs.os.environ.pop("FPL_GITHUB_TOKEN", None)
-            self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
+        with mock.patch.object(github_checks.urllib.request, "urlopen", opener), \
+                mock.patch.object(github_checks.os, "environ", github_checks.os.environ.copy()), \
+                mock.patch.object(github_checks.subprocess, "run", return_value=filled) as run:
+            github_checks.os.environ.pop("FPL_GITHUB_TOKEN", None)
+            self.assertIsNone(github_checks.ci_result(self.URL, "a" * 40, self.REQUIRED))
         self.assertEqual(run.call_args[0][0], ["git", "credential", "fill"])
         self.assertEqual(run.call_args.kwargs["env"]["GCM_INTERACTIVE"], "never")
         self.assertIsNone(opener.call_args_list[0][0][0].get_header("Authorization"))
@@ -1017,25 +1097,25 @@ class CiGate(unittest.TestCase):
     def test_private_repository_without_a_credential_waits(self):
         opener = mock.MagicMock(side_effect=http_error(404))
         failed = subprocess.CompletedProcess([], 1, "", "no credential")
-        with mock.patch.object(fs.urllib.request, "urlopen", opener), \
-                mock.patch.object(fs.subprocess, "run", return_value=failed), \
-                mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": ""}):
-            found = fs.ci_result(self.URL, "a" * 40, self.REQUIRED)
+        with mock.patch.object(github_checks.urllib.request, "urlopen", opener), \
+                mock.patch.object(github_checks.subprocess, "run", return_value=failed), \
+                mock.patch.object(github_checks.os, "environ", {**github_checks.os.environ, "FPL_GITHUB_TOKEN": ""}):
+            found = github_checks.ci_result(self.URL, "a" * 40, self.REQUIRED)
         self.assertIn("HTTP 404 without a login, and no GitHub credential", found)
 
     def test_token_from_the_environment_comes_first(self):
-        with mock.patch.object(fs.os, "environ", {**fs.os.environ, "FPL_GITHUB_TOKEN": "env"}), \
-                mock.patch.object(fs.subprocess, "run") as run:
-            self.assertEqual(fs.github_token(), "env")
+        with mock.patch.object(github_checks.os, "environ", {**github_checks.os.environ, "FPL_GITHUB_TOKEN": "env"}), \
+                mock.patch.object(github_checks.subprocess, "run") as run:
+            self.assertEqual(github_checks.github_token(), "env")
         run.assert_not_called()
 
     def test_every_page_of_check_runs_is_read(self):
-        first = [dict(name=f"c{i}", status="completed", conclusion="success") for i in range(fs.CI_PAGE)]
+        first = [dict(name=f"c{i}", status="completed", conclusion="success") for i in range(github_checks.CI_PAGE)]
         second = [dict(name=n, status="completed", conclusion="success") for n in self.REQUIRED]
         pages = [io.BytesIO(json.dumps({"check_runs": page}).encode()) for page in (first, second)]
         opener = mock.MagicMock(side_effect=pages)
-        with mock.patch.object(fs.urllib.request, "urlopen", opener):
-            self.assertIsNone(fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
+        with mock.patch.object(github_checks.urllib.request, "urlopen", opener):
+            self.assertIsNone(github_checks.ci_result(self.URL, "a" * 40, self.REQUIRED))
         self.assertIn("page=2", opener.call_args_list[1][0][0].full_url)
 
 
@@ -1046,23 +1126,23 @@ class TlsContext(unittest.TestCase):
     def test_check_runs_passes_the_verifying_context(self):
         body = io.BytesIO(json.dumps({"check_runs": []}).encode())
         opener = mock.MagicMock(return_value=body)
-        with mock.patch.object(fs.urllib.request, "urlopen", opener):
-            fs.check_runs("Owner", "Repo", "a" * 40)
+        with mock.patch.object(github_checks.urllib.request, "urlopen", opener):
+            github_checks.check_runs("Owner", "Repo", "a" * 40)
         context = opener.call_args.kwargs["context"]
-        self.assertIsInstance(context, fs.ssl.SSLContext)
-        self.assertEqual(context.verify_mode, fs.ssl.CERT_REQUIRED)
+        self.assertIsInstance(context, github_checks.ssl.SSLContext)
+        self.assertEqual(context.verify_mode, github_checks.ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
 
     def test_the_context_comes_from_truststore(self):
         import truststore   # pinned in requirements.lock
-        self.assertIsInstance(fs.tls_context(), truststore.SSLContext)
+        self.assertIsInstance(github_checks.tls_context(), truststore.SSLContext)
 
     def test_without_truststore_the_standard_context_still_verifies(self):
         # The service's first check after a merge runs before it installs a lock that adds the package.
         with mock.patch.dict(sys.modules, {"truststore": None}):
-            context = fs.tls_context()
-        self.assertEqual(type(context), fs.ssl.SSLContext)
-        self.assertEqual(context.verify_mode, fs.ssl.CERT_REQUIRED)
+            context = github_checks.tls_context()
+        self.assertEqual(type(context), github_checks.ssl.SSLContext)
+        self.assertEqual(context.verify_mode, github_checks.ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
 
 

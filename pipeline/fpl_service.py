@@ -28,22 +28,27 @@ import json
 import os
 from pathlib import Path
 import re
-import ssl
 import subprocess
 import sys
 import time
 from collections.abc import Callable
-from typing import TypedDict, TypeVar
-import urllib.error
-import urllib.request
-
-import yaml
+from typing import TypedDict, TypeVar, cast
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import child_process, game_paths, service_health, table_install
-from pipeline import build_revision
-from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline import service_start
+try:
+    import yaml
+
+    from pipeline import build_revision, child_process, game_paths, service_health, table_install
+    from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+    from pipeline.github_checks import CI_FAILED, REQUIRED_CHECKS, ci_result
+except Exception as failed_import:
+    # A failed update can leave a module or a package that does not import. The supervisor then restores the checkout
+    # first; --child leaves that to its supervisor, and --help is service_start's check that the imports work.
+    if __name__ == "__main__" and not {"--child", "--help"} & set(sys.argv):
+        service_start.recover(Path(__file__), failed_import)
+    raise
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -58,7 +63,6 @@ CHECK_S = 60
 # A commit whose CI failed is asked about again after this many seconds (a re-run on GitHub can pass), not at every
 # check, so a failed commit costs 6 requests an hour.
 CI_FAILED_S = 600
-CI_FAILED = "CI failed on"
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
 # Folders whose files build the tables; fpl_refresh.code_revision names the same three.
@@ -73,7 +77,7 @@ FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "t
               *ADDON_TESTS, "tests.test_fpl_service", "tests.test_run_orders", "tests.test_whole_runs")
 # requirements.lock pins every package with its hashes (compiled from the two range files); a change to any of the
 # three installs the lock.
-LOCK = "requirements.lock"
+LOCK = service_start.LOCK
 REQUIREMENTS = build_revision.PACKAGES
 # The lines deploy.ps1 adds to the toc.
 TABLES = {"ItemScoreData.lua", "RotationData.lua", "AdviceData.lua", "RunReviewData.lua", service_health.FILE}
@@ -82,26 +86,15 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/build_revision.py", "pipeline/checkout_lock.py",
-                "pipeline/child_process.py",
+                "pipeline/child_process.py", "pipeline/github_checks.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
-                "pipeline/service_health.py", "pipeline/_paths.py"}
+                "pipeline/service_health.py", "pipeline/service_start.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
 RESTART = 3                     # serve()'s exit code for a restart on new code
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
 # Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
 # whose CI failed (agents see that on GitHub; the installed code keeps working).
 WAITING = ("CI on ", "CI still running", CI_FAILED)
-# An upstream commit on GitHub is taken only once every check it must have finished with success (REQUIRED_CHECKS
-# as listed in the installed commit and in the new one, so a commit can't drop a check from its own list) and no
-# other check failed (the project's rule: install after CI). The anonymous API allows 60 requests an hour; the
-# service asks at most once per CHECK_S, plus one retry with a login when the repository is private.
-GITHUB_REMOTE = re.compile(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$")
-REQUIRED_CHECKS = ".github/required-checks.txt"
-CI_TIMEOUT_S = 30
-CI_PAGE = 100
-CI_MAX_PAGES = 5
-CI_PASSED = {"success", "neutral", "skipped"}   # a check outside the required list
-CI_REQUIRED_PASS = {"success"}                  # a required check that was skipped did not test the commit
 # A fast-forward, a pip install or a test run that stopped at its timeout can fail for reasons outside the commit
 # (a file held open by another program, the package index unreachable, a slow disk), so the service tries the same
 # commit again RETRY_S later, up to MAX_ATTEMPTS times. Failed tests reject the commit at once. Both numbers are a
@@ -268,115 +261,28 @@ def required_checks(sha: str) -> set[str] | None:
     return {name for name in names if name}
 
 
-def github_token() -> str | None:
-    """A GitHub token for the API: FPL_GITHUB_TOKEN, else the credential git itself uses for github.com (Git
-    Credential Manager on Windows), so a private repository is read with the same login that lets `git fetch`
-    work. None when neither exists. Prompts are turned off: the service runs with nobody at the PC."""
-    token = os.environ.get("FPL_GITHUB_TOKEN")
-    if token:
-        return token
+def load_state() -> UpdateState:
+    """The saved state; see service_start.load for a damaged file. Raises OSError when a file can't be opened."""
+    return cast(UpdateState, service_start.load(WORK))
+
+
+def save_state(state: UpdateState) -> bool:
+    """Write state to disk; False (logged) when that failed. While an update may need undoing a second copy is kept, so
+    one damaged file can't make a failed update look finished."""
+    names = [service_start.UNDO] * ("move_back_to" in state) + [service_start.STATE]
     try:
-        filled = subprocess.run(["git", "credential", "fill"], cwd=ROOT, input="protocol=https\nhost=github.com\n\n",
-                                capture_output=True, text=True, timeout=CI_TIMEOUT_S, creationflags=NO_WINDOW,
-                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if filled.returncode != 0:
-        return None
-    fields = dict(line.partition("=")[::2] for line in filled.stdout.splitlines() if "=" in line)
-    return fields.get("password") or None
-
-
-def tls_context() -> ssl.SSLContext:
-    """The TLS context for GitHub's API: the certificate chain and host name are checked by the operating system's
-    verifier (truststore; CryptoAPI on Windows), else by Python's standard context, which checks both too.
-    Windows installs a trusted third-party root only when its own verifier first needs it, and Python's OpenSSL reads
-    the roots already installed, so a server that moves to a root this PC has not used fails under OpenSSL with
-    "unable to get issuer certificate" until something else on the PC asks Windows for that root. truststore asks."""
-    try:
-        import truststore
-    except ImportError:   # before the service has installed a requirements.lock that pins it
-        return ssl.create_default_context()
-    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-
-
-def check_runs(owner: str, repo: str, sha: str, token: str | None = None) -> list[dict]:
-    """Every check run GitHub reports for commit sha (the latest run of each name), reading all pages."""
-    runs: list[dict] = []
-    page = 1
-    context = tls_context()
-    while True:
-        api = (f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs"
-               f"?per_page={CI_PAGE}&page={page}")
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "ForeverProtLogger-service"}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=CI_TIMEOUT_S,
-                                    context=context) as response:
-            found = json.load(response).get("check_runs") or []
-        runs += found
-        if len(found) < CI_PAGE or page >= CI_MAX_PAGES:
-            return runs
-        page += 1
-
-
-def read_check_runs(owner: str, repo: str, sha: str) -> list[dict]:
-    """check_runs without a login first (works while the repository is public, and needs no credential); on 401,
-    403 or 404, which a private repository answers to an anonymous request, again with github_token()."""
-    try:
-        return check_runs(owner, repo, sha)
-    except urllib.error.HTTPError as exc:
-        if exc.code not in (401, 403, 404):
-            raise
-        token = github_token()
-        if not token:
-            raise OSError(f"HTTP {exc.code} without a login, and no GitHub credential is stored for git") from exc
-        return check_runs(owner, repo, sha, token)
-
-
-def ci_result(url: str, sha: str, required: set[str] | None = None) -> str | None:
-    """None when commit sha may be installed: every check named in required finished with success and every other
-    check GitHub ran on it passed, or the remote isn't on GitHub (a checkout without CI). Otherwise a str saying why
-    it waits: no list of required checks, checks running or not yet reported, a check failed, or none readable."""
-    found = GITHUB_REMOTE.search(url)
-    if not found:
-        return None
-    if not required:
-        return f"{sha[:7]} has no {REQUIRED_CHECKS}; waiting for a commit that names its checks"
-    try:
-        runs = read_check_runs(found[1], found[2], sha)
-    except (OSError, ValueError) as exc:
-        return f"cannot read CI for {sha[:7]}: {exc}"
-    by_name = {run.get("name") or "?": run for run in runs}
-    missing = sorted(set(required) - set(by_name))
-    if missing:
-        return f"CI on {sha[:7]} has not reported {', '.join(missing)} yet"
-    if any(run.get("status") != "completed" for run in runs):
-        return f"CI still running on {sha[:7]}"
-    failed = sorted(name for name, run in by_name.items()
-                    if run.get("conclusion") not in (CI_REQUIRED_PASS if name in required else CI_PASSED))
-    if failed:
-        return f"{CI_FAILED} {sha[:7]} ({', '.join(failed)}); waiting for a newer commit or a re-run"
-    return None
-
-
-def load_state(path: Path | None = None) -> UpdateState:
-    try:
-        return json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def save_state(state: UpdateState, path: Path | None = None) -> bool:
-    """Write state to disk; False (logged) when that failed."""
-    path = path or WORK / "update-state.json"
-    try:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, path)
+        for name in names:
+            tmp = WORK / f"{name}.tmp"
+            with tmp.open("w", encoding="utf-8") as out:
+                json.dump(state, out)
+                out.flush()
+                os.fsync(out.fileno())      # else a power cut after the rename can leave an empty file
+            os.replace(tmp, WORK / name)
+        if len(names) == 1:
+            (WORK / service_start.UNDO).unlink(missing_ok=True)
         return True
     except OSError as exc:
-        note(f"Cannot write {path.name}: {exc}")
+        note(f"Cannot write the update state: {exc}")
         return False
 
 
@@ -394,21 +300,27 @@ def installed_packages() -> list[str] | None:
     return frozen.stdout.splitlines() if frozen.returncode == 0 else None
 
 
-def restore_packages(before: list[str] | None, report: list[str]) -> None:
+def restore_packages(before: list[str] | None, report: list[str]) -> bool:
     """Put the environment back after the checkout moved back: remove the packages the install added (`pip freeze`
-    lines before) and install the checkout's own requirements.lock again, hashes checked."""
+    lines before) and install the checkout's own requirements.lock again, hashes checked. True when both worked.
+    Without the lines from before (None), added packages can't be told apart and stay."""
+    removed = True
     if before is None:
-        report.append("Could not restore the packages: pip freeze failed before the install.")
-        return
-    name = re.compile(r"^([A-Za-z0-9_.-]+)")
-    kept = {m[1].lower() for m in map(name.match, before) if m}
-    after = installed_packages() or []
-    added = sorted({m[1] for m in map(name.match, after) if m and m[1].lower() not in kept})
-    if added:
-        run([PY, "-m", "pip", "uninstall", "--yes", "--quiet", *added], TEST_TIMEOUT_S)
+        report.append("Added packages stay: pip freeze failed before the install.")
+    else:
+        name = re.compile(r"^([A-Za-z0-9_.-]+)")
+        kept = {m[1].lower() for m in map(name.match, before) if m}
+        after = installed_packages()
+        added = sorted({m[1] for m in map(name.match, after or []) if m and m[1].lower() not in kept})
+        removed = after is not None and (not added or run(
+            [PY, "-m", "pip", "uninstall", "--yes", "--quiet", *added], TEST_TIMEOUT_S).returncode == 0)
     restored = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
-    report.append("Restored the packages from before the update" if restored.returncode == 0 else
-                  f"Could not restore the packages: {last_line(restored)}")
+    if removed and restored.returncode == 0:
+        report.append("Restored the packages from before the update")
+        return True
+    report.append("Could not restore the packages: "
+                  + (last_line(restored) if restored.returncode else "pip could not list or remove the added ones"))
+    return False
 
 
 def install_requirements(report: list[str]) -> bool:
@@ -467,12 +379,12 @@ def begin_update(head: str, target: str, state: UpdateState, changed: list[str])
 
 def undo_update(state: UpdateState, report: list[str]) -> bool:
     """Move the checkout back to state's move_back_to, then restore the packages if the update installed others.
-    False, with state unchanged, when the checkout could not move back: its requirements.lock is then the failed
-    update's, so the packages wait for the checkout."""
+    False, with state unchanged so it is tried again, when either failed. The packages wait for the checkout, whose
+    requirements.lock is the failed update's until then."""
     if not move_back(state["move_back_to"], report):
         return False
-    if "packages_before" in state:
-        restore_packages(state["packages_before"], report)
+    if "packages_before" in state and not restore_packages(state["packages_before"], report):
+        return False
     state.pop("move_back_to", None)
     state.pop("packages_before", None)
     return True
@@ -976,10 +888,10 @@ def checkout_ready() -> bool:
     files may be the failed ones, so the supervisor, which still runs the code it started with, moves the checkout
     back first. It ends a service and watcher left running, as a starting service would, so they don't hold
     the lock."""
-    state = load_state()
-    if not state.get("move_back_to"):
-        return True
     try:
+        state = load_state()
+        if not state.get("move_back_to"):
+            return True
         for name, what in (("service.pid", "service"), ("watcher.pid", "watcher")):
             end_stale(name, what)
             (WORK / name).unlink(missing_ok=True)

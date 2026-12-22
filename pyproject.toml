@@ -52,6 +52,8 @@ module = [
     "pipeline.fpl_common",
     "pipeline.fpl_refresh",
     "pipeline.fpl_service",
+    "pipeline.github_checks",
+    "pipeline.service_start",
     "pipeline.game_paths",
     "pipeline.generated",
     "pipeline.lua_data",

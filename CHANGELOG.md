@@ -5,7 +5,10 @@
 - When a code update fails and the checkout can't move back, the PC service no longer deploys the failed update's
   addon or starts the table watcher on its code. It holds builds until the checkout is back, then restores the
   packages. The commit to move back to is saved before the fast-forward, so a service that ends during an update
-  moves back at its next start, and the supervisor starts no service from a failed update.
+  moves back at its next start, and the supervisor starts no service from a failed update. That holds when the
+  failed update left a service module that does not import (`pipeline/service_start.py`), when the state file is
+  damaged (a second copy is kept) and when restoring the packages fails, which is now tried again.
+- Reading GitHub's checks moved from `fpl_service.py` to `pipeline/github_checks.py`, unchanged.
 
 ## 2026-12-21
 
