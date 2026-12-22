@@ -189,14 +189,39 @@ class PartyLogs(unittest.TestCase):
         self.assertIsNone(second["observed"]["healer_spent"])
 
     def test_measured_deaths_distinct_from_estimates_and_overkill(self):
-        kill = attack(3, ME, A, 1000).replace("1000,1000,-1", "1000,1000,110")
-        row, = self.read(attack(0, A, ME), attack(1, OTHER, A, 10), event(2, "UNIT_DIED", A, OTHER),
+        kill = attack(3, ME, A, 1000).replace("1000,1000,-1", "1000,1000,130")
+        hit = attack(2, A, OTHER, 520).replace("520,520,-1", "520,520,20")
+        mage = attack(1, OTHER, A, 10).replace(",900,1000,", ",500,1000,")
+        row, = self.read(attack(0, A, ME), attack(.5, ME, A, 20), mage, hit, event(2, "UNIT_DIED", A, OTHER, "1"),
                          kill, event(3, "PARTY_KILL", ME, A), event(3, "UNIT_DIED", ME, A))
         obs = row["observed"]
         self.assertEqual((obs["deaths"], obs["kills"], obs["members"][0]["dealt"]), (1, 1, 890))
+        self.assertEqual(obs["members"][1]["taken"], 500)
         self.assertEqual(row["model"]["deaths"], 0)
         self.assertEqual(row["model"]["kills"], 1)
         self.assertIsNone(row["model"]["healer_spent"])
+
+    def test_standalone_player_death_markers_keep_positive_health_and_later_actions(self):
+        for flag in ("1", "0", ""):
+            with self.subTest(flag=flag):
+                marker = event(2, "UNIT_DIED", A, OTHER, flag)
+                row, = self.read(attack(0, ME, A), attack(1, OTHER, A), marker, marker,
+                                 attack(3, OTHER, A, 15), attack(4, A, ME))
+                obs = row["observed"]
+                self.assertEqual((obs["deaths"], obs["members"][1]["low"], obs["members"][1]["dealt"]),
+                                 (0, .9, 25))
+                self.assertIn("Unconfirmed player death", " ".join(row["warnings"]))
+
+    def test_last_player_death_marker_needs_evidence_and_zero_health_confirms_it(self):
+        marker = event(3, "UNIT_DIED", A, OTHER, "1")
+        for hp, expected in [(0, 1), (100, 0)]:
+            with self.subTest(hp=hp):
+                landed = attack(2, A, OTHER).replace("SWING_DAMAGE,", "SWING_DAMAGE_LANDED,")
+                landed = landed.replace(advanced(A), advanced(OTHER).replace(",900,", f",{hp},"))
+                row, = self.read(attack(0, ME, A), attack(1, OTHER, A), attack(2, A, OTHER), landed,
+                                 marker, attack(3, A, ME))
+                self.assertEqual(row["observed"]["deaths"], expected)
+                self.assertEqual(row["observed"]["members"][1]["low"], hp / 1000)
 
     def test_missing_heal_does_not_become_zero_or_name_a_healer(self):
         row, = self.read(attack(1, A, ME, 30), heal(2, ME, 50, absorbed="bad"), attack(3, ME, A))

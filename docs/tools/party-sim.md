@@ -40,7 +40,10 @@ The [native parser](capture.md) defines the windows. The roster contains you and
 who attacked an enemy, received an attack or exchanged a heal. The report counts one swing per attempt,
 including misses. The second copy of a landed swing supplies a health reading only. Observed damage
 excludes overkill. Observed healing excludes overheal and absorbed healing. Lowest observed health is the
-lowest reading, or zero on a recorded death or killing blow. Sparse readings can miss the minimum.
+lowest reading, or zero on a confirmed death. Sparse readings can miss the minimum. The report counts a
+player death on a killing blow or when a death marker and a zero-health reading agree within that pull.
+An unconfirmed player death marker leaves the minimum unchanged and produces a warning. Enemy kills use
+either the killing blow or the death marker. Each actor counts at most once per pull.
 
 For each actor, the first health reading plus effective damage and minus effective healing through that
 reading estimates opening health. The estimate uses the first maximum throughout. It can miss an effect

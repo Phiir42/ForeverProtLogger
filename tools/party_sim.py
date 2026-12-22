@@ -89,11 +89,22 @@ class _Record:
         self.restored: Counter[str] = Counter()
         self.unknown_heals: set[str] = set()
         self.deaths: set[str] = set()
+        player_markers: set[str] = set()
         self.off_tank = 0
         self.warnings: list[str] = []
         self.changed_cap = self.clipped = self.external = False
         for e, fury in events:
+            if e.ev in ("UNIT_DIED", "PARTY_KILL"):
+                if e.dst in self.party:
+                    player_markers.add(e.dst)
+                elif e.dst in self.enemies:
+                    self.deaths.add(e.dst)
             self.collect(e, fury)
+        # In the Maraudon fixture eight markers on one player across seven pulls have neither a
+        # killing blow nor zero health. Preserve the measured minimum when neither confirms a death.
+        self.deaths.update(k for k in player_markers if self.low.get(k) == 0)
+        if player_markers - self.deaths:
+            self.warnings.append("Unconfirmed player death markers excluded. No killing hit or zero health seen.")
         self.roles.identify_healer()
         self.healer = self.roles.healer
 
@@ -131,8 +142,6 @@ class _Record:
 
     def collect(self, e, fury):
         t = round(e.t - self.pull["t_start"], 3)
-        if e.ev in ("UNIT_DIED", "PARTY_KILL"):
-            self.deaths.add(e.dst)
         if e.ev == "SPELL_CAST_SUCCESS" and e.src in self.party:
             cost = None
             if e.adv and e.adv[log.A_GUID] == e.src and log.int_or_none(e.adv[log.A_PTYPE]) == 0:
@@ -312,7 +321,8 @@ def report(rows, details=False):
                 delta = r["alternative"]["group_damage"] - r["model"]["group_damage"]
                 lines.append(f"| {number} | {r['alternative']['redirects']} | {delta:+,.0f} | "
                              f"{lo:+,.0f} to {hi:+,.0f} |")
-    lines += ["", "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
+    lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
+              "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
               "The modeled healer spends its opening mana on direct heals and Renew. No regeneration, range, "
               "taunts or other players' threat modifiers are modeled. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
