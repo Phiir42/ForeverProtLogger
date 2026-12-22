@@ -24,6 +24,7 @@ p {margin:8px 0 0}
 .stats {display:grid; grid-template-columns:repeat(4,1fr); gap:16px}
 strong,span {display:block}
 strong {font-size:26px; color:var(--gold); font-weight:600}
+.survival strong {color:#ffac9e}
 .row {display:flex; align-items:center; flex-wrap:wrap; gap:14px}
 output {margin-left:auto}
 select,input {display:block; margin-top:4px; background:#202b36; border:1px solid #48586a;
@@ -39,7 +40,7 @@ thead th {position:sticky; top:0; background:#1f2b37; z-index:2; color:var(--mut
 thead th:first-child {background:#1f2b37; z-index:3}
 tbody tr:hover>* {background:#202b36}
 td b {color:var(--hp); font-weight:600}
-td:nth-child(3n+2) b {color:var(--mana)}
+td:nth-child(3n) b {color:var(--mana)}
 table span {font-size:12px; font-weight:400}
 summary {color:var(--gold); cursor:pointer}
 ul {padding-left:20px; color:var(--muted)}
@@ -87,16 +88,18 @@ CONTROLS = """
 <label>Find a run<input id="search" type="search" placeholder="Zone or date"></label>
 </div>
 <div id="runs">
-<p class="baseline">Each result shows the <b>log / model</b> means and the model's mean absolute error.
+<p class="baseline">Time, damage and mana show the <b>log / model</b> means and the model's mean absolute error.
 Time uses verified packs the model cleared. Damage and mana use all paired pulls with readings.</p>
-<p class="alternative">Each result shows the <b>log / model / switch</b> means on verified packs both estimates
+<p class="alternative">Time, damage and mana show the <b>log / model / switch</b> means on verified packs both estimates
 cleared. Change is the switch mean minus the model mean. This sample includes pulls where the same tank
 target was chosen.</p>
 <p>History counts matched records out of saved pulls. Paired counts pulls with both estimates out of native pulls.
+Deaths always show <b>log / model</b> totals across all paired pulls in the run.
 Dynamic counts verified paired packs. Cleared counts packs both estimates cleared. Each measure has its own
 sample size (n). A blank dash means no comparison.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Run results">
-<table><thead><tr><th>Zone and session</th><th>History</th><th>Paired</th><th>Dynamic</th><th>Cleared</th>
+<table><thead><tr><th>Zone and session</th><th>History</th><th>Paired</th><th>Deaths<span>Log / model</span></th>
+<th>Dynamic</th><th>Cleared</th>
 <th>Time (s)</th><th>Group damage (HP)</th><th>Healer mana spent</th></tr></thead><tbody>
 """
 
@@ -133,10 +136,12 @@ def _row(run):
     session = _text(run.get("session", "")).replace("T", " ", 1)
     history = _ratio(run, "history_matched", "history_rows")
     paired = _ratio(run, "paired", "pulls")
+    deaths = run.get("metrics", {}).get("deaths", {})
+    totals = f"{_text(deaths['observed'])} / {_text(deaths['model'])}" if deaths.get("n") else "—"
     cells = "".join(_metric(run, field, switch) for switch in (False, True)
                     for field in ("seconds", "group_damage", "healer_spent"))
     return (f'<tr class="{classes}" data-kind="{kind}"><th scope="row">{zone}<span>{session}</span></th>'
-            f'<td>{history}</td><td>{paired}</td><td>{_text(run.get("dynamic", 0))}</td>'
+            f'<td>{history}</td><td>{paired}</td><td>{totals}</td><td>{_text(run.get("dynamic", 0))}</td>'
             f'<td>{_text(run.get("complete", 0))}</td>{cells}</tr>')
 
 
@@ -145,6 +150,37 @@ def _counts(title, items):
         return ""
     entries = "".join(f"<li>{_text(key)} ({_text(n)})</li>" for key, n in items.items())
     return f"<h3>{title}</h3><ul>{entries}</ul>"
+
+
+def _count(n, label):
+    return f"{_text(n)} {label}" + ("" if n == 1 else "s")
+
+
+def _survival(overall):
+    metrics = overall.get("metrics", {})
+    deaths, low = metrics.get("deaths", {}), metrics.get("tank_low_pct", {})
+    if not deaths.get("n"):
+        return ""
+    health = (f"<div><strong>{low['mae']:.2f}</strong>Mean absolute error in your lowest health "
+              f"in percentage points ({_count(low['n'], 'pull')})</div>" if low.get("n") else "")
+    status = overall.get("status", {}).get("model", {})
+    limits = ""
+    if status:
+        limits = (f"<p>The model had {_count(status.get('wipe', 0), 'wipe')} (no players left alive), "
+                  f"{_count(status.get('unfinished', 0), 'unfinished fight')} (enemies still alive at the end) "
+                  f"and {_count(status.get('window', 0), 'fixed window')} (no verified time to clear).</p>")
+    conflicts = overall.get("diagnostics", {}).get("healer_cast_conflicts", {})
+    if conflicts.get("n"):
+        limits += (f"<p>The model had {_count(conflicts['model'], 'cast conflict')} "
+                   f"across {_count(conflicts['n'], 'pull')} "
+                   "with a simulated healer. It skipped a recorded attack or utility cast each time the healer "
+                   "was already casting or waiting for the global cooldown.</p>")
+    return f"""<section class="survival">
+<h2>Player survival across all zones · {_count(deaths['n'], 'paired pull')}</h2>
+<div class="stats"><div><strong>{_text(deaths['observed'])}</strong>Recorded deaths</div>
+<div><strong>{_text(deaths['model'])}</strong>Modeled deaths</div>
+<div><strong>{deaths['mae']:.3f}</strong>Mean absolute error in deaths per pull</div>{health}</div>
+{limits}</section>"""
 
 
 def render(report):
@@ -164,6 +200,7 @@ def render(report):
 style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Party simulation | ForeverProtLogger</title><style>{STYLE}</style></head>
 <body><main><small>ForeverProtLogger</small><h1>Party simulation</h1>
+{_survival(report.get("overall", {}))}
 <section><h2>All dungeon pulls</h2><div class="stats">{stats}</div>
 <p>Across all zones, {_text(coverage.get("files", 0))} log files yielded
 {_text(coverage.get("native_runs", 0))} runs after removing {_text(coverage.get("duplicate_pulls", 0))} duplicate pulls.

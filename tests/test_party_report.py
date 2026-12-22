@@ -24,6 +24,34 @@ def example():
 
 
 class Report(unittest.TestCase):
+    def test_survival_uses_every_paired_pull_before_run_filters(self):
+        data = example()
+        deaths = dict(n=11, observed=2, model=7, alternative=9999, mae=7 / 11)
+        conflicts = dict(n=8, model=21, alternative=9999)
+        data["overall"] = dict(metrics=dict(deaths=deaths, tank_low_pct=dict(n=10, mae=8.625)),
+                               diagnostics=dict(healer_cast_conflicts=conflicts),
+                               status=dict(model=dict(clear=5, unfinished=2, wipe=1, window=3)))
+        data["runs"][0]["metrics"]["deaths"] = dict(n=3, observed=0, model=2, mae=2 / 3)
+        html = party_report.render(data)
+        intro, table = html.split("Run comparison")
+        for text in ("11 paired pulls", "2</strong>Recorded deaths", "7</strong>Modeled deaths",
+                     "0.636", "8.62", "10 pulls", "2 unfinished", "1 wipe", "3 fixed windows",
+                     "21 cast conflicts", "8 pulls"):
+            self.assertIn(text, intro)
+        self.assertIn("0 / 2", table)
+        self.assertNotIn("9999", html)
+        self.assertNotIn("9,999", html)
+
+    def test_zero_deaths_are_known_and_missing_diagnostics_are_omitted(self):
+        data = example()
+        data["overall"] = dict(metrics=dict(deaths=dict(n=4, observed=0, model=0, mae=0)),
+                               diagnostics=dict(healer_cast_conflicts=dict(n=0, model=None)))
+        html = party_report.render(data)
+        self.assertIn("0</strong>Recorded deaths", html)
+        self.assertIn("0</strong>Modeled deaths", html)
+        self.assertNotIn("cast conflicts", html)
+        self.assertNotIn("None", html)
+
     def test_show_means_and_switch_only_on_shared_clears(self):
         html = party_report.render(example())
         self.assertIn("Caverns", html)

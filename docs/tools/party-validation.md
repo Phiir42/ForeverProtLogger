@@ -78,9 +78,16 @@ It needs no server or internet access. Keep it with the JSON because it includes
 python -m tools.party_report inputs\local-comparisons\party\validation.json --out inputs\local-comparisons\party\comparison.html
 ```
 
+The survival section counts recorded and modeled player deaths on all paired pulls across every zone.
+It gives the mean absolute error in deaths per pull and in your lowest health in percentage points.
+The model counts a wipe when all players die in a dynamic fight. An unfinished fight ended with enemies
+still alive. A fixed window lacks a verified time to clear. A cast conflict means a recorded attack or
+utility cast could not start because the healer was busy.
+
 The table starts with every dungeon run, including runs with missing logs. Choose **All zones** to
 include the other runs. Filter by zone, date, missing records or outcome. The totals above the table
-always cover all dungeon pulls. **Replay accuracy** compares recorded and modeled means and gives
+stay fixed. Deaths in each row count all paired pulls in the run. **Replay accuracy** compares
+recorded and modeled means for time, damage and mana and gives
 the mean absolute error. **Melee target change** compares both estimates on verified packs they both
 cleared and shows the mean change per pull. The switch estimate includes pulls with no change of target.
 Group damage excludes you. Each value uses the matched readings for that measure.
