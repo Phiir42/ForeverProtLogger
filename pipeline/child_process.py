@@ -83,6 +83,12 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
         return subprocess.CompletedProcess(cmd, code, _read(out), _read(err))
 
 
+def tests_failed(done: subprocess.CompletedProcess[str]) -> bool:
+    """Whether unittest ended with failures. A run of the tests that was stopped, ended from outside or not started has no
+    such result, so it says nothing about the code."""
+    return done.returncode != 0 and any(line.startswith("FAILED (") for line in (done.stdout + done.stderr).splitlines()[-30:])
+
+
 def end_holder(path: Path) -> None:
     """Try to end the process that holds the lock file, with those it started. Call it only while the lock is held, so that
     the number in the file is that process's own. Whether it worked, only taking the lock shows."""

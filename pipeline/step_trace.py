@@ -13,11 +13,14 @@ existence checks (os.path.exists, isfile and isdir go through it). On exit MANIF
 - untraced: why the run's inputs can't be known (it started a process or opened a socket), or null.
 
 Python's own library is left out: the cache key names the interpreter and the installed packages. A module
-imported from its compiled __pycache__ file is recorded as its source file, which Python checked to use it.
+imported from its compiled __pycache__ file is recorded as its source file, which Python checked to use it. The modules
+of the code that this script loads before its hook are recorded as read, because the traced script gets them without
+opening them.
 """
 import atexit
 import json
 import os
+from pathlib import Path
 import runpy
 import stat as stat_mod
 import sys
@@ -29,7 +32,7 @@ from typing import Any
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import locations, ownership
-from pipeline.step_cache import file_hash, listing_hash
+from pipeline.step_cache import MISSING, file_hash, listing_hash
 
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 UNTRACED_EVENTS = {"subprocess.Popen": "started a process", "os.system": "started a process",
@@ -90,7 +93,10 @@ class Trace:
             try:
                 path = self.path("." if args[0] is None else args[0])
                 if path and path not in self.listed:
-                    self.listed[path] = listing_hash(path)
+                    try:
+                        self.listed[path] = listing_hash(path)
+                    except OSError as exc:
+                        self.unknown(path, exc)
             finally:
                 self.local.busy = False
         elif event == "os.rename":          # os.rename and os.replace: a file written then moved into place
@@ -121,15 +127,33 @@ class Trace:
     def state(self, path: str) -> list[str | int | None]:
         try:
             info = self.real_stat(path)
-        except OSError:
-            return [None, None, None]
-        return [file_hash(path), info.st_size, info.st_mtime_ns]
+            return [file_hash(path), info.st_size, info.st_mtime_ns]
+        except MISSING:
+            pass
+        except OSError as exc:
+            self.unknown(path, exc)
+        return [None, None, None]
+
+    def unknown(self, path: object, exc: OSError) -> None:
+        """An input that can't be read now is not a missing one, so nobody knows what the script's result depends on."""
+        self.untraced = self.untraced or f"could not read {path} ({exc})"
+
+    def loaded(self) -> None:
+        """Record the modules of this code that are loaded already."""
+        for module in list(sys.modules.values()):
+            file = getattr(module, "__file__", None)
+            if file and Path(file).resolve().is_relative_to(locations.CODE):
+                self.opened(file, "r", 0)
 
     def traced_stat(self, value: Any, *args: Any, **kwargs: Any) -> os.stat_result:
         try:
             info = self.real_stat(value, *args, **kwargs)
-        except OSError:
+        except MISSING:
             self.check(value, "missing")
+            raise
+        except OSError as exc:
+            if not getattr(self.local, "busy", False) and self.path(value):
+                self.unknown(value, exc)
             raise
         self.check(value, "dir" if stat_mod.S_ISDIR(info.st_mode) else [info.st_size, info.st_mtime_ns])
         return info
@@ -161,6 +185,7 @@ def main() -> None:
     manifest, script = sys.argv[1], sys.argv[2]
     sys.argv = [script, *sys.argv[3:]]
     trace = Trace(manifest)
+    trace.loaded()
     atexit.register(trace.save)
     os.stat = trace.traced_stat  # type: ignore[assignment]
     # On Windows some of these call the system directly instead of os.stat; through traced_stat they are recorded.

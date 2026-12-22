@@ -73,7 +73,11 @@ def run_version(base: Path, version: Path) -> tuple[int | None, float]:
                                 start_new_session=sys.platform != "win32")
     began = time.monotonic()
     while proc.poll() is None:
-        if up.exists():
+        try:
+            came_up = up.stat() is not None
+        except OSError:             # no file yet, or Windows doesn't say while the service writes it
+            came_up = False
+        if came_up:
             began = time.monotonic()
             return proc.wait(), time.monotonic() - began
         if time.monotonic() - began > START_LIMIT_S:
@@ -170,16 +174,32 @@ class Launcher:
         self.wait(WAIT_S if confirmed or lasted else 5)
 
 
-def claim(base: Path, began: float) -> None:
-    """Let the versions run again: the scheduled task started this process at `began`, so the PC no longer belongs to the
-    checkout's own service. Until a version takes over, the checkout stays the owner of the shared results, because the
-    version named before is forgotten first. ValueError when the PC was returned to the checkout after this process
-    started: a launcher that waited or was left over must not take it back."""
+def returned(base: Path) -> str | None:
+    """The text of versions-stopped, the file with which tools/install-refresh-task.ps1 gives the PC to the checkout's own
+    service; None when there is none. The installer writes a new number into it each time, and once more after the task no
+    longer starts a launcher."""
     work = Path(json.loads((base / "settings.json").read_text(encoding="utf-8"))["home"]) / "inputs" / "auto"
-    stopped = work / "versions-stopped"
-    if stopped.exists():
-        if stopped.stat().st_mtime > began:
-            raise ValueError("the PC was returned to the checkout's own service")
+    try:
+        return (work / "versions-stopped").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None
+
+
+def claim(base: Path, seen: str | None) -> None:
+    """Take the PC back for the versions when it belonged to the checkout's own service as this process began: the scheduled
+    task starts the launcher again. seen is what returned() gave then. ValueError when the file says something else now, so
+    the PC was returned while this launcher waited or was left over. The installer holds publish.lock while it writes the
+    file, so it can't change between the comparison and the deletion. Until a version takes over, the checkout stays the
+    owner of the shared results, because the version named before is forgotten first."""
+    if seen is None:
+        return              # when the file is there by now, the version's service ends with STOPPED
+    work = Path(json.loads((base / "settings.json").read_text(encoding="utf-8"))["home"]) / "inputs" / "auto"
+    with only_one(work / "publish.lock", LOCK_WAIT_S):
+        now = returned(base)
+        if now is None:
+            return
+        if now != seen:
+            raise ValueError("the PC was returned to the checkout's own service again")
         for name in ("publisher", "versions-stopped"):
             for wait in (0.1, 0.4, 1.5, None):
                 try:
@@ -195,16 +215,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("base", type=Path, help="the service folder")
     base = ap.parse_args().base.resolve()
-    began = time.time()
     if not (base / "versions").is_dir():
         ap.error(f"{base} holds no versions")
     try:
+        seen = returned(base)               # before anything that waits
         with only_one(base / "launcher.lock", LOCK_WAIT_S):
-            try:
-                claim(base, began)
-            except (OSError, ValueError, KeyError, TypeError) as exc:
-                note(base, f"Cannot claim the PC for the versions ({type(exc).__name__}): {exc}")
-                sys.exit(1)             # the task starts the launcher again
+            claim(base, seen)
             launcher = Launcher(base)
             while True:
                 try:
@@ -212,9 +228,9 @@ def main() -> None:
                 except Exception as exc:        # a folder that can't be read now
                     note(base, f"{type(exc).__name__}: {exc}")
                     time.sleep(WAIT_S)
-    except BlockingIOError:
-        note(base, "Another launcher is running; this one ended.")
-        sys.exit(1)                         # the task starts it again, in case that one ends too
+    except (OSError, ValueError, KeyError, TypeError) as exc:      # also a lock that another process holds
+        note(base, f"This launcher ended ({type(exc).__name__}): {exc}")
+        sys.exit(1)                         # the task starts it again
 
 
 if __name__ == "__main__":

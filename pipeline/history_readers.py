@@ -1,18 +1,69 @@
-"""Whether the readers of a history file can use entries from a kept copy (history_restore.py).
+"""Whether the readers of a history file accept entries from a kept copy (history_recover.py).
 
-usable() gives an entry to the functions that read it at the next refresh, so the check can't differ from them. fit() gives
-them all entries of a file together, because a reader can fail only where a wrong value meets those of other entries. Both
-are asked only when entries are about to be added to a file: the entries of the file in use are left to its readers."""
+Entries that many scripts read, each other fields, must have the types that their writer gives them. The others are given to
+the functions that read every entry at the next refresh: usable() gives them one entry and fit() all entries of a file
+together, because a reader can fail only where a wrong value meets those of other entries."""
 from collections.abc import Callable
 import io
 import json
 from typing import Any
 
-from pipeline import boss_spell_logs, defense_observations, enemy_observations, fpl_logvalues, fpl_sv, history_store, \
+from pipeline import boss_spell_logs, defense_observations, enemy_observations, fpl_logvalues, fpl_sv, \
     recorded_encounters, recovery, recovery_archive, wisdom_observations
 
 
 Entries = dict[str, Any]
+
+# Shapes of data after JSON: "number", "text" and "flag", with "?" also null; [x] a list of x; (x, y) a list of exactly
+# these; {"*": x} a table with any names; a table's key with "?" can be missing. First what history_store.observation()
+# writes. Rows whose logs were gone when contacts and ogre_open came have none.
+SECONDS = AMOUNT = "number"
+ENEMY_SHAPE = dict(
+    id="number", unit="number", name="text", life="number?", armor="number?", hits="number", damage=AMOUNT, peak=AMOUNT,
+    spells={"*": "number"}, schools={"*": {"*": AMOUNT}}, resisted={"*": "number"},
+    heals=[(SECONDS, AMOUNT, "number?")], health_events=[(SECONDS, "flag", AMOUNT, AMOUNT)], corrections=[("number", AMOUNT)],
+    hp="number?", sides=["flag?"], swing_bases=["number?"], offhand="flag", rolls="number", misses="number", first=SECONDS,
+    focus="number?", switches=[SECONDS], level="number?", swing_times=[SECONDS], raw="number?",
+    other=[(SECONDS, AMOUNT)], magic=[(SECONDS, AMOUNT)]) | {"contacts?": [SECONDS]}
+PULL_SHAPE = dict(
+    supplemental={"*": AMOUNT}, arcs={"*": {"*": "number"}}, lf=dict(n="number", damage=AMOUNT, shield=AMOUNT),
+    other_hits=[(SECONDS, AMOUNT)], start="text", index="number", zone="text", profile="text", seconds=SECONDS,
+    boss_exclusion="text?", level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS,
+    damage=AMOUNT, threat="number?", cap="number?", mana="number?", end="number?",
+    enemies=[ENEMY_SHAPE]) | {"ogre_open?": ("number", SECONDS)}
+# The addon's archived texts (Snap.archive in SnapshotStore.lua) by kind, and the snapshots that first and last showed each.
+SEEN = {"first": "number", "first_time?": "number?", "last": "number", "last_time?": "number?", "name?": "text"}
+LINES = [{"l": "text", "r?": "text", "c?": "text"}]
+TEXT_SHAPES = {
+    "item": {**SEEN, "item_string": "text", "lines": LINES},
+    "spell": {**SEEN, "spell_id": "number", "rank?": "text", "lines": LINES},
+    "talent": {**SEEN, "entry_id": "number", "spell_id?": "number", "rank?": "number", "desc?": "text", "desc_rank?": "text"},
+    "aura": {**SEEN, "spell_id": "number", "rank?": "text", "desc?": "text", "lines": LINES}}
+SCALARS = {"number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+           "text": lambda v: isinstance(v, str), "flag": lambda v: isinstance(v, bool)}
+
+
+def has_shape(value: Any, shape: Any) -> bool:
+    if isinstance(shape, str):
+        return value is None and shape.endswith("?") or SCALARS[shape.removesuffix("?")](value)
+    if isinstance(shape, tuple):
+        return isinstance(value, list) and len(value) == len(shape) and all(map(has_shape, value, shape))
+    if isinstance(shape, list):
+        return isinstance(value, list) and all(has_shape(v, shape[0]) for v in value)
+    if not isinstance(value, dict):
+        return False
+    if "*" in shape:
+        return all(has_shape(v, shape["*"]) for v in value.values())
+    return all(has_shape(value[name], inner) if (name := key.removesuffix("?")) in value else name != key
+               for key, inner in shape.items())
+
+
+def session(entry: Any) -> bool:
+    """Whether an entry of dungeon-history.json holds what history_store.scan() writes."""
+    return (isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list)
+            and has_shape(entry.get("rows"), [PULL_SHAPE])
+            and all(len(e["swing_times"]) == len(e["sides"]) == len(e["swing_bases"])
+                    for row in entry["rows"] for e in row["enemies"]))
 
 
 def _number(value: Any) -> bool:
@@ -24,8 +75,7 @@ def _fingerprints(entries: Entries) -> bool:
 
 
 def _pulls(entries: Entries) -> bool:
-    # A dozen scripts read these, so the check is the shape that the module writes.
-    return all(map(history_store.valid, entries.values()))
+    return all(map(session, entries.values()))
 
 
 def _wisdom(entries: Entries) -> bool:
@@ -73,9 +123,10 @@ def _snapshots(entries: Entries) -> bool:
     return all(type(snap["id"]) is int for snap in snaps)
 
 
-def _texts(entries: Entries) -> bool:
-    fpl_sv.merge_texts({"item": entries}, {"item": entries})
-    return all(isinstance(entry, dict) for entry in entries.values())
+def _texts(kinds: Entries) -> bool:
+    # An empty Lua table comes as {}, also where the others are lists.
+    return all(has_shape({**entry, "lines": entry.get("lines") or []}, TEXT_SHAPES[kind])
+               for kind, entries in kinds.items() for entry in entries.values())
 
 
 CHECKS: dict[tuple[str, str], Callable[[Entries], bool]] = {
@@ -94,16 +145,18 @@ CHECKS: dict[tuple[str, str], Callable[[Entries], bool]] = {
 
 def _accepted(name: str, group: str, entries: Entries) -> bool:
     try:
-        # The readers write the files without NaN, and some change the entries they are given.
-        return CHECKS[name, group](json.loads(json.dumps(entries, allow_nan=False)))
+        # Some readers change the entries they are given. Only the archives (.xz) are written with NaN.
+        return CHECKS[name, group](json.loads(json.dumps(entries, allow_nan=name.endswith(".xz"))))
     except Exception:       # whatever a reader raises for them would stop the refresh
         return False
 
 
-def usable(name: str, group: str, key: str, entry: Any) -> bool:
-    """Whether the readers accept the entry under key in the group. It is given twice, because some readers copy the first
-    value and calculate with the next."""
-    return _accepted(name, group, {key: entry}) and _accepted(name, group, {key: entry, f"{key} again": entry})
+def usable(name: str, group: str, identity: tuple[str, ...], entry: Any) -> bool:
+    """Whether the readers accept the entry with this identity in the group. It is given alone and twice, because some
+    readers copy the first value and calculate with the next."""
+    *kind, key = identity
+    given: list[Entries] = [{key: entry}, {key: entry, f"{key} again": entry}]
+    return all(_accepted(name, group, {kind[0]: entries} if kind else entries) for entries in given)
 
 
 def fit(name: str, data: dict) -> bool:
@@ -112,7 +165,6 @@ def fit(name: str, data: dict) -> bool:
         held = data.get(group) if file == name else None
         if isinstance(held, list):
             held = {str(i): entry for i, entry in enumerate(held)}
-        parts = held.values() if isinstance(held, dict) and name == "save-copy/text-archive.json.xz" else [held]
-        if any(part and not _accepted(name, group, part) for part in parts):
+        if held and not _accepted(name, group, held):
             return False
     return True

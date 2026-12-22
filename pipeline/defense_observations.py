@@ -467,10 +467,10 @@ def _attack_trials(counts, procs, t, attack, starts, contact):
 
 def load(guid, root=ROOT):
     """The cached defense.json for this character. An older cache version keeps its sessions under legacy_sessions,
-    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, unreadable or
-    another character's."""
+    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, damaged or
+    another character's. OSError when it can't be read now."""
+    state = history_files.read(root / "defense.json")
     try:
-        state = json.loads((root / "defense.json").read_text(encoding="utf8"))
         if state.get("guid") != guid:
             return {}
         version = state.get("version")
@@ -483,7 +483,7 @@ def load(guid, root=ROOT):
             for date, session in state.get("sessions", {}).items():
                 legacy[date] = dict(session, version=version)
             return dict(guid=guid, version=CACHE_VERSION, sessions={}, counts={}, legacy_sessions=legacy)
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         pass
     return {}
 

@@ -166,7 +166,7 @@ def scan(logs, me, out):
     apart ({"version", "logs": {name: {"size", "npcs"}}}), so a log the game is still writing is scanned again alone,
     and a log no longer on disk keeps its counts. Returns the counts of every log in the file merged (merged())."""
     path = Path(out)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = history_files.read(path)
     if data.get("version") != VERSION:
         data = {"version": VERSION, "logs": {}}
     changed = False

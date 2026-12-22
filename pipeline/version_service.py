@@ -2,7 +2,7 @@
 folder>`.
 
 A version gets the right to publish in three stages. First the service ends what an earlier one left running, takes the
-service lock and checks that this version can use the PC's settings and recorded history. Then it starts the watcher,
+service lock and checks that this version can use the PC's settings. Then it starts the watcher,
 `fpl_refresh.py --watch`, and waits until that has completed TRIAL_PASSES passes of its loop; without the right to
 publish these build nothing. Only then is the version confirmed and, between two builds, named in
 inputs/auto/publisher. Tables, the addon, history and paired files are written by the named version alone, so a version
@@ -27,11 +27,10 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import child_process, destinations, history_restore, locations, ownership, service_health, table_install, \
-    version_marks, versions
+from pipeline import child_process, destinations, locations, ownership, service_health, table_install, version_marks, versions
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
-from pipeline.pc_service import UpdateState, git, health, last_line, note
+from pipeline.pc_service import T, UpdateState, git, health, last_line, note
 from pipeline.version_marks import HANDOVER, PROBLEM, STEADY_S, STOPPED, UP, marked, pick, put_mark
 
 VERSION = locations.CODE.parent
@@ -50,7 +49,7 @@ class NotStarted(Exception):
 
 
 def check() -> None:
-    """Raise NotStarted unless this version is whole and can use the PC's settings and data. Writes nothing."""
+    """Raise NotStarted unless this version is whole and can use the PC's settings. Writes nothing."""
     problem = versions.damage(VERSION) or destinations.problem(table_install.addon_dir(service.saved_variables()))
     if problem:
         raise NotStarted(problem)
@@ -69,14 +68,14 @@ class Watcher(service.Watcher):
         self.silent_since: float | None = None
 
     def hangs(self, now: float) -> bool:
-        """Whether no pass of the watcher's loop ended for STEADY_S although no build held the refresh lock."""
+        """Whether no pass of the watcher's loop ended for STEADY_S although no build held the refresh lock. A file that
+        can't be read says nothing against the watcher."""
         try:
             with checkout_lock(WORK):
-                quiet = time.time() - (WORK / PULSE).stat().st_mtime > 2 * service.CHECK_S
-        except RefreshBusy:
+                last = version_marks.written(WORK / PULSE)
+                quiet = last is None or time.time() - last > 2 * service.CHECK_S
+        except (RefreshBusy, OSError):
             quiet = False
-        except OSError:
-            quiet = True
         if not quiet or self.silent_since is None:
             self.silent_since = now if quiet else None
         return self.silent_since is not None and now - max(self.silent_since, self.started) > STEADY_S
@@ -145,18 +144,17 @@ class Follower:
         if changed:
             return "tracked files have local changes"
         self.checkout("fetch", "--quiet", remote)
-        if versions.git(home, "merge-base", "--is-ancestor", "HEAD", commit).returncode != 0:
-            return "it has commits that the installed version lacks"
-        return None
+        return None if versions.contains(home, commit, "HEAD") else "it has commits that the installed version lacks"
 
     def follow(self) -> None:
         """Advance the checkout, then its own packages. Says once why it can't, and looks again after LOOK_AGAIN_S."""
         if time.time() < self.next_at:
             return
         try:
-            commit = git("rev-parse", "HEAD").stdout.strip()
+            commit = versions.must(git("rev-parse", "HEAD"), "Cannot read this version's commit")
             head = self.checkout("rev-parse", "HEAD")
             if head != commit:
+                # The checkout can lack the commit, and git then can't say.
                 if versions.git(self.settings.home, "merge-base", "--is-ancestor", commit, "HEAD").returncode == 0:
                     return                      # someone pulled a commit that is not installed yet
                 problem = self.obstacle(commit)
@@ -202,25 +200,20 @@ class Updates:
     def found(self) -> tuple[str, str] | str | None:
         """(this version's commit, the branch's commit) when the branch has a commit to install; None when it has none, or
         the text of what holds it back."""
+        repo = versions.repository(self.base)
         try:
             target = versions.fetch(self.base, self.settings)
+            head = versions.must(git("rev-parse", "HEAD"), "Cannot read this version's commit")
+            if head == target or versions.wait_reason(self.base, target, time.time()):
+                return None
+            if not versions.contains(repo, target, head):
+                return f"the branch no longer contains the installed commit {head[:7]}; install by hand"
+            if service.skipped(self.state, target):
+                return None
+            checks = service.checks_to_pass(lambda *args: versions.git(repo, *args), head, target)
         except (versions.Failed, OSError) as exc:
             return str(exc)
-        head = git("rev-parse", "HEAD").stdout.strip()
-        if not head:
-            return "cannot read this version's commit"
-        if head == target or versions.wait_reason(self.base, target, time.time()):
-            return None
-        repo = versions.repository(self.base)
-        if versions.git(repo, "merge-base", "--is-ancestor", head, target).returncode != 0:
-            return f"the branch no longer contains the installed commit {head[:7]}; install by hand"
-        if service.skipped(self.state, target):
-            return None
-        names = [service.required_names(versions.git(repo, "show", f"{commit}:{service.REQUIRED_CHECKS}"))
-                 for commit in (head, target)]
-        lists = [listed for listed in names if listed is not None]
-        waits = service.ci_result(self.settings.url, target, set().union(*lists) if lists else None)
-        return waits if waits else (head, target)
+        return service.ci_result(self.settings.url, target, checks) or (head, target)
 
     def look(self) -> None:
         """One check. Whatever fails here leaves the running version, its watcher and the data alone."""
@@ -264,16 +257,13 @@ class Updates:
 
 
 def take_over() -> bool:
-    """Bring the history files to this version's format and name this version the publisher. No build can run
-    meanwhile, so none sees the one without the other, and no process of the version before can write any more
-    (ownership.py). False while another process holds one of the two locks, and after the checkout's service claimed the
-    PC."""
+    """Name this version the publisher. No build runs meanwhile, and no process of the version before can write any more
+    (ownership.py). False while another process holds one of the two locks, and after the PC went back to the checkout's
+    service."""
     try:
         with checkout_lock(WORK), ownership.changing():
-            if (WORK / locations.STOPPED).exists():
+            if stopped():
                 return False
-            for line in history_restore.prepare(WORK):
-                note(line)
             if not locations.publisher(locations.CODE):
                 write_atomic(WORK / locations.PUBLISHER, VERSION.name)
         return True
@@ -346,12 +336,30 @@ def deploy(dest: Path, state: UpdateState) -> None:
             health("update", True, f"Trying update {short}. Its addon is copied; /reload loads it.", commit=short)
 
 
-def attempt(part: Callable[..., None], *args: object) -> None:
-    """One part of a check. Its failure is logged and holds back neither the other parts nor the watcher."""
+def attempt(part: Callable[..., T], *args: object) -> T | None:
+    """One part of a check. Its failure is logged and holds back neither the other parts nor the watcher; the next pass tries
+    again. None when it failed."""
     try:
-        part(*args)
+        return part(*args)
     except Exception as exc:
         note(f"{part.__name__} failed ({type(exc).__name__}): {exc}")
+        return None
+
+
+def stopped() -> bool:
+    """Whether the PC belongs to the checkout's own service."""
+    return locations.there(WORK / locations.STOPPED)
+
+
+def settle(watcher: Watcher, commit: str) -> None:
+    """The watcher has published for STEADY_S, so the version works."""
+    failed, watcher.failures = watcher.failures, 0
+    new = not marked(VERSION, "proven")
+    if new:
+        put_mark(VERSION, "proven")
+        note(f"{VERSION.name} works.")
+    if new or failed:
+        health("update", True, f"Installed {commit}." if new else "The watcher runs again.", commit=commit)
 
 
 def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Callable[[float], None] = time.sleep) -> int:
@@ -359,7 +367,7 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
     STOPPED when none may."""
     sv = service.saved_variables()
     dest = table_install.addon_dir(sv)
-    state = service.load_state(WORK / STATE)
+    state: UpdateState = attempt(service.load_state, WORK / STATE) or {}
     heartbeat, meter = service_health.Heartbeat(), service.UsageMeter()
     follower, updates = Follower(settings), Updates(base, settings, state)
     commit = VERSION.name.partition("-")[2][:7]
@@ -368,7 +376,7 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
     last_check = float("-inf")
     while True:
         now = time.monotonic()
-        if (WORK / locations.STOPPED).exists():
+        if attempt(stopped):
             release_builds(WORK)
             return STOPPED
         if not publishes:
@@ -384,22 +392,14 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
             watcher.keep_running(now)
             attempt(rest, base, watcher)
             if watcher.runs() and watcher.silent_since is None and now - max(since, watcher.started) >= STEADY_S:
-                new = not marked(VERSION, "proven")
-                if new:
-                    attempt(put_mark, VERSION, "proven")
-                    new = marked(VERSION, "proven")
-                if new:
-                    note(f"{VERSION.name} works.")
-                if new or watcher.failures:
-                    health("update", True, f"Installed {commit}." if new else "The watcher runs again.", commit=commit)
-                watcher.failures = 0
-            if give_way(base, watcher, state):
+                attempt(settle, watcher, commit)
+            if attempt(give_way, base, watcher, state):
                 return HANDOVER
         if publishes and now - last_check >= service.CHECK_S:
             last_check = now
             if watcher.runs():
                 attempt(deploy, dest, state)
-            if marked(VERSION, "proven"):       # until then the service may go back to the version before
+            if attempt(marked, VERSION, "proven"):      # until then the service may go back to the version before
                 attempt(follower.follow)
                 attempt(versions.clean, base, VERSION)
             if settings.update:
@@ -414,7 +414,7 @@ def start(base: Path) -> int:
     settings = versions.load_settings(base)
     if locations.CODE == HOME or not HOME.samefile(settings.home):
         raise NotStarted(f"{locations.HOME_FILE} does not name {settings.home}")
-    if (WORK / locations.STOPPED).exists():
+    if stopped():
         return STOPPED
     problem = destinations.service_problem(base)
     if problem:
@@ -433,7 +433,7 @@ def start(base: Path) -> int:
             return serve(base, settings, watcher)
         finally:
             watcher.stop()
-            if not (WORK / locations.STOPPED).exists():     # else the file is the restored service's
+            if attempt(stopped) is False:       # else the file can be the checkout's service's own
                 (WORK / "watcher.pid").unlink(missing_ok=True)
 
 

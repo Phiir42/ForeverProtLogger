@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, destinations, fpl_logs, locations, ownership, table_install
+from pipeline import build_revision, destinations, fpl_logs, history_files, locations, ownership, table_install
 from pipeline.generated import replace, write_atomic
 
 
@@ -237,6 +237,11 @@ def accept(box, request, reply, work, sv, verify):
         tables = [p for p in groups.get(work, []) if p.suffix == ".lua"]
         errors: list[str] = []
         verify()
+        # The builder's own guard() kept its copies on the builder.
+        for name in files.keys() & history_files.STORES.keys():
+            history_files.guard(work / name, history_files.load(Path(folder) / name))
+        for line in history_files.notices():
+            print(line, flush=True)
         with ExitStack() as stack:
             for dest, paths in groups.items():
                 dest.mkdir(parents=True, exist_ok=True)

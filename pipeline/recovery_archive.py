@@ -11,8 +11,8 @@ archive) keeps the more complete one: a closed record before an "open" one, then
 A missing record stays missing: a pull without one has no entry, which a reader must not count as a gap with nothing
 in it.
 
-A damaged archive is moved aside to recovery-archive.damaged.json.xz (the newest damaged copy) and rebuilt from the
-save, so the readable part of history can still be recovered by hand and a refresh never stops on it.
+A damaged archive counts as empty, so a refresh never stops on it. The next write rebuilds it from the save and keeps the
+damaged file (history_files.guard), so the readable part of history can still be recovered by hand.
 """
 from __future__ import annotations
 
@@ -23,10 +23,8 @@ from pathlib import Path
 
 from pipeline import fpl_sv
 from pipeline import history_files
-from pipeline.generated import replace
 
 ARCHIVE_NAME = "recovery-archive.json.xz"
-DAMAGED_NAME = "recovery-archive.damaged.json.xz"
 FORMAT = 1
 # The pull fields kept beside each record: where and at what level it was, and which addon wrote it.
 CONTEXT = ("id", "start", "stop", "level", "zone", "subzone", "in_instance", "date", "addon_version", "schema_version")
@@ -47,10 +45,11 @@ def read(file) -> dict:
     """{key: entry} from the archive file; entries that don't read back whole are left out. Raises DAMAGE on a damaged
     file and OSError when it can't be read now or a newer version wrote it."""
     file = Path(file)
-    if not file.is_file():
+    try:
+        with lzma.open(file, "rt", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
         return {}
-    with lzma.open(file, "rt", encoding="utf-8") as fh:
-        data = json.load(fh)
     if isinstance(data, dict) and isinstance(data.get("format"), int) and data["format"] > FORMAT:
         raise history_files.HistoryError(f"{file.name} was written by a newer version (format {data['format']})")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("pulls"), dict):
@@ -121,7 +120,7 @@ def merge(old: dict, new: dict) -> tuple[dict, int]:
 
 
 # A file that reads back wrong. An OSError (locked, denied) is a failure to read now, not damage: it propagates, so
-# the archive is neither set aside nor replaced by the save's subset.
+# the archive is not replaced by the save's subset.
 DAMAGE = (ValueError, EOFError, lzma.LZMAError)
 
 
@@ -129,7 +128,6 @@ def _load(file: Path) -> dict:
     try:
         return read(file)
     except DAMAGE:
-        replace(file, file.with_name(DAMAGED_NAME))
         return {}
 
 

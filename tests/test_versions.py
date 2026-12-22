@@ -23,7 +23,10 @@ root = Path(__file__).resolve().parents[1]
 home = Path((root / ".data-home").read_text())
 (root.parent / "seen.json").write_text(json.dumps([sys.prefix, str(home), json.loads(Path(sys.argv[1]).read_text()),
                                                    sorted(p.name for p in (home / "inputs").iterdir())]))
-sys.exit((root / "verdict.txt").read_text().strip() != "pass")
+verdict = (root / "verdict.txt").read_text().strip()
+if verdict == "fail":
+    print("FAILED (failures=1)", file=sys.stderr)       # as unittest ends
+sys.exit(verdict != "pass")
 """
 
 
@@ -176,6 +179,19 @@ class Install(Folder):
         self.assertEqual(versions.fetch(self.base, self.settings), second)
         (repo / "HEAD").unlink()
         self.assertEqual(versions.fetch(self.base, self.settings), second)
+
+    def test_a_run_of_the_tests_without_a_result_is_tried_again(self):
+        """Only unittest's own result rejects a commit. The run can also be ended from outside or not start at all."""
+        killed = self.commit("killed")
+        versions.fetch(self.base, self.settings)
+        with self.assertRaisesRegex(versions.Failed, "exit code 1 before their result"):
+            versions.install(self.base, killed, None, self.settings, [])
+        with mock.patch.object(versions, "env_python", lambda env: env / "gone"), \
+                mock.patch.object(versions, "environment", return_value=self.base / "env" / "x"), \
+                self.assertRaisesRegex(versions.Failed, f"exit code {versions.NOT_STARTED} before"):
+            versions.install(self.base, killed, None, self.settings, [])
+        self.assertEqual(versions.wait_reason(self.base, killed, time.time()), "retry later")
+        self.assertIsNone(versions.wait_reason(self.base, killed, time.time() + versions.RETRY_S + 60))
 
     def test_attempts_wait_and_numbers_are_not_used_again(self):
         versions.fetch(self.base, self.settings)
@@ -331,6 +347,38 @@ class Choice(Folder):
             one.once()
         self.assertEqual(ran, ["0001-a"])
 
+    def test_a_mark_that_can_not_be_read_now_starts_nothing(self):
+        """A guess could start a version that was rejected or rests. The launcher asks again a minute later."""
+        answer = os.stat
+        self.version("0001-a", "ready", "confirmed")
+        for number, names in enumerate((("confirmed", "rejected"), ("confirmed", "resting"), ("start-1", "start-2", "start-3")), 2):
+            self.version(f"000{number}-b", "ready", *names)
+            one, ran = self.launcher()
+            unread = {names[-1]}
+
+            def run(_base, version):
+                ran.append(version.name)
+                if unread:
+                    raise RuntimeError("started on a guess")
+                return 1, 0
+
+            def stat(path, *args, **named):
+                if Path(os.fsdecode(path)).name in unread:
+                    raise PermissionError(13, "in use")
+                return answer(path, *args, **named)
+
+            def later(_seconds):
+                self.assertEqual(ran, [])
+                unread.clear()
+                raise KeyboardInterrupt
+            with self.subTest(names[-1]), mock.patch.object(os, "stat", stat), \
+                    mock.patch.object(sys, "argv", ["x", str(self.base)]), mock.patch.object(launcher.time, "sleep", later), \
+                    mock.patch.object(launcher, "Launcher", lambda base: one), mock.patch.object(one, "run", run):
+                self.assertRaises(KeyboardInterrupt, launcher.main)
+                self.assertFalse(self.problem.exists())
+                one.once()
+                self.assertEqual(ran, ["0001-a"])
+
     def test_the_service_hears_what_the_launcher_passes_over(self):
         self.version("0001-a", "ready", "confirmed")
         two = self.version("0002-b", "ready")
@@ -430,9 +478,9 @@ class Publisher(Folder):
         code = self.version("0001-a") / "code"
         for text in ("", "somewhere", str(self.tmp / "gone")):
             (code / locations.HOME_FILE).write_text(text)
-            with self.assertRaises(OSError):
-                locations.home(code)
-            self.assertFalse(locations.publisher(code))
+            for asked in (locations.home, locations.publisher):
+                with self.assertRaises(OSError):
+                    asked(code)
 
 
 class InstallationTests(unittest.TestCase):

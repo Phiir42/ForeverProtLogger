@@ -233,16 +233,22 @@ class Update(unittest.TestCase):
         self.assertFalse(builds_held(fs.WORK))
         self.assertEqual(state["rejected"], target)
 
-    def test_a_test_run_that_times_out_is_tried_again_then_rejected(self):
+    def test_a_test_run_without_a_result_is_tried_again_then_rejected(self):
+        """It took too long, was ended from outside, or could not be started."""
         before = self.head()
         target = self.commit("t_fast.py", PASS + "# slow\n")
-        real, state = fs.run, {}
+        real, state = fs.child_process.run, {}
+        ends = iter([subprocess.TimeoutExpired("python", 1), subprocess.CompletedProcess([], 1, "", "test_x ... "),
+                     PermissionError("python")])
 
-        def timed_out(cmd, timeout):
+        def no_result(cmd, **kw):
             if "unittest" in cmd:
-                return subprocess.CompletedProcess(cmd, fs.TIMED_OUT, "", f"stopped after {timeout} s")
-            return real(cmd, timeout)
-        with mock.patch.object(fs, "run", timed_out), mock.patch.object(fs, "RETRY_S", 0):
+                end = next(ends)
+                if isinstance(end, Exception):
+                    raise end
+                return end
+            return real(cmd, **kw)
+        with mock.patch.object(fs.child_process, "run", no_result), mock.patch.object(fs, "RETRY_S", 0):
             for attempt in range(1, fs.MAX_ATTEMPTS):
                 self.update(state)
                 self.assertEqual(self.head(), before)
@@ -331,6 +337,53 @@ class Update(unittest.TestCase):
         self.assertIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
         self.assertEqual(calls[-1], ["install", "--quiet", "--require-hashes", "-r", fs.LOCK])
         self.assertIn("Restored the packages", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+
+    def test_packages_that_can_not_be_listed_after_a_failed_update_are_named(self):
+        with mock.patch.object(fs, "installed_packages", return_value=None), mock.patch.object(
+                fs, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as pip:
+            report = []
+            fs.restore_packages(["numpy==2.0.0"], report)
+        self.assertIn("may be left", report[0])
+        self.assertEqual([c.args[0][3] for c in pip.call_args_list], ["install"])
+
+    def test_every_question_that_git_does_not_answer_holds_the_update_back(self):
+        """An answer that is missing can look like "no local changes", "no required checks" or "not on GitHub"."""
+        (self.dev / ".github").mkdir()
+        self.commit(fs.REQUIRED_CHECKS, "one\n")
+        run(self.pc, "git", "pull", "-q")
+        target = self.commit(fs.REQUIRED_CHECKS, "two\n")
+        real, asked, lists = fs.git, [], []
+
+        def git(*args, **kw):
+            asked.append(args)
+            if len(asked) == failing:
+                return subprocess.CompletedProcess(args, 128, "", "fatal: no answer")
+            return real(*args, **kw)
+        failing = 0
+        with mock.patch.object(fs, "git", git), mock.patch.object(fs, "ci_result",
+                                                                  lambda url, sha, required: lists.append(required)):
+            self.assertEqual(fs.pending(), (self.head(), target))
+            self.assertEqual(lists, [{"one", "two"}])
+            questions = asked[:]
+            self.assertLessEqual({"symbolic-ref", "for-each-ref", "fetch", "rev-parse", "merge-base", "status", "remote",
+                                  "ls-tree", "show"}, {question[0] for question in questions})
+            for failing, question in enumerate(questions, 1):
+                asked.clear()
+                with self.subTest(question):
+                    self.assertIsInstance(fs.pending(), str)
+            self.assertEqual(lists, [{"one", "two"}])
+        with mock.patch.object(fs.child_process, "run", side_effect=FileNotFoundError("git")):
+            self.assertIsInstance(fs.pending(), str)
+
+    def test_the_state_is_empty_only_when_there_is_none(self):
+        path = self.tmp / "state.json"
+        self.assertEqual(fs.load_state(path), {})
+        path.write_text("{", encoding="utf-8")
+        self.assertEqual(fs.load_state(path), {})
+        path.unlink()
+        path.mkdir()                                            # refused like a file that another program holds
+        with self.assertRaises(OSError):                        # it can hold the commit to move back to
+            fs.load_state(path)
 
     def test_local_changes_stop_the_update(self):
         self.commit("other.txt", "x\n")
@@ -619,7 +672,7 @@ class ServiceLoop(unittest.TestCase):
         self.enterContext(mock.patch.object(fs, "only_service", contextlib.nullcontext))
         self.enterContext(mock.patch.object(fs, "WORK", Path(self.enterContext(tempfile.TemporaryDirectory()))))
 
-    def serve_once(self, update, prepared=True):
+    def serve_once(self, update):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
         notes, kept = [], []
 
@@ -633,7 +686,6 @@ class ServiceLoop(unittest.TestCase):
                 mock.patch.object(fs, "write_pid"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
-                mock.patch.object(fs, "prepare_history", return_value=prepared), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
                 mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)), \
                 mock.patch.object(fs.UsageMeter, "keep_reading"):
@@ -646,16 +698,11 @@ class ServiceLoop(unittest.TestCase):
         self.assertIn("Update check failed (RuntimeError): network down", notes)
         self.assertEqual(len(kept), 1)
 
-    def test_the_watcher_waits_until_the_histories_are_in_this_codes_formats(self):
-        self.assertEqual(self.serve_once(mock.Mock(), prepared=False)[1], [])
-        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        notes = []
-        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "note", notes.append):
-            with fs.checkout_lock(work):                    # the last build of an installed version
-                self.assertFalse(fs.prepare_history())
-            (work / "wisdom.json").write_text('{"version": 99, "sessions": {}}', encoding="utf-8")
-            self.assertTrue(fs.prepare_history())
-        self.assertIn("newer format 99", notes[0])
+    def test_it_goes_on_while_nobody_can_say_who_owns_the_pc(self):
+        with mock.patch.object(fs.locations, "publisher", side_effect=[True, PermissionError("publisher is in use")]):
+            notes, kept = self.serve_once(mock.Mock())
+        self.assertIn("Cannot read who publishes results: publisher is in use", notes)
+        self.assertEqual(len(kept), 1)
 
     def test_an_update_check_runs_before_the_watcher_starts(self):
         order = []
@@ -785,6 +832,8 @@ class CiGate(unittest.TestCase):
         self.assertIn("CI failed on aaaaaaa (unittest)", self.result(failed)[0])
         self.assertIn("not reported lint, unittest", self.result([])[0])
         self.assertIn("cannot read CI", self.result(error=OSError("offline"))[0])
+        with mock.patch.object(fs.urllib.request, "urlopen", return_value=io.BytesIO(b'{"message": "try later"}')):
+            self.assertIn("cannot read CI", fs.ci_result(self.URL, "a" * 40, self.REQUIRED))
 
     def test_a_partial_check_list_waits_for_the_rest(self):
         # GitHub lists a check only once its job is queued; one passed job is not the whole run.
@@ -887,19 +936,24 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual({line.split("#", 1)[0].strip() for line in listed} - {""}, {jobs["gate"]["name"]})
 
     def test_list_is_read_from_the_commit(self):
-        shown = subprocess.CompletedProcess([], 0, "# comment\nunittest\n\nlint  # style\n", "")
-        with mock.patch.object(fs, "git", return_value=shown) as git:
-            self.assertEqual(fs.required_checks("b" * 40), {"unittest", "lint"})
-        git.assert_called_once_with("show", "b" * 40 + ":.github/required-checks.txt")
-        with mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 128, "", "")):
-            self.assertIsNone(fs.required_checks("b" * 40))
+        answers = {"ls-tree": ".github/required-checks.txt\n", "show": "# comment\nunittest\n\nlint  # style\n"}
+
+        def ask(*args):
+            return subprocess.CompletedProcess(args, args[0] == failing, "" if args[0] == failing else answers[args[0]], "")
+        failing = None
+        self.assertEqual(fs.required_checks(ask, "b" * 40), {"unittest", "lint"})
+        for failing in answers:
+            with self.assertRaises(OSError):
+                fs.required_checks(ask, "b" * 40)
+        failing, answers = None, {"ls-tree": ""}                # the commit has no list
+        self.assertIsNone(fs.required_checks(ask, "b" * 40))
 
     def test_the_installed_commit_list_counts_too(self):
         lists = {"a" * 40: {"unittest", "lint"}, "b" * 40: {"unittest"}}
-        with mock.patch.object(fs, "required_checks", side_effect=lists.get):
-            self.assertEqual(fs.checks_to_pass("a" * 40, "b" * 40), {"unittest", "lint"})
-            self.assertEqual(fs.checks_to_pass("c" * 40, "b" * 40), {"unittest"})
-            self.assertIsNone(fs.checks_to_pass("c" * 40, "d" * 40))
+        with mock.patch.object(fs, "required_checks", side_effect=lambda ask, sha: lists.get(sha)):
+            self.assertEqual(fs.checks_to_pass(None, "a" * 40, "b" * 40), {"unittest", "lint"})
+            self.assertEqual(fs.checks_to_pass(None, "c" * 40, "b" * 40), {"unittest"})
+            self.assertIsNone(fs.checks_to_pass(None, "c" * 40, "d" * 40))
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ def followed(home: Path) -> tuple[str, str, str]:
     if not remote or not merge.startswith("refs/heads/"):
         raise versions.Failed("The checkout's branch follows no remote branch")
     commit = versions.must(versions.git(home, "rev-parse", "HEAD"), "Cannot read the commit")
-    if versions.git(home, "merge-base", "--is-ancestor", commit, "@{u}").returncode != 0:
+    if not versions.contains(home, "@{u}", commit):
         raise versions.Failed("The checkout has commits that are not on the branch it follows")
     url = versions.must(versions.git(home, "remote", "get-url", remote), "Cannot read the repository's address")
     return url, merge.removeprefix("refs/heads/"), commit
@@ -50,12 +50,13 @@ def record(home: Path, base: Path, within: Path | None) -> bytes:
     problem = destinations.trial_problem(base, home, bounds)
     if problem:
         raise versions.Failed(problem)
-    known = destinations.read(destinations.record_path(home))
-    if known and destinations.real(known.get("service") or ".") != destinations.real(base):
-        raise versions.Failed(f"{home} belongs to the service in {known.get('service')}")
-    settings = destinations.read(base / versions.SETTINGS)
-    if settings and destinations.real(settings["home"]) != destinations.real(home):
-        raise versions.Failed(f"The service in {base} serves {settings['home']}")
+    # A damaged file says neither and is replaced: running the installer again is the documented repair.
+    known = (destinations.read(destinations.record_path(home)) or {}).get("service")
+    if known and destinations.real(known) != destinations.real(base):
+        raise versions.Failed(f"{home} belongs to the service in {known}")
+    serves = (destinations.read(base / versions.SETTINGS) or {}).get("home")
+    if serves and destinations.real(serves) != destinations.real(home):
+        raise versions.Failed(f"The service in {base} serves {serves}")
     local = home / "config" / "local.yaml"
     addon = table_install.addon_dir(game_paths.configured(local)["paths"]["saved_variables"])
     for path in (addon, destinations.shared_folder(home)):
@@ -69,8 +70,7 @@ def verified(home: Path, repo: Path) -> tuple[str, str, str]:
     """followed() for a checkout whose commit passed the GitHub checks that it requires. Failed when it did not, or when
     GitHub can't be asked: no service starts on code that nobody checked."""
     url, branch, commit = followed(home)
-    waits = pc_service.ci_result(url, commit, pc_service.required_names(
-        versions.git(repo, "show", f"{commit}:{pc_service.REQUIRED_CHECKS}")))
+    waits = pc_service.ci_result(url, commit, pc_service.checks_to_pass(lambda *args: versions.git(repo, *args), commit))
     if waits:
         raise versions.Failed(f"The checkout's commit can't be used: {waits}")
     return url, branch, commit

@@ -132,6 +132,28 @@ class StepCache(unittest.TestCase):
             self.assertIsNone(cache.lookup("x"), text)
             cache.prune("y")
 
+    def test_an_input_that_can_not_be_read_now_is_not_taken_for_a_missing_one(self):
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        path, absent = cache.entry_path("x"), str(self.data / "absent")
+        path.parent.mkdir(parents=True)
+        entry = dict(version=step_cache.VERSION, stdout="", writes={}, reads={}, listed={}, checked={})
+        for part, state, call in (("reads", None, "stat"), ("listed", None, "listdir"), ("checked", "missing", "stat")):
+            path.write_text(json.dumps({**entry, part: {absent: state}}), encoding="utf-8")
+            with self.subTest(part):
+                self.assertIsNotNone(cache.lookup("x"))
+                with mock.patch.object(step_cache.os, call, side_effect=PermissionError("in use")):
+                    self.assertIsNone(cache.lookup("x"))
+
+    def test_an_output_that_can_not_be_read_is_not_left_out(self):
+        """The entry would bring back the other outputs without it."""
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        manifest, side = self.tmp / "manifest.json", self.data / "side.json"
+        manifest.write_text(json.dumps(dict(reads={}, listed={}, checked={}, untraced=None, writes=[str(side)])), encoding="utf-8")
+        self.assertIsNone(cache.store("x", manifest, [], ""))                   # it wrote the file and removed it
+        self.assertEqual(cache.lookup("x")["writes"], {})
+        side.mkdir()                                                            # refused like a file in use
+        self.assertIn("could not store it", cache.store("x", manifest, [], ""))
+
     def test_old_entries_and_their_files_are_pruned(self):
         for word in range(step_cache.KEEP + 2):
             self.inputs = self.data / f"export{word}.json"        # another argument: another entry

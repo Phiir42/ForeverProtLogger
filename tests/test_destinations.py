@@ -100,13 +100,33 @@ class Rules(Folder):
         self.assertIsNone(destinations.problem(self.game / ADDON, self.trial / "shared"))
         with mock.patch.object(locations, "HOME", self.tmp / "live"):
             self.assertIsNone(destinations.problem(real, self.tmp / "shared"))
-        self.record(within=False)
+        self.record(real, within=False)                     # nor does a record of its own open it
         self.refused("real installation", addon=real)
 
     def test_a_real_installation_without_a_record_is_not_guessed(self):
         self.live(addon=False)
         self.record(self.game / ADDON)
         self.refused("no readable record", addon=self.game / ADDON)
+
+    def test_a_file_that_can_not_be_read_refuses(self):
+        """Taken for a missing one, the real installation's settings would open its folders."""
+        self.live()
+        self.record(self.game / ADDON)
+        mine = {"addon": self.game / ADDON, "shared": self.trial / "shared"}
+        self.assertIsNone(destinations.problem(**mine))
+        live = self.tmp / "live"
+        paired = live / "inputs" / "paired" / "settings.json"
+        for path in (destinations.record_path(self.home), destinations.live_service() / "settings.json",
+                     destinations.record_path(live), paired):
+            with self.subTest(path=path.relative_to(self.tmp)):
+                text = path.read_bytes()
+                path.unlink()
+                path.mkdir()                                # refused like a file that another program holds
+                self.refused("can't be read", **mine)
+                path.rmdir()
+                path.write_bytes(text)
+        paired.write_text("{}", encoding="utf-8")
+        self.refused("is damaged", **mine)
 
     def test_who_may_serve_a_folder(self):
         self.assertIn("no readable record", destinations.service_problem(self.base))
@@ -230,6 +250,9 @@ class Processes(Folder):
             return done.returncode
         good = self.game / ADDON
         self.assertNotEqual(deploy(self.code, "-Destination", good), 0)         # no record
+        for damaged in ("", "null", "{}"):
+            destinations.record_path(self.home).write_text(damaged, encoding="utf-8")
+            self.assertNotEqual(deploy(self.code, "-Destination", good), 0, damaged)
         self.record(good)
         (self.home / "inputs" / "auto" / locations.PUBLISHER).write_text(self.code.parent.name, encoding="utf-8")
         self.assertNotEqual(deploy(self.code), 0)

@@ -39,10 +39,10 @@ def archive_path(sv_path):
 
 def archived_snapshots(sv_path):
     """The snapshots in the archive beside sv_path, oldest first; [] without one."""
-    path = archive_path(sv_path)
-    if not os.path.isfile(path):
+    try:
+        return read_archive(archive_path(sv_path))
+    except FileNotFoundError:
         return []
-    return read_archive(path)
 
 
 # The addon's text archive (DB.texts) as the PC has read it, in this file beside the save copy: every entry any read
@@ -58,10 +58,10 @@ def text_archive_path(sv_path):
 
 def archived_text_store(sv_path):
     """{kind: {key: entry}} from the text archive beside sv_path; {} without one."""
-    path = text_archive_path(sv_path)
-    if not os.path.isfile(path):
+    try:
+        return read_archive(text_archive_path(sv_path))
+    except FileNotFoundError:
         return {}
-    return read_archive(path)
 
 
 # Archives are written as {"format": ARCHIVE_FORMAT, "value": ...} (snapshot_archive.write_archive). A file without

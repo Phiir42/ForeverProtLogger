@@ -36,12 +36,14 @@ def live_service() -> Path:
 
 
 def read(path: Path) -> dict[str, Any] | None:
-    """The JSON object in the file; None when it is missing or damaged."""
+    """The JSON object in the file: None when there is no file, {} when it is damaged. OSError when it can't be read now."""
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
-    return data if isinstance(data, dict) else None
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def real(path: str | Path) -> Path:
@@ -54,17 +56,22 @@ def inside(path: str | Path, folder: str | Path) -> bool:
 
 
 def shared_folder(home: Path) -> str | None:
-    """The folder that the installation's paired builds go through, or None when it isn't paired."""
-    settings = read(home / "inputs" / "paired" / "settings.json")
-    return str(settings["folder"]) if settings and settings.get("folder") else None
+    """The folder that the installation's paired builds go through, or None when it isn't paired. ValueError when the
+    pairing settings are damaged, because they then don't say that."""
+    path = home / "inputs" / "paired" / "settings.json"
+    settings = read(path)
+    if settings is None:
+        return None
+    if not settings.get("folder"):
+        raise ValueError(f"{path} is damaged")
+    return str(settings["folder"])
 
 
 def live_problem(path: Path) -> str | None:
     """Why the path belongs to the PC's real installation and not to this code's; None when it does not."""
-    settings = live_service() / "settings.json"
-    if not settings.exists():
+    live = read(live_service() / "settings.json")
+    if live is None:
         return None
-    live = read(settings) or {}
     if live.get("home") and real(live["home"]) == real(locations.HOME):
         return None
     record = read(record_path(Path(live["home"]))) if live.get("home") else None
@@ -78,11 +85,20 @@ def live_problem(path: Path) -> str | None:
 
 
 def problem(addon: str | Path | None = None, shared: str | Path | None = None) -> str | None:
-    """Why this code may not write to the addon folder or the shared folder it resolved; None when it may."""
+    """Why this code may not write to the addon folder or the shared folder it resolved; None when it may. A file that can't
+    be read now is a reason, because the answer is then unknown."""
+    try:
+        return refused(addon, shared)
+    except (OSError, ValueError) as exc:
+        return f"Nothing may be written now, because the limits of this installation can't be read: {exc}"
+
+
+def refused(addon: str | Path | None, shared: str | Path | None) -> str | None:
     record = read(record_path(locations.HOME))
-    if record is None and ((locations.CODE / locations.HOME_FILE).exists() or record_path(locations.HOME).exists()):
+    if record is None and not locations.there(locations.CODE / locations.HOME_FILE):
+        record = {}                     # a plain checkout, which the PC's own service has not been installed from
+    elif not record or not (record.get("addon") or record.get("within")):
         return f"This {MISSING}. Run tools/install-refresh-task.ps1 again."
-    record = record or {}
     if addon and record.get("addon") and real(addon) != real(record["addon"]):
         return (f"The settings lead to the addon folder {addon}, but this installation was set up for {record['addon']}. "
                 "After a wanted change run tools/install-refresh-task.ps1 again.")
@@ -106,7 +122,7 @@ def require(addon: str | Path | None = None, shared: str | Path | None = None) -
 def service_problem(base: Path) -> str | None:
     """Why the service in the folder base may not serve this data folder; None when it may."""
     record = read(record_path(locations.HOME))
-    if record is None:
+    if not record:
         return f"This {MISSING}"
     if real(record.get("service") or ".") != real(base):
         return f"{locations.HOME} belongs to the service in {record.get('service')}"

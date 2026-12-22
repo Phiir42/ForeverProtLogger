@@ -557,14 +557,9 @@ def entry_gaps(entry):
 
 def load_cache(root, guid):
     """{log key: (entry, [Gap])} from the cache, keeping only entries that read back whole for this character;
-    any damage leaves the log to be scanned again."""
-    path = Path(root) / CACHE
-    try:
-        data = json.loads(path.read_text(encoding="utf8"))
-    except (OSError, ValueError):
-        return {}
-    if (not isinstance(data, dict) or data.get("version") != SCAN_VERSION or data.get("guid") != guid
-            or data.get("clock") != _clock()):
+    any damage leaves the log to be scanned again. OSError when the cache can't be read now."""
+    data = history_files.read(Path(root) / CACHE)
+    if data.get("version") != SCAN_VERSION or data.get("guid") != guid or data.get("clock") != _clock():
         return {}
     logs = data.get("logs")
     out = {}

@@ -60,12 +60,15 @@ def configured(local: Path | None = None) -> dict:
     lead a running installation elsewhere or stop it."""
     settings = local_settings(local or LOCAL)
     if local is None:
+        record = locations.record_path(locations.HOME)
         try:
-            recorded = json.loads(locations.record_path(locations.HOME).read_text(encoding="utf-8-sig"))["paths"]
-        except (OSError, ValueError, KeyError, TypeError):
-            recorded = None
-        if isinstance(recorded, dict):
-            settings = {**settings, "paths": recorded}
+            recorded = json.loads(record.read_text(encoding="utf-8-sig"))
+            if "paths" in recorded:
+                settings = {**settings, "paths": dict(recorded["paths"])}
+        except FileNotFoundError:
+            pass
+        except (ValueError, TypeError) as exc:      # local.yaml may name another folder than the installation was set up for
+            raise OSError(f"{record} is damaged ({exc}). Run tools/install-refresh-task.ps1 again.") from exc
     return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), settings)
 
 

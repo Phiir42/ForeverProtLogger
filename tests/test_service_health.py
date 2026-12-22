@@ -63,6 +63,15 @@ class Record(Folders):
         self.assertEqual(len(note), sh.NOTE_CHARS)
         self.assertTrue(note.endswith("..."))
 
+    def test_an_owner_that_can_not_be_read_now_writes_nothing_and_ends_nothing(self):
+        """The service writes this table on every pass. A question without an answer must not stop it."""
+        sh.record(self.work, self.sv, "update", True, "before", now=1)
+        with mock.patch.object(sh.locations, "publisher", side_effect=PermissionError("in use")), \
+                mock.patch("sys.stderr") as err:
+            sh.record(self.work, self.sv, "update", True, "after", now=2)
+        self.assertEqual(self.installed()["update"]["note"], "before")
+        self.assertIn("in use", "".join(str(c) for c in err.write.call_args_list))
+
     def test_a_write_failure_is_printed_not_raised(self):
         with mock.patch.object(generated, "write_atomic", side_effect=OSError("disk full")), \
                 mock.patch("sys.stderr") as err:

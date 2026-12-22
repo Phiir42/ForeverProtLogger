@@ -14,7 +14,10 @@ $repo = Split-Path -Parent $PSScriptRoot
 # The rules of pipeline\destinations.py, by the written paths: an installed version writes only where its installation
 # was set up to write, and no other code writes into the game of the PC's real installation.
 function Read-Json([string]$path) {
-    if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    $data = Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json
+    if (-not $data) { throw "$path is empty." }
+    $data
 }
 function Get-Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\', '/') }
 function Test-Inside([string]$path, [string]$folder) {
@@ -30,7 +33,9 @@ if (Test-Path -LiteralPath $homeFile -PathType Leaf) {
     $Destination = 'C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger'
 }
 $record = Read-Json (Join-Path $dataHome 'inputs/auto/installation.json')
-if (-not $record -and $dataHome -ne $repo) { throw "No record of where the installation in $dataHome may write." }
+if (($record -or $dataHome -ne $repo) -and -not $record.addon -and -not $record.within) {
+    throw "No record of where the installation in $dataHome may write."
+}
 if ($record) {
     if ($record.addon -and (Get-Full $record.addon) -ne (Get-Full $Destination)) {
         throw "This installation was set up for $($record.addon), not $Destination."
@@ -128,11 +133,16 @@ if ($build) {
     $manifest = [regex]::Replace($manifest, '(?m)^## X-Build:.*\r?\n?', '')
     $manifest = [regex]::Replace($manifest, '(?m)^(## Version:[^\r\n]*)', "`$1$([Environment]::NewLine)## X-Build: $build")
 }
-# Each run has its own staging folder, because one that a stopped service left can still be copying.
+# Each run has its own staging folder, because one that a stopped service left can still be copying. Another one's folder
+# is deleted when Windows says that no such process runs, not when it doesn't answer.
 $staging = Join-Path $Destination ".deploy-staging-$PID"
+function Test-Ended([string]$id) {
+    try { $null = Get-Process -Id $id -ErrorAction Stop } catch { return $_.CategoryInfo.Category -eq 'ObjectNotFound' }
+    return $false
+}
 Get-ChildItem -LiteralPath $Destination -Directory -Force -Filter '.deploy-staging*' | ForEach-Object {
     $id = $_.Name -replace '^\D*', ''
-    if ($_.FullName -eq $staging -or -not $id -or -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+    if ($_.FullName -eq $staging -or -not $id -or (Test-Ended $id)) {
         Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

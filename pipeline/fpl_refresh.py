@@ -31,7 +31,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
     import _paths  # noqa: F401
 from model import run_rejected
 from pipeline import (build_revision, child_process, defense_observations, destinations, fpl_common, fpl_logs, fpl_sv,
-                      locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
+                      history_files, locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
 from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
 from pipeline.generated import replace, write_atomic
@@ -796,11 +796,11 @@ class _RunSearch:
 
 
 def write_status(log: Log) -> None:
-    """Write log to inputs/auto/last-refresh.md under a timestamp heading. A failure to write it is printed, not
-    raised, so the watcher keeps going."""
+    """Write log to inputs/auto/last-refresh.md under a timestamp heading, with the history copies kept since the last
+    status. A failure to write it is printed, not raised, so the watcher keeps going."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n")
+        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log + history_files.notices()) + "\n")
     except OSError as exc:
         print(f"Cannot write the refresh status: {exc}", file=sys.stderr)
 
@@ -950,7 +950,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
             seen = new
             if failures == NO_FAILURES:
                 save_seen(state, seen, settings)
-        elif mtime_of(sv) == seen and locations.publisher():
+        elif mtime_of(sv) == seen:
             try:
                 with refresh_lock():
                     pending, handled = check_wisdom(cfg, pending, handled)
@@ -974,7 +974,7 @@ def main() -> None:
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     ap.add_argument("--no-cache", action="store_true", help="run every step, without reusing stored outputs")
-    ap.add_argument("--check", action="store_true", help="say if the PC's settings and history can be used; write nothing")
+    ap.add_argument("--check", action="store_true", help="say if the PC's settings can be used; write nothing")
     args = ap.parse_args()
     if args.check:
         sys.exit(ready_check.report(WORK, args.sv, code_revision))

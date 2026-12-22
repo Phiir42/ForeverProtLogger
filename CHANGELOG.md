@@ -22,9 +22,13 @@
   version and starts between two table builds. A version whose tests, start or trial fail never writes tables, history
   or the addon; one whose watcher fails later is replaced by the version before it (`pipeline/versions.py`,
   `version_service.py`, `service_launcher.py`).
-- Recorded histories are not overwritten by code with an older file format, and each format change keeps a copy, so
-  sessions whose logs are gone survive a return to an earlier version (`pipeline/history_files.py`). Only entries that
-  the readers accept are taken back from a copy (`pipeline/history_readers.py`).
+- No script replaces a recorded history that newer code wrote or that it can't read at the moment. Before a history is
+  replaced by one that lacks some of its entries, or a damaged one is replaced, the old file is saved in
+  `inputs\auto\history-kept`, so sessions whose logs are gone aren't lost (`pipeline/history_files.py`).
+  `pipeline/history_recover.py`, which only a person starts, lists these copies and puts the entries that only one of
+  them holds back into the history.
+- The PC services and the installer treat a question to git, GitHub or Windows that gets no answer as unanswered and ask
+  again or change nothing. Before, some of them counted as nothing found: a failed `git status` as no local changes.
 - Shared results have one owner at a time, and the right to change them is checked while each file is replaced
   (`pipeline/ownership.py`). A table build started by hand in the checkout stops while an installed version publishes.
 - A service starts only when the locks of the service and the watcher before it are free, and what a service or watcher

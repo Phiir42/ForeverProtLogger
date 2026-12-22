@@ -32,6 +32,7 @@ GIT_LIMIT_S = 300
 PIP_LIMIT_S = 900
 TEST_LIMIT_S = 900
 TIMED_OUT = 124
+NOT_STARTED = 127           # call()'s exit code for a command that the system could not start
 RETRY_S = 300               # after a failure outside the commit; every third one waits RETRY_LATER_S. Both a judgement
 RETRY_LATER_S = 4 * 3600
 # The recordings that tests read when they are there (tests/local_data.py, test_rotation_report.py, test_pull_sim.py).
@@ -56,9 +57,9 @@ class Rejected(Exception):
 
 
 def load_settings(base: Path) -> Settings:
-    raw = destinations.read(base / SETTINGS)
-    if raw is None:
-        raise Failed(f"{base / SETTINGS} can't be read. Run tools/install-refresh-task.ps1 again")
+    raw = destinations.read(base / SETTINGS) or {}
+    if not all(isinstance(raw.get(name), str) for name in ("home", "url", "branch")):
+        raise Failed(f"{base / SETTINGS} is missing or damaged. Run tools/install-refresh-task.ps1 again")
     return Settings(Path(raw["home"]), raw["url"], raw["branch"], raw.get("update", True))
 
 
@@ -70,7 +71,7 @@ def call(command: list[str], limit: float, cwd: Path, env: dict[str, str] | None
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(command, TIMED_OUT, "", f"stopped after {limit} s")
     except OSError as exc:
-        return subprocess.CompletedProcess(command, 1, "", str(exc))
+        return subprocess.CompletedProcess(command, NOT_STARTED, "", str(exc))
 
 
 def git(cwd: Path, *args: str) -> Run:
@@ -82,6 +83,14 @@ def must(done: Run, what: str) -> str:
         lines = (done.stdout + done.stderr).strip().splitlines()
         raise Failed(f"{what}: {lines[-1] if lines else f'exit code {done.returncode}'}")
     return done.stdout.strip()
+
+
+def contains(repo: Path, commit: str, older: str) -> bool:
+    """Whether the commit's history contains the older one. Failed when git can't say."""
+    done = git(repo, "merge-base", "--is-ancestor", older, commit)
+    if done.returncode != 1:
+        must(done, "Cannot compare the commits")
+    return done.returncode == 0
 
 
 def delete(folder: Path) -> None:
@@ -264,12 +273,12 @@ def install(base: Path, commit: str, changed: list[str] | None, settings: Settin
         set_home(code, scratch)
         tested = run_tests(version, env, changed)
         times = (f"code {copied - began:.0f} s, environment {built - copied:.0f} s, tests {time.monotonic() - built:.0f} s")
-        if tested.returncode == TIMED_OUT:
-            raise Failed(f"The tests were stopped after {TEST_LIMIT_S} s")
         if tested.returncode != 0:
-            tail = "\n".join((tested.stdout + tested.stderr).strip().splitlines()[-30:])
+            said = f"({times}):\n\n```\n" + "\n".join((tested.stdout + tested.stderr).strip().splitlines()[-30:]) + "\n```"
+            if not child_process.tests_failed(tested):
+                raise Failed(f"The tests ended with exit code {tested.returncode} before their result {said}")
             put_mark(version, "rejected")
-            raise Rejected(f"The tests failed ({times}):\n\n```\n{tail}\n```")
+            raise Rejected(f"The tests failed {said}")
         problem = damage(version)
         if problem:
             raise Failed(f"{problem} after its tests")

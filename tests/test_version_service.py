@@ -117,6 +117,68 @@ class Checkout(Folder):
         self.follower.follow()
         self.assertEqual(self.notes, [])
 
+    def unanswered(self, ask):
+        """ask() once for each question that it puts to git, where that one gets no answer. Yields the question and what
+        came of it, the text of the error when there was one."""
+        real, asked, failing = child_process.run, [], 0
+
+        def run(cmd, **kw):
+            if cmd[0] == "git":
+                asked.append(cmd[1:])
+                if len(asked) == failing:
+                    return subprocess.CompletedProcess(cmd, 128, "", "fatal: no answer")
+            return real(cmd, **kw)
+        with mock.patch.object(child_process, "run", run):
+            ask()
+            for failing, question in enumerate(asked[:], 1):
+                asked.clear()
+                try:
+                    yield question, ask()
+                except (versions.Failed, OSError) as exc:
+                    yield question, str(exc)
+
+    def required(self):
+        """The commit that is installed and a newer one. Each lists another check."""
+        (self.version / ".github").mkdir()
+        installed, newer = self.commit(fs.REQUIRED_CHECKS, "one"), self.commit(fs.REQUIRED_CHECKS, "two")
+        git(self.version, "reset", "-q", "--hard", installed)
+        lists = []
+        self.patched((fs, "ci_result", lambda url, sha, required: lists.append(required)))
+        return installed, newer, lists
+
+    def test_an_update_needs_an_answer_to_every_question(self):
+        """Without one a check that only the installed commit lists would not be waited for."""
+        installed, newer, lists = self.required()
+        self.base.mkdir()
+        updates = vs.Updates(self.base, self.follower.settings, {})
+        self.assertEqual(updates.found(), (installed, newer))
+        for question, found in self.unanswered(updates.found):
+            with self.subTest(question):
+                self.assertIsInstance(found, str)
+        self.assertEqual({frozenset(asked) for asked in lists}, {frozenset({"one", "two"})})
+
+    def test_setup_and_return_need_an_answer_to_every_question(self):
+        installed, _, lists = self.required()
+        git(self.home, "fetch", "-q")
+        git(self.home, "merge", "-q", "--ff-only", installed)
+        for ask in (lambda: version_setup.verified(self.home, self.home),
+                    lambda: (version_setup.returnable(self.home),)):
+            for question, found in self.unanswered(ask):
+                with self.subTest(question):
+                    self.assertIsInstance(found, str)
+        self.assertEqual({frozenset(asked) for asked in lists}, {frozenset({"one"})})
+
+    def test_the_checkout_stays_while_a_question_has_no_answer(self):
+        """The update leaves the edited file alone, so git itself would advance the checkout."""
+        (self.home / "a.txt").write_text("my edit")
+        self.commit("b.txt", "two")
+
+        def follow():
+            self.follower.next_at = 0
+            self.follower.follow()
+        for question, _ in self.unanswered(follow):
+            self.assertEqual((self.head(), (self.home / "a.txt").read_text()), (self.first, "my edit"), question)
+
     def test_its_packages_are_installed_once_per_lock_file(self):
         python = versions.env_python(self.home / ".venv")
         python.parent.mkdir(parents=True)
@@ -395,6 +457,35 @@ class Service(Folder):
             vs.serve(self.base, versions.load_settings(self.base), mock.Mock(started=0.0, failures=0), stop)
         self.assertEqual(done, ["looked"])
 
+    def test_files_that_can_not_be_read_now_end_nothing(self):
+        """Neither the service nor its watcher. The next pass asks again."""
+        def stop(_seconds):
+            raise KeyboardInterrupt
+        self.patched((fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")), (fs, "UsageMeter", mock.Mock()),
+                     (vs.service_health, "Heartbeat", mock.Mock()), (vs, "take_over", lambda: True),
+                     (vs, "deploy", mock.Mock(__name__="deploy")), (vs.versions, "clean", mock.Mock(__name__="clean")),
+                     (vs.Follower, "follow", mock.Mock(__name__="follow")), (vs.Updates, "look", mock.Mock(__name__="look")),
+                     (vs, "note", self.notes.append))
+        (self.work / vs.STATE).mkdir()
+        vs.version_marks.put_mark(self.version, "proven")
+        for module, name in ((locations, "there"), (vs, "pick"), (vs, "marked")):
+            watcher = mock.Mock(started=0.0, failures=0, silent_since=None)
+            unread = mock.Mock(side_effect=PermissionError("in use"), __name__=name)
+            with self.subTest(name), mock.patch.object(module, name, unread), self.assertRaises(KeyboardInterrupt):
+                vs.serve(self.base, versions.load_settings(self.base), watcher, stop)
+            watcher.keep_running.assert_called()
+            watcher.stop.assert_not_called()
+            vs.Updates.look.assert_called_once()
+            self.assertEqual(vs.versions.clean.called, name != "marked")
+            vs.Updates.look.reset_mock()
+            vs.versions.clean.reset_mock()
+        self.assertIn("load_state failed", self.notes[0])
+
+    def test_the_pc_is_not_taken_while_nobody_can_say_whose_it_is(self):
+        with mock.patch.object(locations, "there", side_effect=PermissionError("in use")), self.assertRaises(OSError):
+            vs.take_over()
+        self.assertFalse((self.work / locations.PUBLISHER).exists())
+
     def test_a_watcher_that_hangs_is_stopped_and_counts_as_failed(self):
         watcher, now = vs.Watcher(), 1000.0
         self.patched((vs.Watcher, "start", lambda w: setattr(w, "started", now)))
@@ -406,6 +497,9 @@ class Service(Folder):
         pulse = self.work / checkout_lock.PULSE
         os.utime(pulse, (time.time() - 1000,) * 2)
         with checkout_lock.checkout_lock(self.work):                # a long build
+            watcher.keep_running(now + 5000)
+        self.assertTrue(watcher.runs() and watcher.silent_since is None)
+        with mock.patch.object(vs.version_marks, "written", side_effect=PermissionError("in use")):
             watcher.keep_running(now + 5000)
         self.assertTrue(watcher.runs() and watcher.silent_since is None)
         watcher.keep_running(now + 5000)
@@ -450,7 +544,7 @@ class Service(Folder):
         self.assertEqual(said.args[:2], ("update", False))
         self.assertIn("ccccccc does not keep running", said.args[2])
 
-    def test_history_waits_for_the_refresh_lock(self):
+    def test_the_right_to_publish_waits_for_the_refresh_lock(self):
         with checkout_lock.checkout_lock(self.work):
             self.assertFalse(vs.take_over())
         self.assertTrue(vs.take_over())

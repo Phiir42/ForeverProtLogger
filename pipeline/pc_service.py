@@ -35,7 +35,7 @@ import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, history_restore, service_health, table_install
+from pipeline import child_process, destinations, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.version_marks import PROBLEM
@@ -77,8 +77,7 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/build_revision.py",
-                "pipeline/checkout_lock.py", "pipeline/history_files.py", "pipeline/history_readers.py", "pipeline/history_restore.py",
-                "pipeline/locations.py", "pipeline/ownership.py", "pipeline/child_process.py",
+                "pipeline/checkout_lock.py", "pipeline/locations.py", "pipeline/ownership.py", "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/version_marks.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
@@ -106,6 +105,7 @@ CI_REQUIRED_PASS = {"success"}                  # a required check that was skip
 RETRY_S = 300
 MAX_ATTEMPTS = 3
 TIMED_OUT = 124                                 # returncode of run() and git() when the command hit its timeout
+NOT_STARTED = 127                               # and when the system could not start it
 KEPT, REJECTED, RETRY = "kept", "rejected", "retry"   # apply_update's outcomes
 T = TypeVar("T")
 Run = subprocess.CompletedProcess[str]
@@ -189,11 +189,20 @@ def git(*args: str, timeout: float = 120) -> Run:
         return child_process.run(["git", *args], timeout=timeout, cwd=ROOT, env=env, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(["git", *args], TIMED_OUT, "", f"git {args[0]} stopped after {timeout} s")
+    except OSError as exc:
+        return subprocess.CompletedProcess(["git", *args], NOT_STARTED, "", str(exc))
 
 
 def last_line(result: Run) -> str:
     lines = (result.stdout + result.stderr).strip().splitlines()
     return lines[-1] if lines else f"exit code {result.returncode}"
+
+
+def answer(result: Run, what: str) -> str:
+    """What git answered. OSError when it failed: its output is then no answer, also when it is empty."""
+    if result.returncode != 0:
+        raise OSError(f"cannot read {what}: {last_line(result)}")
+    return result.stdout.strip()
 
 
 def upstream() -> tuple[str, str] | str:
@@ -228,42 +237,46 @@ def pending(fetch: bool = True, skip: Callable[[str], bool] | None = None) -> tu
     problem = fetch_upstream() if fetch else None
     if problem:
         return problem
-    head = git("rev-parse", "HEAD").stdout.strip()
-    target = git("rev-parse", "@{u}").stdout.strip()
-    if not head or not target:
-        return "cannot read HEAD or the upstream branch"
-    if head == target or (skip is not None and skip(target)):
-        return None
-    if git("merge-base", "--is-ancestor", head, target).returncode != 0:
-        return f"HEAD {head[:7]} has commits the upstream branch lacks; update by hand"
-    dirty = git("status", "--porcelain", "--untracked-files=no").stdout.split("\n")
-    dirty = [line[3:] for line in dirty if line.strip()]
-    if dirty:
-        return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
-    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, checks_to_pass(head, target))
-    if ci is not None:
-        return ci
-    return head, target
+    try:
+        head, target = answer(git("rev-parse", "HEAD"), "HEAD"), answer(git("rev-parse", "@{u}"), "the upstream branch")
+        if head == target or (skip is not None and skip(target)):
+            return None
+        inside = git("merge-base", "--is-ancestor", head, target)
+        if inside.returncode == 1:
+            return f"HEAD {head[:7]} has commits the upstream branch lacks; update by hand"
+        answer(inside, "whether the upstream branch contains HEAD")
+        dirty = [line[3:] for line in git_status().splitlines()]
+        if dirty:
+            return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
+        ci = ci_result(answer(git("remote", "get-url", remote), "the repository's address"), target,
+                       checks_to_pass(git, head, target))
+    except OSError as exc:
+        return str(exc)
+    return ci if ci is not None else (head, target)
 
 
-def checks_to_pass(head: str, target: str) -> set[str] | None:
-    """The checks target must pass: those listed at the installed head and at target, so a commit can't remove a
+def git_status() -> str:
+    """The tracked files with local changes, as `git status` lists them. OSError when git can't say."""
+    changed = git("status", "--porcelain", "--untracked-files=no")
+    answer(changed, "the local changes")
+    return changed.stdout
+
+
+def checks_to_pass(ask: Callable[..., Run], *commits: str) -> set[str] | None:
+    """The checks an update must pass: those listed at the installed commit and at the new one, so a commit can't remove a
     check from its own list. Renaming a required job takes two commits: one that adds the new name, then (once the
-    first is installed) one that removes the old. None when neither commit has a list."""
-    lists = [names for names in (required_checks(head), required_checks(target)) if names is not None]
+    first is installed) one that removes the old. None when no commit has a list. ask runs git in the repository that
+    holds the commits. OSError when it can't answer."""
+    lists = [names for names in (required_checks(ask, sha) for sha in commits) if names is not None]
     return set().union(*lists) if lists else None
 
 
-def required_checks(sha: str) -> set[str] | None:
+def required_checks(ask: Callable[..., Run], sha: str) -> set[str] | None:
     """The check names listed in REQUIRED_CHECKS at commit sha, or None when that commit has no list."""
-    return required_names(git("show", f"{sha}:{REQUIRED_CHECKS}"))
-
-
-def required_names(shown: Run) -> set[str] | None:
-    """The check names in the output of git show for a REQUIRED_CHECKS file, or None when git found no such file."""
-    if shown.returncode != 0:
+    if not answer(ask("ls-tree", "--name-only", sha, "--", REQUIRED_CHECKS), f"the files of {sha[:7]}"):
         return None
-    names = (line.split("#", 1)[0].strip() for line in shown.stdout.splitlines())
+    listed = answer(ask("show", f"{sha}:{REQUIRED_CHECKS}"), f"the required checks of {sha[:7]}")
+    names = (line.split("#", 1)[0].strip() for line in listed.splitlines())
     return {name for name in names if name}
 
 
@@ -312,7 +325,9 @@ def check_runs(owner: str, repo: str, sha: str, token: str | None = None) -> lis
             headers["Authorization"] = f"Bearer {token}"
         with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=CI_TIMEOUT_S,
                                     context=context) as response:
-            found = json.load(response).get("check_runs") or []
+            found = json.load(response).get("check_runs")
+        if not isinstance(found, list):
+            raise ValueError("GitHub's answer lists no check runs")
         runs += found
         if len(found) < CI_PAGE or page >= CI_MAX_PAGES:
             return runs
@@ -360,10 +375,10 @@ def ci_result(url: str, sha: str, required: set[str] | None = None) -> str | Non
 
 
 def load_state(path: Path | None = None) -> UpdateState:
-    """The saved state without values of a wrong type, which a damaged file can hold."""
+    """The saved state without values of a wrong type, which a damaged file can hold. OSError when it can't be read now."""
     try:
         raw = json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return {}
     state: UpdateState = {}
     if isinstance(raw, dict):
@@ -389,6 +404,8 @@ def run(cmd: list[str], timeout: float) -> Run:
                                  creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"stopped after {timeout} s")
+    except OSError as exc:
+        return subprocess.CompletedProcess(cmd, NOT_STARTED, "", str(exc))
 
 
 def installed_packages() -> list[str] | None:
@@ -405,8 +422,10 @@ def restore_packages(before: list[str] | None, report: list[str]) -> None:
         return
     name = re.compile(r"^([A-Za-z0-9_.-]+)")
     kept = {m[1].lower() for m in map(name.match, before) if m}
-    after = installed_packages() or []
-    added = sorted({m[1] for m in map(name.match, after) if m and m[1].lower() not in kept})
+    after = installed_packages()
+    if after is None:
+        report.append("pip freeze failed, so packages that the update added may be left.")
+    added = sorted({m[1] for m in map(name.match, after or []) if m and m[1].lower() not in kept})
     if added:
         run([PY, "-m", "pip", "uninstall", "--yes", "--quiet", *added], TEST_TIMEOUT_S)
     restored = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
@@ -449,7 +468,7 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
             if SERVICE_CODE & set(changed):
                 report.append("This service's own code changed. It restarts on the new version.")
             return KEPT
-        if tests.returncode != TIMED_OUT:
+        if child_process.tests_failed(tests):
             outcome = REJECTED
         report += ["", "```", *tail[-40:], "```"]
     move_back(head, report)
@@ -465,10 +484,12 @@ def move_back(head: str, report: list[str]) -> bool:
     changed files, and `--keep` keeps a change to a file that is the same in HEAD and head)."""
     for mode in ("--keep", "--hard"):
         back = git("reset", mode, head)
-        if back.returncode == 0 and git("rev-parse", "HEAD").stdout.strip() == head and not \
-                git("status", "--porcelain", "--untracked-files=no").stdout.strip():
-            report.append(f"Moved back to {head[:7]}")
-            return True
+        try:
+            if back.returncode == 0 and answer(git("rev-parse", "HEAD"), "HEAD") == head and not git_status():
+                report.append(f"Moved back to {head[:7]}")
+                return True
+        except OSError as exc:
+            report.append(str(exc))
     report.append(f"Could not move back to {head[:7]}: {last_line(back)}")
     return False
 
@@ -862,18 +883,14 @@ def write_pid(name: str, pid: int) -> None:
         pass
 
 
-def prepare_history() -> bool:
-    """Bring the recorded histories back to this code's formats, in case an installed version with newer ones ran before
-    (history_restore.py). False while a build runs, which may be the last one of that version."""
+def gave_way() -> bool:
+    """Whether an installed version owns the PC now. When the files can't be read the service goes on and asks again at its
+    next pass; ownership.permit() asks before every change of a result too."""
     try:
-        with checkout_lock(WORK):
-            for line in history_restore.prepare(WORK, last_resort=True):
-                note(line)
-    except RefreshBusy:
+        return not locations.publisher()
+    except OSError as exc:
+        note(f"Cannot read who publishes results: {exc}")
         return False
-    except Exception as exc:        # history_files.guard() still keeps what this code can't use
-        note(f"Could not prepare the recorded histories ({type(exc).__name__}): {exc}")
-    return True
 
 
 def serve(update_code: bool = True) -> int:
@@ -919,14 +936,12 @@ def serve_alone(update_code: bool) -> int:
     heartbeat = service_health.Heartbeat()
     meter = UsageMeter()
     last_check: float = -CHECK_S
-    prepared = False
     while True:
         now = time.monotonic()
-        if not locations.publisher():
+        if gave_way():
             note("An installed version owns this PC now; the checkout's service ends.")
             watcher.stop()
             return NOT_OWNER
-        prepared = prepared or prepare_history()
         if now - last_check >= CHECK_S:
             last_check = now
             try:
@@ -944,8 +959,7 @@ def serve_alone(update_code: bool) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
-        if prepared:
-            watcher.keep_running(time.monotonic())
+        watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)

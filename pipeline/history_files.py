@@ -2,10 +2,12 @@
 
 Some sessions exist only in these files: the game deletes old combat logs, and the addon drops old snapshots and pulls.
 write_json() and publish() refuse to replace a file that a newer version of the code wrote, and save a copy of the old file
-first whenever the new one would hold fewer entries. history_restore.py brings the files to a version's format when it starts
-and takes entries back from the copies.
+first whenever the new one would lack some of its entries. The copies are in inputs/auto/history-kept. The code never
+deletes or changes one, and only history_recover.py, which nothing starts by itself, takes entries back from them.
 
-Copies are in inputs/auto/history-kept and are never deleted by the code."""
+A new format gets a new file name (dungeon-history-4.json), and the code that brings it also takes the entries that only the
+old file holds. An earlier version that the PC returns to then goes on with its own file. tests/test_history_files.py holds
+the names and formats, and tests/test_version_faults.py goes back and forth between two of them."""
 import datetime as dt
 import hashlib
 import json
@@ -18,13 +20,13 @@ from pipeline import ownership
 from pipeline.generated import replace, write_atomic
 
 KEPT = "history-kept"
-SNAPSHOTS = "save-copy/snapshot-archive.json.xz"
+_notices: list[str] = []
 
 
 class Store(NamedTuple):
     """A file under inputs/auto: its format number, the key that number is under, and the keys that hold its entries. A
-    session in any of the groups counts as held. Two files can be joined only when the values under `same` are equal:
-    another character's sessions, or times converted with another clock, don't belong in this file."""
+    session in any of the groups counts as held. Entries go from one file to another only when the values under `same` are
+    equal: another character's sessions, or times converted with another clock, don't belong in this file."""
     format: int
     key: str
     groups: tuple[str, ...]
@@ -49,7 +51,8 @@ class HistoryError(OSError):
 
 
 def load(path: Path) -> Any:
-    """The file's data. ValueError when it can't be parsed, OSError when it can't be read."""
+    """The file's data. ValueError when it can't be parsed, FileNotFoundError when there is none, another OSError when it
+    can't be read now."""
     try:
         if path.suffix == ".xz":
             with lzma.open(path, "rt", encoding="utf-8") as fh:
@@ -59,23 +62,36 @@ def load(path: Path) -> Any:
         raise ValueError(str(exc)) from exc
 
 
+def read(path: Path) -> dict:
+    """The data of a .json history for a scan that goes on from it: {} when there is no file, or a damaged one, which guard()
+    keeps. OSError when it can't be read now, because the scan would then replace it with the logs that are left."""
+    try:
+        data = load(path)
+    except (FileNotFoundError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def format_of(data: Any, store: Store) -> int:
     """The data's format number, 0 when it has none."""
     found = data.get(store.key) if isinstance(data, dict) else None
     return found if isinstance(found, int) else 0
 
 
-def entries(data: Any, store: Store) -> set[tuple[str, ...]]:
-    """The identity of every entry in the file. Snapshots are a list with ids; texts are entries by kind."""
-    out: set[tuple[str, ...]] = set()
-    for group in store.groups:
+def items(data: Any, store: Store) -> dict[tuple[str, ...], tuple[str, Any]]:
+    """Every entry of the file: {its identity: (the group it is in, the entry)}. Snapshots are a list with ids, whose JSON is
+    the identity, so that a damaged id can't stand for a good one; texts are entries by kind."""
+    out: dict[tuple[str, ...], tuple[str, Any]] = {}
+    for group in reversed(store.groups):        # a session in two groups counts as the first one's
         held = data.get(group) if isinstance(data, dict) else None
         if isinstance(held, list):
-            out.update((str(item["id"]),) for item in held if isinstance(item, dict) and "id" in item)
+            out.update({(json.dumps(item["id"] if isinstance(item, dict) and "id" in item else [item]),): (group, item)
+                        for item in held})
         elif isinstance(held, dict) and group == "value":
-            out.update((kind, key) for kind, items in held.items() if isinstance(items, dict) for key in items)
+            out.update({(kind, key): (group, text) for kind, texts in held.items() if isinstance(texts, dict)
+                        for key, text in texts.items()})
         elif isinstance(held, dict):
-            out.update((key,) for key in held)
+            out.update({(key,): (group, entry) for key, entry in held.items()})
     return out
 
 
@@ -111,25 +127,38 @@ def write_bytes(target: Path, data: bytes) -> None:
 
 def guard(path: Path, new: dict) -> None:
     """Before new replaces the history file at path: raise HistoryError when a newer version wrote it, and keep a copy when
-    new lacks some of its entries or it can't be parsed. OSError when it can't be read, so that a file that is only in
-    use now is not replaced by a scan of the logs that are left."""
+    new lacks some of its entries, or when it has an older format or is damaged, because its entries then can't all be
+    compared. OSError when it can't be read, so that a file that is only in use now is not replaced by a scan of the logs
+    that are left."""
     path = Path(path)
     name = next((n for n in STORES if Path(n).name == path.name), None)
-    if name is None or not path.is_file():
+    if name is None:
         return
     store = STORES[name]
     work = path.parent.parent if "/" in name else path.parent
     name = path.relative_to(work).as_posix()
     try:
         old = load(path)
-    except ValueError:
-        keep(work, name, "damaged")
+    except FileNotFoundError:
         return
-    if format_of(old, store) > store.format:
-        raise HistoryError(f"{path.name} was written by a newer version (format {format_of(old, store)}; this version "
-                           f"writes {store.format}). It was left as it is.")
-    if entries(old, store) - entries(new, store):
-        keep(work, name, f"format-{format_of(old, store)}")
+    except ValueError as exc:
+        _notices.append(f"{path.name} was damaged ({exc}) and is replaced. It is kept as {keep(work, name, 'damaged')}.")
+        return
+    found = format_of(old, store)
+    if found > store.format:
+        raise HistoryError(f"{path.name} was written by a newer version (format {found}; this version writes {store.format}). "
+                           "It was left as it is.")
+    gone = items(old, store).keys() - items(new, store).keys()
+    if gone or found != store.format:
+        _notices.append(f"{path.name}: {len(gone)} recorded entries are not in the new file. The old file (format {found}) is "
+                       f"kept as {keep(work, name, f'format-{found}')}.")
+
+
+def notices() -> list[str]:
+    """What guard() kept since the last call, for the status that fpl_refresh.py writes."""
+    taken = _notices[:]
+    _notices.clear()
+    return taken
 
 
 def write_json(path: Path, data: dict, text: str) -> None:

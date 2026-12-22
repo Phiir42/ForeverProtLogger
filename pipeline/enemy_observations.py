@@ -255,10 +255,7 @@ def scanned(paths, me, cache_path=None):
     """{session key: scan_log result} for the log files, reusing the cache where a file is unchanged."""
     import json
     import os
-    try:
-        cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path and cache_path.exists() else {}
-    except (OSError, ValueError):
-        cache = {}
+    cache = history_files.read(cache_path) if cache_path else {}
     if cache.get("version") != SCAN_VERSION or cache.get("guid") != me:
         cache = dict(version=SCAN_VERSION, guid=me, logs={})
     out = {}

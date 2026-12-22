@@ -37,6 +37,7 @@ KEEP = 6                  # entries kept per script, newest first
 BUILD = "<BUILD>"
 CODE = "<CODE>"
 CODE_ROOT = os.path.normcase(str(Path(__file__).resolve().parents[1]))
+MISSING = (FileNotFoundError, NotADirectoryError)      # any other error leaves open what is there, so nothing is reused
 # checked(): "missing", "dir", or a file's [size, modification time in ns]
 CheckState = str | list[int] | list[str]
 Outputs = list[tuple[Path, Path]]      # (part file a step writes, final path)
@@ -54,13 +55,13 @@ class Entry(TypedDict):
 
 
 def file_hash(path: str | Path) -> str | None:
-    """blake2b of the file's contents, or None when it can't be read."""
+    """blake2b of the file's contents, or None when there is none. OSError when it can't be read."""
     digest = hashlib.blake2b(digest_size=20)
     try:
         with open(path, "rb") as f:
             for block in iter(lambda: f.read(1 << 20), b""):
                 digest.update(block)
-    except OSError:
+    except MISSING:
         return None
     return digest.hexdigest()
 
@@ -68,7 +69,7 @@ def file_hash(path: str | Path) -> str | None:
 def listing_hash(path: str | Path) -> str | None:
     try:
         names = sorted(name for name in os.listdir(path) if name != "__pycache__")
-    except OSError:
+    except MISSING:
         return None
     return hashlib.blake2b("\n".join(names).encode("utf-8", "surrogatepass"), digest_size=20).hexdigest()
 
@@ -146,7 +147,7 @@ class StepCache:
         return self.folder / "blobs" / digest
 
     def lookup(self, key: str) -> Entry | None:
-        """The stored entry for key when every input it recorded is unchanged, else None."""
+        """The stored entry for key when every input it recorded is unchanged, else None, also when one can't be read."""
         try:
             entry: Entry = json.loads(self.entry_path(key).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -156,7 +157,7 @@ class StepCache:
                 return None
             if not all(self.blob_path(digest).is_file() for digest in entry["writes"].values()):
                 return None
-        except (AttributeError, KeyError, TypeError):       # damaged, yet JSON
+        except (OSError, AttributeError, KeyError, TypeError):      # the last three: damaged, yet JSON
             return None
         return entry
 
@@ -176,7 +177,7 @@ class StepCache:
         """The file's hash, from hashes.json while its size and modification time are the ones hashed."""
         try:
             info = os.stat(path)
-        except OSError:
+        except MISSING:
             return None
         known = self.hashes.get(path)
         if known and known[:2] == [info.st_size, info.st_mtime_ns]:
@@ -193,7 +194,7 @@ class StepCache:
     def checked(self, path: str) -> CheckState:
         try:
             info = os.stat(path)
-        except OSError:
+        except MISSING:
             return "missing"
         if os.path.isdir(path):
             return "dir"
@@ -243,9 +244,10 @@ class StepCache:
         writes: dict[str, str] = {}
         for path in trace["writes"]:
             real = finals.get(path, path)
-            if not os.path.isfile(real):
+            try:
+                data = Path(real).read_bytes()
+            except MISSING:
                 continue                       # a temporary file the script removed
-            data = Path(real).read_bytes()
             digest = hashlib.blake2b(data, digest_size=20).hexdigest()
             if not self.blob_path(digest).is_file():
                 write_bytes(self.blob_path(digest), data)

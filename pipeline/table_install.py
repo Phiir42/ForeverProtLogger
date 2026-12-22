@@ -88,8 +88,7 @@ def _publish(files: list[Path], dest: Path, verify: Callable[[], None],
             return
         try:
             if backup is None:
-                if current == version:
-                    remove(target)
+                remove(target)
             else:
                 retained.add(backup)
                 if current is None:

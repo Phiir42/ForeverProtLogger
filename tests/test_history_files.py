@@ -1,7 +1,9 @@
-"""History survives a change of file format in both directions, including sessions whose combat logs are gone
-(pipeline/history_files.py, history_restore.py)."""
-from contextlib import ExitStack
+"""No recorded session is lost: the rules for replacing a history file (pipeline/history_files.py), the scripts that read
+these files, and the recovery of kept entries, which only a person starts (pipeline/history_recover.py)."""
+import ast
+import contextlib
 import hashlib
+import io
 import json
 import lzma
 from pathlib import Path
@@ -12,303 +14,132 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 import replay_fixture
-from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_restore as hs
-from pipeline import boss_spell_logs, fpl_common, history_store, recovery, recovery_archive, snapshot_archive, wisdom_observations
+from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_recover
+from pipeline import boss_spell_logs, fpl_common, history_store, locations, recovery, recovery_archive, snapshot_archive
+from pipeline import checkout_lock, wisdom_observations
 
 NAME = "dungeon-history.json"
-NEXT = {**hf.STORES, NAME: hf.STORES[NAME]._replace(format=4)}
+SNAPSHOTS = "save-copy/snapshot-archive.json.xz"
+TEXTS = "save-copy/text-archive.json.xz"
+# Every history file that a version of the code has written, with its format. A new format gets a new file name and a new
+# line here, and the old line stays: an earlier version that the PC returns to then finds its own file as it left it.
+WRITTEN = {"dungeon-history.json": 3, "wisdom.json": 1, "defense.json": 7, "enemy-scan.json": 4, "boss-spell-scan.json": 2,
+           "recovery-history.json": 5, "save-copy/recovery-archive.json.xz": 1, SNAPSHOTS: 2, TEXTS: 2}
 
 
-def saved(work, name, data, at="", stamp="1"):
-    """A kept copy with the name that history_files.keep() gives these contents (bytes, or data to write)."""
-    path = hf.folder(work, name) / at / "new"
-    if not isinstance(data, bytes):
-        hs.dump(path.with_suffix(Path(name).suffix), data)
-        path = path.with_suffix(Path(name).suffix)
-    else:
-        hf.write_bytes(path, data)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
-    return path.replace(path.with_name(f"{stamp}-{digest}.format-{hf.STORES[name].format}.{Path(name).name}"))
-
-
-def newer():
-    """The registry a later version would ship: dungeon-history.json in format 4, where rows became pulls."""
-    def convert(old):
-        return dict(old, version=4, sessions={k: dict(pulls=s["rows"]) for k, s in old["sessions"].items()})
-    stack = ExitStack()
-    stack.enter_context(mock.patch.object(hf, "STORES", NEXT))
-    stack.enter_context(mock.patch.object(hs, "CONVERTERS", {**hs.CONVERTERS, NAME: {3: convert}}))
-    return stack
+def dump(path, data):
+    text = json.dumps(data).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(lzma.compress(text) if path.suffix == ".xz" else text)
 
 
 class Case(unittest.TestCase):
-    any_entry = True
-
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name) / "inputs" / "auto"
         self.work.mkdir(parents=True)
         self.path = self.work / NAME
-        # The entries here stand for sessions without their contents; Entries checks what the readers accept.
-        if self.any_entry:
-            patch = mock.patch.multiple(history_readers, usable=lambda *_: True, fit=lambda *_: True)
-            patch.start()
-            self.addCleanup(patch.stop)
+        hf.notices()
 
-    def write(self, version, sessions, guid="me", field="rows"):
-        self.path.write_text(json.dumps(dict(version=version, guid=guid,
-                                             sessions={k: {field: [k]} for k in sessions})), encoding="utf-8")
+    def write(self, version, sessions, guid="me"):
+        dump(self.path, dict(version=version, guid=guid, sessions={k: {"rows": [k]} for k in sessions}))
+
+    def replace(self, sessions, guid="me"):
+        data = dict(version=3, guid=guid, sessions={k: {"rows": [k, "new"]} for k in sessions})
+        hf.write_json(self.path, data, json.dumps(data))
 
     def sessions(self):
         return sorted(json.loads(self.path.read_text(encoding="utf-8"))["sessions"])
 
     def kept(self):
-        return sorted(p.name.split(".", 1)[1] for p in (self.work / hf.KEPT).rglob("*") if p.is_file())
+        """The contents of the kept copies, by the kind of copy and the file's name."""
+        return {p.name.split(".", 1)[1]: p.read_bytes() for p in (self.work / hf.KEPT).rglob("*") if p.is_file()}
 
 
-class Formats(Case):
-    def test_a_newer_version_an_older_one_and_a_newer_one_again_lose_no_session(self):
-        self.write(3, ["log gone", "a"])
-        with newer():
-            hs.prepare(self.work)
-            data = json.loads(self.path.read_text())
-            self.assertEqual((data["version"], data["sessions"]["log gone"]), (4, {"pulls": ["log gone"]}))
-            # The newer version records a session whose log the game then deletes.
-            data["sessions"]["recorded by the newer version"] = {"pulls": [1]}
-            hf.write_json(self.path, data, json.dumps(data))
-        done = hs.prepare(self.work)                 # back on the older version
-        self.assertIn("went back", " ".join(done))
-        self.assertEqual(self.sessions(), ["a", "log gone"])
-        self.assertEqual(json.loads(self.path.read_text())["version"], 3)
-        self.write(3, ["log gone", "a", "recorded by the older version"])
-        with newer():
-            hs.prepare(self.work)
-            self.assertEqual(self.sessions(), ["a", "log gone", "recorded by the newer version",
-                                               "recorded by the older version"])
-            before = self.path.read_bytes()
-            self.assertEqual(hs.prepare(self.work), [])
-            self.assertEqual(self.path.read_bytes(), before)
-
-    def test_an_interruption_at_any_write_loses_nothing_and_the_next_run_finishes(self):
-        real = hf.replace
-
-        def run(steps, stop):
-            count = 0
-
-            def failing(src, dst):
-                nonlocal count
-                count += 1
-                if count == stop:
-                    raise KeyboardInterrupt
-                real(src, dst)
-            with mock.patch.object(hf, "replace", failing):
-                try:
-                    hs.prepare(self.work)
-                except KeyboardInterrupt:
-                    return True
-            return False
-        for stop in range(1, 12):
-            with self.subTest(stop=stop):
-                self.setUp()
-                self.write(3, ["gone", "a"])
-                with newer():
-                    hit = run(1, stop)
-                    hs.prepare(self.work)
-                    data = json.loads(self.path.read_text())
-                    data["sessions"]["new"] = {"pulls": []}
-                    hf.write_json(self.path, data, json.dumps(data))
-                hit |= run(1, stop)
-                hs.prepare(self.work)
-                self.assertEqual(self.sessions(), ["a", "gone"])
-                with newer():
-                    hit |= run(1, stop)
-                    hs.prepare(self.work)
-                    self.assertEqual(self.sessions(), ["a", "gone", "new"])
-        self.assertFalse(hit, "every write was interrupted once")
-
-    def test_an_older_version_never_replaces_a_newer_file(self):
-        self.write(4, ["a"], field="pulls")
+class Replacing(Case):
+    def test_a_file_of_a_newer_version_is_never_replaced(self):
+        self.write(4, ["a"])
         before = self.path.read_bytes()
-        with self.assertRaises(hf.HistoryError):
-            hf.write_json(self.path, dict(version=3, sessions={}), "{}")
-        self.assertEqual(self.path.read_bytes(), before)
-        self.assertIn("no copy in format 3", hs.check(self.work)[0])
-        with self.assertRaises(hf.HistoryError):
-            hs.prepare(self.work)
-        self.assertEqual(self.path.read_bytes(), before)
-
-    def test_the_last_service_begins_a_new_file_rather_than_not_start(self):
-        """The checkout's service has no version before it that could run instead."""
-        self.write(4, ["a"], field="pulls")
-        newer_file = self.path.read_bytes()
-        self.assertEqual(hs.check(self.work, last_resort=True), [])
-        self.assertIn("a new file begins", hs.prepare(self.work, last_resort=True)[0])
-        self.assertFalse(self.path.exists())
-        [copy] = hs.copies(self.work, NAME, 4)
-        self.assertEqual(copy.read_bytes(), newer_file)
-        self.write(3, ["b"])
-        with newer():
-            hs.prepare(self.work)
-            self.assertEqual(self.sessions(), ["a", "b"])
-
-    def test_a_format_change_without_a_converter_is_refused(self):
-        self.write(3, ["a"])
-        with mock.patch.object(hf, "STORES", NEXT):
-            self.assertIn("no converter", hs.check(self.work)[0])
-            with self.assertRaises(hf.HistoryError):
-                hs.prepare(self.work)
-        self.assertEqual(self.sessions(), ["a"])
-
-    def test_the_formats_the_readers_know_need_no_converter(self):
-        for name, store in hf.STORES.items():
-            for found in range(hs.READERS_HANDLE_BELOW[name]):
-                path = self.work / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                hs.dump(path, {store.key: found})
-                self.assertEqual(hs.check(self.work), [], (name, found))
-                hs.prepare(self.work)
-                [_] = hs.copies(self.work, name, found)
-                path.unlink()
-
-    def test_entries_dropped_in_the_same_format_come_back(self):
-        self.write(3, ["gone", "a"])
-        hf.write_json(self.path, dict(version=3, guid="me", sessions={"a": {}}),
-                      json.dumps(dict(version=3, guid="me", sessions={"a": {"rows": [2]}})))
-        self.assertEqual(self.kept(), ["format-3.dungeon-history.json"])
-        hs.prepare(self.work)
-        self.assertEqual(self.sessions(), ["a", "gone"])
-        self.assertEqual(json.loads(self.path.read_text())["sessions"]["a"], {"rows": [2]})
-
-    def test_another_characters_sessions_are_kept_apart(self):
-        self.write(3, ["theirs"], guid="other")
-        mine = dict(version=3, guid="me", sessions={"mine": {}})
-        hf.write_json(self.path, mine, json.dumps(mine))
-        hs.prepare(self.work)
-        self.assertEqual(self.sessions(), ["mine"])
-        self.assertEqual(self.kept(), ["format-3.dungeon-history.json"])
-
-    def test_a_damaged_file_is_kept_and_an_unreadable_one_is_not_replaced(self):
-        self.path.write_text('{"version": 3, "sess', encoding="utf-8")
-        hf.write_json(self.path, dict(version=3, sessions={}), '{"version": 3, "sessions": {}}')
-        self.assertEqual(self.kept(), ["damaged.dungeon-history.json"])
-        self.write(3, ["a"])
-        with mock.patch.object(hf, "load", side_effect=PermissionError("in use")), self.assertRaises(OSError):
-            hf.write_json(self.path, dict(version=3, sessions={}), "{}")
-        self.assertEqual(self.sessions(), ["a"])
+        with self.assertRaisesRegex(hf.HistoryError, "newer version"):
+            self.replace(["a"])
+        self.assertEqual((self.path.read_bytes(), self.kept()), (before, {}))
 
     def test_a_growing_file_needs_no_copy(self):
         self.write(3, ["a"])
-        data = dict(version=3, guid="me", sessions={"a": {}, "b": {}})
-        hf.write_json(self.path, data, json.dumps(data))
-        self.assertEqual(self.kept(), [])
+        self.replace(["a", "b"])
+        self.assertEqual((self.sessions(), self.kept(), hf.notices()), (["a", "b"], {}, []))
 
+    def test_a_file_that_would_lose_entries_is_kept_once(self):
+        self.write(3, ["gone", "a"])
+        before = self.path.read_bytes()
+        for _ in range(2):
+            self.replace(["a"])
+            self.assertEqual(self.kept(), {"format-3.dungeon-history.json": before})
+            self.assertIn("1 recorded entries are not in the new file", "".join(hf.notices()))
+            self.path.write_bytes(before)
+        self.replace(["mine"], guid="other")                    # another character's file
+        self.assertEqual(self.kept(), {"format-3.dungeon-history.json": before})
 
-class Readers(Case):
-    """The registry names the formats the modules really write."""
-
-    def test_old_and_damaged_files_are_left_to_their_readers(self):
-        """Whatever is in a file, prepare() changes only the formats it converts or goes back from, and does not fail."""
-        (self.work / "save-copy").mkdir()
-        for name, store in hf.STORES.items():
-            group, path = store.groups[0], self.work / name
-            contents = [None, [], {}, 0, "x", [None], [{"id": 1}], {"item": {"a": {}}}, {group: None}]
-            for number in range(store.format + 1):
-                contents += [{store.key: number, "guid": "me", group: held}
-                             for held in (None, [], {}, [None], ["gone"], {"a": None}, {"a": []}, [{"id": 2}])]
-            kept = hf.folder(self.work, name)
-            for data in (*(json.dumps(c).encode() for c in contents), b"{", b"\xff\xfe"):
-                raw = lzma.compress(data) if path.suffix == ".xz" else data
-                with self.subTest(name=name, data=data):
-                    shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
-                    path.write_bytes(raw)
-                    if hs.check(self.work):
-                        self.assertIn(b'"format": 1', data)         # the archives never had it; their reader refuses it
-                        continue
-                    hs.prepare(self.work)
-                    if data in (b"{", b"\xff\xfe"):                 # it can't be parsed and there is no copy to go back to
-                        self.assertFalse(path.exists())
-                        [copy] = kept.iterdir()
-                        self.assertEqual(copy.read_bytes(), raw)
-                    else:
-                        self.assertEqual(path.read_bytes(), raw)
-                    # The same contents as a kept copy beside a good file.
-                    good = {store.key: store.format, "guid": "me", group: [{"id": 1}] if group == "value" else {"b": {}}}
-                    hs.dump(path, good)
-                    saved(self.work, name, raw)
-                    hs.prepare(self.work)
-                    self.assertIn(raw, [p.read_bytes() for p in kept.rglob("*") if p.is_file()])
-                    self.assertLessEqual(hf.entries(good, store), hf.entries(hf.load(path), store))
-            path.unlink()
-
-    def test_an_old_boss_scan_keeps_its_measurements(self):
-        """Format 1 held one table for all logs, so it can't be scanned again once the logs are gone."""
+    def test_a_file_of_an_older_format_is_kept(self):
+        """Its entries can look complete and still have held more. Format 1 of the boss scan had one table for all logs, so
+        its measurements can't be scanned again once the logs are gone."""
+        self.write(2, ["a"])
         path = self.work / "boss-spell-scan.json"
         old = {"version": 1, "logs": ["gone"], "npcs": {"5": {"name": "B", "spells": {}}}}
-        path.write_text(json.dumps(old), encoding="utf-8")
-        hs.prepare(self.work)
-        self.assertEqual(boss_spell_logs.merged(json.loads(path.read_text(encoding="utf-8"))), old)
+        dump(path, old)
+        before = {"format-2.dungeon-history.json": self.path.read_bytes(), "format-1.boss-spell-scan.json": path.read_bytes()}
+        self.replace(["a"])
+        log = self.work / "WoWCombatLog-120126_100000.txt"
+        log.write_text("", encoding="utf-8")
+        boss_spell_logs.scan([str(log)], "me", path)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 2)
+        self.assertEqual(self.kept(), before)
 
-    def test_a_kept_copy_that_can_not_be_joined_stays_and_the_file_goes_on(self):
-        path = self.work / "save-copy" / "snapshot-archive.json.xz"
-        hs.dump(path, dict(format=2, value=[{"id": 2}]))
-        copy = saved(self.work, hf.SNAPSHOTS, dict(format=2, value=[{"id": "1"}]))
-        self.assertIn("was not joined", hs.prepare(self.work)[0])
-        self.assertEqual([s["id"] for s in hf.load(path)["value"]], [2])
-        self.assertTrue(copy.exists())
+    def test_a_damaged_file_is_kept_and_one_that_can_not_be_read_stays(self):
+        self.path.write_text('{"version": 3, "sess', encoding="utf-8")
+        self.replace(["a"])
+        self.assertEqual(self.kept(), {"damaged.dungeon-history.json": b'{"version": 3, "sess'})
+        self.assertIn("was damaged", "".join(hf.notices()))
+        self.path.unlink()
+        self.path.mkdir()                                       # refused like a file that another program holds
+        with self.assertRaises(OSError):
+            self.replace(["b"])
+        self.assertTrue(self.path.is_dir())
 
-    def test_a_file_that_can_not_be_parsed_is_replaced_from_the_kept_copies(self):
-        """Also when the PC goes off before any of the replacements and starts again."""
-        name = "save-copy/snapshot-archive.json.xz"
-        real = hf.replace
-        for stop in range(12):
-            with self.subTest(stop=stop):
-                self.setUp()
-                path, kept = self.work / name, hf.folder(self.work, name)
-                saved(self.work, name, dict(format=2, value=[{"id": 1}, {"id": 2}]), hs.JOINED)
-                saved(self.work, name, dict(format=2, value=[{"id": 2}, {"id": 3}]), stamp="2")
-                saved(self.work, name, b"damaged too", stamp="3")
-                path.parent.mkdir()
-                path.write_bytes(lzma.compress(b'{"format": 2, "value": []}')[:20])
-                moves = [real] * stop + [KeyboardInterrupt] + [real] * 20
+    def test_an_interruption_at_any_step_leaves_the_old_entries_somewhere(self):
+        real, reached = hf.replace, 0
+        for stop in range(1, 4):
+            self.setUp()
+            self.write(3, ["gone", "a"])
+            before, count = self.path.read_bytes(), 0
 
-                def replace(src, dst):
-                    move = moves.pop(0)
-                    if move is KeyboardInterrupt:
-                        raise move
-                    move(src, dst)
-                with mock.patch.object(hf, "replace", replace):
-                    try:
-                        hs.prepare(self.work)
-                    except KeyboardInterrupt:
-                        pass
-                hs.prepare(self.work)
-                self.assertEqual([s["id"] for s in hf.load(path)["value"]], [1, 2, 3])
-                self.assertNotIn("went back", " ".join(hs.prepare(self.work)))
-                self.assertEqual(len([p for p in kept.rglob("*") if p.is_file() and "damaged" in p.name]), 1)
-        self.assertIn(KeyboardInterrupt, moves, "every replacement was interrupted once")
+            def failing(src, dst):
+                nonlocal count, reached
+                count += 1
+                if count == stop:
+                    reached = stop
+                    raise KeyboardInterrupt
+                real(src, dst)
+            with self.subTest(stop=stop), mock.patch.object(hf, "replace", failing), mock.patch.object(hf, "write_atomic",
+                                                                          lambda p, text: failing(self.part(text), p)):
+                try:
+                    self.replace(["a"])
+                except KeyboardInterrupt:
+                    pass
+                self.assertIn(before, [self.path.read_bytes(), *self.kept().values()])
+                self.assertIn(self.sessions(), (["a"], ["a", "gone"]))
+        self.assertEqual(reached, 2, "the copy and the file are the two replacements")
 
-    def test_a_copy_of_another_character_does_not_displace_this_ones_sessions(self):
-        kept = hf.folder(self.work, NAME)
-        for at, stamp, guid in ((hs.JOINED, "1", "me"), ("", "2", "other")):
-            saved(self.work, NAME, dict(version=3, guid=guid, sessions={guid: {}}), at, stamp)
-        self.path.write_text("{", encoding="utf-8")
-        hs.prepare(self.work)
-        # The reader finds the other character's file and starts one for this character.
-        mine = dict(version=3, guid="me", sessions={"new": {}})
-        hf.write_json(self.path, mine, json.dumps(mine))
-        hs.prepare(self.work)
-        self.assertEqual(self.sessions(), ["me", "new"])
-        self.assertIn({"other": {}}, [hf.load(p)["sessions"] for p in kept.rglob("*") if p.is_file() and "format-3" in p.name])
+    def part(self, text):
+        part = self.work / "new.part"
+        part.write_text(text, encoding="utf-8")
+        return part
 
-    def test_snapshots_from_before_the_format_number_stay_in_use(self):
-        path = self.work / "save-copy" / "snapshot-archive.json.xz"
-        hs.dump(path, [{"id": 1, "complete": True}])
-        hs.prepare(self.work)
-        sv = str(path.with_name("ForeverProtLogger.lua"))
-        snapshot_archive.update(sv, {})
-        self.assertEqual([s["id"] for s in fpl_sv.with_archive({}, sv)["snapshots"]], [1])
-        self.assertEqual(hf.load(path)["format"], 2)
+    def test_a_new_format_gets_a_new_name(self):
+        self.assertEqual({name: store.format for name, store in hf.STORES.items()},
+                         {name: number for name, number in WRITTEN.items() if name in hf.STORES},
+                         "give the new format a new file name (history_files.py) and add it to WRITTEN")
 
     def test_formats_match_the_modules(self):
         self.assertEqual(
@@ -317,49 +148,88 @@ class Readers(Case):
              "enemy-scan.json": enemy_observations.SCAN_VERSION, "boss-spell-scan.json": boss_spell_logs.VERSION,
              "recovery-history.json": recovery.SCAN_VERSION,
              "save-copy/recovery-archive.json.xz": recovery_archive.FORMAT,
-             "save-copy/snapshot-archive.json.xz": fpl_sv.ARCHIVE_FORMAT,
-             "save-copy/text-archive.json.xz": fpl_sv.ARCHIVE_FORMAT})
+             SNAPSHOTS: fpl_sv.ARCHIVE_FORMAT, TEXTS: fpl_sv.ARCHIVE_FORMAT})
 
-    def test_the_scans_refuse_a_newer_file(self):
-        for name, scan in (("enemy-scan.json", lambda p: enemy_observations.scanned([], "me", p)),
-                           ("recovery-history.json", lambda p: recovery.scan_logs([], "me", p.parent))):
-            with self.subTest(name):
-                path = self.work / name
-                path.write_text(json.dumps(dict(version=99, guid="me", logs={"gone": {}})), encoding="utf-8")
-                with self.assertRaises(hf.HistoryError):
-                    scan(path)
-                self.assertIn("99", path.read_text(encoding="utf-8"))
-        path = self.work / "boss-spell-scan.json"
-        log = self.work / "WoWCombatLog-120126_100000.txt"
-        log.write_text("", encoding="utf-8")
-        path.write_text(json.dumps(dict(version=99, logs={"gone": {}})), encoding="utf-8")
-        with self.assertRaises(hf.HistoryError):
-            boss_spell_logs.scan([str(log)], "me", path)
 
-    def test_the_archives_refuse_a_newer_file(self):
-        copy = self.work / "save-copy"
-        copy.mkdir()
-        sv = copy / "ForeverProtLogger.lua"
-        for name, update in (("recovery-archive.json.xz", lambda: recovery_archive.update(sv, {})),
-                             ("snapshot-archive.json.xz", lambda: snapshot_archive.update(str(sv), {}))):
-            with self.subTest(name):
-                path = copy / name
-                before = lzma.compress(json.dumps(dict(format=99, pulls={"gone": {}}, value=[{"id": 1}])).encode())
-                path.write_bytes(before)
+class Scripts(Case):
+    """The scripts that go on from a history file."""
+
+    def scripts(self):
+        """{file: a call that reads the file and writes it again}, with one recorded log and its save."""
+        folder = self.work.parent / "logs"
+        folder.mkdir()
+        log, sv = replay_fixture.unpack(folder)
+        me = replay_fixture.CHARACTER["guid"]
+        cfg = fpl_common.load_constants()
+        cfg.update(character={**cfg["character"], **replay_fixture.CHARACTER},
+                   paths={**cfg["paths"], "combat_logs_dir": str(folder), "combat_log_archive": ""})
+        saved = self.work / "save-copy" / "ForeverProtLogger.lua"
+        saved.parent.mkdir()
+        shutil.copyfile(sv, saved)
+        db = snapshot_archive.load(str(saved))
+        shutil.rmtree(saved.parent)
+        saved.parent.mkdir()
+        snaps = fpl_sv.snapshots(db)
+        texts = {**db, "texts": {"item": {"item:1#a": TEXT}}}
+        pulls = {**db, "pulls": [dict(start=1.0, stop=9.0, recovery=dict(ended=12.0))]}
+        return {
+            NAME: lambda: history_store.refresh(cfg, db, sv, self.work),
+            "wisdom.json": lambda: wisdom_observations.refresh(cfg, snaps, self.work),
+            "defense.json": lambda: defense_observations.refresh(cfg, self.work),
+            "enemy-scan.json": lambda: enemy_observations.scanned([log], me, self.work / "enemy-scan.json"),
+            "boss-spell-scan.json": lambda: boss_spell_logs.scan([log], me, self.work / "boss-spell-scan.json"),
+            "recovery-history.json": lambda: recovery.scan_logs([log], me, self.work),
+            "save-copy/recovery-archive.json.xz": lambda: recovery_archive.update(saved, pulls),
+            SNAPSHOTS: lambda: snapshot_archive.update(str(saved), db),
+            TEXTS: lambda: snapshot_archive.update(str(saved), texts)}
+
+    def test_each_script_keeps_what_it_can_not_use_and_stops_at_what_it_can_not_read(self):
+        """A file can be missing, damaged, unreadable now or from a newer version. A missing one begins, a damaged one is kept
+        and begins again, and the other two stay as they are and stop the script."""
+        scripts = self.scripts()
+        self.assertEqual(scripts.keys(), hf.STORES.keys())
+        for name, run in scripts.items():
+            path, store = self.work / name, hf.STORES[name]
+            with self.subTest(name, file="missing"):
+                run()
+                self.assertTrue(hf.items(hf.load(path), store))
+                self.assertEqual(self.kept(), {})
+            newer = {store.key: 99, "guid": "me", **{group: {"gone": {}} for group in store.groups}}
+            with self.subTest(name, file="newer"):
+                dump(path, newer)
+                before = path.read_bytes()
                 with self.assertRaises(OSError):
-                    update()
-                self.assertEqual(path.read_bytes(), before)
+                    run()
+                self.assertEqual((path.read_bytes(), self.kept()), (before, {}))
+            with self.subTest(name, file="unreadable"):
                 path.unlink()
+                path.mkdir()
+                with self.assertRaises(OSError):
+                    run()
+                self.assertTrue(path.is_dir())
+                path.rmdir()
+            with self.subTest(name, file="damaged"):
+                path.write_bytes(b"{")
+                if name in (SNAPSHOTS, TEXTS):          # as before the installed versions: a person mends it
+                    with self.assertRaises((ValueError, lzma.LZMAError)):
+                        run()
+                    self.assertEqual(path.read_bytes(), b"{")
+                else:
+                    run()
+                    self.assertTrue(hf.items(hf.load(path), store))
+                    self.assertEqual(self.kept(), {f"damaged.{path.name}": b"{"})
+            shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
+            path.unlink()
 
-    def test_archived_snapshots_dropped_by_the_save_are_joined(self):
-        copy = self.work / "save-copy"
-        copy.mkdir()
-        path = copy / "snapshot-archive.json.xz"
-        hs.dump(path, dict(format=2, value=[{"id": 1}, {"id": 2}]))
-        hf.guard(path, dict(format=2, value=[{"id": 2}]))
-        hs.dump(path, dict(format=2, value=[{"id": 2}, {"id": 3}]))
-        hs.prepare(self.work)
-        self.assertEqual([s["id"] for s in hf.load(path)["value"]], [1, 2, 3])
+    def test_snapshots_from_before_the_format_number_stay_in_use(self):
+        path = self.work / SNAPSHOTS
+        dump(path, [{"id": 1, "complete": True}])
+        before = path.read_bytes()
+        sv = str(path.with_name("ForeverProtLogger.lua"))
+        snapshot_archive.update(sv, {})
+        self.assertEqual([s["id"] for s in fpl_sv.with_archive({}, sv)["snapshots"]], [1])
+        self.assertEqual(hf.load(path)["format"], 2)
+        self.assertIn(before, self.kept().values())
 
 
 MOB = dict(id=5, unit=0, name="Rat", life=9.5, armor=None, hits=2, damage=80, peak=40, spells={"Bite": 2}, resisted={},
@@ -375,6 +245,8 @@ GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_bef
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)
 READING = dict(t=2.0, mana=500, mana_max=1000, hp=900, hp_max=900, x=1.5, y=2.5, cost=0)
 UNIT = "Creature-0-1-349-1-5-0001"
+TEXT = dict(item_string="item:1", name="Sword", lines=[dict(l="Sword", c="ffffff"), dict(l="Damage", r="Speed")], first=1, last=2,
+            first_time=5, last_time=6)
 # For each file an entry with every field that its readers use, and the same entry with one wrong value each.
 ENTRIES = {
     NAME: (dict(fingerprint=[1], rows=[ROW]),
@@ -396,11 +268,12 @@ ENTRIES = {
                                dict(fingerprint=[1], gaps=[{**GAP, "you": [READING, {**READING, "t": 9.5, "y": None}]}])]),
     "save-copy/recovery-archive.json.xz": (dict(start=1.0, stop=9.0, guid="me", recovery=dict(ended=12.0)),
                                            [None, dict(start="x", stop=9.0, recovery={}), dict(start=1.0, stop=9.0, recovery=[])]),
-    hf.SNAPSHOTS: (dict(id=1, time=5, complete=True, header=dict(guid="me", level=50), stats=dict(GetManaRegen=[5.0, 1.0]),
+    SNAPSHOTS: (dict(id=1, time=5, complete=True, header=dict(guid="me", level=50), stats=dict(GetManaRegen=[5.0, 1.0]),
                         spellbook=dict(spells=[dict(spell_id=3, rank="Rank 1")]), talents=dict(nodes=[dict(node_id=1, name="A")])),
                    [None, dict(id="1"), dict(id=None), dict(id=1, header="me"), dict(id=1, talents=[5]),
                     dict(id=1, time="5", header=dict(guid="me"), stats=dict(GetManaRegen=[5.0, 1.0]))]),
-    "save-copy/text-archive.json.xz": (dict(text="Sword", first=1, last=2), [None, "Sword", 5]),
+    TEXTS: (TEXT, [None, "Sword", 5, {**TEXT, "item_string": []}, {**TEXT, "first": "1"}, {**TEXT, "lines": "Sword"},
+                   {**TEXT, "lines": [{**TEXT["lines"][0], "l": 5}]}, {k: v for k, v in TEXT.items() if k != "last"}]),
 }
 
 
@@ -408,97 +281,141 @@ def holding(name, *held):
     """The data of the file with these entries, each under its own key."""
     store = hf.STORES[name]
     items = {f"2026-12-0{i}": entry for i, entry in enumerate(held, 1)}
-    if name == hf.SNAPSHOTS:
+    if name == SNAPSHOTS:
         value = [{**entry, "id": i} if isinstance(entry, dict) and entry.get("id") == 1 else entry for i, entry in enumerate(held, 1)]
     else:
-        value = {"item": items} if store.groups[0] == "value" else items
+        value = {"item": items} if name == TEXTS else items
     return {store.key: store.format, "guid": "me", "clock": recovery._clock(), store.groups[0]: value}
 
 
-class Entries(Case):
-    """What a kept copy may add to the file in use, asked of the files' own readers."""
-    any_entry = False
+class Recovering(Case):
+    """history_recover.py as a person starts it. The installation's folders are the test's own."""
+
+    def setUp(self):
+        super().setUp()
+        code = self.work.parents[1] / "code"
+        code.mkdir()
+        patch = mock.patch.multiple(locations, CODE=code, INPUTS=self.work.parent, WORK=self.work)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_script(self, *args):
+        out = io.StringIO()
+        with mock.patch("sys.argv", ["history_recover.py", *args]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return history_recover.main(), out.getvalue()
+
+    def save_copy(self, name, data, stamp="1"):
+        """A kept copy with the name that history_files.keep() gives these contents (bytes, or data to write)."""
+        folder = hf.folder(self.work, name)
+        path = folder / f"new{Path(name).suffix}"
+        if isinstance(data, bytes):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        else:
+            dump(path, data)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        return path.replace(folder / f"{stamp}-{digest}.format-{hf.STORES[name].format}.{Path(name).name}")
 
     def held(self, name):
-        data = hf.load(self.work / name)
-        value = data[hf.STORES[name].groups[0]]
-        return value if name == hf.SNAPSHOTS else list((value["item"] if hf.STORES[name].groups[0] == "value" else value).values())
+        return [entry for _, entry in hf.items(hf.load(self.work / name), hf.STORES[name]).values()]
 
-    def test_only_what_the_readers_can_use_is_taken_from_a_copy(self):
-        """For every file, every kind of wrong entry, and a file in use that is empty, filled or damaged."""
+    def everything(self):
+        """Every file of the installation but the locks, with its contents."""
+        return {p: p.read_bytes() for p in self.work.rglob("*") if p.is_file() and p.suffix != ".lock"}
+
+    def refused(self, copy, why):
+        before = self.everything()
+        code, said = self.run_script("--add", copy.name)
+        self.assertEqual((code, self.everything()), (1, before), said)
+        self.assertIn("Nothing was changed", said)
+        self.assertRegex(said, why)
+
+    def test_the_entries_of_a_copy_come_back_beside_the_files_own(self):
+        name, (good, _) = "defense.json", ENTRIES["defense.json"]
+        newer = dict(good, counts={"block": 5, "block_n": 9})
+        dump(self.work / name, {**holding(name), "sessions": {"both": newer, "mine": good}})
+        copy = self.save_copy(name, {**holding(name), "sessions": {"both": good, "gone": good}})
+        before = self.everything()
+        code, said = self.run_script()
+        self.assertEqual((code, self.everything()), (0, before))
+        self.assertIn(f"{copy.name}: 1 entries to add, 1 that the file holds with other contents", said)
+        code, said = self.run_script("--add", copy.name)
+        self.assertEqual(code, 0)
+        self.assertIn("added 1 entries", said)
+        self.assertEqual(hf.load(self.work / name)["sessions"], {"both": newer, "mine": good, "gone": good})
+        self.assertEqual(before.items() - {(self.work / name, before[self.work / name])} - self.everything().items(), set())
+        [earlier] = [p for p, data in self.everything().items() if data == before[self.work / name]]
+        after = self.everything()
+        code, said = self.run_script("--add", copy.name)            # again: nothing is left to add
+        self.assertEqual((code, self.everything()), (0, after))
+        self.assertIn("added 0 entries", said)
+        shutil.copyfile(earlier, self.work / name)                  # the documented way back
+        self.assertEqual(self.held(name), [newer, good])
+
+    def test_only_what_the_readers_can_use_is_taken(self):
+        """For every file, every kind of wrong entry, and a file in use that is missing, empty, filled or damaged."""
         for name, (good, wrong) in ENTRIES.items():
             for bad in wrong:
-                for active in ("empty", "filled", "damaged"):
+                for active in ("missing", "empty", "filled", "damaged"):
                     with self.subTest(name=name, bad=bad, active=active):
-                        self.setUp()
-                        path = self.work / name
-                        copy = saved(self.work, name, holding(name, good, bad, good))
-                        raw = copy.read_bytes()
-                        hs.dump(path, holding(name, *[good] * 4) if active == "filled" else holding(name))
-                        if active == "filled":
-                            data = hf.load(path)
-                            group = data[hf.STORES[name].groups[0]]
-                            if isinstance(group, list):
-                                del group[:3]
-                            else:
-                                group = group.get("item", group)
-                                for key in list(group)[:3]:
-                                    del group[key]
-                            hs.dump(path, data)
+                        shutil.rmtree(self.work)
+                        path, data = self.work / name, holding(name)
+                        copy = self.save_copy(name, holding(name, good, bad, good))
+                        if active == "filled":                      # with one entry of its own
+                            [(identity, (group, entry))] = [i for i in hf.items(holding(name, *[good] * 4), hf.STORES[name]).items()][3:]
+                            history_recover.put(data, group, identity, entry)
+                        if active != "missing":
+                            dump(path, data)
                         if active == "damaged":
                             path.write_bytes(b"{")
-                        hs.prepare(self.work)
+                        raw = copy.read_bytes()
+                        code, said = self.run_script("--add", copy.name)
+                        self.assertEqual(code, 0, said)
+                        self.assertIn("added 2 entries", said)
+                        self.assertIn("1 entries can't be used by the file's readers and stay in the copy", said)
                         self.assertEqual(len(self.held(name)), 3 if active == "filled" else 2)
                         self.assertNotIn(bad, self.held(name))
                         self.assertTrue(history_readers.fit(name, hf.load(path)))
-                        # What was left out is still in the copy, and the next start changes nothing.
-                        self.assertIn(raw, [p.read_bytes() for p in hf.folder(self.work, name).rglob("*") if p.is_file()])
-                        before = path.read_bytes()
-                        self.assertEqual(hs.prepare(self.work), [])
-                        self.assertEqual(path.read_bytes(), before)
+                        self.assertEqual(copy.read_bytes(), raw)
+                        self.assertEqual(b"{" in self.kept().values(), active == "damaged")
 
-    def test_everything_that_the_writers_write_is_taken_back(self):
-        """Files that the modules wrote from recorded logs, once into an empty file and once in place of a damaged one."""
-        folder = self.work.parent / "logs"
-        folder.mkdir()
-        log, sv = replay_fixture.unpack(folder)
-        guid = replay_fixture.CHARACTER["guid"]
-        cfg = fpl_common.load_constants()
-        cfg.update(character={**cfg["character"], **replay_fixture.CHARACTER},
-                   paths={**cfg["paths"], "combat_logs_dir": str(folder), "combat_log_archive": ""})
-        copy_of_save = self.work / "save-copy" / "ForeverProtLogger.lua"
-        copy_of_save.parent.mkdir()
-        shutil.copyfile(sv, copy_of_save)
-        db = snapshot_archive.load(str(copy_of_save))
-        history_store.refresh(cfg, db, sv, self.work)
-        wisdom_observations.refresh(cfg, fpl_sv.snapshots(db), self.work)
-        defense_observations.refresh(cfg, self.work)
-        enemy_observations.scanned([log], guid, self.work / "enemy-scan.json")
-        boss_spell_logs.scan([log], guid, self.work / "boss-spell-scan.json")
-        recovery.scan_logs([log], guid, self.work)
-        written = {name: hf.load(self.work / name) for name in hf.STORES if (self.work / name).is_file()}
-        self.assertLessEqual(set(hf.STORES) - set(written), {"save-copy/recovery-archive.json.xz", "save-copy/text-archive.json.xz"})
+    def test_texts_of_every_kind(self):
+        seen = dict(first=1, last=2, name="A")
+        good = {"item": dict(seen, item_string="item:1", lines={}), "spell": dict(seen, spell_id=5, rank="Rank 1", lines=TEXT["lines"]),
+                "talent": dict(seen, entry_id=5, rank=2, desc="x"), "aura": dict(seen, spell_id=5, desc="x", lines=[], first_time=None)}
+        for kind, entry in good.items():
+            self.assertTrue(history_readers.usable(TEXTS, "value", (kind, "a"), entry), kind)
+            named = {"item": "item_string"}.get(kind, "entry_id" if kind == "talent" else "spell_id")
+            for wrong in ({}, [], None):
+                self.assertFalse(history_readers.usable(TEXTS, "value", (kind, "a"), {**entry, named: wrong}), (kind, wrong))
+        self.assertFalse(history_readers.usable(TEXTS, "value", ("mount", "a"), good["item"]))
+
+    def test_everything_that_the_scripts_write_is_taken_back(self):
+        written = {}
+        for name, run in Scripts.scripts(self).items():
+            run()
+            written[name] = hf.load(self.work / name)
         self.assertTrue(next(iter(written[NAME]["sessions"].values()))["rows"])
-        for name in ("dungeon-history.json", "boss-spell-scan.json"):         # weeks of play
+        for name in (NAME, "boss-spell-scan.json"):                 # weeks of play
             weeks = hf.load(Path(__file__).parent / "fixtures" / "benchmark" / f"{name}.xz")
             group = hf.STORES[name].groups[0]
             written[f"weeks {name}"] = {**weeks, group: dict(list(weeks[group].items())[::4])}
         for title, data in written.items():
             name, store = title.removeprefix("weeks "), hf.STORES[title.removeprefix("weeks ")]
-            for entry in (e for group in store.groups if isinstance(data.get(group), dict) for e in data[group].values()):
-                if title != name:
-                    entry.setdefault("fingerprint", [])         # the fixture leaves out what names the PC's files
+            if title != name:
+                for _, entry in hf.items(data, store).values():
+                    entry.setdefault("fingerprint", [])             # the fixture leaves out what names the PC's files
                     entry.setdefault("size", 0)
-            for active in ("empty", "damaged"):
-                with self.subTest(title, active=active):
-                    shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
-                    saved(self.work, name, data)
-                    if active == "damaged":
-                        (self.work / name).write_bytes(b"{")
-                    else:
-                        hs.dump(self.work / name, {**data, **{group: type(data[group])() for group in store.groups if group in data}})
-                    self.assertNotIn("can't be used", " ".join(hs.prepare(self.work)))
-                    self.assertTrue(hf.load(self.work / name) == data)      # a diff of files this size takes minutes
+            with self.subTest(title):
+                shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
+                (self.work / name).unlink()
+                code, said = self.run_script("--add", self.save_copy(name, data).name)
+                self.assertEqual(code, 0, said)
+                self.assertNotIn("can't be used", said)
+                now = hf.load(self.work / name)
+                self.assertTrue(hf.items(now, store) == hf.items(data, store))      # a diff of this size takes minutes
+                self.assertEqual({k: v for k, v in now.items() if k not in store.groups},
+                                 {k: v for k, v in data.items() if k not in store.groups})
 
     def test_every_field_of_a_pull_has_the_type_that_is_written(self):
         """Many scripts read these rows. Each value, at any depth, is replaced by one of each other kind or removed."""
@@ -507,10 +424,10 @@ class Entries(Case):
             for key in (value if isinstance(value, dict) else range(len(value)) if isinstance(value, list) else ()):
                 yield from places(value[key], (*path, key))
         good = dict(fingerprint=[1], rows=[ROW])
-        self.assertTrue(history_store.valid(good))
+        self.assertTrue(history_readers.session(good))
         older = json.loads(json.dumps(good))
         del older["rows"][0]["enemies"][0]["contacts"], older["rows"][0]["ogre_open"]
-        self.assertTrue(history_store.valid(older))
+        self.assertTrue(history_readers.session(older))
         accepted = []
         for path in places(ROW):
             for new in (None, "x", 1, True, [], {}, ["x"], {"x": "x"}, "gone"):
@@ -526,7 +443,7 @@ class Entries(Case):
                     del holder[last]
                 else:
                     holder[last] = new
-                if history_store.valid(entry) and new != "gone" and type(new) is not type(old):
+                if history_readers.session(entry) and new != "gone" and type(new) is not type(old):
                     accepted.append((path, old, new))
         # Left are a number for another number and the values that may be missing.
         self.assertEqual([a for a in accepted if {type(a[1]), type(a[2])} != {int, float}
@@ -535,51 +452,100 @@ class Entries(Case):
         self.assertLessEqual({"level", "threat", "end", "mana", "life"}, optional)
         self.assertFalse(optional & {"start", "zone", "id", "t0", "seconds", "enemies", "damage"})
 
-    def test_an_entry_that_only_fails_beside_others_is_left_out(self):
-        """A text where the other entries hold a number passes alone in some readers."""
-        name = "defense.json"
-        good, _ = ENTRIES[name]
-        with mock.patch.object(history_readers, "usable", lambda *_: True):
-            copy = saved(self.work, name, holding(name, good, dict(fingerprint=[1], counts={"block": "3", "block_n": 9}), good))
-            hs.dump(self.work / name, holding(name))
-            self.assertIn("1 entries of the kept copy", " ".join(hs.prepare(self.work)))
-        self.assertEqual(self.held(name), [good, good])
-        self.assertTrue((copy.parent / hs.JOINED / copy.name).exists())
+    def test_a_copy_that_can_not_be_added_changes_nothing(self):
+        name, (good, wrong) = "defense.json", ENTRIES["defense.json"]
+        path = self.work / name
+        dump(path, holding(name, good))
+        copy = self.save_copy(name, {**holding(name), "sessions": {"gone": good}})
+        with self.subTest("a build is running"), checkout_lock.checkout_lock(self.work):
+            self.refused(copy, "Another refresh is running")
+        with self.subTest("another version publishes"):
+            (self.work / locations.PUBLISHER).write_text("0002-abc")
+            self.refused(copy, "Another installed version publishes results now.*docs/tools/refresh.md")
+            (self.work / locations.PUBLISHER).unlink()
+        with self.subTest("no such copy"):
+            self.refused(Path("x.json"), "no kept copy has the name x.json")
+        with self.subTest("another character"):
+            self.refused(self.save_copy(name, {**holding(name), "guid": "other", "sessions": {"gone": good}}, "2"), "differ in guid")
+        with self.subTest("another format"):
+            self.refused(self.save_copy(name, {**holding(name, good), "version": 6}, "3"), "the copy has format 6")
+        with self.subTest("a damaged copy"):
+            self.refused(self.save_copy(name, b"{", "4"), "can't be parsed")
+        with self.subTest("an entry that only fails beside the others"), \
+                mock.patch.object(history_readers, "usable", lambda *_: True):
+            self.refused(self.save_copy(name, {**holding(name), "sessions": {"x": wrong[-1]}}, "5"), "together with these entries")
+        with self.subTest("the file's own entries are wrong"):
+            dump(path, holding(name, wrong[-1]))
+            self.refused(copy, "together with these entries")
+        with self.subTest("a file from another version"):
+            dump(path, {**holding(name, good), "version": 8})
+            self.refused(copy, "the file has format 8")
+        with self.subTest("a file that can't be read now"):
+            path.unlink()
+            path.mkdir()
+            self.refused(copy, "defense.json")
+            path.rmdir()
+        with self.subTest("the copy changed after it was saved"):
+            dump(path, holding(name, good))
+            dump(copy, {**holding(name), "sessions": {"gone": good, "more": good}})
+            self.refused(copy, "no longer has the contents")
+        code, said = self.run_script()
+        self.assertEqual(code, 0)
+        self.assertEqual(said.count("can't be added"), 4, said)
 
-    def test_a_file_its_readers_can_not_use_takes_nothing(self):
-        name = "defense.json"
-        good, wrong = ENTRIES[name]
-        hs.dump(self.work / name, holding(name, wrong[-1]))
-        before = (self.work / name).read_bytes()
-        copy = saved(self.work, name, {**holding(name), "sessions": {"other": good}})
-        self.assertIn("was not joined", hs.prepare(self.work)[0])
-        self.assertEqual((self.work / name).read_bytes(), before)
-        self.assertTrue(copy.exists())
+    def test_an_interruption_at_any_step_loses_nothing_and_can_be_repeated(self):
+        name, (good, _) = SNAPSHOTS, ENTRIES[SNAPSHOTS]
+        real, reached = hf.replace, 0
+        for active in ("filled", "damaged"):
+            for stop in range(1, 6):
+                with self.subTest(active=active, stop=stop):
+                    shutil.rmtree(self.work)
+                    path, count = self.work / name, 0
+                    dump(path, {"format": 2, "value": [{**good, "id": 2}]})
+                    if active == "damaged":
+                        path.write_bytes(b"{")
+                    before = path.read_bytes()
+                    copy = self.save_copy(name, {"format": 2, "value": [{**good, "id": 1}, {**good, "id": 3}]})
 
-    def test_a_copy_with_changed_contents_is_not_read(self):
-        name = "defense.json"
-        good, _ = ENTRIES[name]
-        copy = saved(self.work, name, holding(name, good))
-        hs.dump(copy, holding(name, good, good))                    # still valid, but not what was saved
-        for active in (json.dumps(holding(name)), "{"):
-            (self.work / name).write_text(active, encoding="utf-8")
-            hs.prepare(self.work)
-            self.assertFalse((self.work / name).exists() and self.held(name))
-            self.assertTrue(copy.exists())
+                    def failing(src, dst):
+                        nonlocal count, reached
+                        count += 1
+                        if count == stop:
+                            reached = max(reached, stop)
+                            raise KeyboardInterrupt
+                        real(src, dst)
+                    with mock.patch.object(hf, "replace", failing), contextlib.suppress(KeyboardInterrupt):
+                        self.run_script("--add", copy.name)
+                    self.assertIn(before, self.everything().values())
+                    self.assertEqual(self.run_script("--add", copy.name)[0], 0)
+                    self.assertEqual([s["id"] for s in self.held(name)], [1, 3] if active == "damaged" else [1, 2, 3])
+                    self.assertTrue(copy.exists())
+        self.assertEqual(reached, 3, "the earlier file's copy, the new contents and the file")
 
-    def test_saves_and_refreshes_go_on_after_a_malformed_copy(self):
-        """The review's case: an empty archive, a kept snapshot whose id is a text, then a save of the game."""
-        path = self.work / hf.SNAPSHOTS
-        hs.dump(path, holding(hf.SNAPSHOTS))
-        good, _ = ENTRIES[hf.SNAPSHOTS]
-        copy = saved(self.work, hf.SNAPSHOTS, dict(format=2, value=[{"id": "3"}, good]))
+    def test_a_refresh_goes_on_after_an_addition(self):
+        """An empty archive, a kept snapshot whose id is a text, then saves of the game."""
+        path, (good, _) = self.work / SNAPSHOTS, ENTRIES[SNAPSHOTS]
+        dump(path, holding(SNAPSHOTS))
+        copy = self.save_copy(SNAPSHOTS, dict(format=2, value=[{"id": "3"}, good]))
+        code, said = self.run_script("--add", copy.name)
+        self.assertEqual(code, 0)
+        self.assertIn('stay in the copy: "3"', said)
         sv = str(path.with_name("ForeverProtLogger.lua"))
         for snap in (4, 5, 6):
-            hs.prepare(self.work)
             db = dict(snapshots=[{**good, "id": snap}])
             snapshot_archive.update(sv, db)
             self.assertEqual([s["id"] for s in fpl_sv.snapshots(fpl_sv.with_archive(db, sv))], [1, *range(4, snap + 1)])
-        self.assertIn({"id": "3"}, hf.load(copy.parent / hs.JOINED / copy.name)["value"])
+
+    def test_only_a_person_starts_a_recovery(self):
+        root = Path(history_recover.__file__).parent
+        users = set()
+        for path in root.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = [a.name for a in node.names] if isinstance(node, (ast.Import, ast.ImportFrom)) else []
+                text = node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+                if {"history_recover", "history_readers"} & {n.rpartition(".")[2] for n in names} or text == "history_recover.py":
+                    users.add(path.name)
+        self.assertEqual(users, {"history_recover.py"})
 
 
 if __name__ == "__main__":

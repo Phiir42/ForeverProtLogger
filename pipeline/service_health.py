@@ -70,11 +70,11 @@ def write_part(work: Path, part: str, value: dict) -> None:
 
 def render(work: Path, sv: str | Path | None, now: float | None = None) -> None:
     """Write ServiceHealthData.lua into inputs/ and, when the installed .toc loads it, into the installed addon."""
-    if not locations.publisher():
-        return
     now = time.time() if now is None else now
     text = generated.table_file(NAME, "pipeline/service_health.py", table(work, now))
     try:
+        if not locations.publisher():
+            return
         generated.write_atomic(work.parent / FILE, text)
         if sv and FILE in (table_install.toc_entries(sv) or set()):
             destinations.require(table_install.addon_dir(sv))

@@ -63,6 +63,20 @@ class Deploy(unittest.TestCase):
             self.assertTrue(lines[lines.index(builds[0]) - 1].startswith("## Version:"))
 
 
+    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
+    def test_the_staging_folder_of_another_run_stays_until_that_run_has_ended(self):
+        """Windows can fail to say whether a process runs. No process has the number 99999999."""
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        dest = self.repo.parent / "ForeverProtLogger"
+        other = dest / ".deploy-staging-99999999"
+        other.mkdir(parents=True)
+        for answer, stays in (("function Get-Process { throw 'no answer' }; ", True), ("", False)):
+            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                            f"{answer}& '{self.repo / 'tools' / 'deploy.ps1'}' -Destination '{dest}'"],
+                           capture_output=True, check=True, env=self.env)
+            self.assertEqual([p.name for p in dest.glob(".deploy-staging*")], [other.name] * stays)
+
+
 class Bindings(unittest.TestCase):
     def test_bindings_toggle_the_panel_and_open_settings(self):
         g = Game(prelude="Settings = nil").login()

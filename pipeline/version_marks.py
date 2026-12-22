@@ -37,8 +37,16 @@ PROBLEM = "service-problem.md"  # in inputs/auto: written by the launcher when n
 UP = "up"                   # the service writes its process number to this file once it is confirmed
 
 
+def written(path: Path) -> float | None:
+    """When the file was written, None when there is none. OSError when the system doesn't say."""
+    try:
+        return path.stat().st_mtime
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def marked(version: Path, mark: str) -> bool:
-    return (version / "marks" / mark).exists()
+    return written(version / "marks" / mark) is not None
 
 
 def put_mark(version: Path, mark: str, text: str = "") -> None:
@@ -61,17 +69,8 @@ def put_mark(version: Path, mark: str, text: str = "") -> None:
 
 def recent(path: Path, now: float) -> bool:
     """Whether the file was written in the last REST_S. A time in the future, after a clock change, doesn't count."""
-    try:
-        return -AHEAD_S <= now - path.stat().st_mtime < REST_S
-    except OSError:
-        return False
-
-
-def rest_began(version: Path) -> float:
-    try:
-        return (version / "marks" / "resting").stat().st_mtime
-    except OSError:
-        return 0
+    then = written(path)
+    return then is not None and -AHEAD_S <= now - then < REST_S
 
 
 def number(version: Path) -> int:
@@ -112,7 +111,7 @@ def pick(base: Path, now: float, skip: tuple[Path, ...] = ()) -> Path | None:
         if version not in skip and may_run(version, now):
             return version
     worked = [v for v in found if marked(v, "ready") and marked(v, "confirmed") and not marked(v, "removed")]
-    return min(worked, key=lambda v: (v in skip, rest_began(v)), default=None)
+    return min(worked, key=lambda v: (v in skip, written(v / "marks" / "resting") or 0), default=None)
 
 
 def skipped(base: Path, now: float) -> tuple[Path, ...]:

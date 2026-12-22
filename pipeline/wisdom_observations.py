@@ -408,15 +408,12 @@ def report(state):
 
 
 def load(guid, root=ROOT):
-    try:
-        state = json.loads((root / "wisdom.json").read_text(encoding="utf-8"))
-        if isinstance(state, dict) and state.get("version") == VERSION and state.get("guid") == guid:
-            # Preserve counts for archived sessions even if their logs have since been removed.
-            if any("prior_matched" not in r for r in state.get("checks", [])):
-                state["history"], state["checks"] = validate(state["sessions"], state.get("speeds", {}))
-            return state
-    except (OSError, ValueError):
-        pass
+    state = history_files.read(root / "wisdom.json")
+    if state.get("version") == VERSION and state.get("guid") == guid:
+        # Preserve counts for archived sessions even if their logs have since been removed.
+        if any("prior_matched" not in r for r in state.get("checks", [])):
+            state["history"], state["checks"] = validate(state["sessions"], state.get("speeds", {}))
+        return state
     return {}
 
 

@@ -2,7 +2,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from pipeline import destinations, fpl_common, history_restore, locations, paired_build, table_install
+from pipeline import destinations, fpl_common, locations, paired_build, table_install
 
 
 def watched_addon(sv: str | None) -> Path:
@@ -11,9 +11,9 @@ def watched_addon(sv: str | None) -> Path:
 
 
 def report(work: Path, sv: str | None, code_revision: Callable[[], str | None]) -> int:
-    """Print why this code can't use the PC's settings and recorded history, and return 1, or 0 when it can. Writes
-    nothing. fpl_refresh.py has loaded the modules a build uses before it calls this."""
-    problems = history_restore.check(work)
+    """Print why this code can't use the PC's settings, and return 1, or 0 when it can. Writes nothing. fpl_refresh.py has
+    loaded the modules a build uses before it calls this."""
+    problems = []
     paired = work.parent / "paired" / "settings.json"
     try:
         refused = destinations.problem(watched_addon(sv), destinations.shared_folder(locations.HOME))
@@ -25,5 +25,5 @@ def report(work: Path, sv: str | None, code_revision: Callable[[], str | None]) 
             paired_build.pairing(paired.read_bytes())
     except (OSError, ValueError, KeyError) as exc:
         problems.append(f"{type(exc).__name__}: {exc}")
-    print("\n".join(problems) or "The settings and the recorded history can be used.")
+    print("\n".join(problems) or "The settings can be used.")
     return 1 if problems else 0

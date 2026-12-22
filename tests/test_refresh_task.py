@@ -2,7 +2,8 @@
 
 The ScheduledTasks commands are replaced by functions that keep one task in a JSON file and start its real command, so
 no test touches the computer's own tasks. The checkout is a temporary one whose old service, launcher and
-version_setup.py are stand-ins; tests/test_versions.py and test_version_service.py cover the real ones."""
+version_setup.py are stand-ins, except that the launcher takes the PC back with the real service_launcher.claim;
+tests/test_versions.py and test_version_service.py cover the real ones."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -19,7 +20,7 @@ import unittest
 import venv
 
 import checkout_paths  # noqa: F401
-from pipeline import version_marks
+from pipeline import service_launcher, version_marks
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
@@ -49,10 +50,10 @@ if (work / "publisher").exists() and not (work / "versions-stopped").exists():
 serve(work, lambda: None)
 """
 LAUNCHER = END + """
+from pipeline import service_launcher
 base = Path(sys.argv[1])
 work = Path(json.loads((base / "settings.json").read_text())["home"]) / "inputs" / "auto"
-(work / "publisher").unlink(missing_ok=True)
-(work / "versions-stopped").unlink(missing_ok=True)
+service_launcher.claim(base, service_launcher.returned(base))
 def ready():
     (work / "publisher").write_text("0001-x")
     (base / "up").write_text(str(os.getpid()))
@@ -84,50 +85,85 @@ print("Installed 0001-x.")
 print(json.dumps({"python": sys.executable, "launcher": str(launcher), "version": "0001-x"}))
 """
 # A real task has triggers, settings and an account; "keep" stands for everything an action change must not touch.
+# As in Windows, the commands lie in a module: an error of theirs ends the caller's command only when the caller asks for
+# that, whatever $ErrorActionPreference it has set. The errors are those that Windows Server 2025 gave on 22 December 2026.
 SCHEDULER = """
+$null = New-Module -Name Tasks -ScriptBlock {
 $store = $env:FPL_TEST_TASK
 function Read-Task { if (Test-Path -LiteralPath $store) { Get-Content -Raw -LiteralPath $store | ConvertFrom-Json } }
 function Write-Task($t) { $t | ConvertTo-Json | Set-Content -LiteralPath $store }
+function Find-Task($name) {
+    $t = Read-Task
+    if ($t) { return $t }
+    Write-Error 'The system cannot find the file specified.' -Category ObjectNotFound -ErrorId 'HRESULT 0x80070002'
+}
 # FPL_TEST_FAULT is "<number>:<kind>": the command with that number is refused, or the installer is ended just before or
 # after it.
 function Step($name, [scriptblock]$do) {
     Add-Content -LiteralPath "$store.steps" -Value $name
     $n, $kind = "$env:FPL_TEST_FAULT" -split ':'
     $now = "$(@(Get-Content -LiteralPath "$store.steps").Count)" -eq $n
-    if ($now -and $kind -eq 'refused') { throw "refused: $name" }
+    if ($now -and $kind -eq 'refused') {
+        return Write-Error "refused: $name" -Category PermissionDenied -ErrorId 'HRESULT 0x80070005'
+    }
     if ($now -and $kind -eq 'before') { [Environment]::Exit(99) }
     & $do
     if ($now -and $kind -eq 'after') { [Environment]::Exit(99) }
 }
-function Get-ScheduledTask { param($TaskName)
-    $t = Read-Task
-    if ($t) {
-        $alive = $t.id -and (Get-Process -Id $t.id -ErrorAction SilentlyContinue)
-        [pscustomobject]@{ TaskName = $TaskName; State = $(if ($alive) { 'Running' } else { 'Ready' })
-                           Actions = @([pscustomobject]@{ Arguments = $t.argument }) }
+function Get-ScheduledTask { [CmdletBinding()] param($TaskName)
+    if ($env:FPL_TEST_FAULT -eq 'denied') {
+        return Write-Error 'Access is denied.' -Category PermissionDenied -ErrorId 'HRESULT 0x80070005'
     }
+    if ($env:FPL_TEST_FAULT -eq 'silent') { throw 'Cannot connect to CIM server. The service is disabled.' }
+    $t = Read-Task
+    if (-not $t) {
+        return Write-Error "No MSFT_ScheduledTask objects found with property 'TaskName' equal to '$TaskName'." `
+            -Category ObjectNotFound -ErrorId 'CmdletizationQuery_NotFound_TaskName'
+    }
+    $alive = $t.id -and (Get-Process -Id $t.id -ErrorAction SilentlyContinue)
+    [pscustomobject]@{ TaskName = $TaskName; Actions = @([pscustomobject]@{ Arguments = $t.argument })
+                       State = $(if ($alive -or $env:FPL_TEST_FAULT -eq 'listed') { 'Running' } else { 'Ready' }) }
 }
-function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory)
+function New-ScheduledTaskAction { [CmdletBinding()] param($Execute, $Argument, $WorkingDirectory)
     [pscustomobject]@{ execute = $Execute; argument = $Argument } }
-function New-ScheduledTaskTrigger { param([switch]$AtLogOn, $User) 'trigger' }
-function New-ScheduledTaskSettingsSet { param([switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries,
-    $ExecutionTimeLimit, $MultipleInstances, $Priority, $RestartCount, $RestartInterval, [switch]$StartWhenAvailable)
+function New-ScheduledTaskTrigger { [CmdletBinding()] param([switch]$AtLogOn, $User) 'trigger' }
+function New-ScheduledTaskSettingsSet { [CmdletBinding()] param([switch]$AllowStartIfOnBatteries,
+    [switch]$DontStopIfGoingOnBatteries, $ExecutionTimeLimit, $MultipleInstances, $Priority, $RestartCount,
+    $RestartInterval, [switch]$StartWhenAvailable)
     'new settings' }
-function Export-ScheduledTask { param($TaskName) $t = Read-Task; $t.id = $null; $t | ConvertTo-Json }
-function Set-ScheduledTask { param($TaskName, $Action)
-    Step 'set' { $t = Read-Task; $t.execute = $Action.execute; $t.argument = $Action.argument; Write-Task $t } }
-function Register-ScheduledTask { param($TaskName, $Xml, $Action, $Trigger, $Settings, $Description, [switch]$Force)
+function Export-ScheduledTask { [CmdletBinding()] param($TaskName)
+    $t = Find-Task $TaskName
+    if ($t) { $t.id = $null; $t | ConvertTo-Json } }
+function Set-ScheduledTask { [CmdletBinding()] param($TaskName, $Action)
+    $t = Find-Task $TaskName
+    if ($t) { Step 'set' { $t.execute = $Action.execute; $t.argument = $Action.argument; Write-Task $t } } }
+function Register-ScheduledTask { [CmdletBinding()] param($TaskName, $Xml, $Action, $Trigger, $Settings, $Description,
+    [switch]$Force)
+    if (-not $Force -and (Read-Task)) {
+        return Write-Error 'Cannot create a file when that file already exists.' -Category ResourceExists -ErrorId 'HRESULT 0x800700b7'
+    }
     Step 'register' {
+        if ($env:FPL_TEST_WATCH) { & $env:FPL_TEST_PYTHON $env:FPL_TEST_WATCH }
         if ($Xml) { Write-Task ($Xml | ConvertFrom-Json) }
         else { Write-Task ([pscustomobject]@{ execute = $Action.execute; argument = $Action.argument; keep = $Settings; id = $null }) } } }
-function Stop-ScheduledTask { param($TaskName)
-    Step 'stop' {
-        $t = Read-Task
-        if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } } }
-function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm)
-    Step 'unregister' { Remove-Item -LiteralPath $store } }
+function Stop-ScheduledTask { [CmdletBinding()] param($TaskName)
+    $t = Find-Task $TaskName
+    if ($t) { Step 'stop' {
+        if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } } } }
+function Unregister-ScheduledTask { [CmdletBinding(SupportsShouldProcess)] param($TaskName)
+    $t = Find-Task $TaskName
+    if ($t) { Step 'unregister' { Remove-Item -LiteralPath $store } } }
+function Start-ScheduledTask { [CmdletBinding()] param($TaskName)
+    $t = Find-Task $TaskName
+    if (-not $t -or $env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
+    Step 'start' {
+        $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
+        Write-Task $t
+        if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } } }
+Export-ModuleMember -Function *-ScheduledTask*
+}
 # Which processes can't be ended: 'all', or the ones there once the new service is 'started'.
-function Lock-Processes {
+function global:Lock-Processes {
     function global:Stop-Process { param($Id, [switch]$Force) }
     function global:taskkill.exe { }
 }
@@ -137,13 +173,6 @@ if ($env:FPL_TEST_KEEP -eq 'unknown') {
         if ("$Id" -eq '4242') { throw 'Access is denied' }
         Microsoft.PowerShell.Management\\Get-Process -Id $Id -ErrorAction $ErrorAction }
 }
-function Start-ScheduledTask { param($TaskName)
-    $t = Read-Task
-    if ($env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
-    Step 'start' { }
-    $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
-    Write-Task $t
-    if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } }
 """
 
 
@@ -230,7 +259,12 @@ class InstallRefreshTask(unittest.TestCase):
     def saved(self):
         return json.loads(self.task.read_text(encoding="utf-8-sig"))
 
-    def install(self, *args, broken=False, wait=30, trial=True, keep="", fault=""):
+    def owner(self):
+        """Who may publish, as pipeline/locations.py reads it."""
+        returned = (self.work / "versions-stopped").exists() or not (self.work / "publisher").exists()
+        return "checkout" if returned else "versions"
+
+    def install(self, *args, broken=False, wait=30, trial=True, keep="", fault="", watch=""):
         where = f"-ServiceDir '{self.base}' -Name trial -Within '{self.tmp}'" if trial else ""
         script = self.tmp / "run.ps1"
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
@@ -239,7 +273,7 @@ class InstallRefreshTask(unittest.TestCase):
         # Without this folder Windows PowerShell writes its cache into the working folder.
         (self.tmp / "profile" / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task),
-               "FPL_TEST_KEEP": keep, "FPL_TEST_FAULT": fault,
+               "FPL_TEST_KEEP": keep, "FPL_TEST_FAULT": fault, "FPL_TEST_PYTHON": sys.executable, "FPL_TEST_WATCH": watch,
                "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
@@ -264,15 +298,13 @@ class InstallRefreshTask(unittest.TestCase):
         [launcher] = self.base.glob("launcher/*/service_launcher.py")
         new = self.running()
         self.assertEqual((new["argument"], new["keep"]), (f'-E -s "{launcher}" "{self.base}"', self.old["keep"]))
-        self.assertTrue((self.work / "publisher").exists())
-        self.assertFalse((self.work / "versions-stopped").exists())
+        self.assertEqual(self.owner(), "versions")
         code, said = self.install()                     # again: the saved task stays the one before the versions
         self.assertEqual(code, 0, said)
         code, said = self.install("-Rollback")
         self.assertEqual(code, 0, said)
         self.assertEqual(self.running(), self.old)
-        self.assertFalse((self.work / "publisher").exists(), "a version's build could still publish")
-        self.assertTrue((self.work / "versions-stopped").exists())
+        self.assertEqual(self.owner(), "checkout", "a version's build could still publish")
 
     def test_a_return_needs_a_commit_that_passed_its_checks(self):
         self.start_old()
@@ -284,7 +316,7 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertIn(plain("CI failed on abc"), said)
         self.assertIn(plain("Nothing was changed"), said)
         self.assertEqual(self.saved(), running)
-        self.assertTrue((self.work / "publisher").exists())
+        self.assertEqual(self.owner(), "versions")
 
     def test_a_new_game_folder_is_used_only_once_its_service_runs(self):
         """The version that worked in the old folder still can after each kind of failure, and after the settings are put back."""
@@ -407,8 +439,7 @@ class InstallRefreshTask(unittest.TestCase):
                 self.assertIn(plain("is running again"), said)
                 self.assertEqual(plain("could not be ended") in said, bool(keep), said)
                 self.assertEqual(self.running(), self.old)
-                self.assertFalse((self.work / "publisher").exists())
-                self.assertTrue((self.work / "versions-stopped").exists())
+                self.assertEqual(self.owner(), "checkout")
 
     def test_a_failed_return_leaves_the_versions_running(self):
         self.start_old()
@@ -426,14 +457,13 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn(plain("is running again"), said)
         self.assertIn("service_launcher", self.running()["argument"])
-        self.assertFalse((self.work / "versions-stopped").exists())
-        self.assertTrue((self.work / "publisher").exists())
+        self.assertEqual(self.owner(), "versions")
 
     def alive(self):
         """The numbers of the service processes that still run."""
         found = self.started()
         if os.name == "nt":
-            listed = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+            listed = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, check=True).stdout
             return [pid for pid in found if f'","{pid}","' in listed]
         return [pid for pid in found if Path(f"/proc/{pid}/stat").exists()
                 and Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"]
@@ -441,13 +471,12 @@ class InstallRefreshTask(unittest.TestCase):
     def one_service(self, note):
         """Exactly one service runs and goes on, and it owns the results: the one of the task that is registered. A new
         service ends the one before a moment after it started, so one look can still see that one."""
-        versions = "service_launcher" in self.saved()["argument"]
+        wanted = "versions" if "service_launcher" in self.saved()["argument"] else "checkout"
         good, since, end = None, 0.0, time.monotonic() + 40
         while True:
-            alive = self.alive()
-            owner = (self.work / "publisher").exists(), (self.work / "versions-stopped").exists()
+            alive, owner = self.alive(), self.owner()
             now = time.monotonic()
-            if len(alive) != 1 or owner[0] != versions or all(owner):
+            if len(alive) != 1 or owner != wanted:
                 good = None
             elif alive != good:
                 good, since = alive, now
@@ -508,7 +537,7 @@ class InstallRefreshTask(unittest.TestCase):
                 reached = len(Path(f"{test.task}.steps").read_text(encoding="utf-8-sig").split()) >= step
                 test.assertTrue(reached, f"{note}: only {step - 1} steps")
                 if case == "removal" and not test.task.exists():
-                    test.assertEqual((test.alive(), (test.work / "publisher").exists()), ([], kind != "refused" and code == 99), note)
+                    test.assertEqual((test.alive(), test.owner()), ([], "checkout"), note)
                     return
                 if code == 99:
                     test.logon()
@@ -565,6 +594,114 @@ class InstallRefreshTask(unittest.TestCase):
         with self.subTest("a rollback with nothing saved"):
             self.assertNotEqual(self.install("-Rollback")[0], 0)
         self.assertEqual(self.saved(), self.old)
+
+    def test_a_question_that_windows_does_not_answer_changes_nothing(self):
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        running, owner = self.saved(), self.owner()
+        files = {f: f.read_bytes() for f in (self.work / "installation.json", self.base / "settings.json")}
+        (self.repo / "game.txt").write_text("second game")
+        for fault in ("denied", "silent"):
+            for action in ("", "-Rollback", "-Remove"):
+                with self.subTest(fault=fault, action=action):
+                    code, said = self.install(action, fault=fault)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn(plain("does not say whether the task"), said)
+                    self.assertEqual((self.saved(), self.owner(), {f: f.read_bytes() for f in files}), (running, owner, files))
+        self.one_service("")
+
+    def test_a_task_that_windows_goes_on_listing_as_running_is_not_replaced(self):
+        self.start_old()
+        code, said = self.install("-LockSeconds 1", fault="listed")
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("as running"), said)
+        self.assertIn(plain("was not changed"), said)
+        self.assertEqual({**self.saved(), "id": None}, self.old)
+
+    def test_a_setting_that_can_not_be_read_is_not_taken_for_a_missing_one(self):
+        """A folder in a file's place: Windows refuses to read it, as it does for a file that another program holds."""
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        record = self.work / "installation.json"
+        record.unlink()
+        record.mkdir()
+        code, said = self.install()
+        self.assertNotEqual(code, 0, said)
+        self.assertTrue(record.is_dir(), "the installer deleted what it could not read")
+        self.one_service(said)
+        with self.subTest("the settings that say whose task it is"):
+            settings = self.base / "settings.json"
+            settings.unlink()
+            settings.mkdir()
+            running = self.saved()
+            for action in ("", "-Rollback", "-Remove"):
+                code, said = self.install(action)
+                self.assertNotEqual(code, 0, said)
+                self.assertEqual(self.saved(), running)
+
+    def test_damaged_settings_do_not_hold_back_their_repair(self):
+        for damaged in (None, "", "{", "[]"):
+            with self.subTest(damaged):
+                self.setUp()
+                self.start_old()
+                self.assertEqual(self.install()[0], 0)
+                settings = self.base / "settings.json"
+                settings.unlink() if damaged is None else settings.write_text(damaged)
+                code, said = self.install()
+                self.assertEqual(code, 0, said)
+                self.assertEqual(json.loads(settings.read_text())["home"], str(self.repo))
+                self.one_service("")
+
+    def test_a_launcher_that_is_left_does_not_take_the_pc_back_after_a_return(self):
+        """It read the number in versions-stopped while the task was registered, waited for its turn and claims the PC then."""
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        watch, seen = self.tmp / "watch.py", self.tmp / "seen.txt"
+        watch.write_text(f"""import sys
+from pathlib import Path
+sys.path.insert(0, {str(ROOT)!r})
+from pipeline import service_launcher
+Path({str(seen)!r}).write_text(service_launcher.returned(Path({str(self.base)!r})) or "")
+""", encoding="utf-8")
+        code, said = self.install("-Rollback", watch=str(watch))
+        self.assertEqual(code, 0, said)
+        self.assertTrue(seen.read_text(), "the checkout did not own the PC when its task was registered")
+        with self.assertRaisesRegex(ValueError, "was returned"):
+            service_launcher.claim(self.base, seen.read_text())
+        self.assertEqual(self.owner(), "checkout")
+        self.one_service("")
+
+    def test_a_first_install_that_is_refused_leaves_nothing(self):
+        code, said = self.install(fault="1:refused")
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("refused: register"), said)
+        self.assertIn(plain("There is no task"), said)
+        self.assertFalse(self.task.exists())
+        self.assertEqual([f.exists() for f in (self.work / "installation.json", self.base / "settings.json")], [False, False])
+        with self.subTest("a service that doesn't come up keeps its task and its settings"):
+            (self.base / "unconfirmed").write_text("")
+            code, said = self.install(wait=8 if os.name == "nt" else 3)
+            self.assertNotEqual(code, 0)
+            self.assertIn(plain("goes on trying"), said)
+            self.assertTrue((self.base / "settings.json").exists())
+            (self.base / "unconfirmed").unlink()
+            self.one_service(said)
+
+    def test_a_removal_can_be_finished_later(self):
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        Path(f"{self.task}.steps").unlink()
+        self.assertEqual(self.install("-Remove", fault="2:after")[0], 99)
+        self.assertFalse(self.task.exists())
+        code, said = self.install("-Remove")
+        self.assertEqual(code, 0, said)
+        self.assertEqual((self.alive(), self.owner()), ([], "checkout"))
+
+    def test_every_scheduler_command_reports_its_failure(self):
+        """The module's commands go on after a failure unless each is told to stop."""
+        text = (ROOT / "tools" / "install-refresh-task.ps1").read_text(encoding="utf-8")
+        self.assertIn("$PSDefaultParameterValues = @{ '*-ScheduledTask*:ErrorAction' = 'Stop' }", text)
+        self.assertEqual([line for line in text.splitlines() if "-ScheduledTask" in line and "SilentlyContinue" in line], [])
 
     def test_a_first_install_registers_and_starts_the_task(self):
         code, said = self.install("-NoUpdate")

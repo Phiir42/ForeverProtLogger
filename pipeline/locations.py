@@ -45,6 +45,15 @@ WORK = INPUTS / "auto"
 LOCAL = HOME / "config" / "local.yaml"
 
 
+def there(path: Path) -> bool:
+    """Whether the file exists. OSError when the system doesn't say: that is no answer, and never a missing file."""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def record_path(folder: Path) -> Path:
     """The record of the installation whose data lies in the folder."""
     tried = os.environ.get(TRY_RECORD) if folder == HOME else None
@@ -52,16 +61,18 @@ def record_path(folder: Path) -> Path:
 
 
 def publisher(code: Path | None = None) -> bool:
-    """True when the code in `code`, by default this code, may write results: tables, the addon, history and paired files."""
+    """True when the code in `code`, by default this code, may write results: tables, the addon, history and paired files.
+    OSError when the files that say so can't be read now. A caller may take that neither for yes nor for no."""
+    work = home(code) / "inputs" / "auto" if code else WORK
+    code = code or CODE
+    stopped = there(work / STOPPED)
     try:
-        work = home(code) / "inputs" / "auto" if code else WORK
-        code = code or CODE
-        stopped = (work / STOPPED).exists()
-        if not (code / HOME_FILE).exists():
-            return stopped or not (work / PUBLISHER).exists()
-        return not stopped and (work / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
-    except (OSError, ValueError):
-        return False
+        named = (work / PUBLISHER).read_text(encoding="utf-8", errors="replace").strip()
+    except FileNotFoundError:
+        named = None
+    if not there(code / HOME_FILE):
+        return stopped or named is None
+    return not stopped and named == code.parent.name
 
 
 def require_publisher() -> None:

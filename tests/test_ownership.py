@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import generated, locations, ownership, service_launcher, table_install
+from pipeline import generated, locations, ownership, service_launcher, table_install, version_marks
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
@@ -292,26 +292,73 @@ class Claims(Folder):
         version = self.tmp / "service" / "versions" / "0001-a" / "code"
         version.mkdir(parents=True)
         (version / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
-        now = time.time()
 
         def owners():
             return locations.publisher(version), locations.publisher(self.home)
         self.owner("0001-a")
         self.assertEqual(owners(), (True, False))
         stopped = self.work / locations.STOPPED
-        stopped.write_text("")                                  # the installer ended between its two changes
-        os.utime(stopped, (now, now))
+        early = service_launcher.returned(base)
+        stopped.write_text("1")                                 # the installer gives the PC to the checkout's own service
         self.assertEqual(owners(), (False, True))
-        with self.assertRaisesRegex(ValueError, "returned"):    # a launcher that was waiting when the PC was returned
-            service_launcher.claim(base, now - 60)
-        self.assertEqual(owners(), (False, True))
-        service_launcher.claim(base, now + 60)
-        # No version yet: the one named before has to go through its trial and prepare the histories again.
+        seen = service_launcher.returned(base)
+        stopped.write_text("2")                                 # and does it again, while two launchers wait for their turn
+        service_launcher.claim(base, early)
+        with self.assertRaisesRegex(ValueError, "returned"):
+            service_launcher.claim(base, seen)
+        self.assertEqual((owners(), stopped.read_text()), ((False, True), "2"))
+        service_launcher.claim(base, service_launcher.returned(base))       # the task starts a launcher afterwards
+        # No version yet: the one named before has to go through its trial again.
         self.assertFalse((self.work / locations.PUBLISHER).exists() or stopped.exists())
         self.assertEqual(owners(), (False, True))
         self.owner("0001-a")
-        service_launcher.claim(base, now + 60)                  # a launcher that is started again changes nothing
+        service_launcher.claim(base, service_launcher.returned(base))       # a launcher that is started again changes nothing
         self.assertEqual(owners(), (True, False))
+
+    def test_a_launcher_that_can_not_read_whose_the_pc_is_changes_nothing(self):
+        """It ends with an error, and the task starts it again."""
+        base = self.tmp / "service"
+        (base / "versions").mkdir(parents=True)
+        (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
+        self.owner("0001-a")
+        (self.work / locations.STOPPED).mkdir()                 # a file that nobody can read
+        with mock.patch.object(sys, "argv", ["x", str(base)]), \
+                mock.patch.object(service_launcher.Launcher, "once") as once, self.assertRaises(SystemExit) as end:
+            service_launcher.main()
+        once.assert_not_called()
+        self.assertEqual(end.exception.code, 1)
+        self.assertTrue((self.work / locations.STOPPED).exists() and (self.work / locations.PUBLISHER).exists())
+
+    def test_the_pc_can_not_be_returned_between_the_comparison_and_the_change(self):
+        """The installer writes the file under publish.lock. A launcher that claims meanwhile compares only afterwards."""
+        base = self.tmp / "service"
+        base.mkdir()
+        (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
+        stopped = self.work / locations.STOPPED
+        stopped.write_text("1")
+        child = f"""
+import sys
+from pathlib import Path
+sys.path.insert(0, {str(ROOT)!r})
+from pipeline import service_launcher
+base = Path({str(base)!r})
+seen = service_launcher.returned(base)
+print("seen", flush=True)
+try:
+    service_launcher.claim(base, seen)
+except ValueError as exc:
+    print(exc)
+"""
+        with version_marks.only_one(self.work / "publish.lock", 5):
+            launcher = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True, env=self.env)
+            self.addCleanup(launcher.kill)
+            self.assertEqual(launcher.stdout.readline().strip(), "seen")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                launcher.wait(1)
+            self.assertTrue(stopped.exists())
+            stopped.write_text("2")
+        self.assertIn("returned", launcher.communicate(timeout=30)[0])
+        self.assertEqual(stopped.read_text(), "2")
 
 
 class Writers(unittest.TestCase):
