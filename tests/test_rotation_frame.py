@@ -455,6 +455,67 @@ class StyledDisplay(StyledBase):
         self.assertTrue(any("Target it" in note for note in self.notes()))
         self.assertEqual(g.errors, [])
 
+    def party_with_loose_enemy(self, hidden, tanking):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE
+                       + self.LOOSE + self.PARTY_THREAT)
+        g.G.TestLoose.nameplate2 = True
+        g.G.tanking = tanking
+        if not hidden:
+            g.G.enemyID = "Creature-A"
+        g.setTarget({})
+        g.enter_combat()
+        self.show_plates(2)
+        self.assertEqual(g.ns.rotation.R.pull.loose, 1)
+        return g
+
+    def test_switch_warning_during_cast_uses_no_previous_recovery_instruction(self):
+        for api, spell in (("UnitCastingInfo", "Flash of Light"), ("UnitChannelInfo", "First Aid")):
+            for hidden in (True, False):
+                for change in ("regain", "clear", "switch", "lose"):
+                    with self.subTest(spell=spell, hidden=hidden, change=change):
+                        g = self.party_with_loose_enemy(hidden, tanking=change == "lose")
+                        self.assertEqual("Recover threat" in self.state().sub, change != "lose")
+                        g.lua.execute(f'{api} = function() return "{spell}" end')
+                        self.assertEqual(self.state().name, spell)
+                        g.G.tanking = change != "lose"
+                        if change == "clear":
+                            g.clearTarget()
+                        elif change == "switch":
+                            if not hidden:
+                                g.G.enemyID = "Creature-B"
+                            g.setTarget({"name": "Other"})
+                        else:
+                            g.fire("UNIT_THREAT_SITUATION_UPDATE", "player")
+                        g.advance(6 if spell == "First Aid" else .6)
+                        st = self.state()
+                        self.assertEqual((st.name, st.sub), (spell, "Casting"))
+                        self.assertTrue(any("Target it" in n[2] for n in st.notes.values()))
+                        g.lua.execute(f"{api} = nil")
+                        st = self.state()
+                        self.assertEqual("Recover threat" in st.sub, change == "lose")
+                        self.assertEqual(any("Target it" in n[2] for n in st.notes.values()), change != "lose")
+                        self.assertEqual(g.errors, [])
+
+    def test_melee_recovery_pauses_switch_advice_until_casting_then_resumes(self):
+        g = self.party_with_loose_enemy(hidden=True, tanking=False)
+        g.lua.execute("C_Spell.IsSpellUsable = function() return false, true end")
+        st = self.state()
+        self.assertEqual((st.name, st.sub), ("Melee", "Recover threat"))
+        self.assertFalse(any("Target it" in n[2] for n in st.notes.values()))
+        g.lua.execute('UnitChannelInfo = function() return "First Aid" end')
+        self.assertTrue(any("Target it" in note for note in self.notes()))
+        g.lua.execute("UnitChannelInfo = nil")
+        self.assertIn("Recover threat", self.state().sub)
+        self.assertFalse(any("Target it" in note for note in self.notes()))
+        g.ns.rotation.R.lost = True
+        self.assertEqual(self.state().name, "Casts hidden in combat")
+        self.assertFalse(any("Target it" in note for note in self.notes()))
+        g.leave_combat()
+        g.setTarget({"classification": "worldboss"})
+        self.assertNotIn("Recover threat", self.state().sub)
+        self.assertFalse(any("Target it" in note for note in self.notes()))
+        self.assertEqual(g.errors, [])
+
     def test_party_warning_and_count_share_one_read_per_plate(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE)
         g.enter_combat()

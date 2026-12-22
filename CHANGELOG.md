@@ -3,7 +3,7 @@
 ## 0.5.158 (2026-12-22)
 
 - The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
-  to switch enemies while you recover threat.
+  to switch enemies while it shows the recovery advice.
 
 ## 0.5.157 (2026-12-22)
 

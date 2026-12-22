@@ -444,6 +444,9 @@ local function nextAction(profile, why, d, plain)
     local split = not R.pull and R.prepullSplit(d)
     local sizes = split and ("  (Crusader " .. split[CRUSADER] .. " mobs, Fury " .. split[FURY] .. ")") or ""
     if opening then opening = opening .. sizes end
+    -- Only a recovery decision from this refresh can suppress the warning about another enemy.
+    -- R.pick also sets the mode when the best available action is melee.
+    R.mode = nil
     if casting then
         pick, opening, R.pair = nil, nil, nil
         if plain then nextText:SetText("Casting " .. casting) end
