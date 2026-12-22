@@ -38,6 +38,7 @@ PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 INSTALLER = ROOT / "tools" / "install-refresh-task.ps1"
 TASK = "ForeverProtLogger refresh"
 LOG = "WoWCombatLog-121426_214428.txt"
+MADE_UP = "Player-0001-00000001"
 TABLES = ("ItemScoreData.lua", "RotationData.lua", "AdviceData.lua")
 SCRIPTS = ("service_launcher.py", "version_service.py", "fpl_service.py", "fpl_refresh.py")
 KEPT_STEPS = {"fpl_export.py", "build_item_scores.py", "rotation_report.py", "gear_plan.py", "performance_report.py"}
@@ -338,17 +339,21 @@ def set_up(root: Path) -> None:
     for folder in (SAVE.parent, GAME / "Logs", ADDON.parent):
         folder.mkdir(parents=True)
     run(["icacls", GAME.parent, "/grant", "*S-1-5-32-545:(OI)(CI)F", "/T", "/Q"])        # users may write, as the game leaves it
-    (GAME / "Logs" / LOG).write_bytes(gzip.decompress((fixtures / "replay" / f"{LOG}.gz").read_bytes()))
-    save = gzip.decompress((fixtures / "replay" / f"{SAVE.name}.gz").read_bytes())
+    # The recordings are of a made-up character. They become the one in constants.yaml, because master's code reads no other.
+    known = (root / "config" / "constants.yaml").read_text(encoding="utf-8")
+    own = re.search(r'^character:\n(?:  .*\n)*?  guid: "([^"]+)"', known, re.M)[1]
+    log, save = (gzip.decompress((fixtures / "replay" / f"{name}.gz").read_bytes()).replace(MADE_UP.encode(), own.encode())
+                 for name in (LOG, SAVE.name))
     save, changed = re.subn(rb'(\["level"\]\s*=\s*)51(,\s*\["mana_m)', rb"\g<1>50\2", save)      # the snapshot's level is the pulls'
     if not changed:
         raise RuntimeError("the save's level was not found")
+    (GAME / "Logs" / LOG).write_bytes(log)
     SAVE.write_bytes(save)
-    (root / "config" / "local.yaml").write_text('character:\n  name: Tank\n  guid: "Player-0001-00000001"\n'
-                                                '  log_name: "Tank-Realm-Normal-US"\n', encoding="utf-8")
+    (root / "config" / "local.yaml").write_text("compute:\n  workers: 4\n", encoding="utf-8")
     with lzma.open(fixtures / "benchmark" / "dungeon-history.json.xz", "rt", encoding="utf-8") as source:
         history = json.load(source)
-    history["sessions"] = {key: {"fingerprint": [], **entry} for key, entry in list(history["sessions"].items())[:4]}
+    history = {**history, "guid": own,
+               "sessions": {key: {"fingerprint": [], **entry} for key, entry in list(history["sessions"].items())[:4]}}
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "dungeon-history.json").write_text(json.dumps(history), encoding="utf-8")
     script(root / "tools" / "deploy.ps1")
