@@ -67,7 +67,7 @@ After a version is proven, the service brings this checkout to the same commit w
 
 ## Preparing the service folder (`version_setup.py`)
 
-`install-refresh-task.ps1` runs `version_setup.py --home <checkout> --base <service folder>` before it changes the task. It writes the settings and the launcher, and makes a version from the checkout's commit with every installation test. `--no-update` (`install-refresh-task.ps1 -NoUpdate`) makes a service that installs no new commits. The script changes nothing outside the service folder.
+`install-refresh-task.ps1` runs `version_setup.py --home <checkout> --base <service folder>` before it changes the task. It writes the settings and the launcher, and makes a version from the checkout's commit with every installation test. `--no-update` (`install-refresh-task.ps1 -NoUpdate`) makes a service that installs no new commits. The first version is made only when the commit's required GitHub checks passed. Outside the service folder the script writes only the record of where the installation may write (`inputs\auto\installation.json`). `--within <folder>` (`install-refresh-task.ps1 -Within`) sets up a trial, whose checkout, service folder, game folder and paired folder must all lie in that folder; the installer then also needs its own `-Name`, `-Repo` and `-ServiceDir`. The game folder of a trial is set in its checkout's `config\local.yaml`.
 
 ## Service in the checkout (`fpl_service.py`)
 
