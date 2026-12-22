@@ -70,6 +70,21 @@ is the lowest percentage among teammates and requires all their minima. Health e
 points. Damage and healing use HP. Healer spending, [visible recovery](party-healer.md) and
 remaining mana use mana points.
 
+`death_outcomes` compares the log with the model that kept the recorded targets. It counts each player
+once per paired pull when both death flags are known. The anonymous label applies only within that pull.
+Each run, the dungeon summary and the overall summary give these counts for all players, you (`tank`),
+the likely healer and everyone else. The four outcomes sum to the number of comparisons (`n`).
+
+| Outcome | Log | Model |
+| --- | --- | --- |
+| `matched` | Died | Died |
+| `false` | Survived | Died |
+| `missed` | Died | Survived |
+| `neither` | Survived | Survived |
+
+If one player died in the log and a different player died in the model, the total death count agrees
+but the comparison shows one false death and one missed death.
+
 ## tools/party_report.py
 
 Read a saved validation JSON file and write a private HTML report with `--out`. Open the file locally.
@@ -81,6 +96,8 @@ python -m tools.party_report inputs\local-comparisons\party\validation.json --ou
 
 The survival section counts recorded and modeled player deaths on all paired pulls across every zone.
 It gives the mean absolute error in deaths per pull and in your lowest health in percentage points.
+When the JSON includes `death_outcomes`, it also shows the counts by role and the run table lists
+false and missed deaths below each run's totals.
 The model counts a wipe when all players die in a dynamic fight. An unfinished fight ended with enemies
 still alive. A fixed window lacks a verified time to clear. A cast conflict means a recorded attack or
 utility cast could not start because the healer was busy.
