@@ -1,0 +1,16 @@
+# Asks Windows' own task scheduler questions on a disposable machine at GitHub, which has no connection to any PC of
+# this project. It runs none of the project's code.
+name: scheduler probe
+on:
+  push:
+    branches: [claude/project-thread-bhq75f]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github/scheduler_probe.ps1
