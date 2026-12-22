@@ -8,6 +8,10 @@ from model.pull_healer import sized_for
 from pipeline.creature_targets import (  # noqa: F401  (le.typed_cases etc. stay readable here)
     UNDEAD, UNDEAD_OR_DEMON, creature_types, eligible_share, typed_cases,
 )
+from pipeline import aura_comparison as auras
+from pipeline.aura_comparison import (
+    DEVOTION, RETRIBUTION, devotion_armor, worn_devotion,
+)
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
 from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
@@ -38,10 +42,6 @@ HAMMER_RUNS = 4
 # -1.5 +/- 0.3 with 4 of 30 blocks above zero (parser validation). Eight blocks are a build time judgement:
 # about a minute more per refresh across the four bands.
 HAMMER_BLOCKS = 8
-# Paired trials per qualifying pull for the aura check, a build time judgement. On the 1, 2-4 and 5+ attacker bands at
-# level 49, 8 trials (two seeds) and 4 trials (a third seed) gave the same pick and Devotion's change in damage taken
-# within 0.1 points (docs/parser-validation.md, "Devotion Aura and Retribution Aura").
-AURA_RUNS = 4
 
 
 def variants(order, reserve, spells):
@@ -406,11 +406,19 @@ def hammer_check(full, key, mana_value, seed):
 
 
 def pooled(rows):
-    """The mean of equally sized measure() rows from different seeds. Lowest health keeps a standard error of the
-    pooled mean."""
+    """The row of all the runs of equally sized measure() rows from different seeds. The rates are totals over total
+    seconds, so each row counts with its seconds. Lowest health keeps a standard error of the pooled mean. Paired
+    costs are joined pull by pull, or dropped when a row has none."""
     out = dict(rows[0])
-    for field in ("taken", "seconds", "threat", "value", "spend", "dps"):
-        out[field] = sum(r[field] for r in rows) / len(rows)
+    kept = out.pop("paired_costs", None)
+    if kept and all(r.get("paired_costs") for r in rows):
+        out["paired_costs"] = [(parts[0][0], [cost for _, costs in parts for cost in costs])
+                               for parts in zip(*(r["paired_costs"] for r in rows), strict=True)]
+    for field in ("taken", "seconds", "spend", "died"):
+        if field in out:
+            out[field] = sum(r[field] for r in rows) / len(rows)
+    for field in ("threat", "value", "dps"):
+        out[field] = sum(r[field] * r["seconds"] for r in rows) / sum(r["seconds"] for r in rows)
     if all(r.get("lowest") is not None for r in rows):
         out["lowest"] = sum(r["lowest"] for r in rows) / len(rows)
         out["lowest_se"] = sum(r["lowest_se"] ** 2 for r in rows) ** 0.5 / len(rows)
@@ -600,61 +608,46 @@ def turn_check(full, key, mana_value, seed, spell):
                 eligible=eligible_share(typed, UNDEAD))
 
 
-RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
+def aura_pick(rows):
+    """The auras' rule: the rows tied on survival (safe_rows), then on net threat within TOLERANCE, then the first
+    within TOLERANCE of the most damage. The first row wins ties."""
+    safe = safe_rows(rows)
+    top = max(r["value"] for r in safe)
+    tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
 
 
-def devotion_armor(ch):
-    """Devotion Aura's armor from the learned rank's tooltip, or None."""
-    match = re.search(r"Gives (\d+) additional armor", ((ch.spells or {}).get(DEVOTION) or {}).get("tooltip") or "")
-    return int(match[1]) if match else None
-
-
-def worn_devotion(ch, base):
-    """Armor to remove before comparing auras, or None if the comparison lacks evidence."""
-    if base.values.get("RET"):
-        return 0
-    if not rt.af.usable_rank(RETRIBUTION, ch.bases.get(RETRIBUTION, {}), ch.char["LEVEL"]):
-        return None
-    # The export keeps our aura on the sheet. Its rank may be lower than the spellbook's.
-    for buff in (ch.data.get("buffs") or {}).get("kept") or ():
-        if buff.get("mine") and buff.get("name") == DEVOTION:
-            amount = (buff.get("effects") or {}).get("armor")
-            if amount and 0 < amount <= base.char["ARMOR"]:
-                return amount
-    return None
+def compared_auras(arms, key, mana_value, seed, effects):
+    """aura_comparison.compared for one (order, reserve): (rows, blocks) of the arms on the same pulls and rolls."""
+    return auras.compared(arms, effects, seed, pooled, lambda cases, runs, first: measure(
+        cases, key, mana_value, runs, first, paired=True))
 
 
 def aura_check(full, key, mana_value, seed, armor, worn=0):
     """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
 
     The objective is the order's own: survival cost first (safe_rows), then threat net of mana, then damage.
-    Retribution wins ties.
-    The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
-    that hit them
-    (the logs credit that damage to the party member) are left out."""
-    if worn:
-        full = [(w, (replace(sheet, values=dict(sheet.values, RET=True),
-                            char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] - worn)), enc, start))
-                for w, (sheet, enc, start) in full]
-    devotion = [(w, (replace(sheet, values=dict(sheet.values, RET=False),
-                             char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
-                for w, (sheet, enc, start) in full]
-    rows = [measure(full, key, mana_value, AURA_RUNS, seed), measure(devotion, key, mana_value, AURA_RUNS, seed)]
-    safe = safe_rows(rows)
-    top = max(r["value"] for r in safe)
-    tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
-    most = max(r["dps"] for r in tied)
-    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
-    picked = rows.index(best)
-    sampling_errors.compare("aura", (RETRIBUTION, DEVOTION), rows, (RETRIBUTION, DEVOTION)[picked])
+    Retribution wins ties. Both auras play the same rolls, with more trials while their difference is near the tie
+    boundary, and what each does for the rest of the group is added (aura_comparison)."""
+    effects = ((0, True), (armor, False))
+    arms = [auras.arm(full, worn, *effect) for effect in effects]
+    rows, blocks = compared_auras(arms, key, mana_value, seed, effects)
+    picked = rows.index(aura_pick(rows))
+    names = (RETRIBUTION, DEVOTION)
+    sampling_errors.compare("aura", names, rows, names[picked], blocks)
     # The same pulls opened on the other aura with a change to the pick at the first global cooldown
     # (Setup.aura_swap): the pick's own run less the global cooldown the change takes.
-    other_cases = devotion if picked == 0 else full
-    change = (0.0, picked == 0, -armor if picked == 0 else armor)
-    swapped = measure([(w, (replace(sheet, aura_swap=change), enc, start)) for w, (sheet, enc, start) in other_cases],
-                      key, mana_value, AURA_RUNS, seed)
-    return dict(rows=rows, pick=(RETRIBUTION, DEVOTION)[picked], pulls=len(full), runs=AURA_RUNS, armor=armor,
-                swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped))
+    change = auras.arm(full, worn, *effects[picked], swap=effects[1 - picked])
+    stride = len(full) * auras.BLOCK_RUNS
+    swapped = pooled([measure(change, key, mana_value, auras.BLOCK_RUNS, seed + k * stride, paired=True)
+                      for k in range(len(blocks))])
+    swapped["effect_se"] = rows[picked]["effect_se"]
+    out = dict(rows=rows, pick=names[picked], pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS, armor=armor,
+               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], armor, rows))
+    for row in (*rows, swapped):
+        row.pop("paired_costs", None)       # every run's cost, needed only for the errors above
+    return out
 
 
 def swap_seconds(rows, picked, swapped):
