@@ -89,7 +89,8 @@ class PartyBattle(unittest.TestCase):
                      Action(.2, "swing", "priest", "b", 0), Action(2.2, "swing", "a", "tank", 10))
         self.assertEqual(simulate(pull)["off_tank_swings"], 1)
         before = replace(pull.events[2], t=.05)
-        self.assertEqual(simulate(replace(pull, events=pull.events[:2] + (before, pull.events[3])))["off_tank_swings"], 0)
+        earlier = replace(pull, events=pull.events[:2] + (before, pull.events[3]))
+        self.assertEqual(simulate(earlier)["off_tank_swings"], 0)
         self.assertEqual(simulate(replace(pull, events=pull.events[:2] + pull.events[3:]))["off_tank_swings"], 1)
 
     def test_healer_death_cancels_recorded_attacks_and_generated_healing(self):

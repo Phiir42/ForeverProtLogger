@@ -61,6 +61,11 @@ class KillTimes(unittest.TestCase):
         self.assertEqual((fixed["status"], fixed["seconds"], fixed["extra_swings"]), ("window", None, 0))
         self.assertEqual(fixed["kills"], 1)
 
+    def test_zero_time_kill_is_a_complete_fight(self):
+        fight = Fight(PARTY, (Unit("a", 10, 10),), (Action(0, "swing", "tank", "a", 10),), 0, kills=(0,))
+        result = simulate(fight)
+        self.assertEqual((result["status"], result["seconds"], result["kill_times"]), ("clear", 0, [0]))
+
     def test_surviving_enemy_can_wipe_the_party_after_its_recorded_death(self):
         fight = delayed()
         events = tuple(replace(e, amount=40) if e.src == "a" else e for e in fight.events)
@@ -96,10 +101,11 @@ class HealerTime(unittest.TestCase):
     def encounter(self, mana=30):
         from tools.party_healer import Cast
         events = (Action(0, "spell", "a", "tank", 40), Action(1, "spell", "priest", "a", 5, cast=0),
-                  Action(1, "swing", "priest", "a", 10), Action(1.5, "spell", "priest", "a", 5, cast=0),
+                  Action(1, "swing", "priest", "a", 10),
+                  Action(1.5, "spell", "priest", "a", 5, cast=0, trigger="a"),
                   Action(1.5, "spell", "priest", "a", 1), Action(2, "spell", "priest", "a", 20, cast=1),
                   Action(2.1, "swing", "priest", "a", 5),
-                  Action(1.5, "passive", "priest", "tank", 5, cast=0, trigger="a"))
+                  Action(1.5, "passive", "priest", "tank", 5, trigger="a"))
         casts = (Cast(.25, 1, "a", 10), Cast(2, 2, "a", 10))
         return Fight(PARTY, (Unit("a", 100, 100),), events, 4, "priest", mana, 100, HEALER, casts=casts)
 
@@ -109,6 +115,9 @@ class HealerTime(unittest.TestCase):
         self.assertEqual((result["healer_attacks"], result["healer_unlinked"]), (3, 1))
         self.assertEqual((result["healer_spent"], result["healer_left"], result["healer_offense_spent"]), (30, 0, 10))
         self.assertEqual((result["members"][0]["healed"], result["members"][1]["dealt"]), (40, 26))
+        # A different spell on the same enemy at the same time cannot trigger the passive heal.
+        early = simulate(replace(self.encounter(), seconds=1.5))
+        self.assertEqual(early["members"][0]["healed"], 0)
         # A cast starting on the direct heal's completion must see the balance after its payment.
         short = simulate(self.encounter(mana=29))
         self.assertEqual((short["healer_cast_short"], short["healer_spent"], short["members"][1]["dealt"]), (1, 20, 6))
@@ -116,7 +125,8 @@ class HealerTime(unittest.TestCase):
     def test_suppressing_attacks_leaves_the_same_healing_budget(self):
         result = simulate(self.encounter(), Policy(replay_healer_attacks=False))
         self.assertEqual((result["healer_spent"], result["healer_left"], result["healer_offense_spent"]), (20, 10, 0))
-        self.assertEqual((result["healer_attacks"], result["healer_cast_conflicts"], result["healer_unlinked"]), (0, 0, 0))
+        self.assertEqual((result["healer_attacks"], result["healer_cast_conflicts"], result["healer_unlinked"]),
+                         (0, 0, 0))
 
     def test_hard_cast_delays_first_direct_heal_and_cannot_pay_twice(self):
         fight = self.encounter()
@@ -125,10 +135,10 @@ class HealerTime(unittest.TestCase):
         result = simulate(case)
         self.assertEqual((result["healer_spent"], result["healer_left"], result["healer_offense_spent"]), (30, 0, 10))
         self.assertEqual((result["members"][0]["healed"], result["members"][1]["dealt"]), (45, 21))
-        early = simulate(replace(case, seconds=3.74))
+        early = simulate(replace(case, seconds=2.999999))
         self.assertEqual((early["healer_spent"], early["members"][0]["healed"]), (10, 5))
         other = replace(case.events[-1], trigger="b")
-        blocked = simulate(replace(case, seconds=3.74, events=case.events[:-1] + (other,)))
+        blocked = simulate(replace(case, seconds=2.999999, events=case.events[:-1] + (other,)))
         self.assertEqual(blocked["members"][0]["healed"], 0)
 
 
