@@ -42,6 +42,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
 from pipeline import build_revision, child_process, game_paths, service_health, service_start, table_install
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.github_checks import CI_FAILED, REQUIRED_CHECKS, ci_result
+from pipeline.service_start import kill_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -267,7 +268,7 @@ def save_state(state: UpdateState) -> bool:
         for name in names:
             tmp = WORK / f"{name}.tmp"
             with tmp.open("w", encoding="utf-8") as out:
-                json.dump(state, out)
+                json.dump(service_start.sealed({**state}), out)
                 out.flush()
                 os.fsync(out.fileno())      # else a power cut after the rename can leave an empty file
             os.replace(tmp, WORK / name)
@@ -798,14 +799,6 @@ class UsageMeter:
             note(f"Usage meter did not start: {exc}")
 
 
-def kill_tree(pid: int) -> None:
-    try:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
-                       timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        pass
-
-
 def write_pid(name: str, pid: int) -> None:
     try:
         (WORK / name).write_text(str(pid), encoding="ascii")
@@ -814,23 +807,11 @@ def write_pid(name: str, pid: int) -> None:
 
 
 def end_stale(name: str, what: str) -> None:
-    """Stop the process named in WORK/name (a previous service or its watcher) with its child processes, if it
-    still runs as Python and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
-    start ends the service and watcher it left."""
-    try:
-        pid = int((WORK / name).read_text(encoding="ascii"))
-    except (OSError, ValueError):
-        return
-    if os.name != "nt" or pid == os.getpid():
-        return
-    try:
-        listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                text=True, creationflags=NO_WINDOW, timeout=60).stdout
-        if re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE):
-            kill_tree(pid)
-            note(f"Stopped the previous {what} (process {pid}).")
-    except (OSError, subprocess.SubprocessError):
-        pass
+    """Stop a previous service or its watcher (service_start.end_stale) and log it. Stopping the scheduled task ends
+    only the supervisor, so the next start ends the service and watcher it left."""
+    pid = service_start.end_stale(WORK, name)
+    if pid is not None:
+        note(f"Stopped the previous {what} (process {pid}).")
 
 
 def serve(update_code: bool = True) -> int:
@@ -879,15 +860,15 @@ def serve(update_code: bool = True) -> int:
 def checkout_ready() -> bool:
     """True when the service may start from this checkout. After an update that was not undone the service's own
     files may be the failed ones, so the supervisor, which still runs the code it started with, moves the checkout
-    back first. It ends a service and watcher left running, as a starting service would, so they don't hold
-    the lock."""
+    back first. It ends a service and watcher left running, as a starting service would: they could hold the
+    lock, or be in the middle of the update."""
     try:
-        state = load_state()
-        if not state.get("move_back_to"):
-            return True
         for name, what in (("service.pid", "service"), ("watcher.pid", "watcher")):
             end_stale(name, what)
             (WORK / name).unlink(missing_ok=True)
+        state = load_state()
+        if not state.get("move_back_to"):
+            return True
         return locked(lambda: stuck_moved_back(state, [], build_running=False))
     except Exception as exc:                      # the supervisor must outlive any failure here
         note(f"Cannot move back yet ({type(exc).__name__}): {exc}")

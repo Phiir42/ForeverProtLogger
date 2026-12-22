@@ -501,8 +501,45 @@ class Update(unittest.TestCase):
             self.assertEqual(self.serve(2), [])
             self.assertEqual(self.installed(), "-- good\n")
 
+    def test_a_changed_or_missing_field_in_one_copy_changes_nothing_about_the_recovery(self):
+        good = self.head()
+        self.commit_requirements(FAIL)
+        calls, pip = self.fake_pip(install_ok=True)
+        state = {"retrying": self.head_of_dev(), "attempts": 1, "retry_at": 0.0}
+        with pip, mock.patch.object(fs, "end_stale"):
+            with self.after_tests(self.index_lock().touch), mock.patch.object(fs, "record_outcome"):
+                self.update(state)                       # ends as if the service stopped before recording the outcome
+            self.index_lock().unlink()
+            bad, names = self.head(), ("update-undo.json", "update-state.json")
+            whole = (fs.WORK / names[0]).read_text(encoding="utf-8")
+            record = json.loads(whole)
+            self.assertLessEqual({"move_back_to", "applying", "packages_before", "retrying", "attempts"}, set(record))
+            damaged = [{k: v for k, v in record.items() if k != name} for name in record]
+            damaged += [{**record, name: value} for name in record for value in (None, 5, "x", [5])
+                        if value != record[name]]
+            for name in names:
+                for text in (*map(json.dumps, damaged), whole[:20], "", "null", "[]"):
+                    with self.subTest(copy=name, text=text):
+                        run(self.pc, "git", "reset", "-q", "--hard", bad)
+                        for each in names:
+                            (fs.WORK / each).write_text(text if each == name else whole, encoding="utf-8")
+                        calls.clear()
+                        self.assertTrue(fs.checkout_ready())
+                        self.assertEqual(self.head(), good)
+                        self.assertEqual(calls[-1], ["install", "--quiet", "--require-hashes", "-r", fs.LOCK])
+                        self.assertEqual({k: fs.load_state().get(k) for k in ("retrying", "attempts")},
+                                         {"retrying": bad, "attempts": 2})
+
+    def test_the_state_of_a_service_that_wrote_no_checksum(self):
+        # Only the commit to move back to matters; a value of the wrong kind would stop every later start.
+        path = fs.WORK / "update-state.json"
+        path.write_text(json.dumps({"rejected": 5, "attempts": "x"}), encoding="utf-8")
+        self.assertEqual(fs.load_state(), {})
+        path.write_text(json.dumps({"move_back_to": self.head(), "attempts": "x"}), encoding="utf-8")
+        self.assertEqual(fs.load_state(), {"move_back_to": self.head()})
+
     def test_a_damaged_state_file_without_an_update_under_way_starts_afresh(self):
-        for text in ("{", "null", "[]"):
+        for text in ("{", "null", "[]", '{"rejected": "x", "check": "0"}'):
             (fs.WORK / "update-state.json").write_text(text, encoding="utf-8")
             self.assertEqual(fs.load_state(), {})
             self.assertTrue(fs.checkout_ready())
@@ -517,7 +554,8 @@ class Update(unittest.TestCase):
         # A new interpreter runs the task's command, with the launcher outside the interrupted checkout.
         source = Path(fs.__file__).resolve().parents[1]
         launcher = Path(shutil.copy(source / "tools" / "service_launcher.py", self.tmp))
-        shutil.copy(source / "pipeline" / "service_start.py", self.tmp)
+        for name in ("service_start.py", "checkout_lock.py"):
+            shutil.copy(source / "pipeline" / name, self.tmp)
         code = {name: (source / name).read_text(encoding="utf-8")
                 for name in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
         # The restored version reports that it started, in place of supervising for ever.
@@ -550,6 +588,15 @@ class Update(unittest.TestCase):
                 self.assertEqual(self.head(), good)
                 self.assertEqual(fs.load_state()["retrying"], bad)
                 self.assertFalse((fs.WORK / "update-undo.json").exists())
+        with self.subTest("--help, which the installer runs, undoes nothing"):
+            self.index_lock().unlink(missing_ok=True)
+            bad = self.commit_files({**code, "attempt.txt": "help\n"})
+            fs.begin_update(good, bad, {}, [])
+            run(self.pc, "git", "pull", "-q", "--ff-only")
+            started = subprocess.run([sys.executable, "-I", str(launcher), str(self.pc), "--help"],
+                                     cwd=self.tmp, capture_output=True, text=True, timeout=60)
+            self.assertIn("usage", started.stdout, started.stderr)
+            self.assertEqual((self.head(), fs.load_state()["move_back_to"]), (bad, good))
 
     def launch(self, **break_at):
         """service_start.recover on the PC checkout. break_at maps a wait's number to what happens during it. Returns
@@ -561,8 +608,25 @@ class Update(unittest.TestCase):
             waits.append(seconds)
             self.assertLess(len(waits), 5, "never recovered")
             break_at.get(f"wait{len(waits)}", lambda: None)()
-        fs.service_start.recover(self.pc, wait)
+        fs.service_start.recover(self.pc, fs.checkout_lock, wait)
         return len(waits)
+
+    def test_the_launcher_ends_a_left_service_and_waits_for_the_lock(self):
+        good = self.commit_files({"pipeline/fpl_service.py": "import sys\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        bad = self.commit_files({"pipeline/fpl_service.py": "def (\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        self.assertTrue(fs.save_state({"move_back_to": good, "applying": bad}))
+        ended, held, heads = [], fs.checkout_lock(fs.WORK), []
+        held.__enter__()
+
+        def release():
+            heads.append(self.head())
+            held.__exit__(None, None, None)
+        with mock.patch.object(fs.service_start, "end_stale", lambda work, name: ended.append((work, name))):
+            self.assertEqual(self.launch(wait1=release), 1)
+        self.assertEqual((heads, self.head()), ([bad], good))            # nothing moved while the lock was held
+        self.assertEqual(ended[:2], [(fs.WORK, "service.pid"), (fs.WORK, "watcher.pid")])
 
     def test_the_launcher_waits_until_the_checkout_and_its_packages_are_back(self):
         service = "import sys\n"
