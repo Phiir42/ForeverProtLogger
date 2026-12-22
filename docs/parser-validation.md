@@ -55,6 +55,26 @@ The threat and damage gaps are not left over from this change. On the planned sh
 buffs the planned character leaves out. With the log's own character, threat and damage read 24% and 22% above the log,
 because the trial plays the advised order and not the recorded casts, whose replay is within 1%.
 
+Effect on advice at level 54. Item scores, the rotation report and a fresh talent search were built for snapshots 314
+(saved with Kings) and 310 (without) on master and on this change, with three seed sets each (12 builds). The two
+snapshots have the same gear and talents. On master their item scores differed by 2.4 on average and by up to 33.6;
+now by at most 0.73, from the 0.01 rounding of recorded weapon damage, and all 328 choices compared agree in every
+seed set.
+Snapshot 314, mean of the seed sets, master and then this change:
+
+| Band | Lowest health | Survival cost |
+|---|---|---|
+| 1 attacker | 90.6%, 92.1% | 0.137, 0.114 |
+| 2-4 attackers | 71.8%, 75.3% | 0.500, 0.418 |
+| 5+ attackers | 58.7%, 63.3% | 0.929, 0.767 |
+| Single boss | 53.1%, 57.6% | 1.147, 0.954 |
+
+The ability order of every band, the pre-pull seal, the six owned verdicts and the mana sets' eligibility did not change
+in any way that held across the seeds. One owned trinket's score on one boss fell inside its margin (7.5 +/- 5.7 to
+6.6 +/- 7.8). Of 1,761 candidate scores, 20 changed sign in every seed set; changing only the seed changes the sign of
+160 to 188. Best sets, the talent order after level 55, the aura for 5+ attackers and the seal thresholds vary with the
+seed on both versions, so three seed sets cannot show a small effect on them.
+
 Unchanged. On the fixture the export without its new keys, the replays on the recorded and buff-independent sheets, the
 per-pull residuals and the report's comparison on recorded pulls are byte-identical to master 724d0f5.
 
