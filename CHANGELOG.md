@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.158 (2026-12-22)
+
+- The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
+  to switch enemies while it shows the recovery advice.
+
 ## 0.5.157 (2026-12-22)
 
 - Match EllesmereUI style uses the Forever border selected for Damage Meters, or Chat when the meter has
@@ -54,6 +59,10 @@
   a confirmed failure, explain unexpected results, name the earliest revision each failure is known from, and say which
   checks their sandbox blocked. Those checks must pass on the same commit outside the sandbox before a merge
   (AGENTS.md, REVIEW.md, `tools/review.sh`). The posted report says when the review ran.
+- Independent review starts once the focused checks pass on a stable commit, and the full suite, score comparison and
+  CI run on that commit beside it. Desktop jobs of different threads may overlap without asking. Timing measurements,
+  installation rehearsals and migrations reserve the desktop in `inputs/desktop-hold.txt` (AGENTS.md,
+  REVIEW.md).
 
 ## 2026-12-21
 

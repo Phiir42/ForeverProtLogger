@@ -158,6 +158,17 @@ Keep laptop CPU use low. Use the laptop for editing, light checks, monitoring an
   delegated work too. Pairing routes automatic builds only. A command started in a laptop shell runs there.
 - Verify the desktop has the intended revision and required inputs. Follow the same review, privacy and
   worktree rules there. Use the desktop's main checkout for the review launcher and score comparison.
+- Desktop jobs of different pull requests and threads may overlap. Start yours without asking or waiting for
+  another thread, unless `inputs/desktop-hold.txt` in the desktop's main checkout names a hold that has not ended.
+  Give each job its own worktree and output folder, and leave a score comparison's stage unchanged until every
+  comparison reading it ends. Sharing never permits writing live addon tables, histories or service files.
+- Look at the CPU load and free memory first. Beside another simulation or table build, set `FPL_SIM_WORKERS=4`
+  (a judgement; results don't depend on it) and run below normal priority. Queue your job only if sharing would
+  make the work finish later. Reviews and ordinary tests need no queue.
+- Timing measurements, installation rehearsals, and a migration with the update that proves it need the desktop to
+  themselves. Let the running jobs end, write what you are doing and the Eastern date and time it ends in
+  `inputs/desktop-hold.txt`, and delete the file afterwards. A hold past its time has lapsed. Never replace another
+  thread's hold before that. A hold doesn't pause the PC service or permit a write to a live installation.
 - If desktop access, tools or inputs are missing, continue light work and tell Chris what is blocked.
   Ask before running a heavy job on the laptop. Never start overlapping heavy jobs there.
   Keep required checks and each PC's automatic installation tests enabled.
@@ -191,8 +202,8 @@ and lowest health are the survival scores.
 - Use the light route for docs, tests, CI and tools. Model or pipeline changes qualify only when the staged
   comparison shows byte-identical tables and the change otherwise needs no independent review.
 - Use the full route for advice, scores, addon Lua and high-risk changes such as PC service behaviour.
-  Obtain independent review and compare scores where required. Choose the order of checks and review
-  to avoid wasted work. If the route is uncertain, use the full route.
+  Obtain independent review and compare scores where required. Run them together as
+  [REVIEW.md](REVIEW.md#when-to-request-review) describes. If the route is uncertain, use the full route.
 - A full-route pull request whose every changed file is addon Lua, the TOC, a test or documentation skips the score
   build, because the build runs only Python on config and inputs and can't detect a Lua failure (Chris, 19 December
   2026). The allowlist is `score_safe` in `tools/changed_parts.py`, and CI's `changes` job prints the verdict; any
@@ -238,18 +249,18 @@ When you hand over unfinished work, record the branch, revision, test results an
 
 ## Project checks
 
-- Use Python 3.11 and the [test setup](tests/README.md#running). Before pushing, check the entire change
-  against master. Run `python tools/changed_parts.py --test docs` for Markdown alone. For addon changes with
-  only the tests listed in `tools/changed_parts.py` and Markdown, run `python tools/changed_parts.py --test addon`.
+- Use Python 3.11 and the [test setup](tests/README.md#running). Check the entire change against master before
+  pushing. On the full route the focused checks come before the push, and the suite may run beside the review.
+  Run `python tools/changed_parts.py --test docs` for Markdown alone. For addon changes with only the tests
+  listed in `tools/changed_parts.py` and Markdown, run `python tools/changed_parts.py --test addon`.
   Run `python -m unittest discover -s tests` for other changes and whenever uncertain. Report any skips.
 - Run `ruff check .` for code, both mypy platforms for Python, and `luacheck addon` and
   `python tests/measure_scenarios.py` for addon changes. Line length and complexity findings are advisory.
   Keep failing tests, the benchmark, score comparisons and independent reviews wherever required above.
-- Batch related fixes. Run CI and review concurrently when they can use the same revision. Merge once the
-  applicable checks and review pass. CI verifies the tested parents and tree on master before reusing results.
-  The PC service still waits for the master gate and checks each installation. Use the manual diagnostics
-  workflow for coverage and Python 3.13 compatibility when changing dependencies or investigating a regression.
-  See [CI selection](docs/repo-standard.md#linting-and-tests).
+- Batch related fixes. Merge once the applicable checks and review pass for the final head. CI verifies the tested
+  parents and tree on master before reusing results. The PC service still waits for the master gate and checks each
+  installation. Use the manual diagnostics workflow for coverage and Python 3.13 compatibility when changing
+  dependencies or investigating a regression. See [CI selection](docs/repo-standard.md#linting-and-tests).
 - The [repository standard](docs/repo-standard.md) says where files go and what each document is for.
 - Say whether a result comes from the mock client or from the Forever client. The Lua mock accepts calls the client
   refuses in combat (secret values), so an addon change is unverified until a self-check or a save shows it.
