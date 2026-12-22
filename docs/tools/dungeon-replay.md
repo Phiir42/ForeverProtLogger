@@ -50,9 +50,12 @@ can select fights with recorded swings at your teammates or trials where both si
 Each option appears only when at least one pull qualifies.
 
 `--party` matches the pull number and start in the native log. The [party simulation](party-sim.md) compares
-the model with a change to your melee targets over the same recorded window. Choose Log, Model or Recovery
+the model with a change to your melee targets. Each plan can end at a different time. Open the party kill
+times to see which enemies lived longer. The healer table shows mana use and rejected casts. Choose Log, Model or Recovery
 above the member table to see who took damage and received healing. A dash marks a missing health reading.
 An attack redirected to someone else retains the same damage or miss even when their armor differs.
+The party comparison needs no other flag to vary the fight length. The filter **Both party plans clear**
+selects pulls that finish on both sides. A fixed window means the log did not verify every enemy death.
 
 `--dynamic` uses the same local inputs as a single decision replay. The [fight length study](dynamic-fights.md)
 compares your casts with Auto from your first action using your median reaction over the run.
