@@ -68,6 +68,7 @@ doc.pulls[0].moments[0].branch = [{index:55,effect:{open:0,threat:30},noise:{thr
 element("run").textContent = JSON.stringify(doc);
 require("../tools/replay/viewer.js");
 assert.match(content(element("party")),/Limited readings/);
+assert.match(content(element("party")),/attacks can overlap simulated heals/);
 assert.match(content(element("party")),/You.*0%/);
 const members = element("party").children.find(el => el.tag === "select");
 members.value = "2";

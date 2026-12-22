@@ -250,7 +250,7 @@ function partyPanel(p) {
     const [a,b] = r.group_delta_range;
     panel.append(node("p","Across model assumptions, recovery changes damage to others by "+delta(a)+" to "+delta(b)+" HP."));
   }
-  panel.append(node("p","Log mana covers measured casts. Modeled mana covers simulated heals. A dash means no reading."));
+  panel.append(node("p","The healer’s recorded attacks can overlap simulated heals. Log mana covers measured casts. Modeled mana covers healing only. A dash means no reading."));
   for (const w of r.warnings) panel.append(node("p",w));
   panel.append(node("h3","Party members"));
   const select = node("select","");
