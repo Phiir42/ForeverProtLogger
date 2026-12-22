@@ -102,14 +102,14 @@ def main(argv, m, out=None):
     ap = argparse.ArgumentParser(prog="forever_prot_weights_model.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inputs", help="fpl_export.py JSON file")
-    ap.add_argument("--char", choices=("recorded", "buff-independent"), default="recorded")
+    ap.add_argument("--char", choices=("recorded", "buff-independent", "planned"), default="recorded")
     ap.add_argument("--per-pull", action="store_true", help="run once per recorded pull and average the weights")
     ap.add_argument("--gear", action="store_true", help="score the items in your bags and bank")
     args = ap.parse_args(argv)
     if not args.inputs:
         ap.error("--char, --per-pull and --gear need --inputs")
     data = load_inputs(args.inputs)
-    char = "buff-independent" if args.gear else args.char
+    char = "planned" if args.gear else args.char
     d, kept, extra = merged(m, data, char.replace("-", "_"))
     pulls = pull_list(data) if (args.per_pull or args.gear) else None
     if args.per_pull and not pulls:

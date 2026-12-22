@@ -8,6 +8,76 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## The planned character's Kings and Fortitude, 22 December 2026
+
+Fault. Scores and advice used the snapshot with only your own buffs. A snapshot saved without your Blessing of Kings
+gave about 9% lower primary stats than the same character saved with it, and Fortitude, which advice assumes, was
+never added. In Sunken Temple (level 54) the median logged maximum health was 6,377 against 4,682 planned.
+
+Rule. `CHAR.planned` (`pipeline/planned_sheet.py`) has your own Kings on, the priest's Fortitude at the rank your pulls
+recorded, and no other group, camp, food, elixir, world or proc buff. Primary stats are rounded down after the
+multiplier, as the client shows them. `CHAR.recorded` and `CHAR.buff_independent` are unchanged, and replays, history
+and solo studies read only those.
+
+Check against logged pulls. The benchmark's 8 Maraudon pulls of 14 December, played by the planned character from
+snapshot 216, which was saved without Kings or Fortitude (`tests/accuracy_benchmark.py`, 20 trials per shape):
+
+| Planned minus logged | Before | After |
+|---|---:|---:|
+| Maximum health | -28.6% | -6.7% |
+| Lowest health | -7.8 points | -1.8 points |
+| Damage taken per second | -0.9% | -1.9% |
+| Threat per second | -18.6% | -15.3% |
+| Damage dealt per second | -15.1% | -11.2% |
+
+The pulls also had Divine Spirit, camp, food, elixirs and Ogre Dominance, which the planned character leaves out on
+purpose, so it stays below them. The snapshot is level 51 and the pulls were level 50. Eight pulls are few, and all have
+5 or more attackers; the other bands have no such check here.
+
+Why damage taken moves away from the log while health moves toward it. Nine seed sets of 20 trials, changing one group
+of stats at a time (percent change from the sheet named, two standard errors):
+
+| Change | Damage taken | Threat | Lowest health against the log |
+|---|---:|---:|---:|
+| Old sheet | 0 | 0 | -8.3 points |
+| Old sheet + planned health | -0.1 +/- 0.2 | +0.8 +/- 0.2 | -3.1 |
+| Old sheet + Kings' Agility (armor, dodge, crit) | -0.4 +/- 0.1 | +0.0 +/- 0.1 | -8.1 |
+| Old sheet + Kings' Strength (block value, attack power) | -0.5 +/- 0.1 | +0.8 +/- 0.1 | -8.2 |
+| Planned sheet | -1.1 +/- 0.3 | +3.7 +/- 0.6 | -2.9 |
+
+The extra health does not change damage taken. Kings' Agility and Strength lower it by about 1%, as they should. The old
+sheet was close to the log because two errors offset each other: with the log's own character the simulator takes 8%
+less damage than the log on these pulls (the benchmark's "own pulls" row had it before this change), and the old sheet
+lacked avoidance and block. The 8% is a separate error of the simulated incoming damage on these pulls.
+
+The threat and damage gaps are not left over from this change. On the planned sheet the pulls' spell power (185 against
+76) adds 14% threat and 10% damage, and their mana, Spirit and 29 mana per 5 s add 10% and 8%; both come mostly from
+buffs the planned character leaves out. With the log's own character, threat and damage read 24% and 22% above the log,
+because the trial plays the advised order and not the recorded casts, whose replay is within 1%.
+
+Effect on advice at level 54. Item scores, the rotation report and a fresh talent search were built for snapshots 314
+(saved with Kings) and 310 (without) on master and on this change, with three seed sets each (12 builds). The two
+snapshots have the same gear and talents. On master their item scores differed by 2.4 on average and by up to 33.6;
+now by at most 0.73, from the 0.01 rounding of recorded weapon damage, and all 328 choices compared agree in every
+seed set.
+Snapshot 314, mean of the seed sets, master and then this change:
+
+| Band | Lowest health | Survival cost |
+|---|---|---|
+| 1 attacker | 90.6%, 92.1% | 0.137, 0.114 |
+| 2-4 attackers | 71.8%, 75.3% | 0.500, 0.418 |
+| 5+ attackers | 58.7%, 63.3% | 0.929, 0.767 |
+| Single boss | 53.1%, 57.6% | 1.147, 0.954 |
+
+The ability order of every band, the pre-pull seal, the six owned verdicts and the mana sets' eligibility did not change
+in any way that held across the seeds. One owned trinket's score on one boss fell inside its margin (7.5 +/- 5.7 to
+6.6 +/- 7.8). Of 1,761 candidate scores, 20 changed sign in every seed set; changing only the seed changes the sign of
+160 to 188. Best sets, the talent order after level 55, the aura for 5+ attackers and the seal thresholds vary with the
+seed on both versions, so three seed sets cannot show a small effect on them.
+
+Unchanged. On the fixture the export without its new keys, the replays on the recorded and buff-independent sheets, the
+per-pull residuals and the report's comparison on recorded pulls are byte-identical to master 724d0f5.
+
 ## Heal size when a candidate changes maximum health, 22 December 2026
 
 Fault. The group healer's heals are shares of maximum health. `live_encounters.healed` gave the healer no reference,

@@ -80,7 +80,7 @@ def rows(model, data, entries, prices):
     """One dict per consumable: the entry's fields plus value (Stamina equivalents, averaged over the time between
     uses), price (copper per application, None without one), per_hour (gold per hour to keep it up), per_gold (value
     over per_hour; for a kit, value over its price in gold) and scan (the price's date)."""
-    inputs, _, _ = model_modes.merged(model, data, "buff_independent")
+    inputs, _, _ = model_modes.merged(model, data, "planned")
     pulls = model_modes.pull_list(data)
     swaps = {e["name"]: s for e in entries if e["effect"] for s in [swap(e, inputs)] if s}
     plain = {k: v for k, v in swaps.items() if "Use healing per pull" not in v}

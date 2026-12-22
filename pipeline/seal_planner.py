@@ -106,7 +106,7 @@ def comparison(sheet, fight, seconds, percent, up=False, runs=2 * le.TRIALS, see
 
 def gear_table(ch, fight, sheet):
     """A stat and weapon comparison. Unimplemented swap channels are named in the report."""
-    state = mm.merged(ch.model, ch.data, "buff_independent")[0]
+    state = mm.merged(ch.model, ch.data, ch.which)[0]
     options = mm.evaluate_gear(ch.model, {**ch.data, "items": ch.records}, state, [],
                                general=False, options_only=True)
     steps = ch.model.stat_steps(sheet.char, fight, sheet.talents, sheet.values)
