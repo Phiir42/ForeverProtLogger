@@ -373,6 +373,7 @@ ROW = dict(supplemental={}, arcs={"front": {"hit": 1}}, lf=dict(n=0, damage=0, s
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)
+READING = dict(t=2.0, mana=500, mana_max=1000, hp=900, hp_max=900, x=1.5, y=2.5, cost=0)
 UNIT = "Creature-0-1-349-1-5-0001"
 # For each file an entry with every field that its readers use, and the same entry with one wrong value each.
 ENTRIES = {
@@ -390,8 +391,9 @@ ENTRIES = {
     "boss-spell-scan.json": (dict(size=9, npcs={"5": dict(name="B", units=1, life=9.0, spells={"7": dict(n=2, miss={"DODGE": 1})})}),
                              [None, dict(size=9), dict(size="9", npcs={}),
                               dict(size=9, npcs={"5": dict(name="B", units=1, life="9", spells={})})]),
-    "recovery-history.json": (dict(fingerprint=[1], gaps=[GAP]),
-                              [None, dict(fingerprint=[1]), dict(fingerprint=[1], gaps=[{**GAP, "end": "1"}])]),
+    "recovery-history.json": (dict(fingerprint=[1], gaps=[{**GAP, "you": [READING, {**READING, "t": 9.5}]}]),
+                              [None, dict(fingerprint=[1]), dict(fingerprint=[1], gaps=[{**GAP, "end": "1"}]),
+                               dict(fingerprint=[1], gaps=[{**GAP, "you": [READING, {**READING, "t": 9.5, "y": None}]}])]),
     "save-copy/recovery-archive.json.xz": (dict(start=1.0, stop=9.0, guid="me", recovery=dict(ended=12.0)),
                                            [None, dict(start="x", stop=9.0, recovery={}), dict(start=1.0, stop=9.0, recovery=[])]),
     hf.SNAPSHOTS: (dict(id=1, time=5, complete=True, header=dict(guid="me", level=50), stats=dict(GetManaRegen=[5.0, 1.0]),

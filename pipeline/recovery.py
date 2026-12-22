@@ -488,6 +488,8 @@ def _cached_reading(d):
     _number(r.t)
     for v in (r.mana, r.mana_max, r.hp, r.hp_max, r.x, r.y):
         _number(v, optional=True)
+    if (r.x is None) != (r.y is None):
+        raise ValueError("half a position")
     _number(r.cost)
     return r
 

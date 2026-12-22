@@ -51,7 +51,13 @@ def _bosses(entries: Entries) -> bool:
 
 
 def _gaps(entries: Entries) -> bool:
-    return _fingerprints(entries) and all(recovery.entry_gaps(entry) is not None for entry in entries.values())
+    held = [recovery.entry_gaps(entry) for entry in entries.values()]
+    if None in held:
+        return False
+    # The report covers the gaps in dungeons without a fight, with a mana regeneration when a snapshot has one.
+    snaps = [dict(time=1, stats=dict(GetManaRegen=[2.0, 1.0]))]
+    recovery.report(recovery.analyse([gap for gaps in held for gap in gaps or ()], [], snaps))
+    return _fingerprints(entries)
 
 
 def _snapshots(entries: Entries) -> bool:

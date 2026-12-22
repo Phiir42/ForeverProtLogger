@@ -18,6 +18,9 @@ import time
 import unittest
 import venv
 
+import checkout_paths  # noqa: F401
+from pipeline import child_process
+
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
 # Both services end the one before, claim the PC and record their process number, as the real ones do, and then wait.
@@ -48,7 +51,7 @@ end(work)
 (work / "publisher").unlink(missing_ok=True)
 (work / "service.pid").write_text(str(os.getpid()))
 with (work / "started.txt").open("a") as out:
-    out.write(str(os.getpid()) + "\\n")
+    out.write(f"{os.getpid()} {time.time()}\\n")
 time.sleep(60)
 """
 LAUNCHER = END + """
@@ -63,7 +66,7 @@ if (base / "unconfirmed").exists():     # its version fails, and it goes on with
     sys.exit(subprocess.run([sys.executable, str(work.parents[1] / "pipeline" / "fpl_service.py")]).returncode)
 (work / "service.pid").write_text(str(os.getpid()))
 with (work / "started.txt").open("a") as out:
-    out.write(str(os.getpid()) + "\\n")
+    out.write(f"{os.getpid()} {time.time()}\\n")
 (work / "publisher").write_text("0001-x")
 (base / "up").write_text(str(os.getpid()))
 time.sleep(60)
@@ -185,11 +188,16 @@ class InstallRefreshTask(unittest.TestCase):
                     "keep": "Chris's settings", "id": None}
         self.addCleanup(self.end_services)
 
+    def started(self):
+        """The numbers of the services that were started, without those that Windows has given to a later process."""
+        file = self.work / "started.txt"
+        rows = [line.split() for line in file.read_text().splitlines()] if file.exists() else []
+        return [int(pid) for pid, at in rows if (child_process.began(int(pid)) or 0) <= float(at)]
+
     def end_services(self):
-        started = self.work / "started.txt"
-        for pid in started.read_text().split() if started.exists() else []:
+        for pid in self.started():
             try:
-                os.kill(int(pid), signal.SIGTERM)
+                os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
 
@@ -332,8 +340,7 @@ class InstallRefreshTask(unittest.TestCase):
 
     def alive(self):
         """The numbers of the service processes that still run."""
-        started = self.work / "started.txt"
-        found = [int(pid) for pid in started.read_text().split()] if started.exists() else []
+        found = self.started()
         if os.name == "nt":
             listed = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
             return [pid for pid in found if f'","{pid}","' in listed]
@@ -341,14 +348,23 @@ class InstallRefreshTask(unittest.TestCase):
                 and Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"]
 
     def one_service(self, note):
-        """Exactly one service runs, and it owns the results: the one of the task that is registered."""
+        """Exactly one service runs and goes on, and it owns the results: the one of the task that is registered. A new
+        service ends the one before a moment after it started, so one look can still see that one."""
         versions = "service_launcher" in self.saved()["argument"] and not (self.base / "unconfirmed").exists()
-        for _ in range(100):
+        good, since, end = None, 0.0, time.monotonic() + 40
+        while True:
+            alive = self.alive()
             owner = (self.work / "publisher").exists(), (self.work / "versions-stopped").exists()
-            if len(self.alive()) == 1 and owner == (versions, not versions):
-                break
+            now = time.monotonic()
+            if len(alive) != 1 or owner != (versions, not versions):
+                good = None
+            elif alive != good:
+                good, since = alive, now
+            elif now - since >= 5:
+                return
+            if now > end:
+                self.fail(f"{note}: the services {alive} run and the owner is {owner}")
             time.sleep(0.2)
-        self.assertEqual((len(self.alive()), owner), (1, (versions, not versions)), note)
 
     def logon(self):
         """Start the registered task when it doesn't run, as Windows does at the next logon."""
