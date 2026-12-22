@@ -85,6 +85,7 @@ with child_process.only_one(Path(sys.argv[1]) / {name!r}):
             "with child_process.only_one(Path(sys.argv[1]) / 'build.lock'):\n    (Path(sys.argv[1]) / 'ready').write_text(''); time.sleep(60)"
         self.start(f"""
 def watch():
+    assert child_process.end_children_with_this_process()       # again, as in a process that serves twice
     subprocess.run([sys.executable, "-c", {inner!r}, sys.argv[1]])
 child_process.only_watcher(Path(sys.argv[1]), watch)""")
         with self.assertRaises(BlockingIOError), version_marks.only_one(self.work / "build.lock"):

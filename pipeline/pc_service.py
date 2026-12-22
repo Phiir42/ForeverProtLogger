@@ -903,7 +903,8 @@ def only_service() -> Iterator[None]:
         write_pid("service.pid", os.getpid())       # first, so that the installer can end a service that waits here
         with child_process.alone(WORK / child_process.WATCHER_LOCK):
             pass
-        child_process.end_children_with_this_process()
+        if not child_process.end_children_with_this_process() and os.name == "nt":
+            note("Windows refused a job object: what this service starts can outlive it.")
         yield
 
 

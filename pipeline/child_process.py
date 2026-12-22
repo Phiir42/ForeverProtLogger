@@ -30,6 +30,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # only covers the time the system takes; a process still there afterwards is left, and the caller is not held.
 END_WAIT_S = 30
 WATCHER_LOCK = "watcher.lock"
+_job: object = None          # this process's job object
 LEAVE_S = 5                 # for a process that is ending by itself; a judgement
 
 
@@ -119,15 +120,20 @@ def only_watcher(work: Path, watch: Callable[[], None]) -> None:
     """Run the watcher as the only one of the data folder. It holds its own lock, so that a watcher which outlives its
     service is known, and its builds end with it. BlockingIOError while another one is there."""
     with only_one(work / WATCHER_LOCK, LEAVE_S):
-        end_children_with_this_process()
+        if not end_children_with_this_process() and sys.platform == "win32":
+            print("Windows refused a job object: a build can outlive this watcher.", flush=True)
         watch()
 
 
 def end_children_with_this_process() -> bool:
     """Have Windows end every process that this one starts from now on, and theirs, when this one ends for any reason. A
-    job object does this without a list of processes. False when Windows refuses, and on other systems."""
+    job object does this without a list of processes. False when Windows refuses, and on other systems. Done once in a
+    process, because each job lies inside the one before and Windows limits how deep they go."""
+    global _job
     if sys.platform != "win32":
         return False
+    if _job is not None:
+        return True
     import ctypes
     from ctypes import wintypes
 
@@ -145,5 +151,8 @@ def end_children_with_this_process() -> bool:
     limits = Extended()
     limits.basic.flags = 0x2000                 # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     # The handle stays open and isn't inherited, so Windows closes it, and with it the job, when this process ends.
-    return bool(job and kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-                and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(kernel.GetCurrentProcess())))
+    if not (job and kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+            and kernel.AssignProcessToJobObject(job, wintypes.HANDLE(kernel.GetCurrentProcess()))):
+        return False
+    _job = job
+    return True
