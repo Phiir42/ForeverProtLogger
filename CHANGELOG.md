@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-22
+
+- When a code update fails and the checkout can't move back, the PC service no longer deploys the failed update's
+  addon or starts the table watcher on its code. It holds builds until the checkout is back, then restores the
+  packages. The commit to move back to is saved before the fast-forward, so a service that ends during an update
+  moves back at its next start, and the supervisor starts no service from a failed update.
+
 ## 2026-12-21
 
 - `tools/review.sh` reviews Codex's pull requests with Claude Opus 5.6 at medium effort.

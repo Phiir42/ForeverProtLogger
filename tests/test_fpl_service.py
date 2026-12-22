@@ -18,6 +18,16 @@ PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n
 FAIL = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.fail('broken')\n"
 
 
+def setUpModule():
+    # The PC service runs these tests in its own checkout while its state file says how to undo the update under test.
+    # A test that reached the real folder could end the live service or move its checkout.
+    work = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(work.cleanup)
+    patch = mock.patch.object(fs, "WORK", Path(work.name))
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
+
 def run(cwd, *args):
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -230,6 +240,227 @@ class Update(unittest.TestCase):
         self.assertNotIn("move_back_to", state)
         self.assertFalse(builds_held(fs.WORK))
         self.assertEqual(state["rejected"], target)
+
+    ADDON = "addon/ForeverProtLogger"
+
+    def commit_files(self, files):
+        for name, text in files.items():
+            path = self.dev / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            run(self.dev, "git", "add", name)
+        run(self.dev, "git", "commit", "-q", "-m", "change several files")
+        run(self.dev, "git", "push", "-q", "origin", "main")
+        return self.head_of_dev()
+
+    def install_first_version(self):
+        """A checkout with table code and an addon, and the installed addon copied from it."""
+        good = self.commit_files({"pipeline/x.py": "x = 'good'\n", f"{self.ADDON}/A.lua": "-- good\n",
+                                  f"{self.ADDON}/ForeverProtLogger.toc": "## Version: 1\nA.lua\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        self.dest = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
+        self.dest.parent.mkdir(parents=True)
+        shutil.copytree(self.pc / self.ADDON, self.dest)
+        return good
+
+    def installed(self):
+        return (self.dest / "A.lua").read_text(encoding="utf-8")
+
+    def index_lock(self):
+        return self.pc / ".git" / "index.lock"
+
+    def after_tests(self, action):
+        """fs.run with action() called once a test run has ended, before the service acts on its result."""
+        real = fs.run
+
+        def wrapped(cmd, timeout):
+            result = real(cmd, timeout)
+            if "unittest" in cmd:
+                action()
+            return result
+        return mock.patch.object(fs, "run", wrapped)
+
+    def serve(self, passes):
+        """The real service loop from a fresh start (state read from disk) for a number of passes. Returns the
+        table code (pipeline/x.py) each watcher started on. The deploy copies the checkout's addon."""
+        started, left = [], [passes]
+
+        class Stop(Exception):
+            pass
+
+        def sleep(_seconds):
+            left[0] -= 1
+            if not left[0]:
+                raise Stop
+
+        def deploy(dest):
+            shutil.copytree(self.pc / self.ADDON, dest, dirs_exist_ok=True)
+            return True, "copied"
+
+        def start(watcher):
+            started.append((self.pc / "pipeline" / "x.py").read_text(encoding="utf-8"))
+            watcher.proc = mock.Mock(poll=mock.Mock(return_value=None))
+
+        # The service's own sleep only: subprocess waits with time.sleep on POSIX.
+        clock = mock.Mock(sleep=sleep, time=fs.time.time, monotonic=fs.time.monotonic)
+        saved = self.tmp / "game" / "WTF" / "Account" / "A" / "SavedVariables" / "F.lua"
+        with mock.patch.object(fs, "lower_priority"), mock.patch.object(fs, "end_stale"), \
+                mock.patch.object(fs, "saved_variables", return_value=str(saved)), \
+                mock.patch.object(fs.service_health.Heartbeat, "beat"), \
+                mock.patch.object(fs.UsageMeter, "keep_reading"), mock.patch.object(fs, "kill_tree"), \
+                mock.patch.object(fs.Watcher, "start", start), mock.patch.object(fs, "deploy", deploy), \
+                mock.patch.object(fs, "CHECK_S", 0), mock.patch.object(fs, "LOOP_S", 0), \
+                mock.patch.object(fs, "time", clock), self.assertRaises(Stop):
+            fs.serve()
+        return started
+
+    def test_rejected_code_is_never_installed_or_built_while_the_checkout_cannot_move_back(self):
+        good = self.install_first_version()
+        bad = self.commit_files({"pipeline/x.py": "x = 'bad'\n", f"{self.ADDON}/A.lua": "-- bad\n", "t_fast.py": FAIL})
+        # A leftover index.lock makes both forms of git reset fail, as when another git process was ended.
+        with self.after_tests(self.index_lock().touch):
+            with self.subTest("the pass whose tests fail"):
+                self.assertEqual(self.serve(1), [])
+                self.assertEqual((self.head(), self.installed()), (bad, "-- good\n"))
+                self.assertTrue(builds_held(fs.WORK))
+        with self.subTest("a restart, and its later passes"):
+            (fs.WORK / "update-waiting").unlink(missing_ok=True)         # older than HOLD_S counts as absent
+            self.assertEqual(self.serve(3), [])
+            self.assertEqual((self.head(), self.installed()), (bad, "-- good\n"))
+            self.assertTrue(builds_held(fs.WORK))
+            health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+            self.assertIs(health["ok"], False)
+            self.assertIn("cannot move back", health["note"])
+        self.index_lock().unlink(missing_ok=True)
+        with self.subTest("recovery"):
+            self.assertEqual(self.serve(2), ["x = 'good'\n"])
+            self.assertEqual((self.head(), self.installed()), (good, "-- good\n"))
+            self.assertFalse(builds_held(fs.WORK))
+        with self.subTest("the next good commit"):
+            fixed = self.commit_files({"pipeline/x.py": "x = 'fixed'\n", f"{self.ADDON}/A.lua": "-- fixed\n",
+                                       "t_fast.py": PASS})
+            self.assertEqual(self.serve(1), ["x = 'fixed'\n"])
+            self.assertEqual((self.head(), self.installed()), (fixed, "-- fixed\n"))
+
+    def test_a_service_ended_during_the_tests_moves_back_at_the_next_start(self):
+        # Without a record written before the fast-forward, HEAD equals the upstream commit at the next start, so the
+        # untested commit looks up to date.
+        self.install_first_version()
+        bad = self.commit_files({"pipeline/x.py": "x = 'bad'\n", f"{self.ADDON}/A.lua": "-- bad\n", "t_fast.py": FAIL})
+        with self.after_tests(mock.Mock(side_effect=KeyboardInterrupt)), self.assertRaises(KeyboardInterrupt):
+            self.serve(1)
+        self.assertEqual(self.head(), bad)
+        self.assertEqual(self.serve(1), ["x = 'good'\n"])
+        self.assertEqual(self.installed(), "-- good\n")
+        state = fs.load_state()                    # counted, so an update that ends the service each time stops
+        self.assertEqual((state["retrying"], state["attempts"]), (bad, 1))
+        self.assertNotIn("applying", state)
+
+    def test_a_partial_fast_forward_that_cannot_be_undone_is_not_installed(self):
+        # HEAD never moved here: only the files show that the checkout is not the installed commit.
+        good = self.install_first_version()
+        self.commit_files({"pipeline/x.py": "x = 'new'\n", f"{self.ADDON}/A.lua": "-- new\n"})
+        real = fs.git
+
+        def stops_partway(*args, **kw):
+            if args[0] == "merge":
+                (self.pc / self.ADDON / "A.lua").write_text("-- new\n", encoding="utf-8")
+                self.index_lock().touch()
+                return subprocess.CompletedProcess(args, 1, "", "error: unable to unlink old 'pipeline/x.py'")
+            return real(*args, **kw)
+        with mock.patch.object(fs, "git", stops_partway):
+            self.assertEqual(self.serve(2), [])
+        self.assertEqual((self.head(), self.installed()), (good, "-- good\n"))
+        self.index_lock().unlink()
+        self.assertEqual(self.serve(1), ["x = 'good'\n"])
+        self.assertEqual(self.installed(), "-- good\n")
+
+    def test_a_blocked_fast_forward_that_changed_nothing_holds_nothing(self):
+        # The same leftover lock refuses the fast-forward and the reset, but the checkout is still the good commit.
+        good = self.install_first_version()
+        self.commit_files({"pipeline/x.py": "x = 'new'\n"})
+        self.index_lock().touch()
+        self.assertEqual(self.serve(2), ["x = 'good'\n"])
+        self.assertEqual(self.head(), good)
+        self.assertFalse(builds_held(fs.WORK))
+        self.assertNotIn("move_back_to", fs.load_state())
+
+    def test_the_supervisor_starts_no_service_from_a_failed_update(self):
+        good = self.install_first_version()
+        self.commit_files({"pipeline/fpl_service.py": "raise SystemExit(1)\n", "t_fast.py": FAIL})
+        with self.after_tests(self.index_lock().touch):
+            self.serve(1)
+        starts, waits = [], []
+
+        class Done(Exception):
+            pass
+
+        real = subprocess.run
+
+        def child(cmd, **kw):
+            if "--child" not in cmd:
+                return real(cmd, **kw)
+            starts.append(self.head())
+            raise Done
+
+        def wait(seconds):
+            self.assertEqual(starts, [])
+            waits.append(seconds)
+            if len(waits) == 2:
+                self.index_lock().unlink()
+        with mock.patch.object(fs, "end_stale"), mock.patch.object(fs.subprocess, "run", side_effect=child), \
+                self.assertRaises(Done):
+            fs.supervise([], wait=wait)
+        self.assertEqual((starts, waits), ([good], [fs.CRASH_WAIT_S] * 2))
+        self.assertNotIn("move_back_to", fs.load_state())
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertIn("was undone", health["note"])              # no longer "Stuck"
+
+    def test_the_supervisor_waits_while_the_lock_is_held(self):
+        (fs.WORK / "update-state.json").write_text(json.dumps({"move_back_to": self.head()}), encoding="utf-8")
+        with mock.patch.object(fs, "end_stale"):
+            with self.held_until([]):
+                self.assertFalse(fs.checkout_ready())
+            self.assertTrue(fs.checkout_ready())
+
+    def test_a_failed_update_beside_a_build_that_cannot_move_back_is_not_deployed(self):
+        self.install_first_version()
+        self.commit_files({f"{self.ADDON}/A.lua": "-- bad\n", "t_fast.py": FAIL})
+        state, stopped = {}, []
+        with self.after_tests(self.index_lock().touch), self.held_until([]), \
+                mock.patch.object(fs, "ADDON_TESTS", ("t_fast",)), mock.patch.object(fs, "INSTALL_TESTS", ("t_fast",)), \
+                mock.patch.object(fs, "deploy") as deploy:
+            for _ in range(2):
+                fs.update(self.dest, state, lambda: stopped.append(True))
+        deploy.assert_not_called()
+        self.assertEqual(stopped, [])                             # the build runs on unchanged table code
+        self.assertTrue(builds_held(fs.WORK))
+
+    def test_packages_are_restored_once_the_checkout_is_back(self):
+        # Before that, the checkout's requirements.lock is the failed update's.
+        before = self.head()
+        self.commit_requirements(FAIL)
+        calls, pip = self.fake_pip(install_ok=True)
+        state = {}
+        with pip:
+            with self.after_tests(self.index_lock().touch):
+                self.update(state)
+            self.assertEqual([c[0] for c in calls], ["freeze", "install"])
+            self.index_lock().unlink()
+            state = fs.load_state()                               # a restart
+            self.update(state)
+        self.assertEqual(self.head(), before)
+        self.assertIn(["uninstall", "--yes", "--quiet", "newpkg"], calls)
+        self.assertEqual(calls[-1], ["install", "--quiet", "--require-hashes", "-r", fs.LOCK])
+        self.assertNotIn("packages_before", state)
+
+    def test_an_update_whose_undo_cannot_be_recorded_is_not_applied(self):
+        before = self.head()
+        self.commit("other.txt", "x\n")
+        state = {}
+        with mock.patch.object(fs, "save_state", return_value=False), self.assertRaises(OSError):
+            self.update(state)
+        self.assertEqual((self.head(), state), (before, {}))
 
     def test_a_test_run_that_times_out_is_tried_again_then_rejected(self):
         before = self.head()

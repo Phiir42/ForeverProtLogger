@@ -15,6 +15,10 @@ tools) is applied while the build runs. One that changes it waits: the service k
 fresh (checkout_lock.hold_builds), the watcher starts no new build meanwhile, and the update takes the lock as
 soon as the running build ends, so a run of merges can't keep the tables from being built.
 
+The commit to move back to is saved before the fast-forward and cleared once the update is kept or undone. While it
+is set the checkout may hold rejected or half-tested files, so nothing is deployed, no watcher is started and
+the supervisor starts no service from it; each check, and each start, tries to move back first.
+
 The process and its children run below normal priority. Events go to inputs/auto/service.log and the latest
 update attempt to inputs/auto/last-update.md.
 """
@@ -114,10 +118,11 @@ class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
     that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
     outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
-    failure (reported once), the commit to move back to after a failed update that could not move back, the
-    short hash of a commit whose CI failed with the time that was read, since when the checkout has been
-    blocked and since when an update has waited for a build, each with whether that was reported in game
-    (service_health)."""
+    failure (reported once), the commit to move back to (set from before a fast-forward until the update is kept or
+    undone), the packages from before an update that installs others (None when pip could not list them), the
+    commit being applied until its outcome is recorded, the short hash of a commit whose CI failed with the time
+    that was read, since when the checkout has been blocked and since when an update has waited for a build, each
+    with whether that was reported in game (service_health)."""
     blocked: str
     rejected: str
     retrying: str
@@ -126,6 +131,8 @@ class UpdateState(TypedDict, total=False):
     waiting: str
     deploy_failed: str
     move_back_to: str
+    packages_before: list[str] | None
+    applying: str
     ci_failed: str
     ci_failed_at: float
     blocked_since: float
@@ -360,14 +367,17 @@ def load_state(path: Path | None = None) -> UpdateState:
         return {}
 
 
-def save_state(state: UpdateState, path: Path | None = None) -> None:
+def save_state(state: UpdateState, path: Path | None = None) -> bool:
+    """Write state to disk; False (logged) when that failed."""
     path = path or WORK / "update-state.json"
     try:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         os.replace(tmp, path)
+        return True
     except OSError as exc:
         note(f"Cannot write {path.name}: {exc}")
+        return False
 
 
 def run(cmd: list[str], timeout: float) -> Run:
@@ -401,32 +411,28 @@ def restore_packages(before: list[str] | None, report: list[str]) -> None:
                   f"Could not restore the packages: {last_line(restored)}")
 
 
-def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
-    """pip install the locked requirements, hashes checked. Returns (ok, the `pip freeze` lines from before)."""
-    before = installed_packages()
+def install_requirements(report: list[str]) -> bool:
+    """pip install the locked requirements, hashes checked. True when it worked."""
     installed = run([PY, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], TEST_TIMEOUT_S)
     report.append(f"Requirements changed; pip install {'ok' if installed.returncode == 0 else 'failed'}: "
                   f"{last_line(installed)}")
-    return installed.returncode == 0, before
+    return installed.returncode == 0
 
 
-def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> str:
-    """Fast-forward to target (changed: the files that differ) and run tests_for(changed). A failed pip install or
-    failed tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
-    or RETRY (the fast-forward, the pip install or the test run failed for a reason outside the tests)."""
+def apply_update(target: str, state: UpdateState, report: list[str], changed: list[str]) -> str:
+    """Fast-forward to target (changed: the files that differ) and run tests_for(changed). begin_update() has recorded
+    in state how to undo it. A failed pip install or failed tests undo the update; when that fails too, state keeps
+    move_back_to. Returns KEPT, REJECTED (the tests failed) or RETRY (the fast-forward, the pip install or the
+    test run failed for a reason outside the tests)."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
-        move_back(head, report)
+        state.pop("packages_before", None)               # nothing was installed
+        undo_update(state, report)
         return RETRY
-    packages: list[str] | None = None
-    ok: bool | None = None
     outcome = RETRY
-    if any(name in changed for name in REQUIREMENTS):
-        ok, packages = install_requirements(report)
-    if ok is False:
-        tail: list[str] = []
-    else:
+    tail: list[str] = []
+    if "packages_before" not in state or install_requirements(report):
         started = time.monotonic()
         tests = run([PY, "-m", "unittest", *tests_for(changed)], TEST_TIMEOUT_S)
         tail = (tests.stdout + tests.stderr).strip().splitlines()
@@ -435,29 +441,65 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         if tests.returncode == 0:
             if SERVICE_CODE & set(changed):
                 report.append("This service's own code changed. It restarts on the new version.")
+            state.pop("move_back_to", None)
+            state.pop("packages_before", None)
             return KEPT
         if tests.returncode != TIMED_OUT:
             outcome = REJECTED
         report += ["", "```", *tail[-40:], "```"]
-    move_back(head, report)
-    if ok is not None:
-        restore_packages(packages, report)
+    undo_update(state, report)
     return outcome
+
+
+def begin_update(head: str, target: str, state: UpdateState, changed: list[str]) -> None:
+    """Record on disk how to undo the update before it changes a file, so a service that ends partway (a crash, a
+    shutdown) moves back at its next start. Without the record HEAD would equal the upstream commit then, and
+    the untested commit would count as up to date. Raises OSError, with nothing changed, when it can't be saved."""
+    state["move_back_to"], state["applying"] = head, target
+    if any(name in changed for name in REQUIREMENTS):
+        state["packages_before"] = installed_packages()
+    if not save_state(state):
+        state.pop("move_back_to", None)
+        state.pop("applying", None)
+        state.pop("packages_before", None)
+        raise OSError(f"cannot record how to undo the update to {target[:7]}, so it is not applied")
+
+
+def undo_update(state: UpdateState, report: list[str]) -> bool:
+    """Move the checkout back to state's move_back_to, then restore the packages if the update installed others.
+    False, with state unchanged, when the checkout could not move back: its requirements.lock is then the failed
+    update's, so the packages wait for the checkout."""
+    if not move_back(state["move_back_to"], report):
+        return False
+    if "packages_before" in state:
+        restore_packages(state["packages_before"], report)
+    state.pop("move_back_to", None)
+    state.pop("packages_before", None)
+    return True
 
 
 def move_back(head: str, report: list[str]) -> bool:
     """Put HEAD, the index and the tracked files back at head after a failed update. pending() found no local
     changes to tracked files before the update, so whatever differs now came from the update, and `reset --hard`
     may discard it when `reset --keep` refuses or keeps a changed file (a fast-forward that stopped partway leaves
-    changed files, and `--keep` keeps a change to a file that is the same in HEAD and head)."""
+    changed files, and `--keep` keeps a change to a file that is the same in HEAD and head). A checkout the update
+    never changed is left alone: whatever blocked the fast-forward (another git's index.lock) also blocks a reset."""
+    if at_commit(head):
+        report.append(f"The checkout is at {head[:7]}")
+        return True
     for mode in ("--keep", "--hard"):
         back = git("reset", mode, head)
-        if back.returncode == 0 and git("rev-parse", "HEAD").stdout.strip() == head and not \
-                git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        if back.returncode == 0 and at_commit(head):
             report.append(f"Moved back to {head[:7]}")
             return True
     report.append(f"Could not move back to {head[:7]}: {last_line(back)}")
     return False
+
+
+def at_commit(sha: str) -> bool:
+    """True when HEAD is sha and no tracked file differs from it. A git command that fails answers False."""
+    status = git("status", "--porcelain", "--untracked-files=no")
+    return git("rev-parse", "HEAD").stdout.strip() == sha and status.returncode == 0 and not status.stdout.strip()
 
 
 def saved_variables() -> str:
@@ -562,6 +604,7 @@ def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> 
 def record_outcome(state: UpdateState, target: str, outcome: str, report: list[str], tables: bool) -> None:
     """Keep state's rejected/retrying/attempts in step with apply_update's outcome for target."""
     attempts = state.get("attempts", 0) + 1 if state.get("retrying") == target else 1
+    state.pop("applying", None)
     state.pop("retrying", None)
     state.pop("attempts", None)
     state.pop("retry_at", None)
@@ -599,26 +642,41 @@ def skipped(state: UpdateState, target: str) -> bool:
 
 
 def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool) -> bool:
-    """After an update that failed and could not move HEAD back, try again; True once HEAD is back. Until then
-    the watcher starts no build on the failed code and no update is tried."""
+    """After an update that ended with the checkout not moved back, try again; True once it is back. An update with
+    no recorded outcome was cut short by the service's own end, and counts as a failure outside its tests."""
     head = state["move_back_to"]
-    if not build_running and move_back(head, report):
-        state.pop("move_back_to", None)
-        release_builds(WORK)
-        note(f"Moved back to {head[:7]} after the failed update")
-        write_report(report)
-        save_state(state)
-        return True
+    if build_running or not undo_update(state, report):
+        report_stuck(state, report)
+        return False
+    release_builds(WORK)
+    note(f"Moved back to {head[:7]} after the failed update")
+    if state.get("blocked") == stuck_on(head):
+        state.pop("blocked", None)
+        health("update", False, f"The last update failed and was undone; the PC keeps the code it had ({head[:7]}). "
+               "See service.log.")
+    if state.get("applying"):
+        report.append("The service ended during this update.")
+        record_outcome(state, state["applying"], RETRY, report, True)
+    write_report(report)
+    save_state(state)
+    return True
+
+
+def stuck_on(head: str) -> str:
+    return f"still on a failed update; cannot move back to {head[:7]}"
+
+
+def report_stuck(state: UpdateState, report: list[str]) -> None:
+    """Keep builds held while the checkout can't move back, and say so once in service.log and the game."""
     hold_builds(WORK)
-    problem = f"still on a failed update; cannot move back to {head[:7]}"
+    problem = stuck_on(state["move_back_to"])
     if state.get("blocked") != problem:       # say it once, not every CHECK_S
         note(f"No update: {problem}; see last-update.md")
         state["blocked"] = problem
         write_report(report)
-        health("update", False, f"Stuck on a failed update: cannot move back to {head[:7]}, so no tables are "
-               "built. See last-update.md.")
+        health("update", False, f"Stuck on a failed update: cannot move back to {state['move_back_to'][:7]}, so no "
+               "tables are built. See last-update.md.")
     save_state(state)
-    return False
 
 
 def report_blocked(state: UpdateState, problem: str | None) -> None:
@@ -710,12 +768,16 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         subject = git("log", "-1", "--format=%s", target).stdout.strip()
         report.append(f"Updating {head[:7]} -> {target[:7]} ({subject})"
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
+        begin_update(head, target, state, changed)
         if tables:
             stop_watcher()
-        outcome = apply_update(head, target, report, changed)
+        outcome = apply_update(target, state, report, changed)
         record_outcome(state, target, outcome, report, tables)
-        if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
-            state["move_back_to"] = head
+        if state.get("move_back_to"):
+            # The checkout still holds the failed update: deploy nothing and keep builds held.
+            report_stuck(state, report)
+            return
+        save_state(state)
         restart = outcome == KEPT and bool(SERVICE_CODE & set(changed))
     end_waiting(state)
     release_builds(WORK)
@@ -902,17 +964,38 @@ def serve(update_code: bool = True) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
-        watcher.keep_running(time.monotonic())
+        if not state.get("move_back_to"):          # else the watcher would run the failed update's code
+            watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)
 
 
+def checkout_ready() -> bool:
+    """True when the service may start from this checkout. After an update that was not undone the service's own
+    files may be the failed ones, so the supervisor, which still runs the code it started with, moves the checkout
+    back first. It ends a service and watcher left running, as a starting service would, so they don't hold
+    the lock."""
+    state = load_state()
+    if not state.get("move_back_to"):
+        return True
+    try:
+        for name, what in (("service.pid", "service"), ("watcher.pid", "watcher")):
+            end_stale(name, what)
+            (WORK / name).unlink(missing_ok=True)
+        return locked(lambda: stuck_moved_back(state, [], build_running=False))
+    except Exception as exc:                      # the supervisor must outlive any failure here
+        note(f"Cannot move back yet ({type(exc).__name__}): {exc}")
+        return False
+
+
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
     """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
-    after a RESTART for new code, after CRASH_WAIT_S otherwise. Only this loop stays on the code it started with,
-    so it is kept small. The child ends a service left by an earlier supervisor (service.pid)."""
+    after a RESTART for new code, after CRASH_WAIT_S otherwise, and never from a failed update (checkout_ready).
+    Only this loop stays on the code it started with, so it is kept small. The child ends a service left by an earlier supervisor (service.pid)."""
     while True:
+        while not checkout_ready():
+            wait(CRASH_WAIT_S)
         try:
             code = subprocess.run([PY, str(Path(__file__).resolve()), "--child", *args], cwd=ROOT,
                                   creationflags=NO_WINDOW).returncode
