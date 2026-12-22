@@ -25,6 +25,7 @@ select {width:100%; margin-top:14px; text-overflow:ellipsis}
 button:hover,select:hover {border-color:var(--gold)}
 button:disabled {opacity:.45; cursor:default}
 #pulls {max-height:calc(100vh - 200px); overflow:auto; scrollbar-width:thin; padding-right:6px; margin-top:12px}
+#party h3 {margin-top:16px}
 #pulls button {display:grid; grid-template-columns:44px 1fr auto; gap:4px; align-items:center; width:100%; border-color:transparent;
   text-align:left; margin:3px 0; padding:9px; background:transparent}
 #pulls button:hover {background:#1c2730}

@@ -12,6 +12,9 @@
 
 ## 2026-12-22
 
+- The offline party simulation compares damage, healing and deaths for each member when you change melee targets
+  to recover threat. The fight length study lets the timing of enemy deaths change with your casts.
+- The dungeon replay can show both studies and compare the fight length after changing one decision.
 - The offline dungeon replay shows decisions, combat events and the estimated results of alternative casts.
 - The adaptive replay compares skipping a cast after waiting for mana with using a cheaper spell over a whole run.
 - The party threat report tracks each enemy's swing targets, estimated threat before a switch and attacks on the healer.

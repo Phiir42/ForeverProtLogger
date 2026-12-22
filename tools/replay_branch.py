@@ -38,18 +38,25 @@ def single_casts(case, orders, reaction, pull):
                 yield moment, casts
 
 
-def branch(data, number, runs):
+def branch(data, number, runs, *, lengths=None):
     from pipeline import run_predictions
     pulls = data["pulls"]
     selected = [i for i, p in enumerate(pulls) if p["index"] == number]
-    if len(selected) != 1 or not pulls[selected[0]]["moments"]:
+    if number is not None and (len(selected) != 1 or not pulls[selected[0]]["moments"]):
         raise ValueError("Choose one log pull number with recorded decisions.")
-    i = selected[0]
     pairs, orders, between = ad.load_cases(data["session"], data["zone"], run_predictions.WORK, runs)
     cases = [case for case, _ in pairs]
-    if [case.when for case in cases] != [p["start"] for p in pulls]:
+    if [(case.index, case.when) for case in cases] != [(p["index"], p["start"]) for p in pulls]:
         raise ValueError("The available log and report cover different pulls.")
-    edits = list(single_casts(cases[i], orders, pd.run_reaction(cases), pulls[i]))
+    reaction = pd.run_reaction(cases)
+    if lengths is not None:
+        extended = lengths.with_tails(pairs, data["session"], run_predictions.WORK)
+        for p, (case, band) in zip(pulls, extended, strict=True):
+            p["dynamic"] = lengths.viewer_row(case, band, orders, reaction)
+    if number is None:
+        return
+    i = selected[0]
+    edits = list(single_casts(cases[i], orders, reaction, pulls[i]))
     if not edits:
         raise ValueError("No decision in that pull matched the current advice and cast times.")
     chain = rm.Chain(cases, rm.links(cases, between))
@@ -57,4 +64,7 @@ def branch(data, number, runs):
     for moment, casts in edits:
         alt = ad.replay(chain, orders, {i: casts}, base)
         moment["branch"] = impacts(alt.rows, base.rows, cases, i)
+        if lengths is not None:
+            case, band = extended[i]
+            moment["dynamic"] = lengths.viewer_row(case, band, orders, reaction, casts=casts)
     data.update(branchPull=number, branchTrials=chain.trials)
