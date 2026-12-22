@@ -8,6 +8,9 @@ import checkout_paths  # noqa: F401
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
 from tools import party_sim
+from test_party_sim import fight
+from tools.party_battle import Action
+from tools.party_healer import Cast
 
 
 def kill(t, src, enemy, amount=1000):
@@ -35,6 +38,37 @@ class Windows(unittest.TestCase):
         self.assertEqual(row["model"], row["alternative"])
         for secret in ("Player-", "Creature-", "Hidden name", "private.txt"):
             self.assertNotIn(secret, json.dumps(row, allow_nan=False))
+
+    def test_fixed_window_keeps_a_fractional_millisecond_final_attack(self):
+        last = attack(2, ME, A, 123).replace("02.000-5", "02.000400-5")
+        row, = self.read(attack(0, A, ME), attack(1, OTHER, A), last)
+        self.assertEqual(row["model"]["status"], "window")
+        self.assertEqual(row["model"]["members"][0]["dealt"], 123)
+
+    def test_recorded_lethal_hit_must_survive_the_same_heal_order_in_both_replays(self):
+        full = heal(1, A, 300, over=200, src=A).replace(",900,1000,", ",1000,1000,")
+        row, = self.read(attack(0, A, ME), attack(.5, OTHER, A, 0), full, attack(1, ME, A, 200),
+                         kill(2, ME, A, 800))
+        self.assertEqual(row["model"]["status"], "window")
+        self.assertEqual(row["model"]["kills"], 0)
+        self.assertIn("reproduce", row["dynamic_reason"])
+
+    def test_dead_enemy_cannot_damage_another_enemy_or_retarget_onto_players(self):
+        for spell in ("Explosion", None):
+            row, = self.read(attack(0, A, ME), attack(.2, B, OTHER), attack(.3, OTHER, B, 0),
+                             attack(1, ME, A, 950), attack(1.3, A, B, 910, spell), attack(2, B, ME))
+            self.assertEqual(row["model"]["kills"], 1)
+            self.assertEqual(row["model"]["deaths"], 0)
+            self.assertEqual(row["model"]["group_damage"], 20)
+
+    def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
+        from dataclasses import replace
+        pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
+                     Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),
+                     Action(4, "swing", "a", "tank", 20), mana=20)
+        main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
+        self.assertEqual(main["healer_offense_spent"], 20)
+        self.assertEqual(spread, [-20, 0])
 
     def test_combined_schedule_prices_linked_offense_once_and_changes_the_kill(self):
         cost = advanced(HEALER).replace("0,100,100,0,", "0,100,100,15,")

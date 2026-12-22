@@ -74,6 +74,8 @@ class _Record:
 
     def __init__(self, pull, events, me):
         self.pull, self.me = pull, me
+        # The parser's displayed duration rounds to milliseconds. Spells and impacts use microseconds.
+        self.end = round(pull["t_end"] - pull["t_start"], 6)
         self.party, self.enemies = _roster(events, me)
         self.actors = set(self.enemies + self.party)
         self.roles = party_threat.Pull(me, pull["n_attackers"], pull["health"]["max"])
@@ -183,7 +185,9 @@ class _Record:
                     self.restored[e.dst] += values[1]
                     self.native[id(e)] = len(self.events)
                     if e.dst in self.enemies:
-                        self.heals[e.dst].append((t, values[1], src))
+                        # The battle resolves damage before healing on a tie. Apply the same gross heal
+                        # and cap there, even if the log recorded the heal before that hit.
+                        self.heals[e.dst].append((t, values[0], src))
                     self.events.append(Action(t, "heal", src, e.dst, values[0], self.mult(e, fury)))
         if e.adv and e.adv[log.A_GUID] in self.actors:
             self.sample(e, t)
@@ -200,9 +204,11 @@ class _Record:
         if src in self.party:
             self.dealt[src] += effective
         # Damage to the same enemy from outside this roster still removes HP, without a modeled target or threat.
-        if src is None or (src in self.enemies and e.dst in self.enemies):
+        if src is None:
             self.external = True
-            src = None
+        if src in self.enemies and e.dst in self.enemies:
+            # A fixed target keeps its original damage source. A dead enemy cannot land this hit.
+            swing = False
         index = len(self.events)
         self.native[id(e)] = index
         if e.dst in self.enemies and e.ev in log.DAMAGE_EVENTS:
@@ -229,7 +235,7 @@ class _Record:
                 t, value, event = self.last_mana[self.healer]
                 cost = self.costs.get(event) if event is not None else 0
                 # Stale readings cannot tell us the final mana after regeneration or later casts.
-                if t == (end if end is not None else self.pull["duration_s"]) and cost is not None and value >= cost:
+                if t == (end if end is not None else self.end) and cost is not None and value >= cost:
                     result["healer_left"] = value - cost
         return result
 
@@ -268,7 +274,7 @@ class _Record:
             profile = healer_observations.healer_on(self.pull["start"], heals)
         members = tuple(self.opening[k] for k in self.party)
         enemies = tuple(self.opening[k] for k in self.enemies)
-        return Fight(members, enemies, tuple(self.events), max(self.kills, default=self.pull["duration_s"]),
+        return Fight(members, enemies, tuple(self.events), max(self.kills, default=self.end),
                      self.healer, mana, pool, profile, high, kills=self.kills, casts=self.casts)
 
     def row(self):
@@ -296,8 +302,9 @@ def compare(fight):
     if fight.mana_high is not None and fight.mana_high != fight.mana:
         budgets.append(fight.mana_high)
     # Removing every healer attack is an extreme sensitivity case. The central pair keeps them all.
-    offense = fight.profile and fight.healer and any(
-        e.src == fight.healer and e.kind in ("swing", "spell") for e in fight.events)
+    # A projectile that has yet to land has already used time and mana.
+    offense = fight.profile and fight.healer and (any(c.offensive for c in fight.casts) or any(
+        e.src == fight.healer and e.kind in ("swing", "spell") for e in fight.events))
     for active, timing, mana, replay in product(fury, timings, budgets, (True, False) if offense else (True,)):
         policy = Policy(fury=active, timing=timing, replay_healer_attacks=replay)
         case = replace(fight, mana=mana)
@@ -320,7 +327,7 @@ def viewer_rows(path, consts):
             record = _Record(pull, core, me)
             # An ambiguous second killing blow also disqualifies the earlier timing.
             record.kills, record.reason = (), reason
-        if record.kills and max(record.kills) < pull["duration_s"]:
+        if record.kills and max(record.kills) < record.end:
             # Late ticks can keep the tank window open past the final kill. Do not charge the
             # observed healer for post-fight casts that the simulation has no chance to perform.
             end = max(record.kills)

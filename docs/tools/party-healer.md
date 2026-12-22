@@ -19,10 +19,12 @@ another recorded cast. New recorded casts have priority over starting a generate
 A cast that starts while the healer is busy is lost even if it would have landed after the healer became
 free. Melee swings pause during a cast. A global cooldown by itself leaves melee available.
 
-An attack, miss or tick follows the most recent success of the same spell ID on that enemy or a cast
-without an enemy target. Direct area hits on several enemies can also match a single success at their
-timestamp. These are matching rules for logs without an identifier for the individual cast. Two
-projectiles in flight to the same enemy can be ambiguous. Every linked effect needs a successful
+Each ranged hit or miss consumes one shot of the same spell ID at that enemy. The model assumes
+shots arrive in launch order. A periodic tick follows the most recent matching success in log order,
+even when the healer refreshes the spell at the same timestamp. Direct spell effects prefer a
+matching cast on that enemy or one without an enemy target. Several area hits can also match one
+success at their timestamp. These rules estimate which cast caused each effect because the log
+lacks an identifier for each cast. Every linked effect needs a successful
 cast in that trial. Delayed impacts and periodic ticks can land during a heal. They use no additional
 time or mana. Unlinked spell effects stay in the attack trial because they can be passive or come
 from a cast before the pull.
