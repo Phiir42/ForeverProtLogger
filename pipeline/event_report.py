@@ -121,6 +121,11 @@ def check_lines(checks):
                f"{aura['armor']} armor: {aura['pick']}.")
         for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
             yield row_line(label, r)
+        if aura.get("lead") is not None:
+            yield (f"Devotion Aura costs the healer {aura['lead']:.1%} less, +/- {2 * aura['lead_se']:.1%} from random "
+                   f"rolls and +/- {2 * aura['lead_effect_se']:.1%} from the measured effects on the group (two "
+                   f"standard errors). Its armor keeps {aura['saved']:.0f} damage a pull off the others; without that "
+                   f"the difference is {aura['lead_alone']:.1%}.")
         if aura.get("swapped"):
             yield row_line(f"{aura['pick']} after changing to it at the first global cooldown", aura["swapped"])
             seconds = aura.get("swap_seconds")

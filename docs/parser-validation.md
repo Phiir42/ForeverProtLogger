@@ -8,6 +8,64 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## What an aura does for the rest of the group, and extra trials near a tie, 22 December 2026
+
+What was measured. The aura check (`pipeline/aura_comparison.py`) adds four effects to the simulated pulls and stops
+adding trials once a difference is clear. The group's values come from 356 pulls with other players in 7 dungeon runs,
+5 to 19 December, counted by a script kept off the repository because it reads the raw logs.
+
+The others' physical damage before armor, in melee hits of the pull's mean enemy (standard errors from drawing whole
+runs again), and what 620 armor would have kept off them:
+
+| Enemies | Pulls | Players | Pets | Saved a pull | Players and pets since 14 December | Saved |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 25 | 0.47 +/- 0.11 | 0.17 +/- 0.07 | 11 +/- 3 | 0.45, 0.21 | 12 |
+| 2 to 4 | 112 | 4.01 +/- 0.65 | 0.63 +/- 0.14 | 87 +/- 10 | 2.87, 0.72 | 76 |
+| 5 or more | 169 | 14.32 +/- 3.90 | 2.03 +/- 0.34 | 240 +/- 66 | 8.58, 1.85 | 153 |
+| Boss | 50 | 5.10 +/- 1.86 | 0.74 +/- 0.28 | 157 +/- 50 | 3.42, 0.95 | 134 |
+
+An enemy's swing took 60.1 +/- 1.7% of its hit before armor from another player and 24.5 +/- 1.7% from Chris, avoided
+swings included (58.0% and 21.1% since 14 December).
+
+Enemies' direct physical abilities on Chris in the same pulls, before his 6,638 armor and in the same hits, and what
+620 armor would have kept off him. They fell by half or more, so the comparison uses the later values and takes the
+distance to the whole sample as their error:
+
+| Enemies | Abilities | Saved a pull | Abilities since 14 December | Saved |
+|---|---:|---:|---:|---:|
+| 1 | 0.15 +/- 0.15 | 0.9 +/- 0.6 | 0.03 | 0.2 |
+| 2 to 4 | 3.33 +/- 1.16 | 20 +/- 6 | 1.32 | 9 |
+| 5 or more | 7.79 +/- 2.65 | 36 +/- 12 | 3.13 | 15 |
+| Boss | 2.12 +/- 1.00 | 18 +/- 7 | 1.10 | 12 |
+
+Devotion Aura's survival cost below Retribution Aura's on the planned level 54 character of snapshot 314 (5,597 health,
+620 armor), 160 paired trials a pull, with one standard error from the rolls and one from the measured effects. "None
+of the four" uses 40 trials:
+
+| Enemies | Pulls | Lead | Rolls | Effects | Without its armor on the others | None of the four | Net threat | Damage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 36 | 8.1% | 0.2 | 0.3 | 7.2% | 6.4% | -3.4% | -3.0% |
+| 2 to 4 | 123 | 6.4% | 0.1 | 0.6 | 5.1% | 4.3% | -6.9% | -6.2% |
+| 5 or more | 142 | 5.1% | 0.1 | 1.2 | 3.7% | 3.2% | -9.2% | -7.9% |
+| Boss | 39 | 4.3% | 0.2 | 0.5 | 3.4% | 2.5% | -6.4% | -5.4% |
+
+The tie boundary is 2% or two standard errors of the effects, whichever is larger. The check picked Devotion in 40 of 40
+repeats with other rolls in every row, at 4 trials a pull in 139 of the 160 and once at the limit of 64. The repeats say nothing about the effects' own
+error. A saving of nothing on the others would still leave every row past 2%. Not modeled: deaths of other members (all
+3 to 5 in these runs came in one pull, too few for a rate), and the group's changed targeting under another aura.
+
+Whether stopping early favors an answer. Made-up differences with a known true lead, 400 comparisons each, with the
+roll error of the boss pulls (39 pulls, 1.25% of the cost at 4 trials). "Fixed" plays 64 trials a pull every time:
+
+| True lead | -2% | 0% | 1% | 1.5% | 2% | 2.5% | 3% | 4% | 6% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Devotion with extra trials as needed | 0% | 0.2% | 0.5% | 8.0% | 51.5% | 95.2% | 99.5% | 100% | 100% |
+| Devotion with fixed trials | 0% | 0% | 0% | 5.8% | 49.8% | 95.2% | 99.8% | 100% | 100% |
+| Mean trials a pull | 58 | 18 | 37 | 52 | 57 | 50 | 31 | 11 | 4 |
+
+The largest difference is 2.3 points of 400 comparisons, next to the boundary. With 4 pulls the two agree within 0.3
+points. `tests/test_aura_comparison.py` repeats a smaller version.
+
 ## Sampling errors of a build and the Stamina measurement, 22 December 2026
 
 What was measured. `pipeline/sampling_errors.py` recalculates a build's stat values without one block of runs or one
