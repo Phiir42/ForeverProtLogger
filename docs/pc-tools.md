@@ -66,6 +66,12 @@ The after-run reports, the rotation comparisons and the simulator studies.
 - [Simulator error by mechanic (sim_errors.py)](tools/reports.md#simulator-error-by-mechanic-sim_errorspy)
 - [Shield and mana evidence (shield_audit.py)](tools/reports.md#shield-and-mana-evidence-shield_auditpy)
 
+## Offline dungeon reviews
+
+- [Interactive replay and adaptive mana comparisons](tools/dungeon-replay.md)
+- [Enemy swings and healer pressure](tools/party-threat.md)
+- [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)
+
 ## [Talents and consumables](tools/talents.md)
 
 The talent order, consumables by value per gold and the in-game advice table.
