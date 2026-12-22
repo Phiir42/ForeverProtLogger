@@ -242,6 +242,41 @@ class Choice(Folder):
             launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (marks.STOPPED, 0)).once()
         self.assertEqual(end.exception.code, 0)
 
+    def test_the_checkouts_service_runs_when_no_version_can(self):
+        """A move that a restart cut short, to a version that never starts: no installer is left to put the old task back."""
+        self.version("0001-a", "ready")
+        ran = []
+
+        def checkout(base):
+            ran.append("checkout")
+            return 1
+        one = launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (ran.append(v.name), (1, 0))[1], checkout=checkout)
+        for _ in range(marks.MAX_STARTS + 2):
+            one.once()
+        self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS + ["checkout"] * 2)
+        with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
+            one.once()                          # that service has claimed the PC, so the version is not tried beside it
+            self.assertEqual(ran[-1], "checkout")
+            launcher.Launcher(self.base, wait=lambda s: None, run=one.run, checkout=checkout).once()
+        self.assertEqual(ran[-1], "0001-a")     # a launcher that starts anew, after its claim, tries it again
+
+    def test_a_checkout_without_a_service_leaves_the_versions_their_turn(self):
+        self.version("0001-a", "ready", "start-1", "start-2", "start-3")
+        home = self.base / "home"
+        (home / "pipeline").mkdir(parents=True)
+        (self.base / "settings.json").write_text(json.dumps(dict(home=str(home), update=False)), encoding="utf-8")
+        ran = []
+        one = launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (ran.append(v.name), (1, 0))[1])
+        one.once()
+        with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
+            one.once()
+        self.assertEqual(ran, ["0001-a"])
+        # With one, it is started as its own supervisor would, without updates when the PC's settings say so.
+        (home / "pipeline" / "fpl_service.py").write_text("")
+        with mock.patch.object(launcher.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
+            self.assertEqual(launcher.run_checkout(self.base), 7)
+        self.assertEqual(run.call_args.args[0][1:], [str(home / "pipeline" / "fpl_service.py"), "--child", "--no-update"])
+
     def test_a_version_with_damaged_marks_gives_way(self):
         self.version("0001-a", "ready", "confirmed")
         two = self.version("0002-b", "ready", "confirmed")

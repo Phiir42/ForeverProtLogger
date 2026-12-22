@@ -214,6 +214,7 @@ class Processes(Folder):
         good = self.game / ADDON
         self.assertNotEqual(deploy(self.code, "-Destination", good), 0)         # no record
         self.record(good)
+        (self.home / "inputs" / "auto" / locations.PUBLISHER).write_text(self.code.parent.name, encoding="utf-8")
         self.assertNotEqual(deploy(self.code), 0)
         for wrong in (real, self.trial / "other game" / ADDON):
             self.assertNotEqual(deploy(self.code, "-Destination", wrong), 0)

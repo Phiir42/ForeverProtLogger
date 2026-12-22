@@ -1,4 +1,5 @@
 """tools/deploy.ps1 and the key bindings (addon/ForeverProtLogger/Bindings.xml)."""
+import os
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,21 @@ BINDINGS = Path(ADDON_DIR) / "Bindings.xml"
 
 
 class Deploy(unittest.TestCase):
+    """These run before each update, in the checkout or version that is being updated. The script runs from a checkout of
+    its own, so that they don't depend on which installation the real one belongs to."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = Path(folder.name) / "checkout"
+        shutil.copytree(ADDON_DIR, self.repo / "addon" / "ForeverProtLogger")
+        (self.repo / "tools").mkdir()
+        shutil.copyfile(ROOT / "tools" / "deploy.ps1", self.repo / "tools" / "deploy.ps1")
+        self.env = {**os.environ, "USERPROFILE": str(Path(folder.name) / "profile")}
+        for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "addon"]):
+            subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                            "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
     @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
     def test_copies_every_toc_file_and_the_bindings(self):
         shell = shutil.which("pwsh") or shutil.which("powershell")
@@ -21,10 +37,10 @@ class Deploy(unittest.TestCase):
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
             subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "tools" / "deploy.ps1"),
+                            str(self.repo / "tools" / "deploy.ps1"),
                             "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing),
                             "-AdviceData", str(missing)],
-                           capture_output=True, check=True)
+                           capture_output=True, check=True, env=self.env)
             toc = (Path(ADDON_DIR) / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
             listed = [line for line in toc if line and not line.startswith("#")]
             for name in listed + ["Bindings.xml"]:
@@ -41,12 +57,12 @@ class Deploy(unittest.TestCase):
                 self.assertTrue((dest / name).read_text(encoding="utf-8").startswith("--"), name)
             # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
             subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
-                            "-ScoreData", str(missing)], capture_output=True, check=True)
+                            str(self.repo / "tools" / "deploy.ps1"), "-Destination", str(dest),
+                            "-ScoreData", str(missing)], capture_output=True, check=True, env=self.env)
             self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-5:], tables)
-            self.assertFalse((dest / ".deploy-staging").exists())
+            self.assertEqual(list(dest.glob(".deploy-staging*")), [])
             # the installed .toc names the checkout's commit right after the version, once after two deploys
-            commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True,
+            commit = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--short=12", "HEAD"], capture_output=True,
                                     text=True, check=True).stdout.strip()
             lines = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
             builds = [line for line in lines if line.startswith("## X-Build:")]

@@ -76,9 +76,10 @@ function Stop-Refresh {
 # Before a change: when the present service can't be ended, its task goes on and nothing changes, because a second service
 # must not run beside it.
 function Stop-Present {
-    $left = Stop-Refresh
+    $left = try { Stop-Refresh } catch { "The present service could not be stopped ($_)." }
     if ($left) {
-        Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+        try { Start-ScheduledTask -TaskName $Name -ErrorAction Stop }
+        catch { $left += " $(Restore-Service '')" }
         throw "$left The task '$Name' was not changed."
     }
 }
@@ -87,7 +88,7 @@ function Stop-Present {
 # process number once it runs: a version's service writes "up" in the service folder after the version is confirmed.
 function Start-Refresh([string]$signal) {
     $from = (Get-Date).ToUniversalTime()
-    Start-ScheduledTask -TaskName $Name
+    Start-ScheduledTask -TaskName $Name -ErrorAction Stop
     $end = $from.AddSeconds($WaitSeconds)
     $seen = $null
     while ((Get-Date).ToUniversalTime() -lt $end) {
@@ -108,13 +109,28 @@ function Get-Signal([string]$xml) {
     return $pidFile
 }
 
-# A checkout's own code may always publish. While the file versions-stopped is there, no version may publish or start
-# (pipeline\locations.py), also one whose process could not be ended. Callers hold the lock when they can, so that no
-# version takes over meanwhile; when a build holds it, the version stops at its next check of the file.
-$stoppedFile = Join-Path $work 'versions-stopped'
-function Stop-Versions {
-    [IO.File]::WriteAllText($stoppedFile, 'tools/install-refresh-task.ps1 removes this file when the task runs the versions.')
-    Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue
+# Starts the task that is registered now, whatever happened before, and returns a sentence that says whether it runs.
+function Restore-Service([string]$xml) {
+    # A command that is refused is given again, because a refusal can pass and nothing runs until one is accepted.
+    for ($try = 1; $try -le 3; $try++) {
+        if ($try -gt 1) { Start-Sleep -Seconds 2 }
+        $said = ''
+        try {
+            if ($xml) {
+                try { Register-ScheduledTask -TaskName $Name -Xml $xml -Force -ErrorAction Stop | Out-Null }
+                catch {
+                    if ($try -lt 3) { continue }
+                    $said = "The previous task could not be registered again ($_). "
+                }
+            }
+            $now = Export-ScheduledTask -TaskName $Name -ErrorAction Stop
+            if (Start-Refresh (Get-Signal $now)) {
+                return $said + $(if ($said) { 'The task that is registered now is running.' } else { 'The previous task is running again.' })
+            }
+            break
+        } catch { $said += "$_ " }
+    }
+    return "$($said)NO SERVICE RUNS NOW. The task '$Name' starts again at the next logon."
 }
 
 $existing = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
@@ -131,15 +147,25 @@ if ($existing) {
 }
 if ($Remove) {
     Stop-Present
-    Unregister-ScheduledTask -TaskName $Name -Confirm:$false
-    Stop-Versions
+    try { Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction Stop }
+    catch { throw "The task '$Name' could not be removed ($_). $(Restore-Service '')" }
+    # A version whose process could not be ended must not go on publishing (pipeline\locations.py). The next service that
+    # a task starts decides anew.
+    [IO.File]::WriteAllText((Join-Path $work 'versions-stopped'), "The task was removed.`n")
+    Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue
     Write-Output "Removed the scheduled task '$Name'."
     return
 }
 if ($Rollback) {
     if (-not (Test-Path -LiteralPath $previousFile)) { throw "No earlier task is saved at $previousFile. Nothing was changed." }
     $newXml = [IO.File]::ReadAllText($previousFile)
-    $change = { Register-ScheduledTask -TaskName $Name -Xml $newXml -Force }
+    # The checkout's service must at least load before the versions stop: its code or packages may have changed since.
+    if ((Get-Signal $newXml) -eq $pidFile) {
+        try { $said = & (Join-Path $Repo '.venv\Scripts\python.exe') (Join-Path $Repo 'pipeline\fpl_service.py') --help 2>&1; $code = $LASTEXITCODE }
+        catch { $said = "$_"; $code = 1 }
+        if ($code -ne 0) { throw "The checkout's own service can't run: $($said | Select-Object -Last 1). Nothing was changed." }
+    }
+    $change = { Register-ScheduledTask -TaskName $Name -Xml $newXml -Force -ErrorAction Stop }
     $signal = Get-Signal $newXml
     $done = "Put back the earlier task '$Name' and started it."
 } else {
@@ -156,7 +182,7 @@ if ($Rollback) {
     $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '"') `
         -WorkingDirectory $ServiceDir
     $change = {
-        if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action }
+        if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action -ErrorAction Stop }
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
         # Priority 7 is below normal, so builds yield the CPU to the game. A service that crashes is started again.
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -180,35 +206,26 @@ try {
         [IO.File]::WriteAllText($previousFile, $oldXml, [Text.Encoding]::Unicode)
     }
     Stop-Present
-    # The PC can go off between any two of these lines, and the task that is registered then must be able to run: the
-    # versions are stopped only after their task was replaced, and allowed before it is registered.
-    if ($Rollback) { & $change | Out-Null; Stop-Versions } else { Remove-Item -LiteralPath $stoppedFile -Force -ErrorAction SilentlyContinue }
 } finally {
     $lock.Dispose()
 }
 
+# From here on no service runs until a task is started, so every failure ends in Restore-Service. The PC can also go off
+# between any two lines: whichever task is registered then starts a service that claims the shared results for itself
+# (claim in pipeline\pc_service.py and pipeline\service_launcher.py).
 $started = $false
 $problem = 'its service did not start'
 try {
-    if (-not $Rollback) { & $change | Out-Null }
+    & $change | Out-Null
     $started = Start-Refresh $signal
 } catch {
     $problem = "$_"
 }
 if (-not $started) {
     if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
-    # Whatever is left of the failed service, the previous task comes back. The services of two versions exclude each
-    # other by service.lock.
-    $left = Stop-Refresh
-    $versions = "$oldXml" -match 'service_launcher\.py'
-    if ($versions) { Remove-Item -LiteralPath $stoppedFile -Force -ErrorAction SilentlyContinue }
-    Register-ScheduledTask -TaskName $Name -Xml $oldXml -Force | Out-Null
-    if (-not $versions) {
-        $lock = try { Lock-Checkout } catch { $null }
-        try { Stop-Versions } finally { if ($lock) { $lock.Dispose() } }
-    }
-    $back = if (Start-Refresh (Get-Signal $oldXml)) { 'is running again' } else { 'is registered again but its service did not start' }
-    throw "The new task did not work ($problem). $left The previous task $back. See $work\service.log."
+    # The services of two versions exclude each other by service.lock.
+    $left = try { Stop-Refresh } catch { "Its processes could not be stopped ($_)." }
+    throw "The new task did not work ($problem). $left $(Restore-Service $oldXml) See $work\service.log."
 }
 Write-Output $done
 if (-not $Rollback -and (Test-Path -LiteralPath $previousFile)) {

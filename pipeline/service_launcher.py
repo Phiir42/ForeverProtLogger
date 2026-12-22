@@ -5,6 +5,7 @@ outside every version with copies of version_marks.py and _paths.py, uses only t
 Python, so no update can break it."""
 import argparse
 from collections.abc import Callable
+import json
 import os
 from pathlib import Path
 import signal
@@ -80,12 +81,29 @@ def run_version(base: Path, version: Path) -> tuple[int | None, float]:
     return proc.returncode, 0
 
 
+def run_checkout(base: Path) -> int | None:
+    """Run the checkout's own service until it ends, when no version can run: a move that was cut short by a restart has no
+    installer that puts the earlier task back. The service claims the PC (pc_service.claim), so no version may publish
+    until a launcher starts anew. Returns the exit code, or None when the checkout has no such service."""
+    settings = json.loads((base / "settings.json").read_text(encoding="utf-8"))
+    home = Path(settings["home"])
+    script = home / "pipeline" / "fpl_service.py"
+    if not script.is_file():
+        return None
+    scripts = home / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    return subprocess.run([str(scripts / ("python.exe" if os.name == "nt" else "python")), str(script), "--child",
+                           *([] if settings["update"] else ["--no-update"])], cwd=home, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW).returncode
+
+
 class Launcher:
     """The choice of version, and what this process remembers when a mark can't be written."""
 
     def __init__(self, base: Path, wait: Callable[[float], None] = time.sleep,
-                 run: Callable[[Path, Path], tuple[int | None, float]] = run_version) -> None:
-        self.base, self.wait, self.run = base, wait, run
+                 run: Callable[[Path, Path], tuple[int | None, float]] = run_version,
+                 checkout: Callable[[Path], int | None] = run_checkout) -> None:
+        self.base, self.wait, self.run, self.checkout = base, wait, run, checkout
+        self.gave_up = False
         self.failures = 0
         self.last: Path | None = None
         self.skip: dict[Path, float] = {}
@@ -94,9 +112,13 @@ class Launcher:
         """Choose a version, run it until it ends and note a failure."""
         now = time.time()
         self.skip = {version: until for version, until in self.skip.items() if now < until}
-        version = pick(self.base, now, tuple(self.skip))
+        version = None if self.gave_up else pick(self.base, now, tuple(self.skip))
         if version is None:
-            note(self.base, "No installed version can run.")
+            note(self.base, "No installed version can run. Starting the checkout's own service.")
+            code = self.checkout(self.base)
+            # Once that service has claimed the PC, only a new launcher may start a version.
+            self.gave_up = code is not None
+            note(self.base, "The checkout has no service." if code is None else f"It ended with exit code {code}.")
             self.wait(WAIT_S)
             return
         if version != self.last:
@@ -118,7 +140,7 @@ class Launcher:
             note(self.base, f"Cannot start {version.name}: {exc}")
             code, lasted = None, 0
         if code == STOPPED:
-            note(self.base, "The versions were stopped by the installer; the launcher ended.")
+            note(self.base, "The checkout's own service runs now; the launcher ended.")
             sys.exit(0)
         if code == HANDOVER:
             self.failures = 0
@@ -137,6 +159,24 @@ class Launcher:
         self.wait(WAIT_S if confirmed or lasted else 5)
 
 
+def claim(base: Path) -> None:
+    """Let the versions run again: the scheduled task started this process, so the checkout's own service is no longer the
+    one in charge (pc_service.claim). Until a version takes over, the checkout stays the owner of the shared results,
+    because the version named before is forgotten first. Done once, so a launcher that outlives a return to the
+    checkout's service can't claim the PC back."""
+    work = Path(json.loads((base / "settings.json").read_text(encoding="utf-8"))["home"]) / "inputs" / "auto"
+    if (work / "versions-stopped").exists():
+        for name in ("publisher", "versions-stopped"):
+            for wait in (0.1, 0.4, 1.5, None):
+                try:
+                    (work / name).unlink(missing_ok=True)
+                    break
+                except PermissionError:             # Windows, while another program has the file open
+                    if wait is None:
+                        raise
+                    time.sleep(wait)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("base", type=Path, help="the service folder")
@@ -145,6 +185,11 @@ def main() -> None:
         ap.error(f"{base} holds no versions")
     try:
         with only_one(base / "launcher.lock"):
+            try:
+                claim(base)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                note(base, f"Cannot claim the PC for the versions ({type(exc).__name__}): {exc}")
+                sys.exit(1)             # the task starts the launcher again
             launcher = Launcher(base)
             while True:
                 try:

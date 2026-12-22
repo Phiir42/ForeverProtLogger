@@ -243,7 +243,8 @@ class Faults(unittest.TestCase):
                     (vs, "VERSION", version), (vs, "WORK", self.work), (vs, "HOME", self.home), (fs, "ROOT", code),
                     (fs, "WORK", self.work), (fs, "saved_variables", lambda: "sv"),
                     (vs.table_install, "addon_dir", lambda sv: self.dest),
-                    (history_files, "STORES", stores), (history_files, "CONVERTERS", {HISTORY: {3: convert}})):
+                    (history_files, "STORES", stores), (history_files, "CONVERTERS", {HISTORY: {3: convert}}),
+                    (history_files, "usable", lambda *_: True), (history_files, "fit", lambda *_: True)):
                 stack.enter_context(mock.patch.object(target, name, value))
             stack.enter_context(mock.patch.object(vs.serve, "__defaults__", (self.passed,)))
             try:
@@ -386,13 +387,14 @@ class Faults(unittest.TestCase):
                     took.assert_not_called()
             self.assertEqual(*seen)
             # The old service: the good code in the checkout, which reads format 3.
-            with mock.patch.multiple(history_files, CONVERTERS={}, STORES={HISTORY: history_files.Store(3, "version", ("sessions",))}), \
+            with mock.patch.multiple(history_files, CONVERTERS={}, STORES={HISTORY: history_files.Store(3, "version", ("sessions",))},
+                                     usable=lambda *_: True, fit=lambda *_: True), \
                     mock.patch.object(fs, "WORK", self.work):
                 self.assertTrue(fs.prepare_history())
                 self.record(3)
             (self.work / "table.txt").write_text("good", encoding="utf-8")
             self.holds()
-            (self.work / locations.STOPPED).unlink()                    # moved again
+            service_launcher.claim(self.base)                           # moved again
             self.recovers(upstream if upstream == "newer" else "good")
             return True
 

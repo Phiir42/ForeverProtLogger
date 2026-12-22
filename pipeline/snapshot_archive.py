@@ -44,11 +44,11 @@ def update(sv: str, db: dict | None = None) -> int:
 
 
 def _write(path: str, value: object) -> None:
-    history_files.guard(Path(path), dict(format=fpl_sv.ARCHIVE_FORMAT, value=value))
+    data = dict(format=fpl_sv.ARCHIVE_FORMAT, value=value)
     partial = path + ".part"
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
-        json.dump(dict(format=fpl_sv.ARCHIVE_FORMAT, value=value), fh, separators=(",", ":"))
-    os.replace(partial, path)
+        json.dump(data, fh, separators=(",", ":"))
+    history_files.publish(partial, Path(path), data)
 
 
 def _marked(path: str) -> bool:

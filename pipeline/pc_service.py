@@ -34,9 +34,10 @@ import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, history_files, service_health, table_install
+from pipeline import child_process, destinations, game_paths, history_files, ownership, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline.generated import write_atomic
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
@@ -860,8 +861,8 @@ def write_pid(name: str, pid: int) -> None:
 
 
 def end_stale(name: str, what: str) -> bool:
-    """Stop the process named in WORK/name (a previous service or its watcher) with its child processes, if it
-    still runs as Python and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
+    """Stop the process named in WORK/name (a previous service, its watcher or a process that keeps publish.lock) with its
+    child processes, if it still runs as Python or PowerShell and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
     start ends the service and watcher it left. False when it still runs afterwards."""
     try:
         pid = int((WORK / name).read_text(encoding="ascii"))
@@ -873,7 +874,7 @@ def end_stale(name: str, what: str) -> bool:
     def runs() -> bool:
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                                 text=True, creationflags=NO_WINDOW, timeout=60).stdout
-        return re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE) is not None
+        return re.match(r'^"(pythonw?|powershell|pwsh)\.exe"', listed.strip(), re.IGNORECASE) is not None
     try:
         if runs():
             kill_tree(pid)
@@ -894,13 +895,29 @@ def prepare_history() -> bool:
     (history_files.py). False while a build runs, which may be the last one of that version."""
     try:
         with checkout_lock(WORK):
-            for line in history_files.prepare(WORK):
+            for line in history_files.prepare(WORK, last_resort=True):
                 note(line)
     except RefreshBusy:
         return False
     except Exception as exc:        # history_files.guard() still keeps what this code can't use
         note(f"Could not prepare the recorded histories ({type(exc).__name__}): {exc}")
     return True
+
+
+def claim() -> None:
+    """Make this checkout the owner of the shared results (locations.publisher): the scheduled task runs its service, so
+    no installed version may publish or start, also one whose process is still there. Raises OSError when a process that
+    is publishing now can neither finish nor be ended; the supervisor then tries again."""
+    for last in (False, True):
+        try:
+            with ownership.changing():
+                write_atomic(WORK / locations.STOPPED, "The checkout's own service runs; the launcher removes this file.\n")
+                (WORK / locations.PUBLISHER).unlink(missing_ok=True)
+            return
+        except ownership.Busy:
+            if last:
+                raise
+            end_stale(ownership.LOCK, "publishing process")
 
 
 def serve(update_code: bool = True) -> int:
@@ -911,8 +928,9 @@ def serve(update_code: bool = True) -> int:
     lower_priority()
     note("Service started.")
     end_stale("service.pid", "service")
-    write_pid("service.pid", os.getpid())
     end_stale("watcher.pid", "watcher")
+    claim()
+    write_pid("service.pid", os.getpid())
     sv = saved_variables()
     dest = table_install.addon_dir(sv)
     state = load_state()
@@ -951,7 +969,9 @@ def serve(update_code: bool = True) -> int:
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
     """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
     after a RESTART for new code, after CRASH_WAIT_S otherwise. Only this loop stays on the code it started with,
-    so it is kept small. The child ends a service left by an earlier supervisor (service.pid)."""
+    so it is kept small. The child ends a service left by an earlier supervisor (service.pid) and claims the PC. Returns
+    when the launcher has claimed it since, because the task then runs the installed versions."""
+    claimed = False
     while True:
         try:
             code = subprocess.run([PY, str(ROOT / "pipeline" / "fpl_service.py"), "--child", *args], cwd=ROOT,
@@ -961,4 +981,8 @@ def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> No
             note(f"Cannot start the service: {exc}")
         if code != RESTART:
             note(f"Service stopped with exit code {code}; starting it again in {CRASH_WAIT_S} s.")
+            claimed = claimed or (WORK / locations.STOPPED).exists()
             wait(CRASH_WAIT_S)
+            if claimed and not (WORK / locations.STOPPED).exists():
+                note("The installed versions run now; this service ended.")
+                return

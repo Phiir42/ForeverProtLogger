@@ -3,6 +3,7 @@
 The ScheduledTasks commands are replaced by functions that keep one task in a JSON file and start its real command, so
 no test touches the computer's own tasks. The checkout is a temporary one whose old service, launcher and
 version_setup.py are stand-ins; tests/test_versions.py and test_version_service.py cover the real ones."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -19,25 +20,48 @@ import venv
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
-# Both services record their process number, as the real ones do, and then wait.
-SERVICE = """import sys, time, os
+# Both services end the one before, claim the PC and record their process number, as the real ones do, and then wait.
+END = """import os, signal, subprocess, sys, time
 from pathlib import Path
+def end(work):
+    try:
+        pid = int((work / "service.pid").read_text())
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+"""
+SERVICE = END + """
+if "--help" in sys.argv:
+    sys.exit()
 work = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+if (work / "fails").exists():
+    sys.exit(1)
+end(work)
+(work / "versions-stopped").write_text("")
+(work / "publisher").unlink(missing_ok=True)
 (work / "service.pid").write_text(str(os.getpid()))
 with (work / "started.txt").open("a") as out:
     out.write(str(os.getpid()) + "\\n")
 time.sleep(60)
 """
-LAUNCHER = """import json, os, sys, time
-from pathlib import Path
+LAUNCHER = END + """
+import json
 base = Path(sys.argv[1])
 work = Path(json.loads((base / "settings.json").read_text())["home"]) / "inputs" / "auto"
+end(work)
+(work / "publisher").unlink(missing_ok=True)
+(work / "versions-stopped").unlink(missing_ok=True)
 (work / "service.pid").write_text(str(os.getpid()))
+if (base / "unconfirmed").exists():     # its version fails, and it goes on with the checkout's service
+    time.sleep(1)
+    sys.exit(subprocess.run([sys.executable, str(work.parents[1] / "pipeline" / "fpl_service.py")]).returncode)
 with (work / "started.txt").open("a") as out:
     out.write(str(os.getpid()) + "\\n")
-if not (base / "unconfirmed").exists():
-    (work / "publisher").write_text("0001-x")
-    (base / "up").write_text(str(os.getpid()))
+(work / "publisher").write_text("0001-x")
+(base / "up").write_text(str(os.getpid()))
 time.sleep(60)
 """
 SETUP = """import argparse, json, shutil, sys
@@ -62,6 +86,17 @@ SCHEDULER = """
 $store = $env:FPL_TEST_TASK
 function Read-Task { if (Test-Path -LiteralPath $store) { Get-Content -Raw -LiteralPath $store | ConvertFrom-Json } }
 function Write-Task($t) { $t | ConvertTo-Json | Set-Content -LiteralPath $store }
+# FPL_TEST_FAULT is "<number>:<kind>": the command with that number is refused, or the installer is ended just before or
+# after it.
+function Step($name, [scriptblock]$do) {
+    Add-Content -LiteralPath "$store.steps" -Value $name
+    $n, $kind = "$env:FPL_TEST_FAULT" -split ':'
+    $now = "$(@(Get-Content -LiteralPath "$store.steps").Count)" -eq $n
+    if ($now -and $kind -eq 'refused') { throw "refused: $name" }
+    if ($now -and $kind -eq 'before') { [Environment]::Exit(99) }
+    & $do
+    if ($now -and $kind -eq 'after') { [Environment]::Exit(99) }
+}
 function Get-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($t) {
@@ -77,19 +112,18 @@ function New-ScheduledTaskSettingsSet { param([switch]$AllowStartIfOnBatteries, 
     $ExecutionTimeLimit, $MultipleInstances, $Priority, $RestartCount, $RestartInterval, [switch]$StartWhenAvailable)
     'new settings' }
 function Export-ScheduledTask { param($TaskName) $t = Read-Task; $t.id = $null; $t | ConvertTo-Json }
-# If the PC went off right after a task was registered, that task must be able to run.
-function Test-Order { "$(Test-Path -LiteralPath $env:FPL_TEST_STOPPED)" | Add-Content -LiteralPath "$store.order" }
 function Set-ScheduledTask { param($TaskName, $Action)
-    Test-Order
-    $t = Read-Task; $t.execute = $Action.execute; $t.argument = $Action.argument; Write-Task $t }
+    Step 'set' { $t = Read-Task; $t.execute = $Action.execute; $t.argument = $Action.argument; Write-Task $t } }
 function Register-ScheduledTask { param($TaskName, $Xml, $Action, $Trigger, $Settings, $Description, [switch]$Force)
-    Test-Order
-    if ($Xml) { Write-Task ($Xml | ConvertFrom-Json) }
-    else { Write-Task ([pscustomobject]@{ execute = $Action.execute; argument = $Action.argument; keep = $Settings; id = $null }) } }
+    Step 'register' {
+        if ($Xml) { Write-Task ($Xml | ConvertFrom-Json) }
+        else { Write-Task ([pscustomobject]@{ execute = $Action.execute; argument = $Action.argument; keep = $Settings; id = $null }) } } }
 function Stop-ScheduledTask { param($TaskName)
-    $t = Read-Task
-    if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } }
-function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Remove-Item -LiteralPath $store }
+    Step 'stop' {
+        $t = Read-Task
+        if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } } }
+function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm)
+    Step 'unregister' { Remove-Item -LiteralPath $store } }
 # Which processes can't be ended: 'all', or the ones there once the new service is 'started'.
 function Lock-Processes {
     function global:Stop-Process { param($Id, [switch]$Force) }
@@ -99,6 +133,7 @@ if ($env:FPL_TEST_KEEP -eq 'all') { Lock-Processes }
 function Start-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
+    Step 'start' { }
     $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
     Write-Task $t
     if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } }
@@ -157,7 +192,7 @@ class InstallRefreshTask(unittest.TestCase):
     def saved(self):
         return json.loads(self.task.read_text(encoding="utf-8-sig"))
 
-    def install(self, *args, broken=False, wait=30, trial=True, keep=""):
+    def install(self, *args, broken=False, wait=30, trial=True, keep="", fault=""):
         where = f"-ServiceDir '{self.base}' -Name trial -Within '{self.tmp}'" if trial else ""
         script = self.tmp / "run.ps1"
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
@@ -166,15 +201,13 @@ class InstallRefreshTask(unittest.TestCase):
         # Without this folder Windows PowerShell writes its cache into the working folder.
         (self.tmp / "profile" / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task),
-               "FPL_TEST_STOPPED": str(self.work / "versions-stopped"), "FPL_TEST_KEEP": keep,
+               "FPL_TEST_KEEP": keep, "FPL_TEST_FAULT": fault,
                "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.tmp,
                                   timeout=120).returncode
             out.seek(0)
-            order = Path(f"{self.task}.order")
-            self.assertNotIn("True", order.read_text(encoding="utf-8-sig") if order.exists() else "")
             return code, plain(out.read())
 
     def running(self):
@@ -260,6 +293,7 @@ class InstallRefreshTask(unittest.TestCase):
     def test_a_launcher_that_does_not_work_brings_the_old_task_back(self):
         for confirmed, keep in ((True, ""), (False, ""), (False, "started")):
             with self.subTest(confirmed=confirmed, keep=keep):
+                self.setUp()            # a process that one case leaves must not take part in the next
                 self.start_old()
                 self.base.mkdir(parents=True, exist_ok=True)
                 if not confirmed:
@@ -275,13 +309,113 @@ class InstallRefreshTask(unittest.TestCase):
     def test_a_failed_return_leaves_the_versions_running(self):
         self.start_old()
         self.assertEqual(self.install()[0], 0)
-        self.service.write_text("raise SystemExit(1)", encoding="utf-8")
+        with self.subTest("a service that doesn't load"):
+            self.service.write_text("import no_such_module", encoding="utf-8")
+            running = self.saved()["id"]
+            code, said = self.install("-Rollback")
+            self.assertNotEqual(code, 0)
+            self.assertIn(plain("Nothing was changed"), said)
+            self.assertEqual(self.saved()["id"], running)
+        self.service.write_text(SERVICE, encoding="utf-8")
+        (self.work / "fails").write_text("")
         code, said = self.install("-Rollback", wait=20 if os.name == "nt" else 6)
         self.assertNotEqual(code, 0)
         self.assertIn(plain("is running again"), said)
         self.assertIn("service_launcher", self.running()["argument"])
         self.assertFalse((self.work / "versions-stopped").exists())
         self.assertTrue((self.work / "publisher").exists())
+
+    def alive(self):
+        """The numbers of the service processes that still run."""
+        started = self.work / "started.txt"
+        found = [int(pid) for pid in started.read_text().split()] if started.exists() else []
+        if os.name == "nt":
+            listed = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+            return [pid for pid in found if f'","{pid}","' in listed]
+        return [pid for pid in found if Path(f"/proc/{pid}/stat").exists()
+                and Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"]
+
+    def one_service(self, note):
+        """Exactly one service runs, and it owns the results: the one of the task that is registered."""
+        versions = "service_launcher" in self.saved()["argument"] and not (self.base / "unconfirmed").exists()
+        for _ in range(100):
+            owner = (self.work / "publisher").exists(), (self.work / "versions-stopped").exists()
+            if len(self.alive()) == 1 and owner == (versions, not versions):
+                break
+            time.sleep(0.2)
+        self.assertEqual((len(self.alive()), owner), (1, (versions, not versions)), note)
+
+    def logon(self):
+        """Start the registered task when it doesn't run, as Windows does at the next logon."""
+        task = self.saved()
+        if task["id"] not in self.alive():
+            import shlex
+            args = [a.strip('"') for a in shlex.split(task["argument"], posix=False)]
+            process = subprocess.Popen([task["execute"], *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
+            self.addCleanup(process.wait, 30)
+            self.addCleanup(process.kill)
+            threading.Thread(target=process.wait, daemon=True).start()
+
+    def test_one_service_is_left_after_a_fault_at_every_step(self):
+        """Each command of the task scheduler is refused once, and the installer is ended before and after it, during a move,
+        a move whose service doesn't start, a return, a return to a service that doesn't start and a removal. When the
+        installer goes on, a service runs at its end. When it was ended, one runs after the next logon. Then another move
+        works. Each case has its own folder, so that a process one case leaves can't take part in another."""
+        slow = 30 if os.name == "nt" else 8
+        cases = {"move": 3, "failed move": 6, "return": 3, "failed return": 6, "removal": 2}
+        every = [(case, step, kind) for case, steps in cases.items() for step in range(1, steps + 1)
+                 for kind in ("refused", "before", "after")]
+        if not os.environ.get("FPL_ALL_FAULTS"):
+            every = [e for e in every if e[2] != "before" and (e[0] in ("return", "removal") or e[2] == "refused" and e[1] < 4)]
+
+        def run(case, step, kind):
+            test = InstallRefreshTask("start_old")
+            test.setUp()
+            try:
+                test.start_old()
+                note = f"{case}, step {step} {kind}"
+                if case in ("move", "failed move"):
+                    (test.base).mkdir(parents=True, exist_ok=True)
+                    first = subprocess.Popen([test.old["execute"], str(test.service)])
+                    test.addCleanup(first.wait, 30)
+                    test.addCleanup(first.kill)
+                    threading.Thread(target=first.wait, daemon=True).start()
+                    test.one_service(note)
+                    test.task.write_text(json.dumps({**test.old, "id": first.pid}), encoding="utf-8")
+                    if case == "failed move":
+                        (test.base / "unconfirmed").write_text("")
+                else:
+                    test.assertEqual(test.install()[0], 0, note)
+                    if case == "failed return":
+                        (test.work / "fails").write_text("")
+                Path(f"{test.task}.steps").unlink(missing_ok=True)
+                args = {"return": ["-Rollback"], "failed return": ["-Rollback"], "removal": ["-Remove"]}.get(case, [])
+                code, said = test.install(*args, wait=slow, fault=f"{step}:{kind}")
+                reached = len(Path(f"{test.task}.steps").read_text(encoding="utf-8-sig").split()) >= step
+                test.assertTrue(reached, f"{note}: only {step - 1} steps")
+                if case == "removal" and not test.task.exists():
+                    test.assertEqual((test.alive(), (test.work / "publisher").exists()), ([], kind != "refused" and code == 99), note)
+                    return
+                if code == 99:
+                    test.logon()
+                # Ended between the two registrations of a return to a service that doesn't run, the installer leaves that
+                # service's task. Nothing publishes, and the next run of the installer mends it.
+                if case == "failed return" and code == 99 and "service_launcher" not in test.saved()["argument"]:
+                    test.assertEqual(test.alive(), [], note)
+                else:
+                    test.one_service(f"{note}: {said}")
+                (test.base / "unconfirmed").unlink(missing_ok=True)
+                (test.work / "fails").unlink(missing_ok=True)
+                again = test.install()
+                test.assertEqual(again[0], 0, f"{note}: then {again[1]}")
+                test.one_service(note)
+            finally:
+                test.doCleanups()
+        with ThreadPoolExecutor(4) as pool:
+            for case, done in [(c, pool.submit(run, *c)) for c in every]:
+                with self.subTest(case=case):
+                    done.result()
 
     def test_nothing_changes_when_the_move_cannot_begin(self):
         self.start_old()

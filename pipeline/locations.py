@@ -5,10 +5,13 @@ is replaced by the next one, so its data lives elsewhere: the file .data-home at
 that holds inputs/ and config/local.yaml. The setting is a file and not an environment variable because a script
 starts others from a different copy of the code (a paired build's sandbox, a worktree), which must not inherit it.
 
-publisher() tells a version whether it is the one that may write results: the service names its version in
-inputs/auto/publisher once the version's start is confirmed. A checkout without .data-home always may.
-While inputs/auto/versions-stopped exists, no version may, and none starts: tools/install-refresh-task.ps1 writes it when
-the task goes back to a checkout's own service, so a version's process that is still there can't publish beside it.
+publisher() tells whether this code may change the shared results (ownership.py). There is one owner at any time:
+
+- the version named in inputs/auto/publisher, which its service writes once the version's start is confirmed;
+- the checkout itself, while no version is named there or while inputs/auto/versions-stopped exists.
+
+Whichever service the scheduled task starts claims the PC: the checkout's service writes versions-stopped, which also
+keeps every version from starting (pc_service.claim), and the launcher removes it (service_launcher.claim).
 
 This module uses only the standard library and imports nothing from the checkout."""
 from pathlib import Path
@@ -38,13 +41,15 @@ WORK = INPUTS / "auto"
 LOCAL = HOME / "config" / "local.yaml"
 
 
-def publisher(code: Path = CODE) -> bool:
-    """True when the code in `code` may write results: tables, the addon, history and paired files."""
-    if not (code / HOME_FILE).exists():
-        return True
+def publisher(code: Path | None = None) -> bool:
+    """True when the code in `code`, by default this code, may write results: tables, the addon, history and paired files."""
+    code = code or CODE
     try:
         work = home(code) / "inputs" / "auto"
-        return not (work / STOPPED).exists() and (work / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
+        stopped = (work / STOPPED).exists()
+        if not (code / HOME_FILE).exists():
+            return stopped or not (work / PUBLISHER).exists()
+        return not stopped and (work / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
     except (OSError, ValueError):
         return False
 

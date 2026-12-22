@@ -7,8 +7,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from pipeline import destinations
-from pipeline.generated import replace
+from pipeline import destinations, ownership
+from pipeline.generated import remove, replace
 
 
 FileVersion = tuple[int, int, int]
@@ -55,7 +55,17 @@ def toc_entries(sv: str | Path) -> set[str] | None:
 @contextmanager
 def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
             restore_errors: list[str] | None = None) -> Iterator[None]:
-    """Keep the old files until every destination has accepted the same build."""
+    """Keep the old files until every destination has accepted the same build. The right to publish is held until the
+    caller's block ends, so another version can't take over between two files, or before a failed group is restored."""
+    files = list(files)
+    with ownership.permit(*(dest / src.name for src in files)):
+        with _publish(files, dest, verify, restore_errors):
+            yield
+
+
+@contextmanager
+def _publish(files: list[Path], dest: Path, verify: Callable[[], None],
+             restore_errors: list[str] | None) -> Iterator[None]:
     errors: list[str] = [] if restore_errors is None else restore_errors
     retained: set[Path] = set()
 
@@ -71,7 +81,7 @@ def publish(files: Iterable[Path], dest: Path, verify: Callable[[], None],
         try:
             if backup is None:
                 if current == version:
-                    target.unlink(missing_ok=True)
+                    remove(target)
             else:
                 retained.add(backup)
                 if current is None:

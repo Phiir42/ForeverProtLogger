@@ -46,6 +46,32 @@ if ($live -and (Get-Full $live.home) -ne (Get-Full $dataHome)) {
     $game = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $liveRecord.addon))
     if (Test-Inside $Destination $game) { throw "$Destination belongs to the PC's real installation in $($live.home)." }
 }
+# The rule of pipeline\ownership.py: hold publish.lock and check who may publish while the installed files are replaced.
+# The service that started this script can be gone by then, and another version can have taken over. Only a folder that
+# belongs to an installation has an owner.
+$owned = $record -or $dataHome -ne $repo -or ($live -and (Get-Full $live.home) -eq (Get-Full $dataHome))
+function Lock-Results {
+    $file = [IO.File]::Open((Join-Path $dataHome 'inputs/auto/publish.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+    for ($i = 0; ; $i++) {
+        try { $file.Lock(1024, 1); break } catch {
+            if ($i -ge 300) { $file.Dispose(); throw 'Another process has been publishing for 30 s. Nothing was copied.' }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    $text = [Text.Encoding]::ASCII.GetBytes("$PID".PadRight(20))
+    $file.Write($text, 0, $text.Length)
+    $file.Flush()
+    return $file
+}
+function Test-Owner {
+    $auto = Join-Path $dataHome 'inputs/auto'
+    $stopped = Test-Path -LiteralPath (Join-Path $auto 'versions-stopped')
+    $named = Join-Path $auto 'publisher'
+    if ($dataHome -eq $repo) { return $stopped -or -not (Test-Path -LiteralPath $named) }
+    if ($stopped -or -not (Test-Path -LiteralPath $named)) { return $false }
+    return [IO.File]::ReadAllText($named).Trim() -eq (Split-Path -Leaf (Split-Path -Parent $repo))
+}
+
 if (-not $Inputs) { $Inputs = Join-Path $repo 'inputs' }
 if ($PSBoundParameters.ContainsKey('ScoreData')) {
     if (-not (Test-Path -LiteralPath $ScoreData -PathType Leaf)) { throw "Score file does not exist: $ScoreData" }
@@ -102,8 +128,14 @@ if ($build) {
     $manifest = [regex]::Replace($manifest, '(?m)^## X-Build:.*\r?\n?', '')
     $manifest = [regex]::Replace($manifest, '(?m)^(## Version:[^\r\n]*)', "`$1$([Environment]::NewLine)## X-Build: $build")
 }
-$staging = Join-Path $Destination '.deploy-staging'
-if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+# Each run has its own staging folder, because one that a stopped service left can still be copying.
+$staging = Join-Path $Destination ".deploy-staging-$PID"
+Get-ChildItem -LiteralPath $Destination -Directory -Force -Filter '.deploy-staging*' | ForEach-Object {
+    $id = $_.Name -replace '^\D*', ''
+    if ($_.FullName -eq $staging -or -not $id -or -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 $null = New-Item -ItemType Directory -Path $staging
 try {
     $copies = @()
@@ -130,10 +162,16 @@ try {
     }
     foreach ($copy in $copies) { Copy-Item -LiteralPath $copy[0] -Destination (Join-Path $staging $copy[1]) -Force }
     [IO.File]::WriteAllText((Join-Path $staging $manifestName), $manifest, [Text.UTF8Encoding]::new($false))
-    foreach ($copy in $copies) {
-        Move-Item -LiteralPath (Join-Path $staging $copy[1]) -Destination (Join-Path $Destination $copy[1]) -Force
+    $lock = if ($owned) { Lock-Results }
+    try {
+        if ($owned -and -not (Test-Owner)) { throw 'Another installed version publishes results now. Nothing was copied.' }
+        foreach ($copy in $copies) {
+            Move-Item -LiteralPath (Join-Path $staging $copy[1]) -Destination (Join-Path $Destination $copy[1]) -Force
+        }
+        Move-Item -LiteralPath (Join-Path $staging $manifestName) -Destination (Join-Path $Destination $manifestName) -Force
+    } finally {
+        if ($lock) { $lock.Dispose() }
     }
-    Move-Item -LiteralPath (Join-Path $staging $manifestName) -Destination (Join-Path $Destination $manifestName) -Force
 } finally {
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
 }

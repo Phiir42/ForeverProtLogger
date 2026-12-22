@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, destinations, fpl_logs, locations, table_install
-from pipeline.generated import write_atomic
+from pipeline import build_revision, destinations, fpl_logs, locations, ownership, table_install
+from pipeline.generated import replace, write_atomic
 
 
 def canonical(data):
@@ -47,12 +47,13 @@ class Exchange:
             old = self.read(name).get("files", {})
         except FileNotFoundError:
             old = {}
-        write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
         keep = {self.path(item) for item in data.get("files", {}).values()}
-        for item in old.values():
-            path = self.path(item)
-            if path not in keep:
-                path.unlink(missing_ok=True)
+        with ownership.owned():
+            write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
+            for item in old.values():
+                path = self.path(item)
+                if path not in keep:
+                    path.unlink(missing_ok=True)
 
     def read(self, name):
         signature, data = json.loads((self.root / (name + ".json")).read_text(encoding="utf-8"))
@@ -96,7 +97,8 @@ class Exchange:
             item = dict(sha=checksum.hexdigest(), size=version[1], time=version[0], group=group)
             target = self.path(item)
             if not target.exists():
-                os.replace(part, target)
+                with ownership.owned():
+                    os.replace(part, target)
         self.cache[source, group] = (version, item)
         return item
 
@@ -115,7 +117,7 @@ class Exchange:
             if part.stat().st_size != item["size"] or digest(part) != item["sha"]:
                 raise ValueError("Incomplete transfer")
             os.utime(part, ns=(item["time"], item["time"]))
-            os.replace(part, dest)
+            replace(part, dest)
 
 
 SAVE = "ForeverProtLogger.lua"
@@ -421,7 +423,7 @@ def build(box, request, root, workers, verify):
     verify()
     if request.get("reports_only"):
         # Only the report readers see this input. A full build must produce its own RotationData.lua.
-        os.replace(work / PRIOR, work / "RotationData.lua")
+        replace(work / PRIOR, work / "RotationData.lua")
         report(box, request, sandbox, workers, verify)
         write_atomic(sandbox / "job.txt", identity["job"])
         return

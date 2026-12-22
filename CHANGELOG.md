@@ -18,7 +18,10 @@
   or the addon; one whose watcher fails later is replaced by the version before it (`pipeline/versions.py`,
   `version_service.py`, `service_launcher.py`).
 - Recorded histories are not overwritten by code with an older file format, and each format change keeps a copy, so
-  sessions whose logs are gone survive a return to an earlier version (`pipeline/history_files.py`).
+  sessions whose logs are gone survive a return to an earlier version (`pipeline/history_files.py`). Only entries that
+  the readers accept are taken back from a copy (`pipeline/history_readers.py`).
+- Shared results have one owner at a time, and the right to change them is checked while each file is replaced
+  (`pipeline/ownership.py`). A table build started by hand in the checkout stops while an installed version publishes.
 - The step cache compares code files by content and names no code folder, so versions in different folders share
   results only when their code and inputs are equal.
 - An installation writes only to the addon and paired folders it was set up for, and a trial installation only inside

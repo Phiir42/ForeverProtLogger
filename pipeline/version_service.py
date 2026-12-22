@@ -28,7 +28,7 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import destinations, history_files, locations, service_health, table_install, version_marks, versions
+from pipeline import destinations, history_files, locations, ownership, service_health, table_install, version_marks, versions
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
@@ -266,10 +266,11 @@ class Updates:
 
 def take_over() -> bool:
     """Bring the history files to this version's format and name this version the publisher. No build can run
-    meanwhile, so none sees the one without the other. False while another process holds the refresh lock, and after the
-    installer stopped the versions."""
+    meanwhile, so none sees the one without the other, and no process of the version before can write any more
+    (ownership.py). False while another process holds one of the two locks, and after the checkout's service claimed the
+    PC."""
     try:
-        with checkout_lock(WORK):
+        with checkout_lock(WORK), ownership.changing():
             if (WORK / locations.STOPPED).exists():
                 return False
             for line in history_files.prepare(WORK):
@@ -278,6 +279,10 @@ def take_over() -> bool:
                 write_atomic(WORK / locations.PUBLISHER, VERSION.name)
         return True
     except RefreshBusy:
+        return False
+    except ownership.Busy as exc:
+        note(f"Cannot take over: {exc}")
+        service.end_stale(ownership.LOCK, "publishing process")
         return False
 
 

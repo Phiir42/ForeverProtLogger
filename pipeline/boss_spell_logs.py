@@ -181,10 +181,7 @@ def scan(logs, me, out):
         changed = True
     if changed or not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        history_files.guard(path, data)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        history_files.write_json(path, data, json.dumps(data))
     return merged(data)
 
 

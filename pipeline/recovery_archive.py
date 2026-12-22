@@ -23,6 +23,7 @@ from pathlib import Path
 
 from pipeline import fpl_sv
 from pipeline import history_files
+from pipeline.generated import replace
 
 ARCHIVE_NAME = "recovery-archive.json.xz"
 DAMAGED_NAME = "recovery-archive.damaged.json.xz"
@@ -58,13 +59,12 @@ def read(file) -> dict:
 
 
 def _write(file: Path, pulls: dict) -> None:
-    history_files.guard(file, dict(format=FORMAT, pulls=pulls))
     file.parent.mkdir(parents=True, exist_ok=True)
     # Named per process: the background refresh and recovery_report.py may write the same archive.
     partial = file.with_name(f"{file.name}.{os.getpid()}.part")
     with lzma.open(partial, "wt", encoding="utf-8") as fh:
         json.dump(dict(format=FORMAT, pulls=pulls), fh, separators=(",", ":"), sort_keys=True)
-    os.replace(partial, file)
+    history_files.publish(partial, file, dict(format=FORMAT, pulls=pulls))
 
 
 def key(guid, start) -> str:
@@ -129,7 +129,7 @@ def _load(file: Path) -> dict:
     try:
         return read(file)
     except DAMAGE:
-        os.replace(file, file.with_name(DAMAGED_NAME))
+        replace(file, file.with_name(DAMAGED_NAME))
         return {}
 
 

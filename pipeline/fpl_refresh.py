@@ -34,7 +34,7 @@ from pipeline import (build_revision, child_process, defense_observations, desti
                       locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
 from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
-from pipeline.generated import write_atomic
+from pipeline.generated import replace, write_atomic
 from pipeline.run_windows import local, runs, slug
 from pipeline.table_install import FileVersion, drop, file_version
 from pipeline.refresh_types import (Built, Exports, Failures, Generate, Log, LogSignature, PathLike, Run, Snapshot,
@@ -125,7 +125,7 @@ def mark_outdoor(export: PathLike) -> None:
     try:
         data = json.loads(Path(export).read_text(encoding="utf-8"))
         data["selection"]["outdoor"] = True
-        Path(export).write_text(json.dumps(data), encoding="utf-8")
+        write_atomic(Path(export), json.dumps(data))
     except (OSError, ValueError, KeyError, TypeError):
         pass
 
@@ -208,7 +208,7 @@ def pool(exports: list[Path], run_level: int | None, level: int, work: Path | No
             data["selection"]["pooled_zone"] = zones.most_common(1)[0][0]
             data["selection"]["pooled"] = names
             target = Path(path).with_name(Path(path).stem + "_pooled.json")
-            target.write_text(json.dumps(data), encoding="utf-8")
+            write_atomic(target, json.dumps(data))
             out.append(target)
         return out, f"Pooled {len(added)} more near-level pulls: {', '.join(names)}."
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
@@ -313,7 +313,7 @@ def step(log: Log, *args: object, cache: step_cache.StepCache | None = None) -> 
                     result.stderr += f"\nno output written to {final.name}"
         if ok:
             for part, final in outputs:
-                os.replace(part, final)
+                replace(part, final)
         if ok and manifest and cached is not None and key:
             stdout = "\n".join((result.stdout + result.stderr).strip().splitlines()[-3:])
             why = cached.store(key, manifest, outputs, stdout)
@@ -351,7 +351,7 @@ def copy_save(sv: str, version: FileVersion | None) -> str:
     if file_version(sv) != version or partial.stat().st_size != version[1]:
         drop(partial)
         raise SaveChanged("SavedVariables changed while it was copied. Waiting for a stable save.")
-    os.replace(partial, copy)
+    replace(partial, copy)
     return str(copy)
 
 
@@ -689,7 +689,7 @@ def build_tables(sv: str, deploy: bool, refine: bool, build: Path, verify: Calla
         ok = step(log if into is None else into, ROOT / "pipeline" / script, *args, cache=cache)
         verify()
         if ok and publish_as:
-            os.replace(build / publish_as.name, publish_as)
+            replace(build / publish_as.name, publish_as)
         return ok
 
     refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv)

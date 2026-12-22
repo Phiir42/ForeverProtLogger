@@ -26,6 +26,8 @@ import time
 from typing import TypedDict
 from uuid import uuid4
 
+from pipeline.generated import remove, replace
+
 
 VERSION = 2
 # The steps worth keeping: each takes from seconds (the export, kept so that its output and so the later steps'
@@ -84,7 +86,7 @@ def write_bytes(path: str | Path, data: bytes) -> None:
     part = path.with_name(f"{path.name}.{uuid4().hex}.part")
     try:
         part.write_bytes(data)
-        os.replace(part, path)
+        replace(part, path)
     finally:
         part.unlink(missing_ok=True)
 
@@ -271,7 +273,7 @@ class StepCache:
         entries = sorted((self.folder / "entries").glob(f"{script}-*.json"), key=lambda p: p.stat().st_mtime,
                          reverse=True)
         for old in entries[KEEP:]:
-            old.unlink(missing_ok=True)
+            remove(old)
         named: set[str] = set()
         for path in (self.folder / "entries").glob("*.json"):
             try:
@@ -280,7 +282,7 @@ class StepCache:
                 continue
         for blob in (self.folder / "blobs").glob("*"):
             if blob.name not in named and not blob.name.endswith(".part"):
-                blob.unlink(missing_ok=True)
+                remove(blob)
 
     def manifest_path(self) -> Path:
         self.folder.mkdir(parents=True, exist_ok=True)
