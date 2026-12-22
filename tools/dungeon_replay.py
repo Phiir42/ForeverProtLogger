@@ -1,6 +1,6 @@
 """Build a local interactive review from a saved disagreement report.
 
-python -m tools.dungeon_replay [RUN.json] [--trace] [--adaptive STUDY.json]
+python -m tools.dungeon_replay [RUN.json] [--trace] [--party] [--dynamic] [--adaptive STUDY.json]
 """
 import argparse
 from bisect import bisect_right
@@ -111,12 +111,40 @@ def add_trace(pulls, events, me):
             p["events"].append([t, "Enemy death", ""])
 
 
-def trace(data):
+def attach_party(pulls, rows):
+    """Party windows can include other zones and pulls that the disagreement report skipped."""
+    by_key = {}
+    for r in rows:
+        key = (r["index"], datetime.fromisoformat(r["start"]))
+        if key in by_key:
+            raise ValueError("Ambiguous party pull in the native log.")
+        result = select(r, "seconds enemies warnings group_delta_range")
+        for name in ("observed", "model", "alternative"):
+            side = r[name]
+            if side is None:
+                result[name] = None
+                continue
+            summary = select(side, "deaths kills group_damage healer_spent off_tank_swings redirects healer_left")
+            summary["members"] = [select(m, "label low taken healed dealt died") for m in side["members"]]
+            result[name] = summary
+        by_key[key] = result
+    for p in pulls:
+        p["party"] = by_key.get((p["index"], datetime.fromisoformat(p["start"])))
+    if not any(p["party"] for p in pulls):
+        raise ValueError("No party pulls matched this report. Check the log and character.")
+
+
+def native(data, trace, party):
     from pipeline import combatlog_lines, fpl_common, run_predictions
     cfg = fpl_common.load_constants()
     log = run_predictions.log_for(cfg, data["session"])
     if not log:
-        raise ValueError("No native log for this session. Omit --trace to use the saved report alone.")
+        raise ValueError("No native log for this session. Omit --trace and --party to skip the native readings.")
+    if party:
+        from tools.party_sim import viewer_rows
+        attach_party(data["pulls"], viewer_rows(log, cfg))
+    if not trace:
+        return
     stats = dict(bad_lines=0, unexpected_layout=Counter(), events=Counter())
     add_trace(data["pulls"], combatlog_lines.iter_events(log, stats), cfg["character"]["guid"])
     if not any(p["health"] or p["mana"] for p in data["pulls"]):
@@ -146,7 +174,9 @@ def main():
     parser.add_argument("--adaptive", type=Path, help="adaptive_disagreements JSON for the same run")
     parser.add_argument("--trace", action="store_true", help="add readings and events from the local combat log")
     parser.add_argument("--branch-pull", type=int, help="simulate each matching decision separately in this log pull")
-    parser.add_argument("--runs", type=int, default=20, help="trials for --branch-pull, as in disagreement_report")
+    parser.add_argument("--party", action="store_true", help="show group damage and threat recovery per party member")
+    parser.add_argument("--dynamic", action="store_true", help="let enemy deaths change the simulated fight length")
+    parser.add_argument("--runs", type=int, default=20, help="trials for --branch-pull and --dynamic")
     parser.add_argument("--out", type=Path, default=WORK / "replay.html")
     args = parser.parse_args()
     if args.runs < 1:
@@ -159,15 +189,20 @@ def main():
             parser.error("No saved runs. Give the path to a disagreement JSON file.")
         study = json.loads(args.adaptive.read_text(encoding="utf-8")) if args.adaptive else None
         data = prepare(json.loads(path.read_text(encoding="utf-8")), study)
-        if args.branch_pull is not None:
-            from tools import replay_branch
+        if args.branch_pull is not None or args.dynamic or args.trace or args.party:
             from pipeline import fpl_common
             try:
-                replay_branch.branch(data, args.branch_pull, args.runs)
+                if args.branch_pull is not None or args.dynamic:
+                    from tools import replay_branch
+                    lengths = None
+                    if args.dynamic:
+                        from tools import dynamic_fights
+                        lengths = dynamic_fights
+                    replay_branch.branch(data, args.branch_pull, args.runs, lengths=lengths)
+                if args.trace or args.party:
+                    native(data, args.trace, args.party)
             except fpl_common.Stop as exc:
                 parser.error(str(exc))
-        if args.trace:
-            trace(data)
         page = render(data)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(page, encoding="utf-8")

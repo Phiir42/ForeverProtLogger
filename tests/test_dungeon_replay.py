@@ -22,6 +22,20 @@ def run():
 
 
 class Viewer(unittest.TestCase):
+    def test_party_rows_require_the_same_pull_and_keep_only_anonymous_readings(self):
+        p = viewer.prepare(run())["pulls"][0]
+        member = dict(label="You", guid="private", low=0, died=True)
+        data = dict(index=55, start=START, observed=dict(members=[member], source="private", deaths=1),
+                    warnings=["Missing health"], model=None, alternative=None, path="private")
+        other = dict(p, index=56)
+        viewer.attach_party([p, other], [dict(data, start="2026-12-19T01:02:00"), data])
+        self.assertEqual(p["party"]["observed"]["members"], [dict(label="You", low=0, died=True)])
+        self.assertNotIn("private", json.dumps(p["party"]))
+        self.assertIsNone(other["party"])
+        for rows in ([], [dict(data, index=1)], [data, data]):
+            with self.subTest(n=len(rows)), self.assertRaisesRegex(ValueError, "party"):
+                viewer.attach_party([p], rows)
+
     def test_decision_time_and_band_are_independent_of_row_order(self):
         doc = run()
         doc["patterns"].insert(0, dict(doc["patterns"][0], band="Single boss", run={}))

@@ -8,6 +8,22 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Death markers in the party replay, 22 December 2026
+
+The ten pulls in the anonymised Maraudon fixture contain eight `UNIT_DIED` events for one player across
+seven pulls. The player had positive health before and after each event, then cast spells and dealt damage
+in the same pull. The lowest reading was 62.7%. No player had a killing hit, a zero health reading or a
+resurrection. Counting the first marker for each player in each pull would give seven deaths.
+
+The party report counts a player death on a killing hit or when a marker and zero health agree. A marker
+alone produces a warning. The trailing flag was 1 on all eight events. This sample cannot establish what
+that flag means or how often the rule misses deaths with incomplete readings.
+
+To reproduce the pull counts, decompress `tests/fixtures/replay/WoWCombatLog-121426_214428.txt.gz` into
+`inputs/replay.txt` and run `python -m tools.party_sim --details --guid Player-0001-00000001 inputs/replay.txt`.
+The event check used `pipeline.combatlog_lines.iter_events` on the same file and matched each marker to the
+player's advanced health readings and successful casts within the native pull window.
+
 ## What an aura does for the rest of the group, and extra trials near a tie, 22 December 2026
 
 What was measured. The aura check (`pipeline/aura_comparison.py`) adds four effects to the simulated pulls and stops
