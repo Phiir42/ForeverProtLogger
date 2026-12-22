@@ -32,7 +32,7 @@ from pipeline import destinations, history_files, locations, service_health, tab
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
-from pipeline.version_marks import HANDOVER, STEADY_S, UP, marked, only_one, pick, put_mark
+from pipeline.version_marks import HANDOVER, STEADY_S, STOPPED, UP, marked, only_one, pick, put_mark
 
 VERSION = locations.CODE.parent
 WORK = locations.WORK
@@ -266,9 +266,12 @@ class Updates:
 
 def take_over() -> bool:
     """Bring the history files to this version's format and name this version the publisher. No build can run
-    meanwhile, so none sees the one without the other. False while another process holds the refresh lock."""
+    meanwhile, so none sees the one without the other. False while another process holds the refresh lock, and after the
+    installer stopped the versions."""
     try:
         with checkout_lock(WORK):
+            if (WORK / locations.STOPPED).exists():
+                return False
             for line in history_files.prepare(WORK):
                 note(line)
             if not locations.publisher(locations.CODE):
@@ -347,7 +350,8 @@ def attempt(part: Callable[..., None], *args: object) -> None:
 
 
 def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Callable[[float], None] = time.sleep) -> int:
-    """The service after its version is confirmed. Returns HANDOVER when another version should run."""
+    """The service after its version is confirmed. Returns HANDOVER when another version should run,
+    STOPPED when none may."""
     sv = service.saved_variables()
     dest = table_install.addon_dir(sv)
     state = service.load_state(WORK / STATE)
@@ -359,6 +363,9 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
     last_check = float("-inf")
     while True:
         now = time.monotonic()
+        if (WORK / locations.STOPPED).exists():
+            release_builds(WORK)
+            return STOPPED
         if not publishes:
             hold_builds(WORK)
             publishes, since = take_over(), now
@@ -421,6 +428,8 @@ def start(base: Path) -> int:
     settings = versions.load_settings(base)
     if locations.CODE == HOME or not HOME.samefile(settings.home):
         raise NotStarted(f"{locations.HOME_FILE} does not name {settings.home}")
+    if (WORK / locations.STOPPED).exists():
+        return STOPPED
     problem = destinations.service_problem(base)
     if problem:
         raise NotStarted(problem)

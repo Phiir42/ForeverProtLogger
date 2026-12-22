@@ -31,6 +31,7 @@ STEADY_S = 600              # a service or watcher that ran this long did not fa
 AHEAD_S = 60                # a file's time can be a little later than the clock read after it
 SKIP = "FPL_SKIPPED_VERSIONS"   # versions the launcher can't start now, as "name=until" joined by ";"
 HANDOVER = 3                # the service's exit code when another version should run
+STOPPED = 4                 # and when the task no longer runs the versions (locations.STOPPED)
 UP = "up"                   # the service writes its process number to this file once it is confirmed
 
 

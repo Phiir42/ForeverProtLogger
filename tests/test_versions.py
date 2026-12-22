@@ -236,6 +236,12 @@ class Choice(Folder):
             os.utime(two / "marks" / "start-3", (time.time() + ahead,) * 2)
             self.assertEqual(self.pick(), chosen)
 
+    def test_the_launcher_ends_when_the_installer_stopped_the_versions(self):
+        self.version("0001-a", "ready", "confirmed")
+        with self.assertRaises(SystemExit) as end:
+            launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (marks.STOPPED, 0)).once()
+        self.assertEqual(end.exception.code, 0)
+
     def test_a_version_with_damaged_marks_gives_way(self):
         self.version("0001-a", "ready", "confirmed")
         two = self.version("0002-b", "ready", "confirmed")
@@ -322,6 +328,8 @@ class Publisher(Folder):
             self.assertFalse(locations.publisher(code))
         (home / "inputs" / "auto" / locations.PUBLISHER).write_text("0002-b")
         self.assertEqual([locations.publisher(code) for code in (one, two)], [False, True])
+        (home / "inputs" / "auto" / locations.STOPPED).write_text("", encoding="utf-8")
+        self.assertEqual([locations.publisher(code) for code in (two, home)], [False, True])
         (home / "inputs" / "auto" / locations.PUBLISHER).write_bytes(b"\xff\xfe\xff")
         self.assertFalse(locations.publisher(two))
 

@@ -14,7 +14,8 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, SKIP, STEADY_S, UP, marked, only_one, pick, put_mark, starts
+from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, only_one, pick, put_mark, \
+    starts
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -116,6 +117,9 @@ class Launcher:
         except (OSError, ValueError) as exc:        # ValueError: a mark with damaged text
             note(self.base, f"Cannot start {version.name}: {exc}")
             code, lasted = None, 0
+        if code == STOPPED:
+            note(self.base, "The versions were stopped by the installer; the launcher ended.")
+            sys.exit(0)
         if code == HANDOVER:
             self.failures = 0
             if pick(self.base, time.time(), tuple(self.skip)) == version:

@@ -1,14 +1,16 @@
 """Keep recorded history whole when the code that reads it changes its file format, in either direction.
 
 Some sessions exist only in these files: the game deletes old combat logs, and the addon drops old snapshots and pulls.
-Three rules hold them:
+Files keep the format their readers know: a file in an older format, or a damaged one, is left to its reader, which decides
+what it can use. Three rules hold the entries:
 
 - write_json() refuses to replace a file that a newer version of the code wrote, and saves a copy of the old file first
   whenever the new one would hold fewer entries.
 - prepare(), which an installed version runs before it uses the files (versions.py), saves a copy of each file whose
   format differs from its own. An older version then goes back to the last copy in its own format, and the newer file
   is kept. The PC can therefore return to an earlier version at any time.
-- When a version later finds kept copies in its own format, prepare() adds the entries that are missing from its file.
+- When a version later finds kept copies in its own format, prepare() adds the entries that are missing from its file. A
+  copy that can't be joined stays kept.
 
 Copies are in inputs/auto/history-kept and are never deleted by the code. A change to a format here adds a converter for
 every format from READERS_HANDLE_BELOW on to CONVERTERS; without one a new version is not confirmed."""
@@ -56,7 +58,6 @@ READERS_HANDLE_BELOW = {
     "recovery-history.json": 5, "save-copy/recovery-archive.json.xz": 1, "save-copy/snapshot-archive.json.xz": 1,
     "save-copy/text-archive.json.xz": 1,
 }
-LISTS = {"save-copy/snapshot-archive.json.xz"}      # their entries are a list; without a number the file is that list
 Converter = Callable[[dict], dict]
 CONVERTERS: dict[str, dict[int, Converter]] = {}     # {file: {older format: function from the old data to the new}}
 
@@ -76,30 +77,6 @@ def load(path: Path) -> Any:
         raise ValueError(str(exc)) from exc
 
 
-def load_whole(path: Path, name: str) -> Any:
-    """The data of the file at path, which STORES lists under name. ValueError when its readers would stop at it: it can't
-    be parsed, or its entries don't have the shape that every version wrote. A newer format's entries are not judged."""
-    data, store = load(path), STORES[name]
-    number = format_of(data, store)
-    if number > store.format:
-        return data
-    if number == 0 and name in LISTS:
-        groups = [data]
-    elif not isinstance(data, dict):
-        raise ValueError(f"{name} holds no JSON object")
-    elif number == 0 and "value" in store.groups:
-        groups = [data]                             # a text archive without a number holds the kinds themselves
-    else:
-        groups = [data.get(store.groups[0], None if number == store.format else {}),
-                  *(data.get(group, {}) for group in store.groups[1:])]
-    for held in groups:
-        if not isinstance(held, list if name in LISTS else dict):
-            raise ValueError(f"{name} holds no entries where they belong")
-        if not all(isinstance(item, dict) for item in (held.values() if isinstance(held, dict) else held)):
-            raise ValueError(f"{name} holds an entry of the wrong kind")
-    return data
-
-
 def format_of(data: Any, store: Store) -> int:
     """The data's format number, 0 when it has none."""
     found = data.get(store.key) if isinstance(data, dict) else None
@@ -110,7 +87,7 @@ def entries(data: Any, store: Store) -> set[tuple[str, ...]]:
     """The identity of every entry in the file. Snapshots are a list with ids; texts are entries by kind."""
     out: set[tuple[str, ...]] = set()
     for group in store.groups:
-        held = data.get(group) if isinstance(data, dict) else data
+        held = data.get(group) if isinstance(data, dict) else None
         if isinstance(held, list):
             out.update((str(item["id"]),) for item in held if isinstance(item, dict) and "id" in item)
         elif isinstance(held, dict) and group == "value":
@@ -189,17 +166,17 @@ def dump(path: Path, data: dict) -> None:
 
 def guard(path: Path, new: dict) -> None:
     """Before new replaces the history file at path: raise HistoryError when a newer version wrote it, and keep a copy when
-    new lacks some of its entries or it is damaged. OSError when it can't be read, so that a file that is only in
+    new lacks some of its entries or it can't be parsed. OSError when it can't be read, so that a file that is only in
     use now is not replaced by a scan of the logs that are left."""
     path = Path(path)
     name = next((n for n in STORES if Path(n).name == path.name), None)
     if name is None or not path.is_file():
         return
-    store, stored = STORES[name], name
+    store = STORES[name]
     work = path.parent.parent if "/" in name else path.parent
     name = path.relative_to(work).as_posix()
     try:
-        old = load_whole(path, stored)
+        old = load(path)
     except ValueError:
         keep(work, name, "damaged")
         return
@@ -224,9 +201,9 @@ def check(work: Path) -> list[str]:
         if not path.is_file():
             continue
         try:
-            data = load_whole(path, name)
+            data = load(path)
         except ValueError:
-            continue            # prepare() keeps the damaged file and takes it out of the readers' way
+            continue            # guard() keeps the damaged file before it is replaced
         found = format_of(data, store)
         if found > store.format and next(kept_data(work, name, data), None) is None:
             problems.append(f"{name} has the newer format {found} and no copy in format {store.format} was kept")
@@ -240,11 +217,28 @@ def kept_data(work: Path, name: str, data: Any) -> Iterator[tuple[Path, dict]]:
     store = STORES[name]
     for path in copies(work, name, store.format):
         try:
-            found = load_whole(path, name)
+            found = load(path)
         except ValueError:
             continue
         if joinable(found, data, store):
             yield path, found
+
+
+def join_copy(path: Path, copy: Path, store: Store) -> list[str]:
+    """Add the entries that only the kept copy holds to the file. A copy that can't be joined stays where it is and the file
+    goes on as it was: a problem with old entries must not keep the service from starting. Returns lines for the log."""
+    try:
+        data, extra = load(path), load(copy)
+        if not joinable(extra, data, store):
+            return []
+        added = join(data, extra, store)
+        if added:
+            dump(path, data)
+        (copy.parent / JOINED).mkdir(exist_ok=True)
+        replace(copy, copy.parent / JOINED / copy.name)
+    except Exception as exc:
+        return [f"{path.name}: the kept copy {copy.name} was not joined ({type(exc).__name__}: {exc})"]
+    return [f"{path.name}: added {added} entries that only a kept copy held"] if added else []
 
 
 def prepare(work: Path) -> list[str]:
@@ -260,11 +254,8 @@ def prepare(work: Path) -> list[str]:
         if not path.is_file():
             continue
         try:
-            data = load_whole(path, name)
-        except ValueError:              # a reader may stop at it; without a file it scans the logs or the save again
-            keep(work, name, "damaged")
-            path.unlink()
-            done.append(f"{name}: kept a copy of the damaged file and removed it")
+            data = load(path)
+        except ValueError:
             continue
         found = format_of(data, store)
         if found != store.format:
@@ -281,16 +272,7 @@ def prepare(work: Path) -> list[str]:
             data = convert(data)
             dump(path, data)
             done.append(f"{name}: converted format {found} to {store.format}")
-        waiting = []
-        added = 0
-        for copy, extra in kept_data(work, name, data):
+        for copy in list(copies(work, name, store.format)):
             if copy.parent.name != JOINED:
-                added += join(data, extra, store)
-                waiting.append(copy)
-        if added:
-            dump(path, data)
-            done.append(f"{name}: added {added} entries that only a kept copy held")
-        for copy in waiting:
-            (copy.parent / JOINED).mkdir(exist_ok=True)
-            replace(copy, copy.parent / JOINED / copy.name)
+                done += join_copy(path, copy, store)
     return done

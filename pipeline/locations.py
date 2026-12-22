@@ -7,6 +7,8 @@ starts others from a different copy of the code (a paired build's sandbox, a wor
 
 publisher() tells a version whether it is the one that may write results: the service names its version in
 inputs/auto/publisher once the version's start is confirmed. A checkout without .data-home always may.
+While inputs/auto/versions-stopped exists, no version may, and none starts: tools/install-refresh-task.ps1 writes it when
+the task goes back to a checkout's own service, so a version's process that is still there can't publish beside it.
 
 This module uses only the standard library and imports nothing from the checkout."""
 from pathlib import Path
@@ -14,6 +16,7 @@ from pathlib import Path
 CODE = Path(__file__).resolve().parents[1]
 HOME_FILE = ".data-home"
 PUBLISHER = "publisher"
+STOPPED = "versions-stopped"
 
 
 def home(code: Path) -> Path:
@@ -40,7 +43,8 @@ def publisher(code: Path = CODE) -> bool:
     if not (code / HOME_FILE).exists():
         return True
     try:
-        return (home(code) / "inputs" / "auto" / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
+        work = home(code) / "inputs" / "auto"
+        return not (work / STOPPED).exists() and (work / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
     except (OSError, ValueError):
         return False
 

@@ -108,9 +108,18 @@ function Get-Signal([string]$xml) {
     return $pidFile
 }
 
-# A checkout's own code may always publish. With the name of a version left in this file, a build of that version could
-# still publish beside it.
-function Remove-Publisher { Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue }
+# A checkout's own code may always publish. While the file versions-stopped is there, no version may publish or start
+# (pipeline\locations.py), also one whose process could not be ended. The lock keeps a version from taking over meanwhile;
+# without it, because a build runs, the version still stops at its next check of the file.
+$stoppedFile = Join-Path $work 'versions-stopped'
+function Stop-Versions([switch]$Locked) {
+    $held = $null
+    if (-not $Locked) { try { $held = Lock-Checkout } catch { } }
+    try {
+        [IO.File]::WriteAllText($stoppedFile, 'tools/install-refresh-task.ps1 removes this file when the task runs the versions.')
+        Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue
+    } finally { if ($held) { $held.Dispose() } }
+}
 
 $existing = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
 # Run from another checkout, the script would move the task to that one's data.
@@ -127,7 +136,7 @@ if ($existing) {
 if ($Remove) {
     Stop-Present
     Unregister-ScheduledTask -TaskName $Name -Confirm:$false
-    Remove-Publisher
+    Stop-Versions
     Write-Output "Removed the scheduled task '$Name'."
     return
 }
@@ -175,7 +184,7 @@ try {
         [IO.File]::WriteAllText($previousFile, $oldXml, [Text.Encoding]::Unicode)
     }
     Stop-Present
-    if ($Rollback) { Remove-Publisher }
+    if ($Rollback) { Stop-Versions -Locked } else { Remove-Item -LiteralPath $stoppedFile -Force -ErrorAction SilentlyContinue }
 } finally {
     $lock.Dispose()
 }
@@ -190,10 +199,10 @@ try {
 }
 if (-not $started) {
     if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
-    # Whatever is left of the failed service, the previous task comes back. Without the publisher file the versions that
-    # are left may write nothing, and the services of two versions exclude each other by service.lock.
+    # Whatever is left of the failed service, the previous task comes back. The services of two versions exclude each
+    # other by service.lock.
     $left = Stop-Refresh
-    if ("$oldXml" -notmatch 'service_launcher\.py') { Remove-Publisher }
+    if ("$oldXml" -notmatch 'service_launcher\.py') { Stop-Versions } else { Remove-Item -LiteralPath $stoppedFile -Force -ErrorAction SilentlyContinue }
     Register-ScheduledTask -TaskName $Name -Xml $oldXml -Force | Out-Null
     $back = if (Start-Refresh (Get-Signal $oldXml)) { 'is running again' } else { 'is registered again but its service did not start' }
     throw "The new task did not work ($problem). $left The previous task $back. See $work\service.log."

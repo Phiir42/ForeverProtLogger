@@ -187,12 +187,14 @@ class InstallRefreshTask(unittest.TestCase):
         new = self.running()
         self.assertEqual((new["argument"], new["keep"]), (f'-E -s "{launcher}" "{self.base}"', self.old["keep"]))
         self.assertTrue((self.work / "publisher").exists())
+        self.assertFalse((self.work / "versions-stopped").exists())
         code, said = self.install()                     # again: the saved task stays the one before the versions
         self.assertEqual(code, 0, said)
         code, said = self.install("-Rollback")
         self.assertEqual(code, 0, said)
         self.assertEqual(self.running(), self.old)
         self.assertFalse((self.work / "publisher").exists(), "a version's build could still publish")
+        self.assertTrue((self.work / "versions-stopped").exists())
 
     def test_a_trial_and_the_real_installation_are_kept_apart(self):
         self.start_old()
@@ -261,6 +263,18 @@ class InstallRefreshTask(unittest.TestCase):
                 self.assertEqual(plain("could not be ended") in said, bool(keep), said)
                 self.assertEqual(self.running(), self.old)
                 self.assertFalse((self.work / "publisher").exists())
+                self.assertTrue((self.work / "versions-stopped").exists())
+
+    def test_a_failed_return_leaves_the_versions_running(self):
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        self.service.write_text("raise SystemExit(1)", encoding="utf-8")
+        code, said = self.install("-Rollback", wait=20 if os.name == "nt" else 6)
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("is running again"), said)
+        self.assertIn("service_launcher", self.running()["argument"])
+        self.assertFalse((self.work / "versions-stopped").exists())
+        self.assertTrue((self.work / "publisher").exists())
 
     def test_nothing_changes_when_the_move_cannot_begin(self):
         self.start_old()

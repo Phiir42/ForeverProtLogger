@@ -199,6 +199,25 @@ class Service(Folder):
             vs.start(self.base)
         vs.check.assert_not_called()
 
+    def test_a_version_the_installer_stopped_neither_starts_nor_takes_over(self):
+        """The installer restored the earlier task, but could not end this version's service."""
+        (self.version / "code" / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
+        self.assertTrue(vs.take_over())
+        (self.work / locations.STOPPED).write_text("", encoding="utf-8")
+        self.assertFalse(locations.publisher(self.version / "code"))
+        (self.work / locations.PUBLISHER).unlink()
+        self.assertFalse(vs.take_over())
+        self.assertFalse((self.work / locations.PUBLISHER).exists())
+        self.patched((fs, "end_stale", mock.Mock()), (fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")),
+                     (fs, "UsageMeter", mock.Mock()), (vs.service_health, "Heartbeat", mock.Mock()),
+                     (fs, "deploy", mock.Mock()))
+        self.assertEqual(vs.start(self.base), vs.STOPPED)
+        fs.end_stale.assert_not_called()                # it would end the restored service
+        watcher = mock.Mock()
+        self.assertEqual(vs.serve(self.base, versions.load_settings(self.base), watcher), vs.STOPPED)
+        watcher.keep_running.assert_not_called()
+        fs.deploy.assert_not_called()
+
     def test_damaged_state_is_ignored(self):
         path = self.work / vs.STATE
         for text in ("null", "[]", "3", "{", '{"waiting_since": "x", "not_started": 3, "attempts": null}'):
