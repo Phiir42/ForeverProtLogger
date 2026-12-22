@@ -159,7 +159,7 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation prep` | Toggle reminders for carried items out of combat, in any zone or group size. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
-| `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
+| `/fpl rotation eui` | Use EllesmereUI's background, border, font and accent colour on the panel. |
 | `/fpl rotation reset` | Move the panel back to where it started and set the width to Auto. |
 | `/fpl rotation buttons` | Turn the action bar glow on or off. |
 | `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
@@ -478,12 +478,11 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   button's state is `FPLRotationDB.launcher` (`hide`, `minimapPos`). Mock results only, with a stand-in Settings
   API and minimap.
 - **EllesmereUI style** (`/fpl rotation eui`, off by default). EllesmereUI 10.0.9, as installed, exposes its accent
-  colour as `EllesmereUI.ELLESMERE_GREEN` (`r`, `g`, `b`; changed in place when the player picks another accent or
-  theme; the Forever client's default is #DCA77F bronze) and its font through `EllesmereUI.GetFontPath()` and
-  `GetFontOutlineFlag()`. It also has `EllesmereUI.RegAccent` for accent-change callbacks. The panel doesn't
-  use them: it reads the colour and the font on each draw, so a change shows at the next redraw. With the setting on, the header, the next row's number and the aura note's
-  dot take the accent, and every font string takes EllesmereUI's font at its own size. Off, or without EllesmereUI,
-  the panel keeps its gold and the GameFont objects (which EllesmereUI's font replacement may already change).
+  colour as `ELLESMERE_GREEN`, its panel colours as `DARK_BG` and `BORDER_COLOR`, and its font through
+  `GetFontPath()` and `GetFontOutlineFlag()`. The panel reads them on each redraw. The accent colours the
+  suggested action, headings, row numbers, highlight, badge background, inner border and dividers. Ability
+  names keep their brightness difference and warning dots keep their own colours. Each label keeps its size.
+  Switching the style off restores the panel colours and GameFont objects.
   Read from the installed addon's code; mock-tested only.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` defaults to auto. The current number of nameplates on the
   player's threat table selects the profile. Count the target separately if it differs from all counted plates.
