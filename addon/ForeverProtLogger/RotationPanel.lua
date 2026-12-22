@@ -631,7 +631,8 @@ local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
             or "Count unknown"
         st.because = source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "")
         local p = R.pull
-        if p.loose then
+        -- Switching enemies would contradict the instruction to recover this target.
+        if p.loose and R.mode ~= "Recover threat" then
             local now = GetTime()
             local ready
             for _, name in ipairs(JUDGEMENTS) do

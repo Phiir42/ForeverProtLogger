@@ -103,10 +103,19 @@ The addon skips an aura another paladin supplies. Target a living enemy to highl
 With an enemy targeted, a missing Righteous Fury, or one with under 5 minutes left, takes the Next line
 ahead of the opening seal. If a pull starts without it, it stays on the Next line until you cast it.
 
-During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party, a red
-line names an enemy attacking another player and suggests a Judgement to taunt it. This requires a readable
-tanking flag on nameplates, which still needs a dungeon check. If the client hides your casts, the panel
-keeps the priority list and warns you. Use `/fpl rotation reads` to check what the last pull recorded.
+During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party,
+**Recover threat** requires the game to say you are not tanking your target. Positive threat on it confirms
+the loss. With zero or hidden threat the panel needs confirmation that a party member is tanking it. The
+check uses only the current readings. **Save mana** and **Build threat** need the enemy ID to compare threat
+over time.
+
+During recovery the panel suggests Seal of Fury if needed, then Judgement or Swift Judgement when available.
+Survival can still put Holy Shield first. Once recovery ends, a red line can suggest switching to an enemy
+attacking another player. The game must reveal the nameplate's tanking flag and who the enemy is targeting.
+Party and nameplate tanking flags still need verification in a Forever dungeon.
+If the client hides your casts, the panel keeps the priority list and warns you. `/fpl rotation reads` shows
+the last pull's checks. `recovery_without_id` records whether the panel detected a loss from positive threat
+(`player`) or from both tanking flags (`flags`).
 
 ### Prep and talents
 
