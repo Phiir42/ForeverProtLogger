@@ -71,7 +71,7 @@ function Stop-Refresh {
         for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
         if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
             Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
-            throw "The running service (process $id, from $left) could not be ended. The task was not changed."
+            throw "The running service (process $id, from $left) could not be ended. The task '$Name' was left as it is."
         }
     }
 }
