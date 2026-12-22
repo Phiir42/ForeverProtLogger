@@ -70,6 +70,7 @@ The after-run reports, the rotation comparisons and the simulator studies.
 
 - [Interactive replay and adaptive mana comparisons](tools/dungeon-replay.md)
 - [Party simulation and threat recovery](tools/party-sim.md)
+- [Party outcomes across recorded runs](tools/party-validation.md)
 - [Simulated fight lengths](tools/dynamic-fights.md)
 - [Enemy swings and healer pressure](tools/party-threat.md)
 - [Choosing a cooldown from earlier visits](tools/reports.md#choosing-a-cooldown-from-earlier-visits-cooldown_timingpy)

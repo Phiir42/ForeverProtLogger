@@ -40,6 +40,9 @@
   its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
   `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+- Party replays let the last kill end the fight when recorded damage and healing reproduce every enemy death.
+  Healing, utility and attacks share the healer's time and mana, including visible gains. A report
+  compares the estimates with each recorded run and identifies pulls without enough evidence.
 - The offline party simulation compares damage, healing and deaths for each member when you change melee targets
   to recover threat. The fight length study lets the timing of enemy deaths change with your casts.
 - The dungeon replay can show both studies and compare the fight length after changing one decision.
