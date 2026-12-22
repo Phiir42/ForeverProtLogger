@@ -28,7 +28,7 @@ read_globals = {
     "FPLRunReview", "FPLServiceHealth",
     "FPLRotationData", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
     "GetBindingAction", "GetBuildInfo", "GetCursorPosition", "GetInstanceInfo",
-    "GetInventoryItemID", "GetInventoryItemLink", "GetMacroBody", "GetMacroIndexByName",
+    "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemTexture", "GetMacroBody", "GetMacroIndexByName",
     "GetMacroInfo", "GetMacroSpell", "GetNumShapeshiftForms", "GetNumSubgroupMembers",
     "GetShapeshiftFormInfo", "GetSpellBaseCooldown", "GetSpellTexture", "GetTime",
     "GetWeaponEnchantInfo", "InCombatLockdown", "InterfaceOptionsFrame_OpenToCategory",

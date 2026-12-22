@@ -30,6 +30,8 @@ LIVE_CHARACTER = """
 UnitGUID = function(unit) if unit == "player" then return scoreFixture.guid end end
 UnitLevel = function(unit) if unit == "player" then return scoreFixture.level end end
 GetInventoryItemLink = function(_, slot) return scoreFixture.links[slot] end
+-- The icon is there exactly when the fixture wears an item, as on the character pane.
+GetInventoryItemTexture = function(_, slot) return scoreFixture.links[slot] and 136516 or nil end
 GetInventoryItemID = function(_, slot)
     local link = scoreFixture.links[slot]
     return link and tonumber(link:match("item:(%d+)"))

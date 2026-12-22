@@ -303,7 +303,7 @@ Set comparisons use the current number of equipped pieces and apply each known b
 
 The addon records its own checks during normal play (`SelfCheck.lua`, from 0.5.112): a row per login with the
 version and generated tables the client loaded and whether the styled panel attached, the client's blocked-action
-reports and the addon's Lua errors at logout, and on each pull row the panel's refresh time and whether each
+reports, the addon's Lua errors and its worn slot reads at logout (`worn_reads`, `empty_slots`), and on each pull row the panel's refresh time and whether each
 highlighted button still held the highlighted spell. `self_checks.py` compares those rows with the installed addon
 and writes a pass, fail or no data line per check to `inputs\auto\in-game-checks.md`. The refresh runs it on every
 build and names any failure in `last-refresh.md`.

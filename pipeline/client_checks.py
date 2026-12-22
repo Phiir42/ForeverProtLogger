@@ -106,6 +106,30 @@ def _session_checks(sessions, recorder):
     return out
 
 
+def worn_checks(sessions):
+    """Checks of the worn slot reads behind the gear comparisons (ItemEstimate.lua wornSlot): whether every worn item had
+    a readable link, and whether the client's own tooltip agrees that the slots taken as empty are empty."""
+    def total(rows, key):
+        values = (row.get(key) for row in rows)
+        return sum(fpl_sv.saved_num(v) or 0 for v in values if isinstance(v, (int, float, str)))
+
+    reads = [s["worn_reads"] for s in sessions if isinstance(s.get("worn_reads"), dict)]
+    kinds = {k: total(reads, k) for k in ("item", "empty", "late", "icon", "hidden", "unparsed", "combat", "recovered")}
+    missing = kinds["late"] + kinds["icon"] + kinds["hidden"] + kinds["unparsed"]
+    longest = max((fpl_sv.saved_num(r.get("wait")) or 0 for r in reads if isinstance(r.get("wait"), (int, float, str))),
+                  default=0)
+    out = [("Worn items readable", "no data" if not kinds["item"] + missing else "fail" if total(reads, "open") else "pass",
+            f"{missing:.0f} of {kinds['item'] + kinds['empty'] + missing:.0f} slot reads without a usable link "
+            f"({kinds['late']:.0f} item ID only, {kinds['icon']:.0f} icon only, {kinds['hidden']:.0f} hidden, "
+            f"{kinds['unparsed']:.0f} unparsed; {kinds['combat']:.0f} in combat), {kinds['recovered']:.0f} slots read again "
+            f"after at most {longest:.0f} s, {total(reads, 'open'):.0f} still unread at logout")]
+    empty = [s["empty_slots"] for s in sessions if isinstance(s.get("empty_slots"), dict)]
+    checked, wrong = total(empty, "checked"), total(empty, "wrong")
+    out.append(("Empty worn slots", "no data" if not checked else "fail" if wrong else "pass",
+                f"{wrong:.0f} of {checked:.0f} slots taken as empty hold an item in the client's tooltip"))
+    return out
+
+
 def _pull_checks(pulls):
     """Checks over the newest pulls with a self-check record: panel errors, refresh time, highlighted button."""
     failed = [p for p in pulls if p.get("error")]
@@ -193,6 +217,7 @@ def checks(db, recorder, installed):
     out.append(("Styled panel attached", "pass" if last.get("view") and not last.get("view_error") else "fail",
                 last.get("view_error") or ("attached" if last.get("view") else "not attached")))
     out += _session_checks(sessions, recorder)
+    out += worn_checks([s for s in sessions if isinstance(s, dict)])
     out += recovery_checks(recorder)
     pulls = [p for p in fpl_sv.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
     if not pulls:

@@ -8,6 +8,14 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Worn slots the game can't name, 22 December 2026
+
+`ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load
+it, read the self-checks "Worn items readable" (how often each kind of missing answer happens, and whether it
+recovers) and "Empty worn slots". If "icon only" counts appear with a slot that really is empty, Forever gives empty
+slots an icon and the icon test in `wornSlot` must go. Not covered: a worn item outside the table whose tooltip is
+loaded except for its spell text is priced without that effect (see "Tooltips without their spell text").
+
 ## Recovery between pulls, 21 December 2026
 
 `Recovery.lua` (addon 0.5.155) and `pipeline/recovery.py` are verified on the mock client only. After the first sessions

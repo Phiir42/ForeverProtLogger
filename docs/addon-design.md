@@ -92,7 +92,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `SnapshotStore.lua`
   (the text archive, slimming of old snapshots and shared sections), `Pulls.lua` (pull windows and threat
   samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl` command). Then `ItemEstimate.lua` (item
-  keys and estimated scores for items outside the score table), `ItemEnchants.lua` (enchant lines in item
+  keys, worn slot reads and estimated scores for items outside the score table), `ItemCompare.lua` (scored items
+  against the gear worn now), `ItemEnchants.lua` (enchant lines in item
   tooltips) and `ItemScores.lua` (item tooltips);
   `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
   `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua` (the rotation logic; `Rotation.lua`
@@ -113,6 +114,9 @@ after the pull (`meter`, see [Pull](#pull)).
   Rotation and panel state use `ns.rotation.R` and `ns.rotationView`. The gear command is `ns.showGear`.
   Options and the launcher use `FPLOptions` and `FPLLauncher`. `ItemScores.lua`
   uses file locals and the helpers `ItemEstimate.lua` puts in `ns.itemEstimate`.
+- `ns.itemEstimate.wornSlot(slot)` is the one reader of worn gear for comparisons. It answers "item", "empty" or
+  "unread". A comparison treats only "empty" as an empty slot. For "unread" it keeps the saved comparison, says so,
+  and makes no upgrade or sale conclusion.
 - No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
 - Secret values: test every value read from the game with `issecretvalue` before any
   arithmetic, comparison, concatenation, `tonumber`, `string.format` or storing.

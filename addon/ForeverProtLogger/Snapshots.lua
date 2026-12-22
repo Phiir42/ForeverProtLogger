@@ -480,6 +480,13 @@ function Snap.equipped()
             if cur ~= nil then r.v_durability = { cur = cur, max = U.clean(d[2]) } end
             list[#list + 1] = r
         end
+        -- The PC reads a slot missing from the list as empty, so a slot that holds an item without a readable link makes
+        -- the snapshot incomplete: it is retried, and the PC keeps using the last complete one. The shirt and tabard
+        -- aren't scored, and an icon alone isn't enough evidence to stop the PC's updates.
+        if slot ~= 4 and slot ~= 19 and ns.itemEstimate then
+            local state, _, _, _, iconOnly = ns.itemEstimate.wornSlot(slot)
+            if state == "unread" and not iconOnly then Snap.retry("equipped slot " .. slot .. ": item not readable") end
+        end
     end
     return list
 end
