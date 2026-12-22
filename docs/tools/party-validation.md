@@ -68,3 +68,19 @@ the pull start, including individual kills in unfinished fights. `member_low_pct
 per participating player per pull, matched by the anonymous label within that pull. `group_low_pct`
 is the lowest percentage among teammates and requires all their minima. Health errors are in percentage
 points. Damage and healing use HP. Healer spending and remaining mana use mana points.
+
+## tools/party_report.py
+
+Read a saved validation JSON file and write a private HTML report with `--out`. Open the file locally.
+It needs no server or internet access. Keep it with the JSON because it includes session times and zones.
+
+```powershell
+python -m tools.party_report inputs\local-comparisons\party\validation.json --out inputs\local-comparisons\party\comparison.html
+```
+
+The table starts with every dungeon run, including runs with missing logs. Choose **All zones** to
+include the other runs. Filter by zone, date, missing records or outcome. The totals above the table
+always cover all dungeon pulls. **Replay accuracy** compares recorded and modeled means and gives
+the mean absolute error. **Melee target change** compares both estimates on verified packs they both
+cleared and shows the mean change per pull. The switch estimate includes pulls with no change of target.
+Group damage excludes you. Each value uses the matched readings for that measure.
