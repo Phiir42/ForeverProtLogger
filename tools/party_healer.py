@@ -23,6 +23,36 @@ def cast_cost(e):
     return value if isfinite(value) and value >= 0 else None
 
 
+def recovery(events, healer, start, pool):
+    """Visible increases in the healer's mana, in pull seconds and mana points."""
+    if not healer or not pool or pool < 0 or not isfinite(pool):
+        return ()
+    previous = paid_at = None
+    gains: dict[float, float] = {}
+    for e, _ in events:
+        success = e.ev == "SPELL_CAST_SUCCESS" and e.src == healer
+        reading = e.adv and e.adv[log.A_GUID] == healer
+        if not success and not reading:
+            continue
+        t = round(e.t - start, 6)
+        if reading:
+            value, cap = mana_reading(e, healer) if len(e.adv) > log.A_POWMAX else (None, None)
+            if cap != pool:
+                value = None
+            # Judgement. Credit only a visible rise, without adding back a cost or
+            # assuming how much regeneration a spend concealed. A changed cap or
+            # unreadable balance leaves no basis for measuring the next increase.
+            if value is not None and previous is not None and value > previous:
+                # Success readings precede payment (parser validation). A later
+                # gain on that timestamp waits one tick of party_battle's clock.
+                when = round(t + .000001, 6) if paid_at == t else t
+                gains[when] = gains.get(when, 0) + (value - previous)
+            previous = value
+        if success:
+            paid_at = t
+    return tuple(gains.items())
+
+
 def payments(events, healer):
     """Debit estimates for every success by this healer, keyed by native event identity."""
     costs, casts, readings, gains = {}, [], [], []

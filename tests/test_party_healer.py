@@ -5,7 +5,7 @@ import unittest
 import checkout_paths  # noqa: F401
 from model.pull_healer import HEALER_GCD
 from pipeline import combatlog_lines as log
-from tools.party_healer import Cast, Schedule, cast_cost, passive_heals, payments, recorded
+from tools.party_healer import Cast, Schedule, cast_cost, passive_heals, payments, recorded, recovery
 
 
 def row(t, event="SPELL_CAST_SUCCESS", spell=1, dst="a", cost=20, mana=100, name="Bolt", src="healer"):
@@ -19,6 +19,46 @@ def row(t, event="SPELL_CAST_SUCCESS", spell=1, dst="a", cost=20, mana=100, name
 
 def native(*events):
     return [(e, False) for e in events]
+
+
+class ManaRecovery(unittest.TestCase):
+    def test_only_visible_increases_after_the_opening_balance(self):
+        events = native(row(10, mana=80, cost=20), row(11, "SPELL_ENERGIZE", mana=75),
+                        row(11.100004, "SWING_DAMAGE", mana=87), row(12, "SWING_DAMAGE", mana=87),
+                        row(13, mana=92, cost=30), row(14, "SWING_DAMAGE", mana=62))
+        self.assertEqual(recovery(events, "healer", 10, 100), ((1.100004, 12), (3, 5)))
+        self.assertEqual(recovery(events, "healer", 10, None), ())
+        self.assertEqual(recovery(events, None, 10, 100), ())
+        self.assertEqual(recovery(events[:1], "healer", 10, 100), ())
+
+    def test_other_actors_and_events_without_readings_do_not_change_the_chain(self):
+        hit = row(4, "SPELL_DAMAGE", dst="healer", src="enemy", mana=40)
+        hit.adv[log.A_GUID] = "healer"
+        events = native(row(1, "SWING_DAMAGE", mana=0), row(2, "SPELL_CAST_START", cost=None),
+                        row(3, "SWING_DAMAGE", src="other", mana=90), hit)
+        self.assertEqual(recovery(events, "healer", 1, 100), ((3, 40),))
+
+    def test_changed_caps_and_invalid_readings_break_the_chain(self):
+        for field, value in ((log.A_POWMAX, "110"), (log.A_POWMAX, "nil"), (log.A_PTYPE, "1"),
+                             (log.A_POW, "nan"), (log.A_POW, "-1"), (log.A_POW, "101"), (log.A_POW, "bad")):
+            with self.subTest(field=field, value=value):
+                broken = row(1, "SWING_DAMAGE", mana=60)
+                broken.adv[field] = value
+                events = native(row(0, "SWING_DAMAGE", mana=30), broken, row(2, "SWING_DAMAGE", mana=75),
+                                row(3, "SWING_DAMAGE", mana=90))
+                self.assertEqual(recovery(events, "healer", 0, 100), ((3, 15),))
+
+    def test_same_time_post_success_gain_cannot_fund_earlier_cast(self):
+        events = native(row(2, "SWING_DAMAGE", mana=10), row(2.119, "SPELL_ENERGIZE", mana=13),
+                        row(2.119, mana=17), row(2.119, "SPELL_ENERGIZE", mana=25),
+                        row(2.119, "SWING_DAMAGE", mana=27), row(2.119001, "SWING_DAMAGE", mana=29))
+        self.assertEqual(recovery(events, "healer", 2, 100), ((.119, 7), (.119001, 12)))
+
+    def test_only_the_healers_success_delays_a_later_reading(self):
+        events = native(row(1, "SWING_DAMAGE", mana=10), row(2, src="other"),
+                        row(2, "SPELL_ENERGIZE", mana=20), row(2, cost=None),
+                        row(2, "SPELL_ENERGIZE", mana=25))
+        self.assertEqual(recovery(events, "healer", 1, 100), ((1, 10), (1.000001, 5)))
 
 
 class LogEvidence(unittest.TestCase):
