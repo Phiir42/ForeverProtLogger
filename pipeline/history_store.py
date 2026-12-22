@@ -408,13 +408,17 @@ PULL_SHAPE = dict(
     supplemental={"*": AMOUNT}, arcs={"*": {"*": "number"}}, lf=dict(n="number", damage=AMOUNT, shield=AMOUNT),
     other_hits=[(SECONDS, AMOUNT)], start="text", index="number", zone="text", profile="text", seconds=SECONDS,
     boss_exclusion="text?", level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS,
-    damage=AMOUNT, threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE])
+    damage=AMOUNT, threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE],
+    ogre_open=("number", SECONDS))
 SCALARS = {"number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
            "text": lambda v: isinstance(v, str), "flag": lambda v: isinstance(v, bool)}
 
 
+MAY_MISS = {"contacts", "ogre_open"}
+
+
 def has_shape(value, shape):
-    """Whether the value has the shape. "contacts" may be missing: rows whose logs were gone when it came have none."""
+    """Whether the value has the shape. MAY_MISS: rows whose logs were gone when it came have none."""
     if isinstance(shape, str):
         return value is None and shape.endswith("?") or SCALARS[shape.removesuffix("?")](value)
     if isinstance(shape, tuple):
@@ -425,7 +429,7 @@ def has_shape(value, shape):
         return False
     if "*" in shape:
         return all(has_shape(v, shape["*"]) for v in value.values())
-    return all(has_shape(value[k], v) if k in value else k == "contacts" for k, v in shape.items())
+    return all(has_shape(value[k], v) if k in value else k in MAY_MISS for k, v in shape.items())
 
 
 def valid(session):

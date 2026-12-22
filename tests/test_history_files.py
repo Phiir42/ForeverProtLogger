@@ -368,7 +368,8 @@ MOB = dict(id=5, unit=0, name="Rat", life=9.5, armor=None, hits=2, damage=80, pe
            level=50, swing_times=[1.0, 3.0], raw=40.5, other=[[2.0, 5]], magic=[], contacts=[1.0])
 ROW = dict(supplemental={}, arcs={"front": {"hit": 1}}, lf=dict(n=0, damage=0, shield=0), other_hits=[[2.0, 5]],
            start="2026-12-14T23:58:34", index=1, zone="Maraudon", profile="Solo", seconds=10.0, boss_exclusion=None, level=50,
-           swings=2, raw=40.5, t0=1.0, t1=11.0, duration_s=10.0, damage=80, threat=300.0, cap=1000, mana=900, end=700, enemies=[MOB])
+           swings=2, raw=40.5, t0=1.0, t1=11.0, duration_s=10.0, damage=80, threat=300.0, cap=1000, mana=900, end=700, enemies=[MOB],
+           ogre_open=[3, 1.5])
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)
@@ -506,7 +507,7 @@ class Entries(Case):
         good = dict(fingerprint=[1], rows=[ROW])
         self.assertTrue(history_store.valid(good))
         older = json.loads(json.dumps(good))
-        del older["rows"][0]["enemies"][0]["contacts"]
+        del older["rows"][0]["enemies"][0]["contacts"], older["rows"][0]["ogre_open"]
         self.assertTrue(history_store.valid(older))
         accepted = []
         for path in places(ROW):
