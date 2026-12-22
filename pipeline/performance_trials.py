@@ -30,8 +30,8 @@ def outcome(result):
 
 def cases(data, db, consts, paths, reference):
     """Use the same sheet, recorded conditions and utility costs as the rotation comparison."""
-    ch = rotation_character.Character(data, db, consts)
-    original = rotation_character.Character(reference, db, consts) if reference else None
+    ch = rotation_character.Character(data, db, consts, "buff_independent")
+    original = rotation_character.Character(reference, db, consts, "buff_independent") if reference else None
     _, rows = pull_replay.prepared_pulls(ch, data, db, consts, paths, formulas=False,
                                              regen_by_pull=True, reference=original)
     spells = recorded_casts.observations.replay_spells(ch.snap)

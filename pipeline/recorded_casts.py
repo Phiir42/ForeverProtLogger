@@ -343,6 +343,7 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
 
 def replay_groups(data, db, consts, reference, formulas, matched, groups, paths, *, errors=None, traces=None):
     """Prepare identical pull replays for both reports. Only the dungeon report accepts partial results."""
+    data = model_modes.historical(data)     # recorded pulls: no buff they didn't have
     snap, _, _ = recordings.saved_character(data, db, consts)
     ref = reference or data
     ref_snap, _, _ = recordings.saved_character(ref, db, consts)

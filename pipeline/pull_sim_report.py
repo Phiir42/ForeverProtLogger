@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--addon-data", help="with --advise: also write the picks as the addon's RotationData.lua")
     ap.add_argument("--values", choices=("formula", "log"), default="formula",
                     help="ability damage from ability_formulas.py or from the export's log values")
-    ap.add_argument("--sheet", choices=("recorded", "buff_independent"), default="recorded",
+    ap.add_argument("--sheet", choices=("recorded", "buff_independent", "planned"), default="recorded",
                     help="the export's character sheet to use")
     ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
                     help="replace a character or fight value of the export, e.g. SP=150 MOB_RAW_HIT=300")

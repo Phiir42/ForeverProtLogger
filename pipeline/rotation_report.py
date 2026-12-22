@@ -30,7 +30,7 @@ def analyze(data: dict, db: dict, consts: dict, paths: list[str] | None, referen
     """Each order sees the same enemies, opening resources, movement and utility casts."""
     snap = data["snapshot"]
     if reference is not None:
-        original = rt.Character(reference, db, consts)
+        original = rt.Character(reference, db, consts, "buff_independent")
 
         def ledger(d: dict) -> set[tuple]:
             return {(p["log"], p["index"], p["start"]) for p in d["per_pull"] if not p.get("skip")}
@@ -38,7 +38,9 @@ def analyze(data: dict, db: dict, consts: dict, paths: list[str] | None, referen
             raise ValueError("The reference export and projected export must use the same pulls")
     if set(data["selection"]["pull_levels"]) != {(reference or data)["snapshot"]["level"]}:
         raise ValueError("Supply --reference-inputs for a sheet at the level of the recorded pulls")
-    ch = rt.Character(data, db, consts)
+    # These are recorded pulls, some of them solo, so they keep the snapshot's own buffs. The in-game orders come
+    # from the cumulative search on the planned character.
+    ch = rt.Character(data, db, consts, "buff_independent")
     matched, prepared = replay.prepared_pulls(ch, data, db, consts, paths, formulas=formulas,
                                               regen_by_pull=True, reference=original if reference else None)
     zone, groups = recordings.encounter_groups(matched, recordings.pooled_zone(data))

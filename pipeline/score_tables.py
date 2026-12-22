@@ -216,7 +216,7 @@ def add_aura_scores(model, scored, fight, windows, learned, measured=None):
 
 def check_resistances(data):
     """An export from before resistances were read has no CHAR RES_<S>: scores would take its resistance as 0."""
-    char = (data.get("CHAR") or {}).get("buff_independent") or {}
+    char = model_modes.planned_char(data)
     if not any(k.startswith("RES_") for k in char):
         raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
 
@@ -337,7 +337,7 @@ def _unbuffed_stats(snap, buffs, mult):
 
 
 def blessing_swaps(snap, data):
-    """Stat changes from the exported self buffs to each learned blessing and to none."""
+    """Stat changes from the planned character's own buffs to each learned blessing and to none."""
     buffs = data.get("buffs") or {}
     mult = (buffs.get("summary") or {}).get("stat_mult_now")
     if not mult or mult <= 0:
@@ -346,7 +346,10 @@ def blessing_swaps(snap, data):
     if not base:
         return {}
     off = {}
-    for buff in buffs.get("kept", []):
+    planned = buffs.get("planned") or {}
+    if planned.get("fortitude"):
+        base["Stamina"] += planned["fortitude"]["effects"]["sta"]      # Kings multiplies it too
+    for buff in planned.get("kept", buffs.get("kept", [])):
         name = buff["name"].removeprefix("Greater ")
         effects = buff.get("effects") or {}
         if name == "Blessing of Kings":
@@ -542,7 +545,7 @@ def _scored_data(data, model, snap, fight, formulas, response):
     scored = data
     if formulas:
         from pipeline.rotation_character import with_formulas
-        state = model_modes.merged(model, data, "buff_independent")[0]
+        state = model_modes.merged(model, data, "planned")[0]
         scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
     if response:
         scored = dict(scored, _block_response=response)

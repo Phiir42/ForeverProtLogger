@@ -8,6 +8,35 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## The planned character's Kings and Fortitude, 22 December 2026
+
+Fault. Scores and advice used the snapshot with only your own buffs. A snapshot saved without your Blessing of Kings
+gave about 9% lower primary stats than the same character saved with it, and Fortitude, which advice assumes, was
+never added. In Sunken Temple (level 54) the median logged maximum health was 6,377 against 4,682 planned.
+
+Rule. `CHAR.planned` (`pipeline/planned_sheet.py`) has your own Kings on, the priest's Fortitude at the rank your pulls
+recorded, and no other group, camp, food, elixir, world or proc buff. Primary stats are rounded down after the
+multiplier, as the client shows them. `CHAR.recorded` and `CHAR.buff_independent` are unchanged, and replays, history
+and solo studies read only those.
+
+Check against logged pulls. The benchmark's 8 Maraudon pulls of 14 December, played by the planned character from
+snapshot 216, which was saved without Kings or Fortitude (`tests/accuracy_benchmark.py`, 20 trials per shape):
+
+| Planned minus logged | Before | After |
+|---|---:|---:|
+| Maximum health | -28.6% | -6.7% |
+| Lowest health | -7.8 points | -1.8 points |
+| Damage taken per second | -0.9% | -1.9% |
+| Threat per second | -18.6% | -15.3% |
+| Damage dealt per second | -15.1% | -11.2% |
+
+The pulls also had Divine Spirit, camp, food, elixirs and Ogre Dominance, which the planned character leaves out on
+purpose, so it stays below them. The snapshot is level 51 and the pulls were level 50. Eight pulls are few, and all have
+5 or more attackers; the other bands have no such check here.
+
+Unchanged. On the fixture the export without its new keys, the replays on the recorded and buff-independent sheets, the
+per-pull residuals and the report's comparison on recorded pulls are byte-identical to master 724d0f5.
+
 ## Heal size when a candidate changes maximum health, 22 December 2026
 
 Fault. The group healer's heals are shares of maximum health. `live_encounters.healed` gave the healer no reference,

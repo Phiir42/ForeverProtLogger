@@ -71,16 +71,16 @@ def with_rate_error(margin, extra):
 
 
 def sheet_value(data, key):
-    """A measured value of the export's buff-independent sheet, or None where the model would use its default."""
-    v = ((data.get("CHAR") or {}).get("buff_independent") or {}).get(key)
+    """A measured value of the export's planned sheet, or None where the model would use its default."""
+    v = model_modes.planned_char(data).get(key)
     return v.get("value") if isinstance(v, dict) else v
 
 
 def encounter_inputs(model_module, data, fight_overrides):
-    """The model inputs for one encounter: the export's buff-independent inputs with the fight overrides applied to
+    """The model inputs for one encounter: the export's planned character with the fight overrides applied to
     the section that has each key, the creature type shares and the item effect rates. Raises ValueError for an
     unknown override."""
-    inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
+    inputs, _, _ = model_modes.merged(model_module, data, "planned")
     if data.get("_event_weights"):
         inputs["event_weights"] = data["_event_weights"]
         # A group with no incoming spell hits has no measured school shares. The whole export's
