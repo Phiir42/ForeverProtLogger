@@ -13,8 +13,9 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import locations, service_launcher as launcher, version_marks as marks, version_setup, versions
+from pipeline import locations, ownership, service_launcher as launcher, version_marks as marks, version_setup, versions
 
+ROOT = Path(__file__).resolve().parents[1]
 CHOICE = """import json, sys
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
@@ -375,6 +376,39 @@ class Publisher(Folder):
             with self.assertRaises(OSError):
                 locations.home(code)
             self.assertFalse(locations.publisher(code))
+
+
+class InstallationTests(unittest.TestCase):
+    @unittest.skipIf((ROOT / locations.HOME_FILE).exists(), "this run is one of a new version")
+    def test_the_tests_that_use_the_data_folder_pass_beside_and_in_a_version_and_leave_it_alone(self):
+        """A version's code names its data folder in a file, which a checkout's doesn't. No version could be installed when
+        these tests fail there, or when one of them takes the folder from the version and stops the tests after it. In a
+        checkout on a PC with installed versions, the folder belongs to one of them."""
+        names = [p.stem for p in sorted((ROOT / "tests").glob("test_*.py"))
+                 if "\nfrom private_home import setUpModule" in p.read_text(encoding="utf-8")]
+        self.assertIn("test_fpl_service", names)
+        names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
+        names.append("test_fpl_service.Update.test_a_rejected_update_is_reported_to_the_game")
+        for installed in (True, False):
+            with self.subTest(installed=installed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                version, home = Path(os.path.realpath(folder)) / "versions" / "0001-a", Path(folder) / "home"
+                (home / "inputs" / "auto").mkdir(parents=True)
+                for part in ("addon", "config", "model", "pipeline", "tests", "tools"):
+                    shutil.copytree(ROOT / part, version / "code" / part,
+                                    ignore=shutil.ignore_patterns("__pycache__", "local.yaml"))
+                scratch = versions.test_home(version, home)
+                if installed:
+                    versions.set_home(version / "code", scratch)
+                else:
+                    shutil.copytree(scratch / "inputs", version / "code" / "inputs")
+                    scratch = version / "code"
+                done = subprocess.run([sys.executable, "-m", "unittest", *(f"tests.{name}" for name in names)],
+                                      cwd=version / "code", capture_output=True, text=True, timeout=600)
+                work = scratch / "inputs" / "auto"
+                left = {p.name for p in work.iterdir()} - {ownership.LOCK}
+                self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+                self.assertEqual(left, {locations.PUBLISHER, "installation.json"})
+                self.assertEqual((work / locations.PUBLISHER).read_text(encoding="utf-8"), version.name)
 
 
 if __name__ == "__main__":

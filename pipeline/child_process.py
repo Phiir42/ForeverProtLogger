@@ -73,3 +73,24 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
             end_tree(proc)
             raise
         return subprocess.CompletedProcess(cmd, code, _read(out), _read(err))
+
+
+def began(pid: int) -> float | None:
+    """When the process with this number began, as a time stamp. None when none has it or it can't be asked."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    times = [wintypes.FILETIME() for _ in range(4)]
+    handle = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, pid))        # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+            return None
+    finally:
+        kernel.CloseHandle(handle)
+    # 100 ns steps since 1601, 11644473600 s before the time stamps' zero
+    return ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600

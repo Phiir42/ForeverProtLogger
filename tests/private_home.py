@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def setUpModule() -> None:
+    if (ROOT / locations.HOME_FILE).exists():       # an installed version, which versions.test_home() gave a folder already
+        return
     home = Path(unittest.enterModuleContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
     work = home / "inputs" / "auto"
     work.mkdir(parents=True)

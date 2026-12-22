@@ -43,9 +43,9 @@ LOCAL = HOME / "config" / "local.yaml"
 
 def publisher(code: Path | None = None) -> bool:
     """True when the code in `code`, by default this code, may write results: tables, the addon, history and paired files."""
-    code = code or CODE
     try:
-        work = home(code) / "inputs" / "auto"
+        work = home(code) / "inputs" / "auto" if code else WORK
+        code = code or CODE
         stopped = (work / STOPPED).exists()
         if not (code / HOME_FILE).exists():
             return stopped or not (work / PUBLISHER).exists()

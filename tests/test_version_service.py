@@ -161,8 +161,8 @@ class Service(Folder):
         self.work.mkdir(parents=True)
         self.version = self.add("0002-bbbbbbbbbbbb", "ready", "confirmed")
         self.patched((vs, "WORK", self.work), (fs, "WORK", self.work), (vs, "HOME", self.home), (vs, "VERSION", self.version),
-                     (locations, "CODE", self.version / "code"),
-                     (locations, "HOME", self.home), (fs, "health", mock.Mock()), (vs, "health", mock.Mock()))
+                     (locations, "CODE", self.version / "code"), (locations, "HOME", self.home), (locations, "WORK", self.work),
+                     (fs, "health", mock.Mock()), (vs, "health", mock.Mock()))
         (self.base / versions.SETTINGS).write_text(json.dumps({"home": str(self.home), "url": "x", "branch": "main"}))
         destinations.record_path(self.home).write_text(json.dumps({"service": str(self.base), "within": [str(self.tmp)]}))
         checkout_lock.pulse(self.work)

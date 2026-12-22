@@ -862,13 +862,17 @@ def write_pid(name: str, pid: int) -> None:
 
 def end_stale(name: str, what: str) -> bool:
     """Stop the process named in WORK/name (a previous service, its watcher or a process that keeps publish.lock) with its
-    child processes, if it still runs as Python or PowerShell and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
-    start ends the service and watcher it left. False when it still runs afterwards."""
+    child processes, if it still runs as Python or PowerShell and isn't this process. Stopping the scheduled task ends
+    only the supervisor, so the next start ends the service and watcher it left. False when it still runs afterwards.
+    Windows gives an ended process's number to a new one, which can be this service's own parent or another program: a
+    process that began after the file was written isn't the one it names. The number in publish.lock is asked for only
+    while that process keeps the file locked, so it is still its own."""
     try:
+        written = (WORK / name).stat().st_mtime
         pid = int((WORK / name).read_text(encoding="ascii"))
     except (OSError, ValueError):
         return True
-    if os.name != "nt" or pid == os.getpid():
+    if os.name != "nt" or pid == os.getpid() or name != ownership.LOCK and (child_process.began(pid) or 0) > written:
         return True
 
     def runs() -> bool:

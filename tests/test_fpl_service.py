@@ -2,15 +2,18 @@
 update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from private_home import setUpModule  # noqa: F401
 from pipeline import pc_service as fs
 from pipeline.checkout_lock import builds_held
 
@@ -610,7 +613,31 @@ class UsageReadings(unittest.TestCase):
         self.assertEqual(notes, ["Usage meter did not start: no python"])
 
 
+@unittest.skipUnless(os.name == "nt", "only Windows gives an ended process's number to a new one at once")
+class StaleProcesses(unittest.TestCase):
+    def test_only_the_process_that_the_file_names_is_ended(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(fs, "WORK", work))
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.assertLess(abs(fs.child_process.began(other.pid) - time.time()), 30)
+        self.assertIsNone(fs.child_process.began(4_000_000_000))
+        file = work / "service.pid"
+        file.write_text(str(other.pid), encoding="ascii")
+        os.utime(file, (time.time() - 3600,) * 2)           # the number of a service that ended an hour ago
+        self.assertTrue(fs.end_stale("service.pid", "service"))
+        self.assertIsNone(other.poll())
+        fs.write_pid("service.pid", other.pid)
+        self.assertTrue(fs.end_stale("service.pid", "service"))
+        self.assertIsNotNone(other.wait(10))
+
+
 class ServiceLoop(unittest.TestCase):
+    def setUp(self):
+        # The real one takes the shared results of the checkout the tests run in from its installed version.
+        self.claim = self.enterContext(mock.patch.object(fs, "claim"))
+
     def serve_once(self, update, prepared=True):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
         notes, kept = [], []
@@ -656,7 +683,7 @@ class ServiceLoop(unittest.TestCase):
         self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger").resolve())])
         self.assertEqual(notes, ["Service started."])
         self.assertEqual(len(kept), 1)
-
+        self.claim.assert_called_once_with()
 
     def test_an_update_to_the_service_code_returns_restart(self):
         stop = mock.Mock()

@@ -22,6 +22,8 @@
   the readers accept are taken back from a copy (`pipeline/history_readers.py`).
 - Shared results have one owner at a time, and the right to change them is checked while each file is replaced
   (`pipeline/ownership.py`). A table build started by hand in the checkout stops while an installed version publishes.
+- The service and the installer end the process named in `service.pid` or `watcher.pid` only when it began before the
+  file was written, because Windows gives the number of an ended process to a new one.
 - The step cache compares code files by content and names no code folder, so versions in different folders share
   results only when their code and inputs are equal.
 - An installation writes only to the addon and paired folders it was set up for, and a trial installation only inside

@@ -26,10 +26,14 @@ from pathlib import Path
 def end(work):
     try:
         pid = int((work / "service.pid").read_text())
-        if os.name == "nt":
+        # Windows gives an ended process's number to a new one, also to this one or the environment's Python that began it.
+        if pid in (os.getpid(), os.getppid()):
+            pass
+        elif os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
         else:
             os.kill(pid, signal.SIGKILL)
+        (work / "service.pid").unlink()
     except (OSError, ValueError):
         pass
 """

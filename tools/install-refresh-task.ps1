@@ -62,10 +62,13 @@ function Stop-Refresh {
         for ($i = 0; $i -lt 30 -and (Get-ScheduledTask -TaskName $Name).State -eq 'Running'; $i++) { Start-Sleep -Seconds 1 }
     }
     foreach ($left in 'service.pid', 'watcher.pid') {
-        $id = "$(Get-Content -LiteralPath (Join-Path $work $left) -ErrorAction SilentlyContinue)"     # "" with no file
+        $file = Get-Item -LiteralPath (Join-Path $work $left) -ErrorAction SilentlyContinue
+        $id = "$(if ($file) { Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue })"
         if ($id -notmatch '^\d+$') { continue }
         $process = Get-Process -Id $id -ErrorAction SilentlyContinue
         if (-not $process -or $process.ProcessName -notmatch '^python') { continue }
+        # A process that began later only has the ended one's number (end_stale in pipeline\pc_service.py).
+        if ($process.StartTime -and $process.StartTime.ToUniversalTime() -gt $file.LastWriteTimeUtc) { continue }
         if ($env:OS -eq 'Windows_NT') { try { taskkill.exe /PID $id /T /F 2>&1 | Out-Null } catch { } }
         else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
         for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
