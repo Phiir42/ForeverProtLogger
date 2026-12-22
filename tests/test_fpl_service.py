@@ -485,8 +485,8 @@ class Update(unittest.TestCase):
         self.index_lock().unlink()
         bad, saved = self.head(), (fs.WORK / "update-state.json").read_text(encoding="utf-8")
         record = json.loads(saved)
-        lost = {k: v for k, v in record.items() if k != "move_back_to"} | {"applying": bad}
-        for text in (saved[:20], "", "null", "[]", json.dumps(lost),
+        lost = {k: v for k, v in record.items() if k != "move_back_to"}      # exactly as saved, less the commit
+        for text in (saved[:20], "", "null", "[]", json.dumps(lost), json.dumps({**record, "packages_before": 5}),
                      *(json.dumps({**record, "move_back_to": value}) for value in (None, False, "", 5))):
             with self.subTest(text=text), mock.patch.object(fs, "end_stale"):
                 run(self.pc, "git", "reset", "-q", "--hard", bad)

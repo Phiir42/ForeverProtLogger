@@ -42,18 +42,24 @@ def read(path: Path) -> dict[str, Any] | None:
         head = found.get("move_back_to")
         if not isinstance(head, str) or not (head == UNKNOWN or re.fullmatch(r"[0-9a-f]{40,64}", head)):
             return None
+    packages = found.get("packages_before")
+    if packages is not None and not (isinstance(packages, list) and all(isinstance(p, str) for p in packages)):
+        return None
     return found
 
 
 def load(work: Path) -> dict[str, Any]:
-    """The update state. A damaged STATE is replaced by its copy; without a copy no update was under way, so it starts
-    empty. When the copy is damaged too, the commit to move back to is UNKNOWN."""
-    state = read(work / STATE)
-    if state is None:
-        state = read(work / UNDO)
-    if state is None:
-        return {"move_back_to": UNKNOWN} if (work / UNDO).exists() else {}
-    return state
+    """The update state. UNDO holds the same record while an update may need undoing and is deleted after STATE is saved
+    without one, so while it exists it decides, whatever a damaged STATE says. If it is left over from an
+    update that was kept, the service moves back once and installs that update again. When neither file is
+    usable the commit to move back to is UNKNOWN; with no UNDO, a damaged STATE starts empty."""
+    if not (work / UNDO).exists():
+        return read(work / STATE) or {}
+    for name in (UNDO, STATE):
+        state = read(work / name)
+        if state and state.get("move_back_to"):
+            return state
+    return {"move_back_to": UNKNOWN}
 
 
 def run(root: Path, command: list[str], limit: float) -> str | None:
