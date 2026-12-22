@@ -289,7 +289,7 @@ def main():
             data = model_modes.load_inputs(args.inputs)
             consts = fpl_common.load_constants()
             db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
+            ch = Character(data, db, consts, "recorded" if args.recorded else "planned",
                            parse_overrides(args.set))
             summary = data["log_summary"]
             mobs = [round(ch.fight["N_MOBS"])] if "N_MOBS" in parse_overrides(args.set) else args.mobs

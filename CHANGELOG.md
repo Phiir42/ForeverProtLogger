@@ -28,6 +28,10 @@
   its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
   `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+- Gear scores, talents and rotation advice plan for a character that always has your own Blessing of Kings and the
+  group priest's Fortitude. Before, a snapshot saved without Kings lowered every primary stat, and Fortitude's health
+  was never counted. Replays of recorded pulls still use only the buffs those pulls had.
+- The accuracy benchmark also plays the planned character against the logged pulls.
 - Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
   longer brings larger heals, which had raised Stamina's measured value by 8% against one attacker and by about two
   thirds against five or more and on single bosses. Other stats and effects score higher against Stamina there.

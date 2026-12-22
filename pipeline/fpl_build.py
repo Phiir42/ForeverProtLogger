@@ -45,6 +45,7 @@ from pipeline.fpl_sv import (
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
 from pipeline import combatlog_lines
 from pipeline import combatlog_pulls
+from pipeline import planned_sheet
 from model import run_rejected
 # ---------------------------------------------------------------------------
 # Model and diff
@@ -537,6 +538,18 @@ def _target_effects(matched, absorbs_read, out):
     return te_check
 
 
+def _sheets(snap, auras, fortitude, consts, conv, items, weapon, armor_reference, out):
+    """(CHAR, buffs, spell power check): the sheet as recorded, with only your own buffs, and as planned."""
+    rec = char_recorded(snap, auras)
+    bi, removed, kept, sp_check, info = buff_independent(rec, auras, consts, conv, items, weapon,
+                                                         armor_reference=armor_reference)
+    planned, planned_buffs = planned_sheet.planned_character(snap, rec, auras, removed, kept, fortitude, consts, conv,
+                                                             items, weapon, armor_reference)
+    print(f"  {planned_sheet.note(planned_buffs)}", file=out)
+    return (dict(recorded=rec, buff_independent=bi, planned=planned),
+            dict(removed=removed, kept=kept, summary=info, planned=planned_buffs), sp_check)
+
+
 def build(args, consts, out=None):
     """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
@@ -558,10 +571,10 @@ def build(args, consts, out=None):
     conv = measure_conversions(snaps, snap, consts, buff_info)
     weapon = main_hand(snap, consts, rp)
     _check_auras_read(snap, snaps, consts, buff_info, weapon)
-    rec = char_recorded(snap, auras)
-    bi, removed, kept, sp_check, bi_info = buff_independent(
-        rec, auras, consts, conv, items, weapon,
-        armor_reference=inspiration_reference(snap, snaps, auras, consts, buff_info))
+    fortitude = planned_sheet.group_fortitude(db, snaps, consts, snap, planned_sheet.newest(snap, sel))
+    chars, buffs, sp_check = _sheets(snap, auras, fortitude, consts, conv, items, weapon,
+                                     inspiration_reference(snap, snaps, auras, consts, buff_info), out)
+    rec, kept = chars["recorded"], buffs["kept"]
     tips = tooltip_series(snaps, snap, consts)
 
     t_from, t_to = sel[0]["start"], max(saved_num(p.get("stop")) or p["start"] for p in sel)
@@ -569,7 +582,7 @@ def build(args, consts, out=None):
     log_pulls, log_meta = parse_logs(logs, consts)
     pairs, rejected, turned_down, matched, no_log = _pair(sel, log_pulls, consts, args.min_mobs)
     spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)
-    _print_selection(snap, snaps, rule, pairs, matched, no_log, bi_info, sheet_note, spanned, log_meta, out)
+    _print_selection(snap, snaps, rule, pairs, matched, no_log, buffs["summary"], sheet_note, spanned, log_meta, out)
     if not matched:
         raise RejectedRun("none of the selected pulls is in a combat log (logging was off?), so FIGHT and ASSUMPTIONS "
                           f"can't be measured.{earlier_snapshot_hint(db, snaps, snap, args, consts)}")
@@ -611,9 +624,10 @@ def build(args, consts, out=None):
                           not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=combatlog_pulls.PULL_RULES, pull_levels=pull_levels,
                           patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
-        "CHAR": {"recorded": rec, "buff_independent": bi},
-        "buffs": {"removed": removed, "kept": kept, "summary": bi_info},
+        "CHAR": chars,
+        "buffs": buffs,
         "buff_independent_overrides": bi_over,
+        "planned_overrides": {"KINGS": kings_value(buffs["planned"]["kept"], "the planned character's")},
         "FIGHT": fight,
         "TALENTS": tal_v,
         "ASSUMPTIONS": asm,

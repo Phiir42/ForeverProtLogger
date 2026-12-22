@@ -128,7 +128,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     log values, which were measured on the same pulls a validation replays.
     With timing_only, omit rate calibration and return only the Crusader bonus as evidence."""
     data = ch.formula_data(fight) if formulas else ch.log_data()
-    state = model_modes.merged(ch.model, data, "buff_independent")[0]
+    state = model_modes.merged(ch.model, data, "planned")[0]     # formula_data's own sheet, whichever it is
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
     if not char.get("W_SPEED") and ch.char.get("W_SPEED"):
         # A partial weapon record can supply its speed even when it cannot price a weapon swap.
