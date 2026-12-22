@@ -20,7 +20,7 @@ function button(name, fn) {
 function delta(value, spread, key) {
   if (!Number.isFinite(value)) return "—";
   const scale = key === "lowest" ? 100 : 1;
-  const digits = ["survival","lowest","skipped"].includes(key) ? 2 : 0;
+  const digits = ["survival","lowest","skipped","seconds","swings"].includes(key) ? 2 : 0;
   const error = Number.isFinite(spread) ? " ± " + fmt(spread*scale, digits) : "";
   return (value > 0 ? "+" : "") + fmt(value*scale, digits) + error + (scale === 100 ? " pts" : "");
 }
@@ -31,8 +31,10 @@ function row(table, values, tag="td") {
 let pull, selected, moment, frame;
 const ways = {"delayed":"After your reaction", "from first action":"From your first action", "instant":"At once"};
 
+const filters = new Map();
 function list() {
-  const visible = pulls.filter(p => !$("band").value || p.band === $("band").value);
+  const band = $("band").value;
+  const visible = filters.get(band) || pulls.filter(p => !band || p.band === band);
   $("total").textContent = visible.length + " of " + pulls.length;
   $("pulls").replaceChildren();
   for (const p of visible) {
@@ -59,6 +61,7 @@ function openPull(p) {
     if (active) b.scrollIntoView({block:"nearest", inline:"nearest"});
   }
   $("title").textContent = "Pull " + p.index + " · " + label(p);
+  partyPanel(p);
   $("meta").textContent = p.start.slice(11,19) + "  /  " + sec(p.seconds) + "  /  " + p.moments.length + " decisions";
   $("time").max = Math.max(0, p.seconds, ...p.moments.map(m=>m.t));
   $("choice").replaceChildren();
@@ -216,8 +219,91 @@ function single() {
       " paired trials. Later rows appear only where the mana carried or an outcome changed. Both replays can substitute cheaper spells using the recorded cooldown schedule."),
     node("h3","Saved pattern comparison"));
 }
+function scrollTable(panel, headings) {
+  const wrapper = node("div",""), table = node("table","");
+  wrapper.className = "scroll";
+  row(table,headings,"th");
+  wrapper.append(table);
+  panel.append(wrapper);
+  return table;
+}
+
+function partyPanel(p) {
+  const panel = $("party"), r = p.party;
+  panel.hidden = r === undefined;
+  panel.replaceChildren(node("h2","What if I picked up loose enemies?"));
+  if (panel.hidden) return;
+  if (!r) {
+    panel.append(node("p","No matching party window for this pull."));
+    return;
+  }
+  if (r.model) {
+    const n = r.alternative.redirects;
+    panel.append(node("p","The model chooses each enemy’s swing target by threat. Recovery redirected "+fmt(n)+
+      (n===1?" melee swing":" melee swings")+" toward enemies attacking teammates. Both use the recorded window and keep each incoming swing’s damage or miss."));
+  }
+  const sides = [["Log",r.observed],["Model",r.model],["Recovery",r.alternative]].filter(([,side]) => side);
+  const t = scrollTable(panel,["Party","Deaths","Kills","Swings at others","Damage to others","Healer mana spent","Mana left"]);
+  for (const [label,s] of sides)
+    row(t,[label,fmt(s.deaths),fmt(s.kills),fmt(s.off_tank_swings),fmt(s.group_damage),fmt(s.healer_spent),fmt(s.healer_left)]);
+  if (r.group_delta_range) {
+    const [a,b] = r.group_delta_range;
+    panel.append(node("p","Across model assumptions, recovery changes damage to others by "+delta(a)+" to "+delta(b)+" HP."));
+  }
+  panel.append(node("p","The healer’s recorded attacks can overlap simulated heals. Log mana covers measured casts. Modeled mana covers healing only. A dash means no reading."));
+  for (const w of r.warnings) panel.append(node("p",w));
+  panel.append(node("h3","Party members"));
+  const select = node("select","");
+  select.setAttribute("aria-label","Party member outcomes");
+  for (const [i,[name]] of sides.entries()) select.add(new Option(name,i));
+  if (sides.length>1) panel.append(select);
+  const members = node("div","");
+  panel.append(members);
+  select.onchange = () => {
+    members.replaceChildren();
+    const t = scrollTable(members,["Member","Lowest health","Damage taken","Healing received","Damage dealt","Died"]);
+    for (const m of sides[+select.value][1].members)
+      row(t,[m.label,pct(m.low),fmt(m.taken),fmt(m.healed),fmt(m.dealt),m.died==null?"—":m.died?"Yes":"No"]);
+  };
+  select.onchange();
+}
+
+function durationPanel() {
+  const panel = $("duration"), d = moment?.dynamic || pull.dynamic;
+  panel.replaceChildren();
+  panel.hidden = !d;
+  if (!d) return;
+  panel.append(node("h2","When would the fight end?"),
+    node("p",moment?.dynamic ? "Only your choice at "+sec(moment.t)+" changes." :
+      "Complete advice using Auto from the first action, with your run’s median reaction time. This comparison is independent of the selection above."));
+  if (d.reason) panel.append(node("p",d.reason));
+  if (!d.trials) return;
+  const a = d.recorded, b = d.alternative;
+  panel.append(node("p",d.paired+" of "+d.trials+" pairs killed every enemy on both sides. The last recorded kill was at "+sec(d.logged_s)+"."));
+  const counts = scrollTable(panel,["All trials","Your casts","Alternative"]);
+  row(counts,["Player deaths",fmt(a.deaths),fmt(b.deaths)]);
+  row(counts,["Unfinished fights",fmt(a.unfinished),fmt(b.unfinished)]);
+  if (!d.paired) return;
+  const t = scrollTable(panel,["Paired kills","Your casts","Alternative","Change"]);
+  for (const [k,name] of [["seconds","Duration (s)"],["swings","Incoming swings"],["lowest","Lowest health"],
+                          ["taken","Damage taken"],["threat","Threat"],["dealt","Damage dealt"],["mana_end","Mana left"]]) {
+    const show = k==="lowest" ? pct : v => fmt(v, k==="seconds" || k==="swings" ? 2 : 0);
+    row(t,[name,show(a[k]),show(b[k]),delta(d.effect[k],d.noise?.[k],k)]);
+  }
+  panel.append(node("p","Means include only pairs where both sides survived and killed every enemy. No new cast starts after the recorded window. The result can favor a risky change when few pairs finish."));
+  if (d.enemies?.length) {
+    const detail = node("details","");
+    detail.append(node("summary","Kill times by enemy"));
+    const times = scrollTable(detail,["Enemy","Initial HP","Log (s)","Your casts (s)","Alternative (s)"]);
+    for (const m of d.enemies)
+      row(times,["#"+(m.slot+1),fmt(m.hp),fmt(m.logged_s,2),fmt(m.recorded_s,2),fmt(m.alternative_s,2)]);
+    panel.append(detail);
+  }
+}
+
 function compare() {
   single();
+  durationPanel();
   const c = moment && pull.choices[moment.choice], summary = c && data.patterns[c.summary];
   const table = $("results");
   table.replaceChildren();
@@ -268,6 +354,14 @@ function compare() {
 $("zone").textContent = data.zone;
 $("session").textContent = data.session.slice(0,10)+"  ·  Level "+data.level;
 for (const band of new Set(pulls.map(p=>p.band))) $("band").add(new Option(band,band));
+function shortcut(key, label, predicate) {
+  const subset = pulls.filter(predicate);
+  if (!subset.length) return;
+  filters.set(key,subset);
+  $("band").add(new Option(label+" · "+subset.length,key));
+}
+shortcut("others","Swings at teammates",p=>p.party?.observed.off_tank_swings>0);
+shortcut("paired","Paired kills",p=>p.dynamic?.paired>0);
 $("band").onchange = list;
 window.addEventListener("resize", () => {move = chart(); draw();});
 list();

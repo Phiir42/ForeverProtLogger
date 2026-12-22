@@ -39,6 +39,30 @@ hundredth of a second. It leaves out ambiguous matches and choices that the curr
 The table for one decision shows the change on that pull and each later pull whose opening or outcome changed.
 Both trials allow the same cheaper casts described below. The saved pattern comparison stays separate.
 
+## Compare party outcomes and fight lengths
+
+```powershell
+.venv\Scripts\python -m tools.dungeon_replay --party --dynamic --trace --runs 20 --out inputs/party-replay.html
+```
+
+Use either study on its own or combine them. They answer separate questions. The filter above the pull list
+can select fights with recorded swings at your teammates or trials where both sides killed every enemy.
+Each option appears only when at least one pull qualifies.
+
+`--party` matches the pull number and start in the native log. The [party simulation](party-sim.md) compares
+the model with a change to your melee targets over the same recorded window. Choose Log, Model or Recovery
+above the member table to see who took damage and received healing. A dash marks a missing health reading.
+An attack redirected to someone else retains the same damage or miss even when their armor differs.
+
+`--dynamic` uses the same local inputs as a single decision replay. The [fight length study](dynamic-fights.md)
+compares your casts with Auto from your first action using your median reaction over the run.
+With `--branch-pull`, selecting a matched decision on that pull instead changes only that decision.
+The panel states which comparison it uses. It counts deaths and unfinished trials before estimating changes
+on pairs where both sides killed the pack. Expand **Kill times by enemy** to see which ones died sooner.
+The end time can move, but the replay starts no new casts after
+the recorded exchange. These results do not change the saved verdict, the mana carried to later pulls or
+the party simulation.
+
 ## Try a cheaper cast when mana runs out
 
 Use the session and zone from the run's disagreement file, including the exact spelling of the zone.
