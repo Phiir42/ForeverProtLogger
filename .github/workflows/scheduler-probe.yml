@@ -4,6 +4,7 @@ name: scheduler probe
 on:
   push:
     branches: [claude/project-thread-bhq75f]
+    paths: [".github/scheduler_probe.ps1", ".github/workflows/scheduler-probe.yml"]
 permissions:
   contents: read
 jobs:

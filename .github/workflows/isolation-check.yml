@@ -1,0 +1,17 @@
+# Checks that a disposable machine at GitHub has nothing that leads to the project's PCs. Runs none of the project's code.
+name: isolation check
+on:
+  push:
+    branches: [claude/project-thread-bhq75f]
+    paths: [".github/isolation_check.ps1", ".github/workflows/isolation-check.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      # With the token that this step stores for git, so that the check tries a push with all the rights a job here has.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github/isolation_check.ps1
