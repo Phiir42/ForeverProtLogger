@@ -76,20 +76,21 @@ def run(cmd: list[str], timeout: float, cwd: str | Path | None = None, env: Mapp
 
 
 def began(pid: int) -> float | None:
-    """When the process with this number began, as a time stamp. None when none has it or it can't be asked."""
+    """When the process with this number began on Windows, as a time stamp. None when no process has it (and on other
+    systems), 0 when Windows doesn't say."""
     if sys.platform != "win32":
         return None
     import ctypes
     from ctypes import wintypes
-    kernel = ctypes.WinDLL("kernel32")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = wintypes.HANDLE
     times = [wintypes.FILETIME() for _ in range(4)]
     handle = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, pid))        # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
-        return None
+        return 0.0 if ctypes.get_last_error() == 5 else None        # ERROR_ACCESS_DENIED: it exists
     try:
         if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
-            return None
+            return 0.0
     finally:
         kernel.CloseHandle(handle)
     # 100 ns steps since 1601, 11644473600 s before the time stamps' zero

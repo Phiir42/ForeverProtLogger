@@ -34,10 +34,10 @@ def end(work):
         written = (work / "service.pid").stat().st_mtime
         pid = int((work / "service.pid").read_text())
         # Windows gives an ended process's number to a new one, which end_stale() in pc_service.py leaves alone too.
-        if (began(pid) or 0) > written:
-            pass
-        elif os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        at = began(pid)
+        if os.name == "nt":
+            if at is not None and at <= written:
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
         else:
             os.kill(pid, signal.SIGKILL)
         (work / "service.pid").unlink()
@@ -193,10 +193,13 @@ class InstallRefreshTask(unittest.TestCase):
         self.addCleanup(self.end_services)
 
     def started(self):
-        """The numbers of the services that were started, without those that Windows has given to a later process."""
+        """The numbers of the services that were started. On Windows only those that still have their number."""
         file = self.work / "started.txt"
         rows = [line.split() for line in file.read_text().splitlines()] if file.exists() else []
-        return [int(pid) for pid, at in rows if (child_process.began(int(pid)) or 0) <= float(at)]
+        if os.name != "nt":
+            return [int(pid) for pid, _ in rows]
+        began = [(int(pid), child_process.began(int(pid)), float(at)) for pid, at in rows]
+        return [pid for pid, first, at in began if first is not None and first <= at]
 
     def end_services(self):
         for pid in self.started():

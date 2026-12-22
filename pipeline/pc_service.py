@@ -872,7 +872,10 @@ def end_stale(name: str, what: str) -> bool:
         pid = int((WORK / name).read_text(encoding="ascii"))
     except (OSError, ValueError):
         return True
-    if os.name != "nt" or pid == os.getpid() or name != ownership.LOCK and (child_process.began(pid) or 0) > written:
+    if os.name != "nt" or pid == os.getpid():
+        return True
+    at = child_process.began(pid)           # with no process now, a later one could get the number before it is ended
+    if at is None or name != ownership.LOCK and at > written:
         return True
 
     def runs() -> bool:

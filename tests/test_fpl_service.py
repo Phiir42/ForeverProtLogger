@@ -629,6 +629,9 @@ class StaleProcesses(unittest.TestCase):
         self.assertTrue(fs.end_stale("service.pid", "service"))
         self.assertIsNone(other.poll())
         fs.write_pid("service.pid", other.pid)
+        with mock.patch.object(fs.child_process, "began", return_value=None):       # it took the number a moment later
+            self.assertTrue(fs.end_stale("service.pid", "service"))
+        self.assertIsNone(other.poll())
         self.assertTrue(fs.end_stale("service.pid", "service"))
         self.assertIsNotNone(other.wait(10))
 
