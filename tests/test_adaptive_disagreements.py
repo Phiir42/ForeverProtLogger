@@ -22,6 +22,44 @@ def no_regen():
 
 
 class Rules(unittest.TestCase):
+    def test_a_wake_cannot_supply_a_threat_reading_or_change_the_order(self):
+        case = trm.case("2026-12-18T19:40:00", 150, [])
+        orders_by_band = orders(ps.FURY)
+        orders_by_band["1 attacker"]["sustain"] = ((ps.STRIKE,), False)
+        plan = ad.Replacements(case, orders_by_band)
+
+        def choice(extra_event):
+            # At the first contact both threat values are 0. At 1 s the rival has 50 against 100.
+            # A real cast at 0.25 s would show the rival closing by 40 over the final 0.75 s.
+            sim = SimpleNamespace(enc=case.encounter, spells=case.setup.spells, focus=0, engaged=1,
+                                  mobs=[SimpleNamespace(rival=True)], now=0.0, mana=150, health=None, max_mana=300,
+                                  threat=[0], rival_threat=lambda _: rival, seal=None, seal_end=0, seal_lock=False,
+                                  crusader_on_target=lambda: False, crusader_target=lambda: True,
+                                  casts=[], issues=[], heap=[], gcd_scale=1.0, usable=lambda *a, **kw: True)
+
+            def cast(name):
+                sim.casts.append((sim.now, name))
+                return True
+            sim.cast = cast
+            rival = 0
+            plan(sim)
+            sim.now, sim.threat[0], rival = 0.25, 100, 10
+            if extra_event == "cast":
+                sim.casts.append((sim.now, ps.JUDGE))
+            if extra_event:
+                plan(sim)
+            sim.now, rival = 1.0, 50
+            sim.issues.append((sim.now, ps.GROUND, "skipped: 138 mana missing"))
+            plan(sim)
+            sim.now = 1.25
+            plan(sim)
+            return sim.casts[-1][1], [r[1] for r in plan.auto.pressure.readings]
+
+        plain, extra = choice(None), choice("wake")
+        self.assertEqual(plain, extra)
+        self.assertEqual(plain, (ps.STRIKE, [0.0, 1.0]))
+        self.assertEqual(choice("cast"), (ps.FURY, [0.0, 0.25, 1.0]))
+
     def test_a_new_family_cooldown_must_fit_even_at_a_lower_rank(self):
         rank = "Consecration Rank 1"
         spells = {ps.GROUND: ps.Spell(cost=288, cooldown=8),

@@ -45,6 +45,7 @@ class Slot:
     def __init__(self, sim, timing):
         self.sim, self.timing = sim, timing
         self.seen = 0
+        self.sampled_casts = -1
         self.missed = self.used = None
 
     def __getattr__(self, name):
@@ -70,7 +71,8 @@ class Slot:
 
 class Replacements:
     """A pull policy that acts only on a new, final mana skip from afford_casts. A missing seal alone cannot
-    trigger a replacement. Read pressure on other events too so Auto has the earlier threat readings it needs."""
+    trigger a replacement. For this study Auto samples threat at first contact, casts and replacement decisions.
+    An unrelated simulator wake must not give Auto a new reading of the rival's threat curve."""
 
     def __init__(self, case, orders):
         self.auto = pd.advice_policy(orders, case)
@@ -89,12 +91,15 @@ class Replacements:
                     and why.endswith(" mana missing") and self.timing.chosen(name)):
                 slot.missed, slot.used = name, None
                 self.auto(slot)
+                slot.sampled_casts = len(sim.casts)
                 if slot.used is not None:
                     self.counts[name, slot.used] += 1
                     # run_mana.measure counts only the unfilled presses as skipped in this trial.
                     sim.issues[-1] = (when, name, f"replaced with {slot.used}")
                 return
-        self.auto.pressure(slot)
+        if slot.sampled_casts != len(sim.casts):
+            slot.sampled_casts = len(sim.casts)
+            self.auto.pressure(slot)
 
 
 @dataclass
@@ -214,6 +219,7 @@ def report(doc):
              "as recorded and there is no drinking.", "",
              "Both replays wait for mana as long as the next press allows. Fixed then skips the cast. Adaptive "
              "tries one cheaper instant from the installed order on the same timer, including in the control. "
+             "It samples threat at first contact, casts and replacement decisions. "
              "It uses later recorded presses to avoid cooldown conflicts. This is a hindsight estimate. A missing "
              "seal or a missed utility spell alone never triggers another cast.", "",
              "Difference is adaptive minus fixed, paired within trials. ± gives two standard errors. Lowest health "
