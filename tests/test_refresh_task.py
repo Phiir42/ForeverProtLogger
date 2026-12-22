@@ -159,11 +159,14 @@ class InstallRefreshTask(unittest.TestCase):
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
                           f"{where} -WaitSeconds {wait} -SteadySeconds 1 "
                           f"{' '.join(args)}\n", encoding="utf-8")
+        # Without this folder Windows PowerShell writes its cache into the working folder.
+        (self.tmp / "profile" / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task),
                "FPL_TEST_KEEP": keep, "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                                  stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, timeout=120).returncode
+                                  stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.tmp,
+                                  timeout=120).returncode
             out.seek(0)
             return code, plain(out.read())
 

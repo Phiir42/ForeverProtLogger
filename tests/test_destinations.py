@@ -40,6 +40,7 @@ class Folder(unittest.TestCase):
         (self.home / "inputs" / "auto").mkdir(parents=True)
         self.code.mkdir(parents=True)
         (self.code / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
+        (self.profile / "AppData" / "Local").mkdir(parents=True)     # else Windows PowerShell writes a cache into the checkout
         for patch in (mock.patch.object(locations, "HOME", self.home), mock.patch.object(locations, "CODE", self.code),
                       mock.patch.dict(os.environ, {"USERPROFILE": str(self.profile)})):
             self.enterContext(patch)
