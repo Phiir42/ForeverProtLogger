@@ -35,7 +35,8 @@ class Rules(unittest.TestCase):
                                   mobs=[SimpleNamespace(rival=True)], now=0.0, mana=150, health=None, max_mana=300,
                                   threat=[0], rival_threat=lambda _: rival, seal=None, seal_end=0, seal_lock=False,
                                   crusader_on_target=lambda: False, crusader_target=lambda: True,
-                                  casts=[], issues=[], heap=[], gcd_scale=1.0, usable=lambda *a, **kw: True)
+                                  casts=[], issues=[], heap=[], gcd_scale=1.0, gcd_ready=0.0, ready={},
+                                  usable=lambda *a, **kw: True)
 
             def cast(name):
                 sim.casts.append((sim.now, name))
