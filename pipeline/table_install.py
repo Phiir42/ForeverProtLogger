@@ -32,7 +32,7 @@ def drop(path: Path) -> None:
 def keep_report(report: Path, dest: Path, log: list[str]) -> None:
     """Move a report no table depends on beside the tables. One that can't be moved must not hold them back."""
     try:
-        os.replace(report, dest / report.name)
+        replace(report, dest / report.name)
     except OSError as exc:
         log.append(f"{report.name} keeps its previous version: {exc}")
 
