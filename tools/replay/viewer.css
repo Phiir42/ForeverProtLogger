@@ -1,0 +1,69 @@
+* {box-sizing:border-box}
+:root {color-scheme:dark; --bg:#0f151b; --panel:#171f28; --border:#303b47; --text:#ecf0f4; --muted:#a5b4c5;
+  --gold:#f2c480; --hp:#68d6b2; --mp:#78baff; --red:#ff9483}
+body {background:var(--bg); color:var(--text); margin:0; font:15px/1.48 "Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums}
+header,main,.row,.controls {display:flex; gap:14px; align-items:center}
+header {background:#121a22; border-bottom:1px solid var(--border); padding:16px max(4vw,calc(50% - 640px)); color:var(--gold)}
+header strong {display:block; font-size:20px; color:var(--text)}
+header span {margin-left:auto; text-align:right}
+main {align-items:flex-start; max-width:1340px; margin:0 auto; padding:30px; gap:32px}
+nav {flex:0 0 227px; position:sticky; top:16px}
+article {flex:1; min-width:0}
+section {background:var(--panel); border:1px solid var(--border); padding:20px 24px; border-radius:12px; margin:18px 0}
+.row {justify-content:space-between; flex-wrap:wrap}
+small {display:block; color:var(--gold); font-weight:650; letter-spacing:1.6px; text-transform:uppercase; font-size:12px}
+h1,h2,h3,p {margin:0}
+h1 {font:normal 36px/1.35 Georgia,serif; margin:3px 0}
+h2 {font-size:18px; font-weight:600}
+h3 {font-size:16px; color:var(--gold)}
+span,p,summary {color:var(--muted); font-size:14px}
+p {margin-top:10px}
+summary {cursor:pointer; width:fit-content}
+details {margin-top:14px}
+select,button {background:#202b36; color:inherit; font:inherit; border:1px solid #3b4959; border-radius:6px; cursor:pointer; padding:8px 12px}
+select {width:100%; margin-top:14px; text-overflow:ellipsis}
+button:hover,select:hover {border-color:var(--gold)}
+button:disabled {opacity:.45; cursor:default}
+#pulls {max-height:calc(100vh - 200px); overflow:auto; scrollbar-width:thin; padding-right:6px; margin-top:12px}
+#pulls button {display:grid; grid-template-columns:44px 1fr auto; gap:4px; align-items:center; width:100%; border-color:transparent;
+  text-align:left; margin:3px 0; padding:9px; background:transparent}
+#pulls button:hover {background:#1c2730}
+#pulls button[aria-current=true] {background:#302c27; border-color:#997746; color:var(--gold)}
+#pulls i {height:4px; grid-column:2/-1; background:#35404a; border-radius:2px; margin:4px 0 2px}
+#pulls b {display:block; height:100%; background:var(--hp); border-radius:2px}
+#plot {margin:12px 0 0}
+#plot svg {display:block; width:100%; height:152px; cursor:crosshair; touch-action:manipulation}
+#readings,.hp {color:var(--hp)}
+.mp {color:var(--mp)}
+#time {flex:1; min-width:30px; accent-color:var(--gold); cursor:pointer}
+#clock {min-width:52px; text-align:center}
+.controls {gap:8px}
+.controls button {min-width:36px; height:36px; padding:4px 10px}
+#play {color:var(--gold); min-width:67px}
+#facts {margin-top:14px; color:var(--muted)}
+#facts strong {color:var(--text)}
+#events {max-height:177px; overflow:auto; margin-top:10px}
+#events button {display:flex; width:100%; gap:18px; border:0; text-align:left; padding:5px 10px; background:transparent}
+#events button:hover,#events button.active {background:#273444}
+.scroll {overflow:auto}
+table {width:100%; border-collapse:collapse; margin-top:14px; white-space:nowrap; font-size:14px}
+tr {border-bottom:1px solid var(--border)}
+th,td {padding:10px 8px; text-align:right}
+th {font-weight:500; color:var(--muted)}
+td:first-child,th:first-child {text-align:left; padding-left:0}
+td:last-child,th:last-child {padding-right:0}
+#carry:not(:empty) {margin-top:18px; padding:16px; background:#111921; border-left:3px solid var(--gold)}
+#basis {font-size:13px}
+#branch h3 {margin-top:18px}
+#branch .scroll {max-height:280px}
+@media(max-width:850px) {
+  main {display:block; padding:18px}
+  nav {position:static; margin-bottom:22px}
+  #pulls {display:flex; gap:6px; max-height:none}
+  #pulls button {min-width:176px}
+  section {padding:16px}
+  .row {gap:6px}
+  header {gap:8px}
+  header span {font-size:12px}
+  h1 {font-size:29px}
+}

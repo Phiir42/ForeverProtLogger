@@ -31,6 +31,10 @@
   its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
   `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+- The offline dungeon replay shows decisions, combat events and the estimated results of alternative casts.
+- The adaptive replay compares skipping a cast after waiting for mana with using a cheaper spell over a whole run.
+- The party threat report tracks each enemy's swing targets, estimated threat before a switch and attacks on the healer.
+- The cooldown report uses earlier dungeon visits to compare spending now with saving a cooldown for later pulls.
 - The aura advice compares Retribution Aura and Devotion Aura on the same random rolls and measures the error of their
   difference, with 4 to 64 trials a pull as needed. Before, 4 trials with separate errors read most differences as a
   tie, which Retribution wins. The comparison also counts Devotion's armor on the rest of the group and against

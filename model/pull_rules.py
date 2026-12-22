@@ -850,12 +850,16 @@ class Priority:
         used = set()
         while True:
             need = math.inf
+            # Skip cooldowns before the full usable check. A cast can start either cooldown within this call.
+            now = sim.now + EPS
+            locked = sim.gcd_ready > now
+            spells, ready = sim.spells, sim.ready
             for name in self.order:
-                if name in used or name not in sim.spells or not sim.usable(name, check_mana=False):
+                spell = spells.get(name)
+                if spell is None or (locked and spell.gcd) or ready.get(spell.family or name, 0.0) > now or name in used:
                     continue
-                if not self.wants(sim, name, check_mana=False):
+                if not sim.usable(name, check_mana=False) or not self.wants(sim, name, check_mana=False):
                     continue
-                spell = sim.spells[name]
                 price = self.price(name, spell)
                 if spell.cost and sim.mana + EPS < price:
                     need = min(need, price)

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Dungeon replay · ForeverProtLogger</title>
+<style>{{viewer.css}}</style>
+</head>
+<body>
+<header>
+  <svg width="38" height="42" viewBox="0 0 38 42" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M19 2 35 8v11c0 8-6 15-16 21C9 34 3 27 3 19V8Z"/>
+    <path d="M8 12 19 8l11 4M19 8v25M9 18h20"/>
+  </svg>
+  <div><small>ForeverProtLogger</small><strong>Dungeon replay</strong></div>
+  <span id="session"></span>
+</header>
+<main>
+  <nav>
+    <div class="row"><h2>Pulls</h2><span id="total"></span></div>
+    <select id="band" aria-label="Filter pulls"><option value="">All encounters</option></select>
+    <div id="pulls"></div>
+  </nav>
+  <article>
+    <small id="zone"></small>
+    <div class="row"><h1 id="title"></h1><span id="meta"></span></div>
+    <section>
+      <div class="row"><h2>Recorded pull</h2><span id="readings"></span></div>
+      <div id="plot"></div>
+      <div class="controls">
+        <button id="play">Play</button><output id="clock" for="time"></output>
+        <input id="time" type="range" min="0" step=".01" aria-label="Seconds into the pull">
+        <button id="back" aria-label="Previous decision">‹</button>
+        <button id="next" aria-label="Next decision">›</button>
+      </div>
+      <div id="facts"></div>
+      <details id="detail"><summary>Combat events</summary><div id="events"></div></details>
+    </section>
+    <section>
+      <div class="row"><h2>What if I changed my cast?</h2><small>Simulation</small></div>
+      <select id="choice" aria-label="Decision or complete advice"></select>
+      <div id="branch" hidden></div>
+      <p id="scope"></p>
+      <div class="scroll"><table id="results"></table></div>
+      <p id="basis"></p>
+      <div id="carry"></div>
+    </section>
+    <section id="study" hidden></section>
+    <details><summary>How to read this replay</summary>
+      <p>The gold marks show moments when the advice differed from your play. Select a mark or use the arrows.
+      The report keeps the times of disagreements only. With a native trace the lines hold each health and mana reading until the next one.
+      Without it, blue dots are the mana samples at decisions. The last reading available at a decision can be the first one after it if none came earlier.</p>
+      <p>The replay holds pull lengths fixed. The saved comparison waits for mana and can skip later casts.
+      The estimates compare paired trials. ± gives twice the standard error from trial rolls when available.
+      It excludes errors in the model. The simulated alternatives cannot tell us what would have happened for certain.</p>
+    </details>
+  </article>
+</main>
+<script id="run" type="application/json">{{data}}</script>
+<script>{{viewer.js}}</script>
+</body>
+</html>
