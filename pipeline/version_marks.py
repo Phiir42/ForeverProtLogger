@@ -28,6 +28,8 @@ import time
 MAX_STARTS = 3
 REST_S = 4 * 3600           # a judgement: a fault outside the version has probably passed, and a try takes minutes
 STEADY_S = 600              # a service or watcher that ran this long did not fail to start; a build fits in it
+AHEAD_S = 60                # a file's time can be a little later than the clock read after it
+SKIP = "FPL_SKIPPED_VERSIONS"   # versions the launcher can't start now, as "name=until" joined by ";"
 HANDOVER = 3                # the service's exit code when another version should run
 UP = "up"                   # the service writes its process number to this file once it is confirmed
 
@@ -57,7 +59,7 @@ def put_mark(version: Path, mark: str, text: str = "") -> None:
 def recent(path: Path, now: float) -> bool:
     """Whether the file was written in the last REST_S. A time in the future, after a clock change, doesn't count."""
     try:
-        return 0 <= now - path.stat().st_mtime < REST_S
+        return -AHEAD_S <= now - path.stat().st_mtime < REST_S
     except OSError:
         return False
 
@@ -102,6 +104,12 @@ def pick(base: Path, now: float, skip: tuple[Path, ...] = ()) -> Path | None:
         if marked(version, "ready") and marked(version, "confirmed") and not marked(version, "removed"):
             return version
     return None
+
+
+def skipped(base: Path, now: float) -> tuple[Path, ...]:
+    """The versions that the launcher which started this process passes over because it can't write their marks."""
+    pairs = (item.rpartition("=") for item in os.environ.get(SKIP, "").split(";") if item)
+    return tuple(base / "versions" / name for name, _, until in pairs if now < float(until))
 
 
 @contextmanager

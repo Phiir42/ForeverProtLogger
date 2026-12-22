@@ -10,6 +10,7 @@ With --watch, local builds follow stable saves unless this PC has a paired role.
 import argparse
 import datetime as dt
 import collections
+import contextlib
 import json
 import os
 from collections.abc import Callable
@@ -29,8 +30,8 @@ from uuid import uuid4
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model import run_rejected
-from pipeline import (build_revision, child_process, defense_observations, fpl_common, fpl_logs, fpl_sv, locations,
-                      ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
+from pipeline import (build_revision, child_process, defense_observations, destinations, fpl_common, fpl_logs, fpl_sv,
+                      locations, ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
 from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
 from pipeline.generated import write_atomic
@@ -910,12 +911,9 @@ def code_revision() -> str | None:
 
 def drop_old_builds() -> None:
     """Remove the build folders of builds whose process was ended before it could clean up."""
-    try:
-        with refresh_lock():
-            for folder in WORK.glob(".build-*"):
-                shutil.rmtree(folder, ignore_errors=True)
-    except RefreshBusy:
-        pass
+    with contextlib.suppress(RefreshBusy), refresh_lock():
+        for folder in WORK.glob(".build-*"):
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
@@ -923,6 +921,8 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     The saved state names the code that built the tables, so a watcher started on changed code refreshes the
     current save again. While nothing waits to be built, finished dungeon runs get their after-run report
     (AfterRunJob)."""
+    if deploy:
+        destinations.require(table_install.addon_dir(sv))
     state = WORK / "state.json"
     drop_old_builds()
     settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())

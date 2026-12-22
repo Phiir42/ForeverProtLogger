@@ -41,7 +41,7 @@ def publisher(code: Path = CODE) -> bool:
         return True
     try:
         return (home(code) / "inputs" / "auto" / PUBLISHER).read_text(encoding="utf-8").strip() == code.parent.name
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 

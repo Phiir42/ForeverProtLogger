@@ -28,7 +28,7 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import history_files, locations, service_health, table_install, version_marks, versions
+from pipeline import destinations, history_files, locations, service_health, table_install, version_marks, versions
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
@@ -52,7 +52,7 @@ class NotStarted(Exception):
 
 def check() -> None:
     """Raise NotStarted unless this version is whole and can use the PC's settings and data. Writes nothing."""
-    problem = versions.damage(VERSION)
+    problem = versions.damage(VERSION) or destinations.problem(table_install.addon_dir(service.saved_variables()))
     if problem:
         raise NotStarted(problem)
     done = service.run([service.PY, str(locations.CODE / "pipeline" / "fpl_refresh.py"), "--check"], CHECK_LIMIT_S)
@@ -61,20 +61,41 @@ def check() -> None:
 
 
 class Watcher(service.Watcher):
-    """The watcher of this version, with a count of its successive failures: exits with an error within STEADY_S."""
+    """The watcher of this version, with a count of its successive failures: exits with an error within STEADY_S. A
+    watcher that hangs is stopped and counts as one."""
 
     def __init__(self) -> None:
         super().__init__()
         self.failures = 0
+        self.silent_since: float | None = None
+
+    def hangs(self, now: float) -> bool:
+        """Whether no pass of the watcher's loop ended for STEADY_S although no build held the refresh lock."""
+        try:
+            with checkout_lock(WORK):
+                quiet = time.time() - (WORK / PULSE).stat().st_mtime > 2 * service.CHECK_S
+        except RefreshBusy:
+            quiet = False
+        except OSError:
+            quiet = True
+        if not quiet or self.silent_since is None:
+            self.silent_since = now if quiet else None
+        return self.silent_since is not None and now - max(self.silent_since, self.started) > STEADY_S
 
     def keep_running(self, now: float) -> None:
+        if self.proc and self.proc.poll() is None and self.hangs(now):
+            note(f"The watcher did nothing for {STEADY_S // 60} min and was stopped.")
+            proc, self.silent_since = self.proc, None
+            self.stop()
+            self.proc = proc
+            self.started = now                      # so that it counts as a failure
         if self.proc and self.proc.poll() is not None:
             if now - self.started >= STEADY_S:
                 self.failures = 0
             elif self.proc.returncode != 0:         # it ends with 0 when the pairing settings changed
                 self.failures += 1
                 health("update", False, f"The watcher of {VERSION.name.partition('-')[2][:7]} stopped "
-                       f"({self.failures} of {version_marks.MAX_STARTS} tries). See watcher.log.")
+                       f"(failures in a row: {self.failures}). See watcher.log.")
         super().keep_running(now)
 
     def runs(self) -> bool:
@@ -260,7 +281,8 @@ def take_over() -> bool:
 def give_way(base: Path, watcher: service.Watcher, state: UpdateState) -> bool:
     """When another version should run: stop the watcher between two builds and return True. The watcher begins no new
     build meanwhile (hold_builds)."""
-    following = pick(base, time.time())
+    now = time.time()
+    following = pick(base, now, version_marks.skipped(base, now))
     if following is None or following == VERSION:
         if state.get("waiting_since"):
             service.end_waiting(state)
@@ -280,13 +302,15 @@ def give_way(base: Path, watcher: service.Watcher, state: UpdateState) -> bool:
 
 
 def rest(base: Path, watcher: Watcher) -> None:
-    """Let the version before run when this one's watcher keeps stopping. With no other version that may run, the fault is
-    probably outside the versions, and this one goes on starting its watcher."""
+    """Let the version before run when this one's watcher keeps stopping, or stopped once before the version was proven.
+    With no other version that may run, the fault is probably outside the versions, and this one goes on starting its
+    watcher."""
     now = time.time()
-    if watcher.failures >= version_marks.MAX_STARTS and any(
-            v != VERSION and marked(v, "confirmed") and version_marks.may_run(v, now) for v in version_marks.versions(base)):
+    skipped = version_marks.skipped(base, now)
+    if watcher.failures >= (version_marks.MAX_STARTS if marked(VERSION, "proven") else 1) and any(
+            v != VERSION and v not in skipped and marked(v, "confirmed") and version_marks.may_run(v, now) for v in version_marks.versions(base)):
         put_mark(VERSION, "resting")
-        note(f"The watcher of {VERSION.name} stopped {watcher.failures} times in a row.")
+        note(f"The watcher of {VERSION.name} failed; its failures in a row: {watcher.failures}.")
 
 
 def report_unstarted(base: Path, state: UpdateState) -> None:
@@ -343,14 +367,16 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
                 if watcher.runs():
                     attempt(deploy, dest, state)    # the first tables follow the addon that reads them
                 release_builds(WORK)
-                report_unstarted(base, state)
+                attempt(report_unstarted, base, state)
         if publishes:
             watcher.keep_running(now)
             attempt(rest, base, watcher)
-            if watcher.runs() and now - max(since, watcher.started) >= STEADY_S:
+            if watcher.runs() and watcher.silent_since is None and now - max(since, watcher.started) >= STEADY_S:
                 new = not marked(VERSION, "proven")
                 if new:
                     attempt(put_mark, VERSION, "proven")
+                    new = marked(VERSION, "proven")
+                if new:
                     note(f"{VERSION.name} works.")
                 if new or watcher.failures:
                     health("update", True, f"Installed {commit}." if new else "The watcher runs again.", commit=commit)
@@ -395,8 +421,12 @@ def start(base: Path) -> int:
     settings = versions.load_settings(base)
     if locations.CODE == HOME or not HOME.samefile(settings.home):
         raise NotStarted(f"{locations.HOME_FILE} does not name {settings.home}")
-    service.end_stale("service.pid", "service")
-    service.end_stale("watcher.pid", "watcher")
+    problem = destinations.service_problem(base)
+    if problem:
+        raise NotStarted(problem)
+    for name, what in (("service.pid", "service"), ("watcher.pid", "watcher")):
+        if not service.end_stale(name, what):
+            raise NotStarted(f"the previous {what} still runs and can't be stopped")
     with service_lock():
         service.write_pid("service.pid", os.getpid())
         check()

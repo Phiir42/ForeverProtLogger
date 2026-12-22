@@ -11,7 +11,7 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import versions
+from pipeline import destinations, game_paths, pc_service, table_install, versions
 from pipeline.version_marks import may_run, pick
 
 CODE = Path(__file__).resolve().parent
@@ -36,11 +36,37 @@ def followed(home: Path) -> tuple[str, str, str]:
 def write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
-    part.write_bytes(data)
+    with part.open("wb") as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(part, path)
 
 
-def prepare(home: Path, base: Path, update: bool, report: list[str]) -> dict[str, str]:
+def record(home: Path, base: Path, within: Path | None) -> None:
+    """Record where the installation may write (destinations.py), after checking that a trial stays in its folder and that
+    neither takes the other's data. The addon folder is the one that the settings name now."""
+    bounds = [str(within)] if within else None
+    problem = destinations.trial_problem(base, home, bounds)
+    if problem:
+        raise versions.Failed(problem)
+    known = destinations.read(destinations.record_path(home))
+    if known and destinations.real(known.get("service") or ".") != destinations.real(base):
+        raise versions.Failed(f"{home} belongs to the service in {known.get('service')}")
+    settings = destinations.read(base / versions.SETTINGS)
+    if settings and destinations.real(settings["home"]) != destinations.real(home):
+        raise versions.Failed(f"The service in {base} serves {settings['home']}")
+    saved = game_paths.configured(home / "config" / "local.yaml")["paths"]["saved_variables"]
+    addon = table_install.addon_dir(saved)
+    for path in (addon, destinations.shared_folder(home)):
+        if path and within and not destinations.inside(path, within):
+            raise versions.Failed(f"The settings lead to {path}, outside this trial installation ({within})")
+    write(destinations.record_path(home), json.dumps({"addon": str(addon), "service": str(base), "within": bounds},
+                                                     indent=1).encode())
+
+
+def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
+    record(home, base, within)
     base.mkdir(parents=True, exist_ok=True)
     url, branch, commit = followed(home)
     settings = versions.Settings(home, url, branch, update)
@@ -55,6 +81,10 @@ def prepare(home: Path, base: Path, update: bool, report: list[str]) -> dict[str
     now = time.time()
     version = pick(base, now)
     if version is None or not may_run(version, now):        # none yet, or none that starts
+        shown = versions.git(versions.repository(base), "show", f"{commit}:{pc_service.REQUIRED_CHECKS}")
+        waits = pc_service.ci_result(url, commit, pc_service.required_names(shown))
+        if waits:
+            raise versions.Failed(f"The checkout's commit can't be installed: {waits}")
         version = versions.install(base, commit, None, settings, report)
     env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
     script = version / "code" / "pipeline" / "version_service.py"
@@ -71,12 +101,14 @@ def main() -> None:
     ap.add_argument("--home", type=Path, required=True, help="the checkout that holds inputs/ and config/local.yaml")
     ap.add_argument("--base", type=Path, required=True, help="the service folder")
     ap.add_argument("--no-update", action="store_true", help="the service installs no new commits")
+    ap.add_argument("--within", type=Path, help="for a trial: the folder that the checkout, the service and the game lie in")
     args = ap.parse_args()
     report: list[str] = []
     try:
-        ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report)
-    except (versions.Failed, versions.Rejected, OSError) as exc:
-        sys.exit(f"{exc}\nNothing was changed outside the service folder.")
+        ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
+                        args.within.resolve() if args.within else None)
+    except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:
+        sys.exit(f"{exc}\nNo version runs because of this; the scheduled task and the service are as they were.")
     print("\n".join(report))
     print(json.dumps(ready))
 

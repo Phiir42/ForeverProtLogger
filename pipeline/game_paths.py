@@ -53,6 +53,11 @@ def saved_variables_file(root: Path, character: dict | None = None) -> Path:
     return max(found, key=lambda p: p.stat().st_mtime_ns)
 
 
+def configured(local: Path | None = None) -> dict:
+    """config/constants.yaml with local.yaml (this PC's unless given) over it and the game paths filled in: what every process uses."""
+    return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), local_settings(local or LOCAL))
+
+
 def complete(consts: dict, local: dict | None = None) -> dict:
     """consts with local.yaml's sections merged over it (one level deep) and the game paths filled in from
     paths.forever_root where they are not set."""

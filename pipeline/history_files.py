@@ -11,7 +11,7 @@ Three rules hold them:
 - When a version later finds kept copies in its own format, prepare() adds the entries that are missing from its file.
 
 Copies are in inputs/auto/history-kept and are never deleted by the code. A change to a format here adds a converter for
-the format before it to CONVERTERS; without one a new version is not confirmed."""
+every format from READERS_HANDLE_BELOW on to CONVERTERS; without one a new version is not confirmed."""
 from collections.abc import Callable, Iterator
 import datetime as dt
 import hashlib
@@ -48,30 +48,38 @@ STORES = {
     "save-copy/snapshot-archive.json.xz": Store(2, "format", ("value",), ()),
     "save-copy/text-archive.json.xz": Store(2, "format", ("value",), ()),
 }
-# {file: {older format: function from the old data to the new}}. None says that the reader converts that format itself,
-# or that it scans the logs again: entries whose logs are gone then stay only in the kept copy.
-Converter = Callable[[dict], dict] | None
-CONVERTERS: dict[str, dict[int, Converter]] = {
-    "defense.json": {1: None, 2: None, 3: None, 4: None, 5: None, 6: None},    # defense_observations.load
-    # Archives without a format number: fpl_sv.read_archive resolves them.
-    "save-copy/snapshot-archive.json.xz": {0: None},
-    "save-copy/text-archive.json.xz": {0: None},
+# Each file's format on 22 December 2026. The readers handle every earlier one, and a file without a number, themselves:
+# they convert it or scan the logs again. Entries whose logs are gone then stay only in the kept copy.
+READERS_HANDLE_BELOW = {
+    "dungeon-history.json": 3, "wisdom.json": 1, "defense.json": 7, "enemy-scan.json": 4, "boss-spell-scan.json": 2,
+    "recovery-history.json": 5, "save-copy/recovery-archive.json.xz": 1, "save-copy/snapshot-archive.json.xz": 2,
+    "save-copy/text-archive.json.xz": 2,
 }
+Converter = Callable[[dict], dict]
+CONVERTERS: dict[str, dict[int, Converter]] = {}     # {file: {older format: function from the old data to the new}}
 
 
 class HistoryError(OSError):
     """The history can't be used without losing part of it; nothing was changed."""
 
 
-def load(path: Path) -> Any:
+class NotAnObject(ValueError):
+    """The file is JSON but holds no object, which no version writes."""
+
+
+def load(path: Path) -> dict:
     """The file's data. ValueError when it is damaged, OSError when it can't be read."""
-    if path.suffix == ".xz":
-        try:
+    try:
+        if path.suffix == ".xz":
             with lzma.open(path, "rt", encoding="utf-8") as fh:
-                return json.load(fh)
-        except (lzma.LZMAError, EOFError) as exc:
-            raise ValueError(str(exc)) from exc
-    return json.loads(path.read_text(encoding="utf-8"))
+                data = json.load(fh)
+        else:
+            data = json.loads(path.read_text(encoding="utf-8"))
+    except (lzma.LZMAError, EOFError) as exc:
+        raise ValueError(str(exc)) from exc
+    if not isinstance(data, dict):
+        raise NotAnObject(f"{path.name} holds no JSON object")
+    return data
 
 
 def format_of(data: Any, store: Store) -> int:
@@ -113,6 +121,11 @@ def join(data: dict, extra: dict, store: Store) -> int:
         elif isinstance(held, dict):
             data.setdefault(group, {}).update({k: v for k, v in held.items() if (k,) in missing})
     return len(missing)
+
+
+def readable(name: str, found: int) -> bool:
+    """Whether this version can bring the older format to its own."""
+    return found in CONVERTERS.get(name, {}) or found < READERS_HANDLE_BELOW.get(name, 0)
 
 
 def folder(work: Path, name: str) -> Path:
@@ -199,7 +212,7 @@ def check(work: Path) -> list[str]:
         found = format_of(data, store)
         if found > store.format and next(kept_data(work, name, data), None) is None:
             problems.append(f"{name} has the newer format {found} and no copy in format {store.format} was kept")
-        if found < store.format and found not in CONVERTERS.get(name, {}):
+        if found < store.format and not readable(name, found):
             problems.append(f"{name} has format {found} and this version has no converter from it to {store.format}")
     return problems
 
@@ -230,6 +243,11 @@ def prepare(work: Path) -> list[str]:
             continue
         try:
             data = load(path)
+        except NotAnObject:             # some readers would stop at it; without a file they scan the logs again
+            keep(work, name, "damaged")
+            path.unlink()
+            done.append(f"{name}: kept a copy of the damaged file and removed it")
+            continue
         except ValueError:
             continue
         found = format_of(data, store)
@@ -240,7 +258,7 @@ def prepare(work: Path) -> list[str]:
             dump(path, data)
             done.append(f"{name}: kept the newer format {found} and went back to the copy in format {store.format}")
         elif found < store.format:
-            convert = CONVERTERS[name][found]
+            convert = CONVERTERS.get(name, {}).get(found)
             if convert is None:
                 done.append(f"{name}: kept a copy in format {found}; its reader replaces it")
                 continue

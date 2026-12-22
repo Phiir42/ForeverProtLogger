@@ -91,10 +91,11 @@ def consumable_buffs(path: str) -> dict[int, dict]:
 def load_constants(path: str | None = None) -> dict:
     """constants.yaml as plain data, with the buffs of the consumables.yaml beside it added to its buff table: a
     snapshot taken with an elixir, scroll or potion up then exports with the buff taken off, where it would stop
-    on an unknown buff. A row constants.yaml has for the same spell ID wins."""
-    path = path or os.path.join(REPO, "config", "constants.yaml")
+    on an unknown buff. A row constants.yaml has for the same spell ID wins. config/local.yaml applies unless a path is
+    given (combatlog_lines.read_constants)."""
     consts = combatlog_lines.read_constants(path)
-    rows = consumable_buffs(os.path.join(os.path.dirname(os.path.abspath(path)), "consumables.yaml"))
+    folder = os.path.dirname(os.path.abspath(path)) if path else os.path.join(REPO, "config")
+    rows = consumable_buffs(os.path.join(folder, "consumables.yaml"))
     if rows:
         consts["buffs"] = {**rows, **(consts.get("buffs") or {})}
     return consts

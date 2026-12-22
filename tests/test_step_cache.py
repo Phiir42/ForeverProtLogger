@@ -1,6 +1,7 @@
 """pipeline/step_cache.py and step_trace.py through fpl_refresh.step: a step whose recorded inputs are unchanged is
 reused with identical outputs; a changed input file, imported module, listed folder or checked path runs it
 again; a script that starts a process is not stored. The scripts are small stand-ins run as real processes."""
+import json
 import os
 import shutil
 import tempfile
@@ -115,6 +116,18 @@ class StepCache(unittest.TestCase):
         self.run_step(other)
         self.assertNotIn("reused", self.run_step(other)[1])
         self.assertFalse((self.cache_dir / "entries").exists())
+
+    def test_a_damaged_entry_is_not_used(self):
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        (self.cache_dir / "hashes.json").write_text('{"a": null, "b": [1, 2, "c"]}', encoding="utf-8")
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        self.assertEqual(list(cache.hashes), ["b"])
+        path = cache.entry_path("x")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for text in ("[]", "null", "{", json.dumps({"version": step_cache.VERSION}),
+                     json.dumps({"version": step_cache.VERSION, "reads": None})):
+            path.write_text(text, encoding="utf-8")
+            self.assertIsNone(cache.lookup("x"), text)
 
     def test_old_entries_and_their_files_are_pruned(self):
         for word in range(step_cache.KEEP + 2):

@@ -38,8 +38,10 @@ def read_constants(path=None):
     """config/constants.yaml with config/local.yaml over it and the game paths filled in (game_paths.complete),
     or the file at path with only the game paths filled in; without the consumable buffs that
     fpl_common.load_constants adds."""
-    with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
-        return game_paths.complete(yaml.safe_load(fh), None if path is None else {})
+    if path is None:
+        return game_paths.configured()
+    with open(path, encoding="utf-8") as fh:
+        return game_paths.complete(yaml.safe_load(fh), {})
 
 
 @functools.lru_cache(maxsize=8)

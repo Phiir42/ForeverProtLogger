@@ -1,15 +1,18 @@
 """pipeline/version_service.py and version_setup.py: the start checks, the change to another version between two builds,
 and the person's checkout, which only ever moves by a fast-forward. Git is real."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import build_revision, checkout_lock, install_tests, locations, versions, version_setup
+from pipeline import build_revision, checkout_lock, destinations, install_tests, locations, versions, version_setup
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
@@ -141,6 +144,15 @@ class Checkout(Folder):
         with self.assertRaisesRegex(versions.Failed, "commits that are not on the branch"):
             version_setup.followed(self.home)
 
+    def test_setup_takes_no_commit_that_failed_its_checks(self):
+        (self.home / "inputs" / "auto").mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(fs, "ci_result", return_value="a check failed") as checks, \
+                mock.patch.object(version_setup, "record"), mock.patch.object(versions, "install") as install, \
+                self.assertRaisesRegex(versions.Failed, "a check failed"):
+            version_setup.prepare(self.home, self.base, True, [])
+        self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
+        install.assert_not_called()
+
 
 class Service(Folder):
     def setUp(self):
@@ -149,8 +161,11 @@ class Service(Folder):
         self.work.mkdir(parents=True)
         self.version = self.add("0002-bbbbbbbbbbbb", "ready", "confirmed")
         self.patched((vs, "WORK", self.work), (fs, "WORK", self.work), (vs, "HOME", self.home), (vs, "VERSION", self.version),
-                     (locations, "CODE", self.version / "code"), (fs, "health", mock.Mock()), (vs, "health", mock.Mock()))
+                     (locations, "CODE", self.version / "code"),
+                     (locations, "HOME", self.home), (fs, "health", mock.Mock()), (vs, "health", mock.Mock()))
         (self.base / versions.SETTINGS).write_text(json.dumps({"home": str(self.home), "url": "x", "branch": "main"}))
+        destinations.record_path(self.home).write_text(json.dumps({"service": str(self.base), "within": [str(self.tmp)]}))
+        checkout_lock.pulse(self.work)
 
     def add(self, name, *marks):
         folder = self.base / "versions" / name
@@ -170,6 +185,27 @@ class Service(Folder):
         self.assertTrue(vs.give_way(self.base, watcher, state))
         watcher.stop.assert_called_once()
         self.assertFalse(checkout_lock.builds_held(self.work))
+
+    def test_a_version_the_launcher_passes_over_does_not_take_over(self):
+        """The launcher can't write its marks. Handing over would bring this version straight back."""
+        new = self.add("0003-cccccccccccc", "ready")
+        for until, leaves in ((time.time() + 60, False), (time.time() - 60, True)):
+            with mock.patch.dict(os.environ, {vs.version_marks.SKIP: f"{new.name}={until}"}):
+                self.assertEqual(vs.give_way(self.base, mock.Mock(), {}), leaves)
+
+    def test_a_service_that_can_not_be_stopped_keeps_the_new_one_from_starting(self):
+        self.patched((fs, "end_stale", mock.Mock(side_effect=[False])), (vs, "check", mock.Mock()))
+        with self.assertRaisesRegex(vs.NotStarted, "still runs"):
+            vs.start(self.base)
+        vs.check.assert_not_called()
+
+    def test_damaged_state_is_ignored(self):
+        path = self.work / vs.STATE
+        for text in ("null", "[]", "3", "{", '{"waiting_since": "x", "not_started": 3, "attempts": null}'):
+            path.write_text(text, encoding="utf-8")
+            self.assertEqual(fs.load_state(path), {}, text)
+        path.write_text('{"waiting_since": 5, "not_started": "x"}', encoding="utf-8")
+        self.assertEqual(fs.load_state(path), {"waiting_since": 5, "not_started": "x"})
 
     def test_a_hold_ends_when_the_other_version_is_withdrawn(self):
         other, state = self.add("0003-cccccccccccc", "ready"), {}
@@ -248,9 +284,18 @@ class Service(Folder):
             self.assertFalse(vs.marked(self.version, "resting"))        # there is no other version
         self.assertEqual([call.args[1] for call in vs.health.call_args_list], [False] * 4)
         other = self.add("0001-aaaaaaaaaaaa", "ready", "confirmed", "resting")
+        vs.put_mark(self.version, "proven")
         vs.rest(self.base, watcher)
         self.assertFalse(vs.marked(self.version, "resting"))            # the other one rests too
         (other / "marks" / "resting").unlink()
+        vs.rest(self.base, watcher)
+        self.assertTrue(vs.marked(self.version, "resting"))
+        for mark in ("resting", "proven"):              # one that never worked for long gives way at its first failure
+            (self.version / "marks" / mark).unlink()
+        watcher.failures = 0
+        vs.rest(self.base, watcher)
+        self.assertFalse(vs.marked(self.version, "resting"))
+        watcher.failures = 1
         vs.rest(self.base, watcher)
         self.assertTrue(vs.marked(self.version, "resting"))
         self.assertTrue(vs.give_way(self.base, mock.Mock(), {}))
@@ -278,6 +323,26 @@ class Service(Folder):
             vs.serve(self.base, versions.load_settings(self.base), mock.Mock(started=0.0, failures=0), stop)
         self.assertEqual(done, ["looked"])
 
+    def test_a_watcher_that_hangs_is_stopped_and_counts_as_failed(self):
+        watcher, now = vs.Watcher(), 1000.0
+        self.patched((vs.Watcher, "start", lambda w: setattr(w, "started", now)))
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        watcher.proc, watcher.started = process, now
+        checkout_lock.pulse(self.work)
+        pulse = self.work / checkout_lock.PULSE
+        os.utime(pulse, (time.time() - 1000,) * 2)
+        with checkout_lock.checkout_lock(self.work):                # a long build
+            watcher.keep_running(now + 5000)
+        self.assertTrue(watcher.runs() and watcher.silent_since is None)
+        watcher.keep_running(now + 5000)
+        watcher.keep_running(now + 5000 + vs.STEADY_S)
+        self.assertTrue(watcher.runs())
+        watcher.keep_running(now + 5001 + vs.STEADY_S)
+        self.assertEqual(watcher.failures, 1)
+        self.assertIsNotNone(process.poll())
+
     def test_the_game_hears_of_an_installed_update_when_its_watcher_has_run_for_ten_minutes(self):
         clock, said = [1000.0], []
         watcher = vs.Watcher()
@@ -298,7 +363,7 @@ class Service(Folder):
             self.assertEqual(vs.Follower.follow.called, len(said) == 3)
             if len(said) == 3:
                 raise KeyboardInterrupt
-        with mock.patch.object(fs, "CHECK_S", 0), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(fs, "CHECK_S", 1), self.assertRaises(KeyboardInterrupt):
             vs.serve(self.base, versions.load_settings(self.base), watcher, wait)
         trying = "Trying update bbbbbbb. Its addon is copied; /reload loads it."
         self.assertEqual(said, [[trying], [trying], [trying, "Installed bbbbbbb."]])

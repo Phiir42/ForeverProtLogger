@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, fpl_logs, locations, table_install
+from pipeline import build_revision, destinations, fpl_logs, locations, table_install
 from pipeline.generated import write_atomic
 
 
@@ -374,7 +374,7 @@ def checkout(code, sandbox):
 
 
 def configure_paths(root, work):
-    # Some readers pass an explicit constants file and skip config/local.yaml.
+    # A reader given an explicit constants file skips config/local.yaml.
     import yaml
 
     constants = root / "config" / "constants.yaml"
@@ -602,6 +602,7 @@ def watch(config, interval, code_revision):
 
     raw = config.read_bytes()
     settings, key = pairing(raw)
+    destinations.require(shared=settings["folder"])
     box = Exchange(Path(settings["folder"]), key)
     role = settings["role"]
     root = config.parents[2]
@@ -621,6 +622,7 @@ def watch(config, interval, code_revision):
 
                 def verify():
                     locations.require_publisher()
+                    destinations.require(shared=settings["folder"])
                     if config.read_bytes() != raw or code_revision() != code or builds_held(work):
                         raise OSError("Pairing or build revision changed")
 

@@ -33,10 +33,8 @@ from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
 
-import yaml
-
 from pipeline import locations
-from pipeline import child_process, game_paths, service_health, table_install
+from pipeline import child_process, destinations, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
@@ -359,10 +357,17 @@ def ci_result(url: str, sha: str, required: set[str] | None = None) -> str | Non
 
 
 def load_state(path: Path | None = None) -> UpdateState:
+    """The saved state without values of a wrong type, which a damaged file can hold."""
     try:
-        return json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
+        raw = json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    state: UpdateState = {}
+    if isinstance(raw, dict):
+        for key, kind in UpdateState.__annotations__.items():
+            if isinstance(raw.get(key), (int, float) if kind is float else kind):
+                state[key] = raw[key]       # type: ignore[literal-required]
+    return state
 
 
 def save_state(state: UpdateState, path: Path | None = None) -> None:
@@ -466,8 +471,7 @@ def move_back(head: str, report: list[str]) -> bool:
 
 
 def saved_variables() -> str:
-    with (ROOT / "config" / "constants.yaml").open(encoding="utf-8") as f:
-        return game_paths.complete(yaml.safe_load(f))["paths"]["saved_variables"]
+    return game_paths.configured()["paths"]["saved_variables"]
 
 
 def lines(text: str) -> list[str]:
@@ -501,6 +505,9 @@ def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
 
 
 def deploy(dest: Path) -> tuple[bool, str]:
+    refused = destinations.problem(dest)
+    if refused:
+        return False, refused
     shell = "powershell"
     result = run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"),
                   "-Inputs", str(WORK.parent), "-Destination", str(dest)], 300)
@@ -852,24 +859,34 @@ def write_pid(name: str, pid: int) -> None:
         pass
 
 
-def end_stale(name: str, what: str) -> None:
+def end_stale(name: str, what: str) -> bool:
     """Stop the process named in WORK/name (a previous service or its watcher) with its child processes, if it
     still runs as Python and isn't this process. Stopping the scheduled task ends only the supervisor, so the next
-    start ends the service and watcher it left."""
+    start ends the service and watcher it left. False when it still runs afterwards."""
     try:
         pid = int((WORK / name).read_text(encoding="ascii"))
     except (OSError, ValueError):
-        return
+        return True
     if os.name != "nt" or pid == os.getpid():
-        return
-    try:
+        return True
+
+    def runs() -> bool:
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                                 text=True, creationflags=NO_WINDOW, timeout=60).stdout
-        if re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE):
+        return re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE) is not None
+    try:
+        if runs():
             kill_tree(pid)
-            note(f"Stopped the previous {what} (process {pid}).")
+            for _ in range(10):
+                if not runs():
+                    note(f"Stopped the previous {what} (process {pid}).")
+                    return True
+                time.sleep(0.5)
+            note(f"Could not stop the previous {what} (process {pid}).")
+            return False
     except (OSError, subprocess.SubprocessError):
         pass
+    return True
 
 
 def serve(update_code: bool = True) -> int:

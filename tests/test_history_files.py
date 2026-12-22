@@ -120,6 +120,25 @@ class Formats(Case):
                 hf.prepare(self.work)
         self.assertEqual(self.sessions(), ["a"])
 
+    def test_the_formats_the_readers_know_need_no_converter(self):
+        for name, store in hf.STORES.items():
+            for found in range(store.format):
+                path = self.work / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                hf.dump(path, {store.key: found})
+                self.assertEqual(hf.check(self.work), [], (name, found))
+                hf.prepare(self.work)
+                [_] = hf.copies(self.work, name, found)
+                path.unlink()
+
+    def test_json_that_is_no_object_is_kept_and_removed(self):
+        for text in ("null", "[]"):
+            self.path.write_text(text, encoding="utf-8")
+            self.assertEqual(hf.check(self.work), [])
+            self.assertIn("damaged", hf.prepare(self.work)[0])
+            self.assertFalse(self.path.exists())
+        self.assertEqual(len(list(hf.folder(self.work, self.path.name).iterdir())), 2)
+
     def test_entries_dropped_in_the_same_format_come_back(self):
         self.write(3, ["gone", "a"])
         hf.write_json(self.path, dict(version=3, guid="me", sessions={"a": {}}),

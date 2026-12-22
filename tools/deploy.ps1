@@ -1,6 +1,6 @@
 # Run from anywhere with powershell -File tools\deploy.ps1, then reload the game UI.
 param(
-    [string]$Destination = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger",
+    [string]$Destination,
     [string]$ScoreData,
     [string]$RotationData,
     [string]$AdviceData,
@@ -10,6 +10,42 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+
+# The rules of pipeline\destinations.py, by the written paths: an installed version writes only where its installation
+# was set up to write, and no other code writes into the game of the PC's real installation.
+function Read-Json([string]$path) {
+    if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json }
+}
+function Get-Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\', '/') }
+function Test-Inside([string]$path, [string]$folder) {
+    $slash = [IO.Path]::DirectorySeparatorChar
+    return ((Get-Full $path) + $slash).StartsWith((Get-Full $folder) + $slash, [StringComparison]::OrdinalIgnoreCase)
+}
+$homeFile = Join-Path $repo '.data-home'
+$dataHome = $repo
+if (Test-Path -LiteralPath $homeFile -PathType Leaf) {
+    if (-not $Destination) { throw 'An installed version needs -Destination.' }
+    $dataHome = [IO.File]::ReadAllText($homeFile).Trim()
+} elseif (-not $Destination) {
+    $Destination = 'C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger'
+}
+$record = Read-Json (Join-Path $dataHome 'inputs/auto/installation.json')
+if (-not $record -and $dataHome -ne $repo) { throw "No record of where the installation in $dataHome may write." }
+if ($record) {
+    if ($record.addon -and (Get-Full $record.addon) -ne (Get-Full $Destination)) {
+        throw "This installation was set up for $($record.addon), not $Destination."
+    }
+    if ($record.within -and -not @($record.within | Where-Object { Test-Inside $Destination $_ })) {
+        throw "$Destination is outside this trial installation."
+    }
+}
+$live = if ($env:USERPROFILE) { Read-Json (Join-Path $env:USERPROFILE 'CharacterExport-files/service/settings.json') }
+if ($live -and (Get-Full $live.home) -ne (Get-Full $dataHome)) {
+    $liveRecord = Read-Json (Join-Path $live.home 'inputs/auto/installation.json')
+    if (-not $liveRecord.addon) { throw "The PC's real installation has no record of its addon folder." }
+    $game = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $liveRecord.addon))
+    if (Test-Inside $Destination $game) { throw "$Destination belongs to the PC's real installation in $($live.home)." }
+}
 if (-not $Inputs) { $Inputs = Join-Path $repo 'inputs' }
 if ($PSBoundParameters.ContainsKey('ScoreData')) {
     if (-not (Test-Path -LiteralPath $ScoreData -PathType Leaf)) { throw "Score file does not exist: $ScoreData" }

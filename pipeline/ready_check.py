@@ -2,7 +2,12 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from pipeline import fpl_common, history_files, paired_build, table_install
+from pipeline import destinations, fpl_common, history_files, locations, paired_build, table_install
+
+
+def watched_addon(sv: str | None) -> Path:
+    """The addon folder that the watcher installs into."""
+    return table_install.addon_dir(Path(sv or fpl_common.load_constants()["paths"]["saved_variables"]))
 
 
 def report(work: Path, sv: str | None, code_revision: Callable[[], str | None]) -> int:
@@ -11,7 +16,9 @@ def report(work: Path, sv: str | None, code_revision: Callable[[], str | None]) 
     problems = history_files.check(work)
     paired = work.parent / "paired" / "settings.json"
     try:
-        table_install.addon_dir(Path(sv or fpl_common.load_constants()["paths"]["saved_variables"]))
+        refused = destinations.problem(watched_addon(sv), destinations.shared_folder(locations.HOME))
+        if refused:
+            problems.append(refused)
         if code_revision() is None:
             problems.append("git can't read this version's code revision")
         if paired.exists():

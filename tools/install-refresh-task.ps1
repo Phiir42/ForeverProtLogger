@@ -9,13 +9,30 @@
 #   -NoUpdate   keep the watcher but install no new commits
 #   -Rollback   put back the task from before the versions were first installed
 #   -Remove     delete the task
-# The other parameters are for trying this on a separate task and checkout.
+# A trial needs its own -Name, -Repo and -ServiceDir, and -Within: the folder that the checkout, the service folder and
+# the game folder in the checkout's config\local.yaml must all lie in. Nothing of a trial can then write elsewhere.
 param([switch]$Remove, [switch]$NoUpdate, [switch]$Rollback, [string]$Name = 'ForeverProtLogger refresh',
       [string]$Repo = (Split-Path -Parent $PSScriptRoot),
       # Not under AppData: a program installed as a Windows app package can be given a private copy of that folder.
       [string]$ServiceDir = (Join-Path $env:USERPROFILE 'CharacterExport-files\service'), [int]$WaitSeconds = 700,
+      [string]$Within,
       [int]$SteadySeconds = 10, [int]$LockSeconds = 20)
 $ErrorActionPreference = 'Stop'
+function Get-Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\', '/') }
+$liveDir = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'CharacterExport-files\service' } else { '' }
+$liveName = 'ForeverProtLogger refresh'
+$isLive = $liveDir -and (Get-Full $ServiceDir) -eq (Get-Full $liveDir)
+if ($isLive -ne ($Name -eq $liveName) -or $isLive -eq [bool]$Within) {
+    throw 'A trial needs its own -Name and -ServiceDir, and -Within. The real installation takes none of them. Nothing was changed.'
+}
+if ($Within) {
+    $slash = [IO.Path]::DirectorySeparatorChar
+    foreach ($path in $Repo, $ServiceDir) {
+        if (-not ((Get-Full $path) + $slash).StartsWith((Get-Full $Within) + $slash, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "$path is outside $Within. Nothing was changed."
+        }
+    }
+}
 $previousFile = Join-Path $ServiceDir 'previous-task.xml'
 $work = Join-Path $Repo 'inputs\auto'
 $pidFile = Join-Path $work 'service.pid'
@@ -36,7 +53,8 @@ function Lock-Checkout {
     }
 }
 
-# Stops the task and the service and watcher it started, which ending a task leaves running.
+# Stops the task and the service and watcher it started, which ending a task leaves running. When one of them can't be
+# ended, the task is started again and nothing else changes: a second service must not run beside it.
 function Stop-Refresh {
     if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
@@ -48,7 +66,13 @@ function Stop-Refresh {
         if ($id -notmatch '^\d+$') { continue }
         $process = Get-Process -Id $id -ErrorAction SilentlyContinue
         if (-not $process -or $process.ProcessName -notmatch '^python') { continue }
-        if ($env:OS -eq 'Windows_NT') { taskkill.exe /PID $id /T /F | Out-Null } else { Stop-Process -Id $id -Force }
+        if ($env:OS -eq 'Windows_NT') { try { taskkill.exe /PID $id /T /F 2>&1 | Out-Null } catch { } }
+        else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+            Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+            throw "The running service (process $id, from $left) could not be ended. The task was not changed."
+        }
     }
 }
 
@@ -82,6 +106,17 @@ function Get-Signal([string]$xml) {
 function Remove-Publisher { Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue }
 
 $existing = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+# Run from another checkout, the script would move the task to that one's data.
+if ($existing) {
+    $served = if ((Export-ScheduledTask -TaskName $Name) -match 'service_launcher\.py') {
+        (Get-Content -Raw -LiteralPath (Join-Path $ServiceDir 'settings.json') | ConvertFrom-Json).home
+    } else {
+        "$(@((Get-ScheduledTask -TaskName $Name).Actions)[0].Arguments)" -replace '^.*?"?([^"]*)[\\/]pipeline[\\/]fpl_\w+\.py.*$', '$1'
+    }
+    if (-not $served -or (Get-Full $served) -ne (Get-Full $Repo)) {
+        throw "The task '$Name' serves $served, not $Repo. Nothing was changed."
+    }
+}
 if ($Remove) {
     Stop-Refresh
     Unregister-ScheduledTask -TaskName $Name -Confirm:$false
@@ -101,6 +136,7 @@ if ($Rollback) {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH; the service needs it.' }
     $setup = @((Join-Path $Repo 'pipeline\version_setup.py'), '--home', $Repo, '--base', $ServiceDir)
     if ($NoUpdate) { $setup += '--no-update' }
+    if ($Within) { $setup += '--within', $Within }
     $said = @(& $python @setup)
     if ($LASTEXITCODE -ne 0) { throw 'No version could be prepared. The task was not changed.' }
     $ready = $said[-1] | ConvertFrom-Json

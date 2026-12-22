@@ -97,9 +97,11 @@ class StepCache:
         self.build = os.path.normcase(os.path.abspath(build))
         self.hashes_path = self.folder / "hashes.json"
         try:
-            self.hashes: dict[str, list] = json.loads(self.hashes_path.read_text(encoding="utf-8"))
+            found = json.loads(self.hashes_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            self.hashes = {}
+            found = None
+        self.hashes: dict[str, list] = {path: known for path, known in (found.items() if isinstance(found, dict) else ())
+                                        if isinstance(known, list) and len(known) == 3}
         self.hashes_changed = False
         self.lock = threading.Lock()          # a Background step stores beside the main one
 
@@ -147,9 +149,12 @@ class StepCache:
             entry: Entry = json.loads(self.entry_path(key).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        if entry.get("version") != VERSION or not self.unchanged(entry):
-            return None
-        if not all(self.blob_path(digest).is_file() for digest in entry["writes"].values()):
+        try:
+            if entry.get("version") != VERSION or not self.unchanged(entry):
+                return None
+            if not all(self.blob_path(digest).is_file() for digest in entry["writes"].values()):
+                return None
+        except (AttributeError, KeyError, TypeError):       # damaged, yet JSON
             return None
         return entry
 

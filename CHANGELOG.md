@@ -11,6 +11,9 @@
   sessions whose logs are gone survive a return to an earlier version (`pipeline/history_files.py`).
 - The step cache compares code files by content and names no code folder, so versions in different folders share
   results only when their code and inputs are equal.
+- An installation writes only to the addon and paired folders it was set up for, and a trial installation only inside
+  its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
+  `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
 
 ## 2026-12-21

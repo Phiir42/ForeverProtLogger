@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import checkout_lock, history_files, locations, service_launcher, versions
+from pipeline import checkout_lock, destinations, history_files, locations, service_launcher, versions
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
@@ -49,9 +49,10 @@ def git(cwd, *args):
 
 
 # name: (result of its tests, how far it gets, the format of its history file). The watcher of "mute" stops at its start,
-# that of "hung" never finishes a pass, and that of "brief" stops as soon as it may publish.
+# that of "hung" never finishes a pass, that of "brief" stops as soon as it may publish, and that of "sleepy" hangs then.
 COMMITS = {"good": ("pass", "runs", 3), "bad": ("fail", "runs", 3), "dead": ("pass", "check fails", 3),
            "mute": ("pass", "watcher stops", 3), "hung": ("pass", "watcher hangs", 3), "brief": ("pass", "watcher is brief", 4),
+           "sleepy": ("pass", "watcher falls asleep", 4),
            "newer": ("pass", "runs", 4), "last": ("pass", "runs", 4)}
 NEVER_PUBLISH = ("bad", "dead", "mute", "hung")
 
@@ -137,6 +138,8 @@ class Faults(unittest.TestCase):
         self.sessions = 0
         self.record(3)
         self.base.mkdir()
+        destinations.record_path(self.home).write_text(json.dumps({"addon": str(self.dest), "service": str(self.base),
+                                                                   "within": [str(self.root)]}), encoding="utf-8")
         (self.base / versions.SETTINGS).write_text(json.dumps({"home": str(self.home), "url": str(self.origin),
                                                                "branch": "main"}), encoding="utf-8")
         versions.fetch(self.base, self.settings)
@@ -286,7 +289,7 @@ class Faults(unittest.TestCase):
         self.assertNotIn(named.read_text(encoding="utf-8") if named.exists() else "", [
             v.name for v in versions.versions(self.base) if self.name_of(v) in NEVER_PUBLISH])
         for version in versions.versions(self.base):
-            self.assertFalse(service_launcher.marked(version, "proven") and self.name_of(version) in (*NEVER_PUBLISH, "brief"))
+            self.assertFalse(service_launcher.marked(version, "proven") and self.name_of(version) in (*NEVER_PUBLISH, "brief", "sleepy"))
         self.assertEqual((self.home / "notes.txt").read_text(encoding="utf-8"), "mine")
         found = set()
         for path in (self.work / HISTORY, *(p for p in (self.work / history_files.KEPT).rglob("*.json") if p.is_file())):
@@ -407,19 +410,25 @@ class StandIn(vs.Watcher):
         super().trial(wait)
 
     def keep_running(self, now):
+        if self.runs() and self.does != "watcher falls asleep":
+            self.pulse()                    # it made passes since the last call
         super().keep_running(now)
         if self.runs():
             self.loop()
 
+    def pulse(self):
+        checkout_lock.pulse(self.case.work)
+        self.case.stamp(self.case.work / checkout_lock.PULSE)
+
     def loop(self):
         case = self.case
-        if self.does == "watcher hangs":
-            return
         publishes = locations.publisher(locations.CODE)
+        if self.does == "watcher hangs" or publishes and self.does == "watcher falls asleep":
+            return
         if publishes and self.does == "watcher is brief" or case.at("watcher's pass"):
             self.proc.returncode = 1
             return
-        checkout_lock.pulse(case.work)
+        self.pulse()
         if not publishes or checkout_lock.builds_held(case.work):
             return
         case.assert_may_publish()

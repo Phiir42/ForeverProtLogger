@@ -15,12 +15,13 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import NamedTuple
 
-from pipeline import child_process, locations
+from pipeline import child_process, destinations, locations
 from pipeline.generated import replace, write_atomic
-from pipeline.version_marks import marked, number, only_one, put_mark, versions
+from pipeline.version_marks import AHEAD_S, marked, number, only_one, put_mark, versions
 
 Run = subprocess.CompletedProcess[str]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -55,7 +56,9 @@ class Rejected(Exception):
 
 
 def load_settings(base: Path) -> Settings:
-    raw = json.loads((base / SETTINGS).read_text(encoding="utf-8"))
+    raw = destinations.read(base / SETTINGS)
+    if raw is None:
+        raise Failed(f"{base / SETTINGS} can't be read. Run tools/install-refresh-task.ps1 again")
     return Settings(Path(raw["home"]), raw["url"], raw["branch"], raw.get("update", True))
 
 
@@ -199,7 +202,7 @@ def wait_reason(base: Path, commit: str, now: float) -> str | None:
     failed = [version for version in attempts if not marked(version, "ready")]
     if failed:
         age = now - failed[0].stat().st_mtime
-        if 0 <= age < (RETRY_LATER_S if len(failed) % 3 == 0 else RETRY_S):
+        if -AHEAD_S <= age < (RETRY_LATER_S if len(failed) % 3 == 0 else RETRY_S):
             return "retry later"
     return None
 
@@ -223,6 +226,9 @@ def test_home(version: Path, home: Path) -> Path:
         (scratch / "config").mkdir()
         shutil.copyfile(home / "config" / "local.yaml", scratch / "config" / "local.yaml")
     (work / locations.PUBLISHER).write_text(version.name, encoding="utf-8")
+    # The tests make their game folders in the system's folder for temporary files.
+    record = {"addon": None, "service": str(scratch), "within": [str(scratch), tempfile.gettempdir()]}
+    destinations.record_path(scratch).write_text(json.dumps(record), encoding="utf-8")
     return scratch
 
 
@@ -311,6 +317,5 @@ def clean(base: Path, running: Path) -> None:
                 if env.name not in named:
                     (env / COMPLETE).unlink(missing_ok=True)       # first, so half a folder never looks finished
                     delete(env)
-    except OSError:
+    except (OSError, ValueError):
         pass            # in use now, or an installation is running; the next call goes on
-

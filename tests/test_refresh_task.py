@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import venv
@@ -45,6 +46,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--home", type=Path)
 ap.add_argument("--base", type=Path)
 ap.add_argument("--no-update", action="store_true")
+ap.add_argument("--within")
 args = ap.parse_args()
 if (args.home / "broken-commit").exists():
     sys.exit("The tests failed")
@@ -64,7 +66,8 @@ function Get-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($t) {
         $alive = $t.id -and (Get-Process -Id $t.id -ErrorAction SilentlyContinue)
-        [pscustomobject]@{ TaskName = $TaskName; State = $(if ($alive) { 'Running' } else { 'Ready' }) }
+        [pscustomobject]@{ TaskName = $TaskName; State = $(if ($alive) { 'Running' } else { 'Ready' })
+                           Actions = @([pscustomobject]@{ Arguments = $t.argument }) }
     }
 }
 function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory)
@@ -83,6 +86,10 @@ function Stop-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } }
 function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Remove-Item -LiteralPath $store }
+if ($env:FPL_TEST_KEEP) {
+    function Stop-Process { param($Id, [switch]$Force) }
+    function taskkill.exe { }
+}
 function Start-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
@@ -143,12 +150,13 @@ class InstallRefreshTask(unittest.TestCase):
     def saved(self):
         return json.loads(self.task.read_text(encoding="utf-8-sig"))
 
-    def install(self, *args, broken=False, wait=30):
+    def install(self, *args, broken=False, wait=30, trial=True, keep=False):
+        where = f"-ServiceDir '{self.base}' -Name trial -Within '{self.tmp}'" if trial else ""
         script = self.tmp / "run.ps1"
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
-                          f"-ServiceDir '{self.base}' -WaitSeconds {wait} -SteadySeconds 1 "
+                          f"{where} -WaitSeconds {wait} -SteadySeconds 1 "
                           f"{' '.join(args)}\n", encoding="utf-8")
-        env = {**os.environ, "FPL_TEST_TASK": str(self.task), "FPL_TEST_BREAK": "1" if broken else ""}
+        env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task), "FPL_TEST_KEEP": "1" if keep else "", "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, timeout=120).returncode
@@ -179,6 +187,30 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertEqual(self.running(), self.old)
         self.assertFalse((self.work / "publisher").exists(), "a version's build could still publish")
 
+    def test_a_trial_and_the_real_installation_are_kept_apart(self):
+        self.start_old()
+        live = self.tmp / "profile" / "CharacterExport-files" / "service"
+        for args in ("-Name other", f"-ServiceDir '{self.base}'", f"-Within '{self.tmp}'",
+                     f"-Name trial -ServiceDir '{self.base}'", f"-Name trial -Within '{self.tmp}'  -ServiceDir '{live}'",
+                     f"-Name trial -Within '{self.base}' -ServiceDir '{self.base}'"):
+            for more in ("", "-Rollback", "-Remove"):
+                with self.subTest(args + more):
+                    code, said = self.install(args, more, trial=False)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn(plain("Nothing was changed"), said)
+        self.old["argument"] = '"C:\\elsewhere\\pipeline\\fpl_service.py"'       # the task of another checkout
+        self.start_old()
+        code, said = self.install(trial=False)
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("Nothing was changed"), said)
+        self.assertEqual(self.saved(), self.old)
+
+    def test_the_real_installation_uses_the_defaults(self):
+        self.start_old()
+        code, said = self.install(trial=False)
+        self.assertEqual(code, 0, said)
+        self.assertTrue((self.tmp / "profile" / "CharacterExport-files" / "service" / "settings.json").exists())
+
     def test_the_move_ends_a_service_the_stopped_task_left_running(self):
         self.start_old()
         left = subprocess.Popen([sys.executable, str(self.service)])
@@ -188,10 +220,26 @@ class InstallRefreshTask(unittest.TestCase):
             if (self.work / "started.txt").exists():
                 break
             time.sleep(0.1)
+        threading.Thread(target=left.wait, daemon=True).start()     # else it stays listed after its end on Linux
         code, said = self.install()
         self.assertEqual(code, 0, said)
         self.assertIsNotNone(left.wait(5))
         self.assertNotEqual(self.saved()["id"], left.pid)
+
+    def test_a_service_that_can_not_be_ended_keeps_its_task(self):
+        self.start_old()
+        left = subprocess.Popen([sys.executable, str(self.service)])
+        self.addCleanup(left.wait, 30)
+        self.addCleanup(left.kill)
+        for _ in range(100):
+            if (self.work / "service.pid").exists():
+                break
+            time.sleep(0.1)
+        code, said = self.install(keep=True)
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("could not be ended"), said)
+        self.assertIsNone(left.poll())
+        self.assertEqual(self.running(), self.old)
 
     def test_a_launcher_that_does_not_work_brings_the_old_task_back(self):
         for confirmed in (True, False):

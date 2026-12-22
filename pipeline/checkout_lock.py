@@ -8,6 +8,7 @@ fpl_refresh.py starts no new build while it is (builds_held), so the update gets
 from collections.abc import Iterator
 from contextlib import contextmanager
 import errno
+import os
 from pathlib import Path
 import sys
 import time
@@ -56,10 +57,12 @@ def build_lock(folder: str | Path) -> Iterator[None]:
 
 def pulse(folder: str | Path) -> None:
     """The watcher completed a pass of its loop: add a byte to watcher-pulse. version_service.Watcher.trial empties the
-    file and counts; past 100 bytes nobody needs more."""
+    file and counts the bytes; later passes only change the file's time, which Watcher.hangs reads."""
     path = Path(folder) / PULSE
     try:
-        if not path.exists() or path.stat().st_size < 100:
+        if path.exists() and path.stat().st_size >= 100:
+            os.utime(path)
+        else:
             with path.open("ab") as out:
                 out.write(b".")
     except OSError:

@@ -2,6 +2,7 @@
 permission to publish. Git, virtual environments and processes are real; no package is downloaded.
 tests/test_version_faults.py covers interruptions."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -227,6 +228,40 @@ class Choice(Folder):
         marks.put_mark(self.base / "versions" / "0001-a", "resting")
         self.assertEqual(self.pick(), "0002-b")                 # all rest: the newest confirmed one
 
+    def test_a_mark_with_a_time_just_ahead_of_the_clock_counts(self):
+        """Windows can give a new file a time that is later than the clock read after it."""
+        self.version("0001-a", "ready", "confirmed")
+        two = self.version("0002-b", "ready", "start-1", "start-2", "start-3")
+        for ahead, chosen in ((1, "0001-a"), (3600, "0002-b")):        # an hour ahead: the clock was set back
+            os.utime(two / "marks" / "start-3", (time.time() + ahead,) * 2)
+            self.assertEqual(self.pick(), chosen)
+
+    def test_a_version_with_damaged_marks_gives_way(self):
+        self.version("0001-a", "ready", "confirmed")
+        two = self.version("0002-b", "ready", "confirmed")
+        (two / "marks" / "ready").write_bytes(b"\xff\xfe\xff")
+        ran = []
+
+        def run(base, version):
+            launcher.python(base, version)
+            ran.append(version.name)
+            return 1, 0
+        one = launcher.Launcher(self.base, wait=lambda s: None, run=run)
+        for _ in range(launcher.MAX_STARTS + 1):
+            one.once()
+        self.assertEqual(ran, ["0001-a"])
+
+    def test_the_service_hears_what_the_launcher_passes_over(self):
+        self.version("0001-a", "ready", "confirmed")
+        two = self.version("0002-b", "ready")
+        seen = []
+        one = launcher.Launcher(self.base, wait=lambda s: None,
+                                run=lambda base, v: (seen.append(marks.skipped(base, time.time())), (1, 0))[1])
+        with mock.patch.dict(os.environ), mock.patch.object(launcher, "put_mark", side_effect=OSError("denied")):
+            one.once()
+            one.once()
+        self.assertEqual(seen, [(two,)])
+
     def test_a_start_that_can_not_be_recorded_does_not_happen(self):
         self.version("0001-a", "ready", "confirmed")
         self.version("0002-b", "ready")
@@ -287,6 +322,8 @@ class Publisher(Folder):
             self.assertFalse(locations.publisher(code))
         (home / "inputs" / "auto" / locations.PUBLISHER).write_text("0002-b")
         self.assertEqual([locations.publisher(code) for code in (one, two)], [False, True])
+        (home / "inputs" / "auto" / locations.PUBLISHER).write_bytes(b"\xff\xfe\xff")
+        self.assertFalse(locations.publisher(two))
 
     def test_a_wrong_setting_is_an_error_and_never_an_empty_history(self):
         code = self.version("0001-a") / "code"
