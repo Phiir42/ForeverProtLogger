@@ -6,6 +6,7 @@ from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
 from pipeline import enemy_lifetimes
 from pipeline import live_encounters
+from pipeline import sampling_errors
 from model.item_lines import EYE_HIT
 
 ps, rt = replay.ps, replay.theory
@@ -401,21 +402,33 @@ def _damage_share(cases, reference, base):
     return min(1., raw * reference["seconds"] / base.char["HP"])
 
 
-def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0):
+def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, seed=0, band=None):
     """Marginal Stamina equivalents on the level-weighted fight shapes, paired by pull and seed.
 
     As in talent_events.Scorer, scale survival by raw damage relative to health and charge the
     cumulative threat value of mana spent. Each step uses the same order, healer and party damage.
+    An active sampling_errors recorder keeps the values' sampling errors under band.
     """
     cases = [(1., live_encounters.healed(enemy_lifetimes.dynamic_case(base, fight, shape)))
              for shape in summary["shapes"]]
     order = tuple(choice["priority"]), choice["reserve"]
 
-    def play(trials):
-        return live_encounters.measure(trials, order, mana_value, runs, seed)
+    def simulate(trials, key=order):
+        return live_encounters.measure(trials, key, mana_value, runs, seed)
 
+    def calculate(play, without=None):
+        return _weights_from(ch, summary, base, order, cases, runs, play, without)
+
+    recorder = sampling_errors.active()
+    return recorder.stat_weights(band, runs, len(cases), simulate, calculate) if recorder else calculate(simulate)
+
+
+def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
+    """stat_weights' result from the rows that play(trials, order) gives, or None. sampling_errors calls it again with
+    part of the runs or the case `without` left out of every row, so it must make the same calls in the same order each
+    time."""
     reference = play(cases)
-    scale = _damage_share(cases, reference, base)
+    scale = _damage_share([c for i, c in enumerate(cases) if i != without], reference, base)
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
         return None
 
@@ -453,9 +466,7 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     bare = None
     if base.char.get("W_MIN"):
         unarmed = tuple(n for n in order[0] if n != replay.ps.STRIKE), order[1]
-        bare = _unless_unfinished(bare_hands, cases,
-                                  lambda trials: live_encounters.measure(trials, unarmed, mana_value, runs, seed),
-                                  effects)
+        bare = _unless_unfinished(bare_hands, cases, lambda trials: play(trials, unarmed), effects)
     aura = _unless_unfinished(retribution_aura, cases, play, reference, live_encounters.worn_devotion(ch, base),
                               effects)
     ogre = _unless_unfinished(ogre_dominance, cases, play, effects, [shape.get("ogre") for shape in summary["shapes"]])
@@ -487,7 +498,7 @@ def pack_measurements(ch, sessions, corrections=True, installed=None, held=None)
                 continue
             try:
                 summary, fight, base = finite
-                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"])
+                result = stat_weights(ch, summary, fight, base, row["choice"], cumulative["mana_value"], band=band)
             except ValueError as exc:
                 # A stat step can leave a mob alive at the time limit. Keep the cumulative analytical score.
                 if not str(exc).startswith("Unfinished encounter at "):

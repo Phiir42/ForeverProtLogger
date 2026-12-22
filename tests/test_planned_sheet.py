@@ -1,6 +1,7 @@
 """The planned character: the same whether or not the snapshot had Blessing of Kings, with Fortitude once, and never
 in a recorded sheet or a replay."""
 import copy
+import itertools
 import math
 import unittest
 
@@ -57,6 +58,11 @@ def values(char):
     return {k: v["value"] for k, v in char.items()}
 
 
+def scored(rec, bi, planned):
+    data = dict(CHAR=dict(recorded=rec, buff_independent=bi, planned=planned))
+    return {k: encounter_scores.sheet_value(data, k) for k in planned}
+
+
 class PlannedCharacterTest(unittest.TestCase):
     def assertSheet(self, a, b):
         self.assertEqual(a.keys(), b.keys())
@@ -66,14 +72,16 @@ class PlannedCharacterTest(unittest.TestCase):
     def test_is_the_sheet_the_client_shows_with_kings_and_fortitude(self):
         want = values(saved(KINGS, AURA, PRIEST)[1])
         self.assertEqual(want["HP"], 842 + 15 * math.floor((233 + 56) * 1.1))
-        for name, auras in (("neither", [AURA]), ("Kings", [KINGS, AURA]), ("Fortitude", [AURA, PRIEST]),
-                            ("both", [KINGS, AURA, PRIEST]), ("other buffs", [AURA, STONE, WARCHIEF, OGRE]),
+        captures = [(f"Kings={k} Fortitude={p}", [AURA] + [KINGS] * k + [PRIEST] * p)
+                    for k, p in itertools.product((False, True), repeat=2)]
+        for name, auras in (*captures,
+                            ("other buffs", [AURA, STONE, WARCHIEF, OGRE]),
                             ("everything", [KINGS, AURA, PRIEST, STONE, WARCHIEF, OGRE]),
                             ("another paladin's Kings", [dict(KINGS, kind="group", mine=False), AURA]),
                             ("Wisdom", [WISDOM, AURA]), ("Might", [MIGHT, AURA, PRIEST])):
             with self.subTest(snapshot=name):
-                _, _, planned, buffs = sheets(*auras)
-                self.assertSheet(values(planned), want)
+                rec, bi, planned, buffs = sheets(*auras)
+                self.assertSheet(scored(rec, bi, planned), want)
                 self.assertEqual(sum(b["name"] == "Blessing of Kings" for b in buffs["kept"]), 1)
 
     def test_leaves_the_recorded_and_buff_independent_sheets_alone(self):
@@ -81,21 +89,28 @@ class PlannedCharacterTest(unittest.TestCase):
         self.assertEqual((rec["HP"]["value"], bi["HP"]["value"]), (842 + 15 * 233,) * 2)
 
     def test_a_stat_the_addon_could_not_read_stays_unread(self):
-        snap, rec, items = saved(MIGHT, AURA)
+        for blessing, priest in itertools.product((MIGHT, KINGS), (False, True)):
+            with self.subTest(blessing=blessing["name"], fortitude=priest):
+                self.check_unread([blessing, AURA] + [PRIEST] * priest)
+
+    def check_unread(self, auras):
+        snap, rec, items = saved(*auras)
         weapon = dict(min=40, max=70, speed=2.2)
 
         def planned(rec, items, weapon=weapon):
-            _, removed, kept, *_ = fpl_char.buff_independent(rec, [MIGHT, AURA], CONSTS, {}, items, weapon)
-            return values(planned_sheet.planned_character(snap, rec, [MIGHT, AURA], removed, kept, PRIEST, CONSTS, {},
-                                                          items, weapon)[0])
+            bi, removed, kept, *_ = fpl_char.buff_independent(rec, auras, CONSTS, {}, items, weapon)
+            char, _ = planned_sheet.planned_character(snap, rec, auras, removed, kept, PRIEST, CONSTS, {},
+                                                      items, weapon)
+            return scored(rec, bi, char)
         whole = planned(rec, items)
         for key in rec:
             for unread in (None, "hidden") if key.startswith("W_") else (None,):
-                got = planned({**rec, key: dict(value=unread)}, items)
-                self.assertEqual(got[key], unread, key)
-                follows = dict(STR=("AP", "W_MIN", "W_MAX"), INT=("MANA", "HOLY_CRIT")).get(key, ())
-                for other in rec.keys() - {key, *follows}:
-                    self.assertEqual(got[other], whole[other], other)
+                with self.subTest(key=key, unread=unread):
+                    got = planned({**rec, key: dict(value=unread)}, items)
+                    self.assertEqual(got[key], unread, key)
+                    follows = dict(STR=("AP", "W_MIN", "W_MAX"), INT=("MANA", "HOLY_CRIT")).get(key, ())
+                    for other in rec.keys() - {key, *follows}:
+                        self.assertEqual(got[other], whole[other], other)
         planned(rec, dict(items, unit_stat={}))
         planned({**rec, "SPEED": dict(value=None)}, items, None)
 

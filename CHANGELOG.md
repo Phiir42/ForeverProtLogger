@@ -30,6 +30,10 @@
   its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
   `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+- The gear score build writes `inputs\auto\sampling-errors.json`: the sampling error of each stat value and of each
+  ability order and aura comparison (`pipeline/sampling_errors.py`). The after-run job writes
+  `weight-error-ranges.json`: how far the stored stat errors move with other dungeon runs
+  (`pipeline/error_ranges.py`). No score, margin, order or label reads either file.
 - Gear scores, talents and rotation advice plan for a character that always has your own Blessing of Kings and the
   group priest's Fortitude. Before, a snapshot saved without Kings lowered every primary stat, and Fortitude's health
   was never counted. Replays of recorded pulls still use only the buffs those pulls had.

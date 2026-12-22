@@ -489,11 +489,12 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     sv, game_sv, deploy, refine, build = target.sv, target.game_sv, target.deploy, target.refine, target.build
     verify, generate, log = target.verify, target.generate, target.log
     scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
-    measurements = build / "gear-measurements.json"
+    measurements, sampling = build / "gear-measurements.json", build / "sampling-errors.json"
 
     def score_items(source: Path) -> bool | None:
         return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
-                        "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
+                        "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS,
+                        "--sampling-errors", sampling)
 
     try:  # whole-run picks the rotation build holds; a failure or timeout keeps the earlier picks
         generate("run_orders.py", "--auto", "--sv", sv)
@@ -509,10 +510,8 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
         # save that started this refresh, so its failure moves on to the next one.
         log.append("The kept export did not score. Skipping it.")
         return None
-    if scored is False:
-        return Built(False, log)
-    if scored is None:
-        return None
+    if not scored:
+        return None if scored is None else Built(False, log)
     # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
     # nothing else. It scores every candidate twice: about two minutes for 393 items. It reads only the export and
     # the gear measurements, so it runs beside the rotation.
@@ -552,6 +551,7 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
     restore_errors: list[str] = []
     with table_install.publish(built, WORK, verify, restore_errors):
+        table_install.keep_report(sampling, WORK, log)
         if not deploy:
             log.append("Built in inputs/auto. Skipped installation (--no-deploy).")
             return Built(True, log)

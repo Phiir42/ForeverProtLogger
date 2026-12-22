@@ -1,5 +1,6 @@
 """Build the local tooltip score table from a model export, SavedVariables and its native logs."""
 import argparse
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 import yaml
@@ -11,6 +12,7 @@ from pipeline import fpl_sv
 from pipeline import gear_payload
 from pipeline import inventory_review
 from pipeline import inventory_verdicts
+from pipeline import sampling_errors
 from pipeline import candidate_items
 from pipeline.generated import table_file, write_atomic
 from pipeline.recordings import item_key, match_recordings
@@ -32,6 +34,9 @@ def main() -> None:
                         help="Use analytical stat weights instead of event measurements")
     history_argument(parser)
     parser.add_argument("--write-measurements", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--sampling-errors", type=Path,
+                        help="Also write how far this build's simulations could move with other rolls or pulls "
+                             "(sampling_errors.py). The scores are the same with and without it")
     parser.add_argument("--candidates", type=Path,
                         help="Also score this candidate list (config/candidates/*.yaml) into the table's catalog")
     parser.add_argument("--formulas", action="store_true",
@@ -47,8 +52,14 @@ def main() -> None:
             pairs = match_recordings(data, consts, args.logs)
             traces = rotation_observations.extract_timelines(pairs, consts, args.logs)
             recordings = pairs, traces
-        inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
-                             write=args.write_measurements)
+        with sampling_errors.recording() if args.sampling_errors else nullcontext() as recorder:
+            inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
+                                 write=args.write_measurements)
+        if recorder:
+            try:
+                recorder.write(args.sampling_errors)
+            except Exception as exc:  # diagnostics never stop the build
+                print(f"Sampling errors not written: {exc}", file=sys.stderr)
         inventory: dict = {}
         spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}
         cands = candidate_items.records(spec) if spec.get("items") else []
