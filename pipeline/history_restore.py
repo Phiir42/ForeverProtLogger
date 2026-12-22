@@ -85,17 +85,17 @@ def join(data: dict, extra: dict, store: files.Store) -> int:
     return len(missing)
 
 
-def alone(data: dict, entry: tuple[str, ...], store: files.Store) -> dict:
-    """The data with a single one of its files.entries()."""
+def only(data: dict, wanted: set[tuple[str, ...]], store: files.Store) -> dict:
+    """The data with only these of its files.entries()."""
     out = dict(data)
     for group in store.groups:
         held = data.get(group)
         if isinstance(held, list):
-            out[group] = [item for item in held if (str(item["id"]),) == entry]
+            out[group] = [item for item in held if (str(item["id"]),) in wanted]
         elif isinstance(held, dict) and group == "value":
-            out[group] = {kind: {k: v for k, v in items.items() if (kind, k) == entry} for kind, items in held.items()}
+            out[group] = {kind: {k: v for k, v in items.items() if (kind, k) in wanted} for kind, items in held.items()}
         elif isinstance(held, dict):
-            out[group] = {k: v for k, v in held.items() if (k,) == entry}
+            out[group] = {k: v for k, v in held.items() if (k,) in wanted}
     return out
 
 
@@ -108,15 +108,20 @@ def added(name: str, data: dict, extra: dict, store: files.Store) -> tuple[dict,
         return out, count, 0
     if not history_readers.fit(name, data):
         raise ValueError("its readers can't use the present file")
-    out, count, refused = copy.deepcopy(data), 0, 0
-    for entry in sorted(files.entries(extra, store) - files.entries(data, store)):
+    # Halves instead of single entries, because each trial reads the whole file.
+    out, refused = copy.deepcopy(data), 0
+    parts = [sorted(files.entries(extra, store) - files.entries(data, store))]
+    while parts:
+        part = parts.pop()
         trial = copy.deepcopy(out)
-        join(trial, alone(extra, entry, store), store)
+        join(trial, only(extra, set(part), store), store)
         if history_readers.fit(name, trial):
-            out, count = trial, count + 1
-        else:
+            out = trial
+        elif len(part) == 1:
             refused += 1
-    return out, count, refused
+        else:
+            parts += [part[len(part) // 2:], part[:len(part) // 2]]
+    return out, count - refused, refused
 
 
 def readable(name: str, found: int) -> bool:

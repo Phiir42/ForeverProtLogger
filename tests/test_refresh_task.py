@@ -54,10 +54,10 @@ work = Path(json.loads((base / "settings.json").read_text())["home"]) / "inputs"
 end(work)
 (work / "publisher").unlink(missing_ok=True)
 (work / "versions-stopped").unlink(missing_ok=True)
-(work / "service.pid").write_text(str(os.getpid()))
 if (base / "unconfirmed").exists():     # its version fails, and it goes on with the checkout's service
     time.sleep(1)
     sys.exit(subprocess.run([sys.executable, str(work.parents[1] / "pipeline" / "fpl_service.py")]).returncode)
+(work / "service.pid").write_text(str(os.getpid()))
 with (work / "started.txt").open("a") as out:
     out.write(str(os.getpid()) + "\\n")
 (work / "publisher").write_text("0001-x")

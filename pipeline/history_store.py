@@ -394,6 +394,48 @@ def describe_profiles(entries):
     return "\n".join(lines)+"\n"
 
 
+# What observation() writes, after JSON: "number", "text" and "flag", with "?" also null; [x] a list of x; (x, y) a list
+# of exactly these; {"*": x} a table with any names. Many scripts read these rows, each other fields.
+SECONDS = AMOUNT = "number"
+ENEMY_SHAPE = dict(
+    id="number", unit="number", name="text", life="number?", armor="number?", hits="number", damage=AMOUNT, peak=AMOUNT,
+    spells={"*": "number"}, schools={"*": {"*": AMOUNT}}, resisted={"*": "number"},
+    heals=[(SECONDS, AMOUNT, "number?")], health_events=[(SECONDS, "flag", AMOUNT, AMOUNT)], corrections=[("number", AMOUNT)],
+    hp="number?", sides=["flag?"], swing_bases=["number?"], offhand="flag", rolls="number", misses="number", first=SECONDS,
+    focus="number?", switches=[SECONDS], level="number?", swing_times=[SECONDS], raw="number?",
+    other=[(SECONDS, AMOUNT)], magic=[(SECONDS, AMOUNT)], contacts=[SECONDS])
+PULL_SHAPE = dict(
+    supplemental={"*": AMOUNT}, arcs={"*": {"*": "number"}}, lf=dict(n="number", damage=AMOUNT, shield=AMOUNT),
+    other_hits=[(SECONDS, AMOUNT)], start="text", index="number", zone="text", profile="text", seconds=SECONDS,
+    boss_exclusion="text?", level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS,
+    damage=AMOUNT, threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE])
+SCALARS = {"number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+           "text": lambda v: isinstance(v, str), "flag": lambda v: isinstance(v, bool)}
+
+
+def has_shape(value, shape):
+    """Whether the value has the shape. "contacts" may be missing: rows whose logs were gone when it came have none."""
+    if isinstance(shape, str):
+        return value is None and shape.endswith("?") or SCALARS[shape.removesuffix("?")](value)
+    if isinstance(shape, tuple):
+        return isinstance(value, list) and len(value) == len(shape) and all(map(has_shape, value, shape))
+    if isinstance(shape, list):
+        return isinstance(value, list) and all(has_shape(v, shape[0]) for v in value)
+    if not isinstance(value, dict):
+        return False
+    if "*" in shape:
+        return all(has_shape(v, shape["*"]) for v in value.values())
+    return all(has_shape(value[k], v) if k in value else k == "contacts" for k, v in shape.items())
+
+
+def valid(session):
+    """Whether a session from dungeon-history.json holds what scan() writes."""
+    return (isinstance(session, dict) and isinstance(session.get("fingerprint"), list)
+            and has_shape(session.get("rows"), [PULL_SHAPE])
+            and all(len(e["swing_times"]) == len(e["sides"]) == len(e["swing_bases"])
+                    for row in session["rows"] for e in row["enemies"]))
+
+
 def _update_sessions(cfg, zones, sessions):
     for filename in fpl_logs.find_logs(cfg,None,0,4102444800):
         path = Path(filename)

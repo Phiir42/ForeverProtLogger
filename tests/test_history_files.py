@@ -362,10 +362,13 @@ class Readers(Case):
         self.assertEqual([s["id"] for s in hf.load(path)["value"]], [1, 2, 3])
 
 
-MOB = dict(id=5, name="Rat", level=50, hp=900, life=9.5, armor=None, peak=40, damage=80, spells={"Bite": 2}, resisted={},
-           schools={"1": {"hit": 80}})
-ROW = dict(zone="Maraudon", profile="1", start="2026-12-14T23:58:34", t0=1.0, t1=11.0, seconds=10.0, damage=80, threat=300.0, end=700, mana=900,
-           cap=1000, enemies=[MOB])
+MOB = dict(id=5, unit=0, name="Rat", life=9.5, armor=None, hits=2, damage=80, peak=40, spells={"Bite": 2}, resisted={},
+           schools={"32": {"damage": 80, "resisted": 0}}, heals=[[1.5, 20, None]], health_events=[[1.0, True, 50, 0]], corrections=[[0, 3]],
+           hp=900, sides=[False, None], swing_bases=[40.5, None], offhand=False, rolls=2, misses=1, first=0.5, focus=None, switches=[],
+           level=50, swing_times=[1.0, 3.0], raw=40.5, other=[[2.0, 5]], magic=[], contacts=[1.0])
+ROW = dict(supplemental={}, arcs={"front": {"hit": 1}}, lf=dict(n=0, damage=0, shield=0), other_hits=[[2.0, 5]],
+           start="2026-12-14T23:58:34", index=1, zone="Maraudon", profile="Solo", seconds=10.0, boss_exclusion=None, level=50,
+           swings=2, raw=40.5, t0=1.0, t1=11.0, duration_s=10.0, damage=80, threat=300.0, cap=1000, mana=900, end=700, enemies=[MOB])
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)
@@ -493,6 +496,41 @@ class Entries(Case):
                         hs.dump(self.work / name, {**data, **{group: type(data[group])() for group in store.groups if group in data}})
                     self.assertNotIn("can't be used", " ".join(hs.prepare(self.work)))
                     self.assertTrue(hf.load(self.work / name) == data)      # a diff of files this size takes minutes
+
+    def test_every_field_of_a_pull_has_the_type_that_is_written(self):
+        """Many scripts read these rows. Each value, at any depth, is replaced by one of each other kind or removed."""
+        def places(value, path=()):
+            yield path
+            for key in (value if isinstance(value, dict) else range(len(value)) if isinstance(value, list) else ()):
+                yield from places(value[key], (*path, key))
+        good = dict(fingerprint=[1], rows=[ROW])
+        self.assertTrue(history_store.valid(good))
+        older = json.loads(json.dumps(good))
+        del older["rows"][0]["enemies"][0]["contacts"]
+        self.assertTrue(history_store.valid(older))
+        accepted = []
+        for path in places(ROW):
+            for new in (None, "x", 1, True, [], {}, ["x"], {"x": "x"}, "gone"):
+                entry = json.loads(json.dumps(good))
+                holder = entry["rows"]
+                for key in (0, *path)[:-1]:
+                    holder = holder[key]
+                last = (0, *path)[-1]
+                old = holder[last]
+                if new == "gone":
+                    if isinstance(holder, list):
+                        continue
+                    del holder[last]
+                else:
+                    holder[last] = new
+                if history_store.valid(entry) and new != "gone" and type(new) is not type(old):
+                    accepted.append((path, old, new))
+        # Left are a number for another number and the values that may be missing.
+        self.assertEqual([a for a in accepted if {type(a[1]), type(a[2])} != {int, float}
+                          and not (a[1] is None or a[2] is None)], [])
+        optional = {str(path[-1]) for path, _, new in accepted if new is None}
+        self.assertLessEqual({"level", "threat", "end", "mana", "life"}, optional)
+        self.assertFalse(optional & {"start", "zone", "id", "t0", "seconds", "enemies", "damage"})
 
     def test_an_entry_that_only_fails_beside_others_is_left_out(self):
         """A text where the other entries hold a number passes alone in some readers."""

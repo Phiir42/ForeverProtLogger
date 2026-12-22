@@ -24,13 +24,8 @@ def _fingerprints(entries: Entries) -> bool:
 
 
 def _pulls(entries: Entries) -> bool:
-    rows = [row for entry in entries.values() for row in entry["rows"]]
-    history_store.describe_profiles(history_store.profiles(rows))
-    history_store.scores(rows)
-    return _fingerprints(entries) and all(
-        isinstance(row["zone"], str) and isinstance(row["start"], str)      # a local time, 2026-12-14T23:58:34
-        and all(_number(row[k]) for k in ("t0", "t1", "seconds"))
-        and all(row[k] is None or _number(row[k]) for k in ("damage", "threat", "end", "mana", "cap")) for row in rows)
+    # A dozen scripts read these, so the check is the shape that the module writes.
+    return all(map(history_store.valid, entries.values()))
 
 
 def _wisdom(entries: Entries) -> bool:
