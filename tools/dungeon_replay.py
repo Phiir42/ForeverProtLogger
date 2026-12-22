@@ -118,13 +118,16 @@ def attach_party(pulls, rows):
         key = (r["index"], datetime.fromisoformat(r["start"]))
         if key in by_key:
             raise ValueError("Ambiguous party pull in the native log.")
-        result = select(r, "seconds enemies warnings group_delta_range")
+        result = select(r, "seconds enemies warnings group_delta_range dynamic_reason")
         for name in ("observed", "model", "alternative"):
             side = r[name]
             if side is None:
                 result[name] = None
                 continue
-            summary = select(side, "deaths kills group_damage healer_spent off_tank_swings redirects healer_left")
+            summary = select(side, "deaths kills group_damage healer_spent off_tank_swings redirects healer_left "
+                                   "status seconds kill_times extra_swings healer_offense_spent healer_utility_spent "
+                                   "healer_cast_conflicts healer_cast_short healer_cost_unknown healer_attacks "
+                                   "healer_swings_blocked healer_unlinked")
             summary["members"] = [select(m, "label low taken healed dealt died") for m in side["members"]]
             result[name] = summary
         by_key[key] = result

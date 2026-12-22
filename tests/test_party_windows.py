@@ -1,0 +1,71 @@
+"""Native party windows, including deaths after the tank's last exchange."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import checkout_paths  # noqa: F401
+from pipeline import combatlog_lines
+from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
+from tools import party_sim
+
+
+def kill(t, src, enemy, amount=1000):
+    return attack(t, src, enemy, amount).replace(f"{amount},{amount},-1", f"{amount},{amount},0")
+
+
+class Windows(unittest.TestCase):
+    def read(self, *lines):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "private.txt"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cfg = combatlog_lines.read_constants()
+            cfg["character"]["guid"] = ME
+            return list(party_sim.viewer_rows(path, cfg))
+
+    def test_tail_includes_only_the_same_pack_and_stops_at_its_last_hit(self):
+        row, = self.read(attack(0, A, ME), attack(1, OTHER, A), attack(2, ME, A),
+                         attack(3, B, OTHER), kill(4, OTHER, A), heal(4.5, OTHER, 20))
+        self.assertEqual((row["seconds"], row["enemies"]), (2, 1))
+        self.assertEqual(row["observed"]["kill_times"], [4])
+        self.assertEqual(row["observed"]["group_damage"], 0)
+        self.assertEqual(len(row["observed"]["members"]), 2)
+        self.assertEqual(row["model"]["status"], "clear")
+        self.assertEqual(row["model"]["seconds"], 4)
+        self.assertEqual(row["model"], row["alternative"])
+        for secret in ("Player-", "Creature-", "Hidden name", "private.txt"):
+            self.assertNotIn(secret, json.dumps(row, allow_nan=False))
+
+    def test_combined_schedule_prices_linked_offense_once_and_changes_the_kill(self):
+        cost = advanced(HEALER).replace("0,100,100,0,", "0,100,100,15,")
+        cast = event(1.5, "SPELL_CAST_SUCCESS", HEALER, A, '1,"Smite",0x2,' + cost)
+        row, = self.read(attack(0, A, ME, 10), attack(.5, ME, A, 20), heal(.8, ME, 5),
+                         cast, attack(1.5, HEALER, A, 5, "Smite"), kill(2.5, ME, A))
+        self.assertEqual(row["observed"]["healer_offense_spent"], 15)
+        self.assertEqual(row["observed"]["healer_attacks"], 1)
+        self.assertEqual(row["model"]["healer_offense_spent"], 15)
+        self.assertGreaterEqual(row["model"]["healer_spent"], 15)
+        self.assertEqual(row["model"]["healer_spent"] + row["model"]["healer_left"], 100)
+        self.assertEqual(row["model"]["kill_times"], [2.5])
+
+    def test_partial_inconsistent_and_duplicate_kills_keep_the_recorded_window(self):
+        for suffix in ([], [kill(8, OTHER, A)], [kill(3, OTHER, A, 10)],
+                       [kill(2.5, OTHER, A), kill(3, OTHER, A)],
+                       [event(3, "UNIT_DIED", ME, A)]):
+            with self.subTest(suffix=suffix):
+                row, = self.read(attack(0, A, ME), attack(1, OTHER, A), attack(2, ME, A), *suffix)
+                self.assertEqual(row["model"]["status"], "window")
+                self.assertIsNone(row["observed"]["seconds"])
+                self.assertEqual(row["observed"]["kill_times"], [])
+                self.assertEqual(row["observed"]["kills"], 0)
+                self.assertTrue(row["dynamic_reason"])
+
+    def test_heals_can_prevent_a_false_kill_and_next_pull_cannot_complete_this_one(self):
+        row, = self.read(attack(0, A, ME), attack(1, OTHER, A, 200), attack(2, ME, A, 200),
+                         heal(3, A, 300, src=A), kill(4, OTHER, A, 520))
+        self.assertEqual(row["model"]["status"], "window")
+        first, second = self.read(attack(0, A, ME), attack(1, OTHER, A), attack(2, ME, A),
+                                  attack(8, ME, B), kill(9, OTHER, A), attack(10, B, ME))
+        self.assertEqual(first["observed"]["kills"], 0)
+        self.assertEqual(first["model"]["status"], "window")
+        self.assertEqual(second["index"], 1)

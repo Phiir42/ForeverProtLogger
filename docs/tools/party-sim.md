@@ -14,26 +14,42 @@ The report uses the configured character. Use `--guid` for another protection pa
 With `--details` it lists each member's lowest health, damage taken, effective healing received, damage
 dealt and death in each pull. It also shows healer mana spent. Pull numbers follow input order. A member
 number identifies a player within one pull only.
+Use the [validation report](party-validation.md) to include every configured log and check for missing runs.
 
 ### What changed when you switched targets?
 
-Each comparison covers the same recorded pull through your last hostile exchange. The log column counts
-what happened. Both estimates use the same opening health, actors, attack times and attack amounts. The
+The log column counts what happened. Both estimates use the same opening health, actors and recorded
+opportunities. Health, threat, healing and enemy survival evolve together until each plan ends. The
 model keeps the recorded melee targets while they live. In the alternative, you spend a melee swing on an
 enemy whose last swing was at a surviving teammate and whose highest estimated threat is still on that
 teammate. If several qualify, you try the smallest threat gap first. You do not change your spell targets.
 
 A negative change means the rest of the party took less damage. Check your own health, deaths, enemies
-killed, healer mana and remaining enemies too. An enemy that lives beyond the recording has no further
-attacks in these estimates. The report cannot tell whether the party would have finished that fight.
+killed, time to finish and healer mana too. A group that dies early can take less damage. Compare the
+plans on pairs where both clear the pack and check deaths and unfinished outcomes on all attempts.
 The mean absolute error compares the model with the same logs that supplied its attacks. It measures
 agreement on those pulls. It cannot validate the alternative.
 
 The range shows the smallest and largest paired change across the fitted healer's early, median and late
 thresholds (25th, 50th and 75th percentiles), uncertain opening mana and both possibilities for unknown
 Righteous Fury. It also tests the extreme case where the modeled healer makes no attacks. The central pair
-keeps the healer's recorded attacks, uses median thresholds and assumes the aura active until a known state.
+attempts the healer's recorded attacks, uses median thresholds and assumes the aura active until a known state.
 These choices are judgements. The range does not cover every uncertainty or give a probability.
+It stays unknown for variable lengths if either plan fails to clear under any of the assumptions.
+
+### When the fight ends
+
+The [native parser](capture.md) ends your window at the last hostile exchange involving you. Party members
+can keep fighting. The replay checks the same enemies for killing blows up to the configured pull gap later,
+stopping at a new pull, zone or log. It needs one final killing blow per enemy and a stable maximum health.
+Replaying damage and healing from each reconstructed opening must reproduce every kill. It allows the
+same measured rounding corrections as the [enemy health audit](calibration.md#enemy-health-audit-enemy_healthpy).
+
+On those pulls, each plan stops at its own last kill or when every player dies. The [battle rules](party-battle.md)
+describe how measured melee can continue after the recording. A limit or lack of further attacks can leave
+enemies alive. The report calls that fight unfinished. If the deaths cannot be verified, the report keeps
+the original window and leaves kill time unknown. The [cast study](dynamic-fights.md) changes your spells
+against a recorded party damage schedule. This study changes melee targets and lets the party react.
 
 ### What the log supplies
 
@@ -71,17 +87,14 @@ timing rules are judgements.
 
 The likely healer is the single other player who restored the most health to you. Ties, no effective
 healing on you or missing healer mana leave the simulation using recorded heals. With an identified
-healer and mana, generated heals replace that player's recorded heals. The first mana reading estimates
-the opening budget. On a paid cast the [log configuration](../../config/constants.yaml) places that
-reading before payment and [recovery](../../pipeline/recovery.py) places it after. The range also tests
-adding back the cast cost up to the mana maximum. The log shows mana spent
-on all recorded casts. The model spends only on direct heals and Renew. It omits mana recovery,
-shields as separate casts and Prayer of Mending.
+healer and mana, generated heals replace the healer's active healing spells. The first mana reading estimates
+the opening budget. On a paid cast that reading precedes the debit in the isolated cases we could resolve
+([parser validation](../parser-validation.md)). The range tests the higher opening balance if payment
+had already happened. A final mana reading must coincide with the end of the fight.
 
-Both main estimates replay the healer's recorded attacks, including misses, with the same rules for
-damage, threat, targeting and death as other players. Their timing stays fixed and can overlap a
-generated heal. The model schedules no new attacks for the healer and charges no time or mana for the
-recorded ones. It can overstate how much healing the player could fit around those attacks.
+The [healer schedule](party-healer.md) gives each attack, utility spell and heal one caster and one mana pool.
+Rejected casts cannot deal damage later. The model omits mana regeneration, shields as separate casts and
+Prayer of Mending. A logged effect can land during another cast when the earlier spell has already succeeded.
 
 One healer chooses among all injured survivors, including itself. It projects recent damage over a cast
 using the [fitted healer](../../pipeline/healer_observations.py). It starts a direct heal on the player

@@ -240,17 +240,45 @@ function partyPanel(p) {
   if (r.model) {
     const n = r.alternative.redirects;
     panel.append(node("p","The model chooses each enemy’s swing target by threat. Recovery redirected "+fmt(n)+
-      (n===1?" melee swing":" melee swings")+" toward enemies attacking teammates. Both use the recorded window and keep each incoming swing’s damage or miss."));
+      (n===1?" melee swing":" melee swings")+" toward enemies attacking teammates. Reassigned swings keep their damage or miss."));
   }
   const sides = [["Log",r.observed],["Model",r.model],["Recovery",r.alternative]].filter(([,side]) => side);
-  const t = scrollTable(panel,["Party","Deaths","Kills","Swings at others","Damage to others","Healer mana spent","Mana left"]);
-  for (const [label,s] of sides)
-    row(t,[label,fmt(s.deaths),fmt(s.kills),fmt(s.off_tank_swings),fmt(s.group_damage),fmt(s.healer_spent),fmt(s.healer_left)]);
+  const t = scrollTable(panel,["Party","End","Deaths","Kills","Swings at others","Damage to others","Extra swings"]);
+  const names = {clear:"Cleared",window:"Fixed window",wipe:"Wipe",unfinished:"Unfinished"};
+  for (const [label,s] of sides) {
+    const end = (names[s.status] || "—") + (Number.isFinite(s.seconds) ? " · "+sec(s.seconds) : "");
+    row(t,[label,end,fmt(s.deaths),fmt(s.kills),fmt(s.off_tank_swings),fmt(s.group_damage),fmt(s.extra_swings)]);
+  }
+  if (r.dynamic_reason) panel.append(node("p","Fixed window. "+r.dynamic_reason));
+  else if (r.model) {
+    panel.append(node("p","The party continues until the last kill, a wipe or the simulation limit. Extra swings are estimates. This comparison changes your melee targets independently of the cast study."));
+    if (sides.some(([,s]) => s.status!=="clear"))
+      panel.append(node("p","One plan did not finish. Less damage can reflect less time fighting."));
+    const detail = node("details","");
+    detail.append(node("summary","Party kill times by enemy"));
+    const times = scrollTable(detail,["Enemy",...sides.map(([name])=>name+" (s)")]);
+    for (const i of r.observed.kill_times.keys())
+      row(times,["#"+(i+1),...sides.map(([,s])=>fmt(s.kill_times[i],2))]);
+    panel.append(detail);
+  }
   if (r.group_delta_range) {
     const [a,b] = r.group_delta_range;
     panel.append(node("p","Across model assumptions, recovery changes damage to others by "+delta(a)+" to "+delta(b)+" HP."));
   }
-  panel.append(node("p","The healer’s recorded attacks can overlap simulated heals. Log mana covers measured casts. Modeled mana covers healing only. A dash means no reading."));
+  if (sides.some(([,s]) => Number.isFinite(s.healer_spent) || s.healer_attacks!=null || s.healer_offense_spent!=null)) {
+    panel.append(node("h3","Healer"));
+    const h = scrollTable(panel,["Plan","Mana spent","Offensive mana","Utility mana","Mana left","Busy","Too little mana"]);
+    for (const [name,s] of sides)
+      row(h,[name,fmt(s.healer_spent),fmt(s.healer_offense_spent),fmt(s.healer_utility_spent),fmt(s.healer_left),
+             fmt(s.healer_cast_conflicts),fmt(s.healer_cast_short)]);
+    panel.append(node("p","Recorded spells compete with generated heals for time and mana. Busy and Too little mana count rejected casts. A dash means no reading."));
+    const detail = node("details","");
+    detail.append(node("summary","Healer attack and cost checks"));
+    const audit = scrollTable(detail,["Plan","Attacks","Swings blocked","Unlinked impacts","Missing costs"]);
+    for (const [name,s] of sides)
+      row(audit,[name,fmt(s.healer_attacks),fmt(s.healer_swings_blocked),fmt(s.healer_unlinked),fmt(s.healer_cost_unknown)]);
+    panel.append(detail,node("p","Unlinked impacts may come from earlier casts or passive effects. A missing cost leaves the total incomplete."));
+  }
   for (const w of r.warnings) panel.append(node("p",w));
   panel.append(node("h3","Party members"));
   const select = node("select","");
@@ -361,6 +389,7 @@ function shortcut(key, label, predicate) {
   $("band").add(new Option(label+" · "+subset.length,key));
 }
 shortcut("others","Swings at teammates",p=>p.party?.observed.off_tank_swings>0);
+shortcut("shared","Both party plans clear",p=>p.party?.model?.status==="clear" && p.party.alternative.status==="clear");
 shortcut("paired","Paired kills",p=>p.dynamic?.paired>0);
 $("band").onchange = list;
 window.addEventListener("resize", () => {move = chart(); draw();});

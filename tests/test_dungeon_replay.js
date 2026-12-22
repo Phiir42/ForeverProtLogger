@@ -55,8 +55,9 @@ element("run").textContent = JSON.stringify({
 const doc = JSON.parse(element("run").textContent);
 const content = el => [el.textContent, ...(el.children || []).map(x => typeof x === "string" ? x : content(x))].join(" ");
 const member = {label:"You",low:0,taken:400,died:true};
-const party = {members:[member],deaths:1,off_tank_swings:2,healer_spent:null};
-const recovery = {...party,redirects:3,members:[{...member,low:.36,died:false}]};
+const party = {members:[member],deaths:1,off_tank_swings:2,healer_spent:null,status:"clear",seconds:15.31,kill_times:[15.31]};
+const recovery = {...party,redirects:3,members:[{...member,low:.36,died:false}],status:"unfinished",seconds:null,
+                  kill_times:[null],healer_cast_conflicts:2,healer_offense_spent:45};
 doc.pulls[0].party = {observed:party,model:party,alternative:recovery,warnings:["Limited readings"],group_delta_range:[-8,5]};
 const kills = {seconds:16.24,deaths:0,unfinished:1};
 const enemies = [{slot:0,hp:800,logged_s:20,recorded_s:16.24,alternative_s:16.01}];
@@ -68,7 +69,11 @@ doc.pulls[0].moments[0].branch = [{index:55,effect:{open:0,threat:30},noise:{thr
 element("run").textContent = JSON.stringify(doc);
 require("../tools/replay/viewer.js");
 assert.match(content(element("party")),/Limited readings/);
-assert.match(content(element("party")),/attacks can overlap simulated heals/);
+assert.match(content(element("party")),/Unfinished/);
+assert.match(content(element("party")),/15.31/);
+assert.match(content(element("party")),/Offensive mana/);
+assert.match(content(element("party")),/45/);
+assert.doesNotMatch(content(element("party")),/attacks can overlap/);
 assert.match(content(element("party")),/You.*0%/);
 const members = element("party").children.find(el => el.tag === "select");
 members.value = "2";
