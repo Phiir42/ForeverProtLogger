@@ -10,6 +10,7 @@ from pathlib import Path
 from pipeline import enemy_lifetimes as eh
 from pipeline import enemy_observations as ep
 from model import ability_formulas as af
+from model.pull_healer import sized_for
 from pipeline import gear_trials as gc
 from pipeline import healer_observations
 from pipeline import live_encounters
@@ -184,6 +185,8 @@ def play(setup, orders, healer, runs, by_band, steps, jobs=1, seed=0, rank=True)
     """Measures of every shape of every band (play_shape); without `rank`, the advice alone. Worker processes need
     fork: the setup holds closures (ability_formulas.formula_table) that a fresh process cannot unpickle, so Windows
     plays the shapes in turn."""
+    # A stat step keeps the heals of the unchanged sheet, as gear_trials.stat_weights does.
+    healer = sized_for(healer, setup.char["HP"])
     _JOB.update(setup=setup, orders=orders, healer=healer, runs=runs, steps=steps, rank=rank)
     tasks = [(band, fight, shape, seed + 1000 * i) for band, (fight, shapes) in by_band.items()
              for i, shape in enumerate(shapes)]

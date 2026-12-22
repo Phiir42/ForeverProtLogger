@@ -25,7 +25,7 @@ class Health(unittest.TestCase):
         weighted = [(r["level_weight"], r) for r in rows]
         with patch.object(health, "complete", side_effect=lambda r: bool(r["enemies"])), \
                 patch.object(health, "reproducible", return_value=True), \
-                patch.object(health, "dynamic_case", return_value=(None, ps.Encounter(mobs=mobs()), None)):
+                patch.object(health, "dynamic_case", return_value=(setup(), ps.Encounter(mobs=mobs()), None)):
             sample = health.summary_for(weighted, 49, "1 attacker")
             cases = live.qualifying_cases(weighted, "1 attacker", sample, {}, None)
         self.assertEqual((sample["pulls"], sample["sessions"]), (8, 2))

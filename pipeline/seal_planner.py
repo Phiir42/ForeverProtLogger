@@ -68,9 +68,10 @@ def estimate(traces, player, spells):
 
 
 # Two blocks of four paired trials match the initial live grid budget, a build-time judgement.
-def comparison(sheet, fight, seconds, percent, up=False, runs=2 * le.TRIALS, seed=0):
-    """Paired diagnostic trials. Live choices are calculated separately on the cumulative history."""
-    _, enc, start = le.healed(replay.described_pull(sheet, fight, 1, seconds, percent / 100))
+def comparison(sheet, fight, seconds, percent, up=False, runs=2 * le.TRIALS, seed=0, worn_hp=None):
+    """Paired diagnostic trials. Live choices are calculated separately on the cumulative history. worn_hp is the
+    worn sheet's maximum health when `sheet` is a gear change (live_encounters.healed)."""
+    _, enc, start = le.healed(replay.described_pull(sheet, fight, 1, seconds, percent / 100), worn_hp)
     start = replace(start, seal=FURY if up else None)
     plans = ["Fury"]
     if WISDOM in sheet.spells:
@@ -111,7 +112,7 @@ def gear_table(ch, fight, sheet):
     steps = ch.model.stat_steps(sheet.char, fight, sheet.talents, sheet.values)
 
     def score(name, variant, missing=()):
-        winner, results = comparison(variant, fight, 60, 50)
+        winner, results = comparison(variant, fight, 60, 50, worn_hp=sheet.char["HP"])
         r = results["Wisdom"]
         return dict(name=name, plan=winner, tps=results[winner]["value"], incomplete=r["reason"],
                     mana=r["mana"], kept=r["kept"], end=r["end"], wisdom_tps=r["value"],

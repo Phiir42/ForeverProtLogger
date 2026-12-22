@@ -1,7 +1,7 @@
 """The group's healer in pull_sim: when it starts a heal on you, how long its casts take, and its Renew and Prayer
 of Mending timing."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from random import Random
 
@@ -57,6 +57,14 @@ class Healer:
     mend_gap: tuple = (0.0,)
     attacked_share: float = 1.0
     attacked_chance: tuple = ()
+
+
+def sized_for(healer: Healer | None, hp: float) -> Healer | None:
+    """The healer with its heals sized for `hp`, the worn sheet's maximum health, unless they already have a
+    reference. Call it before a comparison changes the sheet's health."""
+    if healer is None or healer.reference_hp:
+        return healer
+    return replace(healer, reference_hp=hp)
 
 
 def draw_quantile(quantiles: tuple[float, ...], rng: Random) -> float:

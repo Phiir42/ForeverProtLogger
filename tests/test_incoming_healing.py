@@ -193,6 +193,24 @@ class PullWithHealer(unittest.TestCase):
         # 30% of 2000 each, not of 3000; the second starts because 30% of 3000 is still missing after the first
         self.assertEqual((r.healing["healer"], r.healing["healer_casts"]), (1200.0, 2))
 
+    def test_the_reference_sizes_every_heal_and_leaves_the_decisions_on_the_new_maximum(self):
+        healer = replace(FIXED, hot_deficit=(0.1,), hot=0.15, mend=0.06, reference_hp=2000)
+        worn, more = (pull_healer.HealerState(healer, hp, random.Random(0)) for hp in (2000, 3000))
+        for state in (worn, more):
+            state.took(0.0, 1.0)
+        # A quarter of either maximum missing starts the same direct heal; a fifth starts only the heal over time.
+        self.assertEqual(worn.act(0.0, 1500), more.act(0.0, 2250))
+        self.assertEqual([e[2] for e in more.act(3.0, 2400) if e[1] == "tick"], [60.0] * 5)
+        # 500 missing is a quarter of 2,000 and only a sixth of 3,000.
+        self.assertEqual(worn.act(10.0, 1500)[0][1], "heal")
+        self.assertNotIn("heal", [e[1] for e in more.act(30.0, 2500)])
+
+    def test_sized_for_keeps_an_earlier_reference(self):
+        sized = pull_healer.sized_for(FIXED, 2000)
+        self.assertEqual(sized, replace(FIXED, reference_hp=2000))
+        self.assertIs(pull_healer.sized_for(sized, 3000), sized)
+        self.assertIsNone(pull_healer.sized_for(None, 2000))
+
 
 class FitAndReplay(unittest.TestCase):
     def sample(self):
@@ -361,7 +379,7 @@ class LiveOrders(unittest.TestCase):
         s = setup(char=dict(HP=3000), values=QUIET)
         enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20)
         case = le.healed((s, enc, ps.Start(mana=0, seal=None)))
-        self.assertIs(case[1].healer, ih.GROUP_HEALER)
+        self.assertEqual(case[1].healer, replace(ih.GROUP_HEALER, reference_hp=3000))
         with unittest.mock.patch.object(le.enemy_lifetimes, "require_kill", lambda *a: None):
             row = le.measure([(1.0, case)], ((ps.JUDGE,), False), 0.0, 3, 0)
             plain = le.measure([(1.0, (s, enc, case[2]))], ((ps.JUDGE,), False), 0.0, 3, 0)

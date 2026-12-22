@@ -888,7 +888,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         setup, start, low, reason = replay_health(row, override=(overrides or {}).get("HP"))
         if "STR" in (overrides or {}):
             setup = replace(setup, recorded_block_value=None)
-        encounter = validation_encounter(trace, row["encounter"])
+        encounter = validation_encounter(trace, healer_observations.recorded_size(row, overrides))
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         lowest = trial_lowest_stats(results)
         obs = observed(trace, setup)
