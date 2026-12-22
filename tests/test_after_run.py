@@ -7,6 +7,7 @@ import unittest.mock
 from pathlib import Path
 
 import checkout_paths  # noqa: F401
+from private_home import setUpModule  # noqa: F401
 from pipeline import run_predictions as ar
 from pipeline import weight_error_file
 from pipeline import after_run_job
