@@ -12,6 +12,10 @@
 
 ## 2026-12-22
 
+- The aura advice compares Retribution Aura and Devotion Aura on the same random rolls and measures the error of their
+  difference, with 4 to 64 trials a pull as needed. Before, 4 trials with separate errors read most differences as a
+  tie, which Retribution wins. The comparison also counts Devotion's armor on the rest of the group and against
+  enemies' physical abilities, and Retribution's damage for other members (`pipeline/aura_comparison.py`).
 - The gear score build writes `inputs\auto\sampling-errors.json`: the sampling error of each stat value and of each
   ability order and aura comparison (`pipeline/sampling_errors.py`). The after-run job writes
   `weight-error-ranges.json`: how far the stored stat errors move with other dungeon runs

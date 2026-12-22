@@ -8,6 +8,7 @@ from model.pull_healer import sized_for
 from pipeline.creature_targets import (  # noqa: F401  (le.typed_cases etc. stay readable here)
     UNDEAD, UNDEAD_OR_DEMON, creature_types, eligible_share, typed_cases,
 )
+from pipeline import aura_comparison as auras
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
 from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
@@ -17,6 +18,7 @@ from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
 from pipeline import sampling_errors
 from pipeline import sim_pool
+from pipeline import survival_cost
 
 ps, rt = replay.ps, replay.theory
 
@@ -38,10 +40,6 @@ HAMMER_RUNS = 4
 # -1.5 +/- 0.3 with 4 of 30 blocks above zero (parser validation). Eight blocks are a build time judgement:
 # about a minute more per refresh across the four bands.
 HAMMER_BLOCKS = 8
-# Paired trials per qualifying pull for the aura check, a build time judgement. On the 1, 2-4 and 5+ attacker bands at
-# level 49, 8 trials (two seeds) and 4 trials (a third seed) gave the same pick and Devotion's change in damage taken
-# within 0.1 points (docs/parser-validation.md, "Devotion Aura and Retribution Aura").
-AURA_RUNS = 4
 
 
 def variants(order, reserve, spells):
@@ -74,7 +72,7 @@ def variants(order, reserve, spells):
 
 from pipeline.survival_cost import (  # noqa: F401  (le.safe_rows etc. stay readable here)
     TOP_THREAT_SHARE, GROUP_SCALE, LOWEST_RATE, TAKEN_RATE, LOWEST_SHIFT, DEATH_COST, group_swing_rate,
-    lowest_share, survival_costs, survival, survival_difference_se, safe_rows, survivors,
+    lowest_share, roll_se, survival_costs, survival, survival_difference_se, safe_rows, survivors,
 )
 
 
@@ -407,8 +405,12 @@ def hammer_check(full, key, mana_value, seed):
 
 def pooled(rows):
     """The mean of equally sized measure() rows from different seeds. Lowest health keeps a standard error of the
-    pooled mean."""
+    pooled mean. Paired costs are joined pull by pull, or dropped when a row has none."""
     out = dict(rows[0])
+    kept = out.pop("paired_costs", None)
+    if kept and all(r.get("paired_costs") for r in rows):
+        out["paired_costs"] = [(parts[0][0], [cost for _, costs in parts for cost in costs])
+                               for parts in zip(*(r["paired_costs"] for r in rows), strict=True)]
     for field in ("taken", "seconds", "threat", "value", "spend", "dps"):
         out[field] = sum(r[field] for r in rows) / len(rows)
     if all(r.get("lowest") is not None for r in rows):
@@ -624,37 +626,69 @@ def worn_devotion(ch, base):
     return None
 
 
-def aura_check(full, key, mana_value, seed, armor, worn=0):
-    """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
-
-    The objective is the order's own: survival cost first (safe_rows), then threat net of mana, then damage.
-    Retribution wins ties.
-    The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
-    that hit them
-    (the logs credit that damage to the party member) are left out."""
-    if worn:
-        full = [(w, (replace(sheet, values=dict(sheet.values, RET=True),
-                            char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] - worn)), enc, start))
-                for w, (sheet, enc, start) in full]
-    devotion = [(w, (replace(sheet, values=dict(sheet.values, RET=False),
-                             char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
-                for w, (sheet, enc, start) in full]
-    rows = [measure(full, key, mana_value, AURA_RUNS, seed), measure(devotion, key, mana_value, AURA_RUNS, seed)]
+def aura_pick(rows):
+    """The auras' rule: the rows tied on survival (safe_rows), then on net threat within TOLERANCE, then the first
+    within TOLERANCE of the most damage. The first row wins ties."""
     safe = safe_rows(rows)
     top = max(r["value"] for r in safe)
     tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
     most = max(r["dps"] for r in tied)
-    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
-    picked = rows.index(best)
-    sampling_errors.compare("aura", (RETRIBUTION, DEVOTION), rows, (RETRIBUTION, DEVOTION)[picked])
+    return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+
+
+def compared_auras(arms, key, mana_value, seed, effects):
+    """(rows, blocks) of the arms on the same pulls and rolls (aura_comparison.play). effects holds each arm's
+    (armor, ret); one of them is Retribution."""
+    stride = len(arms[0]) * auras.BLOCK_RUNS
+    base = next(i for i, (_, ret) in enumerate(effects) if ret)
+
+    def block(cases, k):
+        return measure(cases, key, mana_value, auras.BLOCK_RUNS, seed + k * stride, paired=True)
+
+    def finish(rows):
+        for cases, (armor, ret), row in zip(arms, effects, rows, strict=True):
+            row["effect_se"] = auras.uncertainty(cases, armor, ret, row, rows[base])
+    return auras.play(arms, block, pooled, finish)
+
+
+def aura_check(full, key, mana_value, seed, armor, worn=0):
+    """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
+
+    The objective is the order's own: survival cost first (safe_rows), then threat net of mana, then damage.
+    Retribution wins ties. Both auras play the same rolls, with more trials while their difference is near the tie
+    boundary, and what each does for the rest of the group is added (aura_comparison)."""
+    effects = ((0, True), (armor, False))
+    arms = [auras.arm(full, worn, *effect) for effect in effects]
+    rows, blocks = compared_auras(arms, key, mana_value, seed, effects)
+    picked = rows.index(aura_pick(rows))
+    names = (RETRIBUTION, DEVOTION)
+    sampling_errors.compare("aura", names, rows, names[picked], blocks)
     # The same pulls opened on the other aura with a change to the pick at the first global cooldown
     # (Setup.aura_swap): the pick's own run less the global cooldown the change takes.
-    other_cases = devotion if picked == 0 else full
-    change = (0.0, picked == 0, -armor if picked == 0 else armor)
-    swapped = measure([(w, (replace(sheet, aura_swap=change), enc, start)) for w, (sheet, enc, start) in other_cases],
-                      key, mana_value, AURA_RUNS, seed)
-    return dict(rows=rows, pick=(RETRIBUTION, DEVOTION)[picked], pulls=len(full), runs=AURA_RUNS, armor=armor,
-                swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped))
+    change = auras.arm(full, worn, *effects[picked], swap=effects[1 - picked])
+    stride = len(full) * auras.BLOCK_RUNS
+    swapped = pooled([measure(change, key, mana_value, auras.BLOCK_RUNS, seed + k * stride, paired=True)
+                      for k in range(len(blocks))])
+    swapped["effect_se"] = rows[picked]["effect_se"]
+    out = dict(rows=rows, pick=names[picked], pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS, armor=armor,
+               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **aura_margin(arms[1], rows))
+    for row in (*rows, swapped):
+        row.pop("paired_costs", None)       # every run's cost, needed only for the errors above
+    return out
+
+
+def aura_margin(devotion, rows):
+    """How sure Devotion's lead is, or {} without survival costs. lead is its survival cost below Retribution's as a
+    share of it, lead_se and lead_effect_se the standard errors from the rolls and from the measured effects on the
+    group, lead_alone the lead without its armor on the others, and saved the damage that armor keeps off them."""
+    ret, dev = rows
+    cost = ret.get("survival")
+    if not cost or dev.get("survival") is None:
+        return {}
+    saved = sum(w * enc.group_saved for w, (_, enc, _) in devotion) / sum(w for w, _ in devotion)
+    credit = survival_cost.TAKEN_RATE * saved / devotion[0][1][0].char["HP"]
+    return dict(lead=1 - dev["survival"] / cost, lead_se=roll_se(ret, dev) / cost,
+                lead_effect_se=dev["effect_se"] / cost, lead_alone=1 - (dev["survival"] + credit) / cost, saved=saved)
 
 
 def swap_seconds(rows, picked, swapped):

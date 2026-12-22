@@ -1,0 +1,162 @@
+"""Paladin auras compared on the same recorded pulls and the same random rolls, with what each does for the group
+(live_encounters.aura_check, boss_auras).
+
+The simulator plays only you. Three effects on the others are added from measurements, and one on you:
+  Devotion's armor on the others  each grouped pull credits Devotion with the damage its armor would have kept off
+                                  them (ON_OTHERS, ARMOR), at the healer's price for your own damage (TAKEN_RATE)
+  Retribution's answers for them  the log credits them to the member who was hit, so the recorded party damage holds
+                                  them: an aura other than Retribution plays that damage without them (ANSWERED)
+  loose enemies                   while a member out-threatens you the simulator still lets the enemy hit you, and the
+                                  survival cost also charges its hits on the group. The aura comparison charges only
+                                  what the member takes beyond what you would have taken (MOVED)
+  physical abilities on you       recorded hits keep their logged size, so Devotion's armor scales the ones the history
+                                  marks as physical attacks (Mob.contacts)
+Deaths of other members, and any other aura's effect on them, are not modeled.
+"""
+import math
+from dataclasses import replace
+from statistics import fmean
+
+from model.ability_formulas import physical_share
+from pipeline import rotation_cumulative as history
+from pipeline.survival_cost import TAKEN_RATE, group_scale, roll_se, survival
+
+# Paired trials per pull in one block, and the most a comparison near its boundary reaches: build time judgements.
+# Each round doubles the trials, so a comparison looks at its error at most five times.
+BLOCK_RUNS = 4
+MAX_RUNS = 64
+# A comparison stops once the difference is this many paired standard errors from the boundary, the tie rule's own
+# number (survival_cost.safe_rows).
+CLEAR = 2
+# Fewest degrees of freedom (pulls x (runs - 1)) behind an error that may stop the comparison. A judgement: at 30 the
+# 95% point of Student's t is 2.04, so CLEAR errors mean what they do in a large sample. One pull at 4 runs has 3
+# degrees and needs 3.18 errors.
+MIN_FREEDOM = 30
+
+# LOG: 356 grouped pulls in 7 dungeon runs, 5 to 19 December 2026 (docs/parser-validation.md, "What an aura does for
+# the rest of the group"; facts aura.on_others, aura.answered and loose.moved). The values are those of the pulls
+# since 14 December, the nearest to the current level, where the others take fewer hits than in the runs before.
+#
+# Physical damage the others take in a grouped pull before their armor, in melee hits of the pull's mean enemy:
+# (players, pets, standard error of Devotion's saving as a share of it). The error is the larger of the spread between
+# runs and the distance to the mean of all 356 pulls.
+ON_OTHERS = {"1": (.45, .21, .25), "2-4": (2.87, .72, .15), "5+": (8.58, 1.85, .57), "boss": (3.42, .95, .32)}
+# Their median armor without Devotion Aura (players, pets).
+ARMOR = (1444, 4451)
+# Retribution Aura's damage credited to the others as a share of their remaining damage.
+ANSWERED = {"1": .0011, "2-4": .0022, "5+": .0050, "boss": .0040}
+# A swing at another member takes PER_SWING of the enemy's hit before armor from them, misses and avoided swings
+# included; MOVED is what a swing at you takes, as a share of that.
+PER_SWING = .58
+MOVED = .36
+
+
+def pull_kind(enc):
+    """The row of ON_OTHERS and ANSWERED for a pull."""
+    if any(m.boss for m in enc.mobs):
+        return "boss"
+    return "1" if len(enc.mobs) == 1 else "2-4" if len(enc.mobs) <= 4 else "5+"
+
+
+def grouped(enc):
+    """Whether anyone else damaged an enemy in the recorded pull."""
+    return any(m.party and m.party.totals and m.party.totals[-1] > 0 for m in enc.mobs)
+
+
+def saved_on_others(enc, armor):
+    """Damage that `armor` more on every other member would have kept off them in this pull."""
+    if not armor or not grouped(enc):
+        return 0.
+    level = fmean(m.level for m in enc.mobs)
+    hits = ON_OTHERS[pull_kind(enc)]
+    return fmean(m.swing for m in enc.mobs) * sum(
+        n * (physical_share(own, level) - physical_share(own + armor, level)) for n, own in zip(hits, ARMOR))
+
+
+def _party(curve, factor):
+    return curve and replace(curve, totals=tuple(x * factor for x in curve.totals), tail_dps=curve.tail_dps * factor)
+
+
+def _armored(mob, own, armor):
+    """The enemy's recorded physical abilities with `armor` more than `own` on you. Bleeds and magic stay."""
+    times = set(mob.contacts)
+    if not armor or not times or not mob.other_hits:
+        return mob
+    factor = physical_share(own + armor, mob.level) / physical_share(own, mob.level)
+    return replace(mob, other_hits=tuple((t, x * factor if t in times else x, *rest) for t, x, *rest in mob.other_hits))
+
+
+def lived(enc, own, armor, ret):
+    """The pull as the group lives it under one aura: `armor` is what the aura adds to everyone, ret whether it is
+    Retribution and `own` your armor without an aura."""
+    factor = 1. if ret else 1 / (1 + ANSWERED[pull_kind(enc)])
+    mobs = tuple(replace(_armored(m, own, armor), party=_party(m.party, factor)) for m in enc.mobs)
+    return replace(enc, mobs=mobs, loose_net=1 - MOVED, group_saved=saved_on_others(enc, armor))
+
+
+def arm(cases, worn, armor, ret, swap=None):
+    """The cases with a worn Devotion Aura's armor (worn) taken off and one aura on: `armor` added, Retribution on or
+    off. swap = (armor, ret) opens the pull on that aura instead and changes to this one at the first global cooldown
+    (Setup.aura_swap). The effects outside the simulator are then this aura's from the start of the pull."""
+    first, on = swap or (armor, ret)
+    change = dict(aura_swap=(0.0, ret, armor - first)) if swap else {}
+    out = []
+    for w, (sheet, enc, start) in cases:
+        own = sheet.char["ARMOR"] - worn
+        out.append((w, (replace(sheet, values=dict(sheet.values, RET=on), char=dict(sheet.char, ARMOR=own + first),
+                                **change), lived(enc, own, armor, ret), start)))
+    return out
+
+
+def uncertainty(cases, armor, ret, row, reference):
+    """The standard error of an arm's lead over the Retribution arm from the measured effects on the group, which more
+    trials cannot reduce. Its parts, taken as independent:
+      the spread of ON_OTHERS between dungeon runs
+      ANSWERED, uncertain by all of itself because the logs do not always say which aura was up. Losing that share of
+        the group's damage lengthens a pull by at most the same share, and its cost with it
+      loose enemies, half the way from the charge scaled to the logs (GROUP_SCALE) to the full PER_SWING"""
+    if ret or row.get("survival") is None:
+        return 0.
+    total = math.fsum(w for w, _ in cases)
+
+    def mean(f):
+        return math.fsum(w * f(sheet, enc) for w, (sheet, enc, _) in cases) / total
+    hp = cases[0][1][0].char["HP"]
+    saved = mean(lambda s, e: saved_on_others(e, armor) * ON_OTHERS[pull_kind(e)][2]) * TAKEN_RATE / hp
+    answered = mean(lambda s, e: ANSWERED[pull_kind(e)] * grouped(e)) * row["survival"]
+    full = mean(lambda s, e: PER_SWING / group_scale(e))
+    loose = (abs(row["group_taken"] - reference["group_taken"]) * abs(full - 1) / 2 * (1 - MOVED) * TAKEN_RATE / hp)
+    return math.hypot(saved, answered, loose)
+
+
+def settled(rows):
+    """Whether more trials are unlikely to change which rows tie for the best survival: every other row's survival
+    cost is CLEAR paired standard errors away from the tie boundary (safe_rows). The boundary is TAKEN_TOLERANCE of
+    the best cost or two standard errors of the measured effects, whichever is larger; rolls only blur it."""
+    if any(r.get("survival") is None or not r.get("paired_costs") for r in rows):
+        return True
+    if sum(len(costs) - 1 for _, costs in rows[0]["paired_costs"]) < MIN_FREEDOM:
+        return False
+    best = min(rows, key=survival)
+    for r in rows:
+        if r is best:
+            continue
+        effects = math.hypot(r.get("effect_se", 0.), best.get("effect_se", 0.))
+        boundary = max(history.TAKEN_TOLERANCE * best["survival"], 2 * effects)
+        if abs(r["survival"] - best["survival"] - boundary) <= CLEAR * roll_se(r, best):
+            return False
+    return True
+
+
+def play(arms, measure, pool, finish):
+    """(rows, blocks): each arm's cases played in blocks of BLOCK_RUNS by measure(cases, block index) until settled or
+    MAX_RUNS, the same rolls for every arm. pool joins an arm's blocks and finish adds effect_se to the joined rows.
+    The number of trials follows from the inputs alone, so two PCs make the same ones."""
+    blocks: list[list[dict]] = []
+    while True:
+        for k in range(len(blocks), max(1, 2 * len(blocks))):
+            blocks.append([measure(cases, k) for cases in arms])
+        rows = [pool([b[i] for b in blocks]) for i in range(len(arms))]
+        finish(rows)
+        if len(blocks) * BLOCK_RUNS >= MAX_RUNS or settled(rows):
+            return rows, blocks

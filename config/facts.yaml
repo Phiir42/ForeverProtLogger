@@ -364,6 +364,48 @@ facts:
   notes: The retiring rate model keeps its own level 45 log fits (ASSUMPTIONS SOF_BASE 20.8 + 0.093, JOF_BASE 86.5 +
     0.36, C_CONS 0.037, C_HSHIELD 0.059). The event simulator does not use those.
 
+- id: aura.on_others
+  fact: Physical damage the rest of the group takes in a grouped pull before their armor, in melee hits of the pull's
+    mean enemy; Devotion Aura's armor takes its share off.
+  value: players and pets 0.45 and 0.21 (1 enemy), 2.87 and 0.72 (2 to 4), 8.58 and 1.85 (5 or more), 3.42 and 0.95
+    (boss), at a median armor of 1,444 and 4,451
+  source: logs
+  confidence: B
+  evidence: 356 grouped pulls in 7 dungeon runs, 5 to 19 December 2026 (25, 112, 169 and 50 by kind); the values are
+    the pulls since 14 December. All 356 give 0.47 and 0.17, 4.01 and 0.63, 14.32 and 2.03, 5.10 and 0.74. The saving
+    of 620 armor varies between runs by 25%, 11%, 27% and 32%.
+  feeds: [pipeline/aura_comparison.py]
+  checks:
+    - {at: pipeline/aura_comparison.py, expr: "[ON_OTHERS[k][:2] for k in ('1', '2-4', '5+', 'boss')]",
+       equals: [[0.45, 0.21], [2.87, 0.72], [8.58, 1.85], [3.42, 0.95]]}
+    - {at: pipeline/aura_comparison.py, expr: "list(ARMOR)", equals: [1444, 4451]}
+  refit_if: Three more dungeon runs above level 54, or a group whose members rarely draw enemies.
+
+- id: aura.answered
+  fact: Retribution Aura's hits on enemies that strike other members are credited to those members in the log.
+  value: 0.11%, 0.22%, 0.50% and 0.40% of the others' remaining damage (1 enemy, 2 to 4, 5 or more, boss)
+  source: logs
+  confidence: B
+  evidence: The pulls of aura.on_others since 14 December. All 356 give 0.13%, 0.33%, 0.65% and 0.38%. The log does not
+    always show which aura was up, so the comparison takes the whole value as its error.
+  feeds: [pipeline/aura_comparison.py]
+  checks:
+    - {at: pipeline/aura_comparison.py, expr: "[ANSWERED[k] for k in ('1', '2-4', '5+', 'boss')]",
+       equals: [0.0011, 0.0022, 0.0050, 0.0040]}
+  refit_if: The pulls of aura.on_others are measured again.
+
+- id: loose.moved
+  fact: What an enemy swing takes from another member and from you, avoided swings included.
+  value: 58% of the hit before armor from a member; a swing at you takes 36% of that
+  source: logs
+  confidence: B
+  evidence: The pulls of aura.on_others since 14 December. All 356 give 60.1 +/- 1.7% and 40.8 +/- 2.6% (standard error
+    between runs).
+  feeds: [pipeline/aura_comparison.py]
+  checks:
+    - {at: pipeline/aura_comparison.py, expr: "[PER_SWING, MOVED]", equals: [0.58, 0.36]}
+  refit_if: A large change in your armor or avoidance.
+
 - id: ret_aura.spell_power
   fact: Retribution Aura's hits rise with spell power although its tooltip does not show it.
   value: tooltip base + 0.056 x spell power

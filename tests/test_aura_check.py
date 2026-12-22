@@ -1,9 +1,11 @@
 """Retribution Aura against Devotion Aura on the event simulator (live_encounters.aura_check)."""
+import random
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from pipeline import aura_comparison as auras
 from pipeline import live_encounters as le
 from model import pull_sim as ps
 from test_pull_sim import ALL, mobs, setup
@@ -28,7 +30,7 @@ class AuraPick(unittest.TestCase):
         worn = le.worn_devotion(ch, sheet)
         self.assertEqual(worn, 390)
         full = [(1., (sheet, ps.Encounter(mobs=mobs(2)), None))]
-        row = dict(taken=100., value=400., dps=150., seconds=30., lowest=None)
+        row = dict(taken=100., value=400., dps=150., seconds=30., threat=400., spend=0., lowest=None)
         with mock.patch.object(le, "measure", return_value=row) as measure:
             le.aura_check(full, ((ps.SHIELD,), False), 2., 0, 505, worn)
         sheets = [call.args[0][0][1][0] for call in measure.call_args_list]
@@ -47,7 +49,7 @@ class AuraPick(unittest.TestCase):
     def check(self, ret, dev):
         seen = []
 
-        def measure(full, key, mana_value, runs, seed, below=None):
+        def measure(full, key, mana_value, runs, seed, below=None, *, paired=False):
             sheet = full[0][1][0]
             seen.append((sheet.values["RET"], sheet.char["ARMOR"], runs))
             row = dev if seen[-1][0] is False else ret
@@ -57,8 +59,8 @@ class AuraPick(unittest.TestCase):
         full = [(1.0, (sheet, ps.Encounter(mobs=mobs(2)), None))]
         with mock.patch.object(le, "measure", measure):
             tested = le.aura_check(full, ((ps.SHIELD,), False), 2.0, 0, 735)
-        self.assertEqual(seen[:2], [(True, sheet.char["ARMOR"], le.AURA_RUNS),
-                                    (False, sheet.char["ARMOR"] + 735, le.AURA_RUNS)])
+        self.assertEqual(seen[:2], [(True, sheet.char["ARMOR"], auras.BLOCK_RUNS),
+                                    (False, sheet.char["ARMOR"] + 735, auras.BLOCK_RUNS)])
         self.assertEqual(len(seen), 3)
         self.assertEqual((tested["pulls"], tested["armor"]), (1, 735))
         return tested["pick"]
@@ -74,6 +76,21 @@ class AuraPick(unittest.TestCase):
         ret = dict(taken=100.0, value=420.0, lowest=0.40, lowest_se=0.005)
         dev = dict(taken=101.0, value=380.0, lowest=0.45, lowest_se=0.005)
         self.assertEqual(self.check(ret, dev), le.DEVOTION)
+
+    def test_a_difference_hidden_by_shared_rolls_decides(self):
+        """Both auras play the same rolls. Devotion costs 5% less in every run while the runs vary by 30%, which
+        separate errors read as a tie."""
+        def measure(full, key, mana_value, runs, seed, below=None, *, paired=False):
+            base = 1.0 if full[0][1][0].values["RET"] else 0.95
+            costs = [(1.0, [base * random.Random(seed + 100 * p + r).gauss(1, .3) for r in range(runs)])
+                     for p in range(12)]
+            stats = [ps.run_stats(c) for _, c in costs]
+            return row(threat=450., spend=0., healer_mana=0., group_taken=0., value=400. if base == 1 else 380.,
+                       survival=sum(s["mean"] for s in stats) / 12, **({"paired_costs": costs} if paired else {}),
+                       survival_se=sum(s["se"] ** 2 for s in stats) ** .5 / 12)
+        full = [(1.0, (setup(values=dict(RET=True)), ps.Encounter(mobs=mobs(2)), None))]
+        with mock.patch.object(le, "measure", measure):
+            self.assertEqual(le.aura_check(full, ((ps.SHIELD,), False), 2.0, 0, 735)["pick"], le.DEVOTION)
 
 
 def row(**kw):

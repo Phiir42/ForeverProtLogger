@@ -5,15 +5,16 @@ whose own spells (config/boss_spells.json) are mostly of one magic school can be
 Each boss is played in place of the boss of every recorded single-boss pull near your level (the band's qualifying
 pulls), the way upcoming_dungeons projects a boss pull: the pull keeps its length, its adds and when everything
 happened, and the boss takes its own level, health, melee hit and spells. Every candidate aura plays the same pulls
-with the same random draws and the band's order. The objective is aura_check's: survival cost first, then threat
-net of mana, then damage. The band's pick is listed first and wins ties, so a boss gets its own aura only when that
+with the band's order and the same random draws, more of them while a difference is near the tie boundary. The
+objective is aura_check's: survival cost first, then threat net of mana, then damage. The band's pick is listed first and wins ties, so a boss gets its own aura only when that
 aura is better by more than the band's tolerance.
 
 A resistance aura cuts the boss's spells of its school by the classic average resistance (resist_mean): 0.75 x R /
 (5 x the boss's level), with R your own resistance plus the aura's. The spells' measured mitigation in the logs
 (boss_spells.mitigation) was taken without a resistance aura, so the aura's factor is the ratio of the two averages.
 Forever's resistance formula is not yet checked against the logs (ability_formulas.resist_mean). The
-aura's resistance on the rest of the party is left out, as aura_check leaves out Devotion's armor on them.
+aura's resistance on the rest of the party is not measured and left out, while Devotion's armor on them counts
+(aura_comparison), so a resistance aura is worth at least what the report shows.
 
 Hammer of Justice is placed per boss by live_encounters.justice_check on the same pulls. Boss stun immunity is not
 modeled. On 16 December 2026 (level 52, 61 bosses) neither check moved any boss off the band's advice beyond
@@ -25,13 +26,13 @@ refresh does not run this and the addon has no per-boss table. Run it again at a
 """
 import argparse
 import re
-from dataclasses import replace
 from pathlib import Path
 from statistics import median
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model.ability_formulas import resist_mean
+from pipeline import aura_comparison as auras
 from pipeline import boss_spells
 from pipeline import enemy_lifetimes
 from pipeline import live_encounters as le
@@ -42,8 +43,6 @@ ps = le.ps
 # 1.12 school masks of the resistance auras.
 SCHOOLS = {"Fire": 4, "Nature": 8, "Frost": 16, "Shadow": 32, "Arcane": 64}
 AURA = "{} Resistance Aura"
-# Paired trials per template pull, a build time judgement equal to live_encounters.AURA_RUNS.
-RUNS = le.AURA_RUNS
 # A resistance aura is only tried on a boss when its school is at least this share of the boss's expected spell
 # damage on you over the band's median pull. A judgement that skips simulations no aura could win: at level 52 the
 # best Devotion gain on the boss band is a few percent of damage taken.
@@ -188,37 +187,24 @@ def check(ch, sessions, key, mana_value, band_pick, kinds=None, catalog=None, se
         plain = cases(boss_rows(templates, dungeon, creature, kinds, fit, hits), summary, fight, base)
         if not plain:
             continue
-        variants = {le.RETRIBUTION: _with_aura(plain, worn, 0, True),
-                    le.DEVOTION: _with_aura(plain, worn, armor, False)}
+        effects = {le.RETRIBUTION: (0, True), le.DEVOTION: (armor, False)}
+        variants = {name: auras.arm(plain, worn, *effect) for name, effect in effects.items()}
         names = [band_pick, other]
         for school, (name, points) in tried:
             factor = resist_factor(own[school], points, creature["level"])
             rows = boss_rows(templates, dungeon, creature, kinds, fit, hits, {school: factor})
-            variants[name] = _with_aura(cases(rows, summary, fight, base), worn, 0, False)
+            effects[name] = (0, False)
+            variants[name] = auras.arm(cases(rows, summary, fight, base), worn, *effects[name])
             names.append(name)
-        rows = [le.measure(variants[n], key, mana_value, RUNS, seed) for n in names]
+        rows, blocks = le.compared_auras([variants[n] for n in names], key, mana_value, seed,
+                                         [effects[n] for n in names])
+        for row in rows:
+            row.pop("paired_costs", None)
         out[creature["id"]] = dict(name=creature["name"], dungeon=dungeon, level=creature["level"],
                                    shares={str(k): round(v, 3) for k, v in shares.items()}, auras=names,
-                                   rows=rows, pick=names[rows.index(pick(rows))], pulls=len(plain))
+                                   rows=rows, pick=names[rows.index(le.aura_pick(rows))], pulls=len(plain),
+                                   runs=len(blocks) * auras.BLOCK_RUNS)
     return out
-
-
-def _with_aura(cases, worn, armor, ret):
-    """The cases with your running Devotion Aura's armor (worn) taken off, then `armor` added and Retribution Aura on
-    or off: live_encounters.aura_check's sheets."""
-    return [(w, (replace(sheet, values=dict(sheet.values, RET=ret),
-                         char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] - worn + armor)), enc, start))
-            for w, (sheet, enc, start) in cases]
-
-
-def pick(rows):
-    """aura_check's rule: the rows tied on survival (safe_rows), then on net threat within TOLERANCE, then the
-    first row within TOLERANCE of the most damage. rows[0] is the band's pick, which wins ties."""
-    safe = le.safe_rows(rows)
-    top = max(r["value"] for r in safe)
-    tied = [r for r in safe if r["value"] >= top - abs(top) * le.TOLERANCE]
-    most = max(r["dps"] for r in tied)
-    return next(r for r in tied if r["dps"] >= most * (1 - le.TOLERANCE))
 
 
 def justice(ch, sessions, key, mana_value, kinds=None, catalog=None, seed=7_000_000):

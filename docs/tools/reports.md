@@ -609,7 +609,8 @@ the comparison. Results: [validation](../archive/validation/2026-12-16.md#advice
 `pipeline/boss_auras.py` plays each boss with a spell profile (`config/boss_spells.json`) in the dungeons within four
 levels of the character in place of the boss of every recorded single-boss pull near that level, and compares
 Retribution Aura, Devotion Aura and each learned resistance aura, and Hammer of Justice's places
-(`live_encounters.justice_check`), on the event simulator with the group healer. `--inputs` is the export, `--sv` the
+(`live_encounters.justice_check`), on the event simulator with the group healer. Devotion's armor on the rest of the
+group counts (`pipeline/aura_comparison.py`); a resistance aura's effect on them is not measured. `--inputs` is the export, `--sv` the
 save, `--history` the dungeon history (its folder also holds `enemy-kinds.json`) and `--rotation` the installed
 `RotationData.lua`, whose single-boss order and aura are the baseline. The report goes to `--out` or the screen. The
 PC refresh does not run it. Results: [validation](../archive/validation/2026-12-16.md#boss-specific-auras-and-stuns).

@@ -40,8 +40,11 @@ DEATH_COST = 2.0
 def group_swing_rate(enc):
     """The group's damage per second at risk (an enemy's swing per second before armor, scaled to the logs by
     GROUP_SCALE), which times Result.at_risk gives the damage the rest of the group takes."""
-    return (sum(m.swing / m.speed * m.swing_uptime for m in enc.mobs) / len(enc.mobs)
-            * next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most))
+    return sum(m.swing / m.speed * m.swing_uptime for m in enc.mobs) / len(enc.mobs) * group_scale(enc)
+
+
+def group_scale(enc):
+    return next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most)
 
 
 def lowest_share(result, hp):
@@ -55,12 +58,14 @@ def lowest_share(result, hp):
 
 def survival_costs(results, enc, hp):
     """Each run's survival cost in the healer's mana pool (the formula above, plus DEATH_COST for a run in which you
-    died), or None without the healer or a tracked health."""
+    died), or None without the healer or a tracked health. The aura comparison counts a loose enemy's damage net of
+    what you would have taken and takes off what the aura spares the group (Encounter.loose_net, group_saved)."""
     if enc.healer is None or not results or results[0].health_min is None:
         return None
     per_s = group_swing_rate(enc)
     return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - lowest_share(r, hp))
-            + TAKEN_RATE * r.at_risk * per_s / hp + DEATH_COST * (r.died_at is not None) for r in results]
+            + TAKEN_RATE * r.at_risk * per_s * enc.loose_net / hp - TAKEN_RATE * enc.group_saved / hp
+            + DEATH_COST * (r.died_at is not None) for r in results]
 
 
 def survival(r):
@@ -69,7 +74,14 @@ def survival(r):
 
 
 def survival_difference_se(row, best):
-    """The same random streams remove shared variation in a paired comparison, pull by pull."""
+    """The same random streams remove shared variation in a paired comparison, pull by pull. effect_se is the error
+    of measured effects that more runs cannot reduce (aura_comparison.uncertainty)."""
+    effects = math.hypot(row.get("effect_se", 0.), best.get("effect_se", 0.))
+    return math.hypot(roll_se(row, best), effects)
+
+
+def roll_se(row, best):
+    """The part of survival_difference_se that comes from the simulator's random rolls."""
     if not row.get("paired_costs") or not best.get("paired_costs"):
         return math.hypot(row["survival_se"], best["survival_se"])
     variance = weight = 0.
