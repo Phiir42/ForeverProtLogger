@@ -116,6 +116,28 @@ class PartyBattle(unittest.TestCase):
         later = simulate(replace(pull, seconds=3.5))
         self.assertEqual((later["healer_spent"], later["members"][2]["healed"]), (30, 30))
 
+    def test_cast_and_hit_share_a_timestamp_even_when_float_addition_rounds_down(self):
+        for t, deaths in ((2.118999, 1), (2.119, 1), (2.119001, 0)):
+            with self.subTest(t=t):
+                pull = fight(Action(.119, "spell", "a", "tank", 40), Action(t, "spell", "b", "tank", 80),
+                             end=t)
+                row = simulate(pull)
+                self.assertEqual((row["deaths"], row["healer_spent"]), (deaths, 0 if deaths else 20))
+
+    def test_cast_on_window_edge_and_positive_duration_below_one_clock_tick(self):
+        for cast, end in ((.2, .3), (.0004, .1004), (.0000001, .100001)):
+            with self.subTest(cast=cast):
+                h = Healer((.3,), (.4,), cast=cast, heal_mana=.2)
+                pull = fight(Action(.1, "spell", "a", "tank", 40), profile=h, end=end)
+                self.assertEqual(simulate(pull)["healer_spent"], 20)
+                self.assertEqual(simulate(replace(pull, seconds=end - .000001))["healer_spent"], 0)
+
+    def test_renew_tick_loses_ties_with_lethal_damage(self):
+        h = Healer((.9,), (.4,), cast=2, heal_mana=.2, hot_deficit=(.1,), hot=.25, hot_chance=1, hot_mana=.1)
+        pull = fight(Action(.119, "spell", "a", "tank", 15), Action(3.119, "spell", "b", "tank", 85), profile=h)
+        row = simulate(pull)
+        self.assertEqual((row["deaths"], row["members"][0]["healed"], row["healer_spent"]), (1, 0, 10))
+
     def test_dead_player_cannot_engage_an_add_or_divert_heal_threat(self):
         pull = fight(Action(0, "spell", "a", "mage", 100), Action(0, "swing", "tank", "a", 15),
                      Action(.1, "spell", "a", "tank", 40), Action(2.2, "swing", "a", "tank", 10))

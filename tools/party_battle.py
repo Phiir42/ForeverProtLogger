@@ -8,6 +8,15 @@ from model.pull_healer import Healer, HEALER_GCD, HOT_EVERY, HOT_TICKS
 from model.pull_rules import HEAL_THREAT
 
 
+# Match the microsecond resolution of combatlog_lines.parse_time. A duration must advance at least
+# one tick. Adding floats directly can move a completion ahead of an attack at the same instant.
+_PRECISION = 6
+
+
+def _later(t, seconds):
+    return round(t + max(10 ** -_PRECISION, seconds), _PRECISION)
+
+
 @dataclass(frozen=True)
 class Unit:
     key: str
@@ -100,8 +109,9 @@ class _Battle:
                 self.schedule(event)
 
     def schedule(self, event):
-        if 0 <= event.t <= self.fight.seconds:
-            heappush(self.queue, (event.t, next(self.steps), event))
+        when = round(event.t, _PRECISION)
+        if 0 <= when <= round(self.fight.seconds, _PRECISION):
+            heappush(self.queue, (when, next(self.steps), event))
 
     def live_enemies(self):
         return [key for key in self.active if self.hp[key] > 0]
@@ -159,7 +169,7 @@ class _Battle:
         if dst in self.party:
             self.taken[dst] += damage
             if damage:
-                self.recent[dst].append((event.t, damage))
+                self.recent[dst].append((round(event.t, _PRECISION), damage))
         elif src in self.party:
             self.dealt[src] += damage
             # As in party_threat, one threat per damage is an unmeasured party default.
@@ -194,7 +204,7 @@ class _Battle:
         hits = self.recent[key]
         if h.lookback <= 0:
             return missing
-        while hits and hits[0][0] < t - h.lookback:
+        while hits and hits[0][0] < round(t - h.lookback, _PRECISION):
             hits.popleft()
         return missing + sum(amount for _, amount in hits) * h.cast / h.lookback / self.cap[key]
 
@@ -212,7 +222,7 @@ class _Battle:
         patient = max(risk, key=risk.get)
         if risk[patient] >= _quantile(h.start_deficit, self.policy.timing) and (
                 round(h.heal_mana * self.fight.pool) <= self.mana):
-            self.busy = t + h.cast
+            self.busy = _later(t, h.cast)
             self.schedule(Action(self.busy, "direct", src, patient, reference * _quantile(h.size, .5)))
             return
         # Deterministic median decision for Renew. Its GCD prevents an overlapping direct cast.
@@ -223,11 +233,12 @@ class _Battle:
         if due:
             patient = max(due, key=risk.get)
             self.pay(h.hot_mana)
-            self.busy = t + HEALER_GCD
+            self.busy = _later(t, HEALER_GCD)
             self.schedule(Action(self.busy, "free", src, patient, 0))
-            self.hot_until[patient] = t + HOT_TICKS * HOT_EVERY
+            self.hot_until[patient] = _later(t, HOT_TICKS * HOT_EVERY)
             for i in range(1, HOT_TICKS + 1):
-                self.schedule(Action(t + i * HOT_EVERY, "tick", src, patient, reference * h.hot / HOT_TICKS))
+                tick = _later(t, i * HOT_EVERY)
+                self.schedule(Action(tick, "tick", src, patient, reference * h.hot / HOT_TICKS))
 
     def run(self):
         while self.queue:
