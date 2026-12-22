@@ -21,18 +21,18 @@ SHELL = shutil.which("powershell") or shutil.which("pwsh")
 SERVICE = """import sys, time, os
 from pathlib import Path
 if "--help" in sys.argv:
-    path = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "refresh.lock"
-    with path.open("r+b") as lock:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1)
-            sys.exit("the installer must hold the checkout lock here")
-        except OSError:
-            pass
+    for name in ("refresh.lock", "update.lock"):
+        with (Path(__file__).resolve().parents[1] / "inputs" / "auto" / name).open("r+b") as lock:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1)
+                sys.exit("the installer must hold both locks here")
+            except OSError:
+                pass
 else:
     work = Path(__file__).resolve().parents[1] / "inputs" / "auto"
     (work / "service.pid").write_text(str(os.getpid()))
@@ -190,19 +190,20 @@ class InstallRefreshTask(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertIn(plain("update is under way"), said)
             (self.work / "update-undo.json").unlink()
-        with self.subTest("a build or an update holds the lock"):
-            with (self.work / "refresh.lock").open("a+b") as lock:
-                if os.name == "nt":
-                    import msvcrt
-                    lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1)      # what .NET's FileStream.Lock uses here
-                code, said = self.install("-LockSeconds 1")
-            self.assertNotEqual(code, 0)
-            self.assertIn(plain("is running in this checkout"), said)
-            self.assertFalse(self.launchers.exists())
+        for name in ("refresh.lock", "update.lock"):
+            with self.subTest("a build or an update holds a lock", name=name):
+                with (self.work / name).open("a+b") as lock:
+                    if os.name == "nt":
+                        import msvcrt
+                        lock.seek(0)
+                        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1)      # what .NET's FileStream.Lock uses here
+                    code, said = self.install("-LockSeconds 1")
+                self.assertNotEqual(code, 0)
+                self.assertIn(plain("is running in this checkout"), said)
+                self.assertFalse(self.launchers.exists())
         with self.subTest("a service that does not load"):
             self.service.write_text("def (\n", encoding="utf-8")
             code, said = self.install()

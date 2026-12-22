@@ -22,20 +22,26 @@ $previousFile = Join-Path $LauncherDir 'previous-task.xml'
 $work = Join-Path $Repo 'inputs\auto'
 $pidFile = Join-Path $work 'service.pid'
 
-# Locks byte 0 of refresh.lock, as pipeline\checkout_lock.py does. While it is held no table build and no code update runs
-# or begins. The running service takes it for a few seconds at each check, so this waits LockSeconds for it.
+# Locks byte 0 of both files that pipeline\checkout_lock.py locks. While they are held no code update (update.lock) and no
+# table build (refresh.lock) runs or begins. The running service takes them for a few seconds at each check, so this
+# waits up to LockSeconds for each. Returns the open files; disposing of them ends the locks.
 function Lock-Checkout {
     $null = New-Item -ItemType Directory -Force -Path $work
-    $file = [IO.File]::Open((Join-Path $work 'refresh.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
-    for ($i = 0; ; $i++) {
-        try { $file.Lock(0, 1); return $file } catch {
-            if ($i -ge $LockSeconds) {
-                $file.Dispose()
-                throw 'A table build or a code update is running in this checkout. Nothing was changed; try again later.'
+    $files = @()
+    foreach ($name in 'update.lock', 'refresh.lock') {
+        $file = [IO.File]::Open((Join-Path $work $name), 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+        $files += $file
+        for ($i = 0; ; $i++) {
+            try { $file.Lock(0, 1); break } catch {
+                if ($i -ge $LockSeconds) {
+                    $files | ForEach-Object { $_.Dispose() }
+                    throw 'A table build or a code update is running in this checkout. Nothing was changed; try again later.'
+                }
             }
+            Start-Sleep -Seconds 1
         }
-        Start-Sleep -Seconds 1
     }
+    return $files
 }
 
 # Stops the task and the service and watcher it started, which ending a task leaves running.
@@ -82,7 +88,7 @@ if ($Remove) {
     return
 }
 # Held until the old service has ended, so no update runs while the launcher is copied or is cut short by the change.
-$lock = Lock-Checkout
+$locks = Lock-Checkout
 try {
     if (Test-Path -LiteralPath (Join-Path $work 'update-undo.json')) {
         throw 'A code update is under way. Nothing was changed; try again when inputs\auto\last-update.md shows its result.'
@@ -133,7 +139,7 @@ try {
     }
     Stop-Refresh
 } finally {
-    $lock.Dispose()
+    $locks | ForEach-Object { $_.Dispose() }
 }
 
 $started = $false

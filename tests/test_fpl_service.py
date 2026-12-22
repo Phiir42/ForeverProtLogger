@@ -2,6 +2,7 @@
 update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import fpl_service as fs
-from pipeline import github_checks
+from pipeline import checkout_lock, github_checks
 from pipeline.checkout_lock import builds_held
 
 PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
@@ -518,11 +519,13 @@ class Update(unittest.TestCase):
             damaged += [{**record, name: value} for name in record for value in (None, 5, "x", [5])
                         if value != record[name]]
             for name in names:
-                for text in (*map(json.dumps, damaged), whole[:20], "", "null", "[]"):
+                for text in (*map(json.dumps, damaged), whole[:20], "", "null", "[]", "[" * 100_000 + "]" * 100_000,
+                             "\udc80"):
                     with self.subTest(copy=name, text=text):
                         run(self.pc, "git", "reset", "-q", "--hard", bad)
                         for each in names:
-                            (fs.WORK / each).write_text(text if each == name else whole, encoding="utf-8")
+                            (fs.WORK / each).write_text(text if each == name else whole, encoding="utf-8",
+                                                        errors="surrogateescape")       # \udc80 is not UTF-8
                         calls.clear()
                         self.assertTrue(fs.checkout_ready())
                         self.assertEqual(self.head(), good)
@@ -608,7 +611,7 @@ class Update(unittest.TestCase):
             waits.append(seconds)
             self.assertLess(len(waits), 5, "never recovered")
             break_at.get(f"wait{len(waits)}", lambda: None)()
-        fs.service_start.recover(self.pc, fs.checkout_lock, wait)
+        fs.service_start.recover(self.pc, checkout_lock.recovery_lock, wait)
         return len(waits)
 
     def test_the_launcher_ends_a_left_service_and_waits_for_the_lock(self):
@@ -617,7 +620,7 @@ class Update(unittest.TestCase):
         bad = self.commit_files({"pipeline/fpl_service.py": "def (\n"})
         run(self.pc, "git", "pull", "-q", "--ff-only")
         self.assertTrue(fs.save_state({"move_back_to": good, "applying": bad}))
-        ended, held, heads = [], fs.checkout_lock(fs.WORK), []
+        ended, held, heads = [], fs.checkout_lock(fs.WORK, checkout_lock.UPDATE_LOCK), []
         held.__enter__()
 
         def release():
@@ -670,6 +673,66 @@ class Update(unittest.TestCase):
             undo.write_text("", encoding="utf-8")
             self.assertEqual(self.launch(wait2=lambda: undo.write_text(whole, encoding="utf-8")), 2)
             self.assertEqual(self.head(), good)
+
+    def test_one_copy_that_cannot_be_opened_leaves_the_other(self):
+        good = self.head()
+        self.assertTrue(fs.save_state({"move_back_to": good, "applying": "x"}))
+        real = Path.read_text
+
+        def bad_sector(path, *args, **kw):
+            if path.name == broken:
+                raise OSError("input/output error")
+            return real(path, *args, **kw)
+        for broken in ("update-undo.json", "update-state.json"):
+            with self.subTest(broken=broken), mock.patch.object(Path, "read_text", bad_sector):
+                self.assertEqual(fs.load_state(), {"move_back_to": good, "applying": "x"})
+
+    def test_no_update_begins_while_the_installer_holds_the_update_lock(self):
+        # The installer also holds refresh.lock, which alone would look like a table build and let this update in.
+        before = self.head()
+        self.commit_files({f"{self.ADDON}/A.lua": "-- new\n"})
+        state = {}
+        with fs.checkout_lock(fs.WORK, checkout_lock.UPDATE_LOCK), fs.checkout_lock(fs.WORK), \
+                self.assertRaises(fs.RefreshBusy):
+            self.update(state)
+        self.assertEqual((self.head(), state), (before, {}))
+        self.assertFalse((fs.WORK / "update-undo.json").exists())
+
+    def test_an_update_beside_a_build_holds_the_update_lock(self):
+        self.install_first_version()
+        self.commit_files({f"{self.ADDON}/A.lua": "-- new\n"})
+        busy = []
+
+        def look():
+            try:
+                with fs.checkout_lock(fs.WORK, checkout_lock.UPDATE_LOCK):
+                    busy.append(False)
+            except fs.RefreshBusy:
+                busy.append(True)
+        with self.after_tests(look), self.held_until([]), mock.patch.object(fs, "ADDON_TESTS", ("t_fast",)), \
+                mock.patch.object(fs, "INSTALL_TESTS", ("t_fast",)):
+            self.update({})
+        self.assertEqual(busy, [True])
+
+    def test_git_locks_an_ended_update_left_are_removed_once_they_are_old(self):
+        # A git killed during the fast-forward leaves them, and every later reset would fail on them.
+        service = {"pipeline/fpl_service.py": "import sys\n"}
+        good = self.commit_files(service)
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        bad = self.commit_files({"pipeline/fpl_service.py": "def (\n"})
+        git = self.pc / ".git"
+        locks = [git / "index.lock", git / "HEAD.lock", git / "refs" / "heads" / "main.lock"]
+        for by, recover in (("launcher", self.launch), ("supervisor", fs.checkout_ready)):
+            with self.subTest(by=by), mock.patch.object(fs, "end_stale"):
+                run(self.pc, "git", "reset", "-q", "--hard", bad if by == "supervisor" else "origin/main")
+                run(self.pc, "git", "pull", "-q", "--ff-only")
+                self.assertTrue(fs.save_state({"move_back_to": good, "applying": bad}))
+                for lock in locks:
+                    lock.touch()
+                    old = lock.stat().st_mtime - fs.service_start.GIT_LOCK_S - 1
+                    os.utime(lock, (old, old))
+                self.assertIn(recover(), (0, True))
+                self.assertEqual(self.head(), good)
 
     def test_an_update_whose_undo_cannot_be_recorded_is_not_applied(self):
         before = self.head()
@@ -796,10 +859,10 @@ class Update(unittest.TestCase):
         """A checkout_lock stand-in that is busy until stopped is non-empty, as while the watcher builds."""
         real = fs.checkout_lock
 
-        def lock(folder):
-            if not stopped:
+        def lock(folder, name="refresh.lock"):
+            if name == "refresh.lock" and not stopped:
                 raise fs.RefreshBusy("busy")
-            return real(folder)
+            return real(folder, name)
         return mock.patch.object(fs, "checkout_lock", lock)
 
     def test_a_table_code_update_waits_for_the_running_build(self):

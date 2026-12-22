@@ -18,7 +18,7 @@ def main() -> None:
     """Run the service in this process, so that ending the scheduled task still ends the supervisor."""
     root = Path(sys.argv[1]).resolve()
     if "--help" not in sys.argv[2:]:
-        service_start.recover(root, checkout_lock.checkout_lock)
+        service_start.recover(root, checkout_lock.recovery_lock)
     script = root / service_start.SERVICE
     sys.argv = [str(script), *sys.argv[2:]]
     sys.path.insert(0, str(script.parent))       # where Python itself puts a script's folder; _paths.py is there

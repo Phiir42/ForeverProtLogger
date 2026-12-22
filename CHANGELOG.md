@@ -7,7 +7,8 @@
   packages. The commit to move back to is saved before the fast-forward, so a service that ends during an update moves
   back at its next start, and the supervisor starts no service from a failed update. That holds when the state file is
   damaged (a second copy is kept, and each carries a checksum) and when restoring the packages fails, which is now
-  tried again.
+  tried again. Git lock files older than 10 minutes that an interrupted update left are removed when the checkout
+  moves back.
 - The scheduled task starts the service through a launcher outside the checkout (copies of
   `tools/service_launcher.py`, `pipeline/service_start.py` and `pipeline/checkout_lock.py`), which undoes an
   unfinished update before any of its code runs, also when `fpl_service.py` itself can't be read.

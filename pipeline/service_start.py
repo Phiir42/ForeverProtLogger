@@ -30,6 +30,7 @@ UNKNOWN = "unknown"              # move_back_to when both copies are damaged: no
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WAIT_S = 60
 GIT_S = 120
+GIT_LOCK_S = 600                 # a judgement: five times the limit of a git command here
 PIP_S = 900
 
 
@@ -43,30 +44,40 @@ def sealed(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def read(path: Path) -> dict[str, Any] | None:
-    """The state in path without its checksum, or None when the file is missing or doesn't match it. A file that can't
-    be opened raises OSError: it may hold the record, so it must not count as empty."""
+    """The state in path without its checksum, or None when the file is missing or doesn't match it, whatever it holds.
+    A file that can't be opened raises OSError: it may hold the record, so it must not count as empty."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
+        check = found.pop(CHECK)
+        return found if check == digest(found) else None
+    except FileNotFoundError:
         return None
-    if not isinstance(found, dict):
+    except OSError:
+        raise
+    except Exception:           # not JSON, not a table, nested too deeply
         return None
-    check = found.pop(CHECK, None)
-    return found if check == digest(found) else None
 
 
 def load(work: Path) -> dict[str, Any]:
     """The update state. UNDO holds the same record while an update may need undoing and is deleted after STATE is saved
     without one, so while it exists it decides, whatever a damaged STATE says. If it is left over from an
     update that was kept, the service moves back once and installs that update again. When neither file is
-    usable the commit to move back to is UNKNOWN; with no UNDO, a damaged STATE starts empty."""
+    usable the commit to move back to is UNKNOWN; with no UNDO, a damaged STATE starts empty. Raises OSError when a file
+    can't be opened and no other copy has the record."""
     if not (work / UNDO).exists():
         state = read(work / STATE)
         return unsealed(work / STATE) if state is None else state
+    problem = None
     for name in (UNDO, STATE):
-        state = read(work / name)
+        try:
+            state = read(work / name)
+        except OSError as exc:
+            problem = exc
+            continue
         if state and state.get("move_back_to"):
             return state
+    if problem:
+        raise problem
     return {"move_back_to": UNKNOWN}
 
 
@@ -76,7 +87,11 @@ def unsealed(path: Path) -> dict[str, Any]:
     try:
         head = json.loads(path.read_text(encoding="utf-8"))["move_back_to"]
         return {"move_back_to": head} if re.fullmatch(r"[0-9a-f]{40,64}", head) else {}
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        raise
+    except Exception:
         return {}
 
 
@@ -118,12 +133,27 @@ def run(root: Path, command: list[str], limit: float) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def clear_git_locks(root: Path) -> None:
+    """Delete the lock files that a git ended during an update left in the checkout, or every reset would fail on them.
+    Called only while an update has to be undone, with no other update running; a lock younger than GIT_LOCK_S may
+    belong to a git someone runs by hand."""
+    git = root / ".git"
+    for path in (*git.glob("*.lock"), *(git / "refs" / "heads").rglob("*.lock")):
+        try:
+            if time.time() - path.stat().st_mtime > GIT_LOCK_S:
+                path.unlink()
+        except OSError:
+            pass
+
+
 def restore(root: Path, state: dict[str, Any]) -> bool:
     """Put the tracked files back at the recorded commit, and that commit's packages when the update installed
     others. The record stays, so the service then finishes the recovery (fpl_service.stuck_moved_back)."""
     head = state["move_back_to"]
     there = (run(root, ["git", "rev-parse", "HEAD"], GIT_S) == head
              and run(root, ["git", "status", "--porcelain", "--untracked-files=no"], GIT_S) == "")
+    if not there:
+        clear_git_locks(root)
     if not there and run(root, ["git", "reset", "--hard", head], GIT_S) is None:
         return False
     return "packages_before" not in state or run(
@@ -136,7 +166,7 @@ def recover(root: Path, lock: Callable[[Path], AbstractContextManager[None]],
     back and the service loads. None of the update's own code runs before that, because it may load and
     still be the code whose tests failed. Ending the scheduled task leaves its service and watcher running, so they are
     ended first: an update they had begun must not go on while it is undone. lock is
-    checkout_lock.checkout_lock, passed in because the launcher imports it from outside the checkout."""
+    checkout_lock.recovery_lock, passed in because the launcher imports it from outside the checkout."""
     work = root / "inputs" / "auto"
     logged = False
     while True:

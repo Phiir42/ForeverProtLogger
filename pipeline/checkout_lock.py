@@ -12,6 +12,10 @@ from pathlib import Path
 import sys
 import time
 
+BUILD_LOCK = "refresh.lock"
+# Held during every code update. An update that leaves the table code alone goes in while a build holds BUILD_LOCK, so
+# that lock alone keeps no update out; tools/install-refresh-task.ps1 and a recovery hold both.
+UPDATE_LOCK = "update.lock"
 HOLD_FILE = "update-waiting"
 HOLD_S = 600        # an update-waiting file older than this is ignored: the service that wrote it has stopped
 
@@ -21,11 +25,11 @@ class RefreshBusy(Exception):
 
 
 @contextmanager
-def checkout_lock(folder: str | Path) -> Iterator[None]:
-    """Lock byte 0 of <folder>/refresh.lock without waiting. The operating system releases it on process exit."""
+def checkout_lock(folder: str | Path, name: str = BUILD_LOCK) -> Iterator[None]:
+    """Lock byte 0 of <folder>/<name> without waiting. The operating system releases it on process exit."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "refresh.lock").open("a+b") as lock:
+    with (folder / name).open("a+b") as lock:
         try:
             if sys.platform == "win32":
                 import msvcrt
@@ -38,6 +42,13 @@ def checkout_lock(folder: str | Path) -> Iterator[None]:
             if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 raise
             raise RefreshBusy("Another refresh is running in this checkout.") from exc
+        yield
+
+
+@contextmanager
+def recovery_lock(folder: str | Path) -> Iterator[None]:
+    """Both locks, in the order an update takes them."""
+    with checkout_lock(folder, UPDATE_LOCK), checkout_lock(folder):
         yield
 
 

@@ -40,7 +40,7 @@ import yaml
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import build_revision, child_process, game_paths, service_health, service_start, table_install
-from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline.checkout_lock import UPDATE_LOCK, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.github_checks import CI_FAILED, REQUIRED_CHECKS, ci_result
 from pipeline.service_start import kill_tree
 
@@ -393,6 +393,7 @@ def move_back(head: str, report: list[str]) -> bool:
     if at_commit(head):
         report.append(f"The checkout is at {head[:7]}")
         return True
+    service_start.clear_git_locks(ROOT)
     for mode in ("--keep", "--hard"):
         back = git("reset", mode, head)
         if back.returncode == 0 and at_commit(head):
@@ -496,15 +497,16 @@ def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> 
     """One update check. Under the checkout lock (no build running) the update is applied at once. While a build
     holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
     UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
-    no update is waiting."""
+    no update is waiting, or when the task's installer or a recovery holds UPDATE_LOCK."""
     problem = fetch_upstream()          # outside the lock: a slow fetch never holds up a build
-    try:
-        return locked(lambda: checkout_update(dest, state, stop_watcher, fetched=True, fetch_error=problem))
-    except UpdateWaiting:
-        raise
-    except RefreshBusy:
-        return checkout_update(dest, state, stop_watcher, build_running=True, fetched=True,
-                               fetch_error=problem)
+    with checkout_lock(WORK, UPDATE_LOCK):
+        try:
+            return locked(lambda: checkout_update(dest, state, stop_watcher, fetched=True, fetch_error=problem))
+        except UpdateWaiting:
+            raise
+        except RefreshBusy:
+            return checkout_update(dest, state, stop_watcher, build_running=True, fetched=True,
+                                   fetch_error=problem)
 
 
 def record_outcome(state: UpdateState, target: str, outcome: str, report: list[str], tables: bool) -> None:
@@ -869,7 +871,8 @@ def checkout_ready() -> bool:
         state = load_state()
         if not state.get("move_back_to"):
             return True
-        return locked(lambda: stuck_moved_back(state, [], build_running=False))
+        with checkout_lock(WORK, UPDATE_LOCK):
+            return locked(lambda: stuck_moved_back(state, [], build_running=False))
     except Exception as exc:                      # the supervisor must outlive any failure here
         note(f"Cannot move back yet ({type(exc).__name__}): {exc}")
         return False
