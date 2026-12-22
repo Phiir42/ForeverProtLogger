@@ -145,8 +145,12 @@ def main():
     parser.add_argument("run", nargs="?", type=Path, help="disagreement JSON, defaults to the latest session")
     parser.add_argument("--adaptive", type=Path, help="adaptive_disagreements JSON for the same run")
     parser.add_argument("--trace", action="store_true", help="add readings and events from the local combat log")
+    parser.add_argument("--branch-pull", type=int, help="simulate each matching decision separately in this log pull")
+    parser.add_argument("--runs", type=int, default=20, help="trials for --branch-pull, as in disagreement_report")
     parser.add_argument("--out", type=Path, default=WORK / "replay.html")
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive.")
     if args.out.suffix.lower() != ".html":
         parser.error("Choose an .html output file.")
     try:
@@ -155,6 +159,13 @@ def main():
             parser.error("No saved runs. Give the path to a disagreement JSON file.")
         study = json.loads(args.adaptive.read_text(encoding="utf-8")) if args.adaptive else None
         data = prepare(json.loads(path.read_text(encoding="utf-8")), study)
+        if args.branch_pull is not None:
+            from tools import replay_branch
+            from pipeline import fpl_common
+            try:
+                replay_branch.branch(data, args.branch_pull, args.runs)
+            except fpl_common.Stop as exc:
+                parser.error(str(exc))
         if args.trace:
             trace(data)
         page = render(data)

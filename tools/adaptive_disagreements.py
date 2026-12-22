@@ -245,7 +245,7 @@ def report(doc):
     return "\n".join(lines) + "\n"
 
 
-def study(session, zone, work, runs, advice):
+def load_cases(session, zone, work, runs):
     consts = fpl_common.load_constants()
     log = run_predictions.log_for(consts, session)
     if log is None:
@@ -256,7 +256,11 @@ def study(session, zone, work, runs, advice):
     cases = pd.collect_cases(template, log, zone, sessions, runs)
     orders = load_orders(work / "RotationData.lua")
     between = carried_runs.own_mana(log, consts["character"]["guid"])
-    return document(cases, orders, between, zone, session, advice)
+    return cases, orders, between
+
+
+def study(session, zone, work, runs, advice):
+    return document(*load_cases(session, zone, work, runs), zone, session, advice)
 
 
 def main(argv=None):

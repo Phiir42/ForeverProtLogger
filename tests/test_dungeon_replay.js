@@ -47,17 +47,23 @@ const p = {
 };
 const study = {effect:{threat:10}};
 element("run").textContent = JSON.stringify({
-  zone:"Temple",session:p.start,level:54,trials:4,
+  zone:"Temple",session:p.start,level:54,trials:4,branchPull:55,branchTrials:4,
   pulls:[p,{...p,index:60,band:"Single boss",moments:[],choices:[],health:[],events:[],mana:[]}],
   patterns:[{...p.choices[0],band:p.band,pulls:1,instances:2,run:study,
     study:{fixed:study,adaptive:study,difference:study}}],
 });
+const doc = JSON.parse(element("run").textContent);
+doc.pulls[0].moments[0].branch = [{index:55,effect:{open:0,threat:30},noise:{threat:5}}];
+element("run").textContent = JSON.stringify(doc);
 require("../tools/replay/viewer.js");
+assert.equal(element("branch").hidden,false);
+assert.equal(element("branch").children[1].children[0].children[1].children[5].textContent,"+30 ± 5");
 assert.equal(element("clock").textContent,"2 s");
 assert.equal(element("results").children[3].children[4].textContent,"+20 ± 4");
 assert.equal(element("study").hidden,false);
 element("next").onclick();
 assert.equal(element("clock").textContent,"7 s");
+assert.match(element("branch").children[0].textContent,/could not be matched/);
 element("back").onclick();
 assert.equal(element("clock").textContent,"2 s");
 element("choice").onchange({target:{value:"delayed"}});

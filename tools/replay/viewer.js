@@ -47,7 +47,8 @@ function list() {
     b.dataset.index = p.index;
     $("pulls").append(b);
   }
-  openPull(visible.find(p => p.choices.some(c => c.summary === 0)) || visible[0]);
+  openPull(visible.find(p => p.index === data.branchPull) ||
+           visible.find(p => p.choices.some(c => c.summary === 0)) || visible[0]);
 }
 function openPull(p) {
   pause();
@@ -72,7 +73,7 @@ function openPull(p) {
     b.append(node("span", sec(t)),node("strong", type),node("span", v));
     $("events").append(b);
   }
-  const focus = p.moments.findIndex(m => p.choices[m.choice].summary === 0);
+  const focus = p.moments.findIndex(m => data.branchPull === p.index ? m.branch : p.choices[m.choice].summary === 0);
   choose(p.moments.length ? String(Math.max(0,focus)) : $("choice").value);
 }
 
@@ -195,7 +196,28 @@ function draw() {
   $("events").children[event]?.classList.add("active");
 }
 
+function single() {
+  const panel = $("branch");
+  panel.replaceChildren();
+  panel.hidden = pull.index !== data.branchPull || !moment;
+  if (panel.hidden) return;
+  if (!moment.branch) {
+    panel.append(node("p","This decision could not be matched unambiguously in the current replay."));
+    return;
+  }
+  const wrap = node("div",""), t = node("table","");
+  wrap.className = "scroll";
+  row(t,["Pull","Start mana","End mana","Lowest health","Damage taken","Threat"],"th");
+  for (const r of moment.branch)
+    row(t,["#"+r.index,...["open","mana_end","lowest","taken","threat"].map(k=>delta(r.effect[k],r.noise[k],k))]);
+  wrap.append(t);
+  panel.append(node("h3","Change only the decision at "+sec(moment.t)),wrap,
+    node("p","Changes against the same adaptive replay of your casts over "+data.branchTrials+
+      " paired trials. Later rows appear only where the mana carried or an outcome changed. Both replays can substitute cheaper spells using the recorded cooldown schedule."),
+    node("h3","Saved pattern comparison"));
+}
 function compare() {
+  single();
   const c = moment && pull.choices[moment.choice], summary = c && data.patterns[c.summary];
   const table = $("results");
   table.replaceChildren();

@@ -54,6 +54,8 @@ td:first-child,th:first-child {text-align:left; padding-left:0}
 td:last-child,th:last-child {padding-right:0}
 #carry:not(:empty) {margin-top:18px; padding:16px; background:#111921; border-left:3px solid var(--gold)}
 #basis {font-size:13px}
+#branch h3 {margin-top:18px}
+#branch .scroll {max-height:280px}
 @media(max-width:850px) {
   main {display:block; padding:18px}
   nav {position:static; margin-bottom:22px}

@@ -30,6 +30,15 @@ One row starts each pull at its logged mana. The other carries the mana differen
 The verdict comes from the saved report. Uncertainty is twice the standard error over paired trials.
 It covers variation in the rolls and leaves out model error.
 
+## Change one decision
+
+Give `--branch-pull` the pull number shown in the viewer. For example, to explore pull 55 in the latest run,
+use `.venv\Scripts\python -m tools.dungeon_replay --branch-pull 55 --runs 20`. Run this on the desktop.
+Each matching decision gets its own whole-run comparison. The tool matches both actions and the time to a
+hundredth of a second. It leaves out ambiguous matches and choices that the current advice no longer makes.
+The table for one decision shows the change on that pull and each later pull whose opening or outcome changed.
+Both trials allow the same cheaper casts described below. The saved pattern comparison stays separate.
+
 ## Try a cheaper cast when mana runs out
 
 Use the session and zone from the run's disagreement file, including the exact spelling of the zone.
