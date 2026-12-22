@@ -12,6 +12,25 @@ local function text(entry)
     return PREFIX .. entry.verdict .. (entry.why and entry.why ~= "" and (" (" .. entry.why .. ")") or "")
 end
 
+-- Whether the table was built for the character logged in: true, false, or nil when the client doesn't say.
+local function ownTable(cache)
+    local guid = read(UnitGUID, "player")
+    if not plain(guid, "string") then return nil end
+    return guid == cache.character_guid
+end
+
+-- The saved verdict as far as the gear worn now supports it. Wear and Sell compare with the gear worn when the PC
+-- built the table; when that gear has changed or can't be read the item is kept, unless it still loses to the gear
+-- worn now. Selling can't be undone after the vendor's buyback list is gone, so doubt always ends in Keep.
+local function supported(cache, key, entry, own)
+    if entry.verdict == "Keep" then return entry end
+    local why, loses
+    if own == nil then why = "can't read your character now"
+    else why, loses = ns.itemCompare.verdictDoubt(cache, key) end
+    if not why or (loses and entry.verdict == "Sell") then return entry end
+    return { name = entry.name, where = entry.where, verdict = "Keep", why = why }
+end
+
 local function verdictFor(link)
     local key = itemKey(link)
     local profession = E.professionOnly(key)
@@ -19,13 +38,18 @@ local function verdictFor(link)
     local cache = FPLGearScores
     if type(cache) ~= "table" or type(cache.verdicts) ~= "table" then return nil end
     local entry = key and cache.verdicts[key]
-    if type(entry) == "table" and COLORS[entry.verdict] then return entry end
+    if type(entry) ~= "table" or not COLORS[entry.verdict] then return nil end
+    local own = ownTable(cache)
+    if own == false then return nil end
+    return supported(cache, key, entry, own)
 end
 
 -- A character-pane tooltip shows a worn item: a bag verdict would describe a copy that is no longer in the bags.
 local function onCharacterPane(tooltip)
     local info = read(tooltip.GetPrimaryTooltipInfo, tooltip)
-    return plain(info, "table") and info.getterName == "GetInventoryItem"
+    if not plain(info, "table") or info.getterName == nil then return false end
+    -- a hidden name could be the character pane's
+    return not plain(info.getterName, "string") or info.getterName == "GetInventoryItem"
 end
 
 local function alreadyShown(name, line)
@@ -74,12 +98,17 @@ function ns.showVerdicts(say)
         say("No wear/keep/sell list yet: the PC builds it with the gear scores, then /reload.")
         return
     end
+    local own = ownTable(cache)
+    if own == false then
+        say("These gear scores are for another character.")
+        return
+    end
     local rows, total = {}, 0
     for key, saved in pairs(cache.verdicts) do
         if type(saved) == "table" and ORDER[saved.verdict] then
             local profession = E.professionOnly(key)
             local entry = profession and { name = saved.name, where = saved.where, verdict = "Keep", why = profession }
-                or saved
+                or supported(cache, key, saved, own)
             rows[#rows + 1] = entry
             if entry.verdict == "Sell" then total = total + (tonumber(entry.sell) or 0) end
         end

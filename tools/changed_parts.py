@@ -28,7 +28,7 @@ ADDON_TESTS = """
 addon addon_records advice_data cleanse_overlay client_behavior consumable_scoring deploy emergency
 gear_payload gear_set_display inventory_verdicts item_scores load_order mock_addon_checks mock_fidelity
 mock_selftest options page_glow prep_inventory reload_timers restricted_auras rotation_display rotation_frame
-run_review score_pipeline self_check service_health settings_coverage shared_snapshots survival_cover
+run_review score_pipeline worn_slots self_check service_health settings_coverage shared_snapshots survival_cover
 table_format workarounds fpl_export lua_constants self_checks_report size_limits recovery_recording
 """.split()
 

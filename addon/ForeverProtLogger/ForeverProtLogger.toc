@@ -20,6 +20,7 @@ Autolog.lua
 Probe.lua
 Commands.lua
 ItemEstimate.lua
+ItemCompare.lua
 ItemEnchants.lua
 ItemScores.lua
 Rotation.lua

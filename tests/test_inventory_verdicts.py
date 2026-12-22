@@ -5,7 +5,7 @@ import unittest
 import checkout_paths  # noqa: F401
 from model.item_lines import PROFESSION_ONLY
 from pipeline import inventory_verdicts as iv
-from harness import ADDON_DIR, Game
+from harness import ADDON_DIR, ITEM_SCORE_FILES, Game
 
 PROFILES = [{"label": "1 attacker"}, {"label": "2-4 attackers"}, {"label": "5+ attackers"}, {"label": "Boss X"}]
 
@@ -110,11 +110,12 @@ TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) FPLTestVerdictCall
 
 class VerdictAddonTest(unittest.TestCase):
     def setUp(self):
-        files = [os.path.join(ADDON_DIR, f) for f in ("ItemEstimate.lua", "ItemVerdicts.lua")]
+        files = [*ITEM_SCORE_FILES, os.path.join(ADDON_DIR, "ItemVerdicts.lua")]
         self.game = Game(addon_files=files, prelude=PRELUDE).login()
         self.link = "|Hitem:19509:8204:::::::52:1486::1::1:28:5247:::::|h[Dusty Mail Boots]|h"
         key = "item:19509:8204:0:0:0:0:0:0:1:0:1:28:5247"
-        self.game.G.FPLGearScores = self.game.to_lua({"snapshot_id": 266, "verdicts": {
+        self.game.G.FPLGearScores = self.game.to_lua({"snapshot_id": 266, "character_guid": self.game.G.UnitGUID("player"),
+                                                        "verdicts": {
             key: {"name": "Dusty Mail Boots", "verdict": "Sell", "why": "69s 76c", "sell": 6976, "where": "bags"},
             "item:273084:0:0:0:0:0:0:0:1:0:1:28:5254": {"name": "Cloak of Hermitic Bliss", "verdict": "Keep",
                                                         "why": "swimming", "where": "bags"}}})

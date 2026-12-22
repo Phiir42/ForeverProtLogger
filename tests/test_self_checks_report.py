@@ -78,7 +78,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(sc.checks({}, {}, INSTALLED)[0][1], "no data")
 
     def test_a_clean_session_and_pulls_pass(self):
-        session = dict(version="0.5.112", rotation_data=216, gear_scores=216, view=True, ended=1, blocked=0, errors=0)
+        session = dict(version="0.5.112", rotation_data=216, gear_scores=216, view=True, ended=1, blocked=0, errors=0,
+                       worn_reads=dict(item=17, empty=1, open=0))
         pull = dict(check=dict(refreshes=40, ms=20.0, max_ms=2.5, glow_checked=10, glow_wrong=0))
         out = results(dict(self_checks=dict(sessions=[session]), pulls=[pull, {"start": 1}]), recorder=CLEAN_GAP)
         self.assertTrue(all(r == "pass" for r, _ in out.values()), out)
