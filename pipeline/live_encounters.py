@@ -9,6 +9,9 @@ from pipeline.creature_targets import (  # noqa: F401  (le.typed_cases etc. stay
     UNDEAD, UNDEAD_OR_DEMON, creature_types, eligible_share, typed_cases,
 )
 from pipeline import aura_comparison as auras
+from pipeline.aura_comparison import (
+    DEVOTION, RETRIBUTION, devotion_armor, worn_devotion,
+)
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
 from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay readable here)
@@ -18,7 +21,6 @@ from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
 from pipeline import sampling_errors
 from pipeline import sim_pool
-from pipeline import survival_cost
 
 ps, rt = replay.ps, replay.theory
 
@@ -72,7 +74,7 @@ def variants(order, reserve, spells):
 
 from pipeline.survival_cost import (  # noqa: F401  (le.safe_rows etc. stay readable here)
     TOP_THREAT_SHARE, GROUP_SCALE, LOWEST_RATE, TAKEN_RATE, LOWEST_SHIFT, DEATH_COST, group_swing_rate,
-    lowest_share, roll_se, survival_costs, survival, survival_difference_se, safe_rows, survivors,
+    lowest_share, survival_costs, survival, survival_difference_se, safe_rows, survivors,
 )
 
 
@@ -602,30 +604,6 @@ def turn_check(full, key, mana_value, seed, spell):
                 eligible=eligible_share(typed, UNDEAD))
 
 
-RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
-
-
-def devotion_armor(ch):
-    """Devotion Aura's armor from the learned rank's tooltip, or None."""
-    match = re.search(r"Gives (\d+) additional armor", ((ch.spells or {}).get(DEVOTION) or {}).get("tooltip") or "")
-    return int(match[1]) if match else None
-
-
-def worn_devotion(ch, base):
-    """Armor to remove before comparing auras, or None if the comparison lacks evidence."""
-    if base.values.get("RET"):
-        return 0
-    if not rt.af.usable_rank(RETRIBUTION, ch.bases.get(RETRIBUTION, {}), ch.char["LEVEL"]):
-        return None
-    # The export keeps our aura on the sheet. Its rank may be lower than the spellbook's.
-    for buff in (ch.data.get("buffs") or {}).get("kept") or ():
-        if buff.get("mine") and buff.get("name") == DEVOTION:
-            amount = (buff.get("effects") or {}).get("armor")
-            if amount and 0 < amount <= base.char["ARMOR"]:
-                return amount
-    return None
-
-
 def aura_pick(rows):
     """The auras' rule: the rows tied on survival (safe_rows), then on net threat within TOLERANCE, then the first
     within TOLERANCE of the most damage. The first row wins ties."""
@@ -637,18 +615,9 @@ def aura_pick(rows):
 
 
 def compared_auras(arms, key, mana_value, seed, effects):
-    """(rows, blocks) of the arms on the same pulls and rolls (aura_comparison.play). effects holds each arm's
-    (armor, ret); one of them is Retribution."""
-    stride = len(arms[0]) * auras.BLOCK_RUNS
-    base = next(i for i, (_, ret) in enumerate(effects) if ret)
-
-    def block(cases, k):
-        return measure(cases, key, mana_value, auras.BLOCK_RUNS, seed + k * stride, paired=True)
-
-    def finish(rows):
-        for cases, (armor, ret), row in zip(arms, effects, rows, strict=True):
-            row["effect_se"] = auras.uncertainty(cases, armor, ret, row, rows[base])
-    return auras.play(arms, block, pooled, finish)
+    """aura_comparison.compared for one (order, reserve): (rows, blocks) of the arms on the same pulls and rolls."""
+    return auras.compared(arms, effects, seed, pooled, lambda cases, runs, first: measure(
+        cases, key, mana_value, runs, first, paired=True))
 
 
 def aura_check(full, key, mana_value, seed, armor, worn=0):
@@ -671,24 +640,10 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
                       for k in range(len(blocks))])
     swapped["effect_se"] = rows[picked]["effect_se"]
     out = dict(rows=rows, pick=names[picked], pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS, armor=armor,
-               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **aura_margin(arms[1], rows))
+               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], rows))
     for row in (*rows, swapped):
         row.pop("paired_costs", None)       # every run's cost, needed only for the errors above
     return out
-
-
-def aura_margin(devotion, rows):
-    """How sure Devotion's lead is, or {} without survival costs. lead is its survival cost below Retribution's as a
-    share of it, lead_se and lead_effect_se the standard errors from the rolls and from the measured effects on the
-    group, lead_alone the lead without its armor on the others, and saved the damage that armor keeps off them."""
-    ret, dev = rows
-    cost = ret.get("survival")
-    if not cost or dev.get("survival") is None:
-        return {}
-    saved = sum(w * enc.group_saved for w, (_, enc, _) in devotion) / sum(w for w, _ in devotion)
-    credit = survival_cost.TAKEN_RATE * saved / devotion[0][1][0].char["HP"]
-    return dict(lead=1 - dev["survival"] / cost, lead_se=roll_se(ret, dev) / cost,
-                lead_effect_se=dev["effect_se"] / cost, lead_alone=1 - (dev["survival"] + credit) / cost, saved=saved)
 
 
 def swap_seconds(rows, picked, swapped):

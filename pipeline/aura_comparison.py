@@ -14,10 +14,11 @@ The simulator plays only you. Three effects on the others are added from measure
 Deaths of other members, and any other aura's effect on them, are not modeled.
 """
 import math
+import re
 from dataclasses import replace
 from statistics import fmean
 
-from model.ability_formulas import physical_share
+from model.ability_formulas import physical_share, usable_rank
 from pipeline import rotation_cumulative as history
 from pipeline.survival_cost import TAKEN_RATE, group_scale, roll_se, survival
 
@@ -26,7 +27,7 @@ from pipeline.survival_cost import TAKEN_RATE, group_scale, roll_se, survival
 BLOCK_RUNS = 4
 MAX_RUNS = 64
 # A comparison stops once the difference is this many paired standard errors from the boundary, the tie rule's own
-# number (survival_cost.safe_rows).
+# number (safe_rows).
 CLEAR = 2
 # Fewest degrees of freedom (pulls x (runs - 1)) behind an error that may stop the comparison. A judgement: at 30 the
 # 95% point of Student's t is 2.04, so CLEAR errors mean what they do in a large sample. One pull at 4 runs has 3
@@ -49,6 +50,30 @@ ANSWERED = {"1": .0011, "2-4": .0022, "5+": .0050, "boss": .0040}
 # included; MOVED is what a swing at you takes, as a share of that.
 PER_SWING = .58
 MOVED = .36
+
+
+RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
+
+
+def devotion_armor(ch):
+    """Devotion Aura's armor from the learned rank's tooltip, or None."""
+    match = re.search(r"Gives (\d+) additional armor", ((ch.spells or {}).get(DEVOTION) or {}).get("tooltip") or "")
+    return int(match[1]) if match else None
+
+
+def worn_devotion(ch, base):
+    """Armor to remove before comparing auras, or None if the comparison lacks evidence."""
+    if base.values.get("RET"):
+        return 0
+    if not usable_rank(RETRIBUTION, ch.bases.get(RETRIBUTION, {}), ch.char["LEVEL"]):
+        return None
+    # The export keeps our aura on the sheet. Its rank may be lower than the spellbook's.
+    for buff in (ch.data.get("buffs") or {}).get("kept") or ():
+        if buff.get("mine") and buff.get("name") == DEVOTION:
+            amount = (buff.get("effects") or {}).get("armor")
+            if amount and 0 < amount <= base.char["ARMOR"]:
+                return amount
+    return None
 
 
 def pull_kind(enc):
@@ -160,3 +185,29 @@ def play(arms, measure, pool, finish):
         finish(rows)
         if len(blocks) * BLOCK_RUNS >= MAX_RUNS or settled(rows):
             return rows, blocks
+
+
+def compared(arms, effects, seed, pool, measure):
+    """play for arms on the same pulls, whose blocks take successive random streams from seed. effects holds each
+    arm's (armor, ret); one of them is Retribution. measure(cases, runs, seed) returns a row with paired costs."""
+    stride = len(arms[0]) * BLOCK_RUNS
+    base = next(i for i, (_, ret) in enumerate(effects) if ret)
+
+    def finish(rows):
+        for cases, (armor, ret), row in zip(arms, effects, rows, strict=True):
+            row["effect_se"] = uncertainty(cases, armor, ret, row, rows[base])
+    return play(arms, lambda cases, k: measure(cases, BLOCK_RUNS, seed + k * stride), pool, finish)
+
+
+def margin(devotion, rows):
+    """How sure Devotion's lead is, or {} without survival costs. lead is its survival cost below Retribution's as a
+    share of it, lead_se and lead_effect_se the standard errors from the rolls and from the measured effects on the
+    group, lead_alone the lead without its armor on the others, and saved the damage that armor keeps off them."""
+    ret, dev = rows
+    cost = ret.get("survival")
+    if not cost or dev.get("survival") is None:
+        return {}
+    saved = sum(w * enc.group_saved for w, (_, enc, _) in devotion) / sum(w for w, _ in devotion)
+    credit = TAKEN_RATE * saved / devotion[0][1][0].char["HP"]
+    return dict(lead=1 - dev["survival"] / cost, lead_se=roll_se(ret, dev) / cost,
+                lead_effect_se=dev["effect_se"] / cost, lead_alone=1 - (dev["survival"] + credit) / cost, saved=saved)
