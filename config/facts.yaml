@@ -640,7 +640,8 @@ facts:
     - {at: config/constants.yaml, expr: "c['buffs'][10937]['effects']['sta']", equals: 56}
   refit_if: Chris stops grouping with a priest, or a Fortitude rank's tooltip differs from constants.yaml.
   notes: Divine Spirit, camp, food, elixirs, world buffs and Ogre Dominance stay out of the planned character.
-    Consumables and Ogre Dominance are priced separately, so adding them here would count them twice.
+    Consumables and Ogre Dominance are priced separately, so adding them here would count them twice. Damaged records
+    and pulls of another character of the account are not evidence.
 
 - id: healer.heal_size
   fact: A party healer's heals keep the size they have on your worn gear when gear, talents or an override change your

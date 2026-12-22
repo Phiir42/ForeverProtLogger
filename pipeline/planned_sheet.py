@@ -5,6 +5,7 @@ saved with Blessing of Kings and one saved without it. The planned character doe
 own Kings on, the group priest's Fortitude on, and every other group, camp, world, consumable and proc buff off.
 
 Recorded pulls, replays and validation use CHAR.recorded, CHAR.buff_independent or the log, never this sheet."""
+from bisect import bisect_right
 from collections import Counter
 from math import ceil, floor
 import re
@@ -36,8 +37,9 @@ def own_kings(snap, kept):
     if worn:
         return worn
     spell = spellbook(snap).get(KINGS)
-    match = spell and re.search(r"stats by (\d+)%", spell_text(spell), re.I)
-    if not match:
+    text = spell_text(spell) if spell else ""
+    match = re.search(r"stats by (\d+)%", text, re.I) if isinstance(text, str) else None
+    if not spell or not match:
         return None
     return dict(spell_id=spell.get("spell_id"), name=KINGS, rank=spell.get("rank"), kind="self", mine=True,
                 source="planned", effects=dict(stat_mult=1 + int(match[1]) / 100), value_source="spellbook",
@@ -49,24 +51,54 @@ def newest(snap, pulls):
     return max([saved_num(snap.get("time")) or 0, *(p["start"] for p in pulls)])
 
 
-def group_fortitude(db, snaps, consts, until):
+def _entries(table):
+    """The values of a saved list, which can come back as a dict when some of it is damaged or missing."""
+    return list(table.values()) if isinstance(table, dict) else as_list(table)
+
+
+def _own_records(db, snaps, snap, until):
+    """(pulls, snapshots) of the snapshot's character by `until`, oldest first. The save holds every character of the
+    account and a pull doesn't name its own, so a pull belongs to the character of the snapshot before it. Records
+    without a usable time are left out; one whose character isn't known counts."""
+    def owner(s):
+        header = s.get("header")
+        guid = header.get("guid") if isinstance(header, dict) else None
+        return guid if isinstance(guid, str) else None
+
+    me = owner(snap)
+    saved = [s for s in as_list(snaps) if isinstance(s, dict) and (saved_num(s.get("time")) or until + 1) <= until]
+    saved.sort(key=lambda s: s["time"])
+    known = [(s["time"], owner(s)) for s in saved if owner(s)]
+    times = [t for t, _ in known]
+
+    def mine(pull):
+        i = bisect_right(times, pull["start"])
+        return not (me and i) or known[i - 1][1] == me
+
+    pulls = sorted((p for p in recorded_pulls(db) if p["start"] <= until), key=lambda p: p["start"])
+    return [p for p in pulls if mine(p)], [s for s in saved if not me or owner(s) in (me, None)]
+
+
+def group_fortitude(db, snaps, consts, snap, until):
     """Fortitude as a buff record at the rank your group's priest casts: the most common on the latest pulls that
-    recorded it by `until` (epoch), else the latest snapshot's. None without either."""
+    recorded it by `until` (epoch), else the latest snapshot's. None without either. Every saved record is read, so
+    a damaged ID or time only leaves out itself."""
     ranks = {sid: row for sid, row in (consts.get("buffs") or {}).items()
              if row.get("name") in FORTITUDE and isinstance(row.get("effects"), dict) and row["effects"].get("sta")}
 
-    # Every saved pull and snapshot is read, so one with a damaged ID or time must not stop the export.
     def best(ids):
-        return max((i for i in ids if saved_num(i) is not None and i in ranks), key=lambda i: ranks[i]["effects"]["sta"], default=None)
+        known = [i for i in ids if saved_num(i) is not None and i in ranks]
+        return max(known, key=lambda i: ranks[i]["effects"]["sta"], default=None)
 
-    pulls = [dict(p, buffs=[i for i in as_list(p.get("buffs")) if saved_num(i) is not None])
-             for p in recorded_pulls(db) if p["start"] <= until]
-    seen = [best(pull_buff_ids(p) or ()) for p in pulls]
-    seen = [i for i in seen if i is not None][-FORTITUDE_PULLS:]
+    def at_start(pull):
+        ids = [i for i in _entries(pull.get("buffs")) if saved_num(i) is not None]
+        return best(pull_buff_ids({**pull, "buffs": ids}) or ())
+
+    pulls, saved = _own_records(db, snaps, snap, until)
+    seen = [i for i in map(at_start, pulls) if i is not None][-FORTITUDE_PULLS:]
     where = f"the latest {len(seen)} pulls that had it"
     if not seen:
-        worn = [best(a.get("spell_id") for a in helpful_auras(s)) for s in as_list(snaps)
-                if (t := saved_num(s.get("time"))) is not None and t <= until]
+        worn = [best(a.get("spell_id") for a in helpful_auras({"auras": _entries(s.get("auras"))})) for s in saved]
         seen = [i for i in worn if i is not None][-1:]
         where = "the latest snapshot that had it"
     if not seen:

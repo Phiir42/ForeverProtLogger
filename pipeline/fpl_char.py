@@ -294,12 +294,14 @@ def with_buffs(rec, auras, removed, kept, consts, conv, items, weapon, armor_ref
                               {n: stat_mult(kept, n) for n in STAT_NAMES}, flat)
 
     def setv(key, value, why):
-        if value is None or val.get(key) is None:
+        if value is None or saved_num(val.get(key)) is None:
             return
         c[key] = V(rnd(float(value), 3), source, note=f"{val[key]} as recorded; {why}")
 
-    _primary_changes(val, deltas, flat, g, weapon, consts, setv)
-    _defense_changes(val, deltas, flat, g, removed, armor_reference, consts, setv)
+    # A value the addon couldn't read counts as 0 in the sums; setv then leaves it unread.
+    read, deltas = {k: saved_num(v) or 0 for k, v in val.items()}, {n: v or 0 for n, v in deltas.items()}
+    _primary_changes(read, deltas, flat, g, weapon, consts, setv)
+    _defense_changes(read, deltas, flat, g, removed, armor_reference, consts, setv)
     speed_note = _speed_without(val, removed, weapon, consts, setv)
     return c, _spell_power_check(c, val, items, kept, consts), speed_note
 
@@ -345,6 +347,8 @@ def _primary_changes(val, d, flat, g, weapon, consts, setv):
     if dap:
         setv("AP", val["AP"] + dap, f"{dap:+.1f} attack power")
         spd = (weapon or {}).get("speed") or val["SPEED"]
+        if not spd:
+            return
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")

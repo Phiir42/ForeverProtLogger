@@ -34,6 +34,27 @@ The pulls also had Divine Spirit, camp, food, elixirs and Ogre Dominance, which 
 purpose, so it stays below them. The snapshot is level 51 and the pulls were level 50. Eight pulls are few, and all have
 5 or more attackers; the other bands have no such check here.
 
+Why damage taken moves away from the log while health moves toward it. Nine seed sets of 20 trials, changing one group
+of stats at a time (percent change from the sheet named, two standard errors):
+
+| Change | Damage taken | Threat | Lowest health against the log |
+|---|---:|---:|---:|
+| Old sheet | 0 | 0 | -8.3 points |
+| Old sheet + planned health | -0.1 +/- 0.2 | +0.8 +/- 0.2 | -3.1 |
+| Old sheet + Kings' Agility (armor, dodge, crit) | -0.4 +/- 0.1 | +0.0 +/- 0.1 | -8.1 |
+| Old sheet + Kings' Strength (block value, attack power) | -0.5 +/- 0.1 | +0.8 +/- 0.1 | -8.2 |
+| Planned sheet | -1.1 +/- 0.3 | +3.7 +/- 0.6 | -2.9 |
+
+The extra health does not change damage taken. Kings' Agility and Strength lower it by about 1%, as they should. The old
+sheet was close to the log because two errors offset each other: with the log's own character the simulator takes 8%
+less damage than the log on these pulls (the benchmark's "own pulls" row had it before this change), and the old sheet
+lacked avoidance and block. The 8% is a separate error of the simulated incoming damage on these pulls.
+
+The threat and damage gaps are not left over from this change. On the planned sheet the pulls' spell power (185 against
+76) adds 14% threat and 10% damage, and their mana, Spirit and 29 mana per 5 s add 10% and 8%; both come mostly from
+buffs the planned character leaves out. With the log's own character, threat and damage read 24% and 22% above the log,
+because the trial plays the advised order and not the recorded casts, whose replay is within 1%.
+
 Unchanged. On the fixture the export without its new keys, the replays on the recorded and buff-independent sheets, the
 per-pull residuals and the report's comparison on recorded pulls are byte-identical to master 724d0f5.
 

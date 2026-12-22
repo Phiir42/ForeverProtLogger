@@ -570,7 +570,7 @@ def build(args, consts, out=None):
     conv = measure_conversions(snaps, snap, consts, buff_info)
     weapon = main_hand(snap, consts, rp)
     _check_auras_read(snap, snaps, consts, buff_info, weapon)
-    fortitude = planned_sheet.group_fortitude(db, snaps, consts, planned_sheet.newest(snap, sel))
+    fortitude = planned_sheet.group_fortitude(db, snaps, consts, snap, planned_sheet.newest(snap, sel))
     chars, buffs, sp_check = _sheets(snap, auras, fortitude, consts, conv, items, weapon,
                                      inspiration_reference(snap, snaps, auras, consts, buff_info), out)
     rec, kept = chars["recorded"], buffs["kept"]
