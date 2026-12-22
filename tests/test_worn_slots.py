@@ -5,7 +5,7 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import test_item_scores as scores
-from harness import ADDON_DIR, ITEM_SCORE_FILES, Game
+from harness import ADDON_DIR, ITEM_SCORE_FILES, Game, to_py
 from pipeline import client_checks
 from test_item_scores import HEADER, variant
 
@@ -219,7 +219,66 @@ class CandidateRows(Base):
         self.assertIn(("  As enchanted", "+5.5 to +7.5"), lines)
 
 
+    def test_the_enchant_left_out_is_the_compared_items_own(self):
+        """Every baseline a row can have takes its own enchant into "As enchanted", never another item's."""
+        scores.ItemScoresTest.enchant_table(self)
+        belt = "|Hitem:20222:4:::::::::::::::|h[Belt]|h"
+        self.cache["items"][variant(belt)] = self.game.to_lua(dict(name="Belt", scores=[dict(delta=-1.2, slot=6)] * 2))
+        self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=4.7)] * 2)
+        self.cache["equipped"][6]["enchant"] = "853"
+        built = self.cache["equipped"][6]["name"]
+        enchanted = next(line for line in self.render(belt) if line[0] == "  As enchanted")
+        self.equip(6, 30001, "New Belt", 10, "INVTYPE_WAIST")
+        self.game.lua.execute("""
+            local real = GetInventoryItemLink
+            GetInventoryItemLink = function(unit, slot)
+                local link = real(unit, slot)
+                return slot == 6 and link and link:gsub("item:30001:%d*", "item:30001:4") or link
+            end
+            TestTip = C_TooltipInfo.GetInventoryItem
+            C_TooltipInfo.GetInventoryItem = function() end""")
+        # nothing prices the new belt: the saved comparison keeps the saved belt's enchant
+        lines = self.render(belt)
+        self.assertIn((f"Compared with {built}, worn when the scores were built.", None), lines)
+        self.assertIn(("  Your enchant: Lesser Beastslayer", "0.4 to 0.5"), lines)
+        self.assertIn(enchanted, lines)
+        # its own estimate prices it, then the table does: the new belt's enchant cancels the candidate's
+        self.game.lua.execute("C_TooltipInfo.GetInventoryItem = TestTip")
+        for boss in ("-6.5", "-4.2"):
+            if boss == "-4.2":
+                now = variant(self.game.G.GetInventoryItemLink("player", 6))
+                self.cache["items"][now] = self.game.to_lua(dict(name="New Belt", scores=[dict(delta=3.0, slot=6)] * 2))
+            lines = self.render(belt)
+            self.assertIn((HEADER, "vs New Belt"), lines)
+            self.assertIn(("  Boss", boss), lines)
+            self.assertIn(("  Your enchant: Crusader", "2.0 to 4.0"), lines)
+            self.assertIn(("  As enchanted", boss), lines)
+
+    def test_a_worn_candidate_leaves_out_the_enchant_of_the_item_it_replaced(self):
+        scores.ItemScoresTest.enchant_table(self)
+        self.cache["equipped"][16]["enchant"] = "853"
+        enchanted = next(line for line in self.render() if line[0] == "  As enchanted")
+        self.game.lua.execute(f"TestReads.link = function() return '{self.link}' end; TestSlots[16] = true")
+        lines = self.render()
+        self.assertIn(("  Your enchant: Lesser Beastslayer", "0.4 to 0.5"), lines)
+        self.assertIn(enchanted, lines)
+
+
 class WornItem(Base):
+    def test_a_ring_moved_to_the_other_slot_keeps_its_own_enchant(self):
+        g = self.game.G
+        scores.ItemScoresTest.enchant_table(self)
+        link = g.GetInventoryItemLink("player", 11)
+        self.cache["equipped"][11]["enchant"] = "853"
+        self.cache["equipped"][11]["scores"] = self.game.to_lua([dict(value=4.0)] * 2)
+        self.game.lua.execute("""
+            local a, b = GetInventoryItemLink("player", 11), GetInventoryItemLink("player", 12)
+            b = b:gsub("(item:%d+):%d*", "%1:4")
+            TestReads.link = function(_, slot) return slot == 11 and b or a end
+            TestSlots[11], TestSlots[12] = true, true""")
+        lines = self.render(link)
+        self.assertIn(("  Enchant: Lesser Beastslayer", "0.4 to 0.5"), lines)
+
     def test_a_link_of_the_built_item_while_its_slot_is_unreadable(self):
         link = self.game.G.GetInventoryItemLink("player", 16)
         self.cache["items"][variant(self.link)]["scores"][1]["delta"] = 2.0
@@ -429,12 +488,30 @@ class Capture(unittest.TestCase):
         self.assertTrue(snaps[0]["complete"])
         self.assertIn(6, [i["slot"] for i in snaps[0]["equipped"]])
 
-    def test_an_empty_slot_or_a_lone_icon_leaves_the_snapshot_complete(self):
-        for icon in ("", "; TestReads.icon = function() return 136516 end; TestSlots[6] = true"):
+    def test_no_slot_goes_missing_from_a_complete_snapshot(self):
+        """Whatever the client says about an equipped belt, a complete snapshot lists it."""
+        late = """local n = 0
+            TestReads.link = function(unit, slot) n = n + 1; if n > %d then return TestLink(unit, slot) end end"""
+        cases = {**UNREADABLE, **{f"link after {n} reads": late % n for n in (1, 2, 3)}}
+        for how, code in cases.items():
+            with self.subTest(how=how):
+                g = Game(prelude="TestLink = GetInventoryItemLink" + READS)
+                g.lua.execute(code + "; TestSlots[6] = true")
+                g.login(advance=9)
+                snap = to_py(g.db()["snapshots"][-1])
+                listed = 6 in [i["slot"] for i in snap["equipped"]]
+                self.assertEqual(snap["complete"], listed)
+                self.assertEqual("equipped slot 6: item not readable" in snap.get("missing", []), not listed)
+
+    def test_an_empty_slot_leaves_the_snapshot_complete(self):
+        # with no icon, and with the slot's own background as its icon
+        for icon in ("", """; TestReads.icon = function() return (select(2, GetInventorySlotInfo("WaistSlot"))) end
+                          TestSlots[6] = true"""):
             g = Game(prelude=READS)
             g.equip(6, None)
             g.lua.execute("TestReads, TestSlots = {}, {}" + icon)
             g.login(advance=9)
+            self.assertEqual(g.ns.itemEstimate.wornSlot(6), "empty")
             self.assertTrue(g.db()["snapshots"][-1]["complete"], icon)
 
 

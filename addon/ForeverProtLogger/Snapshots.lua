@@ -467,25 +467,23 @@ function Snap.itemRecord(link, tipKind, tipArgs)
     return r
 end
 
--- Equipped items, slots 1-19 (GetInventoryItemLink: confirmed on Forever 2026-12-08).
+-- Equipped items, slots 1-19 (GetInventoryItemLink: confirmed on Forever 2026-12-08). The PC reads a slot missing from
+-- the list as empty, so one read of the slot decides both whether its item is listed and whether the snapshot is
+-- complete: a slot that isn't known to be empty makes it incomplete. It is then retried, and the PC keeps using the last
+-- complete one. The shirt and tabard aren't scored.
 function Snap.equipped()
     local list = {}
     for slot = 1, 19 do
-        local link = U.get("GetInventoryItemLink", "player", slot)
-        if type(link) == "string" and link ~= "<secret>" then
+        local state, _, link = ns.itemEstimate.wornSlot(slot)
+        if state == "item" then
             local r = Snap.itemRecord(link, "inventory", { unit = "player", slot = slot })
             r.slot = slot
             local okD, _, d = U.pcallRaw("GetInventoryItemDurability", slot)    -- confirmed on Forever 2026-12-09
             local cur = okD and U.clean(d[1]) or nil
             if cur ~= nil then r.v_durability = { cur = cur, max = U.clean(d[2]) } end
             list[#list + 1] = r
-        end
-        -- The PC reads a slot missing from the list as empty, so a slot that holds an item without a readable link makes
-        -- the snapshot incomplete: it is retried, and the PC keeps using the last complete one. The shirt and tabard
-        -- aren't scored, and an icon alone isn't enough evidence to stop the PC's updates.
-        if slot ~= 4 and slot ~= 19 and ns.itemEstimate then
-            local state, _, _, _, iconOnly = ns.itemEstimate.wornSlot(slot)
-            if state == "unread" and not iconOnly then Snap.retry("equipped slot " .. slot .. ": item not readable") end
+        elseif state == "unread" and slot ~= 4 and slot ~= 19 then
+            Snap.retry("equipped slot " .. slot .. ": item not readable")
         end
     end
     return list

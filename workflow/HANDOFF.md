@@ -12,8 +12,10 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 `ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load
 it, read the self-checks "Worn items readable" (how often each kind of missing answer happens, and whether it
-recovers) and "Empty worn slots". If "icon only" counts appear with a slot that really is empty, Forever gives empty
-slots an icon and the icon test in `wornSlot` must go. Not covered: a worn item outside the table whose tooltip is
+recovers) and "Empty worn slots". A slot with only an icon counts as unread, and its snapshot stays incomplete,
+unless the icon is the slot's own background (`GetInventorySlotInfo`). If "icon only" counts appear with a slot that
+really is empty, Forever gives empty slots another icon: the icon test in `wornSlot` must then go, because it would
+keep every snapshot incomplete. Not covered: a worn item outside the table whose tooltip is
 loaded except for its spell text is priced without that effect (see "Tooltips without their spell text").
 
 ## Recovery between pulls, 21 December 2026

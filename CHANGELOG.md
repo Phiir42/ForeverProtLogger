@@ -43,6 +43,7 @@
   not loaded no longer counts as an empty slot, which could show a downgrade as an upgrade. The tooltip keeps the
   comparison with the gear worn when the scores were built, says which item it can't read and draws the scores
   without the upgrade colors. The same grey applies when nothing prices the item you wear now.
+- "As enchanted" leaves out the enchant of the item the row compares with, not that of another item worn since.
 - A Wear or Sell line changes to Keep, with the reason, when the gear it was compared with has changed or can't be
   read. Sell stays when the item still loses to what you wear now. `/fpl gear list` leaves those items out of the
   Sell total. Another character's table gives no Wear, Keep or Sell lines.

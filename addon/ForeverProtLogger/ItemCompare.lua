@@ -157,8 +157,12 @@ local function comparisonRows(cache, key, scores, twoHand)
             local name = twoHand and "both hand slots" or built and built.name or "empty slot"
             local delta, list, survival = row.delta, row.scenarios, tonumber(row.survival)
             local margin, unsure = tonumber(row.margin), handsUnsure
-            local same, state, now = true, nil, nil
-            if not twoHand then same, state, now = sameAsBuilt(cache, row.slot) end
+            -- built: the row compares with the item the table was built with; link: that of the item worn now it
+            -- compares with. Neither: with an empty slot. The enchant lines take the compared item's enchant.
+            local same, state, now, link = true, nil, nil, nil
+            local against, againstLink = true, nil
+            if not twoHand then same, state, now, link = sameAsBuilt(cache, row.slot) end
+            if same then againstLink = link end
             if state == "unread" then
                 unsure = true
                 keep(name, row.slot, state)
@@ -170,12 +174,13 @@ local function comparisonRows(cache, key, scores, twoHand)
                 local wv = type(wornRow) == "table" and tonumber(wornRow.value)
                 if nd and nd == nd and nd > -math.huge and nd < math.huge then
                     delta, name = delta - nd, type(nowItem.name) == "string" and nowItem.name or "worn item"
+                    against, againstLink = false, link
                     survival = survival and tonumber(nowRow.survival) and survival - nowRow.survival
                     margin = addMargins(margin, nowRow.margin)
                     list = combine(row.scenarios, nowRow.scenarios, -1)
                 elseif wv and wv == wv and wv > -math.huge and wv < math.huge then
                     -- the slot is empty now: add back the value of the item the table was built with
-                    delta, name = delta + wv, "empty slot"
+                    delta, name, against = delta + wv, "empty slot", false
                     survival = survival and tonumber(wornRow.survival) and survival + wornRow.survival
                     margin = addMargins(margin, wornRow.margin)
                     list = combine(row.scenarios, wornRow.scenarios, 1)
@@ -186,6 +191,7 @@ local function comparisonRows(cache, key, scores, twoHand)
                     local ed = type(er) == "table" and er.slot == row.slot and finite(er.delta)
                     if ed then
                         delta, name, wornGuess = delta - ed, est.name, est
+                        against, againstLink = false, link
                         survival = survival and tonumber(er.survival) and survival - er.survival
                         margin = addMargins(margin, er.margin)
                         list = combine(row.scenarios, er.scenarios, -1)
@@ -198,7 +204,7 @@ local function comparisonRows(cache, key, scores, twoHand)
             if firstName and (firstName ~= name or firstSlot ~= row.slot) then sameName = false end
             firstName, firstSlot = firstName or name, firstSlot or row.slot
             rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot, survival = survival,
-                margin = margin, unsure = unsure }
+                margin = margin, unsure = unsure, built = against, link = againstLink }
         end
     end
     return rows, sameName, firstName, oldName and comparedWith(unreadSlot, oldName), wornGuess
