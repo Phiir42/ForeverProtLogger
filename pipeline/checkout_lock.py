@@ -12,6 +12,8 @@ from pathlib import Path
 import sys
 import time
 
+from pipeline import locations
+
 HOLD_FILE = "update-waiting"
 HOLD_S = 600        # an update-waiting file older than this is ignored: the service that wrote it has stopped
 
@@ -38,6 +40,16 @@ def checkout_lock(folder: str | Path) -> Iterator[None]:
             if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 raise
             raise RefreshBusy("Another refresh is running in this checkout.") from exc
+        yield
+
+
+@contextmanager
+def build_lock(folder: str | Path) -> Iterator[None]:
+    """checkout_lock for a table build. RefreshBusy also when another installed version publishes now
+    (locations.publisher), so a watcher left over from one builds nothing."""
+    with checkout_lock(folder):
+        if not locations.publisher():
+            raise RefreshBusy("Another installed version builds the tables.")
         yield
 
 

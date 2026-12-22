@@ -1,6 +1,7 @@
 """Run the installation tests of this copy of the code: `install_tests.py <file>`, a JSON list of the changed files, or
 null for every installation test. versions.py runs it in a new version before that version may be used, with the version's
 own lists, so a commit that renames a test names it correctly."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -26,7 +27,9 @@ def chosen(changed: list[str] | None) -> tuple[str, ...]:
 
 
 def main() -> None:
-    changed = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("changed", type=Path, help="the file with the changed files")
+    changed = json.loads(ap.parse_args().changed.read_text(encoding="utf-8"))
     sys.exit(subprocess.run([sys.executable, "-m", "unittest", *chosen(changed)], cwd=ROOT).returncode)
 
 
