@@ -1,12 +1,14 @@
-"""Start the PC service (fpl_service.py) from a checkout that a cut-short or failed update may have left broken.
+"""Restore the PC service's checkout when a cut-short or failed update left code that does not load.
 
-fpl_service.py imports this module before anything else from the checkout, so it uses only the standard library. The
-record of an update under way is inputs/auto/update-state.json (fpl_service.UpdateState) with its copy UNDO.
+Before each update fpl_service.begin_update() copies this file to inputs/auto (COPY), outside the files git changes.
+A starting supervisor runs that copy before it imports anything from the checkout, so this module uses only the
+standard library. The record of the update is inputs/auto/update-state.json (fpl_service.UpdateState) with its
+own second copy, UNDO.
 """
 import datetime as dt
-import importlib
 import json
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -16,22 +18,31 @@ from typing import Any
 
 STATE = "update-state.json"
 UNDO = "update-undo.json"        # the same record while an update can still need undoing, for when STATE is damaged
+COPY = "service_start.py"
 LOCK = "requirements.lock"
-UNKNOWN = "unknown"              # move_back_to when both copies are damaged: no commit, so nothing is installed or built
+UNKNOWN = "unknown"              # move_back_to when both copies are damaged: nothing is installed or built
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WAIT_S = 60
+RESTORED = "RESTORED"            # set in the restored script, so it does not run recover() again
 GIT_S = 120
 PIP_S = 900
 
 
 def read(path: Path) -> dict[str, Any] | None:
-    """The JSON object in path, or None when the file is missing or holds anything else. A file that can't be opened
-    raises OSError: it may hold the record, so it must not count as empty."""
+    """The state in path, or None when the file is missing or damaged. A file that can't be opened raises OSError: it
+    may hold the record, so it must not count as empty."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         return None
-    return found if isinstance(found, dict) else None
+    if not isinstance(found, dict):
+        return None
+    # The service saves "applying" only together with the commit to move back to.
+    if "move_back_to" in found or "applying" in found:
+        head = found.get("move_back_to")
+        if not isinstance(head, str) or not (head == UNKNOWN or re.fullmatch(r"[0-9a-f]{40,64}", head)):
+            return None
+    return found
 
 
 def load(work: Path) -> dict[str, Any]:
@@ -45,54 +56,52 @@ def load(work: Path) -> dict[str, Any]:
     return state
 
 
+def run(root: Path, command: list[str], limit: float) -> str | None:
+    """The command's output, or None when it failed, timed out or could not start."""
+    try:
+        done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, timeout=limit, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 def restore(root: Path, state: dict[str, Any]) -> bool:
     """Put the tracked files back at the recorded commit, and that commit's packages when the update installed
     others. The record stays, so the service then finishes the recovery (fpl_service.stuck_moved_back)."""
-    commands = [(["git", "reset", "--hard", str(state["move_back_to"])], GIT_S)]
-    if "packages_before" in state:
-        commands.append(([sys.executable, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], PIP_S))
-    try:
-        return all(subprocess.run(command, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  timeout=limit, creationflags=NO_WINDOW).returncode == 0
-                   for command, limit in commands)
-    except (OSError, subprocess.SubprocessError):
+    head = state["move_back_to"]
+    there = (run(root, ["git", "rev-parse", "HEAD"], GIT_S) == head
+             and run(root, ["git", "status", "--porcelain", "--untracked-files=no"], GIT_S) == "")
+    if not there and run(root, ["git", "reset", "--hard", head], GIT_S) is None:
         return False
+    return "packages_before" not in state or run(
+        root, [sys.executable, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], PIP_S) is not None
 
 
-def imports_work(script: Path) -> bool:
-    try:
-        return subprocess.run([sys.executable, str(script), "--help"], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=GIT_S, creationflags=NO_WINDOW).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
-def recover(script: Path, error: Exception, wait: Callable[[float], None] = time.sleep) -> None:
-    """script could not import its modules. When an update was under way, restore the checkout, trying until it
-    works, and run the restored script in this process, which the scheduled task then still controls. Returns
-    when no update was under way: the error is then not one this can mend."""
+def recover(script: Path, wait: Callable[[float], None] = time.sleep) -> None:
+    """Return when no update was under way. Otherwise restore the checkout, trying until it works, and run the restored
+    script in this process, which the scheduled task then still controls. None of the update's own code runs first:
+    it may load and still be the code whose tests failed."""
     root = script.resolve().parents[1]
     work = root / "inputs" / "auto"
     logged = False
     while True:
         try:
             state = load(work)
+            if not state.get("move_back_to"):
+                return
+            restored = restore(root, state)
         except OSError:
-            state = None
-        if state is not None and not state.get("move_back_to"):
-            return
+            restored = False
+        if restored and run(root, [sys.executable, str(script), "--help"], GIT_S) is not None:
+            runpy.run_path(str(script), init_globals={RESTORED: True}, run_name="__main__")
+            sys.exit()
         if not logged:
             logged = True
             try:
                 with (work / "service.log").open("a", encoding="utf-8") as log:
-                    log.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} The service cannot start from the failed update "
-                              f"({type(error).__name__}: {error}); moving the checkout back.\n")
+                    log.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} The service can't start: an update was not "
+                              "finished and the checkout or its packages can't be restored yet. Trying every minute.\n")
             except OSError:
                 pass
-        if state and restore(root, state) and imports_work(script):
-            for name in [n for n in sys.modules if n == "_paths" or n.partition(".")[0] == "pipeline"]:
-                del sys.modules[name]
-            importlib.invalidate_caches()
-            runpy.run_path(str(script), run_name="__main__")
-            sys.exit()
         wait(WAIT_S)

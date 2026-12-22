@@ -28,27 +28,33 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from typing import TypedDict, TypeVar, cast
 
+if __name__ == "__main__" and "RESTORED" not in globals() and not {"--child", "--help"} & set(sys.argv):
+    # Before any import from the checkout or its packages: they may be a failed update's. begin_update() saved this
+    # copy of service_start.py from the good commit; it exists only while an update may need undoing. --child leaves
+    # this to its supervisor, and --help is recover()'s check that the restored modules load.
+    try:
+        saved_copy = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "service_start.py"
+        recover = runpy.run_path(str(saved_copy))["recover"]
+    except Exception:        # no update to undo, or an unreadable copy: start as usual
+        recover = None
+    if recover:
+        recover(Path(__file__))
+
+import yaml
+
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import service_start
-try:
-    import yaml
-
-    from pipeline import build_revision, child_process, game_paths, service_health, table_install
-    from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
-    from pipeline.github_checks import CI_FAILED, REQUIRED_CHECKS, ci_result
-except Exception as failed_import:
-    # A failed update can leave a module or a package that does not import. The supervisor then restores the checkout
-    # first; --child leaves that to its supervisor, and --help is service_start's check that the imports work.
-    if __name__ == "__main__" and not {"--child", "--help"} & set(sys.argv):
-        service_start.recover(Path(__file__), failed_import)
-    raise
+from pipeline import build_revision, child_process, game_paths, service_health, service_start, table_install
+from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline.github_checks import CI_FAILED, REQUIRED_CHECKS, ci_result
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -279,7 +285,8 @@ def save_state(state: UpdateState) -> bool:
                 os.fsync(out.fileno())      # else a power cut after the rename can leave an empty file
             os.replace(tmp, WORK / name)
         if len(names) == 1:
-            (WORK / service_start.UNDO).unlink(missing_ok=True)
+            for name in (service_start.UNDO, service_start.COPY):
+                (WORK / name).unlink(missing_ok=True)
         return True
     except OSError as exc:
         note(f"Cannot write the update state: {exc}")
@@ -370,7 +377,13 @@ def begin_update(head: str, target: str, state: UpdateState, changed: list[str])
     state["move_back_to"], state["applying"] = head, target
     if any(name in changed for name in REQUIREMENTS):
         state["packages_before"] = installed_packages()
-    if not save_state(state):
+    try:
+        shutil.copyfile(service_start.__file__, WORK / service_start.COPY)
+        saved = save_state(state)
+    except OSError as exc:
+        note(f"Cannot copy {service_start.COPY}: {exc}")
+        saved = False
+    if not saved:
         state.pop("move_back_to", None)
         state.pop("applying", None)
         state.pop("packages_before", None)
@@ -904,7 +917,8 @@ def checkout_ready() -> bool:
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
     """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
     after a RESTART for new code, after CRASH_WAIT_S otherwise, and never from a failed update (checkout_ready).
-    Only this loop stays on the code it started with, so it is kept small. The child ends a service left by an earlier supervisor (service.pid)."""
+    Only this loop stays on the code it started with, so it is kept small. The child ends a service left by an
+    earlier supervisor (service.pid)."""
     while True:
         while not checkout_ready():
             wait(CRASH_WAIT_S)

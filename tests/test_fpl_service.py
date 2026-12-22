@@ -484,7 +484,10 @@ class Update(unittest.TestCase):
             self.serve(1)
         self.index_lock().unlink()
         bad, saved = self.head(), (fs.WORK / "update-state.json").read_text(encoding="utf-8")
-        for text in (saved[:20], "", "null", "[]"):
+        record = json.loads(saved)
+        lost = {k: v for k, v in record.items() if k != "move_back_to"} | {"applying": bad}
+        for text in (saved[:20], "", "null", "[]", json.dumps(lost),
+                     *(json.dumps({**record, "move_back_to": value}) for value in (None, False, "", 5))):
             with self.subTest(text=text), mock.patch.object(fs, "end_stale"):
                 run(self.pc, "git", "reset", "-q", "--hard", bad)
                 (fs.WORK / "update-undo.json").write_text(saved, encoding="utf-8")
@@ -510,29 +513,40 @@ class Update(unittest.TestCase):
             self.assertRaises(PermissionError, fs.load_state)
             self.assertFalse(fs.checkout_ready())
 
-    def test_a_cold_start_recovers_when_the_failed_update_broke_an_import(self):
-        # A new interpreter runs the task's command on an interrupted checkout. --no-update and a child that exits at
-        # once keep it away from the network and the watcher.
+    def test_a_cold_start_runs_none_of_the_failed_update(self):
+        # A new interpreter runs the task's command on an interrupted checkout.
         source = Path(fs.__file__).resolve().parents[1]
-        code = {f"pipeline/{path.name}": path.read_text(encoding="utf-8")
-                for path in (source / "pipeline").glob("*.py")
-                if f"pipeline/{path.name}" in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
+        code = {name: (source / name).read_text(encoding="utf-8")
+                for name in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
         # The restored version reports that it started, in place of supervising for ever.
+        main = "\nif __name__ == \"__main__\":\n    main()"
+        self.assertIn(main, code["pipeline/fpl_service.py"])
         code["pipeline/fpl_service.py"] = code["pipeline/fpl_service.py"].replace(
-            "\nif __name__ == \"__main__\":\n    main()",
-            "\nif __name__ == \"__main__\" and '--help' not in sys.argv:\n"
-            "    print('ready', checkout_ready())\n    sys.exit(0)\n")
+            main, "\nif __name__ == \"__main__\" and '--help' in sys.argv:\n    main()\n"
+                  "elif __name__ == \"__main__\":\n    print('ready', checkout_ready())")
         good = self.commit_files(code)
         run(self.pc, "git", "pull", "-q", "--ff-only")
-        bad = self.commit_files({"pipeline/generated.py": "raise RuntimeError('broken')\n"})
-        state = {"move_back_to": good, "applying": bad}
-        self.assertTrue(fs.save_state(state))
-        run(self.pc, "git", "pull", "-q", "--ff-only")
-        started = subprocess.run([sys.executable, str(self.pc / "pipeline" / "fpl_service.py")], cwd=self.tmp,
-                                 capture_output=True, text=True, timeout=60)
-        self.assertIn("ready True", started.stdout, started.stderr)
-        self.assertEqual(self.head(), good)
-        self.assertEqual(json.loads((fs.WORK / "update-state.json").read_text(encoding="utf-8"))["retrying"], bad)
+        broken = "raise RuntimeError('broken')\n"
+        for name, text in (("generated.py", broken), ("_paths.py", broken), ("service_start.py", broken),
+                           ("__init__.py", broken), ("build_revision.py", "REPORT_ONLY = ()\n"),
+                           # Rejected service code that loads, and a fast-forward that never began.
+                           ("fpl_service.py", code["pipeline/fpl_service.py"].replace("'ready'", "'rejected'")),
+                           ("generated.py", None)):
+            with self.subTest(name=name):
+                # Only this file is broken: the commit also mends the one before.
+                bad = self.commit_files({**code, "attempt.txt": f"{name} {bool(text)}\n", f"pipeline/{name}": text or broken})
+                fs.begin_update(good, bad, {}, [])
+                if text:
+                    run(self.pc, "git", "pull", "-q", "--ff-only")
+                else:
+                    self.index_lock().touch()                      # blocks a reset, which is not needed
+                started = subprocess.run([sys.executable, str(self.pc / "pipeline" / "fpl_service.py")],
+                                         cwd=self.tmp, capture_output=True, text=True, timeout=60)
+                self.assertEqual(started.stdout.strip(), "ready True", started.stderr)
+                self.assertEqual(self.head(), good)
+                self.assertEqual(fs.load_state()["retrying"], bad)
+                self.assertEqual([p.name for p in fs.WORK.glob("*") if p.name in ("update-undo.json",
+                                                                                 "service_start.py")], [])
 
     def test_an_update_whose_undo_cannot_be_recorded_is_not_applied(self):
         before = self.head()
