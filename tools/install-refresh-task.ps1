@@ -80,6 +80,10 @@ function Stop-Refresh {
         # IgnoreNew drops a start while the old instance is still ending.
         for ($i = 0; $i -lt 30 -and (Get-ScheduledTask -TaskName $Name).State -eq 'Running'; $i++) { Start-Sleep -Seconds 1 }
     }
+    # A second time for a service that was just starting and had not written its number yet.
+    if (Stop-Left) { Stop-Left }
+}
+function Stop-Left {
     foreach ($left in 'service.pid', 'watcher.pid') {
         $file = Get-Item -LiteralPath (Join-Path $work $left) -ErrorAction SilentlyContinue
         $id = "$(if ($file) { Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue })"
@@ -179,15 +183,15 @@ function Restore-Service([string]$xml) {
         if ($try -gt 1) { Start-Sleep -Seconds 2 }
         $said = ''
         try {
-            # The launcher of the versions reads its settings when it starts, and the checkout's service starts only as owner.
             if ($xml) {
-                Restore-Files
                 if ((Get-Signal $xml) -eq $pidFile) { Set-CheckoutOwner }
                 try { Register-ScheduledTask -TaskName $Name -Xml $xml -Force -ErrorAction Stop | Out-Null }
                 catch {
                     if ($try -lt 3) { continue }
                     $said = "The previous task could not be registered again ($_). "
                 }
+                # Not before: a task for the new service, which stays when the installer is ended here, needs its files.
+                if (-not $said) { Restore-Files }
             }
             $now = Export-ScheduledTask -TaskName $Name -ErrorAction Stop
             if (Start-Refresh (Get-Signal $now)) {
@@ -297,7 +301,7 @@ try {
     $problem = "$_"
 }
 if (-not $started) {
-    if (-not $existing) { Restore-Files; throw "The task '$Name' is not working: $problem. See $work\service.log." }
+    if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
     # The services of two versions exclude each other by service.lock.
     $left = try { Stop-Refresh } catch { "Its processes could not be stopped ($_)." }
     throw "The new task did not work ($problem). $left $(Restore-Service $oldXml) See $work\service.log."

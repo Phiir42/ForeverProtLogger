@@ -296,6 +296,17 @@ class Choice(Folder):
         self.assertEqual(set(ran[three * 2:]), {"0001-a", "0002-b"})
         self.assertTrue(self.problem.exists())
 
+    def test_the_only_version_that_worked_is_tried_on_and_reported(self):
+        self.version("0001-a", "ready", "confirmed", "proven")
+        one, ran = self.launcher()
+        with mock.patch.object(launcher.subprocess, "Popen") as other:
+            for _ in range(marks.MAX_STARTS * 2):
+                self.assertEqual(self.problem.exists(), len(ran) > marks.MAX_STARTS)
+                one.once()
+            other.assert_not_called()
+        self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS * 2)
+        self.assertEqual({p.name for p in self.problem.parent.iterdir()}, {marks.PROBLEM})
+
     def test_an_earlier_version_that_works_runs_without_a_report(self):
         self.version("0001-a", "ready", "confirmed", "proven")
         self.version("0002-b", "ready", "confirmed")

@@ -65,7 +65,6 @@ with child_process.only_one(Path(sys.argv[1]) / {name!r}):
             with self.assertRaises(BlockingIOError), pc_service.only_service():
                 self.fail("a service started beside the watcher of another")
         self.assertIsNone(left.poll())
-        self.assertFalse((self.work / "service.pid").exists())
 
     def test_an_old_number_in_a_free_lock_ends_nobody(self):
         other = self.start("(Path(sys.argv[1]) / 'ready').write_text(''); time.sleep(60)")

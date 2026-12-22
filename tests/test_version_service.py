@@ -187,6 +187,22 @@ class Checkout(Folder):
             failed.assert_called()
             self.assertEqual({path: path.read_bytes() for path in old}, old)
 
+    def test_the_repair_makes_a_new_version_when_the_one_that_may_run_does_not_work(self):
+        """A version that broke just now, or whose rest is over, still may run."""
+        old = self.base / "versions" / "0001-x"
+        vs.put_mark(old, "ready", "env")
+        vs.put_mark(old, "confirmed")
+        problem = destinations.record_path(self.home).with_name(vs.PROBLEM)
+        problem.parent.mkdir(parents=True, exist_ok=True)
+        for works, reported, wanted in ((True, False, old.name), (False, False, "0009-x"), (True, True, "0009-x")):
+            with self.subTest(works=works, reported=reported), mock.patch.object(version_setup, "record", return_value=b"{}"), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", return_value=self.ready()), \
+                    mock.patch.object(version_setup, "can_run", lambda base, version, staged:
+                                      versions.Run([], 0 if works or version != old else 1, "", "broken")):
+                problem.write_text("x") if reported else problem.unlink(missing_ok=True)
+                self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], wanted)
+
     def ready(self):
         version = self.base / "versions" / "0009-x"
         vs.put_mark(version, "ready", "env")
@@ -241,7 +257,6 @@ class Service(Folder):
             with self.subTest(held), vs.version_marks.only_one(self.work / held), self.assertRaises(BlockingIOError):
                 vs.start(self.base)
         vs.check.assert_not_called()
-        self.assertFalse((self.work / "service.pid").exists())
 
     def test_a_version_the_installer_stopped_neither_starts_nor_takes_over(self):
         """The installer restored the earlier task, but could not end this version's service."""

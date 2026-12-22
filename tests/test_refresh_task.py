@@ -311,6 +311,18 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn(b"second game", files[0].read_bytes())
 
+    def test_a_process_that_began_after_the_file_was_written_is_left_alone(self):
+        self.start_old()
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(other.wait, 30)
+        self.addCleanup(other.kill)
+        file = self.work / "service.pid"
+        file.write_text(str(other.pid))
+        os.utime(file, (time.time() - 3600,) * 2)       # the number of a service that ended an hour ago
+        code, said = self.install()
+        self.assertEqual(code, 0, said)
+        self.assertIsNone(other.poll())
+
     def test_a_process_that_windows_does_not_describe_counts_as_running(self):
         self.start_old()
         (self.work / "service.pid").write_text("4242")
@@ -456,6 +468,7 @@ class InstallRefreshTask(unittest.TestCase):
             self.addCleanup(process.wait, 30)
             self.addCleanup(process.kill)
             threading.Thread(target=process.wait, daemon=True).start()
+            self.task.write_text(json.dumps({**task, "id": process.pid}), encoding="utf-8")
 
     def test_one_service_is_left_after_a_fault_at_every_step(self):
         """Each command of the task scheduler is refused once, and the installer is ended before and after it, during a move,

@@ -12,7 +12,7 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
-from pipeline.version_marks import may_run, pick
+from pipeline.version_marks import PROBLEM, may_run, pick
 
 CODE = Path(__file__).resolve().parent
 LAUNCHER = ("service_launcher.py", "version_marks.py", "_paths.py")
@@ -83,6 +83,17 @@ def returnable(home: Path) -> None:
         raise versions.Failed("The checkout has local changes")
 
 
+def can_run(base: Path, version: Path, staged: Path) -> versions.Run:
+    """The version's own check of this PC, with the planned record."""
+    try:
+        env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:            # a damaged mark
+        return versions.Run([], 1, "", str(exc))
+    script = version / "code" / "pipeline" / "version_service.py"
+    return versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base,
+                         {locations.TRY_RECORD: str(staged)})
+
+
 def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
     """Make everything ready in the service folder without changing what the present service uses. The new settings and the
     new record lie in its folder `next` until the installer puts them in place, just before it starts the new service."""
@@ -102,12 +113,10 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
           json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
     now = time.time()
     version = pick(base, now)
-    if version is None or not may_run(version, now):        # none yet, or none that starts
+    if (version is None or not may_run(version, now) or destinations.record_path(home).with_name(PROBLEM).exists()
+            or can_run(base, version, staged).returncode != 0):         # none yet, or none that starts
         version = versions.install(base, commit, None, settings, report)
-    env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
-    script = version / "code" / "pipeline" / "version_service.py"
-    versions.must(versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base,
-                                {locations.TRY_RECORD: str(staged)}), f"{version.name} can't run here")
+        versions.must(can_run(base, version, staged), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
     return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),

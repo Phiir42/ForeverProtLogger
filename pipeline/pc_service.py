@@ -900,10 +900,10 @@ def only_service() -> Iterator[None]:
     is ended. BlockingIOError when it can't be: the locks, which the system releases when their holder ends, are the only
     proof that it did."""
     with child_process.alone(WORK / "service.lock"):
+        write_pid("service.pid", os.getpid())       # first, so that the installer can end a service that waits here
         with child_process.alone(WORK / child_process.WATCHER_LOCK):
             pass
         child_process.end_children_with_this_process()
-        write_pid("service.pid", os.getpid())
         yield
 
 
