@@ -32,7 +32,7 @@ from model import run_rejected
 from pipeline import (build_revision, child_process, defense_observations, fpl_common, fpl_logs, fpl_sv, locations,
                       ready_check, recovery, service_health, snapshot_archive, step_cache, table_install)
 from pipeline.after_run_job import AfterRunJob
-from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held
+from pipeline.checkout_lock import RefreshBusy, build_lock, builds_held, pulse
 from pipeline.generated import write_atomic
 from pipeline.run_windows import local, runs, slug
 from pipeline.table_install import FileVersion, drop, file_version
@@ -901,9 +901,8 @@ def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature 
 def code_revision() -> str | None:
     """The installed table and report revisions, or None outside a git checkout."""
     try:
-        result = subprocess.run(["git", "ls-tree", "-rz", "HEAD", "--", "pipeline", "model", "config",
-                                 *build_revision.PACKAGES], cwd=ROOT,
-                                capture_output=True, creationflags=NO_WINDOW, timeout=60)
+        result = subprocess.run(["git", "ls-tree", "-rz", "HEAD", "--", "pipeline", "model", "config", *build_revision.PACKAGES],
+                                cwd=ROOT, capture_output=True, creationflags=NO_WINDOW, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return build_revision.revisions(result.stdout) if result.returncode == 0 and result.stdout else None
@@ -951,7 +950,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
             seen = new
             if failures == NO_FAILURES:
                 save_seen(state, seen, settings)
-        elif mtime_of(sv) == seen:
+        elif mtime_of(sv) == seen and locations.publisher():
             try:
                 with refresh_lock():
                     pending, handled = check_wisdom(cfg, pending, handled)
@@ -963,6 +962,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
                 after.start_if_due()
             except Exception as exc:                           # the report is optional; the watcher keeps going
                 print(f"Cannot start the after-run report. {exc}", file=sys.stderr, flush=True)
+        pulse(WORK)
         time.sleep(interval)
 
 

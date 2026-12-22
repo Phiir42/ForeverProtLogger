@@ -14,6 +14,7 @@ import time
 
 from pipeline import locations
 
+PULSE = "watcher-pulse"
 HOLD_FILE = "update-waiting"
 HOLD_S = 600        # an update-waiting file older than this is ignored: the service that wrote it has stopped
 
@@ -51,6 +52,18 @@ def build_lock(folder: str | Path) -> Iterator[None]:
         if not locations.publisher():
             raise RefreshBusy("Another installed version builds the tables.")
         yield
+
+
+def pulse(folder: str | Path) -> None:
+    """The watcher completed a pass of its loop: add a byte to watcher-pulse. version_service.Watcher.trial empties the
+    file and counts; past 100 bytes nobody needs more."""
+    path = Path(folder) / PULSE
+    try:
+        if not path.exists() or path.stat().st_size < 100:
+            with path.open("ab") as out:
+                out.write(b".")
+    except OSError:
+        pass
 
 
 def hold_builds(folder: str | Path) -> None:

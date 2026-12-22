@@ -14,11 +14,10 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, UP, marked, only_one, pick, put_mark, starts
+from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, STEADY_S, UP, marked, only_one, pick, put_mark, starts
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-START_LIMIT_S = 300         # a start that gives no sign for this long is ended
-STEADY_S = 600              # a service that ran this long did not fail to start
+START_LIMIT_S = 600         # a start that gives no sign for this long is ended
 WAIT_S = 60
 SCRIPT = Path("code", "pipeline", "version_service.py")
 

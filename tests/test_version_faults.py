@@ -48,9 +48,12 @@ def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
-# name: (result of its tests, whether it starts, the format of its history file)
-COMMITS = {"good": ("pass", "starts", 3), "bad": ("fail", "starts", 3), "dead": ("pass", "dies", 3),
-           "newer": ("pass", "starts", 4), "last": ("pass", "starts", 4)}
+# name: (result of its tests, how far it gets, the format of its history file). The watcher of "mute" stops at its start,
+# that of "hung" never finishes a pass, and that of "brief" stops as soon as it may publish.
+COMMITS = {"good": ("pass", "runs", 3), "bad": ("fail", "runs", 3), "dead": ("pass", "check fails", 3),
+           "mute": ("pass", "watcher stops", 3), "hung": ("pass", "watcher hangs", 3), "brief": ("pass", "watcher is brief", 4),
+           "newer": ("pass", "runs", 4), "last": ("pass", "runs", 4)}
+NEVER_PUBLISH = ("bad", "dead", "mute", "hung")
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
@@ -100,7 +103,7 @@ class Faults(unittest.TestCase):
         for target, name, value in (
                 (versions, "call", call), (os, "replace", replace), (time, "time", lambda: REAL_TIME() + self.offset),
                 (versions, "environment", self.environment), (versions, "run_tests", self.run_tests),
-                (vs, "check", self.check), (fs, "deploy", self.deploy), (fs, "Watcher", lambda: StandIn(self)),
+                (vs, "check", self.check), (fs, "deploy", self.deploy), (vs, "Watcher", lambda: StandIn(self)),
                 (fs, "UsageMeter", mock.Mock), (fs, "end_stale", mock.Mock()), (fs, "health", mock.Mock()),
                 (vs, "health", mock.Mock()), (fs, "ci_result", lambda *a: None), (vs, "LOCK_WAIT_S", 0),
                 (vs.service_health, "Heartbeat", mock.Mock), (service_launcher, "note", lambda base, text: None)):
@@ -187,7 +190,7 @@ class Faults(unittest.TestCase):
             raise vs.NotStarted("not now")
         problem = versions.damage(vs.VERSION)
         problems = history_files.check(self.work)
-        if problem or problems or json.loads((vs.locations.CODE / "verdict.json").read_text(encoding="utf-8"))[1] == "dies":
+        if problem or problems or json.loads((vs.locations.CODE / "verdict.json").read_text(encoding="utf-8"))[1] == "check fails":
             raise vs.NotStarted(f"{problem} {problems}")
 
     def deploy(self, dest):
@@ -203,7 +206,7 @@ class Faults(unittest.TestCase):
     def assert_may_publish(self):
         self.assertTrue(service_launcher.marked(vs.VERSION, "confirmed"))
         self.assertTrue(locations.publisher(locations.CODE))
-        self.assertNotIn(self.name_of(vs.VERSION), ("bad", "dead"))
+        self.assertNotIn(self.name_of(vs.VERSION), NEVER_PUBLISH)
 
     def record(self, number):
         """A build adds one session to the history in its version's format; formats differ in the entry's shape."""
@@ -244,11 +247,13 @@ class Faults(unittest.TestCase):
                 return 1, service_launcher.STEADY_S if self.passes else 0
 
     def passed(self, _seconds):
+        """The time between two passes of the service's loop. After the first ones it is longer, so that the version is
+        proven or rests within a few passes."""
         self.passes += 1
         self.stamp()
-        self.offset += fs.CHECK_S
+        self.offset += fs.CHECK_S if self.passes < 3 else 300
         self.holds()
-        if self.passes > 2:
+        if self.passes > 2 and service_launcher.marked(vs.VERSION, "proven") or self.passes > 12:
             raise Enough
 
     def go(self, rounds=14):
@@ -274,14 +279,20 @@ class Faults(unittest.TestCase):
     def holds(self):
         """What must be true at every moment."""
         installed = (self.dest / "A.lua").read_text(encoding="utf-8").split()[1] if (self.dest / "A.lua").exists() else "good"
-        self.assertNotIn(installed, ("bad", "dead"))
+        self.assertNotIn(installed, NEVER_PUBLISH)
         table = self.work / "table.txt"
-        self.assertNotIn(table.read_text(encoding="utf-8") if table.exists() else "good", ("bad", "dead"))
+        self.assertNotIn(table.read_text(encoding="utf-8") if table.exists() else "good", NEVER_PUBLISH)
+        named = self.work / locations.PUBLISHER
+        self.assertNotIn(named.read_text(encoding="utf-8") if named.exists() else "", [
+            v.name for v in versions.versions(self.base) if self.name_of(v) in NEVER_PUBLISH])
+        for version in versions.versions(self.base):
+            self.assertFalse(service_launcher.marked(version, "proven") and self.name_of(version) in (*NEVER_PUBLISH, "brief"))
         self.assertEqual((self.home / "notes.txt").read_text(encoding="utf-8"), "mine")
         found = set()
         for path in (self.work / HISTORY, *(p for p in (self.work / history_files.KEPT).rglob("*.json") if p.is_file())):
             found |= set(json.loads(path.read_text(encoding="utf-8"))["sessions"])
         self.assertEqual(found, {f"s{i + 1}" for i in range(self.sessions)}, "recorded sessions were lost")
+
     def recovers(self, expected):
         """With the faults gone, time alone brings the PC to the expected version, whole and publishing."""
         self.faults, self.failing = {}, set()
@@ -319,23 +330,24 @@ class Faults(unittest.TestCase):
         return self.steps
 
     def test_without_faults(self):
-        for upstream in ("bad", "dead", "newer"):
-            self.scenario(upstream, ())
+        for upstream in COMMITS:
+            if upstream != "good":
+                self.scenario(upstream, ())
 
     def test_a_fault_at_every_step(self):
-        for upstream in ("newer", "dead", "bad"):
+        for upstream in ("newer", "dead", "bad", "mute", "brief"):
             steps = self.steps_of(upstream)
             self.assertGreater(steps, 10)
             choices = [(step, kind) for step in range(1, steps + 1) for kind in KINDS]
-            for step, kind in choices if ALL else random.Random(7).sample(choices, 5):
+            for step, kind in choices if ALL else random.Random(7).sample(choices, 3):
                 self.scenario(upstream, ((step, kind),))
 
     def test_two_faults_together(self):
-        for upstream in ("newer", "dead"):
+        for upstream in ("newer", "brief"):
             steps = self.steps_of(upstream)
             pairs = [pair for pair in itertools.combinations(itertools.product(range(1, steps + 4), KINDS), 2)
                      if pair[0][0] < pair[1][0]]
-            for pair in random.Random(11).sample(pairs, 300 if ALL else 4):
+            for pair in random.Random(11).sample(pairs, 300 if ALL else 3):
                 self.scenario(upstream, pair)
 
     def test_back_to_an_older_history_format_and_forward_again(self):
@@ -359,30 +371,67 @@ class Faults(unittest.TestCase):
                 self.recovers("last")
 
 
-class StandIn:
-    """fpl_service.Watcher: its build writes the table and a session while it holds the refresh lock."""
+class Process:
+    """The watcher's process. returncode is None while it runs."""
+    returncode = None
+
+    def poll(self):
+        return self.returncode
+
+
+class StandIn(vs.Watcher):
+    """version_service.Watcher without a process. Each call that looks after it lets it make a pass of its loop. A build
+    writes the table and a session while it holds the refresh lock."""
 
     def __init__(self, case):
+        super().__init__()
         self.case = case
+        self.name = case.name_of(vs.VERSION)
+        self.does = COMMITS[self.name][1]
+
+    def start(self):
+        if self.case.at("start watcher"):
+            raise OSError("no process")
+        self.proc, self.started = Process(), time.monotonic()
+        if self.does == "watcher stops":
+            self.proc.returncode = 1
+
+    def stop(self):
+        self.proc = None
+
+    def trial(self):
+        def wait(_seconds):
+            self.case.offset += 15
+            self.case.holds()
+            self.loop()
+        super().trial(wait)
 
     def keep_running(self, now):
+        super().keep_running(now)
+        if self.runs():
+            self.loop()
+
+    def loop(self):
         case = self.case
-        if checkout_lock.builds_held(case.work) or not locations.publisher(locations.CODE):
+        if self.does == "watcher hangs":
+            return
+        publishes = locations.publisher(locations.CODE)
+        if publishes and self.does == "watcher is brief" or case.at("watcher's pass"):
+            self.proc.returncode = 1
+            return
+        checkout_lock.pulse(case.work)
+        if not publishes or checkout_lock.builds_held(case.work):
             return
         case.assert_may_publish()
-        name = case.name_of(vs.VERSION)
         try:
             with checkout_lock.checkout_lock(case.work):
                 if case.at("build"):
                     return
-                if not (case.work / "table.txt").exists() or case.built() != name:
-                    case.record(COMMITS[name][2])
-                    (case.work / "table.txt").write_text(name, encoding="utf-8")
+                if not (case.work / "table.txt").exists() or case.built() != self.name:
+                    case.record(COMMITS[self.name][2])
+                    (case.work / "table.txt").write_text(self.name, encoding="utf-8")
         except OSError:
             pass
-
-    def stop(self):
-        pass
 
 
 if __name__ == "__main__":

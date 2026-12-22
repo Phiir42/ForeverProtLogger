@@ -8,9 +8,10 @@ A mark is created once and not changed, except `resting`, so ending the PC at an
 
     ready      its checks passed; the text names its environment
     start-N    the launcher started it for the Nth time before it was confirmed
-    confirmed  its service checked the PC's data and settings and may now publish results
+    confirmed  its service can use the PC's data and settings and its watcher runs, so it may publish results
+    proven     its watcher then ran for STEADY_S while it published
     rejected   its tests failed
-    resting    confirmed, but its last starts failed; tried again REST_S after the file was written
+    resting    confirmed, but its last starts failed or its watcher kept stopping; tried again REST_S after the file was written
     removed    its code is gone or being deleted
 
 The newest version that may run is chosen, so a new version that can't start gives way to the one before it.
@@ -26,6 +27,7 @@ import time
 
 MAX_STARTS = 3
 REST_S = 4 * 3600           # a judgement: a fault outside the version has probably passed, and a try takes minutes
+STEADY_S = 600              # a service or watcher that ran this long did not fail to start; a build fits in it
 HANDOVER = 3                # the service's exit code when another version should run
 UP = "up"                   # the service writes its process number to this file once it is confirmed
 

@@ -598,7 +598,7 @@ def pairing(raw):
 def watch(config, interval, code_revision):
     import time
 
-    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
+    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock, pulse
 
     raw = config.read_bytes()
     settings, key = pairing(raw)
@@ -640,4 +640,5 @@ def watch(config, interval, code_revision):
             message = str(exc)
         if not status.exists() or status.read_text(encoding="utf-8") != message:
             write_atomic(status, message)
+        pulse(work)
         time.sleep(interval)

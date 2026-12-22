@@ -1,12 +1,16 @@
 """The PC service of an installed version (versions.py), started by service_launcher.py: `version_service.py <service
 folder>`.
 
-Before it does anything else it ends what an earlier service left running, takes the service lock and checks that this
-version can use the PC's settings and recorded history. Only then does it confirm the version and name it the publisher
-in inputs/auto/publisher. Tables, the addon, history and paired files are written by the named version alone, so a
-version that was rejected or never confirmed changes nothing, and neither does a build left over from another version.
+A version gets the right to publish in three stages. First the service ends what an earlier one left running, takes the
+service lock and checks that this version can use the PC's settings and recorded history. Then it starts the watcher,
+`fpl_refresh.py --watch`, and waits until that has completed TRIAL_PASSES passes of its loop; without the right to
+publish these build nothing. Only then is the version confirmed and, between two builds, named in
+inputs/auto/publisher. Tables, the addon, history and paired files are written by the named version alone, so a version
+that was rejected or never confirmed changes nothing, and neither does a build left over from another version. The
+version counts as installed (the mark `proven`) once its watcher has published for STEADY_S. When its watcher keeps
+stopping instead, the version rests and the one before it runs.
 
-It then keeps `fpl_refresh.py --watch` running, copies the addon into the game when the installed one differs, and looks
+The service keeps the watcher running, copies the addon into the game when the installed one differs, and looks
 for new commits every CHECK_S seconds. A new commit whose GitHub checks passed is installed as a separate version while
 the watcher goes on (versions.install). When version_marks.pick() names another version, the service waits for a
 running build to end, stops the watcher and leaves with HANDOVER, and the launcher starts that version.
@@ -25,17 +29,19 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
     import _paths  # noqa: F401
 from pipeline import pc_service as service
 from pipeline import history_files, locations, service_health, table_install, version_marks, versions
-from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
+from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
-from pipeline.version_marks import HANDOVER, UP, marked, only_one, pick, put_mark
+from pipeline.version_marks import HANDOVER, STEADY_S, UP, marked, only_one, pick, put_mark
 
 VERSION = locations.CODE.parent
 WORK = locations.WORK
 HOME = locations.HOME
 STATE = "version-state.json"    # what was already reported; losing it repeats a message and nothing else
 LOCK_WAIT_S = 30
-CHECK_LIMIT_S = 200             # below service_launcher.START_LIMIT_S, so a hung check is reported here
+CHECK_LIMIT_S = 200             # with TRIAL_LIMIT_S and LOCK_WAIT_S below service_launcher.START_LIMIT_S
+TRIAL_PASSES = 3                # a judgement: passes are 15 to 30 s apart, so the watcher has run its loop and waited twice
+TRIAL_LIMIT_S = 180
 PIP_LIMIT_S = 900
 LOOK_AGAIN_S = 600
 
@@ -54,11 +60,38 @@ def check() -> None:
         raise NotStarted(last_line(done))
 
 
-def confirm() -> None:
-    """From here on this version publishes and any other stops doing so."""
-    if not marked(VERSION, "confirmed"):
-        put_mark(VERSION, "confirmed")
-    write_atomic(WORK / locations.PUBLISHER, VERSION.name)
+class Watcher(service.Watcher):
+    """The watcher of this version, with a count of its successive failures: exits with an error within STEADY_S."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failures = 0
+
+    def keep_running(self, now: float) -> None:
+        if self.proc and self.proc.poll() is not None:
+            if now - self.started >= STEADY_S:
+                self.failures = 0
+            elif self.proc.returncode != 0:         # it ends with 0 when the pairing settings changed
+                self.failures += 1
+        super().keep_running(now)
+
+    def runs(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def trial(self, wait: Callable[[float], None] = time.sleep) -> None:
+        """Start the watcher. Raise NotStarted unless it completes TRIAL_PASSES passes of its loop."""
+        pulse = WORK / PULSE
+        pulse.unlink(missing_ok=True)
+        self.start()
+        end = time.monotonic() + TRIAL_LIMIT_S
+        while self.runs():
+            if pulse.exists() and pulse.stat().st_size >= TRIAL_PASSES:
+                return
+            if time.monotonic() > end:
+                raise NotStarted(f"its watcher did not get through {TRIAL_PASSES} passes in {TRIAL_LIMIT_S} s")
+            wait(0.5)
+        assert self.proc is not None
+        raise NotStarted(f"its watcher stopped with exit code {self.proc.returncode}; see watcher.log")
 
 
 class Follower:
@@ -208,12 +241,15 @@ class Updates:
         service.write_report(report)
 
 
-def prepare_history() -> bool:
-    """Bring the history files to this version's format. False while another process holds the refresh lock."""
+def take_over() -> bool:
+    """Bring the history files to this version's format and name this version the publisher. No build can run
+    meanwhile, so none sees the one without the other. False while another process holds the refresh lock."""
     try:
         with checkout_lock(WORK):
             for line in history_files.prepare(WORK):
                 note(line)
+            if not locations.publisher(locations.CODE):
+                write_atomic(WORK / locations.PUBLISHER, VERSION.name)
         return True
     except RefreshBusy:
         return False
@@ -241,17 +277,28 @@ def give_way(base: Path, watcher: service.Watcher, state: UpdateState) -> bool:
     return True
 
 
+def rest(base: Path, watcher: Watcher) -> None:
+    """Let the version before run when this one's watcher keeps stopping. With no other version that may run, the fault is
+    probably outside the versions, and this one goes on starting its watcher."""
+    now = time.time()
+    if watcher.failures >= version_marks.MAX_STARTS and any(
+            v != VERSION and marked(v, "confirmed") and version_marks.may_run(v, now) for v in version_marks.versions(base)):
+        put_mark(VERSION, "resting")
+        note(f"The watcher of {VERSION.name} stopped {watcher.failures} times in a row.")
+
+
 def report_unstarted(base: Path, state: UpdateState) -> None:
-    """Say in service.log and in the game, once, that this version runs because a newer one could not start."""
+    """Say in service.log and in the game, once, that this version runs because a newer one doesn't start or keeps
+    stopping."""
     newer = next((v for v in version_marks.versions(base) if marked(v, "ready") and not marked(v, "rejected")), VERSION)
     if version_marks.number(newer) <= version_marks.number(VERSION):
         state.pop("not_started", None)
     elif state.get("not_started") != newer.name:
         state["not_started"] = newer.name
         short = newer.name.partition("-")[2][:7]
-        note(f"{newer.name} could not start; {VERSION.name} runs. The newer one is tried again every "
+        note(f"{newer.name} does not keep running; {VERSION.name} runs. The newer one is tried again every "
              f"{version_marks.REST_S // 3600} h.")
-        health("update", False, f"Update {short} could not start; the PC keeps the version it had. See service.log.",
+        health("update", False, f"Update {short} does not keep running; the PC uses the version it had. See service.log.",
                commit=short)
 
 
@@ -270,45 +317,50 @@ def attempt(part: Callable[..., None], *args: object) -> None:
         note(f"{part.__name__} failed ({type(exc).__name__}): {exc}")
 
 
-def serve(base: Path, settings: versions.Settings, new: bool, wait: Callable[[float], None] = time.sleep) -> int:
-    """The service after its version is confirmed; new says that this is its first start. Returns HANDOVER when another version should run."""
+def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Callable[[float], None] = time.sleep) -> int:
+    """The service after its version is confirmed. Returns HANDOVER when another version should run."""
     sv = service.saved_variables()
     dest = table_install.addon_dir(sv)
     state = service.load_state(WORK / STATE)
-    watcher, heartbeat, meter = service.Watcher(), service_health.Heartbeat(), service.UsageMeter()
+    heartbeat, meter = service_health.Heartbeat(), service.UsageMeter()
     follower, updates = Follower(settings), Updates(base, settings, state)
     commit = VERSION.name.partition("-")[2][:7]
-    prepared = False
+    publishes = False
+    since = 0.0
     last_check = float("-inf")
-    try:
-        while True:
-            now = time.monotonic()
-            if not prepared:
-                prepared = prepare_history()
-                if prepared:
-                    release_builds(WORK)            # a hold left by the version before this one
-                    if new:
-                        health("update", True, f"Installed {commit}.", commit=commit)
-                    report_unstarted(base, state)
-            if prepared and now - last_check >= service.CHECK_S:
-                last_check = now
+    while True:
+        now = time.monotonic()
+        if not publishes:
+            hold_builds(WORK)
+            publishes, since = take_over(), now
+            if publishes:
+                watcher.keep_running(now)
+                if watcher.runs():
+                    attempt(deploy, dest, state)    # the first tables follow the addon that reads them
+                release_builds(WORK)
+                report_unstarted(base, state)
+        if publishes:
+            watcher.keep_running(now)
+            attempt(rest, base, watcher)
+            if not marked(VERSION, "proven") and watcher.runs() and now - max(since, watcher.started) >= STEADY_S:
+                attempt(put_mark, VERSION, "proven")
+                note(f"{VERSION.name} works.")
+                health("update", True, f"Installed {commit}.", commit=commit)
+            if give_way(base, watcher, state):
+                return HANDOVER
+        if publishes and now - last_check >= service.CHECK_S:
+            last_check = now
+            if watcher.runs():
                 attempt(deploy, dest, state)
+            if marked(VERSION, "proven"):       # until then the service may go back to the version before
                 attempt(follower.follow)
                 attempt(versions.clean, base, VERSION)
-                if settings.update:
-                    watcher.keep_running(time.monotonic())          # an installation takes minutes
-                    attempt(updates.look)
-                service.save_state(state, WORK / STATE)
-            if prepared:
-                if give_way(base, watcher, state):
-                    return HANDOVER
-                watcher.keep_running(time.monotonic())
-            heartbeat.beat(WORK, sv)
-            meter.keep_reading(time.monotonic())
-            wait(service.LOOP_S)
-    finally:
-        watcher.stop()
-        (WORK / "watcher.pid").unlink(missing_ok=True)
+            if settings.update:
+                attempt(updates.look)
+            service.save_state(state, WORK / STATE)
+        heartbeat.beat(WORK, sv)
+        meter.keep_reading(time.monotonic())
+        wait(service.LOOP_S)
 
 
 @contextmanager
@@ -339,11 +391,18 @@ def start(base: Path) -> int:
     with service_lock():
         service.write_pid("service.pid", os.getpid())
         check()
-        new = not marked(VERSION, "confirmed")
-        confirm()
-        write_atomic(base / UP, str(os.getpid()))
-        note(f"Service started: {VERSION.name}.")
-        return serve(base, settings, new)
+        watcher = Watcher()
+        try:
+            if not locations.publisher(locations.CODE):
+                watcher.trial()
+            if not marked(VERSION, "confirmed"):
+                put_mark(VERSION, "confirmed")
+            write_atomic(base / UP, str(os.getpid()))
+            note(f"Service started: {VERSION.name}.")
+            return serve(base, settings, watcher)
+        finally:
+            watcher.stop()
+            (WORK / "watcher.pid").unlink(missing_ok=True)
 
 
 def main() -> None:

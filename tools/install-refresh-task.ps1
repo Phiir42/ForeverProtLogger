@@ -13,7 +13,7 @@
 param([switch]$Remove, [switch]$NoUpdate, [switch]$Rollback, [string]$Name = 'ForeverProtLogger refresh',
       [string]$Repo = (Split-Path -Parent $PSScriptRoot),
       # Not under AppData: a program installed as a Windows app package can be given a private copy of that folder.
-      [string]$ServiceDir = (Join-Path $env:USERPROFILE 'CharacterExport-files\service'), [int]$WaitSeconds = 400,
+      [string]$ServiceDir = (Join-Path $env:USERPROFILE 'CharacterExport-files\service'), [int]$WaitSeconds = 700,
       [int]$SteadySeconds = 10, [int]$LockSeconds = 20)
 $ErrorActionPreference = 'Stop'
 $previousFile = Join-Path $ServiceDir 'previous-task.xml'

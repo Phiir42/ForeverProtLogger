@@ -289,12 +289,13 @@ def damage(version: Path) -> str | None:
 
 def clean(base: Path, running: Path) -> None:
     """Delete the code of versions that nothing needs, and environments no remaining version names. Kept are the running
-    version, the newest other confirmed one and newer ones that may still start. Marks always stay, so a number is never
+    version, the newest other that worked (its mark `proven`; else the newest confirmed one) and newer ones that may still start. Marks always stay, so a number is never
     used again and a rejected commit is not tried again."""
     try:
         with only_one(base / "install.lock"):
             confirmed = [v for v in versions(base) if v != running and marked(v, "confirmed") and not marked(v, "removed")]
-            keep = {running, *confirmed[:1]}
+            proven = [v for v in confirmed if marked(v, "proven")]
+            keep = {running, *(proven or confirmed)[:1]}
             for version in versions(base):
                 waiting = (number(version) > number(running) and marked(version, "ready")
                            and not marked(version, "rejected") and not marked(version, "removed"))

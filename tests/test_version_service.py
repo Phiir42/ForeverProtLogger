@@ -179,20 +179,80 @@ class Service(Folder):
         self.assertFalse(vs.give_way(self.base, mock.Mock(), state))
         self.assertFalse(checkout_lock.builds_held(self.work))
 
-    def test_nothing_is_published_before_the_check(self):
+    def candidate(self, watcher):
+        """A new version whose watcher is the given script, beside the version that publishes now."""
         new = self.add("0003-cccccccccccc", "ready")
-        (self.work / locations.PUBLISHER).write_text("0002-bbbbbbbbbbbb")
-        with mock.patch.object(vs, "VERSION", new), mock.patch.object(fs, "end_stale"), \
-                mock.patch.object(vs, "serve", return_value=0) as serve:
-            with mock.patch.object(vs, "check", side_effect=vs.NotStarted("no")), self.assertRaises(vs.NotStarted):
-                vs.start(self.base)
-            self.assertEqual((self.work / locations.PUBLISHER).read_text(), "0002-bbbbbbbbbbbb")
-            self.assertFalse(vs.marked(new, "confirmed") or (self.base / "up").exists())
-            serve.assert_not_called()
-            with mock.patch.object(vs, "check"):
-                vs.start(self.base)
-        self.assertEqual((self.work / locations.PUBLISHER).read_text(), new.name)
-        self.assertTrue(vs.marked(new, "confirmed") and (self.base / "up").exists())
+        (new / "code" / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
+        (new / "code" / "pipeline").mkdir()
+        (new / "code" / "pipeline" / "fpl_refresh.py").write_text(watcher, encoding="utf-8")
+        (self.work / locations.PUBLISHER).write_text(self.version.name)
+        self.patched((vs, "VERSION", new), (locations, "CODE", new / "code"), (fs, "ROOT", new / "code"),
+                     (fs, "end_stale", mock.Mock()), (vs, "check", mock.Mock()))
+        return new
+
+    def refused(self, new, reason):
+        with mock.patch.object(vs, "serve") as serve, self.assertRaisesRegex(vs.NotStarted, reason):
+            vs.start(self.base)
+        serve.assert_not_called()
+        self.assertEqual((self.work / locations.PUBLISHER).read_text(), self.version.name)
+        self.assertFalse(vs.marked(new, "confirmed") or (self.base / "up").exists())
+        self.assertFalse((self.work / "watcher.pid").exists())
+
+    def test_nothing_is_published_before_the_check(self):
+        new = self.candidate("raise SystemExit('must not start')")
+        vs.check.side_effect = vs.NotStarted("no")
+        self.refused(new, "no")
+        self.assertFalse((self.work / "watcher.log").exists())
+
+    def test_a_version_whose_watcher_stops_is_not_confirmed(self):
+        new = self.candidate("raise SystemExit(5)")
+        self.refused(new, "exit code 5")
+
+    def test_a_version_whose_watcher_stops_after_two_passes_is_not_confirmed(self):
+        new = self.candidate(f"open({str(self.work / checkout_lock.PULSE)!r}, 'a').write('..'); raise SystemExit(5)")
+        self.refused(new, "exit code 5")
+
+    def test_a_version_whose_watcher_hangs_is_not_confirmed(self):
+        new = self.candidate("import time; time.sleep(60)")
+        self.patched((vs, "TRIAL_LIMIT_S", 1))
+        self.refused(new, "did not get through 3 passes")
+
+    def test_a_version_whose_watcher_runs_is_confirmed_and_then_publishes(self):
+        new = self.candidate(f"import time; open({str(self.work / checkout_lock.PULSE)!r}, 'a').write('...'); time.sleep(60)")
+        (self.work / checkout_lock.PULSE).write_text("....")            # left by an earlier watcher
+
+        def serve(_base, _settings, watcher):
+            self.assertTrue(watcher.runs() and vs.marked(new, "confirmed") and (self.base / "up").exists())
+            self.assertEqual((self.work / locations.PUBLISHER).read_text(), self.version.name)
+            with checkout_lock.checkout_lock(self.work):                # a build: the right to publish waits for its end
+                self.assertFalse(vs.take_over())
+            self.assertEqual((self.work / locations.PUBLISHER).read_text(), self.version.name)
+            self.assertTrue(vs.take_over())
+            self.assertEqual((self.work / locations.PUBLISHER).read_text(), new.name)
+            return 0
+        with mock.patch.object(vs, "serve", serve):
+            self.assertEqual(vs.start(self.base), 0)
+
+    def test_the_version_before_runs_when_the_watcher_keeps_stopping(self):
+        watcher, now = vs.Watcher(), 1000.0
+        self.patched((vs.Watcher, "start", lambda w: setattr(w, "proc", mock.Mock(returncode=1)) or setattr(w, "started", now)))
+        watcher.start()
+        for lasted, code, failures in ((5, 1, 1), (vs.STEADY_S, 1, 0), (5, 0, 0), (90, 1, 1), (90, 1, 2), (90, 1, 3)):
+            watcher.proc.returncode, watcher.proc.poll.return_value = code, code
+            now += lasted
+            watcher.wait_until = 0
+            watcher.keep_running(now)
+            watcher.wait_until, _ = 0, watcher.proc or watcher.start()
+            self.assertEqual(watcher.failures, failures, (lasted, code))
+            vs.rest(self.base, watcher)
+            self.assertFalse(vs.marked(self.version, "resting"))        # there is no other version
+        other = self.add("0001-aaaaaaaaaaaa", "ready", "confirmed", "resting")
+        vs.rest(self.base, watcher)
+        self.assertFalse(vs.marked(self.version, "resting"))            # the other one rests too
+        (other / "marks" / "resting").unlink()
+        vs.rest(self.base, watcher)
+        self.assertTrue(vs.marked(self.version, "resting"))
+        self.assertTrue(vs.give_way(self.base, mock.Mock(), {}))
 
     def test_a_second_service_does_not_start(self):
         with vs.only_one(self.work / "service.lock"), mock.patch.object(vs, "LOCK_WAIT_S", 0), \
@@ -212,8 +272,9 @@ class Service(Folder):
                      (vs.Follower, "follow", mock.Mock(side_effect=ValueError, __name__="follow")),
                      (vs.versions, "clean", mock.Mock(side_effect=OSError, __name__="clean")),
                      (vs.Updates, "look", lambda self: done.append("looked")))
+        vs.put_mark(self.version, "proven")
         with self.assertRaises(KeyboardInterrupt):
-            vs.serve(self.base, versions.load_settings(self.base), False, stop)
+            vs.serve(self.base, versions.load_settings(self.base), mock.Mock(started=0.0, failures=0), stop)
         self.assertEqual(done, ["looked"])
 
     def test_a_newer_version_that_can_not_start_is_reported_once(self):
@@ -224,12 +285,12 @@ class Service(Folder):
             vs.report_unstarted(self.base, state)
         [said] = vs.health.call_args_list
         self.assertEqual(said.args[:2], ("update", False))
-        self.assertIn("ccccccc could not start", said.args[2])
+        self.assertIn("ccccccc does not keep running", said.args[2])
 
     def test_history_waits_for_the_refresh_lock(self):
         with checkout_lock.checkout_lock(self.work):
-            self.assertFalse(vs.prepare_history())
-        self.assertTrue(vs.prepare_history())
+            self.assertFalse(vs.take_over())
+        self.assertTrue(vs.take_over())
 
     def test_the_settings_must_name_the_same_data(self):
         (self.base / versions.SETTINGS).write_text(json.dumps({"home": str(self.tmp), "url": "x", "branch": "main"}))
