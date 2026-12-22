@@ -515,9 +515,9 @@ class Update(unittest.TestCase):
 
     def test_a_cold_start_runs_none_of_the_failed_update(self):
         # A new interpreter runs the task's command, with the launcher outside the interrupted checkout.
-        launcher = self.tmp / "service_launcher.py"
-        shutil.copyfile(fs.service_start.__file__, launcher)
         source = Path(fs.__file__).resolve().parents[1]
+        launcher = Path(shutil.copy(source / "tools" / "service_launcher.py", self.tmp))
+        shutil.copy(source / "pipeline" / "service_start.py", self.tmp)
         code = {name: (source / name).read_text(encoding="utf-8")
                 for name in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
         # The restored version reports that it started, in place of supervising for ever.

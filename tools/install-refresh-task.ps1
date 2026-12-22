@@ -4,9 +4,10 @@
 # checkout's branch, runs the fast tests, deploys the addon when the installed copy differs, and rebuilds the tables on
 # the new code; the next /reload loads them.
 #
-# The task runs a copy of pipeline\service_start.py kept outside the checkout, so a failed update can't break the file
-# that undoes it. Run this again after that file changes. An existing task keeps its triggers, settings and account;
-# only its action changes. If the service doesn't start, the previous task and launcher come back and are started.
+# The task runs tools\service_launcher.py from a copy outside the checkout, with pipeline\service_start.py beside it, so a
+# failed update can't break the files that undo it. Run this again after either changes. An existing task keeps its
+# triggers, settings and account; only its action changes. If the service doesn't start, the previous task comes back
+# and is started.
 #   -NoUpdate   keep the watcher but leave the code and the installed addon alone
 #   -Rollback   put back the task from before the launcher was first installed
 #   -Remove     delete the task
@@ -17,7 +18,6 @@ param([switch]$Remove, [switch]$NoUpdate, [switch]$Rollback, [string]$Name = 'Fo
       [string]$LauncherDir = (Join-Path $env:USERPROFILE 'CharacterExport-files\service'), [int]$WaitSeconds = 120,
       [int]$SteadySeconds = 10)
 $ErrorActionPreference = 'Stop'
-$launcher = Join-Path $LauncherDir 'service_launcher.py'
 $previousFile = Join-Path $LauncherDir 'previous-task.xml'
 $work = Join-Path $Repo 'inputs\auto'
 $pidFile = Join-Path $work 'service.pid'
@@ -67,15 +67,15 @@ $pythonw = Join-Path $Repo '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path -LiteralPath $pythonw)) { throw "No virtual environment Python at $pythonw (see tests\README.md)" }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH; the service needs it to update the checkout.' }
 
-# Install the launcher and try it with the service's --help before the task changes.
-$oldLauncher = if (Test-Path -LiteralPath $launcher) { [IO.File]::ReadAllBytes($launcher) } else { $null }
-function Restore-Launcher {
-    if ($null -ne $oldLauncher) { [IO.File]::WriteAllBytes($launcher, $oldLauncher) }
-}
-$null = New-Item -ItemType Directory -Force -Path $LauncherDir
-$staged = "$launcher.new"
-Copy-Item -LiteralPath (Join-Path $Repo 'pipeline\service_start.py') -Destination $staged -Force
-& (Join-Path $Repo '.venv\Scripts\python.exe') -I $staged $Repo --help | Out-Null
+# Copy the launcher's two files into a folder named by their contents, so a new version never overwrites the one a task
+# uses, and try it with the service's --help before the task changes.
+$sources = @((Join-Path $Repo 'tools\service_launcher.py'), (Join-Path $Repo 'pipeline\service_start.py'))
+$version = ($sources | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.Substring(0, 8).ToLower() }) -join '-'
+$folder = Join-Path $LauncherDir $version
+$null = New-Item -ItemType Directory -Force -Path $folder
+foreach ($source in $sources) { Copy-Item -LiteralPath $source -Destination $folder -Force }
+$launcher = Join-Path $folder 'service_launcher.py'
+& (Join-Path $Repo '.venv\Scripts\python.exe') -I $launcher $Repo --help | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "The launcher can't load the service (exit code $LASTEXITCODE). The task was not changed." }
 
 $arguments = '-I "' + $launcher + '" "' + $Repo + '"'
@@ -89,7 +89,6 @@ if ($existing) {
 $started = $false
 $problem = 'its service did not start'
 try {
-    Move-Item -LiteralPath $staged -Destination $launcher -Force
     if ($existing) {
         Set-ScheduledTask -TaskName $Name -Action $action | Out-Null
     } else {
@@ -107,7 +106,6 @@ try {
 }
 if (-not $started) {
     if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
-    Restore-Launcher
     Register-ScheduledTask -TaskName $Name -Xml $oldXml -Force | Out-Null
     $back = if (Restart-Service) { 'is running again' } else { 'is registered again but its service did not start' }
     throw "The new task did not work ($problem). The previous task $back. See $work\service.log."

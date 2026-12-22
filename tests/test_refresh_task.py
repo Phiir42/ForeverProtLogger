@@ -78,7 +78,9 @@ class InstallRefreshTask(unittest.TestCase):
         self.work = self.repo / "inputs" / "auto"
         self.work.mkdir(parents=True)
         (self.repo / "pipeline").mkdir()
-        shutil.copyfile(ROOT / "pipeline" / "service_start.py", self.repo / "pipeline" / "service_start.py")
+        (self.repo / "tools").mkdir()
+        for name in ("pipeline/service_start.py", "tools/service_launcher.py"):
+            shutil.copyfile(ROOT / name, self.repo / name)
         self.service = self.repo / "pipeline" / "fpl_service.py"
         self.service.write_text(SERVICE, encoding="utf-8")
         scripts = self.repo / ".venv" / "Scripts"
@@ -129,9 +131,9 @@ class InstallRefreshTask(unittest.TestCase):
         self.start_old()
         code, said = self.install()
         self.assertEqual(code, 0, said)
-        launcher = self.launchers / "service_launcher.py"
+        [launcher] = self.launchers.glob("*/service_launcher.py")
         self.assertEqual(self.running(), {**self.old, "argument": f'-I "{launcher}" "{self.repo}"'})
-        self.assertEqual(launcher.read_bytes(), (ROOT / "pipeline" / "service_start.py").read_bytes())
+        self.assertTrue((launcher.parent / "service_start.py").is_file())
         code, said = self.install()                     # again: the saved task stays the one before the launcher
         self.assertEqual(code, 0, said)
         code, said = self.install("-Rollback")

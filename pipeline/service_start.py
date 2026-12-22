@@ -1,18 +1,17 @@
-"""Start the PC service (fpl_service.py), first undoing an update that failed or was cut short.
+"""Undo an update of the PC service's checkout that failed or was cut short, and read the record of it.
 
-tools/install-refresh-task.ps1 copies this file outside the checkout and the scheduled task runs the copy, so no update
-can break it: `pythonw -I service_launcher.py <checkout> [fpl_service.py's arguments]`. It uses only the standard
-library, because an update may also have broken the installed packages. fpl_service.py imports the same code to read the
-record of an update, inputs/auto/update-state.json (its UpdateState) with the second copy UNDO.
+The scheduled task's launcher (tools/service_launcher.py) runs a copy of this file kept outside the checkout, so no
+update can break it. It uses only the standard library, because an update may also have broken the installed
+packages. fpl_service.py imports the same code to read the record, inputs/auto/update-state.json (its UpdateState) with
+the second copy UNDO.
 
-The installed copy changes only when the installer runs again, so a new version of the service must keep writing the
-keys read here (move_back_to, applying, packages_before) as an older copy expects them.
+The installed copy changes only when tools/install-refresh-task.ps1 runs again, so a new version of the service must
+keep writing the keys read here (move_back_to, applying, packages_before) as an older copy expects them.
 """
 import datetime as dt
 import json
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import sys
 import time
@@ -110,17 +109,3 @@ def recover(root: Path, wait: Callable[[float], None] = time.sleep) -> None:
             except OSError:
                 pass
         wait(WAIT_S)
-
-
-def main() -> None:
-    """Run the service in this process, so that ending the scheduled task still ends the supervisor."""
-    root = Path(sys.argv[1]).resolve()
-    recover(root)
-    script = root / SERVICE
-    sys.argv = [str(script), *sys.argv[2:]]
-    sys.path.insert(0, str(script.parent))       # where Python itself puts a script's folder; _paths.py is there
-    runpy.run_path(str(script), run_name="__main__")
-
-
-if __name__ == "__main__":
-    main()

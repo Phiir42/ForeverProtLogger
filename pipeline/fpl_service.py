@@ -1,7 +1,7 @@
 """Keep the background refresh running and this checkout current, with nobody at the PC.
 
 The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon through a copy of
-service_start.py outside the checkout, which first undoes an update that was cut short. It runs
+tools/service_launcher.py outside the checkout, which first undoes an update that was cut short. It runs
 `fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
 checkout's upstream branch. A commit on GitHub waits until every check named in .github/required-checks.txt
 passed on it and no other check failed. A fast-forward that passes
