@@ -58,6 +58,102 @@ local function itemKey(link)
     return key or nil
 end
 
+-- What the client says about one worn slot. An item's link can arrive after its item ID (its data still loading) or be
+-- hidden, so a slot without a link is empty only when its item ID and icon are missing too and the client's own tooltip
+-- of the slot names no item. Blizzard's character pane takes a slot without an icon as empty, and draws the background
+-- that GetInventorySlotInfo names there; that background given as the slot's icon also means empty.
+-- Returns "item", key, link; "empty"; or "unread" (occupied, or not known to be empty), nil, nil, the item ID when it
+-- is readable. That an empty slot has no other icon on Forever is assumed until the self-check "Worn items readable"
+-- shows it.
+-- wornReads counts the answers since login for SelfCheck.lua: late = no link yet but an item ID, icon = only an icon
+-- (or an unreadable icon), tooltip = only the slot's tooltip, hidden = an error or a secret value, unparsed = a link
+-- without an item key, combat = unread answers in combat, recovered = slots read again after an unread answer, and
+-- wait = the longest time in seconds until that read. The addon reads a slot only on an inventory event, a tooltip or a
+-- command, so wait is an upper bound.
+local wornReads = { item = 0, empty = 0, late = 0, icon = 0, tooltip = 0, hidden = 0,
+    unparsed = 0, combat = 0, recovered = 0, wait = 0 }
+local unreadSince = {}
+
+local function slotCall(fn, slot)
+    if type(fn) ~= "function" then return false end
+    local ok, value = pcall(fn, "player", slot)
+    if not ok or (issecretvalue and issecretvalue(value)) then return false end
+    return true, value
+end
+
+local function unread(slot, kind, id)
+    wornReads[kind] = wornReads[kind] + 1
+    if read(InCombatLockdown) then wornReads.combat = wornReads.combat + 1 end
+    unreadSince[slot] = unreadSince[slot] or read(GetTime) or 0
+    return "unread", nil, nil, id
+end
+
+local function answered(slot, kind)
+    wornReads[kind] = wornReads[kind] + 1
+    local since = unreadSince[slot]
+    if since then
+        unreadSince[slot] = nil
+        wornReads.recovered = wornReads.recovered + 1
+        wornReads.wait = math.max(wornReads.wait, (read(GetTime) or since) - since)
+    end
+end
+
+-- Whether an icon is the slot's own background, which holds no item.
+local SLOT_FRAMES = { "HeadSlot", "NeckSlot", "ShoulderSlot", "ShirtSlot", "ChestSlot", "WaistSlot", "LegsSlot", "FeetSlot",
+    "WristSlot", "HandsSlot", "Finger0Slot", "Finger1Slot", "Trinket0Slot", "Trinket1Slot", "BackSlot", "MainHandSlot",
+    "SecondaryHandSlot", "RangedSlot", "TabardSlot" }
+local function isBackground(slot, icon)
+    if type(GetInventorySlotInfo) ~= "function" then return false end
+    local ok, _, background = pcall(GetInventorySlotInfo, SLOT_FRAMES[slot])
+    return ok and not (issecretvalue and issecretvalue(background)) and background == icon
+end
+
+-- Whether the client's tooltip of a slot names an item (a hidden name counts), and its item ID when readable. A tooltip
+-- that is missing or fails says nothing.
+local function tooltipItem(slot)
+    if not (C_TooltipInfo and type(C_TooltipInfo.GetInventoryItem) == "function") then return false end
+    local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if not ok then return false end
+    if issecretvalue and issecretvalue(data) then return true end
+    if type(data) ~= "table" then return false end
+    local link, id = data.hyperlink, data.id
+    if issecretvalue and (issecretvalue(link) or issecretvalue(id)) then return true end
+    link = type(link) == "string" and link:match("item:(%d+)")
+    id = type(id) == "number" and id > 0 and id or tonumber(link)
+    return id ~= nil, id
+end
+
+local function wornSlot(slot)
+    local linkOK, link = slotCall(GetInventoryItemLink, slot)
+    local key = linkOK and itemKey(link)
+    if key then
+        answered(slot, "item")
+        return "item", key, link
+    end
+    local idOK, id = slotCall(GetInventoryItemID, slot)
+    id = idOK and type(id) == "number" and id > 0 and id or nil
+    if not linkOK then return unread(slot, "hidden", id) end
+    if link ~= nil then return unread(slot, "unparsed", id) end
+    if id then return unread(slot, "late", id) end
+    if not idOK then return unread(slot, "hidden") end
+    if type(GetInventoryItemTexture) == "function" then
+        local iconOK, icon = slotCall(GetInventoryItemTexture, slot)
+        if not iconOK or icon ~= nil and not isBackground(slot, icon) then return unread(slot, "icon") end
+    end
+    local named, namedID = tooltipItem(slot)
+    if named then return unread(slot, "tooltip", namedID) end
+    answered(slot, "empty")
+    return "empty"
+end
+
+-- The counts above and the number of slots whose last answer was unread.
+local function wornReadCounts()
+    local out = { open = 0 }
+    for name, n in pairs(wornReads) do out[name] = n end
+    for _ in pairs(unreadSince) do out.open = out.open + 1 end
+    return out
+end
+
 -- Tooltip percentages override the rating for the same stat, as in fpl_items.py.
 local equipPatterns = {
     { "Improves your chance to hit by ([%d.]+)%%", "Hit (1%)" },
@@ -485,6 +581,8 @@ local function previewStats(link, data, cache)
         if not plain(line, "table") then return nil, "unsaved" end
         if issecretvalue and (issecretvalue(line.leftText) or issecretvalue(line.rightText)) then return nil, "unsaved" end
         local t = plain(line.leftText, "string") and line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
+        -- The tooltip is still loading: stats read now would count the item as having none.
+        if t == "Retrieving item information" or t == RETRIEVING_ITEM_INFO then return nil, "unsaved" end
         local low, high = t:match("^(%d+) %- (%d+) Damage$")
         if low and loc:find("WEAPON") and plain(line.rightText, "string") then
             speed = tonumber((line.rightText:match("^Speed ([%d.]+)$")))
@@ -722,4 +820,4 @@ local function professionOnly(key)
 end
 
 ns.itemEstimate = { professionOnly = professionOnly, plain = plain, read = read, itemKey = itemKey,
-    approximate = approximate, unpackEntry = unpackEntry }
+    approximate = approximate, unpackEntry = unpackEntry, wornSlot = wornSlot, wornReadCounts = wornReadCounts }

@@ -4,7 +4,7 @@
 -- ItemScores.lua calls worn() under a worn item's value and candidate() under a candidate's rows.
 local _, ns = ...
 local E = ns.itemEstimate
-local plain, read = E.plain, E.read
+local plain = E.plain
 local NOTE = "Scores compare the items without enchants. An enchant line is its value on its own; enchant the new"
     .. " item to keep it."
 local ALTERNATIVES = 3      -- catalogue enchants listed for a slot with Shift
@@ -44,26 +44,29 @@ local function span(cache, f)
     return lo, hi
 end
 
--- The key of the enchant on the item worn in a slot now: from its link, else from the table's record of the item.
-local function wornKey(cache, slot)
-    local link = read(GetInventoryItemLink, "player", slot)
-    local built = type(cache.equipped[slot]) == "table" and cache.equipped[slot] or nil
+-- The key of the enchant on an item: from its link, else (built) from the table's record of the item it was built with
+-- in the slot. nil for no enchant and for an empty slot.
+local function enchantKey(cache, slot, link, built)
     local id = enchantOf(link)
-    if id then return id end
-    if link and built and E.itemKey(link) ~= built.key then return nil end
-    return built and built.enchant
+    if id or not built then return id end
+    local record = cache.equipped[slot]
+    return type(record) == "table" and record.enchant or nil
 end
 
-local function addRange(tooltip, label, lo, hi, signed, rangeText)
-    local text, color = rangeText(lo, hi, signed)
+local function addRange(tooltip, label, lo, hi, signed, rangeText, unsure)
+    local text, color = rangeText(lo, hi, signed, unsure)
     if not signed then color = { 1, 1, 1 } end
     tooltip:AddDoubleLine(label, text, 0.75, 0.75, 0.75, color[1], color[2], color[3])
 end
 
--- A worn item's enchant and its value; with Shift, the best catalogue enchants for the slot, as the change from it.
+-- The enchant of the item the table was built with in a slot, and its value; with Shift, the best catalogue enchants for
+-- the slot, as the change from it.
 local function worn(tooltip, cache, slot, shift, rangeText)
     if type(cache.enchants) ~= "table" then return end    -- a table built before enchants were scored apart
-    local key = wornKey(cache, slot)
+    -- the slot can hold another item now: a ring or trinket moved to its pair slot is still worn
+    local _, now, link = E.wornSlot(slot)
+    local built = cache.equipped[slot]
+    local key = enchantKey(cache, slot, type(built) == "table" and now == built.key and link or nil, true)
     if key ~= nil then
         local lo, hi = span(cache, function(i) return value(cache, i, key) end)
         if lo then addRange(tooltip, "  Enchant: " .. nameOf(cache, key), lo, hi, false, rangeText)
@@ -94,14 +97,16 @@ local function worn(tooltip, cache, slot, shift, rangeText)
 end
 
 -- A candidate's enchant lines: each worn enchant left out of its rows, the candidate's own enchant, and with that the
--- total as enchanted (a row plus its enchant less the one on the item it replaces). rows[i] = {delta, slot} per
--- profile; profiles can compare different slots (rings, trinkets). Returns the note for the Shift details, or nil
--- when no item in the comparison has an enchant.
+-- total as enchanted (a row plus its enchant less the one on the item it compares with). rows[i] is ItemCompare.lua's
+-- row per profile: built and link say which item it compares with, and unsure that it isn't the one worn now. Profiles
+-- can compare different slots (rings, trinkets). Returns the note for the Shift details, or nil when no item in the
+-- comparison has an enchant.
 local function candidate(tooltip, cache, link, rows, rangeText)
     if type(cache.enchants) ~= "table" then return nil end
-    local own, mine, order = enchantOf(link), {}, {}
+    local own, mine, order, unsure = enchantOf(link), {}, {}, false
     for i = 1, #cache.profiles do
-        local key = rows[i] and wornKey(cache, rows[i].slot)
+        local key = rows[i] and enchantKey(cache, rows[i].slot, rows[i].link, rows[i].built)
+        unsure = unsure or (rows[i] and rows[i].unsure) or false
         if key ~= nil then
             mine[i] = key
             if not order[key] then order[#order + 1], order[key] = key, true end
@@ -120,7 +125,7 @@ local function candidate(tooltip, cache, link, rows, rangeText)
                 local v = rows[i] and value(cache, i, own)
                 return v and rows[i].delta + v - (value(cache, i, mine[i]) or 0)
             end)
-            addRange(tooltip, "  As enchanted", lo, hi, true, rangeText)
+            addRange(tooltip, "  As enchanted", lo, hi, true, rangeText, unsure)
         else
             tooltip:AddDoubleLine("  Its enchant", "not scored", 0.75, 0.75, 0.75, 0.6, 0.6, 0.6)
         end

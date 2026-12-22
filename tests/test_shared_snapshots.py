@@ -194,6 +194,39 @@ class SharedSections(unittest.TestCase):
         self.assertTrue(old["equipped"])                                  # gear history stays
         self.assertTrue(old["talents"])
 
+    def test_the_last_complete_snapshot_outlives_incomplete_ones(self):
+        """The PC reads the newest complete snapshot, so slimming and the cap leave it whole until a newer one is."""
+        for full, cap in ((1, 30), (3, 30), (2, 4), (1, 1)):
+            with self.subTest(keep_full_snapshots=full, keep_snapshots=cap):
+                g = self.start("ForeverProtLoggerDB = { settings = { autolog = false, keep_full_snapshots = %d,"
+                               " keep_snapshots = %d } }" % (full, cap))
+                first = reloaded(g)[-1]
+                self.assertTrue(first["complete"])
+                g.lua.execute("""
+                    TestHidden = nil
+                    local real = GetInventoryItemLink
+                    GetInventoryItemLink = function(unit, slot)
+                        if slot == TestHidden then return Mock.secret("string") end
+                        return real(unit, slot)
+                    end""")
+                for slot in (6, 7, 8, 9, 10, 6, 7):
+                    g.lua.execute(f"TestHidden = {slot}")
+                    g.slash("/fpl snapshot force")
+                    g.advance(12.0)                                       # every retry
+                    stored = reloaded(g)
+                    self.assertFalse(stored[-1]["complete"])
+                    # whole, and unchanged by the incomplete snapshots stored, slimmed and dropped after it
+                    self.assertEqual(fpl_sv.pick_snapshot(stored), first)
+                    self.assertLessEqual(len(stored), max(full, cap) + 1)
+                g.lua.execute("TestHidden = nil")
+                g.slash("/fpl snapshot force")
+                g.advance(12.0)
+                stored = reloaded(g)
+                self.assertGreater(fpl_sv.pick_snapshot(stored)["id"], first["id"])
+                self.assertLessEqual(len(stored), max(full, cap))
+                old = [s for s in stored if s["id"] == first["id"]]
+                self.assertTrue(all(s.get("slim") for s in old))          # an ordinary old snapshot again
+
 
 if __name__ == "__main__":
     unittest.main()

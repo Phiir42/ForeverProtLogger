@@ -39,6 +39,22 @@
   the client showed these reads.
 - Threat recording saves changes in your and your party's threat and tanking status for each
   readable enemy in the pull. The panel and rotation advice do not use these records.
+- A worn slot counts as empty only when its link, item ID and icon are all missing and the game's own tooltip of the
+  slot names no item. An item the game hides or has not loaded no longer counts as an empty slot, which could show a
+  downgrade as an upgrade. The tooltip keeps the comparison with the gear worn when the scores were built, says
+  which item it can't read and draws the scores without the upgrade colors. The same grey applies when nothing
+  prices the item you wear now.
+- "As enchanted" leaves out the enchant of the item the row compares with, not that of another item worn since.
+- Two rings or trinkets that changed places, or one moved to the empty slot, count as the same gear: scores,
+  verdicts and the "Scored before you changed" line stay as they were.
+- A Wear or Sell line changes to Keep, with the reason, when the gear it was compared with has changed or can't be
+  read. Sell stays when the item still loses to what you wear now. `/fpl gear list` leaves those items out of the
+  Sell total. Another character's table gives no Wear, Keep or Sell lines.
+- A snapshot with a worn item it can't read is taken again 3 seconds later, up to three times, and stays marked
+  incomplete if the item never loads, so the PC doesn't score against a slot that only looked empty.
+  The newest complete snapshot stays whole until there is a newer complete one, so the PC can always build from it.
+- The self-check "Worn items readable" records how often the game withheld a worn item, in which way, and how long until
+  it was readable again.
 
 ## 2026-12-21
 
