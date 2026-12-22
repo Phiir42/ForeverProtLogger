@@ -1,6 +1,7 @@
 """Keep the background refresh running and this checkout current, with nobody at the PC.
 
-The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon. It runs
+The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon through a copy of
+service_start.py outside the checkout, which first undoes an update that was cut short. It runs
 `fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
 checkout's upstream branch. A commit on GitHub waits until every check named in .github/required-checks.txt
 passed on it and no other check failed. A fast-forward that passes
@@ -28,25 +29,11 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
-import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from typing import TypedDict, TypeVar, cast
-
-if __name__ == "__main__" and "RESTORED" not in globals() and not {"--child", "--help"} & set(sys.argv):
-    # Before any import from the checkout or its packages: they may be a failed update's. begin_update() saved this
-    # copy of service_start.py from the good commit; it exists only while an update may need undoing. --child leaves
-    # this to its supervisor, and --help is recover()'s check that the restored modules load.
-    try:
-        saved_copy = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "service_start.py"
-        recover = runpy.run_path(str(saved_copy))["recover"]
-    except Exception:        # no update to undo, or an unreadable copy: start as usual
-        recover = None
-    if recover:
-        recover(Path(__file__))
 
 import yaml
 
@@ -285,8 +272,7 @@ def save_state(state: UpdateState) -> bool:
                 os.fsync(out.fileno())      # else a power cut after the rename can leave an empty file
             os.replace(tmp, WORK / name)
         if len(names) == 1:
-            for name in (service_start.UNDO, service_start.COPY):
-                (WORK / name).unlink(missing_ok=True)
+            (WORK / service_start.UNDO).unlink(missing_ok=True)
         return True
     except OSError as exc:
         note(f"Cannot write the update state: {exc}")
@@ -377,13 +363,7 @@ def begin_update(head: str, target: str, state: UpdateState, changed: list[str])
     state["move_back_to"], state["applying"] = head, target
     if any(name in changed for name in REQUIREMENTS):
         state["packages_before"] = installed_packages()
-    try:
-        shutil.copyfile(service_start.__file__, WORK / service_start.COPY)
-        saved = save_state(state)
-    except OSError as exc:
-        note(f"Cannot copy {service_start.COPY}: {exc}")
-        saved = False
-    if not saved:
+    if not save_state(state):
         state.pop("move_back_to", None)
         state.pop("applying", None)
         state.pop("packages_before", None)

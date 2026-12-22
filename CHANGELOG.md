@@ -5,9 +5,12 @@
 - When a code update fails and the checkout can't move back, the PC service no longer deploys the failed update's
   addon or starts the table watcher on its code. It holds builds until the checkout is back, then restores the
   packages. The commit to move back to is saved before the fast-forward, so a service that ends during an update
-  moves back at its next start, and the supervisor starts no service from a failed update. That holds when the
-  failed update left service code that does not load (`pipeline/service_start.py`), when the state file is
-  damaged (a second copy is kept) and when restoring the packages fails, which is now tried again.
+  moves back at its next start, and the supervisor starts no service from a failed update. That holds when the state
+  file is damaged (a second copy is kept) and when restoring the packages fails, which is now tried again.
+- The scheduled task starts the service through a launcher outside the checkout (a copy of
+  `pipeline/service_start.py`), which undoes an unfinished update before any of its code runs, also when
+  `fpl_service.py` itself can't be read. `tools/install-refresh-task.ps1` moves an existing task to it, keeps the task's
+  settings, puts the previous task back when the service doesn't start, and has `-Rollback`.
 - Reading GitHub's checks moved from `fpl_service.py` to `pipeline/github_checks.py`, unchanged.
 
 ## 2026-12-21

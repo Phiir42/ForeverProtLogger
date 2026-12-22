@@ -514,7 +514,9 @@ class Update(unittest.TestCase):
             self.assertFalse(fs.checkout_ready())
 
     def test_a_cold_start_runs_none_of_the_failed_update(self):
-        # A new interpreter runs the task's command on an interrupted checkout.
+        # A new interpreter runs the task's command, with the launcher outside the interrupted checkout.
+        launcher = self.tmp / "service_launcher.py"
+        shutil.copyfile(fs.service_start.__file__, launcher)
         source = Path(fs.__file__).resolve().parents[1]
         code = {name: (source / name).read_text(encoding="utf-8")
                 for name in fs.SERVICE_CODE | {"pipeline/__init__.py"}}
@@ -529,24 +531,81 @@ class Update(unittest.TestCase):
         broken = "raise RuntimeError('broken')\n"
         for name, text in (("generated.py", broken), ("_paths.py", broken), ("service_start.py", broken),
                            ("__init__.py", broken), ("build_revision.py", "REPORT_ONLY = ()\n"),
+                           ("fpl_service.py", "def (\n"), ("fpl_service.py", ""),
                            # Rejected service code that loads, and a fast-forward that never began.
                            ("fpl_service.py", code["pipeline/fpl_service.py"].replace("'ready'", "'rejected'")),
                            ("generated.py", None)):
-            with self.subTest(name=name):
+            with self.subTest(name=name, text=text and text[:9]):
                 # Only this file is broken: the commit also mends the one before.
-                bad = self.commit_files({**code, "attempt.txt": f"{name} {bool(text)}\n", f"pipeline/{name}": text or broken})
+                bad = self.commit_files({**code, "attempt.txt": f"{name} {text}\n",
+                                         f"pipeline/{name}": broken if text is None else text})
                 fs.begin_update(good, bad, {}, [])
-                if text:
+                if text is not None:
                     run(self.pc, "git", "pull", "-q", "--ff-only")
                 else:
                     self.index_lock().touch()                      # blocks a reset, which is not needed
-                started = subprocess.run([sys.executable, str(self.pc / "pipeline" / "fpl_service.py")],
+                started = subprocess.run([sys.executable, "-I", str(launcher), str(self.pc)],
                                          cwd=self.tmp, capture_output=True, text=True, timeout=60)
                 self.assertEqual(started.stdout.strip(), "ready True", started.stderr)
                 self.assertEqual(self.head(), good)
                 self.assertEqual(fs.load_state()["retrying"], bad)
-                self.assertEqual([p.name for p in fs.WORK.glob("*") if p.name in ("update-undo.json",
-                                                                                 "service_start.py")], [])
+                self.assertFalse((fs.WORK / "update-undo.json").exists())
+
+    def launch(self, **break_at):
+        """service_start.recover on the PC checkout. break_at maps a wait's number to what happens during it. Returns
+        the number of waits before the checkout was ready."""
+        waits = []
+
+        def wait(seconds):
+            self.assertEqual(seconds, fs.service_start.WAIT_S)
+            waits.append(seconds)
+            self.assertLess(len(waits), 5, "never recovered")
+            break_at.get(f"wait{len(waits)}", lambda: None)()
+        fs.service_start.recover(self.pc, wait)
+        return len(waits)
+
+    def test_the_launcher_waits_until_the_checkout_and_its_packages_are_back(self):
+        service = "import sys\n"
+        good = self.commit_files({"pipeline/fpl_service.py": service, fs.LOCK: "good\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        bad = self.commit_files({"pipeline/fpl_service.py": "def (\n", fs.LOCK: "bad\n"})
+        self.assertTrue(fs.save_state({"move_back_to": good, "applying": bad, "packages_before": ["numpy==2.0.0"]}))
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        self.index_lock().touch()
+        real, offline, installs = fs.service_start.run, [True], []
+
+        def pip(root, command, limit):
+            if "pip" not in command:
+                return real(root, command, limit)
+            installs.append((root / fs.LOCK).read_text(encoding="utf-8").strip())
+            return None if offline[0] else ""
+        with mock.patch.object(fs.service_start, "run", pip):
+            waits = self.launch(wait1=self.index_lock().unlink, wait2=lambda: offline.__setitem__(0, False))
+        self.assertEqual((waits, self.head()), (2, good))
+        self.assertEqual(installs, ["good", "good"])                      # never the failed update's packages
+        self.assertEqual((fs.WORK / "service.log").read_text(encoding="utf-8").count("can't start"), 1)
+        self.assertEqual(fs.load_state()["move_back_to"], good)           # the service finishes the recovery
+
+    def test_the_launcher_reads_damaged_records_as_the_service_does(self):
+        good = self.commit_files({"pipeline/fpl_service.py": "import sys\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        bad = self.commit_files({"pipeline/fpl_service.py": "def (\n"})
+        run(self.pc, "git", "pull", "-q", "--ff-only")
+        state, undo = fs.WORK / "update-state.json", fs.WORK / "update-undo.json"
+        self.assertTrue(fs.save_state({"move_back_to": good, "applying": bad}))
+        whole = undo.read_text(encoding="utf-8")
+        for name, damaged in (("the first", (whole[:9], whole)), ("the second", (whole, ""))):
+            with self.subTest(damaged=name):
+                run(self.pc, "git", "reset", "-q", "--hard", bad)
+                state.write_text(damaged[0], encoding="utf-8")
+                undo.write_text(damaged[1], encoding="utf-8")
+                self.assertEqual((self.launch(), self.head()), (0, good))
+        with self.subTest(damaged="both, until someone repairs one"):
+            run(self.pc, "git", "reset", "-q", "--hard", bad)
+            state.write_text("", encoding="utf-8")
+            undo.write_text("", encoding="utf-8")
+            self.assertEqual(self.launch(wait2=lambda: undo.write_text(whole, encoding="utf-8")), 2)
+            self.assertEqual(self.head(), good)
 
     def test_an_update_whose_undo_cannot_be_recorded_is_not_applied(self):
         before = self.head()

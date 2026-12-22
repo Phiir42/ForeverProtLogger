@@ -1,9 +1,12 @@
-"""Restore the PC service's checkout when a cut-short or failed update left code that does not load.
+"""Start the PC service (fpl_service.py), first undoing an update that failed or was cut short.
 
-Before each update fpl_service.begin_update() copies this file to inputs/auto (COPY), outside the files git changes.
-A starting supervisor runs that copy before it imports anything from the checkout, so this module uses only the
-standard library. The record of the update is inputs/auto/update-state.json (fpl_service.UpdateState) with its
-own second copy, UNDO.
+tools/install-refresh-task.ps1 copies this file outside the checkout and the scheduled task runs the copy, so no update
+can break it: `pythonw -I service_launcher.py <checkout> [fpl_service.py's arguments]`. It uses only the standard
+library, because an update may also have broken the installed packages. fpl_service.py imports the same code to read the
+record of an update, inputs/auto/update-state.json (its UpdateState) with the second copy UNDO.
+
+The installed copy changes only when the installer runs again, so a new version of the service must keep writing the
+keys read here (move_back_to, applying, packages_before) as an older copy expects them.
 """
 import datetime as dt
 import json
@@ -16,14 +19,13 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+SERVICE = "pipeline/fpl_service.py"
 STATE = "update-state.json"
 UNDO = "update-undo.json"        # the same record while an update can still need undoing, for when STATE is damaged
-COPY = "service_start.py"
 LOCK = "requirements.lock"
 UNKNOWN = "unknown"              # move_back_to when both copies are damaged: nothing is installed or built
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WAIT_S = 60
-RESTORED = "RESTORED"            # set in the restored script, so it does not run recover() again
 GIT_S = 120
 PIP_S = 900
 
@@ -84,11 +86,10 @@ def restore(root: Path, state: dict[str, Any]) -> bool:
         root, [sys.executable, "-m", "pip", "install", "--quiet", "--require-hashes", "-r", LOCK], PIP_S) is not None
 
 
-def recover(script: Path, wait: Callable[[float], None] = time.sleep) -> None:
-    """Return when no update was under way. Otherwise restore the checkout, trying until it works, and run the restored
-    script in this process, which the scheduled task then still controls. None of the update's own code runs first:
-    it may load and still be the code whose tests failed."""
-    root = script.resolve().parents[1]
+def recover(root: Path, wait: Callable[[float], None] = time.sleep) -> None:
+    """Return once the checkout may run: no update was under way, or the checkout and packages from before it are
+    back and the service loads. None of the update's own code runs before that, because it may load and
+    still be the code whose tests failed."""
     work = root / "inputs" / "auto"
     logged = False
     while True:
@@ -96,12 +97,10 @@ def recover(script: Path, wait: Callable[[float], None] = time.sleep) -> None:
             state = load(work)
             if not state.get("move_back_to"):
                 return
-            restored = restore(root, state)
+            if restore(root, state) and run(root, [sys.executable, str(root / SERVICE), "--help"], GIT_S) is not None:
+                return
         except OSError:
-            restored = False
-        if restored and run(root, [sys.executable, str(script), "--help"], GIT_S) is not None:
-            runpy.run_path(str(script), init_globals={RESTORED: True}, run_name="__main__")
-            sys.exit()
+            pass
         if not logged:
             logged = True
             try:
@@ -111,3 +110,17 @@ def recover(script: Path, wait: Callable[[float], None] = time.sleep) -> None:
             except OSError:
                 pass
         wait(WAIT_S)
+
+
+def main() -> None:
+    """Run the service in this process, so that ending the scheduled task still ends the supervisor."""
+    root = Path(sys.argv[1]).resolve()
+    recover(root)
+    script = root / SERVICE
+    sys.argv = [str(script), *sys.argv[2:]]
+    sys.path.insert(0, str(script.parent))       # where Python itself puts a script's folder; _paths.py is there
+    runpy.run_path(str(script), run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

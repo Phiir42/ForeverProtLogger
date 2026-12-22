@@ -30,6 +30,7 @@ expects.
 | `test_load_order.py` | Every `.toc` file loads in order, and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types. |
 | `test_lua_constants.py` | Python constants that copy an addon value (`LOW_HEALTH`, `SAVE_SHARE`) equal the Lua's. |
 | `test_shared_snapshots.py` | A snapshot section equal to the next snapshot's is stored once (`Snap.SHARED`) and read back whole by the addon and by `fpl_export.load_sv`. |
+| `test_refresh_task.py` | `tools/install-refresh-task.ps1` with a stand-in task scheduler and a temporary checkout: moving the task to the launcher, a failed move, `-Rollback` and a first install. |
 | `test_deploy.py` | `tools/deploy.ps1` and the key bindings (`Bindings.xml`). |
 | `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, the pairing of an export written under an older pull rule, item variant keys, and scoring with adjusted fight inputs. |
 | `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
