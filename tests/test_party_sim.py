@@ -68,7 +68,7 @@ class PartyBattle(unittest.TestCase):
         short = simulate(replace(pull, mana=19))
         self.assertEqual((short["healer_spent"], short["healer_left"]), (0, 19))
 
-    def test_generated_heals_replace_only_healing_and_keep_the_healers_attack_threat(self):
+    def test_generated_heals_keep_unlinked_spell_impacts_but_block_concurrent_swings(self):
         pull = fight(Action(0, "spell", "a", "tank", 60), Action(.25, "heal", "priest", "tank", 20),
                      Action(.5, "spell", "priest", "a", 25), Action(1, "swing", "priest", "a", 10),
                      Action(1.5, "swing", "a", "tank", 5), Action(2.5, "spell", "priest", "a", 65),
@@ -78,6 +78,7 @@ class PartyBattle(unittest.TestCase):
             self.assertEqual((tank["taken"], tank["healed"]), (60, 40))
             self.assertEqual((priest["dealt"], priest["taken"], row["kills"]), (100, 5, 1))
             self.assertEqual((row["healer_spent"], row["healer_left"]), (20, 0))
+            self.assertEqual((row["healer_unlinked"], row["healer_swings_blocked"]), (3, 1))
         recorded = simulate(replace(pull, mana=None))
         self.assertEqual(recorded["members"][0]["healed"], 20)
         self.assertEqual(recorded["members"][1]["dealt"], 100)
@@ -86,7 +87,9 @@ class PartyBattle(unittest.TestCase):
     def test_healer_miss_engages_add_for_healing_threat(self):
         pull = fight(Action(0, "swing", "tank", "a", 15), Action(.1, "spell", "a", "tank", 40),
                      Action(.2, "swing", "priest", "b", 0), Action(2.2, "swing", "a", "tank", 10))
-        self.assertEqual(simulate(pull)["off_tank_swings"], 0)
+        self.assertEqual(simulate(pull)["off_tank_swings"], 1)
+        before = replace(pull.events[2], t=.05)
+        self.assertEqual(simulate(replace(pull, events=pull.events[:2] + (before, pull.events[3])))["off_tank_swings"], 0)
         self.assertEqual(simulate(replace(pull, events=pull.events[:2] + pull.events[3:]))["off_tank_swings"], 1)
 
     def test_healer_death_cancels_recorded_attacks_and_generated_healing(self):
