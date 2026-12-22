@@ -123,6 +123,29 @@ class PartyBattle(unittest.TestCase):
         ghost = Action(1, "swing", "mage", "b", 10)
         self.assertEqual(simulate(replace(pull, events=pull.events + (ghost,))), simulate(pull))
 
+    def test_redirect_cannot_engage_the_abandoned_target_or_give_it_heal_threat(self):
+        pull = fight(Action(0, "spell", "mage", "a", 10), Action(1, "swing", "a", "mage", 5),
+                     Action(2, "swing", "tank", "b", 20), Action(3, "heal", "mage", "mage", 5),
+                     Action(4, "swing", "b", "tank", 10), mana=0)
+        policy = Policy(rescue=True)
+        row = simulate(pull, policy)
+        self.assertEqual((row["redirects"], row["group_damage"]), (1, 5))
+        self.assertEqual(row["members"][0]["taken"], 10)
+        # A real exchange including a miss still gives the healer threat on that enemy.
+        for contact in (Action(2, "swing", None, "b", 1), Action(2, "swing", "mage", "b", 0),
+                        Action(2, "swing", "b", "tank", 0)):
+            with self.subTest(contact=contact):
+                active = simulate(replace(pull, events=pull.events + (contact,)), policy)
+                self.assertEqual(active["group_damage"], 15)
+
+    def test_recovery_swing_when_target_dies_on_the_same_timestamp(self):
+        pull = fight(Action(0, "spell", "mage", "a", 10), Action(1, "swing", "a", "mage", 5),
+                     Action(2, "spell", "mage", "a", 90), Action(2, "swing", "tank", "b", 20),
+                     Action(3, "heal", "mage", "mage", 5), Action(4, "swing", "b", "mage", 10), mana=0)
+        row = simulate(pull, Policy(rescue=True))
+        self.assertEqual((row["redirects"], row["kills"], row["group_damage"]), (0, 1, 5))
+        self.assertEqual(row["members"][0]["dealt"], 20)
+
     def test_uncertain_opening_mana_changes_only_sensitivity(self):
         pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
                      Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),

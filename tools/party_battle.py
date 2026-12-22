@@ -147,6 +147,12 @@ class _Battle:
                 if not live:
                     return
                 dst = min(live, key=self.hp.get)
+        if not self.hp[dst]:
+            return
+        # A miss engages the actual target. A cancelled or redirected attack cannot engage the original one.
+        enemy = src if src in self.threat else dst
+        if enemy in self.threat:
+            self.active[enemy] = None
         damage = min(self.hp[dst], event.amount)
         self.hp[dst] -= damage
         self.low[dst] = min(self.low[dst], self.hp[dst])
@@ -234,14 +240,9 @@ class _Battle:
             # before outgoing attacks, then heals, preserving native order within each group.
             for e in group:
                 if e.kind in ("swing", "spell") and e.src in self.threat:
-                    self.active[e.src] = None
                     self.attack(e, rescue)
             for e in group:
-                if e.kind in ("swing", "spell") and e.src not in self.threat and (
-                        e.src is None or self.hp[e.src] > 0):
-                    # A player who died cannot engage a new enemy or divert healing threat to it.
-                    if e.dst in self.threat:
-                        self.active[e.dst] = None
+                if e.kind in ("swing", "spell") and e.src not in self.threat:
                     self.attack(e, rescue)
             for e in group:
                 if e.kind in ("heal", "direct", "tick"):
