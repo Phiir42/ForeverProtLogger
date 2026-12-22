@@ -28,6 +28,21 @@ requests were chosen because they went badly, and ten is a small sample, so only
 Fewer failures found counts as better only if defects after merge don't rise. Tell Chris earlier if two of the first
 five need five or more reviews. Then keep, shorten or drop the rules and remove this entry.
 
+At the same time, check whether running review beside the desktop checks (REVIEW.md, "When to request review") saved
+time. Use the qualifying pull requests opened after that rule merged.
+
+| Measure | Baseline | Expected | Existing record |
+| --- | --- | --- | --- |
+| Assignment to merge | median 80 minutes, 63 without recorded waits (16 assignments, 18 to 22 December) | about 10 minutes less on average | Chris's message and the merge time |
+| Score comparison that ended before the first review began | 3 of the 3 checked (474, 476, 483) | at most 2 in 10 | file times in `inputs/local-comparisons/`, run times in the posted report |
+| Waits of over 10 minutes for another thread's desktop work | 4 of 16 (11, 19, 27 and 78 minutes) | none without a hold | thread messages |
+| Score comparisons and full suites for each pull request | not measured | no large rise | output folders and the pull request |
+
+The first row is elapsed time and decides the question. It also moves with the size of the change and the number of
+review rounds, so compare pull requests that needed the same number of rounds. The last row shows added computation:
+checks stopped or repeated because a review failed cost the PC time and save none. If repeats rise and elapsed time
+doesn't fall, tell Chris and propose running the score comparison after a clean review instead.
+
 ## Worn slots the game can't name, 22 December 2026
 
 `ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load
