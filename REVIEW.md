@@ -8,7 +8,7 @@ below when that provider is unavailable):
 | Author | Reviewer |
 |---|---|
 | Claude | Codex, GPT-6.3 Astra at medium reasoning effort |
-| Codex | Claude Code, Opus 5.5 at medium effort |
+| Codex | Claude Code, Opus 5.6 at medium effort |
 
 ## Launching a review
 

@@ -70,14 +70,28 @@ with it.
 
 Simulate the entire equipped loadout before and after a swap. Account for lost as well as gained effects, including set thresholds, enchants, procs and caps. Put the result in the item's in-game tooltip with the comparison slot and encounter. The score should tell me whether an item improves the outcome I care about and when a different item wins.
 
+### Objective
+
+The objective is a weighted trade-off. Its order reflects what a good tank does.
+
+1. Survive. A dead tank does no damage and lets the group die. Taking less effective damage, counting mitigation and
+   self-healing, lowers the risk of dying and the load on the healer.
+2. Hold threat. Without it the enemies attack the group and the tank isn't doing the job.
+3. Deal damage. Enemies that die sooner do less damage, cost the group less mana and other resources, and leave less
+   time for something to go wrong.
+
+A small loss on a higher priority can be worth a large gain on a lower one. The weights must come from data. The
+current code approximates this with ties: it keeps the orders tied for the best survival, then those tied for threat,
+then picks on damage. It doesn't trade a survival loss beyond its error margins for more threat or damage.
+
 ### Rotation
 
 Compare legal action sequences using the project's priorities in order of importance. Give survival the most weight, including the healer's workload and damage to the group, followed by holding threat and then dealing damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
 
 ### Cooldowns over a whole run
 
-Choose when to use long cooldowns and item use effects over the whole dungeon run with the same objective: survival,
-then threat, then damage. Account for when each cooldown is ready, the encounter's timing, where the targets stand,
+Choose when to use long cooldowns and item use effects over the whole dungeon run with the same
+[objective](#objective). Account for when each cooldown is ready, the encounter's timing, where the targets stand,
 how long the remaining enemies will live, later chances to use it and the uncertainty about what comes next. The
 best plan in hindsight, knowing every pull of the run, is a theoretical comparison. A recommendation uses only what I
 could know at the time. Treat when to activate an item separately from whether to wear it: compare wearing it all

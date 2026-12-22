@@ -154,7 +154,7 @@ class ReviewScript(unittest.TestCase):
         result = self.launch("claude", extra=("--fallback", "Codex unavailable"))
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.first_posted_line()
-        self.assertIn("Claude Code CLI (claude-opus-5-5, medium effort)", first)
+        self.assertIn("Claude Code CLI (claude-opus-5-6, medium effort)", first)
         self.assertIn("fallback reviewer from the author's provider (reason: Codex unavailable)",
                       first)
         self.assertTrue(first.startswith("Independent review of"), "earlier reviews are found by this prefix")
