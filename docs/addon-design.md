@@ -482,7 +482,12 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   `GetFontPath()` and `GetFontOutlineFlag()`. The panel reads them on each redraw. The accent colours the
   suggested action, headings, row numbers, highlight, badge background, inner border and dividers. Ability
   names keep their brightness difference and warning dots keep their own colours. Each label keeps its size.
-  Switching the style off restores the panel colours and GameFont objects.
+  When Damage Meters uses the Forever look, `RotationBorder.lua` reads its Slim, Slim Textured or Heavy Bronze
+  selection through `DMFvKindShared()`. Otherwise it checks Chat's `ChatFvKind()`. EllesmereUI keeps this choice
+  until reload. Its border helpers draw the rim and inner shadow on a child of the rotation panel. The panel
+  uses the meter's inset black fill and, when the header atlas is available, its header band and bronze divider.
+  Without the helpers the panel keeps the accent border. Switching the style off restores the panel colours
+  and GameFont objects.
   Read from the installed addon's code; mock-tested only.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` defaults to auto. The current number of nameplates on the
   player's threat table selects the profile. Count the target separately if it differs from all counted plates.

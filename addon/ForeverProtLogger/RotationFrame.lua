@@ -188,6 +188,9 @@ local function panelStyle(ui, on)
     changed = readColor(theme.edge, e and e.BORDER_COLOR, C.edge) or changed
     local accent = e and theme.accent or nil
     if changed or theme.enabled ~= (accent ~= nil) then
+        if theme.enabled ~= (accent ~= nil) and ns.rotationBorder then
+            ns.rotationBorder(ui, V.frame, e)
+        end
         theme.enabled = accent ~= nil
         ui.bg:SetColorTexture(rgba(theme.bg))
         for _, t in ipairs(ui.edge) do t:SetColorTexture(rgba(theme.edge)) end
@@ -895,7 +898,8 @@ function V.render(st)
     remember(st)
     V.drawn = (V.drawn or 0) + 1
     V.survivalShare = nil
-    placeSeparator(ui.seps[1], f, -24)
+    if ui.bronze and ui.bronze.header then ui.seps[1]:Hide()
+    else placeSeparator(ui.seps[1], f, -24) end
     ui.icon:ClearAllPoints()
     ui.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -31)
     ui.name:ClearAllPoints()
