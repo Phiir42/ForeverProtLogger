@@ -29,6 +29,7 @@ ALL = bool(os.environ.get("FPL_ALL_FAULTS"))
 ADDON = "addon/ForeverProtLogger"
 HISTORY = "dungeon-history.json"
 KINDS = ("service ends", "PC goes off", "once", "until later")
+STOPPED = "installer stops the versions"     # it goes back to the old service, and this version can't be ended
 REAL_TIME, REAL_REPLACE = time.time, os.replace
 
 
@@ -165,6 +166,10 @@ class Faults(unittest.TestCase):
             raise Ended
         if kind == "PC goes off":
             raise Off
+        if kind == STOPPED:
+            (self.work / locations.STOPPED).write_text("", encoding="utf-8")
+            (self.work / locations.PUBLISHER).unlink(missing_ok=True)
+            self.stopped_at = name
         if kind == "until later":
             self.failing.add(name)
         return kind == "once" or name in self.failing
@@ -353,6 +358,55 @@ class Faults(unittest.TestCase):
             for pair in random.Random(11).sample(pairs, 300 if ALL else 3):
                 self.scenario(upstream, pair)
 
+    def after_stop(self, upstream, faults):
+        """The version goes on running, at whatever step it is, after the installer went back to the old service. Then it
+        starts late, the old service uses the data, and the versions run again."""
+        with self.subTest(upstream=upstream, faults=faults):
+            self.world(upstream)
+            self.stopped_at, self.faults = None, dict(faults)
+            seen = []
+            with mock.patch.object(vs, "take_over", side_effect=vs.take_over) as took:
+                try:
+                    self.go()
+                except SystemExit as end:
+                    self.assertEqual(end.code, 0)
+                if self.stopped_at is None:
+                    return False                    # an earlier fault ended the run before that step
+                self.faults, self.failing = {}, set()
+                for _ in range(2):                  # what was left of it, and a launcher that starts late
+                    for version in versions.versions(self.base):        # a rejected one still names its test folder
+                        if (version / "code").exists() and locations.home(version / "code") == self.home:
+                            self.assertFalse(locations.publisher(version / "code"))
+                    seen.append([p.read_bytes() if p.exists() else b"" for p in (
+                        self.work / HISTORY, self.work / "table.txt", self.dest / "A.lua")])
+                    self.offset += service_launcher.REST_S + 1
+                    took.reset_mock()
+                    with self.assertRaises(SystemExit):
+                        self.go()
+                    took.assert_not_called()
+            self.assertEqual(*seen)
+            # The old service: the good code in the checkout, which reads format 3.
+            with mock.patch.multiple(history_files, CONVERTERS={}, STORES={HISTORY: history_files.Store(3, "version", ("sessions",))}), \
+                    mock.patch.object(fs, "WORK", self.work):
+                self.assertTrue(fs.prepare_history())
+                self.record(3)
+            (self.work / "table.txt").write_text("good", encoding="utf-8")
+            self.holds()
+            (self.work / locations.STOPPED).unlink()                    # moved again
+            self.recovers(upstream if upstream == "newer" else "good")
+            return True
+
+    def test_a_version_the_installer_stopped_never_publishes_again(self):
+        for upstream in ("newer", "brief", "mute"):
+            steps = self.steps_of(upstream)
+            singles = [((step, STOPPED),) for step in range(1, steps + 1)]
+            pairs = [((first, kind), (second, STOPPED)) for first, second in itertools.combinations(range(1, steps + 4), 2)
+                     for kind in KINDS]
+            rng = random.Random(13)
+            tried = [self.after_stop(upstream, faults) for faults in (
+                *(singles if ALL else rng.sample(singles, 3)), *rng.sample(pairs, 150 if ALL else 2))]
+            self.assertTrue(any(tried))
+
     def test_back_to_an_older_history_format_and_forward_again(self):
         """The version that converted the history stops working. The one before it runs on the kept copy, records more,
         and the next version has the sessions of both, although no log of the earlier ones exists."""
@@ -431,7 +485,8 @@ class StandIn(vs.Watcher):
             self.proc.returncode = 1
             return
         self.pulse()
-        if not publishes or checkout_lock.builds_held(case.work):
+        # checkout_lock.build_lock() reads the file again before each build.
+        if not locations.publisher(locations.CODE) or checkout_lock.builds_held(case.work):
             return
         case.assert_may_publish()
         try:
@@ -440,6 +495,8 @@ class StandIn(vs.Watcher):
                     return
                 if not (case.work / "table.txt").exists() or case.built() != self.name:
                     case.record(COMMITS[self.name][2])
+                    if not locations.publisher(locations.CODE):             # as fpl_refresh does at each table
+                        return
                     (case.work / "table.txt").write_text(self.name, encoding="utf-8")
         except OSError:
             pass

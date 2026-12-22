@@ -611,7 +611,7 @@ class UsageReadings(unittest.TestCase):
 
 
 class ServiceLoop(unittest.TestCase):
-    def serve_once(self, update):
+    def serve_once(self, update, prepared=True):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
         notes, kept = [], []
 
@@ -625,6 +625,7 @@ class ServiceLoop(unittest.TestCase):
                 mock.patch.object(fs, "write_pid"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
+                mock.patch.object(fs, "prepare_history", return_value=prepared), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
                 mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)), \
                 mock.patch.object(fs.UsageMeter, "keep_reading"):
@@ -636,6 +637,17 @@ class ServiceLoop(unittest.TestCase):
         notes, kept = self.serve_once(mock.Mock(side_effect=RuntimeError("network down")))
         self.assertIn("Update check failed (RuntimeError): network down", notes)
         self.assertEqual(len(kept), 1)
+
+    def test_the_watcher_waits_until_the_histories_are_in_this_codes_formats(self):
+        self.assertEqual(self.serve_once(mock.Mock(), prepared=False)[1], [])
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        notes = []
+        with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "note", notes.append):
+            with fs.checkout_lock(work):                    # the last build of an installed version
+                self.assertFalse(fs.prepare_history())
+            (work / "wisdom.json").write_text('{"version": 99, "sessions": {}}', encoding="utf-8")
+            self.assertTrue(fs.prepare_history())
+        self.assertIn("newer format 99", notes[0])
 
     def test_an_update_check_runs_before_the_watcher_starts(self):
         order = []

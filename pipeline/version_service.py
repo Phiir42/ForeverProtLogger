@@ -332,6 +332,7 @@ def report_unstarted(base: Path, state: UpdateState) -> None:
 
 
 def deploy(dest: Path, state: UpdateState) -> None:
+    locations.require_publisher()
     report: list[str] = []
     service.deploy_if_needed(dest, state, report)
     if report:
@@ -450,7 +451,8 @@ def start(base: Path) -> int:
             return serve(base, settings, watcher)
         finally:
             watcher.stop()
-            (WORK / "watcher.pid").unlink(missing_ok=True)
+            if not (WORK / locations.STOPPED).exists():     # else the file is the restored service's
+                (WORK / "watcher.pid").unlink(missing_ok=True)
 
 
 def main() -> None:

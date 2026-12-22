@@ -77,9 +77,13 @@ function New-ScheduledTaskSettingsSet { param([switch]$AllowStartIfOnBatteries, 
     $ExecutionTimeLimit, $MultipleInstances, $Priority, $RestartCount, $RestartInterval, [switch]$StartWhenAvailable)
     'new settings' }
 function Export-ScheduledTask { param($TaskName) $t = Read-Task; $t.id = $null; $t | ConvertTo-Json }
+# If the PC went off right after a task was registered, that task must be able to run.
+function Test-Order { "$(Test-Path -LiteralPath $env:FPL_TEST_STOPPED)" | Add-Content -LiteralPath "$store.order" }
 function Set-ScheduledTask { param($TaskName, $Action)
+    Test-Order
     $t = Read-Task; $t.execute = $Action.execute; $t.argument = $Action.argument; Write-Task $t }
 function Register-ScheduledTask { param($TaskName, $Xml, $Action, $Trigger, $Settings, $Description, [switch]$Force)
+    Test-Order
     if ($Xml) { Write-Task ($Xml | ConvertFrom-Json) }
     else { Write-Task ([pscustomobject]@{ execute = $Action.execute; argument = $Action.argument; keep = $Settings; id = $null }) } }
 function Stop-ScheduledTask { param($TaskName)
@@ -162,12 +166,15 @@ class InstallRefreshTask(unittest.TestCase):
         # Without this folder Windows PowerShell writes its cache into the working folder.
         (self.tmp / "profile" / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task),
-               "FPL_TEST_KEEP": keep, "FPL_TEST_BREAK": "1" if broken else ""}
+               "FPL_TEST_STOPPED": str(self.work / "versions-stopped"), "FPL_TEST_KEEP": keep,
+               "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.tmp,
                                   timeout=120).returncode
             out.seek(0)
+            order = Path(f"{self.task}.order")
+            self.assertNotIn("True", order.read_text(encoding="utf-8-sig") if order.exists() else "")
             return code, plain(out.read())
 
     def running(self):

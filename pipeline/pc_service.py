@@ -34,7 +34,7 @@ import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, service_health, table_install
+from pipeline import child_process, destinations, game_paths, history_files, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
@@ -75,7 +75,7 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/build_revision.py",
-                "pipeline/checkout_lock.py", "pipeline/locations.py",
+                "pipeline/checkout_lock.py", "pipeline/history_files.py", "pipeline/locations.py",
                 "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
@@ -889,6 +889,20 @@ def end_stale(name: str, what: str) -> bool:
     return True
 
 
+def prepare_history() -> bool:
+    """Bring the recorded histories back to this code's formats, in case an installed version with newer ones ran before
+    (history_files.py). False while a build runs, which may be the last one of that version."""
+    try:
+        with checkout_lock(WORK):
+            for line in history_files.prepare(WORK):
+                note(line)
+    except RefreshBusy:
+        return False
+    except Exception as exc:        # history_files.guard() still keeps what this code can't use
+        note(f"Could not prepare the recorded histories ({type(exc).__name__}): {exc}")
+    return True
+
+
 def serve(update_code: bool = True) -> int:
     """Run until the process ends, or return RESTART after an update to the service's own code: every CHECK_S
     seconds look for new code on the upstream branch (update), keep the refresh watcher running, and write the
@@ -906,8 +920,10 @@ def serve(update_code: bool = True) -> int:
     heartbeat = service_health.Heartbeat()
     meter = UsageMeter()
     last_check: float = -CHECK_S
+    prepared = False
     while True:
         now = time.monotonic()
+        prepared = prepared or prepare_history()
         if now - last_check >= CHECK_S:
             last_check = now
             try:
@@ -925,7 +941,8 @@ def serve(update_code: bool = True) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
-        watcher.keep_running(time.monotonic())
+        if prepared:
+            watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)

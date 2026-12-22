@@ -1,8 +1,7 @@
 """Keep recorded history whole when the code that reads it changes its file format, in either direction.
 
 Some sessions exist only in these files: the game deletes old combat logs, and the addon drops old snapshots and pulls.
-Files keep the format their readers know: a file in an older format, or a damaged one, is left to its reader, which decides
-what it can use. Three rules hold the entries:
+A file in an older format is left to its reader, which decides what it can use. Four rules hold the entries:
 
 - write_json() refuses to replace a file that a newer version of the code wrote, and saves a copy of the old file first
   whenever the new one would hold fewer entries.
@@ -11,6 +10,7 @@ what it can use. Three rules hold the entries:
   is kept. The PC can therefore return to an earlier version at any time.
 - When a version later finds kept copies in its own format, prepare() adds the entries that are missing from its file. A
   copy that can't be joined stays kept.
+- A file that can't be parsed is kept, and the entries of all kept copies in this version's format take its place.
 
 Copies are in inputs/auto/history-kept and are never deleted by the code. A change to a format here adds a converter for
 every format from READERS_HANDLE_BELOW on to CONVERTERS; without one a new version is not confirmed."""
@@ -203,7 +203,7 @@ def check(work: Path) -> list[str]:
         try:
             data = load(path)
         except ValueError:
-            continue            # guard() keeps the damaged file before it is replaced
+            continue            # restore()
         found = format_of(data, store)
         if found > store.format and next(kept_data(work, name, data), None) is None:
             problems.append(f"{name} has the newer format {found} and no copy in format {store.format} was kept")
@@ -234,11 +234,31 @@ def join_copy(path: Path, copy: Path, store: Store) -> list[str]:
         added = join(data, extra, store)
         if added:
             dump(path, data)
-        (copy.parent / JOINED).mkdir(exist_ok=True)
-        replace(copy, copy.parent / JOINED / copy.name)
+        if copy.parent.name != JOINED:
+            (copy.parent / JOINED).mkdir(exist_ok=True)
+            replace(copy, copy.parent / JOINED / copy.name)
     except Exception as exc:
         return [f"{path.name}: the kept copy {copy.name} was not joined ({type(exc).__name__}: {exc})"]
     return [f"{path.name}: added {added} entries that only a kept copy held"] if added else []
+
+
+def restore(work: Path, name: str, why: ValueError) -> list[str]:
+    """Replace a file that can't be parsed with what the kept copies hold, or remove it when there is none: some readers
+    stop at such a file, and without it they scan the logs or the save again. Returns lines for the log."""
+    path, store = work / name, STORES[name]
+    keep(work, name, "damaged")
+    for copy in copies(work, name, store.format):
+        try:
+            data = load(copy)
+        except ValueError:
+            continue
+        dump(path, data)
+        done = [f"{name}: kept the damaged file ({why}) and went back to {copy.name}"]
+        for other in list(copies(work, name, store.format)):
+            done += join_copy(path, other, store)
+        return done
+    path.unlink()
+    return [f"{name}: kept the damaged file ({why}) and removed it; no earlier copy was kept"]
 
 
 def prepare(work: Path) -> list[str]:
@@ -255,7 +275,8 @@ def prepare(work: Path) -> list[str]:
             continue
         try:
             data = load(path)
-        except ValueError:
+        except ValueError as exc:
+            done += restore(work, name, exc)
             continue
         found = format_of(data, store)
         if found != store.format:

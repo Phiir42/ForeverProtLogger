@@ -187,7 +187,12 @@ class Readers(Case):
                         self.assertIn(b'"format": 1', data)         # the archives never had it; their reader refuses it
                         continue
                     hf.prepare(self.work)
-                    self.assertEqual(path.read_bytes(), raw)
+                    if data in (b"{", b"\xff\xfe"):                 # it can't be parsed and there is no copy to go back to
+                        self.assertFalse(path.exists())
+                        [copy] = kept.parent.iterdir()
+                        self.assertEqual(copy.read_bytes(), raw)
+                    else:
+                        self.assertEqual(path.read_bytes(), raw)
                     # The same contents as a kept copy beside a good file.
                     good = {store.key: store.format, "guid": "me", group: [{"id": 1}] if group == "value" else {"b": {}}}
                     hf.dump(path, good)
@@ -213,6 +218,20 @@ class Readers(Case):
         self.assertIn("was not joined", hf.prepare(self.work)[0])
         self.assertEqual([s["id"] for s in hf.load(path)["value"]], [2])
         self.assertTrue(copy.exists())
+
+    def test_a_file_that_can_not_be_parsed_is_replaced_from_the_kept_copies(self):
+        name = "save-copy/snapshot-archive.json.xz"
+        path, kept = self.work / name, hf.folder(self.work, name)
+        hf.dump(kept / "joined" / "1-a.format-2.snapshot-archive.json.xz", dict(format=2, value=[{"id": 1}]))
+        hf.dump(kept / "2-b.format-2.snapshot-archive.json.xz", dict(format=2, value=[{"id": 2}]))
+        hf.write_bytes(kept / "3-c.format-2.snapshot-archive.json.xz", b"damaged too")
+        path.parent.mkdir()
+        path.write_bytes(lzma.compress(b'{"format": 2, "value": []}')[:20])
+        self.assertIn("went back", hf.prepare(self.work)[0])
+        self.assertEqual([s["id"] for s in hf.load(path)["value"]], [1, 2])
+        self.assertNotIn("went back", " ".join(hf.prepare(self.work)))
+        snapshot_archive.update(str(path.with_name("ForeverProtLogger.lua")), {})
+        self.assertEqual(len([p for p in kept.rglob("*") if p.is_file()]), 4)
 
     def test_snapshots_from_before_the_format_number_stay_in_use(self):
         path = self.work / "save-copy" / "snapshot-archive.json.xz"
