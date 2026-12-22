@@ -150,7 +150,7 @@ class StepCache:
         except (OSError, ValueError):
             return None
         try:
-            if entry.get("version") != VERSION or not self.unchanged(entry):
+            if entry.get("version") != VERSION or not isinstance(entry["stdout"], str) or not self.unchanged(entry):
                 return None
             if not all(self.blob_path(digest).is_file() for digest in entry["writes"].values()):
                 return None
@@ -276,7 +276,7 @@ class StepCache:
         for path in (self.folder / "entries").glob("*.json"):
             try:
                 named.update(json.loads(path.read_text(encoding="utf-8"))["writes"].values())
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
                 continue
         for blob in (self.folder / "blobs").glob("*"):
             if blob.name not in named and not blob.name.endswith(".part"):

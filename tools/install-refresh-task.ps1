@@ -53,8 +53,8 @@ function Lock-Checkout {
     }
 }
 
-# Stops the task and the service and watcher it started, which ending a task leaves running. When one of them can't be
-# ended, the task is started again and nothing else changes: a second service must not run beside it.
+# Stops the task and the service and watcher it started, which ending a task leaves running. Returns a sentence about a
+# process that could not be ended, else nothing.
 function Stop-Refresh {
     if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
@@ -69,10 +69,17 @@ function Stop-Refresh {
         if ($env:OS -eq 'Windows_NT') { try { taskkill.exe /PID $id /T /F 2>&1 | Out-Null } catch { } }
         else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
         for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-        if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
-            Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
-            throw "The running service (process $id, from $left) could not be ended. The task '$Name' was left as it is."
-        }
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { "The process $id from $left could not be ended." }
+    }
+}
+
+# Before a change: when the present service can't be ended, its task goes on and nothing changes, because a second service
+# must not run beside it.
+function Stop-Present {
+    $left = Stop-Refresh
+    if ($left) {
+        Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+        throw "$left The task '$Name' was not changed."
     }
 }
 
@@ -118,7 +125,7 @@ if ($existing) {
     }
 }
 if ($Remove) {
-    Stop-Refresh
+    Stop-Present
     Unregister-ScheduledTask -TaskName $Name -Confirm:$false
     Remove-Publisher
     Write-Output "Removed the scheduled task '$Name'."
@@ -167,7 +174,7 @@ try {
     if ($oldXml -and -not $Rollback -and $oldXml -notmatch 'service_launcher\.py') {
         [IO.File]::WriteAllText($previousFile, $oldXml, [Text.Encoding]::Unicode)
     }
-    Stop-Refresh
+    Stop-Present
     if ($Rollback) { Remove-Publisher }
 } finally {
     $lock.Dispose()
@@ -183,11 +190,13 @@ try {
 }
 if (-not $started) {
     if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
-    Stop-Refresh
+    # Whatever is left of the failed service, the previous task comes back. Without the publisher file the versions that
+    # are left may write nothing, and the services of two versions exclude each other by service.lock.
+    $left = Stop-Refresh
     if ("$oldXml" -notmatch 'service_launcher\.py') { Remove-Publisher }
     Register-ScheduledTask -TaskName $Name -Xml $oldXml -Force | Out-Null
     $back = if (Start-Refresh (Get-Signal $oldXml)) { 'is running again' } else { 'is registered again but its service did not start' }
-    throw "The new task did not work ($problem). The previous task $back. See $work\service.log."
+    throw "The new task did not work ($problem). $left The previous task $back. See $work\service.log."
 }
 Write-Output $done
 if (-not $Rollback -and (Test-Path -LiteralPath $previousFile)) {

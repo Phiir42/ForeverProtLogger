@@ -48,13 +48,15 @@ STORES = {
     "save-copy/snapshot-archive.json.xz": Store(2, "format", ("value",), ()),
     "save-copy/text-archive.json.xz": Store(2, "format", ("value",), ()),
 }
-# Each file's format on 22 December 2026. The readers handle every earlier one, and a file without a number, themselves:
-# they convert it or scan the logs again. Entries whose logs are gone then stay only in the kept copy.
+# Each file's format on 22 December 2026. The readers handle every earlier one, and a file without a number (0), themselves:
+# they convert it or scan the logs again. Entries whose logs are gone then stay only in the kept copy. The snapshot and
+# text archives never had a format 1, and fpl_sv.read_archive refuses it.
 READERS_HANDLE_BELOW = {
     "dungeon-history.json": 3, "wisdom.json": 1, "defense.json": 7, "enemy-scan.json": 4, "boss-spell-scan.json": 2,
-    "recovery-history.json": 5, "save-copy/recovery-archive.json.xz": 1, "save-copy/snapshot-archive.json.xz": 2,
-    "save-copy/text-archive.json.xz": 2,
+    "recovery-history.json": 5, "save-copy/recovery-archive.json.xz": 1, "save-copy/snapshot-archive.json.xz": 1,
+    "save-copy/text-archive.json.xz": 1,
 }
+LISTS = {"save-copy/snapshot-archive.json.xz"}      # their entries are a list; without a number the file is that list
 Converter = Callable[[dict], dict]
 CONVERTERS: dict[str, dict[int, Converter]] = {}     # {file: {older format: function from the old data to the new}}
 
@@ -63,22 +65,38 @@ class HistoryError(OSError):
     """The history can't be used without losing part of it; nothing was changed."""
 
 
-class NotAnObject(ValueError):
-    """The file is JSON but holds no object, which no version writes."""
-
-
-def load(path: Path) -> dict:
-    """The file's data. ValueError when it is damaged, OSError when it can't be read."""
+def load(path: Path) -> Any:
+    """The file's data. ValueError when it can't be parsed, OSError when it can't be read."""
     try:
         if path.suffix == ".xz":
             with lzma.open(path, "rt", encoding="utf-8") as fh:
-                data = json.load(fh)
-        else:
-            data = json.loads(path.read_text(encoding="utf-8"))
+                return json.load(fh)
+        return json.loads(path.read_text(encoding="utf-8"))
     except (lzma.LZMAError, EOFError) as exc:
         raise ValueError(str(exc)) from exc
-    if not isinstance(data, dict):
-        raise NotAnObject(f"{path.name} holds no JSON object")
+
+
+def load_whole(path: Path, name: str) -> Any:
+    """The data of the file at path, which STORES lists under name. ValueError when its readers would stop at it: it can't
+    be parsed, or its entries don't have the shape that every version wrote. A newer format's entries are not judged."""
+    data, store = load(path), STORES[name]
+    number = format_of(data, store)
+    if number > store.format:
+        return data
+    if number == 0 and name in LISTS:
+        groups = [data]
+    elif not isinstance(data, dict):
+        raise ValueError(f"{name} holds no JSON object")
+    elif number == 0 and "value" in store.groups:
+        groups = [data]                             # a text archive without a number holds the kinds themselves
+    else:
+        groups = [data.get(store.groups[0], None if number == store.format else {}),
+                  *(data.get(group, {}) for group in store.groups[1:])]
+    for held in groups:
+        if not isinstance(held, list if name in LISTS else dict):
+            raise ValueError(f"{name} holds no entries where they belong")
+        if not all(isinstance(item, dict) for item in (held.values() if isinstance(held, dict) else held)):
+            raise ValueError(f"{name} holds an entry of the wrong kind")
     return data
 
 
@@ -92,7 +110,7 @@ def entries(data: Any, store: Store) -> set[tuple[str, ...]]:
     """The identity of every entry in the file. Snapshots are a list with ids; texts are entries by kind."""
     out: set[tuple[str, ...]] = set()
     for group in store.groups:
-        held = data.get(group) if isinstance(data, dict) else None
+        held = data.get(group) if isinstance(data, dict) else data
         if isinstance(held, list):
             out.update((str(item["id"]),) for item in held if isinstance(item, dict) and "id" in item)
         elif isinstance(held, dict) and group == "value":
@@ -171,17 +189,17 @@ def dump(path: Path, data: dict) -> None:
 
 def guard(path: Path, new: dict) -> None:
     """Before new replaces the history file at path: raise HistoryError when a newer version wrote it, and keep a copy when
-    new lacks some of its entries or it can't be parsed. OSError when it can't be read, so that a file that is only in
+    new lacks some of its entries or it is damaged. OSError when it can't be read, so that a file that is only in
     use now is not replaced by a scan of the logs that are left."""
     path = Path(path)
     name = next((n for n in STORES if Path(n).name == path.name), None)
     if name is None or not path.is_file():
         return
-    store = STORES[name]
+    store, stored = STORES[name], name
     work = path.parent.parent if "/" in name else path.parent
     name = path.relative_to(work).as_posix()
     try:
-        old = load(path)
+        old = load_whole(path, stored)
     except ValueError:
         keep(work, name, "damaged")
         return
@@ -206,9 +224,9 @@ def check(work: Path) -> list[str]:
         if not path.is_file():
             continue
         try:
-            data = load(path)
+            data = load_whole(path, name)
         except ValueError:
-            continue            # guard() keeps the damaged file before it is replaced
+            continue            # prepare() keeps the damaged file and takes it out of the readers' way
         found = format_of(data, store)
         if found > store.format and next(kept_data(work, name, data), None) is None:
             problems.append(f"{name} has the newer format {found} and no copy in format {store.format} was kept")
@@ -222,7 +240,7 @@ def kept_data(work: Path, name: str, data: Any) -> Iterator[tuple[Path, dict]]:
     store = STORES[name]
     for path in copies(work, name, store.format):
         try:
-            found = load(path)
+            found = load_whole(path, name)
         except ValueError:
             continue
         if joinable(found, data, store):
@@ -242,13 +260,11 @@ def prepare(work: Path) -> list[str]:
         if not path.is_file():
             continue
         try:
-            data = load(path)
-        except NotAnObject:             # some readers would stop at it; without a file they scan the logs again
+            data = load_whole(path, name)
+        except ValueError:              # a reader may stop at it; without a file it scans the logs or the save again
             keep(work, name, "damaged")
             path.unlink()
             done.append(f"{name}: kept a copy of the damaged file and removed it")
-            continue
-        except ValueError:
             continue
         found = format_of(data, store)
         if found != store.format:

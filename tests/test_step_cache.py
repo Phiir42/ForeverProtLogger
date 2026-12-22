@@ -125,9 +125,12 @@ class StepCache(unittest.TestCase):
         path = cache.entry_path("x")
         path.parent.mkdir(parents=True, exist_ok=True)
         for text in ("[]", "null", "{", json.dumps({"version": step_cache.VERSION}),
-                     json.dumps({"version": step_cache.VERSION, "reads": None})):
+                     json.dumps({"version": step_cache.VERSION, "reads": None}),
+                     json.dumps({"version": step_cache.VERSION, "writes": {}, "reads": {}, "listed": {}, "checked": {}}),
+                     json.dumps({"version": step_cache.VERSION, "writes": None})):
             path.write_text(text, encoding="utf-8")
             self.assertIsNone(cache.lookup("x"), text)
+            cache.prune("y")
 
     def test_old_entries_and_their_files_are_pruned(self):
         for word in range(step_cache.KEEP + 2):

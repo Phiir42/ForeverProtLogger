@@ -3,13 +3,14 @@
 import json
 import lzma
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, recovery_archive
-from pipeline import boss_spell_logs, recovery, snapshot_archive, wisdom_observations
+from pipeline import defense_observations, enemy_observations, forecast_accuracy, fpl_sv, history_files as hf
+from pipeline import boss_spell_logs, fpl_logs, history_store, recovery, recovery_archive, snapshot_archive, wisdom_observations
 
 NAME = "dungeon-history.json"
 NEXT = {**hf.STORES, NAME: hf.STORES[NAME]._replace(format=4)}
@@ -122,10 +123,10 @@ class Formats(Case):
 
     def test_the_formats_the_readers_know_need_no_converter(self):
         for name, store in hf.STORES.items():
-            for found in range(store.format):
+            for found in range(hf.READERS_HANDLE_BELOW[name]):
                 path = self.work / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                hf.dump(path, {store.key: found})
+                hf.dump(path, [] if name in hf.LISTS else {store.key: found} if store.key == "version" or found else {})
                 self.assertEqual(hf.check(self.work), [], (name, found))
                 hf.prepare(self.work)
                 [_] = hf.copies(self.work, name, found)
@@ -173,7 +174,69 @@ class Formats(Case):
 
 
 class Readers(Case):
-    """The registry names the formats the modules really write."""
+    """The registry names the formats the modules really write, and what it lets through their readers can use."""
+
+    def read(self, name):
+        """Read the file as a refresh does, with no log and an empty save."""
+        path, sv = self.work / name, str(self.work / "save-copy" / "ForeverProtLogger.lua")
+        cfg = {"character": {"guid": "me"}, "export": {"match_tolerance_s": 1, "min_match_cover": 0.5}}
+        with mock.patch.object(fpl_logs, "find_logs", return_value=[]), \
+                mock.patch.object(forecast_accuracy, "live_data", return_value=([], {})):
+            if name.startswith("save-copy/"):
+                recovery_archive.update(sv, {})
+                snapshot_archive.update(sv, {})
+                return fpl_sv.with_archive({}, sv)
+            return {NAME: lambda: history_store.refresh(cfg, {}, None, self.work),
+                    "wisdom.json": lambda: wisdom_observations.refresh(cfg, [], self.work),
+                    "defense.json": lambda: defense_observations.refresh(cfg, self.work),
+                    "enemy-scan.json": lambda: enemy_observations.scanned([], "me", path),
+                    "boss-spell-scan.json": lambda: boss_spell_logs.scan([], "me", path),
+                    "recovery-history.json": lambda: recovery.scan_logs([], "me", self.work)}[name]()
+
+    def test_a_reader_can_use_every_file_that_the_check_lets_through(self):
+        """Whatever is in a file, either the check names it or the refresh gets past it and a copy is kept."""
+        (self.work / "save-copy").mkdir()
+        for name, store in hf.STORES.items():
+            group = store.groups[0]
+            contents = [None, [], {}, 0, "x", [None], [{"id": 1}], {"item": {"a": {}}}, {"item": None}, {group: None}]
+            for number in range(store.format + 2):
+                contents += [{store.key: number, "guid": "me", group: held}
+                             for held in (None, [], {}, [None], {"a": None}, {"a": []})]
+                contents.append({store.key: number})
+            path = self.work / name
+            for data in (*(json.dumps(c).encode() for c in contents), b"{", b"\xff\xfe"):
+                for raw in ((lzma.compress(data), data) if path.suffix == ".xz" else (data,)):
+                    with self.subTest(name=name, data=data, packed=raw != data):
+                        shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
+                        path.write_bytes(raw)
+                        if hf.check(self.work):
+                            with self.assertRaises(hf.HistoryError):
+                                hf.prepare(self.work)
+                            self.assertEqual(path.read_bytes(), raw)
+                            continue
+                        hf.prepare(self.work)
+                        self.read(name)
+                        after = path.read_bytes() if path.exists() else b""
+                        held = [p.read_bytes() for p in (self.work / hf.KEPT).rglob("*") if p.is_file()]
+                        self.assertTrue(raw in held or after and
+                                        hf.entries(hf.load(path), store) >= self.entries_in(raw, path, store))
+            path.unlink(missing_ok=True)
+
+    def entries_in(self, raw, path, store):
+        try:
+            return hf.entries(json.loads(lzma.decompress(raw) if path.suffix == ".xz" else raw), store)
+        except (ValueError, lzma.LZMAError):
+            return {("damaged and not kept",)}
+
+    def test_snapshots_from_before_the_format_number_stay_in_use(self):
+        (self.work / "save-copy").mkdir()
+        path = self.work / "save-copy" / "snapshot-archive.json.xz"
+        hf.dump(path, [{"id": 1, "complete": True}])
+        self.assertEqual(hf.check(self.work), [])
+        hf.prepare(self.work)
+        db = self.read("save-copy/snapshot-archive.json.xz")
+        self.assertEqual([s["id"] for s in db["snapshots"]], [1])
+        self.assertEqual(hf.load(path)["format"], 2)
 
     def test_formats_match_the_modules(self):
         self.assertEqual(

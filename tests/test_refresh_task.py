@@ -86,15 +86,18 @@ function Stop-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($t.id) { Stop-Process -Id $t.id -Force -ErrorAction SilentlyContinue; $t.id = $null; Write-Task $t } }
 function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Remove-Item -LiteralPath $store }
-if ($env:FPL_TEST_KEEP) {
-    function Stop-Process { param($Id, [switch]$Force) }
-    function taskkill.exe { }
+# Which processes can't be ended: 'all', or the ones there once the new service is 'started'.
+function Lock-Processes {
+    function global:Stop-Process { param($Id, [switch]$Force) }
+    function global:taskkill.exe { }
 }
+if ($env:FPL_TEST_KEEP -eq 'all') { Lock-Processes }
 function Start-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
     $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
-    Write-Task $t }
+    Write-Task $t
+    if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } }
 """
 
 
@@ -150,13 +153,14 @@ class InstallRefreshTask(unittest.TestCase):
     def saved(self):
         return json.loads(self.task.read_text(encoding="utf-8-sig"))
 
-    def install(self, *args, broken=False, wait=30, trial=True, keep=False):
+    def install(self, *args, broken=False, wait=30, trial=True, keep=""):
         where = f"-ServiceDir '{self.base}' -Name trial -Within '{self.tmp}'" if trial else ""
         script = self.tmp / "run.ps1"
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
                           f"{where} -WaitSeconds {wait} -SteadySeconds 1 "
                           f"{' '.join(args)}\n", encoding="utf-8")
-        env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task), "FPL_TEST_KEEP": "1" if keep else "", "FPL_TEST_BREAK": "1" if broken else ""}
+        env = {**os.environ, "USERPROFILE": str(self.tmp / "profile"), "FPL_TEST_TASK": str(self.task),
+               "FPL_TEST_KEEP": keep, "FPL_TEST_BREAK": "1" if broken else ""}
         with (self.tmp / "out.txt").open("w+", encoding="utf-8", errors="replace") as out:  # no pipe a service holds
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, timeout=120).returncode
@@ -235,22 +239,23 @@ class InstallRefreshTask(unittest.TestCase):
             if (self.work / "service.pid").exists():
                 break
             time.sleep(0.1)
-        code, said = self.install(keep=True)
+        code, said = self.install(keep="all")
         self.assertNotEqual(code, 0)
         self.assertIn(plain("could not be ended"), said)
         self.assertIsNone(left.poll())
         self.assertEqual(self.running(), self.old)
 
     def test_a_launcher_that_does_not_work_brings_the_old_task_back(self):
-        for confirmed in (True, False):
-            with self.subTest(confirmed=confirmed):
+        for confirmed, keep in ((True, ""), (False, ""), (False, "started")):
+            with self.subTest(confirmed=confirmed, keep=keep):
                 self.start_old()
                 self.base.mkdir(parents=True, exist_ok=True)
                 if not confirmed:
                     (self.base / "unconfirmed").write_text("")
-                code, said = self.install(wait=6, broken=confirmed)
+                code, said = self.install(wait=20 if os.name == "nt" else 6, broken=confirmed, keep=keep)
                 self.assertNotEqual(code, 0)
                 self.assertIn(plain("is running again"), said)
+                self.assertEqual(plain("could not be ended") in said, bool(keep), said)
                 self.assertEqual(self.running(), self.old)
                 self.assertFalse((self.work / "publisher").exists())
 

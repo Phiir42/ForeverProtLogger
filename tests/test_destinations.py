@@ -81,11 +81,14 @@ class Rules(Folder):
         self.refused("outside this trial", addon=self.trial / ".." / "real game" / ADDON)
         self.refused("outside this trial", addon=Path(f"{self.trial}-2") / ADDON)
 
-    @unittest.skipIf(os.name == "nt", "links need a privilege on Windows")
     def test_a_link_that_leads_out_of_the_trial(self):
         self.record(self.game / ADDON)
         (self.tmp / "real game").mkdir()
-        self.game.symlink_to(self.tmp / "real game")
+        if os.name == "nt":                 # a junction needs no privilege
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(self.game), str(self.tmp / "real game")], check=True,
+                           stdout=subprocess.DEVNULL)
+        else:
+            self.game.symlink_to(self.tmp / "real game")
         self.refused("outside this trial", addon=self.game / ADDON)
 
     def test_other_code_stays_out_of_the_real_installation(self):
