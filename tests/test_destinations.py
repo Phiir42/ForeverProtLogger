@@ -63,6 +63,20 @@ class Folder(unittest.TestCase):
         return game / ADDON
 
 
+class Links(Folder):
+    """In a class of its own, because the sandbox of the independent review on Windows refuses to make a link (REVIEW.md)."""
+
+    def test_a_link_that_leads_out_of_the_trial(self):
+        self.record(self.game / ADDON)
+        (self.tmp / "real game").mkdir()
+        if os.name == "nt":                 # a junction needs no privilege
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(self.game), str(self.tmp / "real game")], check=True,
+                           stdout=subprocess.DEVNULL)
+        else:
+            self.game.symlink_to(self.tmp / "real game")
+        self.assertIn("outside this trial", destinations.problem(self.game / ADDON) or "allowed")
+
+
 class Rules(Folder):
     def refused(self, text, **where):
         self.assertIn(text, destinations.problem(**where) or "allowed")
@@ -81,16 +95,6 @@ class Rules(Folder):
         self.refused("outside this trial", addon=self.tmp / "real game" / ADDON)
         self.refused("outside this trial", addon=self.trial / ".." / "real game" / ADDON)
         self.refused("outside this trial", addon=Path(f"{self.trial}-2") / ADDON)
-
-    def test_a_link_that_leads_out_of_the_trial(self):
-        self.record(self.game / ADDON)
-        (self.tmp / "real game").mkdir()
-        if os.name == "nt":                 # a junction needs no privilege
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(self.game), str(self.tmp / "real game")], check=True,
-                           stdout=subprocess.DEVNULL)
-        else:
-            self.game.symlink_to(self.tmp / "real game")
-        self.refused("outside this trial", addon=self.game / ADDON)
 
     def test_other_code_stays_out_of_the_real_installation(self):
         real = self.live()
