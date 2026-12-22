@@ -176,12 +176,12 @@ class Install(Folder):
 
     def test_attempts_wait_and_numbers_are_not_used_again(self):
         versions.fetch(self.base, self.settings)
-        now = time.time()
         with mock.patch.object(versions, "environment", side_effect=versions.Failed("no network")):
             for tried in range(1, 4):
                 with self.assertRaises(versions.Failed):
                     versions.install(self.base, self.first, None, self.settings, [])
-                self.assertEqual(versions.wait_reason(self.base, self.first, now + 1), "retry later")
+                now = time.time() + 1
+                self.assertEqual(versions.wait_reason(self.base, self.first, now), "retry later")
                 later = versions.wait_reason(self.base, self.first, now + versions.RETRY_S + 60)
                 self.assertEqual(later, None if tried < 3 else "retry later")
         running = versions.install(self.base, self.first, None, self.settings, [])

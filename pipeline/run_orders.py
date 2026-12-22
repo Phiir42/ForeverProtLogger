@@ -237,13 +237,16 @@ def picks(rows: list[Row], level: int) -> dict[str, dict[str, Any]]:
     return out
 
 
+CODE_FOLDERS = ("pipeline", "model", "config")
+
+
 def digest(paths: list[Path], extra: object) -> str:
     """A key of the files' contents (combat logs by size and modification time) and `extra`. The code's own .txt files
     are read: each installed version has its own copies with new times."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for path in paths:
         path = Path(path)
-        if path.suffix == ".txt" and not path.is_relative_to(ROOT / "config"):
+        if path.suffix == ".txt" and not any(path.is_relative_to(ROOT / folder) for folder in CODE_FOLDERS):
             st = path.stat()
             h.update(f"{path.name}:{st.st_size}:{st.st_mtime_ns}".encode())
         else:
@@ -253,7 +256,7 @@ def digest(paths: list[Path], extra: object) -> str:
 
 def code_files() -> list[Path]:
     """The modules the comparison runs: everything under pipeline/, model/ and config/."""
-    return sorted(p for d in ("pipeline", "model", "config") for p in (ROOT / d).rglob("*")
+    return sorted(p for d in CODE_FOLDERS for p in (ROOT / d).rglob("*")
                   if p.is_file() and p.suffix in (".py", ".yaml", ".json", ".txt") and "__pycache__" not in p.parts)
 
 
