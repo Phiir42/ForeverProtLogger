@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.157 (2026-12-22)
+
+- Match EllesmereUI style uses the Forever border selected for Damage Meters, or Chat when the meter has
+  no Forever style. The rotation panel also uses the meter's dark inset background and bronze header.
+
 ## 0.5.156 (2026-12-22)
 
 - Match EllesmereUI style now uses its background and border on the rotation panel and its accent colour on the
