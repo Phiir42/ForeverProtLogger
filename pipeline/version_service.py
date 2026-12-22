@@ -8,7 +8,7 @@ version that was rejected or never confirmed changes nothing, and neither does a
 
 It then keeps `fpl_refresh.py --watch` running, copies the addon into the game when the installed one differs, and looks
 for new commits every CHECK_S seconds. A new commit whose GitHub checks passed is installed as a separate version while
-the watcher goes on (versions.install). When service_launcher.pick() names another version, the service waits for a
+the watcher goes on (versions.install). When version_marks.pick() names another version, the service waits for a
 running build to end, stops the watcher and leaves with HANDOVER, and the launcher starts that version.
 
 Events go to inputs/auto/service.log, the latest update attempt to inputs/auto/last-update.md."""
@@ -23,11 +23,11 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import fpl_service as service
+from pipeline import pc_service as service
 from pipeline import history_files, locations, service_health, table_install, versions
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
-from pipeline.fpl_service import UpdateState, git, health, last_line, note
-from pipeline.service_launcher import HANDOVER, UP, marked, only_one, pick, put_mark
+from pipeline.pc_service import UpdateState, git, health, last_line, note
+from pipeline.version_marks import HANDOVER, UP, marked, only_one, pick, put_mark
 
 VERSION = locations.CODE.parent
 WORK = locations.WORK
@@ -343,6 +343,9 @@ def main() -> None:
         if not args.check:
             note(f"{VERSION.name} did not start: {exc}")
         sys.exit(1)
+    except Exception as exc:
+        note(f"{VERSION.name} stopped: {type(exc).__name__}: {exc}")
+        raise
 
 
 if __name__ == "__main__":

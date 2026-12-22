@@ -8,11 +8,11 @@ import sys
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import build_revision, fpl_service
+from pipeline import build_revision, pc_service
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_TESTS = ("tests.test_versions", "tests.test_version_service", "tests.test_history_files")
-ALL_TESTS = tuple(dict.fromkeys((*fpl_service.FAST_TESTS, *fpl_service.SERVICE_TESTS, *VERSION_TESTS)))
+ALL_TESTS = tuple(dict.fromkeys((*pc_service.FAST_TESTS, *pc_service.SERVICE_TESTS, *VERSION_TESTS)))
 
 
 def chosen(changed: list[str] | None) -> tuple[str, ...]:
@@ -20,9 +20,9 @@ def chosen(changed: list[str] | None) -> tuple[str, ...]:
         return ALL_TESTS
     rest = [name for name in changed if name not in build_revision.SERVICE_ONLY]
     if len(rest) == len(changed):
-        return fpl_service.tests_for(changed)
-    tests = fpl_service.tests_for(rest) if rest else ()
-    return tuple(dict.fromkeys((*tests, *fpl_service.SERVICE_TESTS, *VERSION_TESTS)))
+        return pc_service.tests_for(changed)
+    tests = pc_service.tests_for(rest) if rest else ()
+    return tuple(dict.fromkeys((*tests, *pc_service.SERVICE_TESTS, *VERSION_TESTS)))
 
 
 def main() -> None:

@@ -5,7 +5,7 @@
 #
 # pipeline\version_setup.py first makes and tests a version from this checkout's commit while the present service goes on.
 # An existing task keeps its triggers, settings and account; only its action changes. If the new service doesn't come up,
-# the previous task comes back and is started. Run this again after a change to pipeline\service_launcher.py.
+# the previous task comes back and is started. Run this again after a change to pipeline\service_launcher.py or version_marks.py.
 #   -NoUpdate   keep the watcher but install no new commits
 #   -Rollback   put back the task from before the versions were first installed
 #   -Remove     delete the task
@@ -105,7 +105,7 @@ if ($Rollback) {
     if ($LASTEXITCODE -ne 0) { throw 'No version could be prepared. The task was not changed.' }
     $ready = $said[-1] | ConvertFrom-Json
     $said | Select-Object -SkipLast 1
-    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-I "' + $ready.launcher + '" "' + $ServiceDir + '"') `
+    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '"') `
         -WorkingDirectory $ServiceDir
     $change = {
         if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action }

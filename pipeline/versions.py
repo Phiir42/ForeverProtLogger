@@ -2,7 +2,7 @@
 
 A version is a clone in its own folder with a Python environment that no later version changes. Nothing here writes to
 the data, the game or another version: the installation tests run on copies of the few recordings they read, and the
-version gets the location of the real data only after they pass. service_launcher.py describes the folders and marks.
+version gets the location of the real data only after they pass. version_marks.py describes the folders and marks.
 
 An installation that is interrupted leaves a folder without a ready mark. It is never used or repaired; the next attempt
 takes a new number, and clean() deletes it."""
@@ -19,7 +19,7 @@ import time
 from typing import NamedTuple
 
 from pipeline import child_process, locations
-from pipeline.service_launcher import marked, number, only_one, put_mark, starts, versions
+from pipeline.version_marks import marked, number, only_one, put_mark, versions
 
 Run = subprocess.CompletedProcess[str]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -314,6 +314,3 @@ def clean(base: Path, running: Path) -> None:
     except OSError:
         pass            # in use now, or an installation is running; the next call goes on
 
-
-__all__ = ["Failed", "Rejected", "Settings", "clean", "damage", "delete", "environment", "fetch", "install",
-           "load_settings", "of_commit", "starts", "wait_reason"]

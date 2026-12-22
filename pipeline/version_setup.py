@@ -12,9 +12,10 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import versions
-from pipeline.service_launcher import may_run, pick
+from pipeline.version_marks import may_run, pick
 
-LAUNCHER = Path(__file__).resolve().parent / "service_launcher.py"
+CODE = Path(__file__).resolve().parent
+LAUNCHER = ("service_launcher.py", "version_marks.py", "_paths.py")
 
 
 def followed(home: Path) -> tuple[str, str, str]:
@@ -44,9 +45,11 @@ def prepare(home: Path, base: Path, update: bool, report: list[str]) -> dict[str
     url, branch, commit = followed(home)
     settings = versions.Settings(home, url, branch, update)
     versions.fetch(base, settings)
-    code = LAUNCHER.read_bytes()
-    launcher = base / "launcher" / hashlib.sha256(code).hexdigest()[:12] / LAUNCHER.name     # never over one in use
-    write(launcher, code)
+    files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
+    # Named by its content, so a new launcher is never written over one in use.
+    folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
+    for name, data in files.items():
+        write(folder / name, data)
     raw = {"home": str(home), "url": url, "branch": branch, "update": update}
     write(base / versions.SETTINGS, json.dumps(raw, indent=1).encode())
     now = time.time()
@@ -59,7 +62,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str]) -> dict[str
                   f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
-    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(launcher),
+    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),
             "version": version.name}
 
 

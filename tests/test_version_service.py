@@ -10,7 +10,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import build_revision, checkout_lock, install_tests, locations, versions, version_setup
-from pipeline import fpl_service as fs
+from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
 

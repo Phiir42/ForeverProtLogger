@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import child_process, fpl_refresh as fr, fpl_service as fs
+from pipeline import child_process, fpl_refresh as fr, pc_service as fs
 from pipeline.checkout_lock import RefreshBusy, checkout_lock
 
 # The grandchild ends by itself after this many seconds, so a failing run leaves nothing for long.

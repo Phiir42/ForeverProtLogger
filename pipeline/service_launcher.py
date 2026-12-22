@@ -1,25 +1,10 @@
-"""The PC service's scheduled task runs a copy of this script: `pythonw -I service_launcher.py <service folder>`.
+"""The PC service's scheduled task runs a copy of this script: `pythonw -E -s service_launcher.py <service folder>`.
 
-It chooses an installed version of the code and keeps that version's service running. The copy lies outside every version,
-imports only the standard library and is run by the base Python, so no update can break it.
-
-    <service folder>/versions/0007-1a2b3c4d5e6f/code/     a clone at that commit
-    <service folder>/versions/0007-1a2b3c4d5e6f/marks/    what happened to it, one file each
-    <service folder>/env/<name>/                          Python environments, shared by versions
-
-A mark is created once and not changed, except `resting`, so ending the PC at any moment leaves the marks readable:
-
-    ready      its checks passed; the text names its environment
-    start-N    the launcher started it for the Nth time before it was confirmed
-    confirmed  its service checked the PC's data and settings and may now publish results
-    rejected   its tests failed
-    resting    confirmed, but its last starts failed; tried again REST_S after the file was written
-    removed    its code is gone or being deleted
-
-The newest version that may run is chosen, so a new version that can't start gives way to the one before it."""
+It chooses an installed version of the code (version_marks.py) and keeps that version's service running. The copy lies
+outside every version with copies of version_marks.py and _paths.py, uses only the standard library and is run by the base
+Python, so no update can break it."""
 import argparse
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 import os
 from pathlib import Path
 import signal
@@ -27,81 +12,15 @@ import subprocess
 import sys
 import time
 
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
+from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, UP, marked, only_one, pick, put_mark, starts
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-MAX_STARTS = 3
-REST_S = 4 * 3600           # a judgement: a fault outside the version has probably passed, and a try takes minutes
 START_LIMIT_S = 300         # a start that gives no sign for this long is ended
 STEADY_S = 600              # a service that ran this long did not fail to start
 WAIT_S = 60
-HANDOVER = 3                # the service's exit code when another version should run
-UP = "up"                   # the service writes its process number to this file once it is confirmed
 SCRIPT = Path("code", "pipeline", "version_service.py")
-
-
-def marked(version: Path, mark: str) -> bool:
-    return (version / "marks" / mark).exists()
-
-
-def put_mark(version: Path, mark: str, text: str = "") -> None:
-    """Create or replace a mark. It appears under its name only with its whole text. Raises OSError."""
-    folder = version / "marks"
-    folder.mkdir(parents=True, exist_ok=True)
-    part = folder / f".{mark}.{os.getpid()}"
-    with part.open("w", encoding="utf-8") as out:
-        out.write(text)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(part, folder / mark)
-
-
-def recent(path: Path, now: float) -> bool:
-    """Whether the file was written in the last REST_S. A time in the future, after a clock change, doesn't count."""
-    try:
-        return 0 <= now - path.stat().st_mtime < REST_S
-    except OSError:
-        return False
-
-
-def number(version: Path) -> int:
-    first = version.name.partition("-")[0]
-    return int(first) if first.isdigit() else 0
-
-
-def versions(base: Path) -> list[Path]:
-    """Every version folder, newest first."""
-    try:
-        found = [path for path in (base / "versions").iterdir() if number(path)]
-    except FileNotFoundError:
-        return []
-    return sorted(found, key=number, reverse=True)
-
-
-def starts(version: Path) -> int:
-    n = 0
-    while marked(version, f"start-{n + 1}"):
-        n += 1
-    return n
-
-
-def may_run(version: Path, now: float) -> bool:
-    if not marked(version, "ready") or marked(version, "rejected") or marked(version, "removed"):
-        return False
-    if marked(version, "confirmed"):
-        return not recent(version / "marks" / "resting", now)
-    n = starts(version)
-    return n < MAX_STARTS or not recent(version / "marks" / f"start-{n}", now)
-
-
-def pick(base: Path, now: float, skip: tuple[Path, ...] = ()) -> Path | None:
-    """The version to run now: the newest that may run, else the newest confirmed one even while it rests."""
-    found = versions(base)
-    for version in found:
-        if version not in skip and may_run(version, now):
-            return version
-    for version in found:
-        if marked(version, "ready") and marked(version, "confirmed") and not marked(version, "removed"):
-            return version
-    return None
 
 
 def python(base: Path, version: Path, windowless: bool = False) -> Path:
@@ -121,24 +40,6 @@ def note(base: Path, message: str) -> None:
             out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
     except OSError:
         pass
-
-
-@contextmanager
-def only_one(path: Path) -> Iterator[None]:
-    """Hold the file's lock, which the system releases when the process ends. BlockingIOError when another holds it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as lock:
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise BlockingIOError(f"{path.name} is held by another process") from exc
-        yield
 
 
 def end_tree(proc: subprocess.Popen[bytes]) -> None:

@@ -22,7 +22,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import checkout_lock, history_files, locations, service_launcher, versions
-from pipeline import fpl_service as fs
+from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
 ALL = bool(os.environ.get("FPL_ALL_FAULTS"))

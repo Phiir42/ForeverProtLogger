@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import locations, service_launcher as launcher, versions
+from pipeline import locations, service_launcher as launcher, version_marks as marks, version_setup, versions
 
 CHOICE = """import json, sys
 from pathlib import Path
@@ -40,11 +40,11 @@ class Folder(unittest.TestCase):
         self.base = self.tmp / "a service"          # a space, as in many Windows account names
         self.base.mkdir()
 
-    def version(self, name, *marks):
+    def version(self, name, *names):
         folder = self.base / "versions" / name
         (folder / "code").mkdir(parents=True)
-        for mark in marks:
-            launcher.put_mark(folder, mark, "env" if mark == "ready" else "")
+        for mark in names:
+            marks.put_mark(folder, mark, "env" if mark == "ready" else "")
         return folder
 
 
@@ -151,9 +151,9 @@ class Install(Folder):
         with self.assertRaises(versions.Rejected):
             versions.install(self.base, bad, None, self.settings, [])
         self.assertEqual(versions.wait_reason(self.base, bad, time.time() + 10 ** 7), "rejected")
-        self.assertEqual(launcher.pick(self.base, time.time()), version)
+        self.assertEqual(marks.pick(self.base, time.time()), version)
         self.assertEqual(len(list((self.base / "env").iterdir())), 1)
-        launcher.put_mark(version, "confirmed")
+        marks.put_mark(version, "confirmed")
         versions.clean(self.base, version)
         rejected = versions.versions(self.base)[0]
         self.assertFalse((rejected / "code").exists())
@@ -185,28 +185,28 @@ class Install(Folder):
                 later = versions.wait_reason(self.base, self.first, now + versions.RETRY_S + 60)
                 self.assertEqual(later, None if tried < 3 else "retry later")
         running = versions.install(self.base, self.first, None, self.settings, [])
-        self.assertEqual(launcher.number(running), 4)
+        self.assertEqual(marks.number(running), 4)
         versions.clean(self.base, running)
-        self.assertEqual([launcher.number(v) for v in launcher.versions(self.base)], [4, 3, 2, 1])
+        self.assertEqual([marks.number(v) for v in marks.versions(self.base)], [4, 3, 2, 1])
 
 
 class Clean(Folder):
     def test_what_is_kept(self):
-        for name, marks in (("0001-a", ("ready", "confirmed")), ("0002-b", ("ready", "confirmed")), ("0003-c", ("rejected",)),
+        for name, names in (("0001-a", ("ready", "confirmed")), ("0002-b", ("ready", "confirmed")), ("0003-c", ("rejected",)),
                             ("0004-d", ("ready", "confirmed")), ("0005-e", ()), ("0006-f", ("ready", "start-1"))):
-            self.version(name, *marks)
+            self.version(name, *names)
         for env in ("env", "old"):
             (self.base / "env" / env).mkdir(parents=True)
         versions.clean(self.base, self.base / "versions" / "0004-d")
-        kept = [v.name for v in launcher.versions(self.base) if (v / "code").exists()]
+        kept = [v.name for v in marks.versions(self.base) if (v / "code").exists()]
         self.assertEqual(kept, ["0006-f", "0004-d", "0002-b"])
         self.assertEqual([p.name for p in (self.base / "env").iterdir()], ["env"])
-        self.assertEqual(len(launcher.versions(self.base)), 6)
+        self.assertEqual(len(marks.versions(self.base)), 6)
 
 
 class Choice(Folder):
     def pick(self, after=0.0):
-        found = launcher.pick(self.base, time.time() + after)
+        found = marks.pick(self.base, time.time() + after)
         return found and found.name
 
     def test_the_newest_version_that_may_run(self):
@@ -219,12 +219,12 @@ class Choice(Folder):
         self.assertEqual(self.pick(), "0002-b")
         ten = self.version("0010-f", "ready", "start-1", "start-2")
         self.assertEqual(self.pick(), "0010-f")                 # by number, not by the order of the letters
-        launcher.put_mark(ten, "start-3")
+        marks.put_mark(ten, "start-3")
         self.assertEqual(self.pick(), "0002-b")
-        self.assertEqual(self.pick(launcher.REST_S + 1), "0010-f")
-        launcher.put_mark(two, "resting")
+        self.assertEqual(self.pick(marks.REST_S + 1), "0010-f")
+        marks.put_mark(two, "resting")
         self.assertEqual(self.pick(), "0001-a")
-        launcher.put_mark(self.base / "versions" / "0001-a", "resting")
+        marks.put_mark(self.base / "versions" / "0001-a", "resting")
         self.assertEqual(self.pick(), "0002-b")                 # all rest: the newest confirmed one
 
     def test_a_start_that_can_not_be_recorded_does_not_happen(self):
@@ -238,10 +238,10 @@ class Choice(Folder):
         self.assertEqual(ran, ["0001-a"])
 
     def test_one_launcher_and_one_service(self):
-        with launcher.only_one(self.base / "x.lock"), self.assertRaises(BlockingIOError):
-            with launcher.only_one(self.base / "x.lock"):
+        with marks.only_one(self.base / "x.lock"), self.assertRaises(BlockingIOError):
+            with marks.only_one(self.base / "x.lock"):
                 pass
-        with launcher.only_one(self.base / "x.lock"):
+        with marks.only_one(self.base / "x.lock"):
             pass
 
 
@@ -266,9 +266,13 @@ class Processes(Folder):
         self.assertEqual(self.service("time.sleep(60)"), (None, 0))
 
     def test_the_launcher_runs_alone(self):
-        """A copy outside the checkout, with -I, as the task runs it."""
-        copy = shutil.copyfile(launcher.__file__, self.tmp / "service_launcher.py")
-        done = subprocess.run([sys.executable, "-I", str(copy), str(self.tmp / "nothing")], capture_output=True, text=True)
+        """A copy outside the checkout, as the task runs it."""
+        folder = self.tmp / "copy" / "pipeline"
+        folder.mkdir(parents=True)
+        for name in version_setup.LAUNCHER:
+            shutil.copyfile(version_setup.CODE / name, folder / name)
+        done = subprocess.run([sys.executable, "-E", "-s", str(folder / "service_launcher.py"), str(self.tmp / "nothing")],
+                              cwd=self.tmp, capture_output=True, text=True)
         self.assertEqual((done.returncode, "holds no versions" in done.stderr), (2, True))
 
 

@@ -44,7 +44,7 @@ The scheduled task from `tools\install-refresh-task.ps1` runs the PC service hid
 | `versions\0007-1a2b3c4d5e6f\code` | a clone at one commit; `.data-home` in it names the folder with `inputs\` and `config\local.yaml` |
 | `versions\0007-1a2b3c4d5e6f\marks` | one small file for each thing that happened to the version: `ready`, `start-1` to `start-3`, `confirmed`, `rejected`, `resting`, `removed` |
 | `env\<key>-1` | a Python environment, shared by the versions with the same `requirements.lock` and Python |
-| `launcher\<hash>\service_launcher.py` | the script the task runs |
+| `launcher\<hash>\pipeline\service_launcher.py` | the script the task runs |
 | `repo.git`, `settings.json` | the service's own copy of the repository; the data folder, repository and branch |
 
 The recordings, histories, tables and logs stay in the checkout's `inputs\`.
@@ -196,7 +196,7 @@ On an existing task the installer changes only the action. It first makes and te
 goes on, then waits for a running build, stops the old service and starts the new one. When the new service is not
 confirmed and running within `-WaitSeconds` (400), the previous task is put back and started. The task from before the
 installed versions stays in `previous-task.xml` in the service folder. Run the installer again after a change to
-`pipeline\service_launcher.py`: the service doesn't replace its launcher.
+`pipeline\service_launcher.py` or `version_marks.py`: the service doesn't replace its launcher.
 
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The service runs its own [installed version](#installed-versions-version_servicepy) of the scripts and keeps this checkout at the same commit.
