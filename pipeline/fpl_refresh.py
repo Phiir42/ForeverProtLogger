@@ -12,8 +12,8 @@ import datetime as dt
 import collections
 import json
 import os
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -28,6 +28,7 @@ from uuid import uuid4
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline.after_run_job import AfterRunJob
 from pipeline import build_revision
 from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
@@ -43,7 +44,7 @@ from pipeline.refresh_types import (Built, Exports, Failures, Generate, Log, Log
                                      StepFailed)
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
@@ -87,7 +88,7 @@ def saved_reference(run: Run, export: Path, candidates: list[Path] | None = None
     if not pulls:
         return None
     if candidates is None:
-        candidates = sorted((ROOT / "inputs").glob("*.json")) + sorted(WORK.glob("*_reference.json"))
+        candidates = sorted(WORK.parent.glob("*.json")) + sorted(WORK.glob("*_reference.json"))
         # A same-level run used its snapshot export directly. Never consume an abandoned .part.json.
         candidates += sorted(p for p in WORK.glob("*_snap*.json") if re.search(r"_snap\d+$", p.stem) and p != export)
     for path in candidates:
@@ -221,9 +222,14 @@ class SaveChanged(Exception):
     """The game saved again while the scripts were reading the character."""
 
 
-def refresh_lock() -> AbstractContextManager[None]:
-    """Serialize manual and scheduled builds and the code update (fpl_service.py)."""
-    return checkout_lock(WORK)
+@contextmanager
+def refresh_lock() -> Iterator[None]:
+    """Serialize manual and scheduled builds and the code update (fpl_service.py). RefreshBusy also when another
+    installed version publishes now (locations.publisher), so a watcher left over from one builds nothing."""
+    with checkout_lock(WORK):
+        if not locations.publisher():
+            raise RefreshBusy("Another installed version builds the tables.")
+        yield
 
 
 class StepTimeout(Exception):
@@ -370,6 +376,7 @@ def refresh(sv: str, deploy: bool = True, refine: bool = True, expected_version:
         def verify() -> None:
             # Only this process writes the copy while it holds the lock, so a change means another tool broke the
             # lock; the tables would then mix two saves.
+            locations.require_publisher()
             if file_version(read) != copied:
                 raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
@@ -554,10 +561,10 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     restore_errors: list[str] = []
     with table_install.publish(built, WORK, verify, restore_errors):
         if not deploy:
-            log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
+            log.append("Built in inputs/auto. Skipped installation (--no-deploy).")
             return Built(True, log)
         # deploy.ps1 needs the new inputs even if the installed manifest is missing.
-        with table_install.publish(built, ROOT / "inputs", verify, restore_errors):
+        with table_install.publish(built, WORK.parent, verify, restore_errors):
             tables = [scores, rotation]
             if advised:
                 # An addon installed before this table existed doesn't load it: the other tables still go in,
@@ -935,7 +942,7 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
     after = AfterRunJob(WORK)
-    paired = ROOT / "inputs" / "paired" / "settings.json"
+    paired = WORK.parent / "paired" / "settings.json"
     while True:
         if deploy and paired.exists():
             from pipeline import paired_build
@@ -969,6 +976,24 @@ def watch(sv: str, interval: float, refine: bool, deploy: bool = True) -> None:
         time.sleep(interval)
 
 
+def check_only(sv: str | None) -> int:
+    """What an installed version must pass before it may publish (version_service.py). Loading this module has already
+    loaded the ones a build uses."""
+    from pipeline import history_files, paired_build
+    sv = sv or fpl_common.load_constants()["paths"]["saved_variables"]
+    problems = history_files.check(WORK)
+    paired = WORK.parent / "paired" / "settings.json"
+    try:
+        table_install.addon_dir(Path(sv))
+        code_revision()
+        if paired.exists():
+            paired_build.pairing(paired.read_bytes())
+    except (OSError, ValueError, KeyError) as exc:
+        problems.append(f"{type(exc).__name__}: {exc}")
+    print("\n".join(problems) or "The settings and the recorded history can be used.")
+    return 1 if problems else 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
@@ -977,7 +1002,11 @@ def main() -> None:
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     ap.add_argument("--no-cache", action="store_true", help="run every step, without reusing stored outputs")
+    ap.add_argument("--check", action="store_true",
+                    help="only say whether this code can use the PC's settings and recorded history; write nothing")
     args = ap.parse_args()
+    if args.check:
+        sys.exit(check_only(args.sv))
     global STEP_CACHE
     STEP_CACHE = not args.no_cache
     sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())

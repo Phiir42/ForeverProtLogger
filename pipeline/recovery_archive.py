@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 
 from pipeline import fpl_sv
+from pipeline import history_files
 
 ARCHIVE_NAME = "recovery-archive.json.xz"
 DAMAGED_NAME = "recovery-archive.damaged.json.xz"
@@ -43,18 +44,21 @@ def _valid(entry) -> bool:
 
 def read(file) -> dict:
     """{key: entry} from the archive file; entries that don't read back whole are left out. Raises DAMAGE on a damaged
-    file and OSError when it can't be read now."""
+    file and OSError when it can't be read now or a newer version wrote it."""
     file = Path(file)
     if not file.is_file():
         return {}
     with lzma.open(file, "rt", encoding="utf-8") as fh:
         data = json.load(fh)
+    if isinstance(data, dict) and isinstance(data.get("format"), int) and data["format"] > FORMAT:
+        raise history_files.HistoryError(f"{file.name} was written by a newer version (format {data['format']})")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("pulls"), dict):
         raise ValueError("not a recovery archive")
     return {k: v for k, v in data["pulls"].items() if isinstance(k, str) and _valid(v)}
 
 
 def _write(file: Path, pulls: dict) -> None:
+    history_files.guard(file, dict(format=FORMAT, pulls=pulls))
     file.parent.mkdir(parents=True, exist_ok=True)
     # Named per process: the background refresh and recovery_report.py may write the same archive.
     partial = file.with_name(f"{file.name}.{os.getpid()}.part")

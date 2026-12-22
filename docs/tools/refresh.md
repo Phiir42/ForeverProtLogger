@@ -18,7 +18,7 @@ Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the sam
 .venv\Scripts\python pipeline\fpl_refresh.py --watch
 ```
 
-`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, `--no-cache` runs every step instead of reusing stored outputs (below), and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers the hands-off service below, which runs `--watch`, as a scheduled task at logon, and `-Remove` deletes it.
+`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, `--check` only says whether the settings and recorded histories can be used, `--no-cache` runs every step instead of reusing stored outputs (below), and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers the hands-off service below, which runs `--watch`, as a scheduled task at logon, and `-Remove` deletes it.
 
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
@@ -35,13 +35,47 @@ above) to `inputs\auto\after-run.md`.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
 
-## Hands-off service (`fpl_service.py`)
+## Installed versions (`version_service.py`)
 
-The scheduled task from `tools\install-refresh-task.ps1` runs `pipeline\fpl_service.py` hidden from Windows logon, at below normal priority. It keeps `fpl_refresh.py --watch` running and starts it again if it stops; a watcher that stops within a minute of its start waits 1, 2, 4 and up to 30 minutes before the next start.
+The scheduled task from `tools\install-refresh-task.ps1` runs the PC service hidden from Windows logon, at below normal priority. The service runs from an installed version of the code and not from this checkout. Everything replaceable is in `%USERPROFILE%\CharacterExport-files\service`:
+
+| Path | Content |
+|---|---|
+| `versions\0007-1a2b3c4d5e6f\code` | a clone at one commit; `.data-home` in it names the folder with `inputs\` and `config\local.yaml` |
+| `versions\0007-1a2b3c4d5e6f\marks` | one small file for each thing that happened to the version: `ready`, `start-1` to `start-3`, `confirmed`, `rejected`, `resting`, `removed` |
+| `env\<key>-1` | a Python environment, shared by the versions with the same `requirements.lock` and Python |
+| `launcher\<hash>\service_launcher.py` | the script the task runs |
+| `repo.git`, `settings.json` | the service's own copy of the repository; the data folder, repository and branch |
+
+The recordings, histories, tables and logs stay in the checkout's `inputs\`.
+
+Every minute the running version fetches the branch. A new commit waits until every check named in `.github\required-checks.txt`, in the installed commit or the new one, has finished with success on GitHub and no other check failed. The service then clones the commit into a new version folder, finds or makes its environment and runs the installation tests that the new commit's `install_tests.py` chooses for the changed files. The tests get copies of the few recordings they read. The watcher and the game's tables are not touched meanwhile. When the tests fail, the version is marked `rejected` and its commit is not tried again. When something else fails (the network, a locked file, a test run stopped after 15 minutes), the service tries again with a new folder after 5 minutes and, after every third failure, after 4 hours. An installation that was cut short leaves a folder without a `ready` mark, which nothing uses.
+
+An environment is never changed after its last installation step. Its folder name comes from `requirements.lock`, the full Python version and the platform. One that is unfinished, damaged or made for another Python is left alone and another folder is filled.
+
+When a version is ready, the service asks the watcher to start no new build (`inputs\auto\update-waiting`), waits for the running one to end, stops the watcher and exits. The launcher starts the newest version. That version ends any service or watcher left running, takes `inputs\auto\service.lock`, checks that its files equal its commit, and runs `fpl_refresh.py --check`, which reads the settings and the recorded histories and writes nothing. Only then does it get its `confirmed` mark and write its name to `inputs\auto\publisher`. Tables, the addon, histories and paired files are written only by the version named there, so a version that was rejected or not confirmed changes nothing, and a build left over from another version stops before it writes. A checkout without `.data-home` may always publish; the refresh lock keeps it apart from the service.
+
+A version that fails three starts before it is confirmed gives way to the previous confirmed version and gets one more try every 4 hours. A confirmed version whose service fails three times in a row rests for 4 hours while the previous one runs. A start that gives no sign for 5 minutes is ended. The service keeps the code of the running version, of one earlier confirmed version and of newer ones that may still start.
+
+The recorded histories (`history_files.py` lists them with their format numbers) can hold sessions whose combat logs no longer exist. Code never overwrites a history that newer code wrote, and a version that starts keeps a copy in `inputs\auto\history-kept` of each history whose format differs from its own. Going back to the version before therefore continues with the last copy in its format, and when the newer version runs again it adds the sessions that only a kept copy holds. A change to a history's format needs a converter in `history_files.CONVERTERS`; a version without one is not confirmed.
+
+After a version starts, the service brings this checkout to the same commit with `git merge --ff-only`, and installs its `requirements.lock` into its `.venv` when that changed. It leaves the checkout alone when tracked files have local changes, git is at work in it, it has its own commits or it is not on a branch that follows the service's branch, and says so once in `service.log`. The service doesn't depend on this checkout's code or `.venv`.
+
+`version_service.py <service folder> --check` says whether a version could run now. Events go to `inputs\auto\service.log`, the watcher's output to `inputs\auto\watcher.log`, the latest update attempt to `inputs\auto\last-update.md`, and the launcher's choices to `launcher.log` in the service folder.
+
+## Preparing the service folder (`version_setup.py`)
+
+`install-refresh-task.ps1` runs `version_setup.py --home <checkout> --base <service folder>` before it changes the task. It writes the settings and the launcher, and makes a version from the checkout's commit with every installation test. `--no-update` (`install-refresh-task.ps1 -NoUpdate`) makes a service that installs no new commits. The script changes nothing outside the service folder.
+
+## Service in the checkout (`fpl_service.py`)
+
+A PC whose task was not moved to installed versions still runs this service. It updates the checkout itself.
+
+The task runs `pipeline\fpl_service.py`. It keeps `fpl_refresh.py --watch` running and starts it again if it stops; a watcher that stops within a minute of its start waits 1, 2, 4 and up to 30 minutes before the next start.
 
 Every minute the service fetches the checkout's upstream branch. When the branch has new commits that fast-forward the checkout, the tracked files have no local changes, and every check named in `.github\required-checks.txt`, in the installed commit or the new one, has finished with success on GitHub with no other check failed (read from the GitHub API, first without a login and, when the repository is private, with `FPL_GITHUB_TOKEN` or the credential git uses for github.com, and with the certificate checked by the operating system's verifier through `truststore`, which on Windows fetches a trusted root the PC has not installed yet; while a check is missing, runs, fails or can't be read the service waits and says why in `service.log`), it takes them, installs `requirements.lock` with `--require-hashes` if it or either range file changed, and runs the installation tests selected by `fpl_service.tests_for`. Documentation, CI and tests get deployment, load order, table format and required check tests. Addon changes run the addon mock tests. Pairing and service changes run service and exchange tests. Listed after-run scripts run the report tests. Possible score inputs, dependency changes and unknown paths keep the full local checks including a score build on the PC's recordings. If the install or a test fails it moves the checkout back, removes the packages the install added and installs the checkout's own `requirements.lock` again with `--require-hashes`. When the tests failed it doesn't try that commit again; the next new commit is tried. When the fast-forward or the install failed, or the test run hit its time limit, the cause may be outside the commit, so it tries the same commit again 5 minutes later, up to 3 times in all, before it waits for a newer one. It then compares the installed addon with the checkout's files and runs `tools\deploy.ps1` when one differs; a deploy that fails is tried again at each check and written to `service.log` once until its message changes. The fetch runs before the service takes the checkout lock, so it never delays a build. When the update changed the table code (`pipeline\`, `model\` or `config\`, or the requirements) it restarts the watcher on the new code; the watcher's saved state names the code it built the tables with, so a new table revision rebuilds them from the current save. [Paired builds](../paired-builds.md) can run just the reports when only report scripts changed. Other updates (the addon, docs, tests, tools) leave the watcher and its tables alone. All of this also happens while the game runs: the client reads the addon's files, its `.toc` and any new file included, at each `/reload`, so the next `/reload` loads the update. A running build is never stopped for an update. An update outside the table code goes in beside it. One that changes the table code waits: the service writes `inputs\auto\update-waiting` (ignored after 10 minutes, so a stopped service can't block builds), the watcher starts no new build while it is there, and the update goes in within 30 s of the build's end; the watcher then rebuilds on the new code. The task's process only supervises: it runs the service as a child process (`fpl_service.py --child`) and starts it again at once when an update changed the service's own code (`SERVICE_CODE`: `fpl_service.py`, `build_revision.py`, `child_process.py`, `checkout_lock.py`, `table_install.py`, `game_paths.py`, `generated.py`, `service_health.py`, `_paths.py`), or after a minute when it stopped for another reason. The child ends any service and watcher an earlier supervisor left running (`service.pid`, `watcher.pid`), so stopping and starting the task needs no clean-up. A `deploy.ps1` that reports success while the installed addon still differs counts as a failed deploy. Renames of generated files are tried again for up to 3 s when Windows refuses them with an access or sharing error (`generated.replace`), which covers a table rollback while a virus scanner or the game has the file open.
 
-`--no-update` keeps the watcher running and leaves the code and the installed addon alone (`install-refresh-task.ps1 -NoUpdate`). Events go to `inputs\auto\service.log`, the watcher's own output to `inputs\auto\watcher.log`, and the latest update attempt, with the tail of any failed test run, to `inputs\auto\last-update.md`. A fetch that needs a password fails instead of waiting for one, so git must have stored credentials for the remote.
+`--no-update` keeps the watcher running and leaves the code and the installed addon alone. Events go to `inputs\auto\service.log`, the watcher's own output to `inputs\auto\watcher.log`, and the latest update attempt, with the tail of any failed test run, to `inputs\auto\last-update.md`. A fetch that needs a password fails instead of waiting for one, so git must have stored credentials for the remote.
 
 Every 15 minutes the service runs `tools\usage_meter.py record` without a model turn. It writes private
 Claude and Codex readings to `inputs\auto\usage\readings.jsonl` and `today.json`. The PC pause file
@@ -154,10 +188,17 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 .\.venv\Scripts\python.exe pipeline\fpl_refresh.py            # once
 .\.venv\Scripts\python.exe pipeline\fpl_refresh.py --watch    # after every save (/reload or logout)
 .\tools\install-refresh-task.ps1                               # service at every Windows logon, hidden
+.\tools\install-refresh-task.ps1 -Rollback                     # the task from before the installed versions
 .\tools\install-refresh-task.ps1 -Remove
 ```
 
+On an existing task the installer changes only the action. It first makes and tests a version while the present service
+goes on, then waits for a running build, stops the old service and starts the new one. When the new service is not
+confirmed and running within `-WaitSeconds` (400), the previous task is put back and started. The task from before the
+installed versions stays in `previous-task.xml` in the service folder. Run the installer again after a change to
+`pipeline\service_launcher.py`: the service doesn't replace its launcher.
+
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
-next `/reload`. The scripts run from this checkout. The service keeps it at the newest commit of its upstream branch (see [hands-off service](#hands-off-service-fpl_servicepy)).
+next `/reload`. The service runs its own [installed version](#installed-versions-version_servicepy) of the scripts and keeps this checkout at the same commit.
 
 The simulator trials of the score build and the rotation comparison (`live_encounters.measure`) run on a pool of worker processes (`pipeline/sim_pool.py`), one fewer than the CPUs and at most 8. Set `FPL_SIM_WORKERS` to change the number; `FPL_SIM_WORKERS=1` runs them in the build's own process. The results are the same for any number of workers.

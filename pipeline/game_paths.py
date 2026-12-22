@@ -9,13 +9,15 @@ game elsewhere, or with more than one account, writes the paths it needs to conf
       forever_root: "D:/Games/World of Warcraft/_forever_"
       saved_variables: "D:/Games/World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua"
 
-This module imports nothing from the checkout, so the service and every script can use it."""
+This module imports only locations.py from the checkout, so the service and every script can use it."""
 from pathlib import Path
 
 import yaml
 
+from pipeline import locations
+
 CONFIG = Path(__file__).resolve().parent.parent / "config"
-LOCAL = CONFIG / "local.yaml"
+LOCAL = locations.LOCAL
 SV_NAME = "ForeverProtLogger.lua"
 
 
@@ -26,6 +28,13 @@ def local_settings(path: Path = LOCAL) -> dict:
             return yaml.safe_load(fh) or {}
     except FileNotFoundError:
         return {}
+
+
+def workers() -> int | None:
+    """This PC's limit on worker processes, `compute: {workers: 4}` in config/local.yaml, or None without one."""
+    compute = local_settings(LOCAL).get("compute")
+    count = compute.get("workers") if isinstance(compute, dict) else None
+    return count if isinstance(count, int) and count >= 1 else None
 
 
 def saved_variables_file(root: Path, character: dict | None = None) -> Path:

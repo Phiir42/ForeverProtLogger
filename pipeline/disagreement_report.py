@@ -17,6 +17,7 @@ import time
 import traceback
 from collections import Counter, defaultdict
 from pathlib import Path
+from pipeline import locations
 from pipeline import carried_runs
 from pipeline import fpl_common
 from pipeline import fpl_sv
@@ -28,7 +29,7 @@ from pipeline.generated import write_atomic
 from pipeline.replay_experiment import load_orders
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 REPORT = "disagreements.md"
 STATE = "state.json"            # retry counts and runs without a replayable pull, beside the run files
 RUNS = 20                 # trials per replay, as run_predictions.RUNS

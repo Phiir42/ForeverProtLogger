@@ -4,32 +4,35 @@ param(
     [string]$ScoreData,
     [string]$RotationData,
     [string]$AdviceData,
-    [string]$RunReviewData
+    [string]$RunReviewData,
+    # The folder with the generated tables: an installed version of the code keeps them elsewhere (pipeline\locations.py).
+    [string]$Inputs
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+if (-not $Inputs) { $Inputs = Join-Path $repo 'inputs' }
 if ($PSBoundParameters.ContainsKey('ScoreData')) {
     if (-not (Test-Path -LiteralPath $ScoreData -PathType Leaf)) { throw "Score file does not exist: $ScoreData" }
 } else {
-    $ScoreData = Join-Path (Join-Path $repo 'inputs') 'ItemScoreData.lua'
+    $ScoreData = Join-Path $Inputs 'ItemScoreData.lua'
 }
 if ($PSBoundParameters.ContainsKey('RotationData')) {
     if (-not (Test-Path -LiteralPath $RotationData -PathType Leaf)) { throw "Rotation file does not exist: $RotationData" }
 } else {
-    $RotationData = Join-Path (Join-Path $repo 'inputs') 'RotationData.lua'
+    $RotationData = Join-Path $Inputs 'RotationData.lua'
 }
 if ($PSBoundParameters.ContainsKey('AdviceData')) {
     if (-not (Test-Path -LiteralPath $AdviceData -PathType Leaf)) { throw "Advice file does not exist: $AdviceData" }
 } else {
-    $AdviceData = Join-Path (Join-Path $repo 'inputs') 'AdviceData.lua'
+    $AdviceData = Join-Path $Inputs 'AdviceData.lua'
 }
 if ($PSBoundParameters.ContainsKey('RunReviewData')) {
     if (-not (Test-Path -LiteralPath $RunReviewData -PathType Leaf)) { throw "Review file does not exist: $RunReviewData" }
 } else {
-    $RunReviewData = Join-Path (Join-Path $repo 'inputs') 'RunReviewData.lua'
+    $RunReviewData = Join-Path $Inputs 'RunReviewData.lua'
 }
 # The PC service's health for the game (pipeline/service_health.py); the service and the watcher rewrite it.
-$HealthData = Join-Path (Join-Path $repo 'inputs') 'ServiceHealthData.lua'
+$HealthData = Join-Path $Inputs 'ServiceHealthData.lua'
 $null = New-Item -ItemType Directory -Force -Path $Destination
 $sourceDir = Join-Path (Join-Path $repo 'addon') 'ForeverProtLogger'
 $manifestName = 'ForeverProtLogger.toc'

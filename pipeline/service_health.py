@@ -17,7 +17,7 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import generated, table_install
+from pipeline import generated, locations, table_install
 
 FILE = "ServiceHealthData.lua"
 NAME = "FPLServiceHealth"
@@ -70,6 +70,8 @@ def write_part(work: Path, part: str, value: dict) -> None:
 
 def render(work: Path, sv: str | Path | None, now: float | None = None) -> None:
     """Write ServiceHealthData.lua into inputs/ and, when the installed .toc loads it, into the installed addon."""
+    if not locations.publisher():
+        return
     now = time.time() if now is None else now
     text = generated.table_file(NAME, "pipeline/service_health.py", table(work, now))
     try:

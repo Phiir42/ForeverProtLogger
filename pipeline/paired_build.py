@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, fpl_logs, table_install
+from pipeline import build_revision, fpl_logs, locations, table_install
 from pipeline.generated import write_atomic
 
 
@@ -356,7 +356,7 @@ def stage(box, files, root):
     return work
 
 
-def checkout(root, sandbox):
+def checkout(code, sandbox):
     """Copy only the installed revision's build code, never executable files from the shared folder."""
     import zipfile
 
@@ -364,7 +364,7 @@ def checkout(root, sandbox):
     with tempfile.TemporaryDirectory(dir=sandbox) as temp:
         archive = Path(temp) / "source.zip"
         subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), "HEAD", "pipeline", "model",
-                        "config", "addon"], cwd=root, check=True, capture_output=True, stdin=subprocess.DEVNULL,
+                        "config", "addon"], cwd=code, check=True, capture_output=True, stdin=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         with zipfile.ZipFile(archive) as files:
             # Report deletions share a cache directory with the preceding revision.
@@ -410,7 +410,7 @@ def build_dir(root, request):
 def build(box, request, root, workers, verify):
     sandbox = build_dir(root, request)
     (sandbox / "job.txt").unlink(missing_ok=True)
-    checkout(root, sandbox)
+    checkout(locations.CODE, sandbox)     # root holds the data; the code that runs may be elsewhere
     work = stage(box, request["files"], sandbox)
     absorb_recovery(root, work)
     configure_paths(sandbox, work)
@@ -581,22 +581,29 @@ def builder_tick(box, identity, root, workers, verify):
     return "Build complete"
 
 
+def pairing(raw):
+    """The settings and key in settings.json's bytes. ValueError or KeyError when this PC can't use them."""
+    settings = json.loads(raw)
+    key = bytes.fromhex(settings["key"])
+    if len(key) != 32:
+        raise ValueError("Pairing requires a 32-byte key")
+    role = settings["role"]
+    if role not in ("player", "builder") or settings["player"] == settings["builder"]:
+        raise ValueError("Invalid paired roles")
+    if settings[role].casefold() != os.environ["COMPUTERNAME"].casefold():
+        raise ValueError("Wrong PC for this role")
+    return settings, key
+
+
 def watch(config, interval, code_revision):
     import time
 
     from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 
     raw = config.read_bytes()
-    settings = json.loads(raw)
-    key = bytes.fromhex(settings["key"])
-    if len(key) != 32:
-        raise ValueError("Pairing requires a 32-byte key")
+    settings, key = pairing(raw)
     box = Exchange(Path(settings["folder"]), key)
     role = settings["role"]
-    if role not in ("player", "builder") or settings["player"] == settings["builder"]:
-        raise ValueError("Invalid paired roles")
-    if settings[role].casefold() != os.environ["COMPUTERNAME"].casefold():
-        raise ValueError("Wrong PC for this role")
     root = config.parents[2]
     work = root / "inputs" / "auto"
     status = work / "paired-status.txt"
@@ -605,12 +612,15 @@ def watch(config, interval, code_revision):
     while config.exists() and config.read_bytes() == raw:
         try:
             with checkout_lock(work):
+                if not locations.publisher():
+                    raise RefreshBusy("Another installed version runs the paired build")
                 code = code_revision()
                 if not code or builds_held(work):
                     raise RefreshBusy("Waiting for code update")
                 identity = dict(player=settings["player"], builder=settings["builder"], code=code)
 
                 def verify():
+                    locations.require_publisher()
                     if config.read_bytes() != raw or code_revision() != code or builds_held(work):
                         raise OSError("Pairing or build revision changed")
 

@@ -43,6 +43,8 @@ from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import game_paths
+from pipeline import locations
 from pipeline import live_encounters as le
 from pipeline import replay_experiment as rx
 from pipeline import switch_trials as st
@@ -61,7 +63,7 @@ RUNS = 20
 Orders = dict[str, dict[str, tuple[tuple[str, ...], bool]]]
 Row = dict[str, Any]
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 
 
 def with_order(orders: Orders, key: str, order: tuple[str, ...], reserve: bool) -> Orders:
@@ -218,7 +220,7 @@ def play_logs(template: Path, sv: Path | None, history: Path, logs: list[Path], 
     """The rows of every run in `logs`, one worker process per log."""
     jobs = [(str(template), str(sv) if sv else None, str(history), str(log), str(rotation_data), runs, 0, zones,
              fresh, level) for log in logs]
-    workers = workers or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
+    workers = workers or game_paths.workers() or max(1, min(len(jobs), (os.cpu_count() or 2) - 1))
     if workers == 1:
         return [r for job in jobs for r in log_job(job)]
     with multiprocessing.Pool(min(workers, len(jobs))) as pool:
@@ -236,11 +238,12 @@ def picks(rows: list[Row], level: int) -> dict[str, dict[str, Any]]:
 
 
 def digest(paths: list[Path], extra: object) -> str:
-    """A key of the files' contents (logs by size and modification time) and `extra`."""
+    """A key of the files' contents (combat logs by size and modification time) and `extra`. The code's own .txt files
+    are read: each installed version has its own copies with new times."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for path in paths:
         path = Path(path)
-        if path.suffix == ".txt":
+        if path.suffix == ".txt" and not path.is_relative_to(ROOT / "config"):
             st = path.stat()
             h.update(f"{path.name}:{st.st_size}:{st.st_mtime_ns}".encode())
         else:

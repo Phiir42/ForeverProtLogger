@@ -25,6 +25,7 @@ import argparse
 from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from model import model_modes
@@ -47,7 +48,7 @@ def main():
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
     ap.add_argument("--swing-check", action="store_true", help="also replay with recorded enemy outcomes in --validate")
     ap.add_argument("--weapon-check", action="store_true", help="also replay without using observed white hit sizes")
-    ap.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
+    ap.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json",
                     help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
                     help="play the recorded pulls with every priority order and pick one per encounter group")

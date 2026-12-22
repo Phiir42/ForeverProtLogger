@@ -7,6 +7,7 @@ from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import score_tables as gear
 from pipeline.event_replays import comparison, utility_timing
 from pipeline import event_report
@@ -171,7 +172,7 @@ def main() -> None:
     parser.add_argument("--reference-inputs", type=Path, help="Matching export of the original combat-level character")
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--logs", nargs="+")
-    parser.add_argument("--report", type=Path, default=gear.ROOT / "inputs" / "rotation-comparison.md")
+    parser.add_argument("--report", type=Path, default=locations.INPUTS / "rotation-comparison.md")
     parser.add_argument("--json", type=Path, help="Write every proposed and recorded cast with its timestamp")
     parser.add_argument("--refine", action="store_true", help="Double the number of paired event trials")
     parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")

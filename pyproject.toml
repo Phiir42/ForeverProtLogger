@@ -53,15 +53,22 @@ module = [
     "pipeline.fpl_refresh",
     "pipeline.fpl_service",
     "pipeline.game_paths",
+    "pipeline.history_files",
+    "pipeline.install_tests",
+    "pipeline.locations",
     "pipeline.generated",
     "pipeline.lua_data",
     "pipeline.refresh_types",
     "pipeline.rotation_report",
     "pipeline.run_orders",
+    "pipeline.service_launcher",
     "pipeline.snapshot_archive",
     "pipeline.step_cache",
     "pipeline.step_trace",
     "pipeline.table_install",
+    "pipeline.version_service",
+    "pipeline.version_setup",
+    "pipeline.versions",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

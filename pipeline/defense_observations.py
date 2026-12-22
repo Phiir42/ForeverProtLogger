@@ -7,6 +7,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+from pipeline import locations
+from pipeline import history_files
 from pipeline.generated import write_atomic
 from pipeline import fpl_logs
 from model import item_effects
@@ -17,7 +19,7 @@ from pipeline import redoubt_observations
 from pipeline import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
-ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+ROOT = locations.WORK
 CACHE_VERSION = 7
 # 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
 # blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
@@ -630,6 +632,6 @@ def refresh(cfg, root=ROOT):
                 legacy.pop(date, None)
     counts, rows = summarize(sessions)
     state = dict(guid=guid, version=CACHE_VERSION, sessions=sessions, counts=counts, legacy_sessions=legacy)
-    write_atomic(root / "defense.json", json.dumps(state, indent=2) + "\n")
+    history_files.write_json(root / "defense.json", state, json.dumps(state, indent=2) + "\n")
     write_atomic(root / "defense-validation.md", report(counts, rows, len(legacy)))
     return state

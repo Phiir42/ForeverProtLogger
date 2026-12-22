@@ -1,36 +1,160 @@
-# Registers (or with -Remove, deletes) a Windows scheduled task, for the current user only, that runs
-# pipeline\fpl_service.py hidden from logon. The service keeps pipeline\fpl_refresh.py --watch running, which
-# rebuilds the gear scores, rotation orders and advice after each game save (/reload or logout) and installs them
-# for the next /reload. Every minute it also pulls new commits of this checkout's branch, runs the fast tests,
-# deploys the addon when the installed copy differs, and rebuilds the tables on the new code; the next /reload loads them.
-# -NoUpdate keeps the watcher but leaves the code and the installed addon alone.
-# Running it again replaces the task and restarts it on this checkout's code.
-param([switch]$Remove, [switch]$NoUpdate)
+# Registers a Windows scheduled task, for the current user only, that runs the PC service hidden from logon. The service
+# keeps pipeline\fpl_refresh.py --watch running, which rebuilds the gear scores, rotation orders and advice after each
+# game save (/reload or logout) and installs them for the next /reload. It installs each new commit of this checkout's
+# branch as a separate version, tests it there and only then runs it (docs\tools\refresh.md).
+#
+# pipeline\version_setup.py first makes and tests a version from this checkout's commit while the present service goes on.
+# An existing task keeps its triggers, settings and account; only its action changes. If the new service doesn't come up,
+# the previous task comes back and is started. Run this again after a change to pipeline\service_launcher.py.
+#   -NoUpdate   keep the watcher but install no new commits
+#   -Rollback   put back the task from before the versions were first installed
+#   -Remove     delete the task
+# The other parameters are for trying this on a separate task and checkout.
+param([switch]$Remove, [switch]$NoUpdate, [switch]$Rollback, [string]$Name = 'ForeverProtLogger refresh',
+      [string]$Repo = (Split-Path -Parent $PSScriptRoot),
+      # Not under AppData: a program installed as a Windows app package can be given a private copy of that folder.
+      [string]$ServiceDir = (Join-Path $env:USERPROFILE 'CharacterExport-files\service'), [int]$WaitSeconds = 400,
+      [int]$SteadySeconds = 10, [int]$LockSeconds = 20)
 $ErrorActionPreference = 'Stop'
-$name = 'ForeverProtLogger refresh'
+$previousFile = Join-Path $ServiceDir 'previous-task.xml'
+$work = Join-Path $Repo 'inputs\auto'
+$pidFile = Join-Path $work 'service.pid'
+
+# Locks byte 0 of the file that pipeline\checkout_lock.py locks, so no table build runs or begins while the service
+# changes. The running service takes it for a few seconds at each check. Disposing of the returned file ends the lock.
+function Lock-Checkout {
+    $null = New-Item -ItemType Directory -Force -Path $work
+    $file = [IO.File]::Open((Join-Path $work 'refresh.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+    for ($i = 0; ; $i++) {
+        try { $file.Lock(0, 1); return $file } catch {
+            if ($i -ge $LockSeconds) {
+                $file.Dispose()
+                throw 'A table build or a code update is running. The task was not changed; try again later.'
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+}
+
+# Stops the task and the service and watcher it started, which ending a task leaves running.
+function Stop-Refresh {
+    if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+        # IgnoreNew drops a start while the old instance is still ending.
+        for ($i = 0; $i -lt 30 -and (Get-ScheduledTask -TaskName $Name).State -eq 'Running'; $i++) { Start-Sleep -Seconds 1 }
+    }
+    foreach ($left in 'service.pid', 'watcher.pid') {
+        $id = "$(Get-Content -LiteralPath (Join-Path $work $left) -ErrorAction SilentlyContinue)"     # "" with no file
+        if ($id -notmatch '^\d+$') { continue }
+        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $process -or $process.ProcessName -notmatch '^python') { continue }
+        if ($env:OS -eq 'Windows_NT') { taskkill.exe /PID $id /T /F | Out-Null } else { Stop-Process -Id $id -Force }
+    }
+}
+
+# Starts the task and returns whether its service came up and stayed. $signal is the file in which the service writes its
+# process number once it runs: a version's service writes "up" in the service folder after the version is confirmed.
+function Start-Refresh([string]$signal) {
+    $from = (Get-Date).ToUniversalTime()
+    Start-ScheduledTask -TaskName $Name
+    $end = $from.AddSeconds($WaitSeconds)
+    $seen = $null
+    while ((Get-Date).ToUniversalTime() -lt $end) {
+        Start-Sleep -Seconds 1
+        $file = Get-Item -LiteralPath $signal -ErrorAction SilentlyContinue
+        if (-not $file -or $file.LastWriteTimeUtc -lt $from) { continue }
+        $id = "$(Get-Content -LiteralPath $signal -ErrorAction SilentlyContinue)"
+        if ($id -notmatch '^\d+$' -or -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { $seen = $null; continue }
+        if ((Get-ScheduledTask -TaskName $Name).State -ne 'Running') { $seen = $null; continue }
+        if ($seen -ne $id) { $seen = $id; $since = Get-Date }
+        elseif (((Get-Date) - $since).TotalSeconds -ge $SteadySeconds) { return $true }
+    }
+    return $false
+}
+
+function Get-Signal([string]$xml) {
+    if ($xml -match 'service_launcher\.py') { return (Join-Path $ServiceDir 'up') }
+    return $pidFile
+}
+
+# A checkout's own code may always publish. With the name of a version left in this file, a build of that version could
+# still publish beside it.
+function Remove-Publisher { Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue }
+
+$existing = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
 if ($Remove) {
-    Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $name -Confirm:$false
-    Write-Output "Removed the scheduled task '$name'."
+    Stop-Refresh
+    Unregister-ScheduledTask -TaskName $Name -Confirm:$false
+    Remove-Publisher
+    Write-Output "Removed the scheduled task '$Name'."
     return
 }
-$repo = Split-Path -Parent $PSScriptRoot
-$pythonw = Join-Path $repo '.venv\Scripts\pythonw.exe'
-if (-not (Test-Path -LiteralPath $pythonw)) { throw "No virtual environment Python at $pythonw (see tests\README.md)" }
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH; the service needs it to update the checkout.' }
-$arguments = '"' + (Join-Path $repo 'pipeline\fpl_service.py') + '"'
-if ($NoUpdate) { $arguments += ' --no-update' }
-$action = New-ScheduledTaskAction -Execute $pythonw -Argument $arguments -WorkingDirectory $repo
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-# Priority 7 is below normal, so builds yield the CPU to the game. A service that crashes is started again.
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 7 `
-    -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 5) -StartWhenAvailable
-Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings `
-    -Description 'Keeps the FPL refresh running and the checkout and addon up to date.' -Force | Out-Null
-Start-ScheduledTask -TaskName $name
-Start-Sleep -Seconds 5
-$state = (Get-ScheduledTask -TaskName $name).State
-Write-Output "Registered and started '$name' (state: $state)."
+if ($Rollback) {
+    if (-not (Test-Path -LiteralPath $previousFile)) { throw "No earlier task is saved at $previousFile. Nothing was changed." }
+    $newXml = [IO.File]::ReadAllText($previousFile)
+    $change = { Register-ScheduledTask -TaskName $Name -Xml $newXml -Force }
+    $signal = Get-Signal $newXml
+    $done = "Put back the earlier task '$Name' and started it."
+} else {
+    $python = Join-Path $Repo '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $python)) { throw "No virtual environment Python at $python (see tests\README.md)" }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH; the service needs it.' }
+    $setup = @((Join-Path $Repo 'pipeline\version_setup.py'), '--home', $Repo, '--base', $ServiceDir)
+    if ($NoUpdate) { $setup += '--no-update' }
+    $said = @(& $python @setup)
+    if ($LASTEXITCODE -ne 0) { throw 'No version could be prepared. The task was not changed.' }
+    $ready = $said[-1] | ConvertFrom-Json
+    $said | Select-Object -SkipLast 1
+    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-I "' + $ready.launcher + '" "' + $ServiceDir + '"') `
+        -WorkingDirectory $ServiceDir
+    $change = {
+        if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action }
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+        # Priority 7 is below normal, so builds yield the CPU to the game. A service that crashes is started again.
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 7 `
+            -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 5) -StartWhenAvailable
+        Register-ScheduledTask -TaskName $Name -Action $action -Trigger $trigger -Settings $settings `
+            -Description 'Keeps the FPL refresh running and the installed version and addon up to date.'
+    }
+    $signal = Join-Path $ServiceDir 'up'
+    $done = "Started '$Name' with version $($ready.version)."
+}
+# Held until the old service has ended, so no build is cut short by the change.
+$lock = Lock-Checkout
+try {
+    $state = Get-Content -Raw -LiteralPath (Join-Path $work 'update-state.json') -ErrorAction SilentlyContinue
+    if (-not $Rollback -and $state -match '"move_back_to"') {
+        throw 'The present service could not undo a failed update. The task was not changed; see inputs\auto\last-update.md.'
+    }
+    $oldXml = if ($existing) { Export-ScheduledTask -TaskName $Name } else { $null }
+    if ($oldXml -and -not $Rollback -and $oldXml -notmatch 'service_launcher\.py') {
+        [IO.File]::WriteAllText($previousFile, $oldXml, [Text.Encoding]::Unicode)
+    }
+    Stop-Refresh
+    if ($Rollback) { Remove-Publisher }
+} finally {
+    $lock.Dispose()
+}
+
+$started = $false
+$problem = 'its service did not start'
+try {
+    & $change | Out-Null
+    $started = Start-Refresh $signal
+} catch {
+    $problem = "$_"
+}
+if (-not $started) {
+    if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
+    Stop-Refresh
+    if ("$oldXml" -notmatch 'service_launcher\.py') { Remove-Publisher }
+    Register-ScheduledTask -TaskName $Name -Xml $oldXml -Force | Out-Null
+    $back = if (Start-Refresh (Get-Signal $oldXml)) { 'is running again' } else { 'is registered again but its service did not start' }
+    throw "The new task did not work ($problem). The previous task $back. See $work\service.log."
+}
+Write-Output $done
+if (-not $Rollback -and (Test-Path -LiteralPath $previousFile)) {
+    Write-Output 'The task from before the versions is saved; -Rollback puts it back.'
+}
 Write-Output 'Events: inputs\auto\service.log. Tables: inputs\auto\last-refresh.md. Code updates: inputs\auto\last-update.md.'

@@ -9,6 +9,7 @@ import time
 import traceback
 
 from model import model_modes
+from pipeline import locations
 from pipeline.generated import write_atomic
 from pipeline import fpl_common
 from pipeline import fpl_sv
@@ -19,7 +20,7 @@ from pipeline import run_review
 from pipeline.replay_experiment import load_orders
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 MIN_RUN_PULLS = 10         # fewer pulls give no band with hr.MIN_PULLS own pulls; a judgement
 SETTLE_S = 1800            # a run is finished this long after its last pull; run_windows.RUN_GAP_S is 3600
 FIRST_LOOKBACK_S = 86400   # on the first start, runs finished up to this long ago are reported

@@ -5,6 +5,7 @@ import sys
 import yaml
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import gear_payload
@@ -15,7 +16,7 @@ from pipeline.generated import table_file, write_atomic
 from pipeline.recordings import item_key, match_recordings
 from model import model_modes
 from pipeline import rotation_observations
-from pipeline.score_tables import ROOT, build, gear_inputs, history_argument
+from pipeline.score_tables import build, gear_inputs, history_argument
 from model.run_rejected import EXIT_STATUS, RunRejected
 
 
@@ -25,7 +26,7 @@ def main() -> None:
     parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
     parser.add_argument("--sv", type=Path, help="Override the export's SavedVariables path")
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
-    parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
+    parser.add_argument("--out", type=Path, default=locations.INPUTS / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
     parser.add_argument("--rate-only", action="store_true",
                         help="Use analytical stat weights instead of event measurements")

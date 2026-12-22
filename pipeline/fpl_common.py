@@ -6,6 +6,7 @@ from typing import overload
 
 import yaml
 
+from pipeline import locations
 from pipeline import combatlog_lines
 from model import conditions
 from model import paladin_mods
@@ -99,7 +100,7 @@ def load_constants(path: str | None = None) -> dict:
     return consts
 
 
-ABILITY_MODS = os.path.join(REPO, "inputs", "auto", "ability-modifiers.json")
+ABILITY_MODS = str(locations.WORK / "ability-modifiers.json")
 
 
 def load_ability_mods(path: str = ABILITY_MODS) -> None:
@@ -115,7 +116,7 @@ def load_ability_mods(path: str = ABILITY_MODS) -> None:
 load_ability_mods()
 
 
-CONDITIONS = os.path.join(REPO, "inputs", "auto", "conditions-on-you.json")
+CONDITIONS = str(locations.WORK / "conditions-on-you.json")
 
 
 def load_conditions(path: str = CONDITIONS) -> None:

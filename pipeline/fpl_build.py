@@ -13,13 +13,14 @@ import statistics
 import sys
 from typing import cast
 
+from pipeline import locations
 from pipeline.fpl_buffs import UnknownBuffs, classify_auras
 from pipeline.fpl_char import (
     RES_SCHOOLS, block_value_check, buff_independent, char_recorded, inspiration_reference,
     resistances_in_pulls, unread_aura_evidence,
 )
 from pipeline.fpl_common import (
-    EXPORT_SCHEMA, MODEL_PATH, REPO, SECTIONS, STAT_NAMES, NoPulls, RejectedRun, Stop, V, load_constants, rnd,
+    EXPORT_SCHEMA, MODEL_PATH, SECTIONS, STAT_NAMES, NoPulls, RejectedRun, Stop, V, load_constants, rnd,
 )
 from pipeline.fpl_fits import measure_conversions, tooltip_series
 from pipeline.fpl_items import items_section, main_hand, ratings_table, spell_text, spellbook, talents
@@ -665,7 +666,7 @@ def run(args):
         print(f"fpl_export: {e}", file=sys.stderr)
         return run_rejected.EXIT_STATUS if isinstance(e, RejectedRun) else 2
     if not args.no_write:
-        path = args.out or os.path.join(REPO, consts["paths"]["inputs_dir"],
+        path = args.out or os.path.join(locations.HOME, consts["paths"]["inputs_dir"],
                                         consts["export"]["output"].format(date=dt.date.today().isoformat()))
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:

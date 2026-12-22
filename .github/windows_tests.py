@@ -1,11 +1,12 @@
-"""Overlap the two isolated Git integration classes with the rest of Windows discovery in CI."""
+"""Overlap the isolated Git integration classes with the rest of Windows discovery in CI."""
 import argparse
 import subprocess
 import sys
 import unittest
 
 
-GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript")
+GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript", "test_version_faults.Faults",
+               "test_versions.Install", "test_version_service.Checkout")
 
 
 def cases(suite):

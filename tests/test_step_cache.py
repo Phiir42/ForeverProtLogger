@@ -1,6 +1,7 @@
 """pipeline/step_cache.py and step_trace.py through fpl_refresh.step: a step whose recorded inputs are unchanged is
 reused with identical outputs; a changed input file, imported module, listed folder or checked path runs it
 again; a script that starts a process is not stored. The scripts are small stand-ins run as real processes."""
+import os
 import shutil
 import tempfile
 import textwrap
@@ -122,6 +123,50 @@ class StepCache(unittest.TestCase):
             self.run_step()
         self.assertEqual(len(list((self.cache_dir / "entries").glob("gear_plan.py-*.json"))), step_cache.KEEP)
         self.assertEqual(len(list((self.cache_dir / "blobs").iterdir())), 2 * step_cache.KEEP)
+
+    def test_a_version_never_reuses_the_output_of_another_versions_code(self):
+        """Each installed version of the code has its own folder and the old ones stay on disk, unchanged."""
+        def version(name, word):
+            folder = self.tmp / "versions" / name / "code"
+            shutil.copytree(self.code, folder / "pipeline")
+            (folder / "pipeline" / "helper.py").write_text(f"WORD = '{word}'\n")
+            return folder
+
+        def run(folder):
+            build = self.tmp / ".build"
+            build.mkdir()
+            cache = step_cache.StepCache(self.tmp / "home" / "inputs" / "auto" / "step-cache", build, folder)
+            log = []
+            out = build / "plan.md"
+            self.assertTrue(fr.step(log, folder / "pipeline" / "gear_plan.py", "--inputs", self.inputs, "--out", out,
+                                    cache=cache), log)
+            cache.close()
+            text = out.read_text()
+            shutil.rmtree(build)
+            return "reused" in log[-1], text
+        old, new, same = version("1", "one"), version("2", "two"), version("3", "two")
+        self.assertEqual(run(old), (False, "export onea.txtno flag"))
+        self.assertEqual(run(new), (False, "export twoa.txtno flag"))
+        self.assertEqual(run(same), (True, "export twoa.txtno flag"))       # only the folder and the times differ
+        self.assertEqual(run(old), (False, "export onea.txtno flag"))       # going back
+        shutil.rmtree(old)
+        self.assertEqual(run(new)[1], "export twoa.txtno flag")
+
+    def test_a_checked_code_file_is_compared_by_its_contents(self):
+        folders = [self.tmp / name for name in "ab"]
+        for folder in folders:
+            folder.mkdir()
+            (folder / "rates.yaml").write_text("x: 1")
+        os.utime(folders[1] / "rates.yaml", (1, 1))
+        a, b = (step_cache.StepCache(self.tmp / "home" / "inputs" / "auto" / "cache", self.tmp / "build", f)
+                for f in folders)
+        path = str(folders[0] / "rates.yaml")
+        info = os.stat(path)
+        state = a.recorded(path, [info.st_size, info.st_mtime_ns])
+        self.assertEqual(b.checked(b.real(a.norm(path))), state)
+        (folders[1] / "rates.yaml").write_text("x: 2")
+        self.assertNotEqual(b.checked(b.real(a.norm(path))), state)
+        self.assertEqual(a.recorded(path, [info.st_size, 5]), [info.st_size, 5])      # changed since it was checked
 
 
 if __name__ == "__main__":

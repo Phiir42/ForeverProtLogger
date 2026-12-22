@@ -8,7 +8,10 @@ stored files are written back instead of running the script. A changed module, s
 file makes the step run again. The outputs are the ones the script wrote, so they are byte-identical to a new run
 of a deterministic script.
 
-The build folder's random name is stored as <BUILD>, so a later build's folder matches. Step outputs are written to
+The build folder's random name is stored as <BUILD>, so a later build's folder matches. The folder of the running code
+is stored as <CODE>: each installed version has its own (versions.py), so an entry always compares the files of the code
+that runs now, never those of the version that wrote it. A code file the script only checked is compared by its
+contents, because each version's copies have new times. Step outputs are written to
 <name>.<uuid>.part<ext> files (fpl_refresh.part_outputs); they are stored under their final names.
 """
 import functools
@@ -24,14 +27,16 @@ from typing import TypedDict
 from uuid import uuid4
 
 
-VERSION = 1
+VERSION = 2
 # The steps worth keeping: each takes from seconds (the export, kept so that its output and so the later steps'
 # inputs stay the same) to minutes. advice_data.py is left out: its talent search starts worker processes.
 CACHED = {"fpl_export.py", "performance_report.py", "build_item_scores.py", "rotation_report.py", "gear_plan.py"}
 KEEP = 6                  # entries kept per script, newest first
 BUILD = "<BUILD>"
+CODE = "<CODE>"
+CODE_ROOT = os.path.normcase(str(Path(__file__).resolve().parents[1]))
 # checked(): "missing", "dir", or a file's [size, modification time in ns]
-CheckState = str | list[int]
+CheckState = str | list[int] | list[str]
 Outputs = list[tuple[Path, Path]]      # (part file a step writes, final path)
 
 
@@ -85,8 +90,10 @@ def write_bytes(path: str | Path, data: bytes) -> None:
 
 
 class StepCache:
-    def __init__(self, folder: str | Path, build: str | Path):
+    def __init__(self, folder: str | Path, build: str | Path, code: str | Path = CODE_ROOT):
         self.folder = Path(folder)
+        self.code = os.path.normcase(os.path.abspath(code))
+        self.data = os.path.normcase(str(self.folder.resolve().parents[1]))       # inputs/, not code
         self.build = os.path.normcase(os.path.abspath(build))
         self.hashes_path = self.folder / "hashes.json"
         try:
@@ -99,15 +106,25 @@ class StepCache:
     # Paths
 
     def norm(self, value: object) -> str:
-        """A path or argument with this build's folder written as <BUILD>."""
+        """A path or argument with this build's folder written as <BUILD> and the code's as <CODE>."""
         text = str(value)
         path = os.path.normcase(os.path.abspath(text)) if os.path.isabs(text) else None
         if path and (path == self.build or path.startswith(self.build + os.sep)):
             return BUILD + path[len(self.build):]
+        if path and self.is_code(path):
+            return CODE + path[len(self.code):]
         return path or text
 
+    def is_code(self, path: str) -> bool:
+        """Whether path is in the code's folder. A checkout holds its own inputs/, which is data."""
+        inside = path == self.code or path.startswith(self.code + os.sep)
+        return inside and path != self.data and not path.startswith(self.data + os.sep)
+
     def real(self, path: str) -> str:
-        return self.build + path[len(BUILD):] if path.startswith(BUILD) else path
+        for mark, folder in ((BUILD, self.build), (CODE, self.code)):
+            if path.startswith(mark):
+                return folder + path[len(mark):]
+        return path
 
     # Keys and entries
 
@@ -165,13 +182,27 @@ class StepCache:
             self.hashes[path] = [size, mtime_ns, digest]
             self.hashes_changed = True
 
-    @staticmethod
-    def checked(path: str) -> CheckState:
+    def checked(self, path: str) -> CheckState:
         try:
             info = os.stat(path)
         except OSError:
             return "missing"
-        return "dir" if os.path.isdir(path) else [info.st_size, info.st_mtime_ns]
+        if os.path.isdir(path):
+            return "dir"
+        if self.is_code(path) and (digest := self.content(path)):
+            return [digest]
+        return [info.st_size, info.st_mtime_ns]
+
+    def recorded(self, path: str, state: CheckState) -> CheckState:
+        """The state to store for a path the trace checked: a code file's contents if it is still the file checked."""
+        if isinstance(state, list) and self.is_code(path):
+            try:
+                info = os.stat(path)
+            except OSError:
+                return state
+            if state == [info.st_size, info.st_mtime_ns]:
+                return self.checked(path)
+        return state
 
     # Restoring and storing
 
@@ -223,7 +254,7 @@ class StepCache:
             self.remember(path, digest, size, mtime_ns)
         entry = Entry(version=VERSION, created=time.time(), stdout=stdout, writes=writes, reads=reads,
                      listed={self.norm(p): h for p, h in trace["listed"].items()},
-                     checked={self.norm(p): s for p, s in trace["checked"].items()})
+                     checked={self.norm(p): self.recorded(p, s) for p, s in trace["checked"].items()})
         self.entry_path(key).parent.mkdir(parents=True, exist_ok=True)
         write_bytes(self.entry_path(key), json.dumps(entry).encode("utf-8"))
         self.prune(key.rsplit("-", 1)[0])

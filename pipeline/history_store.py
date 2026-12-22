@@ -6,6 +6,8 @@ from pathlib import Path
 from statistics import median, mean
 
 
+from pipeline import locations
+from pipeline import history_files
 from pipeline import fpl_logs
 
 from pipeline import fpl_sv
@@ -17,7 +19,7 @@ from pipeline import rotation_observations as ro
 from pipeline import threat_observations
 from pipeline.generated import write_atomic
 
-ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+ROOT = locations.WORK
 
 
 def threat_rate(addons, pull):
@@ -448,7 +450,8 @@ def refresh(cfg, db, sv, root=ROOT):
             value = threat_rate(matches[id(row)], row)
             if value is not None:
                 row["threat"] = value
-    write_atomic(cache,json.dumps(dict(version=3,guid=guid,sessions=sessions),allow_nan=False)+"\n")
+    state = dict(version=3,guid=guid,sessions=sessions)
+    history_files.write_json(cache,state,json.dumps(state,allow_nan=False)+"\n")
     entries = profiles(rows)
     write_atomic(root/"enemy-profiles.json",json.dumps(dict(guid=guid,enemies=entries),allow_nan=False)+"\n")
     write_atomic(root/"enemy-profiles.md",describe_profiles(entries))

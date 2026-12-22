@@ -4,6 +4,7 @@ import typing
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from pipeline import history_files
 from pipeline.generated import write_atomic
 from pipeline.combatlog_lines import offhand_miss
 from model import pull_sim as ps
@@ -272,7 +273,7 @@ def scanned(paths, me, cache_path=None):
             entry = cache["logs"][key] = dict(fingerprint=fingerprint, scan=scan_log(path, me))
         out[key] = entry["scan"]
     if cache_path:
-        write_atomic(cache_path, json.dumps(cache, separators=(",", ":")) + "\n")
+        history_files.write_json(cache_path, cache, json.dumps(cache, separators=(",", ":")) + "\n")
     return out
 
 

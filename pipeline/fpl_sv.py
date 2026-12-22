@@ -76,6 +76,8 @@ def read_archive(path):
         data = json.load(fh)
     if isinstance(data, dict) and data.get("format") == ARCHIVE_FORMAT and "value" in data:
         return data["value"]
+    if isinstance(data, dict) and isinstance(data.get("format"), int):
+        raise OSError(f"{path} has format {data['format']}; this version reads {ARCHIVE_FORMAT}")
     return lua_data.resolve_escapes(data)
 
 

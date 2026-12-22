@@ -15,3 +15,5 @@ venv/
 htmlcov/
 .mypy_cache/
 /config/local.yaml
+/.data-home
+/.data-home.part

@@ -12,6 +12,8 @@ import os
 from datetime import date
 from pathlib import Path
 
+from pipeline import history_files
+
 
 # Seconds within which one unit's hits and debuffs of one spell on the group are one use: a volley or an area spell
 # lands on every target in the same instant (the Alcaz Prison bosses' within 0.1 s), and no logged spell without a
@@ -179,6 +181,7 @@ def scan(logs, me, out):
         changed = True
     if changed or not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
+        history_files.guard(path, data)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, path)

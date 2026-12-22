@@ -16,7 +16,7 @@ from model import ability_formulas as af
 from model import forever_prot_weights_model as m
 from model import pull_init
 from model import pull_sim as ps
-from pipeline import recorded_sheet
+from pipeline import locations, recorded_sheet
 from pipeline import pull_replay as report
 from pipeline import fpl_common
 from pipeline import priority_comparison
@@ -1626,7 +1626,7 @@ class FromAnExport(unittest.TestCase):
         self.assertEqual(text.count("(pick)"), 2)
 
     def test_real_zulfarrak_pulls_when_local_exports_and_logs_exist(self):
-        export = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
+        export = locations.INPUTS / "fpl_inputs_zulfarrak_2026-12-09.json"
         c = fpl_common.load_constants()
         sv = Path(local_data.saved_variables(c))
         log = Path(c["paths"]["combat_logs_dir"]) / "WoWCombatLog-120826_223605.txt"

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22
+
+- The PC service runs from an installed version of the code in `%USERPROFILE%\CharacterExport-files\service` once
+  `tools/install-refresh-task.ps1` has moved its task there. A new commit is installed and tested beside the running
+  version and starts between two table builds. A version whose tests or start fail never writes tables, history or the
+  addon, and the version before it stays ready to run (`pipeline/versions.py`, `version_service.py`,
+  `service_launcher.py`).
+- Recorded histories are not overwritten by code with an older file format, and each format change keeps a copy, so
+  sessions whose logs are gone survive a return to an earlier version (`pipeline/history_files.py`).
+- The step cache compares code files by content and names no code folder, so versions in different folders share
+  results only when their code and inputs are equal.
+- `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+
 ## 2026-12-21
 
 - `tools/review.sh` reviews Codex's pull requests with Claude Opus 5.6 at medium effort.

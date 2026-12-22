@@ -37,12 +37,13 @@ import yaml
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import child_process, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "inputs" / "auto"
+WORK = locations.WORK
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # child output goes to a file; pythonw has none
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BELOW_NORMAL = 0x4000            # BELOW_NORMAL_PRIORITY_CLASS; child processes inherit it
@@ -254,7 +255,11 @@ def checks_to_pass(head: str, target: str) -> set[str] | None:
 
 def required_checks(sha: str) -> set[str] | None:
     """The check names listed in REQUIRED_CHECKS at commit sha, or None when that commit has no list."""
-    shown = git("show", f"{sha}:{REQUIRED_CHECKS}")
+    return required_names(git("show", f"{sha}:{REQUIRED_CHECKS}"))
+
+
+def required_names(shown: Run) -> set[str] | None:
+    """The check names in the output of git show for a REQUIRED_CHECKS file, or None when git found no such file."""
     if shown.returncode != 0:
         return None
     names = (line.split("#", 1)[0].strip() for line in shown.stdout.splitlines())
@@ -498,7 +503,7 @@ def addon_differs(dest: Path, source: Path | None = None) -> list[str]:
 def deploy(dest: Path) -> tuple[bool, str]:
     shell = "powershell"
     result = run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "deploy.ps1"),
-                  "-Destination", str(dest)], 300)
+                  "-Inputs", str(WORK.parent), "-Destination", str(dest)], 300)
     return result.returncode == 0, last_line(result)
 
 

@@ -1,0 +1,297 @@
+"""pipeline/versions.py, service_launcher.py and locations.py: environments, versions, the launcher's choice and the
+permission to publish. Git, virtual environments and processes are real; no package is downloaded.
+tests/test_version_faults.py covers interruptions."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import checkout_paths  # noqa: F401
+from pipeline import locations, service_launcher as launcher, versions
+
+CHOICE = """import json, sys
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+home = Path((root / ".data-home").read_text())
+(root.parent / "seen.json").write_text(json.dumps([sys.prefix, str(home), json.loads(Path(sys.argv[1]).read_text()),
+                                                   sorted(p.name for p in (home / "inputs").iterdir())]))
+sys.exit((root / "verdict.txt").read_text().strip() != "pass")
+"""
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def tree(folder):
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.is_symlink()}
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.base = self.tmp / "a service"          # a space, as in many Windows account names
+        self.base.mkdir()
+
+    def version(self, name, *marks):
+        folder = self.base / "versions" / name
+        (folder / "code").mkdir(parents=True)
+        for mark in marks:
+            launcher.put_mark(folder, mark, "env" if mark == "ready" else "")
+        return folder
+
+
+class Environments(Folder):
+    def lock(self, text="# nothing\n"):
+        path = self.tmp / "requirements.lock"
+        path.write_text(text, encoding="utf-8", newline="")
+        return path
+
+    def test_one_environment_is_shared_and_never_changed(self):
+        first = versions.environment(self.base, self.lock())
+        before = tree(first)
+        self.assertEqual(versions.environment(self.base, self.lock("# nothing\r\n")), first)      # a Windows checkout
+
+        # An installation that ended before its last step.
+        (first / versions.COMPLETE).rename(self.tmp / "kept.json")
+        second = versions.environment(self.base, self.lock())
+        self.assertNotEqual(second, first)
+        (self.tmp / "kept.json").rename(first / versions.COMPLETE)
+        self.assertEqual({k: v for k, v in tree(first).items() if "__pycache__" not in k},
+                         {k: v for k, v in before.items() if "__pycache__" not in k})
+
+        # Another package than the ones it was finished with.
+        site = next(second.rglob("site-packages"))
+        (site / "extra-1.0.dist-info").mkdir()
+        (site / "extra-1.0.dist-info" / "METADATA").write_text("Metadata-Version: 2.1\nName: extra\nVersion: 1.0\n")
+        self.assertEqual(versions.environment(self.base, self.lock()), first)
+
+        # Its Python is gone, for instance after Windows Python was removed.
+        python = versions.env_python(first)
+        python.unlink()
+        third = versions.environment(self.base, self.lock())
+        self.assertNotIn(third, (first, second))
+
+    def test_another_python_or_platform_gets_its_own(self):
+        with mock.patch.object(versions, "call", return_value=subprocess.CompletedProcess([], 0, "", "")) as call, \
+                mock.patch.object(versions, "identity", side_effect=["cpython 3.11.9 win-amd64 cp311"]):
+            one = versions.environment(self.base, self.lock())
+            with mock.patch.object(versions, "identity", side_effect=["cpython 3.11.10 win-amd64 cp311"]):
+                two = versions.environment(self.base, self.lock())
+            with mock.patch.object(versions, "identity", side_effect=["cpython 3.11.9 win-arm64 cp311"]):
+                three = versions.environment(self.base, self.lock())
+        self.assertEqual(len({path.name[:12] for path in (one, two, three)}), 3)
+        self.assertTrue(all("--require-hashes" in c.args[0] for c in call.call_args_list if "install" in c.args[0]))
+
+    def test_a_failed_install_is_not_used(self):
+        with self.assertRaisesRegex(versions.Failed, "pip install"):
+            versions.environment(self.base, self.lock("no-such-package-here==1.0 --hash=sha256:" + "0" * 64 + "\n"))
+        self.assertEqual([p.exists() for p in (self.base / "env").glob(f"*/{versions.COMPLETE}")], [])
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class Install(Folder):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(tmp.cleanup)
+        (Path(tmp.name) / versions.LOCK).write_text("# nothing\n", encoding="utf-8", newline="")
+        versions.environment(Path(tmp.name), Path(tmp.name) / versions.LOCK)
+        cls.template = Path(tmp.name) / "env"
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(self.template, self.base / "env", symlinks=True)
+        self.origin, self.dev, self.home = self.tmp / "origin.git", self.tmp / "dev", self.tmp / "home"
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        git(self.tmp, "clone", "-q", str(self.origin), str(self.dev))
+        git(self.dev, "checkout", "-q", "-b", "main")
+        (self.home / "inputs" / "sv-pinned").mkdir(parents=True)
+        (self.home / "inputs" / "sv-pinned" / "ForeverProtLogger.lua").write_text("x")
+        (self.home / "inputs" / "private.json").write_text("{}")
+        self.settings = versions.Settings(self.home, str(self.origin), "main")
+        self.first = self.commit("pass")
+
+    def commit(self, verdict):
+        (self.dev / "pipeline").mkdir(exist_ok=True)
+        (self.dev / "pipeline" / "install_tests.py").write_text(CHOICE)
+        (self.dev / "verdict.txt").write_text(verdict)
+        (self.dev / ".gitignore").write_text(".data-home*\n")
+        (self.dev / versions.LOCK).write_text("# nothing\n", newline="")
+        git(self.dev, "add", "-A")
+        git(self.dev, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", verdict)
+        git(self.dev, "push", "-q", "origin", "main")
+        return git(self.dev, "rev-parse", "HEAD")
+
+    def test_a_version_is_tested_on_copies_and_then_given_the_data(self):
+        before = tree(self.home)
+        self.assertEqual(versions.fetch(self.base, self.settings), self.first)
+        version = versions.install(self.base, self.first, ["a.py"], self.settings, [])
+        prefix, home, changed, seen = json.loads((version / "seen.json").read_text())
+        env = self.base / "env" / (version / "marks" / "ready").read_text()
+        self.assertEqual((Path(prefix), changed, seen), (env, ["a.py"], ["auto", "sv-pinned"]))
+        self.assertEqual(Path(home), version / "test-home")
+        self.assertFalse((version / "test-home").exists())
+        self.assertEqual(locations.home(version / "code"), self.home)
+        self.assertFalse(locations.publisher(version / "code"))         # it was never started
+        self.assertEqual(tree(self.home), before)
+        self.assertEqual(launcher.python(self.base, version), versions.env_python(env))
+        self.assertEqual(git(version / "code", "remote", "get-url", "origin"), str(self.origin))
+        self.assertEqual(versions.wait_reason(self.base, self.first, time.time()), "installed")
+
+        bad = self.commit("fail")
+        versions.fetch(self.base, self.settings)
+        with self.assertRaises(versions.Rejected):
+            versions.install(self.base, bad, None, self.settings, [])
+        self.assertEqual(versions.wait_reason(self.base, bad, time.time() + 10 ** 7), "rejected")
+        self.assertEqual(launcher.pick(self.base, time.time()), version)
+        self.assertEqual(len(list((self.base / "env").iterdir())), 1)
+        launcher.put_mark(version, "confirmed")
+        versions.clean(self.base, version)
+        rejected = versions.versions(self.base)[0]
+        self.assertFalse((rejected / "code").exists())
+        self.assertEqual(versions.wait_reason(self.base, bad, time.time()), "rejected")
+        self.assertIsNone(versions.damage(version))
+        (version / "code" / "verdict.txt").write_text("changed")
+        self.assertIn("verdict.txt", versions.damage(version))
+
+    def test_a_damaged_repository_is_made_again(self):
+        versions.fetch(self.base, self.settings)
+        repo = versions.repository(self.base)
+        for path in (repo / "objects").rglob("*"):
+            if path.is_file():
+                path.chmod(0o600)
+                path.write_bytes(b"")
+        second = self.commit("pass")
+        self.assertEqual(versions.fetch(self.base, self.settings), second)
+        (repo / "HEAD").unlink()
+        self.assertEqual(versions.fetch(self.base, self.settings), second)
+
+    def test_attempts_wait_and_numbers_are_not_used_again(self):
+        versions.fetch(self.base, self.settings)
+        now = time.time()
+        with mock.patch.object(versions, "environment", side_effect=versions.Failed("no network")):
+            for tried in range(1, 4):
+                with self.assertRaises(versions.Failed):
+                    versions.install(self.base, self.first, None, self.settings, [])
+                self.assertEqual(versions.wait_reason(self.base, self.first, now + 1), "retry later")
+                later = versions.wait_reason(self.base, self.first, now + versions.RETRY_S + 60)
+                self.assertEqual(later, None if tried < 3 else "retry later")
+        running = versions.install(self.base, self.first, None, self.settings, [])
+        self.assertEqual(launcher.number(running), 4)
+        versions.clean(self.base, running)
+        self.assertEqual([launcher.number(v) for v in launcher.versions(self.base)], [4, 3, 2, 1])
+
+
+class Clean(Folder):
+    def test_what_is_kept(self):
+        for name, marks in (("0001-a", ("ready", "confirmed")), ("0002-b", ("ready", "confirmed")), ("0003-c", ("rejected",)),
+                            ("0004-d", ("ready", "confirmed")), ("0005-e", ()), ("0006-f", ("ready", "start-1"))):
+            self.version(name, *marks)
+        for env in ("env", "old"):
+            (self.base / "env" / env).mkdir(parents=True)
+        versions.clean(self.base, self.base / "versions" / "0004-d")
+        kept = [v.name for v in launcher.versions(self.base) if (v / "code").exists()]
+        self.assertEqual(kept, ["0006-f", "0004-d", "0002-b"])
+        self.assertEqual([p.name for p in (self.base / "env").iterdir()], ["env"])
+        self.assertEqual(len(launcher.versions(self.base)), 6)
+
+
+class Choice(Folder):
+    def pick(self, after=0.0):
+        found = launcher.pick(self.base, time.time() + after)
+        return found and found.name
+
+    def test_the_newest_version_that_may_run(self):
+        self.assertIsNone(self.pick())
+        self.version("0001-a", "ready", "confirmed")
+        two = self.version("0002-b", "ready", "confirmed")
+        self.version("0003-c", "rejected")
+        self.version("0004-d")
+        self.version("0009-e", "ready", "removed")
+        self.assertEqual(self.pick(), "0002-b")
+        ten = self.version("0010-f", "ready", "start-1", "start-2")
+        self.assertEqual(self.pick(), "0010-f")                 # by number, not by the order of the letters
+        launcher.put_mark(ten, "start-3")
+        self.assertEqual(self.pick(), "0002-b")
+        self.assertEqual(self.pick(launcher.REST_S + 1), "0010-f")
+        launcher.put_mark(two, "resting")
+        self.assertEqual(self.pick(), "0001-a")
+        launcher.put_mark(self.base / "versions" / "0001-a", "resting")
+        self.assertEqual(self.pick(), "0002-b")                 # all rest: the newest confirmed one
+
+    def test_a_start_that_can_not_be_recorded_does_not_happen(self):
+        self.version("0001-a", "ready", "confirmed")
+        self.version("0002-b", "ready")
+        ran = []
+        one = launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (ran.append(v.name), (1, 0))[1])
+        with mock.patch.object(launcher, "put_mark", side_effect=OSError("disk full")):
+            one.once()
+            one.once()
+        self.assertEqual(ran, ["0001-a"])
+
+    def test_one_launcher_and_one_service(self):
+        with launcher.only_one(self.base / "x.lock"), self.assertRaises(BlockingIOError):
+            with launcher.only_one(self.base / "x.lock"):
+                pass
+        with launcher.only_one(self.base / "x.lock"):
+            pass
+
+
+class Processes(Folder):
+    def service(self, text):
+        version = self.version("0001-a", "ready")
+        script = version / launcher.SCRIPT
+        script.parent.mkdir(parents=True)
+        script.write_text("import sys, time\nfrom pathlib import Path\nup = Path(sys.argv[1]) / 'up'\n" + text)
+        with mock.patch.object(launcher, "python", return_value=Path(sys.executable)), \
+                mock.patch.object(launcher, "START_LIMIT_S", 3):
+            return launcher.run_version(self.base, version)
+
+    def test_what_a_start_can_do(self):
+        self.assertEqual(self.service("up.write_text('1'); time.sleep(1); sys.exit(3)")[0], 3)
+
+    def test_a_service_that_fails_or_hangs(self):
+        code, lasted = self.service("this is not (python")
+        self.assertEqual((code, lasted), (1, 0))
+        self.assertIn("SyntaxError", (self.base / "start.log").read_text())
+        shutil.rmtree(self.base / "versions")
+        self.assertEqual(self.service("time.sleep(60)"), (None, 0))
+
+    def test_the_launcher_runs_alone(self):
+        """A copy outside the checkout, with -I, as the task runs it."""
+        copy = shutil.copyfile(launcher.__file__, self.tmp / "service_launcher.py")
+        done = subprocess.run([sys.executable, "-I", str(copy), str(self.tmp / "nothing")], capture_output=True, text=True)
+        self.assertEqual((done.returncode, "holds no versions" in done.stderr), (2, True))
+
+
+class Publisher(Folder):
+    def test_only_the_named_version_publishes(self):
+        home = self.tmp / "home"
+        (home / "inputs" / "auto").mkdir(parents=True)
+        one, two = (self.version(name, "ready") / "code" for name in ("0001-a", "0002-b"))
+        self.assertTrue(locations.publisher(home))                      # a checkout with its own data
+        for code in (one, two):
+            versions.set_home(code, home)
+            self.assertFalse(locations.publisher(code))
+        (home / "inputs" / "auto" / locations.PUBLISHER).write_text("0002-b")
+        self.assertEqual([locations.publisher(code) for code in (one, two)], [False, True])
+
+    def test_a_wrong_setting_is_an_error_and_never_an_empty_history(self):
+        code = self.version("0001-a") / "code"
+        for text in ("", "somewhere", str(self.tmp / "gone")):
+            (code / locations.HOME_FILE).write_text(text)
+            with self.assertRaises(OSError):
+                locations.home(code)
+            self.assertFalse(locations.publisher(code))
+
+
+if __name__ == "__main__":
+    unittest.main()
