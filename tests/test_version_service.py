@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import build_revision, checkout_lock, destinations, install_tests, locations, versions, version_setup
+from pipeline import build_revision, checkout_lock, child_process, destinations, install_tests, locations, versions, version_setup
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
@@ -153,6 +153,46 @@ class Checkout(Folder):
         self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
         install.assert_not_called()
 
+    def test_the_checkout_takes_the_pc_back_only_at_a_commit_that_passed(self):
+        """Its service asks GitHub about newer commits only, so the commit it stands at is asked about before it returns."""
+        with mock.patch.object(fs, "ci_result", return_value="CI failed on x") as checks:
+            with self.assertRaisesRegex(versions.Failed, "CI failed"):
+                version_setup.returnable(self.home)
+            self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
+            checks.return_value = None
+            version_setup.returnable(self.home)
+            (self.home / self.tracked()).write_text("changed", encoding="utf-8")
+            with self.assertRaisesRegex(versions.Failed, "local changes"):
+                version_setup.returnable(self.home)
+
+    def tracked(self):
+        return git(self.home, "ls-files").splitlines()[0]
+
+    def test_a_setup_that_fails_leaves_the_settings_and_the_record_alone(self):
+        """At each of its steps, with a changed game folder and -NoUpdate."""
+        old = {destinations.record_path(self.home): b'{"addon": "old"}', self.base / versions.SETTINGS:
+               json.dumps({"home": str(self.home), "url": "old", "branch": "main", "update": True}).encode()}
+        for path, data in old.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        steps = {"followed": (version_setup, "followed"), "checks": (fs, "ci_result"), "fetch": (versions, "fetch"),
+                 "write": (version_setup, "write"), "install": (versions, "install"), "check": (versions, "must")}
+        for name, (module, function) in steps.items():
+            with self.subTest(name), mock.patch.object(version_setup, "record", return_value=b'{"addon": "new"}'), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", return_value=self.ready()), \
+                    mock.patch.object(module, function, side_effect=versions.Failed("no")) as failed, \
+                    self.assertRaises(versions.Failed):
+                version_setup.prepare(self.home, self.base, False, [])
+            failed.assert_called()
+            self.assertEqual({path: path.read_bytes() for path in old}, old)
+
+    def ready(self):
+        version = self.base / "versions" / "0009-x"
+        vs.put_mark(version, "ready", "env")
+        vs.put_mark(version, "removed")         # so that pick() passes it over and each case installs
+        return version
+
 
 class Service(Folder):
     def setUp(self):
@@ -194,10 +234,14 @@ class Service(Folder):
                 self.assertEqual(vs.give_way(self.base, mock.Mock(), {}), leaves)
 
     def test_a_service_that_can_not_be_stopped_keeps_the_new_one_from_starting(self):
-        self.patched((fs, "end_stale", mock.Mock(side_effect=[False])), (vs, "check", mock.Mock()))
-        with self.assertRaisesRegex(vs.NotStarted, "still runs"):
-            vs.start(self.base)
+        """Windows can refuse to end a process or to say whether it runs. Only a lock that is free shows that it ended."""
+        self.patched((vs, "check", mock.Mock()), (child_process, "LEAVE_S", 0), (child_process, "END_WAIT_S", 0),
+                     (child_process, "end_holder", mock.Mock()))
+        for held in ("service.lock", "watcher.lock"):
+            with self.subTest(held), vs.version_marks.only_one(self.work / held), self.assertRaises(BlockingIOError):
+                vs.start(self.base)
         vs.check.assert_not_called()
+        self.assertFalse((self.work / "service.pid").exists())
 
     def test_a_version_the_installer_stopped_neither_starts_nor_takes_over(self):
         """The installer restored the earlier task, but could not end this version's service."""
@@ -208,11 +252,11 @@ class Service(Folder):
         (self.work / locations.PUBLISHER).unlink()
         self.assertFalse(vs.take_over())
         self.assertFalse((self.work / locations.PUBLISHER).exists())
-        self.patched((fs, "end_stale", mock.Mock()), (fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")),
+        self.patched((fs, "only_service", mock.Mock()), (fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")),
                      (fs, "UsageMeter", mock.Mock()), (vs.service_health, "Heartbeat", mock.Mock()),
                      (fs, "deploy", mock.Mock()))
         self.assertEqual(vs.start(self.base), vs.STOPPED)
-        fs.end_stale.assert_not_called()                # it would end the restored service
+        fs.only_service.assert_not_called()             # it would end the restored service
         watcher = mock.Mock()
         self.assertEqual(vs.serve(self.base, versions.load_settings(self.base), watcher), vs.STOPPED)
         watcher.keep_running.assert_not_called()
@@ -242,7 +286,7 @@ class Service(Folder):
         (new / "code" / "pipeline" / "fpl_refresh.py").write_text(watcher, encoding="utf-8")
         (self.work / locations.PUBLISHER).write_text(self.version.name)
         self.patched((vs, "VERSION", new), (locations, "CODE", new / "code"), (fs, "ROOT", new / "code"),
-                     (fs, "end_stale", mock.Mock()), (vs, "check", mock.Mock()))
+                     (vs, "check", mock.Mock()))
         return new
 
     def refused(self, new, reason):
@@ -318,12 +362,6 @@ class Service(Folder):
         vs.rest(self.base, watcher)
         self.assertTrue(vs.marked(self.version, "resting"))
         self.assertTrue(vs.give_way(self.base, mock.Mock(), {}))
-
-    def test_a_second_service_does_not_start(self):
-        with vs.only_one(self.work / "service.lock"), mock.patch.object(vs, "LOCK_WAIT_S", 0), \
-                mock.patch.object(vs, "check") as check, self.assertRaisesRegex(vs.NotStarted, "still runs"):
-            vs.start(self.base)
-        check.assert_not_called()
 
     def test_a_part_that_fails_holds_back_no_other_part(self):
         """Without PowerShell, for instance, the next version is still installed."""

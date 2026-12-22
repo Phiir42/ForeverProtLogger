@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import generated, locations, ownership, pc_service, service_launcher, table_install
+from pipeline import generated, locations, ownership, service_launcher, table_install
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
@@ -285,61 +285,33 @@ class Claims(Folder):
     """The service that the task starts owns the results, also when the installer was ended before it could say so."""
     local = Handover.local
 
-    def test_the_checkout_and_the_launcher_claim_the_pc_in_turn(self):
+    def test_the_pc_passes_from_the_checkout_to_the_versions(self):
         base = self.tmp / "service"
         base.mkdir()
         (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
         version = self.tmp / "service" / "versions" / "0001-a" / "code"
         version.mkdir(parents=True)
         (version / locations.HOME_FILE).write_text(str(self.home), encoding="utf-8")
+        now = time.time()
+
+        def owners():
+            return locations.publisher(version), locations.publisher(self.home)
         self.owner("0001-a")
-        self.assertEqual((locations.publisher(version), locations.publisher(self.home)), (True, False))
-        with self.local(), mock.patch.object(pc_service, "WORK", self.work):
-            pc_service.claim()
-            pc_service.claim()
-            self.assertEqual((locations.publisher(version), locations.publisher(self.home)), (False, True))
-            self.owner("0001-a")
-            (self.work / locations.STOPPED).write_text("")      # ended between the two changes of claim()
-            self.assertEqual((locations.publisher(version), locations.publisher(self.home)), (False, True))
-            service_launcher.claim(base)
-            # No version yet: the one named before has to go through its trial and prepare the histories again.
-            self.assertFalse((self.work / locations.PUBLISHER).exists() or (self.work / locations.STOPPED).exists())
-            self.assertEqual((locations.publisher(version), locations.publisher(self.home)), (False, True))
-            self.owner("0001-a")
-            service_launcher.claim(base)                        # a launcher that is started again changes nothing
-            self.assertTrue(locations.publisher(version))
-
-    def test_a_process_that_hangs_while_it_publishes_is_ended(self):
-        ended = []
-
-        def busy(*_):
-            raise ownership.Busy("held")
-        with self.local(), mock.patch.object(pc_service, "WORK", self.work), \
-                mock.patch.object(pc_service, "end_stale", lambda name, what: ended.append(name)):
-            with mock.patch.object(ownership, "_locked", busy), self.assertRaises(ownership.Busy):
-                pc_service.claim()
-            self.assertEqual(ended, [ownership.LOCK])
-            pc_service.claim()
-        self.assertTrue((self.work / locations.STOPPED).exists())
-
-    def test_an_old_supervisor_ends_when_the_launcher_has_claimed_the_pc(self):
+        self.assertEqual(owners(), (True, False))
         stopped = self.work / locations.STOPPED
-        runs = []
-
-        def child(*args, **kwargs):
-            runs.append(1)
-            if len(runs) > 1:                   # the first ends before it could claim
-                stopped.write_text("")
-            return subprocess.CompletedProcess(args, 1)
-
-        def wait(_):
-            if len(runs) == 3:
-                stopped.unlink()                # service_launcher.claim()
-            self.assertLess(len(runs), 4)
-        with mock.patch.object(pc_service, "WORK", self.work), mock.patch.object(pc_service, "note"), \
-                mock.patch.object(pc_service.subprocess, "run", child):
-            pc_service.supervise([], wait)
-        self.assertEqual(len(runs), 3)
+        stopped.write_text("")                                  # the installer ended between its two changes
+        os.utime(stopped, (now, now))
+        self.assertEqual(owners(), (False, True))
+        with self.assertRaisesRegex(ValueError, "returned"):    # a launcher that was waiting when the PC was returned
+            service_launcher.claim(base, now - 60)
+        self.assertEqual(owners(), (False, True))
+        service_launcher.claim(base, now + 60)
+        # No version yet: the one named before has to go through its trial and prepare the histories again.
+        self.assertFalse((self.work / locations.PUBLISHER).exists() or stopped.exists())
+        self.assertEqual(owners(), (False, True))
+        self.owner("0001-a")
+        service_launcher.claim(base, now + 60)                  # a launcher that is started again changes nothing
+        self.assertEqual(owners(), (True, False))
 
 
 class Writers(unittest.TestCase):

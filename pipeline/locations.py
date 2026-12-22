@@ -10,16 +10,20 @@ publisher() tells whether this code may change the shared results (ownership.py)
 - the version named in inputs/auto/publisher, which its service writes once the version's start is confirmed;
 - the checkout itself, while no version is named there or while inputs/auto/versions-stopped exists.
 
-Whichever service the scheduled task starts claims the PC: the checkout's service writes versions-stopped, which also
-keeps every version from starting (pc_service.claim), and the launcher removes it (service_launcher.claim).
+The PC passes to the versions when the scheduled task starts their launcher, which removes versions-stopped
+(service_launcher.claim). It goes back to the checkout only through tools/install-refresh-task.ps1, which writes that
+file; the checkout's service never takes it. While the file exists, no version starts.
 
 This module uses only the standard library and imports nothing from the checkout."""
+import os
 from pathlib import Path
 
 CODE = Path(__file__).resolve().parents[1]
 HOME_FILE = ".data-home"
 PUBLISHER = "publisher"
 STOPPED = "versions-stopped"
+RECORD = "installation.json"        # where the installation may write (destinations.py)
+TRY_RECORD = "FPL_TRY_RECORD"       # set by version_setup.py for one check: the record it will install if that passes
 
 
 def home(code: Path) -> Path:
@@ -39,6 +43,12 @@ HOME = home(CODE)
 INPUTS = HOME / "inputs"
 WORK = INPUTS / "auto"
 LOCAL = HOME / "config" / "local.yaml"
+
+
+def record_path(folder: Path) -> Path:
+    """The record of the installation whose data lies in the folder."""
+    tried = os.environ.get(TRY_RECORD) if folder == HOME else None
+    return Path(tried) if tried else folder / "inputs" / "auto" / RECORD
 
 
 def publisher(code: Path | None = None) -> bool:

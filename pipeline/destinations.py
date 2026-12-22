@@ -4,6 +4,8 @@ version_setup.py records an installation in <home>/inputs/auto/installation.json
 
     addon    the addon folder its settings named then, or null when `within` alone decides
     service  its service folder
+    paths    the `paths` section of config/local.yaml then: the installation goes on using it when the file is edited,
+             until the installer has set up and started a version with the new one (game_paths.configured)
     within   for a trial installation, the folders that every destination must lie in; null for the PC's real one
 
 A destination is a path that the writing process itself resolved, checked just before it writes, because two processes
@@ -23,18 +25,14 @@ from pathlib import Path
 from typing import Any
 
 from pipeline import locations
+from pipeline.locations import record_path
 
-RECORD = "installation.json"
 MISSING = "installation has no readable record of where it may write (inputs/auto/installation.json)"
 
 
 def live_service() -> Path:
     """The service folder of the PC's real installation. tools/install-refresh-task.ps1 has the same default."""
     return Path(os.environ.get("USERPROFILE") or Path.home()) / "CharacterExport-files" / "service"
-
-
-def record_path(home: Path) -> Path:
-    return home / "inputs" / "auto" / RECORD
 
 
 def read(path: Path) -> dict[str, Any] | None:

@@ -28,16 +28,17 @@ import ssl
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, history_restore, ownership, service_health, table_install
+from pipeline import child_process, destinations, game_paths, history_restore, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
-from pipeline.generated import write_atomic
+from pipeline.version_marks import PROBLEM
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = locations.WORK
@@ -79,9 +80,10 @@ SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/b
                 "pipeline/checkout_lock.py", "pipeline/history_files.py", "pipeline/history_readers.py", "pipeline/history_restore.py",
                 "pipeline/locations.py", "pipeline/ownership.py", "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
-                "pipeline/service_health.py", "pipeline/_paths.py"}
+                "pipeline/service_health.py", "pipeline/version_marks.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
 RESTART = 3                     # serve()'s exit code for a restart on new code
+NOT_OWNER = 4                   # and when an installed version owns the PC
 CRASH_WAIT_S = 60               # the supervisor's wait before starting a service that stopped for another reason
 # Reasons the checkout can't update that pass without anyone acting: CI still working on a commit, or a commit
 # whose CI failed (agents see that on GitHub; the installed code keeps working).
@@ -860,43 +862,6 @@ def write_pid(name: str, pid: int) -> None:
         pass
 
 
-def end_stale(name: str, what: str) -> bool:
-    """Stop the process named in WORK/name (a previous service, its watcher or a process that keeps publish.lock) with its
-    child processes, if it still runs as Python or PowerShell and isn't this process. Stopping the scheduled task ends
-    only the supervisor, so the next start ends the service and watcher it left. False when it still runs afterwards.
-    Windows gives an ended process's number to a new one, which can be this service's own parent or another program: a
-    process that began after the file was written isn't the one it names. The number in publish.lock is asked for only
-    while that process keeps the file locked, so it is still its own."""
-    try:
-        written = (WORK / name).stat().st_mtime
-        pid = int((WORK / name).read_text(encoding="ascii"))
-    except (OSError, ValueError):
-        return True
-    if os.name != "nt" or pid == os.getpid():
-        return True
-    at = child_process.began(pid)           # with no process now, a later one could get the number before it is ended
-    if at is None or name != ownership.LOCK and at > written:
-        return True
-
-    def runs() -> bool:
-        listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                text=True, creationflags=NO_WINDOW, timeout=60).stdout
-        return re.match(r'^"(pythonw?|powershell|pwsh)\.exe"', listed.strip(), re.IGNORECASE) is not None
-    try:
-        if runs():
-            kill_tree(pid)
-            for _ in range(10):
-                if not runs():
-                    note(f"Stopped the previous {what} (process {pid}).")
-                    return True
-                time.sleep(0.5)
-            note(f"Could not stop the previous {what} (process {pid}).")
-            return False
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return True
-
-
 def prepare_history() -> bool:
     """Bring the recorded histories back to this code's formats, in case an installed version with newer ones ran before
     (history_restore.py). False while a build runs, which may be the last one of that version."""
@@ -911,33 +876,41 @@ def prepare_history() -> bool:
     return True
 
 
-def claim() -> None:
-    """Make this checkout the owner of the shared results (locations.publisher): the scheduled task runs its service, so
-    no installed version may publish or start, also one whose process is still there. Raises OSError when a process that
-    is publishing now can neither finish nor be ended; the supervisor then tries again."""
-    for last in (False, True):
-        try:
-            with ownership.changing():
-                write_atomic(WORK / locations.STOPPED, "The checkout's own service runs; the launcher removes this file.\n")
-                (WORK / locations.PUBLISHER).unlink(missing_ok=True)
-            return
-        except ownership.Busy:
-            if last:
-                raise
-            end_stale(ownership.LOCK, "publishing process")
-
-
 def serve(update_code: bool = True) -> int:
     """Run until the process ends, or return RESTART after an update to the service's own code: every CHECK_S
     seconds look for new code on the upstream branch (update), keep the refresh watcher running, and write the
     health heartbeat for the game. A failed update check is logged and retried; a busy checkout is retried in two
-    minutes, or in LOOP_S while an update waits for the build."""
+    minutes, or in LOOP_S while an update waits for the build. Returns NOT_OWNER when the PC belongs to an installed
+    version: only tools/install-refresh-task.ps1 gives it back to the checkout."""
+    if not locations.publisher():
+        note("The installed versions own this PC; the checkout's service does not run.")
+        return NOT_OWNER
     lower_priority()
+    try:
+        with only_service():
+            return serve_alone(update_code)
+    except BlockingIOError as exc:
+        note(f"Not started: {exc}.")
+        return 1
+
+
+@contextmanager
+def only_service() -> Iterator[None]:
+    """Be the only service of this data folder, with no watcher left from another. A service or watcher that is still there
+    is ended. BlockingIOError when it can't be: the locks, which the system releases when their holder ends, are the only
+    proof that it did."""
+    with child_process.alone(WORK / "service.lock"):
+        with child_process.alone(WORK / child_process.WATCHER_LOCK):
+            pass
+        child_process.end_children_with_this_process()
+        write_pid("service.pid", os.getpid())
+        yield
+
+
+def serve_alone(update_code: bool) -> int:
+    """serve() once no other service or watcher is there."""
     note("Service started.")
-    end_stale("service.pid", "service")
-    end_stale("watcher.pid", "watcher")
-    claim()
-    write_pid("service.pid", os.getpid())
+    (WORK / PROBLEM).unlink(missing_ok=True)
     sv = saved_variables()
     dest = table_install.addon_dir(sv)
     state = load_state()
@@ -948,6 +921,10 @@ def serve(update_code: bool = True) -> int:
     prepared = False
     while True:
         now = time.monotonic()
+        if not locations.publisher():
+            note("An installed version owns this PC now; the checkout's service ends.")
+            watcher.stop()
+            return NOT_OWNER
         prepared = prepared or prepare_history()
         if now - last_check >= CHECK_S:
             last_check = now
@@ -976,9 +953,7 @@ def serve(update_code: bool = True) -> int:
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
     """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
     after a RESTART for new code, after CRASH_WAIT_S otherwise. Only this loop stays on the code it started with,
-    so it is kept small. The child ends a service left by an earlier supervisor (service.pid) and claims the PC. Returns
-    when the launcher has claimed it since, because the task then runs the installed versions."""
-    claimed = False
+    so it is kept small. Returns when the PC belongs to an installed version."""
     while True:
         try:
             code = subprocess.run([PY, str(ROOT / "pipeline" / "fpl_service.py"), "--child", *args], cwd=ROOT,
@@ -986,10 +961,8 @@ def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> No
         except OSError as exc:
             code = None
             note(f"Cannot start the service: {exc}")
+        if code == NOT_OWNER:
+            return
         if code != RESTART:
             note(f"Service stopped with exit code {code}; starting it again in {CRASH_WAIT_S} s.")
-            claimed = claimed or (WORK / locations.STOPPED).exists()
             wait(CRASH_WAIT_S)
-            if claimed and not (WORK / locations.STOPPED).exists():
-                note("The installed versions run now; this service ended.")
-                return

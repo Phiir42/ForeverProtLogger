@@ -228,7 +228,11 @@ class Choice(Folder):
         marks.put_mark(two, "resting")
         self.assertEqual(self.pick(), "0001-a")
         marks.put_mark(self.base / "versions" / "0001-a", "resting")
-        self.assertEqual(self.pick(), "0002-b")                 # all rest: the newest confirmed one
+        self.assertEqual(self.pick(), "0002-b")                 # all rest: the one whose rest began first
+        now = time.time()
+        for version, began in ((two, now), (self.base / "versions" / "0001-a", now - 5)):
+            os.utime(version / "marks" / "resting", (began, began))
+        self.assertEqual(self.pick(), "0001-a")
 
     def test_a_mark_with_a_time_just_ahead_of_the_clock_counts(self):
         """Windows can give a new file a time that is later than the clock read after it."""
@@ -244,62 +248,62 @@ class Choice(Folder):
             launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (marks.STOPPED, 0)).once()
         self.assertEqual(end.exception.code, 0)
 
-    def test_the_checkouts_service_runs_when_no_version_can(self):
-        """A move that a restart cut short, to a version that never starts: no installer is left to put the old task back."""
-        self.version("0001-a", "ready")
-        ran = []
+    def launcher(self, works=()):
+        """A launcher whose versions fail at once, except the named ones, and the names it started."""
+        home = self.base / "home"
+        (home / "inputs" / "auto").mkdir(parents=True, exist_ok=True)
+        (home / "pipeline").mkdir(exist_ok=True)
+        (home / "pipeline" / "fpl_service.py").write_text("raise SystemExit('must not run')")
+        (self.base / "settings.json").write_text(json.dumps(dict(home=str(home), update=True)), encoding="utf-8")
+        self.problem, ran = home / "inputs" / "auto" / marks.PROBLEM, []
 
-        def checkout(base):
-            ran.append("checkout")
-            return 1
-        one = launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (ran.append(v.name), (1, 0))[1], checkout=checkout)
+        def run(base, version):
+            ran.append(version.name)
+            return (1, marks.STEADY_S) if version.name in works else (1, 0)
+        return launcher.Launcher(self.base, wait=lambda s: None, run=run), ran
+
+    def test_a_first_version_that_never_starts_is_reported_and_tried_again_later(self):
+        """A move that a restart cut short: no installer is left to put the old task back, and the launcher starts nothing
+        from the checkout, whose commit nobody checked."""
+        self.version("0001-a", "ready")
+        one, ran = self.launcher()
+        (self.base / "start.log").write_text("No module named yaml")
+        with mock.patch.object(launcher.subprocess, "run") as other, mock.patch.object(launcher.subprocess, "Popen") as more:
+            for _ in range(marks.MAX_STARTS + 2):
+                self.assertFalse(len(ran) < marks.MAX_STARTS and self.problem.exists())
+                one.once()
+            self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS)
+            self.assertIn("No module named yaml", self.problem.read_text(encoding="utf-8"))
+            self.assertIn("install-refresh-task.ps1", self.problem.read_text(encoding="utf-8"))
+            with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
+                one.once()
+            other.assert_not_called()
+            more.assert_not_called()
+        self.assertEqual(ran[-1], "0001-a")
+        self.assertEqual({p.name for p in self.problem.parent.iterdir()}, {marks.PROBLEM})      # nobody's right to publish changed
+
+    def test_versions_that_worked_take_turns_when_none_starts(self):
+        self.version("0001-a", "ready", "confirmed", "proven")
+        self.version("0002-b", "ready", "confirmed")
+        one, ran = self.launcher()
+        clock = [time.time()]
+        with mock.patch.object(time, "time", side_effect=lambda: clock[0]):
+            for _ in range(marks.MAX_STARTS * 4):
+                one.once()
+                clock[0] += 60
+        three = marks.MAX_STARTS
+        self.assertEqual(ran[:three * 2], ["0002-b"] * three + ["0001-a"] * three)
+        self.assertEqual(set(ran[three * 2:]), {"0001-a", "0002-b"})
+        self.assertTrue(self.problem.exists())
+
+    def test_an_earlier_version_that_works_runs_without_a_report(self):
+        self.version("0001-a", "ready", "confirmed", "proven")
+        self.version("0002-b", "ready", "confirmed")
+        one, ran = self.launcher(works=("0001-a",))
         for _ in range(marks.MAX_STARTS + 2):
             one.once()
-        self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS + ["checkout"] * 2)
-        with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
-            one.once()                          # that service has claimed the PC, so the version is not tried beside it
-            self.assertEqual(ran[-1], "checkout")
-            launcher.Launcher(self.base, wait=lambda s: None, run=one.run, checkout=checkout).once()
-        self.assertEqual(ran[-1], "0001-a")     # a launcher that starts anew, after its claim, tries it again
-
-    def test_the_checkouts_service_runs_when_the_only_version_that_worked_stops_starting(self):
-        """A second move after a return, or a version whose files were damaged. It once worked, so pick() still names it."""
-        for service, then in ((1, ["checkout"] * 3), (None, ["checkout", "0001-a"] * 3), (OSError("no Python"), ["checkout", "0001-a"] * 3)):
-            with self.subTest(service=service):
-                shutil.rmtree(self.base / "versions", ignore_errors=True)
-                self.version("0001-a", "ready", "confirmed")
-                ran = []
-
-                def checkout(base):
-                    ran.append("checkout")
-                    if isinstance(service, OSError):
-                        raise service
-                    return service
-                one = launcher.Launcher(self.base, wait=lambda s: None, checkout=checkout,
-                                        run=lambda base, v: (ran.append(v.name), (1, 0))[1])
-                for _ in range(marks.MAX_STARTS + 3):
-                    one.once()
-                self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS + then)
-
-    def test_a_checkout_without_a_service_leaves_the_versions_their_turn(self):
-        self.version("0001-a", "ready", "start-1", "start-2", "start-3")
-        home = self.base / "home"
-        (home / "pipeline").mkdir(parents=True)
-        (self.base / "settings.json").write_text(json.dumps(dict(home=str(home), update=False)), encoding="utf-8")
-        ran = []
-        one = launcher.Launcher(self.base, wait=lambda s: None, run=lambda base, v: (ran.append(v.name), (1, 0))[1])
-        one.once()
-        with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
-            one.once()
-        self.assertEqual(ran, ["0001-a"])
-        # With one, it is started as its own supervisor would, without updates when the PC's settings say so.
-        (home / "pipeline" / "fpl_service.py").write_text("")
-        with mock.patch.object(launcher.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
-            self.assertIsNone(launcher.run_checkout(self.base))         # it ended before it claimed the PC
-            (home / "inputs" / "auto").mkdir(parents=True)
-            (home / "inputs" / "auto" / "versions-stopped").write_text("")
-            self.assertEqual(launcher.run_checkout(self.base), 7)
-        self.assertEqual(run.call_args.args[0][1:], [str(home / "pipeline" / "fpl_service.py"), "--child", "--no-update"])
+        self.assertEqual(ran, ["0002-b"] * marks.MAX_STARTS + ["0001-a"] * 2)
+        self.assertFalse(self.problem.exists())
 
     def test_a_version_with_damaged_marks_gives_way(self):
         self.version("0001-a", "ready", "confirmed")
@@ -342,7 +346,7 @@ class Choice(Folder):
             with marks.only_one(self.base / "x.lock"):
                 pass
         with marks.only_one(self.base / "x.lock"):
-            pass
+            self.assertEqual(marks.holder(self.base / "x.lock"), os.getpid())
 
     def test_a_launcher_waits_for_the_one_before_to_end(self):
         """Windows calls a stopped task ended while its process is still there. A launcher that gave up then left none."""

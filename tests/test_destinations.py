@@ -158,13 +158,13 @@ class Setup(Folder):
         (self.home / "config" / "local.yaml").unlink()              # the default is the real game folder
         self.refused("outside this trial", self.trial)
         self.settings(self.game)
-        version_setup.record(self.home, self.base, self.trial)
-        self.assertEqual(destinations.read(destinations.record_path(self.home)),
-                         {"addon": str(self.game / ADDON), "service": str(self.base), "within": [str(self.trial)]})
+        self.assertEqual(json.loads(version_setup.record(self.home, self.base, self.trial)),
+                         {"addon": str(self.game / ADDON), "service": str(self.base), "within": [str(self.trial)],
+                          "paths": {"forever_root": str(self.game)}})
 
     def test_a_trial_does_not_take_the_data_of_another_service(self):
         self.settings(self.game)
-        version_setup.record(self.home, self.base, self.trial)
+        destinations.record_path(self.home).write_bytes(version_setup.record(self.home, self.base, self.trial))
         with self.assertRaisesRegex(versions.Failed, "belongs to the service"):
             version_setup.record(self.home, self.trial / "service2", self.trial)
 
@@ -189,6 +189,23 @@ class Processes(Folder):
         done = self.python("-c", RESOLVE, self.code)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(set(json.loads(done.stdout)), {str(self.game / ADDON)})
+
+    def test_an_edit_of_the_settings_waits_for_the_installer(self):
+        """A new game folder whose setup fails leaves the installation able to work in the old one, also after a restart."""
+        destinations.record_path(self.home).write_bytes(version_setup.record(self.home, self.base, self.trial))
+        new = self.trial / "new game"
+        (self.home / "config" / "local.yaml").write_text(json.dumps({"paths": {"forever_root": str(new)}, "compute": {"workers": 3}}))
+        planned = self.trial / "next.json"
+        planned.write_bytes(version_setup.record(self.home, self.base, self.trial))
+        for env, game in (({}, self.game), ({locations.TRY_RECORD: str(planned)}, new)):
+            with self.subTest(game=game), mock.patch.dict(os.environ, env):
+                done = self.python("-c", RESOLVE, self.code)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(set(json.loads(done.stdout)), {str(game / ADDON)})
+                checked = self.python(self.code / "pipeline" / "fpl_refresh.py", "--check")
+                self.assertNotIn("was set up for", checked.stdout)
+        done = self.python("-c", "import sys; sys.path.insert(0, sys.argv[1]); from pipeline import game_paths; print(game_paths.workers())", self.code)
+        self.assertEqual(done.stdout.strip(), "3", done.stderr)
 
     def test_a_watcher_led_elsewhere_ends_before_it_does_anything(self):
         self.record(self.trial / "other game" / ADDON)

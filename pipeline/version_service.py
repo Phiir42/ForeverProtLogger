@@ -17,8 +17,7 @@ running build to end, stops the watcher and leaves with HANDOVER, and the launch
 
 Events go to inputs/auto/service.log, the latest update attempt to inputs/auto/last-update.md."""
 import argparse
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 import hashlib
 import os
 from pathlib import Path
@@ -28,18 +27,18 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import destinations, history_restore, locations, ownership, service_health, table_install, version_marks, versions
+from pipeline import child_process, destinations, history_restore, locations, ownership, service_health, table_install, \
+    version_marks, versions
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
-from pipeline.version_marks import HANDOVER, STEADY_S, STOPPED, UP, marked, only_one, pick, put_mark
+from pipeline.version_marks import HANDOVER, PROBLEM, STEADY_S, STOPPED, UP, marked, pick, put_mark
 
 VERSION = locations.CODE.parent
 WORK = locations.WORK
 HOME = locations.HOME
 STATE = "version-state.json"    # what was already reported; losing it repeats a message and nothing else
-LOCK_WAIT_S = 30
-CHECK_LIMIT_S = 200             # with TRIAL_LIMIT_S and LOCK_WAIT_S below service_launcher.START_LIMIT_S
+CHECK_LIMIT_S = 200             # with TRIAL_LIMIT_S and the waits of child_process.alone() below service_launcher.START_LIMIT_S
 TRIAL_PASSES = 3                # a judgement: passes are 15 to 30 s apart, so the watcher has run its loop and waited twice
 TRIAL_LIMIT_S = 180
 PIP_LIMIT_S = 900
@@ -282,7 +281,7 @@ def take_over() -> bool:
         return False
     except ownership.Busy as exc:
         note(f"Cannot take over: {exc}")
-        service.end_stale(ownership.LOCK, "publishing process")
+        child_process.end_holder(WORK / ownership.LOCK)
         return False
 
 
@@ -411,25 +410,6 @@ def serve(base: Path, settings: versions.Settings, watcher: Watcher, wait: Calla
         wait(service.LOOP_S)
 
 
-@contextmanager
-def service_lock() -> Iterator[None]:
-    """Hold inputs/auto/service.lock: one service at a time. Waits for one that is ending."""
-    end = time.monotonic() + LOCK_WAIT_S
-    while True:
-        lock = only_one(WORK / "service.lock")
-        try:
-            lock.__enter__()
-            break
-        except BlockingIOError:
-            if time.monotonic() > end:
-                raise NotStarted("another service still runs") from None
-            time.sleep(1)
-    try:
-        yield
-    finally:
-        lock.__exit__(None, None, None)
-
-
 def start(base: Path) -> int:
     settings = versions.load_settings(base)
     if locations.CODE == HOME or not HOME.samefile(settings.home):
@@ -439,11 +419,7 @@ def start(base: Path) -> int:
     problem = destinations.service_problem(base)
     if problem:
         raise NotStarted(problem)
-    for name, what in (("service.pid", "service"), ("watcher.pid", "watcher")):
-        if not service.end_stale(name, what):
-            raise NotStarted(f"the previous {what} still runs and can't be stopped")
-    with service_lock():
-        service.write_pid("service.pid", os.getpid())
+    with service.only_service():
         check()
         watcher = Watcher()
         try:
@@ -452,6 +428,7 @@ def start(base: Path) -> int:
             if not marked(VERSION, "confirmed"):
                 put_mark(VERSION, "confirmed")
             write_atomic(base / UP, str(os.getpid()))
+            (WORK / PROBLEM).unlink(missing_ok=True)
             note(f"Service started: {VERSION.name}.")
             return serve(base, settings, watcher)
         finally:
@@ -471,7 +448,7 @@ def main() -> None:
             check()
             return
         sys.exit(start(args.base.resolve()))
-    except NotStarted as exc:
+    except (NotStarted, BlockingIOError) as exc:     # BlockingIOError: another service or watcher can't be ended
         print(exc)
         if not args.check:
             note(f"{VERSION.name} did not start: {exc}")

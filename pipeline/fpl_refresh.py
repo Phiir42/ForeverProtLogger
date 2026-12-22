@@ -982,7 +982,7 @@ def main() -> None:
     STEP_CACHE = not args.no_cache
     sv = str(Path(args.sv or fpl_common.load_constants()["paths"]["saved_variables"]).resolve())
     if args.watch:
-        return watch(sv, args.interval, not args.fast, not args.no_deploy)
+        return child_process.only_watcher(WORK, lambda: watch(sv, args.interval, not args.fast, not args.no_deploy))
     try:
         ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
     except StepTimeout as exc:

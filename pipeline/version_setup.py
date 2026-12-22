@@ -11,7 +11,7 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline import destinations, game_paths, pc_service, table_install, versions
+from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
 from pipeline.version_marks import may_run, pick
 
 CODE = Path(__file__).resolve().parent
@@ -43,9 +43,9 @@ def write(path: Path, data: bytes) -> None:
     os.replace(part, path)
 
 
-def record(home: Path, base: Path, within: Path | None) -> None:
-    """Record where the installation may write (destinations.py), after checking that a trial stays in its folder and that
-    neither takes the other's data. The addon folder is the one that the settings name now."""
+def record(home: Path, base: Path, within: Path | None) -> bytes:
+    """The record of where the installation may write (destinations.py), after checking that a trial stays in its folder and
+    that neither takes the other's data. The paths are the ones that the settings name now."""
     bounds = [str(within)] if within else None
     problem = destinations.trial_problem(base, home, bounds)
     if problem:
@@ -56,19 +56,39 @@ def record(home: Path, base: Path, within: Path | None) -> None:
     settings = destinations.read(base / versions.SETTINGS)
     if settings and destinations.real(settings["home"]) != destinations.real(home):
         raise versions.Failed(f"The service in {base} serves {settings['home']}")
-    saved = game_paths.configured(home / "config" / "local.yaml")["paths"]["saved_variables"]
-    addon = table_install.addon_dir(saved)
+    local = home / "config" / "local.yaml"
+    addon = table_install.addon_dir(game_paths.configured(local)["paths"]["saved_variables"])
     for path in (addon, destinations.shared_folder(home)):
         if path and within and not destinations.inside(path, within):
             raise versions.Failed(f"The settings lead to {path}, outside this trial installation ({within})")
-    write(destinations.record_path(home), json.dumps({"addon": str(addon), "service": str(base), "within": bounds},
-                                                     indent=1).encode())
+    return json.dumps({"addon": str(addon), "service": str(base), "within": bounds,
+                       "paths": game_paths.local_settings(local).get("paths") or {}}, indent=1).encode()
+
+
+def verified(home: Path, repo: Path) -> tuple[str, str, str]:
+    """followed() for a checkout whose commit passed the GitHub checks that it requires. Failed when it did not, or when
+    GitHub can't be asked: no service starts on code that nobody checked."""
+    url, branch, commit = followed(home)
+    waits = pc_service.ci_result(url, commit, pc_service.required_names(
+        versions.git(repo, "show", f"{commit}:{pc_service.REQUIRED_CHECKS}")))
+    if waits:
+        raise versions.Failed(f"The checkout's commit can't be used: {waits}")
+    return url, branch, commit
+
+
+def returnable(home: Path) -> None:
+    """Failed unless the checkout's own service may take the PC back: its files are those of a commit that passed."""
+    verified(home, home)
+    if versions.must(versions.git(home, "status", "--porcelain", "--untracked-files=no"), "Cannot read the checkout"):
+        raise versions.Failed("The checkout has local changes")
 
 
 def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
-    record(home, base, within)
+    """Make everything ready in the service folder without changing what the present service uses. The new settings and the
+    new record lie in its folder `next` until the installer puts them in place, just before it starts the new service."""
+    planned = record(home, base, within)
     base.mkdir(parents=True, exist_ok=True)
-    url, branch, commit = followed(home)
+    url, branch, commit = verified(home, home)
     settings = versions.Settings(home, url, branch, update)
     versions.fetch(base, settings)
     files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
@@ -76,20 +96,18 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
     for name, data in files.items():
         write(folder / name, data)
-    raw = {"home": str(home), "url": url, "branch": branch, "update": update}
-    write(base / versions.SETTINGS, json.dumps(raw, indent=1).encode())
+    staged = base / "next" / destinations.record_path(home).name
+    write(staged, planned)
+    write(base / "next" / versions.SETTINGS,
+          json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
     now = time.time()
     version = pick(base, now)
     if version is None or not may_run(version, now):        # none yet, or none that starts
-        shown = versions.git(versions.repository(base), "show", f"{commit}:{pc_service.REQUIRED_CHECKS}")
-        waits = pc_service.ci_result(url, commit, pc_service.required_names(shown))
-        if waits:
-            raise versions.Failed(f"The checkout's commit can't be installed: {waits}")
         version = versions.install(base, commit, None, settings, report)
     env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
     script = version / "code" / "pipeline" / "version_service.py"
-    versions.must(versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base),
-                  f"{version.name} can't run here")
+    versions.must(versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base,
+                                {locations.TRY_RECORD: str(staged)}), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
     return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),
@@ -102,9 +120,13 @@ def main() -> None:
     ap.add_argument("--base", type=Path, required=True, help="the service folder")
     ap.add_argument("--no-update", action="store_true", help="the service installs no new commits")
     ap.add_argument("--within", type=Path, help="for a trial: the folder that the checkout, the service and the game lie in")
+    ap.add_argument("--may-return", action="store_true",
+                    help="only say whether the checkout's own service may run again: its commit passed its GitHub checks")
     args = ap.parse_args()
     report: list[str] = []
     try:
+        if args.may_return:
+            return returnable(args.home.resolve())
         ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
                         args.within.resolve() if args.within else None)
     except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:

@@ -1,13 +1,12 @@
 """pipeline/fpl_service.py: the game check, the fast-forward and its undo on failed tests, the checks that stop an
 update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
+import contextlib
 import io
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -613,33 +612,12 @@ class UsageReadings(unittest.TestCase):
         self.assertEqual(notes, ["Usage meter did not start: no python"])
 
 
-@unittest.skipUnless(os.name == "nt", "only Windows gives an ended process's number to a new one at once")
-class StaleProcesses(unittest.TestCase):
-    def test_only_the_process_that_the_file_names_is_ended(self):
-        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.object(fs, "WORK", work))
-        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        self.addCleanup(other.wait)
-        self.addCleanup(other.kill)
-        self.assertLess(abs(fs.child_process.began(other.pid) - time.time()), 30)
-        self.assertIsNone(fs.child_process.began(4_000_000_000))
-        file = work / "service.pid"
-        file.write_text(str(other.pid), encoding="ascii")
-        os.utime(file, (time.time() - 3600,) * 2)           # the number of a service that ended an hour ago
-        self.assertTrue(fs.end_stale("service.pid", "service"))
-        self.assertIsNone(other.poll())
-        fs.write_pid("service.pid", other.pid)
-        with mock.patch.object(fs.child_process, "began", return_value=None):       # it took the number a moment later
-            self.assertTrue(fs.end_stale("service.pid", "service"))
-        self.assertIsNone(other.poll())
-        self.assertTrue(fs.end_stale("service.pid", "service"))
-        self.assertIsNotNone(other.wait(10))
-
-
 class ServiceLoop(unittest.TestCase):
     def setUp(self):
-        # The real one takes the shared results of the checkout the tests run in from its installed version.
-        self.claim = self.enterContext(mock.patch.object(fs, "claim"))
+        # The checkout that the tests run in can belong to an installed version, and to a service that runs.
+        self.enterContext(mock.patch.object(fs.locations, "publisher", return_value=True))
+        self.enterContext(mock.patch.object(fs, "only_service", contextlib.nullcontext))
+        self.enterContext(mock.patch.object(fs, "WORK", Path(self.enterContext(tempfile.TemporaryDirectory()))))
 
     def serve_once(self, update, prepared=True):
         """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
@@ -651,7 +629,7 @@ class ServiceLoop(unittest.TestCase):
         def sleep(_seconds):
             raise Stop
 
-        with mock.patch.object(fs, "lower_priority"), mock.patch.object(fs, "end_stale"), \
+        with mock.patch.object(fs, "lower_priority"), \
                 mock.patch.object(fs, "write_pid"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
@@ -686,14 +664,27 @@ class ServiceLoop(unittest.TestCase):
         self.assertEqual(order, [("update", Path("g/Interface/AddOns/ForeverProtLogger").resolve())])
         self.assertEqual(notes, ["Service started."])
         self.assertEqual(len(kept), 1)
-        self.claim.assert_called_once_with()
+
+    def test_it_neither_starts_nor_goes_on_when_an_installed_version_owns_the_pc(self):
+        """Only the installer returns the PC to the checkout. A supervisor left from before the move can still start this."""
+        with mock.patch.object(fs, "note"), mock.patch.object(fs, "only_service") as alone, \
+                mock.patch.object(fs.locations, "publisher", return_value=False):
+            self.assertEqual(fs.serve(), fs.NOT_OWNER)
+            alone.assert_not_called()
+        with mock.patch.object(fs, "note"), mock.patch.object(fs, "lower_priority"), \
+                mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
+                mock.patch.object(fs, "update") as update, mock.patch.object(fs, "deploy_if_needed") as deploy, \
+                mock.patch.object(fs.locations, "publisher", side_effect=[True, False]):
+            self.assertEqual(fs.serve(), fs.NOT_OWNER)
+        update.assert_not_called()
+        deploy.assert_not_called()
 
     def test_an_update_to_the_service_code_returns_restart(self):
         stop = mock.Mock()
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (work / "service.pid").write_text("123", encoding="ascii")
         with mock.patch.object(fs, "WORK", work), mock.patch.object(fs, "lower_priority"), \
-                mock.patch.object(fs, "end_stale"), mock.patch.object(fs, "write_pid"), \
+                mock.patch.object(fs, "write_pid"), \
                 mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
                 mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "note"), \
@@ -725,6 +716,11 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertEqual(calls[0][-2:], ["--child", "--no-update"])
         self.assertEqual(waits, [fs.CRASH_WAIT_S])
+
+    def test_ends_when_an_installed_version_owns_the_pc(self):
+        with mock.patch.object(fs.subprocess, "run", return_value=mock.Mock(returncode=fs.NOT_OWNER)) as run:
+            fs.supervise([], wait=self.fail)
+        run.assert_called_once()
 
 
 class Logs(unittest.TestCase):

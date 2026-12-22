@@ -19,30 +19,24 @@ import unittest
 import venv
 
 import checkout_paths  # noqa: F401
-from pipeline import child_process
+from pipeline import version_marks
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = shutil.which("powershell") or shutil.which("pwsh")
-# Both services end the one before, claim the PC and record their process number, as the real ones do, and then wait.
-END = f"""import os, signal, subprocess, sys, time
+# Both services take the place of the one before and record their process number, as the real ones do, and then wait. The
+# checkout's one ends when a version owns the PC.
+END = f"""import sys, time, os, json
 from pathlib import Path
-sys.path.append({str(ROOT / "pipeline")!r})
-from child_process import began
-""" + """
-def end(work):
-    try:
-        written = (work / "service.pid").stat().st_mtime
-        pid = int((work / "service.pid").read_text())
-        # Windows gives an ended process's number to a new one, which end_stale() in pc_service.py leaves alone too.
-        at = began(pid)
-        if os.name == "nt":
-            if at is not None and at <= written:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-        else:
-            os.kill(pid, signal.SIGKILL)
-        (work / "service.pid").unlink()
-    except (OSError, ValueError):
-        pass
+sys.path.insert(0, {str(ROOT)!r})
+from pipeline.child_process import alone
+
+def serve(work, ready):
+    with alone(work / "service.lock"):
+        (work / "service.pid").write_text(str(os.getpid()))
+        with (work / "started.txt").open("a") as out:
+            out.write(f"{{os.getpid()}} {{time.time()}}\\n")
+        ready()
+        time.sleep(60)
 """
 SERVICE = END + """
 if "--help" in sys.argv:
@@ -50,30 +44,22 @@ if "--help" in sys.argv:
 work = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 if (work / "fails").exists():
     sys.exit(1)
-end(work)
-(work / "versions-stopped").write_text("")
-(work / "publisher").unlink(missing_ok=True)
-(work / "service.pid").write_text(str(os.getpid()))
-with (work / "started.txt").open("a") as out:
-    out.write(f"{os.getpid()} {time.time()}\\n")
-time.sleep(60)
+if (work / "publisher").exists() and not (work / "versions-stopped").exists():
+    sys.exit(4)
+serve(work, lambda: None)
 """
 LAUNCHER = END + """
-import json
 base = Path(sys.argv[1])
 work = Path(json.loads((base / "settings.json").read_text())["home"]) / "inputs" / "auto"
-end(work)
 (work / "publisher").unlink(missing_ok=True)
 (work / "versions-stopped").unlink(missing_ok=True)
-if (base / "unconfirmed").exists():     # its version fails, and it goes on with the checkout's service
+def ready():
+    (work / "publisher").write_text("0001-x")
+    (base / "up").write_text(str(os.getpid()))
+while (base / "unconfirmed").exists():      # its version fails, and it says so and goes on trying
+    (work / "service-problem.md").write_text("no version works")
     time.sleep(1)
-    sys.exit(subprocess.run([sys.executable, str(work.parents[1] / "pipeline" / "fpl_service.py")]).returncode)
-(work / "service.pid").write_text(str(os.getpid()))
-with (work / "started.txt").open("a") as out:
-    out.write(f"{os.getpid()} {time.time()}\\n")
-(work / "publisher").write_text("0001-x")
-(base / "up").write_text(str(os.getpid()))
-time.sleep(60)
+serve(work, (lambda: None) if (base / "hangs").exists() else ready)
 """
 SETUP = """import argparse, json, shutil, sys
 from pathlib import Path
@@ -82,13 +68,18 @@ ap.add_argument("--home", type=Path)
 ap.add_argument("--base", type=Path)
 ap.add_argument("--no-update", action="store_true")
 ap.add_argument("--within")
+ap.add_argument("--may-return", action="store_true")
 args = ap.parse_args()
+if args.may_return:
+    sys.exit("CI failed on abc" if (args.home / "failed-checks").exists() else 0)
 if (args.home / "broken-commit").exists():
     sys.exit("The tests failed")
 launcher = args.base / "launcher" / "x" / "service_launcher.py"
 launcher.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(Path(__file__).with_name("launcher.py"), launcher)
-(args.base / "settings.json").write_text(json.dumps({"home": str(args.home), "update": not args.no_update}))
+(args.base / "next").mkdir(exist_ok=True)
+(args.base / "next" / "settings.json").write_text(json.dumps({"home": str(args.home), "update": not args.no_update}))
+(args.base / "next" / "installation.json").write_text(json.dumps({"addon": (args.home / "game.txt").read_text()}))
 print("Installed 0001-x.")
 print(json.dumps({"python": sys.executable, "launcher": str(launcher), "version": "0001-x"}))
 """
@@ -141,6 +132,11 @@ function Lock-Processes {
     function global:taskkill.exe { }
 }
 if ($env:FPL_TEST_KEEP -eq 'all') { Lock-Processes }
+if ($env:FPL_TEST_KEEP -eq 'unknown') {
+    function global:Get-Process { param($Id, $ErrorAction)
+        if ("$Id" -eq '4242') { throw 'Access is denied' }
+        Microsoft.PowerShell.Management\\Get-Process -Id $Id -ErrorAction $ErrorAction }
+}
 function Start-ScheduledTask { param($TaskName)
     $t = Read-Task
     if ($env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
@@ -149,6 +145,28 @@ function Start-ScheduledTask { param($TaskName)
     Write-Task $t
     if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } }
 """
+
+
+def began(pid: int) -> float | None:
+    """When the process with this number began on Windows, as a time stamp. None when no process has it (and on other
+    systems), 0 when Windows doesn't say."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    times = [wintypes.FILETIME() for _ in range(4)]
+    handle = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, pid))        # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return 0.0 if ctypes.get_last_error() == 5 else None        # ERROR_ACCESS_DENIED: it exists
+    try:
+        if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+            return 0.0
+    finally:
+        kernel.CloseHandle(handle)
+    # 100 ns steps since 1601, 11644473600 s before the time stamps' zero
+    return ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
 
 
 def plain(text):
@@ -174,6 +192,7 @@ class InstallRefreshTask(unittest.TestCase):
         self.repo, self.base = self.tmp / "checkout", self.tmp / "service"
         self.work = self.repo / "inputs" / "auto"
         self.work.mkdir(parents=True)
+        (self.repo / "game.txt").write_text("first game")
         (self.repo / "pipeline").mkdir()
         (self.repo / "tools").mkdir()
         self.service = self.repo / "pipeline" / "fpl_service.py"
@@ -198,8 +217,8 @@ class InstallRefreshTask(unittest.TestCase):
         rows = [line.split() for line in file.read_text().splitlines()] if file.exists() else []
         if os.name != "nt":
             return [int(pid) for pid, _ in rows]
-        began = [(int(pid), child_process.began(int(pid)), float(at)) for pid, at in rows]
-        return [pid for pid, first, at in began if first is not None and first <= at]
+        rows = [(int(pid), began(int(pid)), float(at)) for pid, at in rows]
+        return [pid for pid, first, at in rows if first is not None and first <= at]
 
     def end_services(self):
         for pid in self.started():
@@ -254,6 +273,59 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertEqual(self.running(), self.old)
         self.assertFalse((self.work / "publisher").exists(), "a version's build could still publish")
         self.assertTrue((self.work / "versions-stopped").exists())
+
+    def test_a_return_needs_a_commit_that_passed_its_checks(self):
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        (self.repo / "failed-checks").write_text("")
+        running = self.saved()
+        code, said = self.install("-Rollback")
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("CI failed on abc"), said)
+        self.assertIn(plain("Nothing was changed"), said)
+        self.assertEqual(self.saved(), running)
+        self.assertTrue((self.work / "publisher").exists())
+
+    def test_a_new_game_folder_is_used_only_once_its_service_runs(self):
+        """The version that worked in the old folder still can after each kind of failure, and after the settings are put back."""
+        files = [self.work / "installation.json", self.base / "settings.json"]
+        self.start_old()
+        self.assertEqual(self.install()[0], 0)
+        old = [f.read_bytes() for f in files]
+        self.assertIn(b"first game", old[0])
+        (self.repo / "game.txt").write_text("second game")
+        for failure in ("setup", "service", "register"):
+            with self.subTest(failure):
+                (self.repo / "broken-commit").write_text("") if failure == "setup" else None
+                (self.base / "unconfirmed").write_text("") if failure == "service" else None
+                Path(f"{self.task}.steps").unlink(missing_ok=True)
+                if failure == "service":        # the version that worked comes back when the new launcher is ended
+                    threading.Timer(12 if os.name == "nt" else 4, (self.base / "unconfirmed").unlink).start()
+                code, said = self.install("-NoUpdate", wait=8 if os.name == "nt" else 2,
+                                          fault="2:refused" if failure == "register" else "")
+                self.assertNotEqual(code, 0, said)
+                self.assertEqual([f.read_bytes() for f in files], old)
+                (self.repo / "broken-commit").unlink(missing_ok=True)
+                self.one_service(failure)
+        code, said = self.install()
+        self.assertEqual(code, 0, said)
+        self.assertIn(b"second game", files[0].read_bytes())
+
+    def test_a_process_that_windows_does_not_describe_counts_as_running(self):
+        self.start_old()
+        (self.work / "service.pid").write_text("4242")
+        code, said = self.install(keep="unknown")
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("does not say whether the process 4242"), said)
+        self.assertEqual(self.running(), self.old)
+
+    def test_a_service_that_holds_its_lock_counts_as_running_whatever_its_number_says(self):
+        self.start_old()
+        with version_marks.only_one(self.work / "watcher.lock"):
+            code, said = self.install()
+        self.assertNotEqual(code, 0)
+        self.assertIn(plain("still holds watcher.lock"), said)
+        self.assertEqual(self.running(), self.old)
 
     def test_a_trial_and_the_real_installation_are_kept_apart(self):
         self.start_old()
@@ -317,8 +389,8 @@ class InstallRefreshTask(unittest.TestCase):
                 self.start_old()
                 self.base.mkdir(parents=True, exist_ok=True)
                 if not confirmed:
-                    (self.base / "unconfirmed").write_text("")
-                code, said = self.install(wait=20 if os.name == "nt" else 6, broken=confirmed, keep=keep)
+                    (self.base / ("hangs" if keep else "unconfirmed")).write_text("")
+                code, said = self.install(wait=20 if os.name == "nt" or keep else 6, broken=confirmed, keep=keep)
                 self.assertNotEqual(code, 0)
                 self.assertIn(plain("is running again"), said)
                 self.assertEqual(plain("could not be ended") in said, bool(keep), said)
@@ -357,13 +429,13 @@ class InstallRefreshTask(unittest.TestCase):
     def one_service(self, note):
         """Exactly one service runs and goes on, and it owns the results: the one of the task that is registered. A new
         service ends the one before a moment after it started, so one look can still see that one."""
-        versions = "service_launcher" in self.saved()["argument"] and not (self.base / "unconfirmed").exists()
+        versions = "service_launcher" in self.saved()["argument"]
         good, since, end = None, 0.0, time.monotonic() + 40
         while True:
             alive = self.alive()
             owner = (self.work / "publisher").exists(), (self.work / "versions-stopped").exists()
             now = time.monotonic()
-            if len(alive) != 1 or owner != (versions, not versions):
+            if len(alive) != 1 or owner[0] != versions or all(owner):
                 good = None
             elif alive != good:
                 good, since = alive, now
@@ -389,7 +461,7 @@ class InstallRefreshTask(unittest.TestCase):
         """Each command of the task scheduler is refused once, and the installer is ended before and after it, during a move,
         a move whose service doesn't start, a return, a return to a service that doesn't start and a removal. When the
         installer goes on, a service runs at its end. When it was ended, one runs after the next logon. Then another move
-        works. Each case has its own folder, so that a process one case leaves can't take part in another."""
+        works, which is also the documented repair when nothing runs. Each case has its own folder, so that a process one case leaves can't take part in another."""
         slow = 30 if os.name == "nt" else 8
         cases = {"move": 3, "failed move": 6, "return": 3, "failed return": 6, "removal": 2}
         every = [(case, step, kind) for case, steps in cases.items() for step in range(1, steps + 1)
@@ -429,8 +501,16 @@ class InstallRefreshTask(unittest.TestCase):
                     test.logon()
                 # Ended between the two registrations of a return to a service that doesn't run, the installer leaves that
                 # service's task. Nothing publishes, and the next run of the installer mends it.
-                if case == "failed return" and code == 99 and "service_launcher" not in test.saved()["argument"]:
+                # The same holds for a move to versions that don't start: the launcher stays, says so and goes on trying.
+                launcher = "service_launcher" in test.saved()["argument"]
+                if code == 99 and case == ("failed move" if launcher else "failed return"):
                     test.assertEqual(test.alive(), [], note)
+                    if launcher:
+                        for _ in range(100):
+                            if (test.work / "service-problem.md").exists():
+                                break
+                            time.sleep(0.1)
+                        test.assertTrue((test.work / "service-problem.md").exists(), note)
                 else:
                     test.one_service(f"{note}: {said}")
                 (test.base / "unconfirmed").unlink(missing_ok=True)

@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import checkout_lock, destinations, history_files, history_readers, history_restore, locations, service_launcher, versions
+from pipeline import checkout_lock, child_process, destinations, history_files, history_readers, history_restore, locations, service_launcher, versions
 from pipeline import pc_service as fs
 from pipeline import version_service as vs
 
@@ -106,8 +106,8 @@ class Faults(unittest.TestCase):
                 (versions, "call", call), (os, "replace", replace), (time, "time", lambda: REAL_TIME() + self.offset),
                 (versions, "environment", self.environment), (versions, "run_tests", self.run_tests),
                 (vs, "check", self.check), (fs, "deploy", self.deploy), (vs, "Watcher", lambda: StandIn(self)),
-                (fs, "UsageMeter", mock.Mock), (fs, "end_stale", mock.Mock()), (fs, "health", mock.Mock()),
-                (vs, "health", mock.Mock()), (fs, "ci_result", lambda *a: None), (vs, "LOCK_WAIT_S", 0),
+                (fs, "UsageMeter", mock.Mock), (fs, "health", mock.Mock()),
+                (vs, "health", mock.Mock()), (fs, "ci_result", lambda *a: None), (child_process, "LEAVE_S", 0),
                 (vs.service_health, "Heartbeat", mock.Mock), (service_launcher, "note", lambda base, text: None)):
             stack.enter_context(mock.patch.object(target, name, value))
 
@@ -395,7 +395,7 @@ class Faults(unittest.TestCase):
                 self.record(3)
             (self.work / "table.txt").write_text("good", encoding="utf-8")
             self.holds()
-            service_launcher.claim(self.base)                           # moved again
+            service_launcher.claim(self.base, REAL_TIME() + 1)                           # moved again
             self.recovers(upstream if upstream == "newer" else "good")
             return True
 

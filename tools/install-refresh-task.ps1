@@ -5,9 +5,12 @@
 #
 # pipeline\version_setup.py first makes and tests a version from this checkout's commit while the present service goes on.
 # An existing task keeps its triggers, settings and account; only its action changes. If the new service doesn't come up,
-# the previous task comes back and is started. Run this again after a change to pipeline\service_launcher.py or version_marks.py.
+# the previous task, settings and record of where the installation may write come back and the task is started. Run this
+# again after a change to pipeline\service_launcher.py or version_marks.py, after moving the game to another folder, and
+# when no installed version works any more (inputs\auto\service-problem.md).
 #   -NoUpdate   keep the watcher but install no new commits
-#   -Rollback   put back the task from before the versions were first installed
+#   -Rollback   put back the task from before the versions were first installed. The checkout's commit must have passed its
+#               GitHub checks
 #   -Remove     delete the task
 # A trial needs its own -Name, -Repo and -ServiceDir, and -Within: the folder that the checkout, the service folder and
 # the game folder in the checkout's config\local.yaml must all lie in. Nothing of a trial can then write elsewhere.
@@ -53,8 +56,24 @@ function Lock-Checkout {
     }
 }
 
-# Stops the task and the service and watcher it started, which ending a task leaves running. Returns a sentence about a
-# process that could not be ended, else nothing.
+# Opens a lock file of pipeline\version_marks.py or ownership.py and locks its byte. Throws when a process holds it to the end.
+function Lock-File([string]$name, [int]$tries) {
+    for ($i = 1; ; $i++) {
+        $file = $null
+        try {
+            $file = [IO.File]::Open((Join-Path $work $name), 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+            $file.Lock(1024, 1)
+            return $file
+        } catch {
+            if ($file) { $file.Dispose() }
+            if ($i -ge $tries) { throw "A process still holds $name ($_)." }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+# Stops the task and the service and watcher it started, which ending a task leaves running. Returns a sentence about each
+# process that could not be ended or asked about, else nothing. A service from before the locks is known only by its number.
 function Stop-Refresh {
     if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
@@ -65,16 +84,57 @@ function Stop-Refresh {
         $file = Get-Item -LiteralPath (Join-Path $work $left) -ErrorAction SilentlyContinue
         $id = "$(if ($file) { Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue })"
         if ($id -notmatch '^\d+$') { continue }
-        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if (-not $process -or $process.ProcessName -notmatch '^python') { continue }
-        # A process that began later only has the ended one's number (end_stale in pipeline\pc_service.py).
+        $process = $null
+        try { $process = Get-Process -Id $id -ErrorAction Stop } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*') { continue }
+            "Windows does not say whether the process $id from $left still runs ($_)."
+            continue
+        }
+        if ($process.ProcessName -notmatch '^python') { continue }
+        # A process that began later only has the ended one's number.
         if ($process.StartTime -and $process.StartTime.ToUniversalTime() -gt $file.LastWriteTimeUtc) { continue }
         if ($env:OS -eq 'Windows_NT') { try { taskkill.exe /PID $id /T /F 2>&1 | Out-Null } catch { } }
         else { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-        for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { "The process $id from $left could not be ended." }
+        # The process object keeps a handle, so this asks about that process and not about its number.
+        if (-not $process.WaitForExit(10000)) { "The process $id from $left could not be ended." }
+    }
+    foreach ($lock in 'service.lock', 'watcher.lock') {
+        try { (Lock-File $lock 100).Dispose() } catch { "$_" }
     }
 }
+
+# Makes the checkout the owner of the shared results (pipeline\locations.py): from here on no version starts or publishes.
+# What a version was writing is finished first. The launcher takes the PC back when a task starts it later.
+function Set-CheckoutOwner {
+    $lock = Lock-File 'publish.lock' 300
+    try {
+        [IO.File]::WriteAllText((Join-Path $work 'versions-stopped'), "The checkout's own service owns the results.`n")
+        Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue
+    } finally { $lock.Dispose() }
+}
+
+# Replaces a small file at once. $null deletes it.
+function Set-File([string]$path, [byte[]]$bytes) {
+    if ($null -eq $bytes) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; return }
+    [IO.File]::WriteAllBytes("$path.part", $bytes)
+    if (Test-Path -LiteralPath $path) { [IO.File]::Replace("$path.part", $path, [NullString]::Value) }
+    else { [IO.File]::Move("$path.part", $path) }
+}
+
+# The settings and the record that version_setup.py wrote for the new service, by the place where a service reads them.
+$planned = [ordered]@{
+    (Join-Path $work 'installation.json') = (Join-Path $ServiceDir 'next\installation.json')
+    (Join-Path $ServiceDir 'settings.json') = (Join-Path $ServiceDir 'next\settings.json')
+}
+$before = @{}
+function Use-Planned {
+    foreach ($path in $planned.Keys) {
+        $before[$path] = $null
+        if (Test-Path -LiteralPath $path) { $before[$path] = [IO.File]::ReadAllBytes($path) }
+    }
+    foreach ($path in $planned.Keys) { Set-File $path ([IO.File]::ReadAllBytes($planned[$path])) }
+}
+function Restore-Files { foreach ($path in @($before.Keys)) { Set-File $path $before[$path] } }
 
 # Before a change: when the present service can't be ended, its task goes on and nothing changes, because a second service
 # must not run beside it.
@@ -119,7 +179,10 @@ function Restore-Service([string]$xml) {
         if ($try -gt 1) { Start-Sleep -Seconds 2 }
         $said = ''
         try {
+            # The launcher of the versions reads its settings when it starts, and the checkout's service starts only as owner.
             if ($xml) {
+                Restore-Files
+                if ((Get-Signal $xml) -eq $pidFile) { Set-CheckoutOwner }
                 try { Register-ScheduledTask -TaskName $Name -Xml $xml -Force -ErrorAction Stop | Out-Null }
                 catch {
                     if ($try -lt 3) { continue }
@@ -152,10 +215,7 @@ if ($Remove) {
     Stop-Present
     try { Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction Stop }
     catch { throw "The task '$Name' could not be removed ($_). $(Restore-Service '')" }
-    # A version whose process could not be ended must not go on publishing (pipeline\locations.py). The next service that
-    # a task starts decides anew.
-    [IO.File]::WriteAllText((Join-Path $work 'versions-stopped'), "The task was removed.`n")
-    Remove-Item -LiteralPath (Join-Path $work 'publisher') -Force -ErrorAction SilentlyContinue
+    Set-CheckoutOwner
     Write-Output "Removed the scheduled task '$Name'."
     return
 }
@@ -167,8 +227,17 @@ if ($Rollback) {
         try { $said = & (Join-Path $Repo '.venv\Scripts\python.exe') (Join-Path $Repo 'pipeline\fpl_service.py') --help 2>&1; $code = $LASTEXITCODE }
         catch { $said = "$_"; $code = 1 }
         if ($code -ne 0) { throw "The checkout's own service can't run: $($said | Select-Object -Last 1). Nothing was changed." }
+        # It would publish what the checkout holds now, so that must be a commit that passed its GitHub checks.
+        try {
+            $said = & (Join-Path $Repo '.venv\Scripts\python.exe') (Join-Path $Repo 'pipeline\version_setup.py') '--home' $Repo '--base' $ServiceDir '--may-return' 2>&1
+            $code = $LASTEXITCODE
+        } catch { $said = "$_"; $code = 1 }
+        if ($code -ne 0) { throw "The checkout can't take the PC back: $($said -join ' ') Nothing was changed." }
     }
-    $change = { Register-ScheduledTask -TaskName $Name -Xml $newXml -Force -ErrorAction Stop }
+    $change = {
+        if ((Get-Signal $newXml) -eq $pidFile) { Set-CheckoutOwner }
+        Register-ScheduledTask -TaskName $Name -Xml $newXml -Force -ErrorAction Stop
+    }
     $signal = Get-Signal $newXml
     $done = "Put back the earlier task '$Name' and started it."
 } else {
@@ -185,6 +254,7 @@ if ($Rollback) {
     $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '"') `
         -WorkingDirectory $ServiceDir
     $change = {
+        Use-Planned
         if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action -ErrorAction Stop }
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
         # Priority 7 is below normal, so builds yield the CPU to the game. A service that crashes is started again.
@@ -214,8 +284,10 @@ try {
 }
 
 # From here on no service runs until a task is started, so every failure ends in Restore-Service. The PC can also go off
-# between any two lines: whichever task is registered then starts a service that claims the shared results for itself
-# (claim in pipeline\pc_service.py and pipeline\service_launcher.py).
+# between any two lines. The checkout becomes the owner before its task is registered, and the launcher takes the PC when
+# its task starts it (claim in pipeline\service_launcher.py), so the registered task always finds a PC it may serve. The
+# planned settings and record were checked with the version that the launcher starts, and name the folders that the
+# checkout's service resolves too.
 $started = $false
 $problem = 'its service did not start'
 try {
@@ -225,7 +297,7 @@ try {
     $problem = "$_"
 }
 if (-not $started) {
-    if (-not $existing) { throw "The task '$Name' is not working: $problem. See $work\service.log." }
+    if (-not $existing) { Restore-Files; throw "The task '$Name' is not working: $problem. See $work\service.log." }
     # The services of two versions exclude each other by service.lock.
     $left = try { Stop-Refresh } catch { "Its processes could not be stopped ($_)." }
     throw "The new task did not work ($problem). $left $(Restore-Service $oldXml) See $work\service.log."
