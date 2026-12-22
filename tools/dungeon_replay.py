@@ -127,7 +127,7 @@ def attach_party(pulls, rows):
             summary = select(side, "deaths kills group_damage healer_spent off_tank_swings redirects healer_left "
                                    "status seconds kill_times extra_swings healer_offense_spent healer_utility_spent "
                                    "healer_cast_conflicts healer_cast_short healer_cost_unknown healer_attacks "
-                                   "healer_swings_blocked healer_unlinked")
+                                   "healer_swings_blocked healer_unlinked healer_recovered")
             summary["members"] = [select(m, "label low taken healed dealt died") for m in side["members"]]
             result[name] = summary
         by_key[key] = result
