@@ -124,6 +124,12 @@ in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.m
 Test the changed behaviour and its consumers as REVIEW.md specifies. The full author suite is not a reviewer
 default. For broad Windows Codex coverage use both parts in REVIEW.md (.github/windows_tests.py --sandbox and the Git
 classes). Never relax sandbox policy. Check earlier failures and subsequent edits; suggestions do not block.
+List the changed behaviours and their readers first and cover the whole list. After confirming a failure, try the same
+cause on related operations, inputs and readers, then continue with the rest. Follow up every unexpected test or probe
+result: report it or explain it. The one-command approval that REVIEW.md describes for the Git classes is within sandbox
+policy. If it is refused, do not work around it. Give the blocked command and what stays unverified, finish the rest,
+and report BLOCKED with your findings. If there is an earlier review, give each failure the earliest revision the
+evidence supports and its origin as REVIEW.md defines.
 Report failures as REVIEW.md
 defines them, each with file:line, the triggering input and the effect, then suggestions, then the checks you ran with
 their results and what you could not check. Run Python with $REPO/.venv/Scripts/python.exe. Do not edit tracked files,
@@ -131,6 +137,7 @@ commit or push. This run is unattended and has no time limit: a partial report i
 message with DONE, or BLOCKED: <reason> only if a file you must read or a command you must run is unavailable."
 cd "$WT" || exit 1
 rm -f "$REPORT" "$REPORT.post"   # a report left from an earlier run must never be posted for this one
+STARTED=$(date -u '+%Y-%m-%d %H:%M')
 if [ "$AGENT" = codex ]; then
   MODEL=gpt-6.3-astra; EFFORT=medium
   echo "$PROMPT" | codex exec -m $MODEL -c model_reasoning_effort="$EFFORT" -s workspace-write -C "$WT" \
@@ -160,6 +167,8 @@ if [ -n "$FALLBACK" ]; then
 else
   FIRST="Independent review of $HEAD by $WHO, launched by tools/review.sh."
 fi
+# The times let review time be told apart from waiting without the PC's private logs.
+FIRST="$FIRST Ran from $STARTED to $(date -u '+%Y-%m-%d %H:%M') UTC."
 { echo "$FIRST"; echo; cat "$REPORT"; } > "$REPORT.post"
 if ! { command -v gh >/dev/null 2>&1 && gh pr comment "$PR" --repo Phiir42/ForeverProtLogger --body-file "$REPORT.post"; }
 then
