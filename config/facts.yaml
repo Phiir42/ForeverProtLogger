@@ -381,6 +381,20 @@ facts:
     - {at: pipeline/aura_comparison.py, expr: "list(ARMOR)", equals: [1444, 4451]}
   refit_if: Three more dungeon runs above level 54, or a group whose members rarely draw enemies.
 
+- id: aura.on_you
+  fact: Damage enemies' direct physical abilities do to Chris in a grouped pull before armor, in melee hits of the
+    pull's mean enemy; Devotion Aura's armor takes its share off.
+  value: 0.03 (1 enemy), 1.32 (2 to 4), 3.13 (5 or more), 1.10 (boss)
+  source: logs
+  confidence: B
+  evidence: The pulls of aura.on_others since 14 December, by the spell school in the log, at 6,638 armor. All 356 give
+    0.15, 3.33, 7.79 and 2.12, and the comparison takes that distance as its error. Bleeds are left out.
+  feeds: [pipeline/aura_comparison.py]
+  checks:
+    - {at: pipeline/aura_comparison.py, expr: "[ON_YOU[k][0] for k in ('1', '2-4', '5+', 'boss')]",
+       equals: [0.03, 1.32, 3.13, 1.10]}
+  refit_if: The pulls of aura.on_others are measured again.
+
 - id: aura.answered
   fact: Retribution Aura's hits on enemies that strike other members are credited to those members in the log.
   value: 0.11%, 0.22%, 0.50% and 0.40% of the others' remaining damage (1 enemy, 2 to 4, 5 or more, boss)

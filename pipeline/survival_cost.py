@@ -59,12 +59,12 @@ def lowest_share(result, hp):
 def survival_costs(results, enc, hp):
     """Each run's survival cost in the healer's mana pool (the formula above, plus DEATH_COST for a run in which you
     died), or None without the healer or a tracked health. The aura comparison counts a loose enemy's damage net of
-    what you would have taken and takes off what the aura spares the group (Encounter.loose_net, group_saved)."""
+    what you would have taken and takes off what the aura saves outside the simulator (Encounter.loose_net, aura_saved)."""
     if enc.healer is None or not results or results[0].health_min is None:
         return None
     per_s = group_swing_rate(enc)
     return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - lowest_share(r, hp))
-            + TAKEN_RATE * r.at_risk * per_s * enc.loose_net / hp - TAKEN_RATE * enc.group_saved / hp
+            + TAKEN_RATE * r.at_risk * per_s * enc.loose_net / hp - TAKEN_RATE * enc.aura_saved / hp
             + DEATH_COST * (r.died_at is not None) for r in results]
 
 

@@ -9,11 +9,12 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from model import pull_sim as ps
-from model.ability_formulas import physical_share
 from pipeline import aura_comparison as auras
+from pipeline import boss_auras as ba
 from pipeline import event_report
 from pipeline import live_encounters as le
 from pipeline import rotation_cumulative as history
+from pipeline import sampling_errors
 from pipeline import survival_cost as sc
 from test_pull_sim import mobs, setup
 
@@ -135,6 +136,26 @@ class Errors(unittest.TestCase):
         b[1].pop("paired_costs")
         self.assertNotIn("paired_costs", le.pooled(b))
 
+    def test_pooled_rows_equal_one_row_of_all_the_runs(self):
+        """Blocks of different length: the rates are totals over total seconds, not means of the blocks' rates."""
+        with sampling_errors.recording() as recorder:
+            sampling_errors.start_band("Single boss")
+            blocks = [le.measure(cases(), KEY, .5, 4, 100 * k) for k in range(3)]
+            whole = sampling_errors.pooled_sample([recorder.sample_of(b) for b in blocks]).row()
+        found = le.pooled(blocks)
+        for field, value in whole.items():
+            self.assertAlmostEqual(found[field], value, places=9, msg=field)
+        for field in set(blocks[0]) - set(whole) - {"priority", "reserve", "lowest_se", "survival_se"}:
+            self.assertAlmostEqual(found[field], sum(b[field] for b in blocks) / 3, places=9, msg=field)
+
+    def test_blocks_of_different_length_do_not_change_the_pick(self):
+        def blocks(rates):
+            return [dict(row([[1., 1.1]]), seconds=t, value=v, threat=v, dps=v, died=d)
+                    for t, v, d in zip((10., 30.), rates, (0., .5))]
+        ret, dev = le.pooled(blocks((90., 110.))), le.pooled(blocks((109., 109.)))
+        self.assertEqual((ret["value"], ret["threat"], ret["dps"], ret["died"]), (105., 105., 105., .25))
+        self.assertIs(le.aura_pick([ret, dev]), ret)
+
     def test_unsure_effects_leave_a_tie_and_no_further_trials(self):
         measure = draws(.05, .02, 1)
         self.assertEqual(outcome(measure, effect_se=.01), (True, 4))
@@ -163,14 +184,14 @@ class GroupEffects(unittest.TestCase):
         boss = replace(two, mobs=(replace(two.mobs[0], boss=True), two.mobs[1]))
         kinds = [auras.pull_kind(e) for e in (one, two, five, boss)]
         self.assertEqual(kinds, ["1", "2-4", "5+", "boss"])
-        for table in (auras.ON_OTHERS, auras.ANSWERED):
+        for table in (auras.ON_OTHERS, auras.ON_YOU, auras.ANSWERED):
             self.assertEqual(sorted(table), sorted(kinds))
 
     def test_what_the_aura_spares_lowers_the_cost_at_the_healers_price(self):
         sheet, enc, start = cases()[1][1]
         runs = ps.simulate(sheet, enc, start, le.replay.policy_for(*KEY, sheet.spells), runs=2, seed=1)
         plain = sc.survival_costs(runs, enc, 2500)
-        less = sc.survival_costs(runs, replace(enc, group_saved=100.), 2500)
+        less = sc.survival_costs(runs, replace(enc, aura_saved=100.), 2500)
         for a, b in zip(plain, less):
             self.assertAlmostEqual(a - b, sc.TAKEN_RATE * 100 / 2500)
 
@@ -184,22 +205,25 @@ class GroupEffects(unittest.TestCase):
         self.assertAlmostEqual(full - net, sc.TAKEN_RATE * yours / 2500)
         self.assertGreater(net, 0)
 
-    def test_armor_scales_physical_abilities_only(self):
-        hits = ((3., 200.), (4., 70.), (5., 90., "Rend"))
+    def test_recorded_hits_keep_their_size_whatever_lands_with_them(self):
+        """The history adds up what lands at the same moment, so a physical attack's time does not say how much of the
+        amount armor can stop. Devotion's part on you comes from the measured share instead."""
         mob, = mobs(1)
+        hits = ((3., 600.), (4., 70.), (5., 90., "Rend"))
         enc = ps.Encounter(mobs=(replace(mob, other_hits=hits, contacts=(3., 6.), magic_hits=((4., 50.),),
                                          other_dps=7.),))
-        ret, dev = (auras.lived(enc, 4000, *arm).mobs[0] for arm in ((0, True), (600, False)))
-        self.assertEqual(ret.other_hits, hits)
-        less = physical_share(4600, mob.level) / physical_share(4000, mob.level)
-        self.assertLess(less, 1)
-        self.assertEqual(dev.other_hits, ((3., 200. * less), *hits[1:]))
-        self.assertEqual((dev.magic_hits, dev.other_dps, dev.swing), (ret.magic_hits, ret.other_dps, ret.swing))
+        ret, dev = (auras.lived(enc, 4000, *arm) for arm in ((0, True), (600, False)))
+        for changed in (ret, dev):
+            now, = changed.mobs
+            self.assertEqual((now.other_hits, now.magic_hits, now.other_dps, now.swing),
+                             (hits, ((4., 50.),), 7., mob.swing))
+        self.assertEqual((ret.aura_saved, dev.aura_saved), (0., auras.saved_on_you(enc, 4000, 600)))
+        self.assertGreater(dev.aura_saved, 0)
 
-    def test_armor_past_the_cap_changes_no_ability(self):
-        mob, = mobs(1)
-        enc = ps.Encounter(mobs=(replace(mob, other_hits=((3., 200.),), contacts=(3.,)),))
-        self.assertEqual(auras.lived(enc, 90_000, 600, False).mobs[0].other_hits, ((3., 200.),))
+    def test_armor_on_you_saves_less_the_more_you_have_and_nothing_past_the_cap(self):
+        enc = ps.Encounter(mobs=tuple(mobs(2)))
+        self.assertGreater(auras.saved_on_you(enc, 3000, 600), auras.saved_on_you(enc, 7000, 600))
+        self.assertEqual((auras.saved_on_you(enc, 90_000, 600), auras.saved_on_you(enc, 3000, 0)), (0., 0.))
 
     def test_only_retribution_keeps_its_answers_in_the_party_damage(self):
         _, (_, enc, _) = cases()[1]
@@ -262,6 +286,22 @@ class Consumers(unittest.TestCase):
                          {len(blocks) * auras.BLOCK_RUNS})
         # Without any aura you take the hits of the Retribution arm and deal less.
         self.assertGreater(rows[2]["survival"], rows[0]["survival"])
+
+    def test_a_boss_is_picked_with_the_paired_errors(self):
+        measure = draws(.05, .02, 1)
+        rows = [dict(measure(second, 0), died=0.) for second in (False, True)]
+        creature = dict(id=9, name="Boss", level=54)
+        found = dict(devotion_armor=500, worn_devotion=0, finite_setup=(None, None, None), compared_auras=(rows, [0]))
+        with mock.patch.multiple(ba, resistance_auras=mock.Mock(return_value={4: ("Fire Resistance Aura", 60)}),
+                                 _templates=mock.Mock(return_value=[(1., dict(seconds=40.))]),
+                                 trash_hits=mock.Mock(return_value={}), boss_rows=mock.Mock(return_value=[]),
+                                 candidate_bosses=mock.Mock(return_value=[("Dungeon", creature)]),
+                                 school_shares=mock.Mock(return_value={4: 1.}), cases=mock.Mock(return_value=cases(1))), \
+                mock.patch.multiple(le, **{k: mock.Mock(return_value=v) for k, v in found.items()}), \
+                mock.patch.object(ba.history, "weigh"), mock.patch.object(ba.up, "hp_fit", return_value={}):
+            boss = ba.check(mock.Mock(char=dict(LEVEL=54)), {}, KEY, .5, le.RETRIBUTION, catalog={})[9]
+        self.assertEqual((boss["pick"], boss["auras"][1]), (le.DEVOTION, le.DEVOTION))
+        self.assertNotIn("paired_costs", boss["rows"][0])
 
     def test_the_first_row_wins_a_tie(self):
         a, b = row([[1., 1.1]]), row([[1., 1.1]])

@@ -198,11 +198,12 @@ def check(ch, sessions, key, mana_value, band_pick, kinds=None, catalog=None, se
             names.append(name)
         rows, blocks = le.compared_auras([variants[n] for n in names], key, mana_value, seed,
                                          [effects[n] for n in names])
+        picked = names[rows.index(le.aura_pick(rows))]      # needs the paired costs dropped next
         for row in rows:
             row.pop("paired_costs", None)
         out[creature["id"]] = dict(name=creature["name"], dungeon=dungeon, level=creature["level"],
                                    shares={str(k): round(v, 3) for k, v in shares.items()}, auras=names,
-                                   rows=rows, pick=names[rows.index(le.aura_pick(rows))], pulls=len(plain),
+                                   rows=rows, pick=picked, pulls=len(plain),
                                    runs=len(blocks) * auras.BLOCK_RUNS)
     return out
 

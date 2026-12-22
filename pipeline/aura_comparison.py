@@ -1,7 +1,8 @@
 """Paladin auras compared on the same recorded pulls and the same random rolls, with what each does for the group
 (live_encounters.aura_check, boss_auras).
 
-The simulator plays only you. Three effects on the others are added from measurements, and one on you:
+The simulator plays only you, and holds the abilities enemies hit you with at their recorded size. Three effects on
+the others are added from measurements, and one on you:
   Devotion's armor on the others  each grouped pull credits Devotion with the damage its armor would have kept off
                                   them (ON_OTHERS, ARMOR), at the healer's price for your own damage (TAKEN_RATE)
   Retribution's answers for them  the log credits them to the member who was hit, so the recorded party damage holds
@@ -9,8 +10,9 @@ The simulator plays only you. Three effects on the others are added from measure
   loose enemies                   while a member out-threatens you the simulator still lets the enemy hit you, and the
                                   survival cost also charges its hits on the group. The aura comparison charges only
                                   what the member takes beyond what you would have taken (MOVED)
-  physical abilities on you       recorded hits keep their logged size, so Devotion's armor scales the ones the history
-                                  marks as physical attacks (Mob.contacts)
+  physical abilities on you       Devotion's armor is credited with its share of a measured amount a pull (ON_YOU). The
+                                  recorded hits can't be scaled one by one: the history adds up what lands at the same
+                                  moment, and armor stops neither bleeds nor magic
 Deaths of other members, and any other aura's effect on them, are not modeled.
 """
 import math
@@ -35,7 +37,7 @@ CLEAR = 2
 MIN_FREEDOM = 30
 
 # LOG: 356 grouped pulls in 7 dungeon runs, 5 to 19 December 2026 (docs/parser-validation.md, "What an aura does for
-# the rest of the group"; facts aura.on_others, aura.answered and loose.moved). The values are those of the pulls
+# the rest of the group"; facts aura.on_others, aura.on_you, aura.answered and loose.moved). The values are those of the pulls
 # since 14 December, the nearest to the current level, where the others take fewer hits than in the runs before.
 #
 # Physical damage the others take in a grouped pull before their armor, in melee hits of the pull's mean enemy:
@@ -44,6 +46,10 @@ MIN_FREEDOM = 30
 ON_OTHERS = {"1": (.45, .21, .25), "2-4": (2.87, .72, .15), "5+": (8.58, 1.85, .57), "boss": (3.42, .95, .32)}
 # Their median armor without Devotion Aura (players, pets).
 ARMOR = (1444, 4451)
+# Your part of the same measurement, spell by spell from the log's school: direct physical abilities before armor, in
+# melee hits of the pull's mean enemy, and the standard error of Devotion's saving as a share of it. These halved
+# or more since 14 December, so the errors are large.
+ON_YOU = {"1": (.03, 2.9), "2-4": (1.32, 1.1), "5+": (3.13, 1.4), "boss": (1.10, .55)}
 # Retribution Aura's damage credited to the others as a share of their remaining damage.
 ANSWERED = {"1": .0011, "2-4": .0022, "5+": .0050, "boss": .0040}
 # A swing at another member takes PER_SWING of the enemy's hit before armor from them, misses and avoided swings
@@ -98,25 +104,25 @@ def saved_on_others(enc, armor):
         n * (physical_share(own, level) - physical_share(own + armor, level)) for n, own in zip(hits, ARMOR))
 
 
+def saved_on_you(enc, own, armor):
+    """Damage that `armor` more than `own` would have kept off you from physical abilities in this pull."""
+    if not armor:
+        return 0.
+    level = fmean(m.level for m in enc.mobs)
+    return (fmean(m.swing for m in enc.mobs) * ON_YOU[pull_kind(enc)][0]
+            * (physical_share(own, level) - physical_share(own + armor, level)))
+
+
 def _party(curve, factor):
     return curve and replace(curve, totals=tuple(x * factor for x in curve.totals), tail_dps=curve.tail_dps * factor)
-
-
-def _armored(mob, own, armor):
-    """The enemy's recorded physical abilities with `armor` more than `own` on you. Bleeds and magic stay."""
-    times = set(mob.contacts)
-    if not armor or not times or not mob.other_hits:
-        return mob
-    factor = physical_share(own + armor, mob.level) / physical_share(own, mob.level)
-    return replace(mob, other_hits=tuple((t, x * factor if t in times else x, *rest) for t, x, *rest in mob.other_hits))
 
 
 def lived(enc, own, armor, ret):
     """The pull as the group lives it under one aura: `armor` is what the aura adds to everyone, ret whether it is
     Retribution and `own` your armor without an aura."""
     factor = 1. if ret else 1 / (1 + ANSWERED[pull_kind(enc)])
-    mobs = tuple(replace(_armored(m, own, armor), party=_party(m.party, factor)) for m in enc.mobs)
-    return replace(enc, mobs=mobs, loose_net=1 - MOVED, group_saved=saved_on_others(enc, armor))
+    return replace(enc, mobs=tuple(replace(m, party=_party(m.party, factor)) for m in enc.mobs), loose_net=1 - MOVED,
+                   aura_saved=saved_on_others(enc, armor) + saved_on_you(enc, own, armor))
 
 
 def arm(cases, worn, armor, ret, swap=None):
@@ -136,7 +142,7 @@ def arm(cases, worn, armor, ret, swap=None):
 def uncertainty(cases, armor, ret, row, reference):
     """The standard error of an arm's lead over the Retribution arm from the measured effects on the group, which more
     trials cannot reduce. Its parts, taken as independent:
-      the spread of ON_OTHERS between dungeon runs
+      the spread of ON_OTHERS and of ON_YOU between dungeon runs
       ANSWERED, uncertain by all of itself because the logs do not always say which aura was up. Losing that share of
         the group's damage lengthens a pull by at most the same share, and its cost with it
       loose enemies, half the way from the charge scaled to the logs (GROUP_SCALE) to the full PER_SWING"""
@@ -147,11 +153,13 @@ def uncertainty(cases, armor, ret, row, reference):
     def mean(f):
         return math.fsum(w * f(sheet, enc) for w, (sheet, enc, _) in cases) / total
     hp = cases[0][1][0].char["HP"]
-    saved = mean(lambda s, e: saved_on_others(e, armor) * ON_OTHERS[pull_kind(e)][2]) * TAKEN_RATE / hp
+    others = mean(lambda s, e: saved_on_others(e, armor) * ON_OTHERS[pull_kind(e)][2]) * TAKEN_RATE / hp
+    yours = mean(lambda s, e: saved_on_you(e, s.char["ARMOR"] - armor, armor) * ON_YOU[pull_kind(e)][1]
+                 ) * TAKEN_RATE / hp
     answered = mean(lambda s, e: ANSWERED[pull_kind(e)] * grouped(e)) * row["survival"]
     full = mean(lambda s, e: PER_SWING / group_scale(e))
     loose = (abs(row["group_taken"] - reference["group_taken"]) * abs(full - 1) / 2 * (1 - MOVED) * TAKEN_RATE / hp)
-    return math.hypot(saved, answered, loose)
+    return math.hypot(others, yours, answered, loose)
 
 
 def settled(rows):
@@ -199,7 +207,7 @@ def compared(arms, effects, seed, pool, measure):
     return play(arms, lambda cases, k: measure(cases, BLOCK_RUNS, seed + k * stride), pool, finish)
 
 
-def margin(devotion, rows):
+def margin(devotion, armor, rows):
     """How sure Devotion's lead is, or {} without survival costs. lead is its survival cost below Retribution's as a
     share of it, lead_se and lead_effect_se the standard errors from the rolls and from the measured effects on the
     group, lead_alone the lead without its armor on the others, and saved the damage that armor keeps off them."""
@@ -207,7 +215,7 @@ def margin(devotion, rows):
     cost = ret.get("survival")
     if not cost or dev.get("survival") is None:
         return {}
-    saved = sum(w * enc.group_saved for w, (_, enc, _) in devotion) / sum(w for w, _ in devotion)
+    saved = sum(w * saved_on_others(enc, armor) for w, (_, enc, _) in devotion) / sum(w for w, _ in devotion)
     credit = TAKEN_RATE * saved / devotion[0][1][0].char["HP"]
     return dict(lead=1 - dev["survival"] / cost, lead_se=roll_se(ret, dev) / cost,
                 lead_effect_se=dev["effect_se"] / cost, lead_alone=1 - (dev["survival"] + credit) / cost, saved=saved)

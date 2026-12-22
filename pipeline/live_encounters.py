@@ -406,15 +406,19 @@ def hammer_check(full, key, mana_value, seed):
 
 
 def pooled(rows):
-    """The mean of equally sized measure() rows from different seeds. Lowest health keeps a standard error of the
-    pooled mean. Paired costs are joined pull by pull, or dropped when a row has none."""
+    """The row of all the runs of equally sized measure() rows from different seeds. The rates are totals over total
+    seconds, so each row counts with its seconds. Lowest health keeps a standard error of the pooled mean. Paired
+    costs are joined pull by pull, or dropped when a row has none."""
     out = dict(rows[0])
     kept = out.pop("paired_costs", None)
     if kept and all(r.get("paired_costs") for r in rows):
         out["paired_costs"] = [(parts[0][0], [cost for _, costs in parts for cost in costs])
                                for parts in zip(*(r["paired_costs"] for r in rows), strict=True)]
-    for field in ("taken", "seconds", "threat", "value", "spend", "dps"):
-        out[field] = sum(r[field] for r in rows) / len(rows)
+    for field in ("taken", "seconds", "spend", "died"):
+        if field in out:
+            out[field] = sum(r[field] for r in rows) / len(rows)
+    for field in ("threat", "value", "dps"):
+        out[field] = sum(r[field] * r["seconds"] for r in rows) / sum(r["seconds"] for r in rows)
     if all(r.get("lowest") is not None for r in rows):
         out["lowest"] = sum(r["lowest"] for r in rows) / len(rows)
         out["lowest_se"] = sum(r["lowest_se"] ** 2 for r in rows) ** 0.5 / len(rows)
@@ -640,7 +644,7 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
                       for k in range(len(blocks))])
     swapped["effect_se"] = rows[picked]["effect_se"]
     out = dict(rows=rows, pick=names[picked], pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS, armor=armor,
-               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], rows))
+               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], armor, rows))
     for row in (*rows, swapped):
         row.pop("paired_costs", None)       # every run's cost, needed only for the errors above
     return out

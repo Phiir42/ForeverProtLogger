@@ -600,9 +600,9 @@ class Encounter:
     party_heals: tuple = ()
     # Aura comparison only (pipeline/aura_comparison.py), read by survival_cost.survival_costs and not by the
     # simulator: the part of a loose enemy's hits on the group that you would not have taken instead, and the damage
-    # the aura spares the rest of the group in this pull.
+    # the aura keeps off the rest of the group and off you beyond the simulated swings in this pull.
     loose_net: float = 1.0
-    group_saved: float = 0.0
+    aura_saved: float = 0.0
 
 
 @dataclass(frozen=True)
