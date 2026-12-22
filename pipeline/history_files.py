@@ -234,29 +234,28 @@ def join_copy(path: Path, copy: Path, store: Store) -> list[str]:
         added = join(data, extra, store)
         if added:
             dump(path, data)
-        if copy.parent.name != JOINED:
-            (copy.parent / JOINED).mkdir(exist_ok=True)
-            replace(copy, copy.parent / JOINED / copy.name)
+        (copy.parent / JOINED).mkdir(exist_ok=True)
+        replace(copy, copy.parent / JOINED / copy.name)
     except Exception as exc:
         return [f"{path.name}: the kept copy {copy.name} was not joined ({type(exc).__name__}: {exc})"]
     return [f"{path.name}: added {added} entries that only a kept copy held"] if added else []
 
 
 def restore(work: Path, name: str, why: ValueError) -> list[str]:
-    """Replace a file that can't be parsed with what the kept copies hold, or remove it when there is none: some readers
-    stop at such a file, and without it they scan the logs or the save again. Returns lines for the log."""
+    """Replace a file that can't be parsed with the newest kept copy, or remove it when there is none: some readers stop at
+    such a file, and without it they scan the logs or the save again. Copies that were joined into the file wait again
+    first, so prepare() joins them, now or when a reader has written a file that they belong to. Returns lines for the log."""
     path, store = work / name, STORES[name]
     keep(work, name, "damaged")
+    for copy in list(copies(work, name, store.format)):
+        if copy.parent.name == JOINED:
+            replace(copy, folder(work, name) / copy.name)
     for copy in copies(work, name, store.format):
         try:
-            data = load(copy)
+            dump(path, load(copy))
         except ValueError:
             continue
-        dump(path, data)
-        done = [f"{name}: kept the damaged file ({why}) and went back to {copy.name}"]
-        for other in list(copies(work, name, store.format)):
-            done += join_copy(path, other, store)
-        return done
+        return [f"{name}: kept the damaged file ({why}) and went back to {copy.name}"]
     path.unlink()
     return [f"{name}: kept the damaged file ({why}) and removed it; no earlier copy was kept"]
 
@@ -277,7 +276,9 @@ def prepare(work: Path) -> list[str]:
             data = load(path)
         except ValueError as exc:
             done += restore(work, name, exc)
-            continue
+            if not path.is_file():
+                continue
+            data = load(path)
         found = format_of(data, store)
         if found != store.format:
             keep(work, name, f"format-{found}")
