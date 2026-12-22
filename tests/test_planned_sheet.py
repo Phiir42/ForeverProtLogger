@@ -110,6 +110,17 @@ class FortitudeRankTest(unittest.TestCase):
     def test_later_pulls_are_not_evidence(self):
         self.assertEqual(self.stamina(self.pulls(2791, 2791, *[10938] * 9), until=2), 42)
 
+    def test_a_malformed_old_record_is_skipped(self):
+        good = self.pulls(10937)
+        for buffs in ([{}], [[10937]], {"x": 1}, ["hidden", None, True, {}, 2791]):
+            with self.subTest(buffs=buffs):
+                bad = dict(start=0.5, buffs=buffs, buffs_source="cache", buffs_age_s=1)
+                self.assertEqual(self.stamina(dict(pulls=[bad, *good["pulls"]])), 56)
+        old = [dict(time="hidden", auras=[dict(spell_id=10938)]), dict(auras=[dict(spell_id=10938)]),
+               dict(time=4, auras=[dict(spell_id={}), "hidden", dict(spell_id=None)])]
+        self.assertIsNone(self.stamina({}, old))
+        self.assertEqual(self.stamina({}, [dict(time=3, auras=[dict(spell_id=10937)]), *old]), 56)
+
     def test_a_snapshot_is_the_fallback(self):
         snap = dict(time=5, auras=[dict(spell_id=10937, name="Power Word: Fortitude", filter="HELPFUL")])
         self.assertEqual(self.stamina(self.pulls(0, 0), [snap]), 56)

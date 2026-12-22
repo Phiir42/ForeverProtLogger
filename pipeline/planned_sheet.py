@@ -14,7 +14,7 @@ from pipeline.fpl_char import with_buffs
 from pipeline.fpl_common import STAT_NAMES
 from pipeline.fpl_items import spell_text, spellbook
 from pipeline.fpl_logvalues import pull_buff_ids
-from pipeline.fpl_sv import as_list, helpful_auras, recorded_pulls
+from pipeline.fpl_sv import as_list, helpful_auras, recorded_pulls, saved_num
 
 KINGS = "Blessing of Kings"
 FORTITUDE = ("Power Word: Fortitude", "Prayer of Fortitude")
@@ -46,7 +46,7 @@ def own_kings(snap, kept):
 
 def newest(snap, pulls):
     """Epoch time of the newest evidence in the export: its snapshot or its latest selected pull."""
-    return max([snap.get("time") or 0, *(p["start"] for p in pulls)])
+    return max([saved_num(snap.get("time")) or 0, *(p["start"] for p in pulls)])
 
 
 def group_fortitude(db, snaps, consts, until):
@@ -55,14 +55,18 @@ def group_fortitude(db, snaps, consts, until):
     ranks = {sid: row for sid, row in (consts.get("buffs") or {}).items()
              if row.get("name") in FORTITUDE and isinstance(row.get("effects"), dict) and row["effects"].get("sta")}
 
+    # Every saved pull and snapshot is read, so one with a damaged ID or time must not stop the export.
     def best(ids):
-        return max((i for i in ids if i in ranks), key=lambda i: ranks[i]["effects"]["sta"], default=None)
+        return max((i for i in ids if saved_num(i) is not None and i in ranks), key=lambda i: ranks[i]["effects"]["sta"], default=None)
 
-    seen = [best(pull_buff_ids(p) or ()) for p in recorded_pulls(db) if p["start"] <= until]
+    pulls = [dict(p, buffs=[i for i in as_list(p.get("buffs")) if saved_num(i) is not None])
+             for p in recorded_pulls(db) if p["start"] <= until]
+    seen = [best(pull_buff_ids(p) or ()) for p in pulls]
     seen = [i for i in seen if i is not None][-FORTITUDE_PULLS:]
     where = f"the latest {len(seen)} pulls that had it"
     if not seen:
-        worn = [best(a.get("spell_id") for a in helpful_auras(s)) for s in as_list(snaps) if s.get("time", 0) <= until]
+        worn = [best(a.get("spell_id") for a in helpful_auras(s)) for s in as_list(snaps)
+                if (t := saved_num(s.get("time"))) is not None and t <= until]
         seen = [i for i in worn if i is not None][-1:]
         where = "the latest snapshot that had it"
     if not seen:
