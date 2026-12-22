@@ -497,12 +497,12 @@ class Refresh(unittest.TestCase):
             self.assertTrue(fr.refresh("sv")[0])
             self.assertNotIn("gear_plan.py", ran)
             # the sampling errors are diagnostics: kept with the build's files, never beside the game's tables
-            self.assertEqual((root / "auto" / "sampling-errors.json").read_text(), "built")
+            self.assertEqual((root / "inputs" / "auto" / "sampling-errors.json").read_text(), "built")
             self.assertFalse((root / "inputs" / "sampling-errors.json").exists())
             self.assertFalse((root / "addon" / "sampling-errors.json").exists())
             # and a file that can't be replaced holds nothing back
-            (root / "auto" / "sampling-errors.json").unlink()
-            (root / "auto" / "sampling-errors.json").mkdir()
+            (root / "inputs" / "auto" / "sampling-errors.json").unlink()
+            (root / "inputs" / "auto" / "sampling-errors.json").mkdir()
             (root / "addon" / "ItemScoreData.lua").write_text("older")
             done, log = fr.refresh("sv")
             self.assertTrue(done)
