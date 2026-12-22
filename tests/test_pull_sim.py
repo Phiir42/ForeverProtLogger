@@ -492,6 +492,38 @@ class Rules(unittest.TestCase):
         full = one(s, enc, ps.Start(mana=s.char["MANA"], seal=None))
         self.assertEqual(full.mana_end, s.char["MANA"])
 
+    def test_priority_skips_blocked_checks_but_keeps_off_gcd_choices(self):
+        class CountingPull(ps.Pull):
+            def usable(self, name, *, check_mana=True):
+                if not check_mana:
+                    checked.append(name)
+                return super().usable(name, check_mana=check_mana)
+
+        order = ("unknown", "lower", ps.SHIELD, ps.STRIKE, ps.GROUND, ps.JUDGE)
+        sheet = replace(setup(), spells=dict(SPELLS, lower=replace(SPELLS[ps.GROUND], family=ps.GROUND)))
+        enc = ps.Encounter(mobs=mobs(2))
+        for left, expected in ((0, [ps.SHIELD, ps.JUDGE]), (ps.EPS, [ps.SHIELD, ps.JUDGE]),
+                               (2 * ps.EPS, [ps.JUDGE]), (1.5, [ps.JUDGE])):
+            with self.subTest(left=left):
+                checked = []
+                start = ps.Start(mana=1000, seal=ps.FURY, gcd_left=left, cooldowns={ps.GROUND: 1.0, ps.JUDGE: ps.EPS})
+                sim = CountingPull(sheet, enc, start)
+                sim._arrive(0)
+                choices = []
+                ps.Priority(order)(sim, on_choice=lambda s, used, name: choices.append((set(used), name)))
+                self.assertEqual(sim.casts, [(0, name) for name in expected])
+                self.assertEqual(choices, [(set(expected[:i]), name) for i, name in enumerate(expected)])
+                self.assertEqual(checked, expected)
+
+    def test_priority_rechecks_shared_cooldowns_and_off_gcd_mana(self):
+        lower = replace(SPELLS[ps.GROUND], family=ps.GROUND, cost=10)
+        sheet = replace(setup(char=dict(MP5=50), spirit_mps=0), spells=dict(SPELLS, lower=lower))
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=3, no_melee=((0, 3),))
+        policy = ps.Priority(("lower", ps.GROUND, ps.JUDGE), reserve={ps.JUDGE: 5})
+        start = ps.Start(mana=65, seal=ps.FURY, gcd_left=1, cooldowns={ps.GROUND: 2})
+        result = one(sheet, enc, start, policy=policy)
+        self.assertEqual(result.casts, [(0.5, ps.JUDGE), (2, "lower")])
+
     def test_a_priority_respects_cooldowns_the_global_cooldown_and_mana(self):
         enc = ps.Encounter(mobs=mobs(2), max_seconds=60)
         r = one(setup(), enc, policy=ps.Priority(ALL), seed=1)
