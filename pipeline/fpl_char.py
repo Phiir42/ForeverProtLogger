@@ -268,10 +268,19 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         kings_note = "Blessing of Kings came from another paladin; it is kept as your own (same stat multiplier)."
     removed = [b for b in auras if b["kind"] in REMOVED_KINDS and not others_kings(b)]
     kept = [b for b in auras if b["kind"] not in REMOVED_KINDS or others_kings(b)]
+    c, sp_check, speed_note = with_buffs(rec, auras, removed, kept, consts, conv, items, weapon, armor_reference)
+    names = ", ".join(sorted({b["name"] for b in removed})) or "none"
+    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras),
+                                            stat_mult_kept=stat_mult(kept),
+                                            speed_check=speed_note, kings=kings_note)
+
+
+def with_buffs(rec, auras, removed, kept, consts, conv, items, weapon, armor_reference, *, deltas=None,
+               source="snapshot-minus-buffs"):
+    """(CHAR, spell power check, speed note) for the recorded sheet with `removed` taken off and `kept` left on.
+    `deltas` replaces the primary stat changes that follow from those two lists (planned_character)."""
     c = {k: dict(v) for k, v in rec.items()}
     val = {k: v["value"] for k, v in rec.items()}
-    m_now = {n: stat_mult(auras, n) for n in STAT_NAMES}
-    m_kept = {n: stat_mult(kept, n) for n in STAT_NAMES}
 
     def g(key):
         x = conv.get(key)
@@ -280,21 +289,21 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
     def flat(key):
         return sum(b["effects"].get(key, 0) for b in removed)
 
-    d = _stat_deltas(val, items, m_now, m_kept, flat)
+    if deltas is None:
+        deltas = _stat_deltas(val, items, {n: stat_mult(auras, n) for n in STAT_NAMES},
+                              {n: stat_mult(kept, n) for n in STAT_NAMES}, flat)
 
     def setv(key, value, why):
-        if value is None or val.get(key) is None:
+        if value is None or saved_num(val.get(key)) is None:
             return
-        c[key] = V(rnd(float(value), 3), "snapshot-minus-buffs", note=f"{val[key]} as recorded; {why}")
+        c[key] = V(rnd(float(value), 3), source, note=f"{val[key]} as recorded; {why}")
 
-    names = ", ".join(sorted({b["name"] for b in removed})) or "none"
-    _primary_changes(val, d, flat, g, weapon, consts, setv)
-    _defense_changes(val, d, flat, g, removed, armor_reference, consts, setv)
+    # A value the addon couldn't read counts as 0 in the sums; setv then leaves it unread.
+    read, deltas = {k: saved_num(v) or 0 for k, v in val.items()}, {n: v or 0 for n, v in deltas.items()}
+    _primary_changes(read, deltas, flat, g, weapon, consts, setv)
+    _defense_changes(read, deltas, flat, g, removed, armor_reference, consts, setv)
     speed_note = _speed_without(val, removed, weapon, consts, setv)
-    sp_check = _spell_power_check(c, val, items, kept, consts)
-    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=stat_mult(auras),
-                                            stat_mult_kept=stat_mult(kept),
-                                            speed_check=speed_note, kings=kings_note)
+    return c, _spell_power_check(c, val, items, kept, consts), speed_note
 
 
 def _stat_deltas(val, items, m_now, m_kept, flat):
@@ -338,6 +347,8 @@ def _primary_changes(val, d, flat, g, weapon, consts, setv):
     if dap:
         setv("AP", val["AP"] + dap, f"{dap:+.1f} attack power")
         spd = (weapon or {}).get("speed") or val["SPEED"]
+        if not spd:
+            return
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")

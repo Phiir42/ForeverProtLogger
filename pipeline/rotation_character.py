@@ -71,8 +71,9 @@ def typical_haste(data):
 class Character:
     """The export's character and spellbook, ready for formula-based calibration."""
 
-    def __init__(self, data, db, consts, which="buff_independent", overrides=None):
-        self.data, self.which = data, which
+    def __init__(self, data, db, consts, which="planned", overrides=None):
+        # Replays of recorded pulls and solo studies ask for another sheet; its readers must not see the planned one.
+        self.data, self.which = data if which == "planned" else model_modes.historical(data), which
         self.snap, self.records, _ = recordings.saved_character(data, db, consts)
         self.spells = observations.spell_rules(self.snap)
         # config const_dps marks the racial's damage as the character's own.
@@ -99,16 +100,19 @@ class Character:
             char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
         self.char = {**char, **overrides}
 
+    def _sheets(self, source):
+        """The export's CHAR with this character in the place its readers take the sheet from."""
+        place = "planned" if self.which == "planned" else "buff_independent"
+        return {**self.data["CHAR"], place: {k: dict(value=v, source=source) for k, v in self.char.items()}}
+
     def formula_data(self, fight):
         """A copy of the export whose ability values come from ability_formulas, for this enemy level."""
-        chars = dict(self.data["CHAR"])
-        chars["buff_independent"] = {k: dict(value=v, source="formula") for k, v in self.char.items()}
+        chars = self._sheets("formula")
         return with_formulas({**self.data, "CHAR": chars}, self.snap, self.char, fight["MOB_LVL"])
 
     def log_data(self):
         """The export's own log values, with the same multiplying Righteous Fury, for comparison."""
-        chars = dict(self.data["CHAR"])
-        chars["buff_independent"] = {k: dict(value=v, source="log") for k, v in self.char.items()}
+        chars = self._sheets("log")
         assumptions = dict(self.data["ASSUMPTIONS"], RF=dict(value="mult", source="formula"))
         return {**self.data, "CHAR": chars, "ASSUMPTIONS": assumptions}
 
@@ -116,7 +120,7 @@ class Character:
 def rules_for(ch, data, fight, *, haste=None):
     """Use sheet timing unless a pull-start multiplier replaces the sheet's haste."""
     spells = ch.spells
-    current = sheet_haste(data, getattr(ch, "which", "buff_independent"))
+    current = sheet_haste(data, getattr(ch, "which", "planned"))
     if haste is None:
         haste = current
     relative = haste / current
@@ -125,7 +129,7 @@ def rules_for(ch, data, fight, *, haste=None):
         # swings before calibration so Reckoning and weapon damage per hit stay independent.
         active = fight.get("MELEE_ACTIVE")
         if active is None:
-            active = model_modes.merged(ch.model, data, "buff_independent")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
+            active = model_modes.merged(ch.model, data, "planned")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
         fight = dict(fight, MELEE_ACTIVE=active * relative)
     fields, direct, evidence = calibrate(ch.model, data, fight, spells)
     shield = spells.get(SHIELD) or {}

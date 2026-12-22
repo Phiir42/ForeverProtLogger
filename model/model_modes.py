@@ -45,21 +45,38 @@ def _apply_section(sec, src, base, data, extra):
     return got
 
 
+def planned_char(data):
+    """The export's CHAR entries for the planned character, or the buff-independent ones without it."""
+    char = data.get("CHAR") or {}
+    return char.get("planned") or char.get("buff_independent") or {}
+
+
+def historical(data):
+    """The export without its planned character: a reader of the planned sheet then gets the buff-independent one."""
+    return {**data, "CHAR": {k: v for k, v in data["CHAR"].items() if k != "planned"}}
+
+
 def merged(m, data, which):
-    """The model's CHAR, FIGHT, TALENTS and ASSUMPTIONS with the file's values on top.
+    """The model's CHAR, FIGHT, TALENTS and ASSUMPTIONS with the file's values on top. `which` is the sheet:
+    recorded, buff_independent or planned (pipeline/planned_sheet.py).
     Returns (dicts, kept: model values the file doesn't fill, extra: file values the model has no key for)."""
     dicts, kept = {}, []
     extra: list[str] = []
+    own_buffs = which != "recorded"
+    planned = which == "planned" and "planned" in data["CHAR"]
+    if which == "planned" and not planned:
+        which = "buff_independent"      # an export from before the planned sheet, or one historical() made
     for sec in SECTIONS:
         base = dict(getattr(m, sec))
         src = data[sec][which] if sec == "CHAR" else data[sec]
-        if sec == "ASSUMPTIONS" and which == "buff_independent":
-            src = {**src, **(data.get("buff_independent_overrides") or {})}
+        if sec == "ASSUMPTIONS" and own_buffs:
+            src = {**src, **(data.get("buff_independent_overrides") or {}),
+                   **((data.get("planned_overrides") or {}) if planned else {})}
         got = _apply_section(sec, src, base, data, extra)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
         dicts[sec] = base
-    # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
-    if "STACKING_STA" in dicts["ASSUMPTIONS"] and which == "buff_independent":
+    # a recorded sheet holds whatever stacks were up then; the other two leave them out
+    if "STACKING_STA" in dicts["ASSUMPTIONS"] and own_buffs:
         dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
     if "MOVE_PCT" in dicts["ASSUMPTIONS"]:
         dicts["ASSUMPTIONS"]["MOVE_PCT"] = worn_speed(data)[0]

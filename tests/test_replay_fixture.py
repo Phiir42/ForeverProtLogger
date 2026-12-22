@@ -50,6 +50,12 @@ class ReplayFixture(unittest.TestCase):
                for p in self.result["pulls"]]
         self.assertEqual(got, PULLS)
 
+    def test_damaged_records_neither_stop_nor_change_the_export(self):
+        damaged = self.result["damaged"]
+        for where in ("before", "between", "after"):
+            self.assertEqual(damaged[where], [], where)
+        self.assertIn("CHAR", damaged["stats unread"])      # exported, with those stats unread
+
     def test_replay_stays_near_the_log(self):
         summary = self.result["summary"]
         for measure, limit in BIAS.items():

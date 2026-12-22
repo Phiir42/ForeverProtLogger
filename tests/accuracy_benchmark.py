@@ -1,6 +1,6 @@
 """Accuracy benchmark: score the simulator on fixed evidence and compare the scores with the committed baseline.
 
-Two legs, both on the replay fixture (tests/fixtures/replay: 7 Maraudon pulls of 14 December 2026, level 50):
+Three legs, all on the replay fixture (tests/fixtures/replay: 7 Maraudon pulls of 14 December 2026, level 50):
 
   replay       the pulls replayed with the casts made and the enemies' recorded swings (pull_replay.validate):
                the simulator's own error against the log
@@ -9,6 +9,10 @@ Two legs, both on the replay fixture (tests/fixtures/replay: 7 Maraudon pulls of
                "level" source (the planner's level-weighted history) and the "dungeon" source (Maraudon's projection,
                since it had never been recorded), each played with the advice in the fixture's RotationData.lua;
                "own pulls" plays the session's own history rows the same way
+  planned      the session's own history rows played by the character that scores and advice use
+               (pipeline/planned_sheet.py, from snapshot 216 saved without Kings or Fortitude), and its maximum
+               health against the pulls'. The legs above use the log's character, so they can't detect an error in
+               the planned one. The pulls also had buffs it leaves out (camp, food, elixirs, Divine Spirit)
 
 Every score is an error, so a smaller absolute value is better. tests/test_accuracy_benchmark.py fails when a score's
 absolute value grows past its baseline by more than the baseline's tolerance.
@@ -77,12 +81,35 @@ def prediction_scores(row):
     return out
 
 
+def planned_scores(ch, row, sessions, orders, replay):
+    """Errors of the planned character playing the session's own pulls, against the log as in prediction_scores."""
+    import statistics
+    from pipeline import healer_observations, pull_replay
+    from pipeline import holdout_trials as ht
+    from pipeline import rotation_cumulative as rc
+    setup = pull_replay.event_setup(ch, ch.fight)
+    level, key = setup.char["LEVEL"], row["session"]
+    rows = [r for r in sessions[key]["rows"] if r.get("zone") == ZONE]
+    behind = rc.behind_pools({k: s for k, s in sessions.items() if k < key})
+    weighted = ht.unit_weight(rows, level, rc.zone_bases({key: {"rows": rows}}).get(ZONE), behind)
+    healer = healer_observations.healer_on(min(p["start"] for p in row["pulls"]))
+    played = ht.play(setup, orders, healer, PREDICTION_RUNS, ht.shapes_by_band(weighted, level, every=True), {},
+                     rank=False)
+    predicted, logged = ht.band_totals(played)[BAND], ht.logged_totals(row["pulls"], "log_values")[BAND]
+    out = {f"planned: {ht.LABELS[m].lower()}": ht.relative(predicted[m], logged[m])
+           for m in ("threat", "taken", "dealt")}
+    out["planned: lowest health"] = predicted["lowest"] - logged["lowest"]
+    out["planned: maximum health"] = setup.char["HP"] / statistics.median(
+        p["health"]["maximum"] for p in replay["pulls"] if p.get("health")) - 1
+    return out
+
+
 def measure():
-    """{score: value} for both legs. Needs TZ=EST5EDT (see replay_fixture)."""
+    """{score: value} for every leg. Needs TZ=EST5EDT (see replay_fixture)."""
     import replay_fixture as rf
     from pipeline import boss_spell_model
     from pipeline import enemy_observations as ep
-    from pipeline import fpl_build, fpl_common, fpl_sv, pull_replay
+    from pipeline import fpl_build, fpl_common, fpl_sv, pull_replay, rotation_character
     from pipeline import holdout_trials as ht
     from pipeline import recorded_encounters as lsr
     from pipeline import upcoming_dungeons as up
@@ -97,7 +124,8 @@ def measure():
             export, _ = fpl_build.build(args, consts)
             data = json.loads(json.dumps(fpl_build.json_safe(export), default=str))
             db = fpl_sv.load_sv(sv)
-            scores = replay_scores(pull_replay.validate(data, db, consts, [log], runs=REPLAY_RUNS, seed=0))
+            replay = pull_replay.validate(data, db, consts, [log], runs=REPLAY_RUNS, seed=0)
+            scores = replay_scores(replay)
             history = _load("dungeon-history.json")
             key = ep.session_key(rf.LOG)
             scan_path = os.path.join(folder, "enemy-scan.json")
@@ -113,12 +141,15 @@ def measure():
                     open(os.path.join(BENCH, "combatant-info.txt"), encoding="utf-8") as src:
                 fh.write(src.read())
             held = boss_spell_model.before(boss_path, key, history, boss_spell_model.caster_levels(scan_path))
-            rows = ht.run_rows(log, {ZONE}, history["sessions"], scan, lsr.Template(data, db, consts),
-                               load_orders(os.path.join(BENCH, "RotationData.lua")), PREDICTION_RUNS, 1,
-                               up.load_catalog(before=key), sources=SOURCES, boss_spells=held, rank=False)
+            orders = load_orders(os.path.join(BENCH, "RotationData.lua"))
+            rows = ht.run_rows(log, {ZONE}, history["sessions"], scan, lsr.Template(data, db, consts), orders,
+                               PREDICTION_RUNS, 1, up.load_catalog(before=key), sources=SOURCES, boss_spells=held,
+                               rank=False)
     if len(rows) != 1 or not rows[0]["first_visit"]:
         raise ValueError(f"expected one first-visit run of {ZONE}, got {[(r['zone'], r['first_visit']) for r in rows]}")
     scores.update(prediction_scores(rows[0]))
+    scores.update(planned_scores(rotation_character.Character(data, db, consts), rows[0], history["sessions"], orders,
+                                 replay))
     return dict(scores=scores, pulls=len(rows[0]["pulls"]), prior_sessions=rows[0]["prior_sessions"])
 
 

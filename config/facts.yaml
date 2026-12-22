@@ -610,6 +610,39 @@ facts:
     - {at: model/pull_healer.py, expr: MEND_DELAY, equals: 0.03}
   refit_if: Another healer.
 
+- id: planned.kings
+  fact: The character that scores and advice plan for always has your own Blessing of Kings, whether or not the snapshot
+    was saved with it, and never Blessing of Might or Wisdom, which Kings replaces on you.
+  value: every primary stat x 1.1, rounded down as the client does
+  source: judgement
+  confidence: E
+  evidence: Chris's decision of 22 December 2026. The multiplier is read from the spellbook ("Increases all stats by
+    10%"). 48 of 261 complete snapshots since 9 December were saved without Kings, and scores had then used about 9%
+    lower primary stats and about 340 less health at level 54. All 10 pulls of the replay fixture had Kings.
+  feeds: [pipeline/planned_sheet.py]
+  checks:
+    - {at: pipeline/planned_sheet.py, expr: "_points(256, 1.1)", equals: 233}
+  refit_if: Chris uses another blessing in groups, or Kings' text changes.
+  notes: Recorded sheets, replays and solo studies keep the blessing the snapshot had.
+
+- id: planned.fortitude
+  fact: Scores and advice for groups include the priest's Fortitude once, at the rank most of the latest 20 pulls that
+    had Fortitude recorded. Without such a pull the latest snapshot's rank counts, and without either none is added.
+  value: 56 Stamina (rank 5 or Prayer rank 1) before Kings
+  source: logs
+  confidence: B
+  evidence: That Chris groups with a priest is his standing rule. The rank comes from the buff lists the addon records at
+    each pull; all 10 pulls of the replay fixture (14 December) had 56 Stamina. The 20-pull window is a judgement, under
+    half a dungeon run, so a new rank takes over within a run and one low-level priest's buff does not.
+  feeds: [pipeline/planned_sheet.py, config/constants.yaml]
+  checks:
+    - {at: pipeline/planned_sheet.py, expr: "FORTITUDE_PULLS", equals: 20}
+    - {at: config/constants.yaml, expr: "c['buffs'][10937]['effects']['sta']", equals: 56}
+  refit_if: Chris stops grouping with a priest, or a Fortitude rank's tooltip differs from constants.yaml.
+  notes: Divine Spirit, camp, food, elixirs, world buffs and Ogre Dominance stay out of the planned character.
+    Consumables and Ogre Dominance are priced separately, so adding them here would count them twice. Damaged records
+    and pulls of another character of the account are not evidence.
+
 - id: healer.heal_size
   fact: A party healer's heals keep the size they have on your worn gear when gear, talents or an override change your
     maximum health. When she heals still follows your current health.
