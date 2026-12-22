@@ -10,9 +10,10 @@ the order you want to read the pulls. It prints Markdown. It leaves the simulato
 .venv\Scripts\python -m tools.party_threat --details first.txt second.txt > inputs\party-threat.md
 ```
 
-Use `--guid` to select a protection paladin other than the character in the local configuration. Use `--details`
-for every enemy's swing sequence. The report numbers pulls in input order and labels group members within each
-pull. It omits player names, GUIDs and file names. Keep the output under `inputs/` on the PC.
+Use `--guid` to select another protection paladin in the group. The player recording the log then counts as a
+group member. Use `--details` for every enemy's swing sequence. The report numbers pulls in input order
+and labels group members within each pull. It omits player names, GUIDs and file names. Keep the output
+under `inputs/` on the PC.
 
 ### Which enemy changed targets?
 
@@ -34,8 +35,10 @@ An enemy's spell can damage the healer without any observed change of swing targ
 
 ### What the numbers can establish
 
-The likely healer is the party or raid player who restored the most health to you during the pull. A tie or no
-effective healing leaves the role unknown. Pressure uses the [healer model's threshold](../../config/facts.yaml)
+Healing excludes overheal and absorbed healing. The likely healer is the party or raid player who restored
+the most health to you during the pull. A tie, no effective healing or an unreadable party heal on you leaves
+the role unknown. A missing heal amount also leaves the affected threat comparisons and healing totals unknown.
+Pressure uses the [healer model's threshold](../../config/facts.yaml)
 of 60% of your maximum health in enemy damage to that player. Missing maximum health leaves pressure unknown.
 Healing after the first damage to the healer counts effective healing strictly later in the pull, including
 periodic ticks. A heal landing after a hit can have started before it.

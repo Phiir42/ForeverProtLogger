@@ -10,6 +10,7 @@ enemy's earlier target or a later return outside that window. A change of swing 
 threat. The report makes no recommendation and writes no tables.
 """
 import argparse
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import groupby, pairwise
@@ -18,8 +19,11 @@ from types import SimpleNamespace
 from model import pull_rules
 from model.forever_prot_weights_model import ASSUMPTIONS, TALENTS
 from pipeline import combatlog_lines as log
-from pipeline import combatlog_pulls, healer_observations, recorded_encounters, replay_validation
-from pipeline.rotation_observations import PARTY_FLAGS, SWING_EVENTS
+from pipeline import combatlog_pulls, debuff_lines, healer_observations, recorded_encounters, replay_validation
+from pipeline.rotation_observations import SWING_EVENTS
+
+# Affiliation bits are relative to the player who recorded the log, even when --guid selects a party member.
+GROUP_FLAGS = sum(debuff_lines.GROUP)
 
 
 @dataclass
@@ -27,8 +31,8 @@ class Turn:
     """Consecutive swings at one player. A missing target breaks the sequence."""
     t: float
     target: str | None
-    mine: tuple[float, float] = (0, 0)
-    theirs: float = 0
+    mine: tuple[float, float] | None = (0, 0)
+    theirs: float | None = 0
     hit_before: bool = False
     swings: int = 0
     damage: int = 0
@@ -42,6 +46,7 @@ class Enemy:
     mine_low: float = 0
     mine_high: float = 0
     party: Counter[str] = field(default_factory=Counter)
+    unknown_heals: set[str] = field(default_factory=set)
     hit: bool = False
 
     def switches(self, me):
@@ -57,7 +62,9 @@ class Enemy:
                     if previous.target in (None, me):
                         break
                     previous.return_s = round(t - previous.t, 3)
-            self.turns.append(Turn(t, target, (self.mine_low, self.mine_high), self.party[target], self.hit))
+            mine = None if me in self.unknown_heals else (self.mine_low, self.mine_high)
+            theirs = None if target in self.unknown_heals else self.party[target]
+            self.turns.append(Turn(t, target, mine, theirs, self.hit))
         self.turns[-1].swings += swings
         self.turns[-1].damage += damage
 
@@ -68,7 +75,7 @@ class Pull:
     attackers: int
     max_hp: int | None
     enemies: dict[str, Enemy] = field(default_factory=dict)
-    heals: list[tuple[float, str, str, int]] = field(default_factory=list)
+    heals: list[tuple[float, str, str, float | None]] = field(default_factory=list)
     first_hit: dict[str, float] = field(default_factory=dict)
     healer: str | None = None
 
@@ -77,6 +84,8 @@ class Pull:
         by: Counter[str] = Counter()
         for _, src, dst, amount in self.heals:
             if dst == self.me and src != self.me:
+                if amount is None:
+                    return
                 by[src] += amount
         top = by.most_common(2)
         if top and top[0][1] > 0 and (len(top) == 1 or top[0][1] > top[1][1]):
@@ -110,13 +119,28 @@ class Pull:
         by: Counter[str] = Counter()
         for t, src, dst, amount in self.heals:
             if src == self.healer and t > self.first_hit[src]:
+                if amount is None:
+                    return None
                 by[dst] += amount
         you, own = by[self.me], by[self.healer]
         return you, own, by.total() - you - own
 
 
 def _player(guid, flags, me):
-    return guid == me or (guid.startswith("Player-") and bool(log.flag(flags) & PARTY_FLAGS))
+    return guid == me or (guid.startswith("Player-") and bool(log.flag(flags) & GROUP_FLAGS))
+
+
+def _effective_heal(fields):
+    """Use the same advanced heal suffix and effective amount as fpl_logs.record_resolve."""
+    if len(fields) < 4 or fields[0] in ("", "nil"):
+        return None
+    try:
+        raw, over, absorbed = (log.log_num(fields[i]) for i in (0, 2, 3))
+    except ValueError:
+        return None
+    if all(math.isfinite(v) and v >= 0 for v in (raw, over, absorbed)):
+        return max(0, raw - over - absorbed)
+    return None
 
 
 def _amount(e):
@@ -171,15 +195,17 @@ class _Fight:
     def heal(self, t, e, fury):
         if not (_player(e.src, e.src_flags, self.pull.me) and _player(e.dst, e.dst_flags, self.pull.me)):
             return
-        if len(e.sfx) < 3:
-            return
-        amount = max(0, log.log_num(e.sfx[0]) - log.log_num(e.sfx[2]))
+        amount = _effective_heal(e.sfx)
         self.pull.heals.append((t, e.src, e.dst, amount))
         # The log has no engagement list. Approximate it by enemies already in exchanges with the group
         # and without a recorded death. Never split an early heal over enemies that appear later.
         alive = self.active - self.dead
         for guid in alive:
-            self.credit(self.pull.enemies[guid], e.src, amount / len(alive), "heal", fury)
+            enemy = self.pull.enemies[guid]
+            if amount is None:
+                enemy.unknown_heals.add(e.src)
+            else:
+                self.credit(enemy, e.src, amount / len(alive), "heal", fury)
 
     def exchange(self, t, e, fury):
         me = self.pull.me
@@ -208,6 +234,7 @@ class _Fight:
                     enemy.mine_low = enemy.mine_high = 0
                     enemy.hit = False
                 enemy.party.pop(guid, None)
+                enemy.unknown_heals.discard(guid)
         else:
             self.dead.add(guid)
 
@@ -268,6 +295,8 @@ def _details(pull, number):
         if pull.healing_after_hit:
             you, own, other = pull.healing_after_hit
             lines.append(f"After the first hit the healer restored {you} to you, {own} to self and {other} to others.")
+        elif pull.healer_damage:
+            lines.append("Healing after the hit is unknown because a heal amount was unreadable.")
     lines += ["", "| Enemy (NPC ID) | First swing | Target | Swings | Swing damage | You hit it earlier | "
               "Estimated threat, you / target | Next swing at you |", "|---|---:|---|---:|---:|---|---:|---|"]
     for index, (guid, enemy) in enumerate(pull.enemies.items(), 1):
@@ -280,9 +309,11 @@ def _details(pull, number):
                 labels[turn.target] = f"member {others}"
             threat = hit = back = "-"
             if turn.target not in (None, pull.me):
-                lo, hi = turn.mine
-                yours = f"{lo:.1f}" if lo == hi else f"{lo:.1f} to {hi:.1f}"
-                threat = f"{yours} / {turn.theirs:.1f}"
+                threat = "unknown threat"
+                if turn.mine is not None and turn.theirs is not None:
+                    lo, hi = turn.mine
+                    yours = f"{lo:.1f}" if lo == hi else f"{lo:.1f} to {hi:.1f}"
+                    threat = f"{yours} / {turn.theirs:.1f}"
                 hit = "yes" if turn.hit_before else "no"
                 back = f"+{turn.return_s:g} s" if turn.return_s is not None else "no return seen"
             when = f"{turn.t:g} s" if turn.swings else "death"
@@ -356,17 +387,23 @@ def report(pulls, details=False):
     lines.append("")
     after = [p.healing_after_hit for p in healed if p.healer_damage]
     if after:
-        you, own, other = map(sum, zip(*after))
+        known = [h for h in after if h is not None]
         noun = "pull" if len(healed) == 1 else "pulls"
-        lines += [f"The likely healer took damage in {len(after)} of {len(healed)} {noun}. "
-                  f"After the first hit in each, the healer restored {you} to you, {own} to self and "
-                  f"{other} to others.", ""]
+        lines.append(f"The likely healer took damage in {len(after)} of {len(healed)} {noun}.")
+        if known:
+            you, own, other = map(sum, zip(*known))
+            lines.append(f"After the first hit in each measured pull, the healer restored {you} to you, "
+                         f"{own} to self and {other} to others.")
+        if len(known) < len(after):
+            lines.append(f"Healing after the hit was unknown in {len(after) - len(known)} of these pulls.")
+        lines.append("")
     lines += _enemy_summary(pulls)
     lines += ["## Estimated threat at switches from you", ""]
     if changes:
-        lines += ["| Switches from you | Before you damaged that enemy | Target above your highest estimate |",
+        above = [c.theirs > c.mine[1] for c in changes if c.mine is not None and c.theirs is not None]
+        lines += ["| Switches from you | Before you damaged that enemy | Target above your highest estimate / known |",
                   "|---:|---:|---:|", f"| {len(changes)} | {sum(not c.hit_before for c in changes)} | "
-                  f"{sum(c.theirs > c.mine[1] for c in changes)} |", ""]
+                  f"{_share(above)} |", ""]
     else:
         lines += ["No switches from you observed.", ""]
     lines += ["The log omits threat and the reason for a switch. Estimates start at zero in each window and "

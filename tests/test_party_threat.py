@@ -36,8 +36,8 @@ def attack(t, src, dst, amount=10, spell=None):
     return event(t, name, src, dst, f"{head},{amount},{amount},-1,{2 if spell else 1},0,0,0,nil,nil,nil")
 
 
-def heal(t, dst, amount, over=0, src=HEALER):
-    return event(t, "SPELL_HEAL", src, dst, f'2,"Heal",0x2,{advanced(dst)},{amount},0,{over},0,nil')
+def heal(t, dst, amount, over=0, src=HEALER, absorbed=0):
+    return event(t, "SPELL_HEAL", src, dst, f'2,"Heal",0x2,{advanced(dst)},{amount},0,{over},{absorbed},nil')
 
 
 def fury(t, state):
@@ -114,6 +114,50 @@ class PartyThreat(unittest.TestCase):
         pull, = self.scan(attack(0, ME, A, 10), fury(1, "REMOVED"), attack(2, ME, A, 10), fury(3, "APPLIED"),
                           attack(4, ME, A, 10), attack(4.5, A, OTHER), attack(5, A, ME))
         self.assertEqual(pull.enemies[A].turns[0].mine, (38, 46))
+
+    def test_resolve_and_party_threat_count_only_health_restored(self):
+        resolve = heal(1, ME, 100, src=ME, absorbed=100).replace('2,"Heal"', '1324296,"Resolve"')
+        tick = heal(2, ME, 100, over=10, absorbed=30).replace("SPELL_HEAL", "SPELL_PERIODIC_HEAL")
+        pull, = self.scan(attack(0, A, ME), resolve, tick, heal(2, ME, 200, src=OTHER, absorbed=180),
+                          attack(3, A, HEALER), heal(4, HEALER, 90, absorbed=50), attack(5, A, ME))
+        turn = pull.enemies[A].turns[1]
+        self.assertEqual(turn.mine, (0, 0))
+        self.assertEqual(turn.theirs, 30)
+        self.assertEqual(pull.healer, HEALER)
+        self.assertEqual(pull.healing_after_hit, (0, 40, 0))
+
+    def test_unreadable_heals_do_not_certify_threat_or_a_healer(self):
+        valid = heal(2, ME, 100, absorbed="nil")
+        for missing in (valid.rsplit(",", 2)[0], heal(2, ME, 100, absorbed="bad"), heal(2, ME, "nil")):
+            with self.subTest(missing=missing):
+                pull, = self.scan(attack(0, A, ME), heal(1, ME, 50, src=OTHER), missing,
+                                  attack(3, A, HEALER), attack(4, A, ME))
+                self.assertIsNone(pull.healer)
+                self.assertIn("unknown threat", pt.report([pull], details=True))
+        pull, = self.scan(attack(0, A, ME), valid, attack(3, A, HEALER), attack(4, A, ME))
+        self.assertEqual(pull.enemies[A].turns[1].theirs, 50)
+
+    def test_partial_heal_keeps_earlier_switches_and_unrelated_threat_readable(self):
+        pull, = self.scan(attack(0, A, ME), heal(1, ME, 100), attack(2, A, HEALER),
+                          heal(3, HEALER, 100, absorbed="bad"), attack(4, A, ME), attack(5, A, HEALER),
+                          attack(6, A, OTHER), attack(7, A, ME))
+        turns = pull.enemies[A].turns
+        self.assertEqual(turns[1].theirs, 50)
+        self.assertIsNone(turns[3].theirs)
+        self.assertEqual(turns[4].theirs, 0)
+        self.assertEqual(pull.healer, HEALER)
+        self.assertIsNone(pull.healing_after_hit)
+        self.assertIn("Healing after the hit was unknown", pt.report([pull]))
+        self.assertIn("Healing after the hit is unknown", pt.report([pull], details=True))
+
+    def test_selecting_a_group_member_keeps_the_logger_in_the_party(self):
+        self.consts["character"]["guid"] = OTHER
+        pull, = self.scan(attack(0, A, OTHER), heal(1, OTHER, 80, src=ME), attack(2, A, ME),
+                          attack(3, A, OTHER))
+        self.assertEqual(pull.switches, 1)
+        self.assertEqual(pull.healer, ME)
+        self.assertEqual(pull.healer_damage, 10)
+        self.assertEqual(pull.enemies[A].turns[1].theirs, 40)
 
     def test_healer_role_needs_one_positive_leader_and_pressure_needs_health(self):
         for heals in [[], [heal(1, ME, 90, 90)], [heal(1, ME, 90), heal(2, ME, 90, src=OTHER)]]:
