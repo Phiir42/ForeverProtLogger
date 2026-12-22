@@ -7,7 +7,8 @@ Only damage that reduces an enemy's health to zero kills it in the simulation.
 ## One timeline
 
 At a shared timestamp, a tank trying to recover threat chooses an enemy from the preceding swings and
-threat. Incoming hits resolve first. A dead player loses pending attacks and heals. The healer settles
+threat. Incoming hits resolve first. A dead player loses pending attacks and heals. The healer receives
+any [visible mana gain](party-healer.md) available at that time, settles
 any completed direct heal's mana cost and tries any recorded casts due at that time. Party attacks
 resolve next, then healing, then the healer chooses a patient if free. An enemy killed on this timestamp
 can swing on it. Neither its next swing nor its later spells can land. These tie rules are judgements.

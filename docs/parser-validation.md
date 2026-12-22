@@ -8,6 +8,63 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Party healer mana and time to clear, 22 December 2026
+
+The [party replay](tools/party-sim.md) uses the healer's mana at a successful cast as the balance
+before payment. In the original 1,358 dungeon history windows, 910 had one player other than the
+tank who led effective healing on the tank without a tie. The healer had 16,074 successful casts
+with readable mana and cost. Of these, 6,599 showed a positive cost.
+
+The local audit (`python -B extract.py`, then `python -B timing.py`) took the preceding and following
+readings for that healer in log order within one second of the success, including timestamp ties.
+It required the same mana cap and excluded other paid or unknown casts, resource changes, deaths,
+log resets and time reversals. Of 157 qualifying casts, 85 had the same mana before and at success
+and lost exactly the listed cost at the next reading. None showed that drop before success.
+The other 72 did not resolve the order. Requiring strictly earlier and later readings on events
+other than casts (`python -B strict2.py`) left 76 cases, 27 with payment after the reading and none
+with payment before. These scripts and their inputs stay on the PC.
+
+The [all-run comparison](tools/party-validation.md) used the same frozen logs and history for
+both target choices. Run this on the desktop with the corresponding input root.
+
+```powershell
+python -m tools.party_validation --root $root --workers 4 --out inputs\local-comparisons\party\validation.json
+```
+
+The 49 files yielded 2,198 distinct pulls in 94 groups by session and zone. All 1,358 dungeon
+history rows matched their original pulls. Of those, 1,164 supported both estimates, 170 lacked
+a second identified player and 24 lacked opening health. Another 85 paired dungeon pulls and
+333 paired pulls outside dungeons brought the total to 1,582. In 1,187 pairs the opening health,
+damage and healing reproduced every enemy's recorded kill time. The other 395 used fixed windows.
+
+| Sample | Pulls | Recorded mean | Model mean | Model mean absolute error |
+|---|---:|---:|---:|---:|
+| Time in seconds on model clears | 1,182 | 30.712 | 32.878 | 2.165 |
+| Time in seconds on dungeon model clears | 900 | 33.370 | 34.952 | 1.582 |
+| Damage to other players in HP on all pairs | 1,582 | 935.0 | 1,047.1 | 210.5 |
+| Damage to other players in HP on dungeon pairs | 1,249 | 1,091.2 | 1,226.1 | 236.1 |
+| Healer mana spent on all pairs with a modeled healer | 979 | 1,784 | 1,576 | 379 |
+| Healer mana spent in dungeons | 902 | 1,693 | 1,480 | 370 |
+| Visible healer mana gains on all pairs with a modeled healer | 979 | 729 | 704 | 25 |
+
+Across the 979 pulls with a modeled healer, the model skipped 2,679 recorded casts while busy
+and 50 for insufficient mana. Switching targets gave 2,716 and 51 respectively. These counts
+compare the two simulated schedules. They do not indicate errors by the player.
+For both choices on all 979 pulls, opening mana plus applied gains equaled
+spending plus remaining mana. Neither balance left the range from zero to the opening cap.
+Recorded spending uses estimates from successful casts. Spending between readings can hide gains.
+With recovery disabled and all else equal the model gave 164 player deaths. Counting visible gains reduced
+this to 45 against 21 recorded. In dungeons the corresponding counts were 153, 43 and 20.
+Of 1,187 dynamic fights, the model wiped on three and left two unfinished. Switching targets
+gave 46 deaths, four wipes and seven unfinished fights.
+
+Both plans cleared 1,176 packs, including 895 dungeon packs. In those dungeon packs switching
+melee targets reduced modeled damage to other players from 1,124 to 1,050 HP per pull and
+increased mean time from 34.731 to 35.449 seconds. Recorded means were 1,003.7 HP and
+33.156 seconds. The modeled saving of 74 HP was smaller than the model's 212.2 HP mean
+absolute error. These replays reuse recorded attacks and visible mana gains. They cannot
+establish what would have happened with other targets or justify a change to live advice.
+
 ## Death markers in the party replay, 22 December 2026
 
 The ten pulls in the anonymised Maraudon fixture contain eight `UNIT_DIED` events for one player across

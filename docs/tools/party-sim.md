@@ -12,8 +12,8 @@ report under the ignored inputs folder on the PC. It changes no scores, advice o
 
 The report uses the configured character. Use `--guid` for another protection paladin.
 With `--details` it lists each member's lowest health, damage taken, effective healing received, damage
-dealt and death in each pull. It also shows healer mana spent. Pull numbers follow input order. A member
-number identifies a player within one pull only.
+dealt and death in each pull. It also shows healer spending and visible mana gains. Pull numbers follow
+input order. A member number identifies a player within one pull only.
 Use the [validation report](party-validation.md) to include every configured log and check for missing runs.
 
 ### What changed when you switched targets?
@@ -103,6 +103,7 @@ order, you first. The patient stays fixed during the cast. Death of either playe
 A direct heal costs mana when it lands. Otherwise the healer can use Renew on the highest-risk eligible
 player when the measured cast chance reaches half and the current deficit meets the threshold. Renew
 costs mana immediately, takes the global cooldown and ticks separately. Casts require enough mana.
-Sizes use your maximum health and the fitted median direct heal or fitted Renew amount for every
-recipient. Healing stops at the recipient's maximum. The fit measured healing on you. Extending it to
+Sizes use the fit's reference health when available and your maximum health otherwise. The model
+uses the fitted median direct heal or fitted Renew amount for every recipient. Healing stops at
+the recipient's maximum. The fit measured healing on you. Extending it to
 everyone and choosing patients this way are unmeasured assumptions.
