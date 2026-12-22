@@ -213,7 +213,16 @@ and lowest health are the survival scores.
   opens: unrelated events (an extra wake) leave every result unchanged; paired trials with and without the change
   differ only by it; a new data format keeps the rows the old one had; a value that a cache stores is rebuilt when
   its inputs change.
-- Check the impact on callers, consumers and related cases. Choose how to establish that coverage.
+- Before coding, work out which outcomes the change must bring about or keep, who reads each value or state it touches,
+  and which inputs, states or failures can combine. Before requesting review, try to break the change with tests that
+  run those cases and check the outcomes ([cases to cover](REVIEW.md#cases-to-cover)). Check other code that answers
+  the same question and any comment that admits an assumption. Say in at most three lines of the pull request what the
+  cases cover and leave out. Keep this in proportion: a change with one path and no new state needs only its usual
+  tests.
+- Treat a correction as new code. Name the cause of the failure, test its related cases, what was valid before and the
+  consumers of what the correction changes, and run the cases of the earlier corrections with it. Prefer removing the
+  faulty decision to adding a guard or another recovery path. Put added scope in its own commit and examine it as new
+  work. If the same cause fails again, change the structure that allows it, and ask Chris when that needs more scope.
 - CI refuses a pull request that changes Python under `model/` or `pipeline/`, or Lua under `addon/`, without changing
   a file under `tests/`, unless a commit message has a line `No-test-change: <reason>` (`tests/change_guard.py`).
 - Ensure comparison evidence covers the final change. Reuse results when later edits cannot affect the

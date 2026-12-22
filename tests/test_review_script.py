@@ -1,6 +1,8 @@
 """Exercise the review launcher with a local Git remote and stand-ins for both reviewers and GitHub."""
+from datetime import datetime
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -113,6 +115,10 @@ class ReviewScript(unittest.TestCase):
         self.assertIn(".github/windows_tests.py --sandbox", prompt)
         self.assertIn("changed behaviour", prompt)
         self.assertIn("suggestions do not block", prompt)
+        for instruction in ("cover the whole list", "try the same\ncause", "every unexpected test or probe",
+                            "earliest revision the\nevidence supports",
+                            "do not work around it", "report BLOCKED with your findings"):
+            self.assertIn(instruction, prompt)
 
     def test_invalid_and_retired_options_are_rejected(self):
         for extra in (("--autonomous", "a"), ("--interactive", "a"), ("--fallback", "x", "--no-fallback")):
@@ -159,6 +165,17 @@ class ReviewScript(unittest.TestCase):
                       first)
         self.assertTrue(first.startswith("Independent review of"), "earlier reviews are found by this prefix")
         self.assertFalse(self.wt.exists())
+
+    def test_the_posted_report_says_when_the_review_ran(self):
+        for agent, extra in (("codex", ()), ("claude", ("--fallback", "Codex unavailable"))):
+            with self.subTest(agent=agent):
+                self.assertEqual(self.launch(agent, extra=extra).returncode, 0)
+                first = self.first_posted_line()
+                self.assertTrue(first.startswith("Independent review of"), "earlier reviews are found by this prefix")
+                times = re.search(r"Ran from (\S+ \S+) to (\S+ \S+) UTC\.$", first)
+                self.assertIsNotNone(times, first)
+                started, finished = (datetime.strptime(t, "%Y-%m-%d %H:%M") for t in times.groups())
+                self.assertLessEqual(started, finished)
 
     def test_a_normal_review_is_not_marked_as_a_fallback(self):
         self.assertEqual(self.launch("codex").returncode, 0)
