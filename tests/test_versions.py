@@ -262,6 +262,25 @@ class Choice(Folder):
             launcher.Launcher(self.base, wait=lambda s: None, run=one.run, checkout=checkout).once()
         self.assertEqual(ran[-1], "0001-a")     # a launcher that starts anew, after its claim, tries it again
 
+    def test_the_checkouts_service_runs_when_the_only_version_that_worked_stops_starting(self):
+        """A second move after a return, or a version whose files were damaged. It once worked, so pick() still names it."""
+        for service, then in ((1, ["checkout"] * 3), (None, ["checkout", "0001-a"] * 3), (OSError("no Python"), ["checkout", "0001-a"] * 3)):
+            with self.subTest(service=service):
+                shutil.rmtree(self.base / "versions", ignore_errors=True)
+                self.version("0001-a", "ready", "confirmed")
+                ran = []
+
+                def checkout(base):
+                    ran.append("checkout")
+                    if isinstance(service, OSError):
+                        raise service
+                    return service
+                one = launcher.Launcher(self.base, wait=lambda s: None, checkout=checkout,
+                                        run=lambda base, v: (ran.append(v.name), (1, 0))[1])
+                for _ in range(marks.MAX_STARTS + 3):
+                    one.once()
+                self.assertEqual(ran, ["0001-a"] * marks.MAX_STARTS + then)
+
     def test_a_checkout_without_a_service_leaves_the_versions_their_turn(self):
         self.version("0001-a", "ready", "start-1", "start-2", "start-3")
         home = self.base / "home"
@@ -276,6 +295,9 @@ class Choice(Folder):
         # With one, it is started as its own supervisor would, without updates when the PC's settings say so.
         (home / "pipeline" / "fpl_service.py").write_text("")
         with mock.patch.object(launcher.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
+            self.assertIsNone(launcher.run_checkout(self.base))         # it ended before it claimed the PC
+            (home / "inputs" / "auto").mkdir(parents=True)
+            (home / "inputs" / "auto" / "versions-stopped").write_text("")
             self.assertEqual(launcher.run_checkout(self.base), 7)
         self.assertEqual(run.call_args.args[0][1:], [str(home / "pipeline" / "fpl_service.py"), "--child", "--no-update"])
 

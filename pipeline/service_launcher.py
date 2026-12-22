@@ -15,8 +15,8 @@ import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, only_one, pick, put_mark, \
-    starts
+from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, only_one, \
+    pick, put_mark, starts
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -86,16 +86,17 @@ def run_version(base: Path, version: Path) -> tuple[int | None, float]:
 def run_checkout(base: Path) -> int | None:
     """Run the checkout's own service until it ends, when no version can run: a move that was cut short by a restart has no
     installer that puts the earlier task back. The service claims the PC (pc_service.claim), so no version may publish
-    until a launcher starts anew. Returns the exit code, or None when the checkout has no such service."""
+    until a launcher starts anew. Returns the exit code, or None when the checkout has no service that got that far."""
     settings = json.loads((base / "settings.json").read_text(encoding="utf-8"))
     home = Path(settings["home"])
     script = home / "pipeline" / "fpl_service.py"
     if not script.is_file():
         return None
     scripts = home / ".venv" / ("Scripts" if os.name == "nt" else "bin")
-    return subprocess.run([str(scripts / ("python.exe" if os.name == "nt" else "python")), str(script), "--child",
+    code = subprocess.run([str(scripts / ("python.exe" if os.name == "nt" else "python")), str(script), "--child",
                            *([] if settings["update"] else ["--no-update"])], cwd=home, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW).returncode
+    return code if (home / "inputs" / "auto" / "versions-stopped").exists() else None
 
 
 class Launcher:
@@ -115,14 +116,20 @@ class Launcher:
         now = time.time()
         self.skip = {version: until for version, until in self.skip.items() if now < until}
         version = None if self.gave_up else pick(self.base, now, tuple(self.skip))
-        if version is None:
+        # pick() names a version that rests, or that is skipped, when there is no better one. A service that works comes first.
+        if version is None or version in self.skip or not may_run(version, now):
             note(self.base, "No installed version can run. Starting the checkout's own service.")
-            code = self.checkout(self.base)
+            try:
+                code = self.checkout(self.base)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                note(self.base, f"Cannot start it ({type(exc).__name__}): {exc}")
+                code = None
             # Once that service has claimed the PC, only a new launcher may start a version.
             self.gave_up = code is not None
-            note(self.base, "The checkout has no service." if code is None else f"It ended with exit code {code}.")
-            self.wait(WAIT_S)
-            return
+            note(self.base, "The checkout has no service that works." if code is None else f"It ended with exit code {code}.")
+            if version is None or self.gave_up:
+                self.wait(WAIT_S)
+                return
         if version != self.last:
             self.last, self.failures = version, 0
         confirmed = marked(version, "confirmed")
