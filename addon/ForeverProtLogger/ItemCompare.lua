@@ -21,8 +21,10 @@ local function finite(v)
     if v and v == v and v > -math.huge and v < math.huge then return v end
 end
 
--- Whether a worn slot holds what the table was built with: true, false, or nil when the client doesn't say.
--- Then the slot's state, key, link and item ID from E.wornSlot.
+-- Whether a worn slot holds what the table was built with: true, false, or nil when the client doesn't say. Two rings or
+-- trinkets that changed places are the same gear, so each counts in its old slot; with the other slot unreadable, the
+-- client hasn't said whether they did.
+-- Then the slot's state, key, link and item ID from E.wornSlot (after such a swap, those of the item from this slot).
 local function sameAsBuilt(cache, slot)
     local built = cache.equipped[slot]
     local builtKey = type(built) == "table" and built.key or nil
@@ -30,6 +32,17 @@ local function sameAsBuilt(cache, slot)
     local same
     if state ~= "unread" then same = key == builtKey
     elseif id and id ~= (builtKey and tonumber(builtKey:match("^item:(%d+)"))) then same = false end
+    local pair = PAIRED[slot]
+    if same == false and key and builtKey and pair then
+        local other = cache.equipped[pair]
+        if type(other) == "table" and other.key == key then
+            local pairState, pairKey, pairLink, pairID = readSlot(pair)
+            if pairKey == builtKey then return true, pairState, pairKey, pairLink end
+            if pairState == "unread" and (not pairID or pairID == tonumber(builtKey:match("^item:(%d+)"))) then
+                return nil, pairState, nil, nil, pairID
+            end
+        end
+    end
     return same, state, key, link, id
 end
 
@@ -232,13 +245,6 @@ local function verdictDoubt(cache, key)
         if slots[slot] then
             local same, state, now = sameAsBuilt(cache, slot)
             if now == key and not same then return "worn now" end
-            if not same and now and PAIRED[slot] then
-                -- the two rings or trinkets changed places
-                local pair, back = PAIRED[slot], cache.equipped[slot]
-                local _, there = readSlot(pair)
-                same = type(cache.equipped[pair]) == "table" and cache.equipped[pair].key == now
-                    and type(back) == "table" and back.key == there
-            end
             if not same then
                 local label = SLOT_NAMES[slot] .. " item"
                 if state == "unread" then

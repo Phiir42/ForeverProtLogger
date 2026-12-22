@@ -26,9 +26,17 @@ UNREADABLE = {
     "link without an item key": "TestReads.link = function() return '|Hitem:|h[]|h' end",
     "no link, no ID and icon hidden": """TestReads.link = function() end; TestReads.id = function() end
                                          TestReads.icon = function() return Mock.secret('number') end""",
+    "only the slot's tooltip names the item": "for _, f in ipairs({ 'link', 'id', 'icon' }) do TestReads[f] = function() end end",
+    "only a hidden tooltip": """for _, f in ipairs({ 'link', 'id', 'icon' }) do TestReads[f] = function() end end
+                                TestReads.tip = function() return { hyperlink = Mock.secret('string') } end""",
 }
 READS = """
 TestReads, TestSlots = {}, {}
+local realTip = C_TooltipInfo.GetInventoryItem
+C_TooltipInfo.GetInventoryItem = function(unit, slot)
+    if TestSlots[slot] and TestReads.tip then return TestReads.tip(unit, slot) end
+    return realTip(unit, slot)
+end
 for field, name in pairs({ link = "GetInventoryItemLink", id = "GetInventoryItemID", icon = "GetInventoryItemTexture" }) do
     local real = _G[name]
     _G[name] = function(unit, slot)
@@ -262,6 +270,44 @@ class CandidateRows(Base):
         lines = self.render()
         self.assertIn(("  Your enchant: Lesser Beastslayer", "0.4 to 0.5"), lines)
         self.assertIn(enchanted, lines)
+
+
+    def test_two_rings_that_swapped_places_change_no_comparison(self):
+        """The same two rings are worn, so the rows, their enchants, the baseline and the verdict stay."""
+        g = self.game.G
+        scores.ItemScoresTest.enchant_table(self)
+        links = {slot: g.GetInventoryItemLink("player", slot) for slot in (11, 12, 13, 14)}
+        for first, second in ((11, 12), (13, 14)):
+            with self.subTest(slot=first):
+                self.sell("Wear", "replaces the first")
+                self.cache["equipped"][first]["enchant"] = "853"
+                self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([dict(delta=3.0, slot=first)] * 2)
+                # the stronger item of the pair, scored as a copy against the weaker one
+                self.cache["items"][variant(links[second])] = self.game.to_lua(
+                    dict(name="Copy", scores=[dict(delta=10.0, slot=first)] * 2))
+                before = self.render()
+                self.assertIn(("  Boss", "+3.0"), before)
+                self.game.lua.execute(f"""TestReads.link = function(_, slot)
+                        return slot == {first} and [=[{links[second]}]=] or [=[{links[first]}]=] end
+                    TestSlots[{first}], TestSlots[{second}] = true, true""")
+                self.assertEqual(self.render(), before)
+                self.assertEqual(self.verdict(), ("Wear", "replaces the first"))
+                self.restore()
+                # the same with the second slot unreadable: the swap is possible, so nothing is concluded
+                self.game.lua.execute(f"""TestReads.link = function(_, slot)
+                        if slot == {first} then return [=[{links[second]}]=] end end
+                    TestReads.id = function() end
+                    TestSlots[{first}], TestSlots[{second}] = true, true""")
+                self.assertIn(("  Boss", "+3.0"), self.render())
+                self.assertNotIn("+3.0", self.upgrades())
+                self.assertEqual(self.verdict()[0], "Keep")
+                self.restore()
+                # one of the two replaced as well: the slot's own item counts again
+                self.game.lua.execute(f"""TestReads.link = function() return [=[{links[second]}]=] end
+                    TestSlots[{first}] = true""")
+                self.assertIn(("  Boss", "-7.0"), self.render())
+                self.assertEqual(self.verdict()[0], "Keep")
+                self.restore()
 
 
 class WornItem(Base):
@@ -520,7 +566,7 @@ class SelfCheck(unittest.TestCase):
         rows = g.G.FPLRotationDB.self_checks.sessions
         return [scores_to_dict(rows[i]) for i in range(1, len(rows) + 1)]
 
-    def test_the_session_row_records_reads_recovery_and_empty_slots(self):
+    def test_the_session_row_records_reads_and_recovery(self):
         g = Game(prelude=READS).login()
         g.lua.execute(UNREADABLE["link not loaded, item ID known"] + "; TestSlots[6] = true")
         g.ns.itemEstimate.wornSlot(6)
@@ -532,27 +578,26 @@ class SelfCheck(unittest.TestCase):
         (row,) = self.sessions(g)
         reads = row["worn_reads"]
         self.assertEqual((reads["late"], reads["recovered"], reads["open"], round(reads["wait"])), (1, 1, 0, 5))
-        self.assertEqual(row["empty_slots"], {"checked": 1, "wrong": 0})      # the shirt slot
         out = {n: (r, d) for n, r, d in client_checks.worn_checks([row])}
         self.assertEqual(out["Worn items readable"][0], "pass")
         self.assertIn("1 item ID only", out["Worn items readable"][1])
-        self.assertEqual(out["Empty worn slots"][0], "pass")
 
-    def test_an_empty_answer_the_tooltip_contradicts_fails(self):
+    def test_a_slot_only_its_tooltip_names_is_counted(self):
         g = Game(prelude=READS)
-        g.lua.execute("""for _, field in ipairs({ "link", "id", "icon" }) do TestReads[field] = function() end end
-                         TestSlots[6] = true""")
+        g.lua.execute(UNREADABLE["only the slot's tooltip names the item"] + "; TestSlots[6] = true")
         g.login()
         g.advance(11)
+        g.fire("PLAYER_LOGOUT")
         (row,) = self.sessions(g)
-        self.assertEqual(row["empty_slots"], {"checked": 2, "wrong": 1, "slot": 6})
-        out = {n: r for n, r, _ in client_checks.worn_checks([row])}
-        self.assertEqual(out["Empty worn slots"], "fail")
+        self.assertEqual((row["worn_reads"]["tooltip"] > 0, row["worn_reads"]["open"]), (True, 1))
+        ((_, result, detail),) = client_checks.worn_checks([row])
+        self.assertEqual(result, "fail")
+        self.assertIn(" tooltip only", detail)
 
     def test_missing_older_and_damaged_rows(self):
-        for rows in ([], [{}], [{"worn_reads": 3, "empty_slots": "x"}], [{"worn_reads": {}, "empty_slots": {}}],
+        for rows in ([], [{}], [{"worn_reads": 3}], [{"worn_reads": {}}],
                      [{"worn_reads": {"late": [1], "wait": "nan", "item": None}}]):
-            self.assertEqual([r for _, r, _ in client_checks.worn_checks(rows)], ["no data", "no data"], rows)
+            self.assertEqual([r for _, r, _ in client_checks.worn_checks(rows)], ["no data"], rows)
         still = [{"worn_reads": {"item": 3, "hidden": 2, "open": 1, "wait": 0}}]
         self.assertEqual(client_checks.worn_checks(still)[0][1], "fail")
 

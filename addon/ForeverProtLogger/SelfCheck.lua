@@ -41,25 +41,6 @@ local function errorCount()
     return DB and type(DB.errors) == "table" and #DB.errors or 0
 end
 
--- Slots the addon takes as empty (ItemEstimate.lua wornSlot), and those where the client's own tooltip of the slot names
--- an item: a wrong "empty" would turn a comparison with that slot into a false upgrade.
-local function emptySlots()
-    local E = ns.itemEstimate
-    if not E or not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return nil end
-    local out = { checked = 0, wrong = 0 }
-    for slot = 1, 18 do
-        if E.wornSlot(slot) == "empty" then
-            out.checked = out.checked + 1
-            local data = E.read(C_TooltipInfo.GetInventoryItem, "player", slot)
-            if E.plain(data, "table") and (E.plain(data.hyperlink, "string") or (E.plain(data.id, "number") and data.id > 0)) then
-                out.wrong = out.wrong + 1
-                out.slot = out.slot or slot
-            end
-        end
-    end
-    return out
-end
-
 local session
 -- The session row: written a few seconds after login, once the panel and the tables have loaded.
 function SC.begin()
@@ -71,7 +52,6 @@ function SC.begin()
     local list = checks.sessions
     list[#list + 1] = session
     while #list > SESSIONS do table.remove(list, 1) end
-    session.empty_slots = emptySlots()
 end
 
 -- Logout: what the client blocked and what failed since login.

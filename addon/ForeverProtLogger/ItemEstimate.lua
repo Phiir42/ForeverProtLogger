@@ -59,17 +59,19 @@ local function itemKey(link)
 end
 
 -- What the client says about one worn slot. An item's link can arrive after its item ID (its data still loading) or be
--- hidden, so a slot without a link is empty only when its item ID and its icon are missing too. Blizzard's character
--- pane takes a slot without an icon as empty, and draws the background that GetInventorySlotInfo names there; that
--- background given as the slot's icon also means empty.
+-- hidden, so a slot without a link is empty only when its item ID and icon are missing too and the client's own tooltip
+-- of the slot names no item. Blizzard's character pane takes a slot without an icon as empty, and draws the background
+-- that GetInventorySlotInfo names there; that background given as the slot's icon also means empty.
 -- Returns "item", key, link; "empty"; or "unread" (occupied, or not known to be empty), nil, nil, the item ID when it
--- is readable. That an empty slot has no other icon on Forever is assumed until the self-checks "Worn items readable"
--- and "Empty worn slots" show it.
+-- is readable. That an empty slot has no other icon on Forever is assumed until the self-check "Worn items readable"
+-- shows it.
 -- wornReads counts the answers since login for SelfCheck.lua: late = no link yet but an item ID, icon = only an icon
--- (or an unreadable icon), hidden = an error or a secret value, unparsed = a link without an item key, combat = unread answers in combat, recovered = slots
--- read again after an unread answer, and wait = the longest time in seconds until that read. The addon reads a slot
--- only on an inventory event, a tooltip or a command, so wait is an upper bound.
-local wornReads = { item = 0, empty = 0, late = 0, icon = 0, hidden = 0, unparsed = 0, combat = 0, recovered = 0, wait = 0 }
+-- (or an unreadable icon), tooltip = only the slot's tooltip, hidden = an error or a secret value, unparsed = a link
+-- without an item key, combat = unread answers in combat, recovered = slots read again after an unread answer, and
+-- wait = the longest time in seconds until that read. The addon reads a slot only on an inventory event, a tooltip or a
+-- command, so wait is an upper bound.
+local wornReads = { item = 0, empty = 0, late = 0, icon = 0, tooltip = 0, hidden = 0,
+    unparsed = 0, combat = 0, recovered = 0, wait = 0 }
 local unreadSince = {}
 
 local function slotCall(fn, slot)
@@ -106,6 +108,21 @@ local function isBackground(slot, icon)
     return ok and not (issecretvalue and issecretvalue(background)) and background == icon
 end
 
+-- Whether the client's tooltip of a slot names an item (a hidden name counts), and its item ID when readable. A tooltip
+-- that is missing or fails says nothing.
+local function tooltipItem(slot)
+    if not (C_TooltipInfo and type(C_TooltipInfo.GetInventoryItem) == "function") then return false end
+    local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    if not ok then return false end
+    if issecretvalue and issecretvalue(data) then return true end
+    if type(data) ~= "table" then return false end
+    local link, id = data.hyperlink, data.id
+    if issecretvalue and (issecretvalue(link) or issecretvalue(id)) then return true end
+    link = type(link) == "string" and link:match("item:(%d+)")
+    id = type(id) == "number" and id > 0 and id or tonumber(link)
+    return id ~= nil, id
+end
+
 local function wornSlot(slot)
     local linkOK, link = slotCall(GetInventoryItemLink, slot)
     local key = linkOK and itemKey(link)
@@ -123,6 +140,8 @@ local function wornSlot(slot)
         local iconOK, icon = slotCall(GetInventoryItemTexture, slot)
         if not iconOK or icon ~= nil and not isBackground(slot, icon) then return unread(slot, "icon") end
     end
+    local named, namedID = tooltipItem(slot)
+    if named then return unread(slot, "tooltip", namedID) end
     answered(slot, "empty")
     return "empty"
 end
