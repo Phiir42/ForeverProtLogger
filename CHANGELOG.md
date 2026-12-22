@@ -35,6 +35,10 @@
   a confirmed failure, explain unexpected results, name the earliest revision each failure is known from, and say which
   checks their sandbox blocked. Those checks must pass on the same commit outside the sandbox before a merge
   (AGENTS.md, REVIEW.md, `tools/review.sh`). The posted report says when the review ran.
+- Independent review starts once the focused checks pass on a stable commit, and the full suite, score comparison and
+  CI run on that commit beside it. Desktop jobs of different threads may overlap without asking. Timing measurements,
+  installation rehearsals and migrations reserve the desktop in `inputs/desktop-hold.txt` (AGENTS.md,
+  REVIEW.md).
 
 ## 2026-12-21
 

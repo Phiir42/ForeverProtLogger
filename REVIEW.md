@@ -13,8 +13,7 @@ below when that provider is unavailable):
 ## Launching a review
 
 Run [tools/review.sh](tools/review.sh) in Git Bash on the PC from the main checkout.
-Cloud threads use Remote Control. Choose when to request review so the reviewer sees a meaningful
-change and the final evidence covers what will merge.
+Cloud threads use Remote Control.
 
 ```sh
 sh tools/review.sh codex <number>    # Claude's pull request
@@ -26,6 +25,22 @@ It needs a successful reading at most 30 minutes old in the current week and rem
 in the weekly and any applicable five-hour window. No reserve, estimated cost or task registration
 applies. A refused check exits with code 3 before starting a reviewer. Never enable paid usage without
 Chris's permission.
+
+## When to request review
+
+Request review as soon as the pushed commit is one you would merge if every remaining check passed. The new and changed
+tests, the tests of the code that reads the changed values, your [cases to cover](#cases-to-cover) and the linters
+pass, you have read the whole diff, and no edit is planned. If a result still has to settle a choice in the change,
+such as a constant, the route or a new benchmark baseline, get that result first. A change to the PC service is
+rehearsed first, as "Cases to cover" says.
+
+Start the remaining checks on that commit at the same time as the review: the full suite with the accuracy benchmark,
+the score comparison and CI. Don't wait for one to start another, and don't push while they run. The
+[desktop rule](AGENTS.md#desktop-execution) says when desktop jobs can share the PC.
+
+If the review or a check finds a failure that needs an edit, stop your own checks whose results the edit will
+invalidate and let the review finish, so that one correction covers everything found. Renew on the new commit each check
+and review that the edit could affect. Every required result must hold for the commit that merges.
 
 ## Fallback reviewer
 
@@ -123,12 +138,12 @@ installation. The stand-ins in the tests don't show what Windows does with real 
 
 ## Selecting review checks
 
-The author runs the applicable project suite before pushing. Independently exercise the changed behaviour and
-its callers. For a follow-up, read the full diff and earlier findings, then concentrate on the intervening edits,
-their consumers and interactions with earlier fixes. For unattended readers, try missing, malformed and older
-records through the refresh path, including damaged cache entries. Expand coverage when uncertain. A full suite
-already runs the accuracy benchmark and prints the table. Use the standalone command when the required benchmark
-has not run on this revision in your review.
+The author runs the applicable project suite on the same commit, possibly while you review. Independently exercise
+the changed behaviour and its callers. For a follow-up, read the full diff and earlier findings, then concentrate on
+the intervening edits, their consumers and interactions with earlier fixes. For unattended readers, try missing,
+malformed and older records through the refresh path, including damaged cache entries. Expand coverage when
+uncertain. A full suite already runs the accuracy benchmark and prints the table. Use the standalone command when
+the required benchmark has not run on this revision in your review.
 
 Windows Codex can run ordinary tests in its workspace sandbox. Git for Windows starts MSYS even for a local
 clone. The sandbox can deny creation of its named objects. For a broad review there, run both commands from
