@@ -57,7 +57,7 @@ def main() -> None:
         if recorder:
             try:
                 recorder.write(args.sampling_errors)
-            except (OSError, ValueError) as exc:
+            except Exception as exc:  # diagnostics never stop the build
                 print(f"Sampling errors not written: {exc}", file=sys.stderr)
         inventory: dict = {}
         spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}

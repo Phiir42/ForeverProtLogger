@@ -416,18 +416,19 @@ def stat_weights(ch, summary, fight, base, choice, mana_value, runs=EVENT_RUNS, 
     def simulate(trials, key=order):
         return live_encounters.measure(trials, key, mana_value, runs, seed)
 
-    def calculate(play):
-        return _weights_from(ch, summary, base, order, cases, runs, play)
+    def calculate(play, without=None):
+        return _weights_from(ch, summary, base, order, cases, runs, play, without)
 
     recorder = sampling_errors.active()
     return recorder.stat_weights(band, runs, len(cases), simulate, calculate) if recorder else calculate(simulate)
 
 
-def _weights_from(ch, summary, base, order, cases, runs, play):
+def _weights_from(ch, summary, base, order, cases, runs, play, without=None):
     """stat_weights' result from the rows that play(trials, order) gives, or None. sampling_errors calls it again with
-    part of the runs or cases left out of every row, so it must make the same calls in the same order each time."""
+    part of the runs or the case `without` left out of every row, so it must make the same calls in the same order each
+    time."""
     reference = play(cases)
-    scale = _damage_share(cases, reference, base)
+    scale = _damage_share([c for i, c in enumerate(cases) if i != without], reference, base)
     if scale <= 0 or reference["survival"] <= 0 or reference["value"] <= 0:
         return None
 

@@ -111,6 +111,27 @@ class Measured(unittest.TestCase):
         self.assertIn("ZeroDivisionError", sampling_report.describe(recorder.result()))
 
 
+    def test_the_order_recorded_as_picked_is_the_one_returned(self):
+        """A better order that the confirmation turns down is not shown as the pick."""
+        full = cases(1)
+        better = next(k for k in le.variants(ORDER, False, full[0][1][0].spells)
+                      if k != (ORDER, False) and ps.SHIELD in k[0])
+
+        def row(key, survival):
+            return dict(priority=key[0], reserve=key[1], taken=1., seconds=10., threat=100., value=10., spend=0., dps=5.,
+                        died=0., lowest=.5, lowest_se=0., survival=survival, survival_se=0., healer_mana=0.,
+                        group_taken=0.)
+
+        def confirm(before, after):
+            return [row(before, 1.), row(after, 3.)]
+        with mock.patch.object(le, "measure", lambda _cases, key, *_: row(key, 1. if key == better else 2.)), \
+                mock.patch.object(se, "compare") as recorded:
+            found = le.compare(full, dict(priority=ORDER, reserve=False), 0.5, confirm)
+        self.assertIsNotNone(found["verification"])
+        self.assertEqual((found["choice"]["priority"], found["choice"]["reserve"]), (ORDER, False))
+        self.assertEqual(recorded.call_args.args[3], (ORDER, False))
+
+
 class Differences(unittest.TestCase):
     def test_shared_rolls_cancel(self):
         rng = random.Random(1)
@@ -184,7 +205,7 @@ class StatValues(unittest.TestCase):
                 se.keep(row, kept)
                 return row
 
-            def calculate(player):
+            def calculate(player, _without=None):
                 base, stamina, armor = (player(x)["survival"] for x in (1., .8, .9))
                 cost = 100 * math.log(base / stamina)
                 worth = 100 * math.log(base / armor) / cost
@@ -245,6 +266,16 @@ class StatValues(unittest.TestCase):
         for repeat in found["weights_rolls"] + found["weights_shapes"]:
             self.assertEqual(repeat.keys(), plain.keys())
             self.assertEqual(repeat["survival"].keys(), plain["survival"].keys())
+        # A repeat without a shape is the calculation on the other shapes, their raw damage included.
+        light = (trial[0], ps.Encounter(mobs=mobs(1, leave=20.0)), trial[2])
+        both = [(1.0, trial), (1.0, light)]
+        with se.recording(weights=True) as recorder, \
+                mock.patch.object(gear_trials, "_damage_share", wraps=gear_trials._damage_share) as share, \
+                mock.patch.object(gear_trials.enemy_lifetimes, "dynamic_case", side_effect=[c for _, c in both]), \
+                mock.patch.object(le, "worn_devotion", return_value=0):
+            gear_trials.stat_weights(ch, summary, {}, sheet, choice, 0.5, runs=10, band="2-4 attackers")
+        self.assertEqual([len(c.args[0]) for c in share.call_args_list], [2] * 11 + [1, 1])
+        self.assertEqual([len(c.args[0][0][1][1].mobs) for c in share.call_args_list[-2:]], [1, 2])
         # A calculation left whole is the measurement itself.
         with se.recording() as recorder, mock.patch.object(se.Trials, "replay", lambda s, **_: _whole(s)):
             weights()

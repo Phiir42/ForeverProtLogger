@@ -345,8 +345,10 @@ def write_weight_errors(work=WORK):
     new = dict(runs=len(runs), by="survival by lowest health, else by damage taken", stats=stats,
                written=dt.datetime.now().isoformat(timespec="seconds"))
     write_atomic(path, json.dumps(new, indent=1))
-    # How far the table could move with other runs. Diagnostics only: no score reads this file.
-    write_atomic(work / "weight-error-ranges.json", json.dumps(weight_error_ranges(runs), indent=1))
+    try:
+        write_atomic(work / "weight-error-ranges.json", json.dumps(weight_error_ranges(runs), indent=1))
+    except Exception:  # diagnostics no score reads: the run's row is saved, so a stop here would lose its review
+        traceback.print_exc()
     return new, previous
 
 

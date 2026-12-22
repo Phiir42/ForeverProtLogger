@@ -213,8 +213,9 @@ class Recorder:
     # Stat values
 
     def stat_weights(self, band: str | None, runs: int, cases: int, play: Callable[..., Row],
-                     calculate: Callable[[Callable[..., Row]], dict | None]) -> dict | None:
-        """calculate(play), with its sampling error recorded under band."""
+                     calculate: Callable[..., dict | None]) -> dict | None:
+        """calculate(play), with its sampling error recorded under band. calculate(play, i) leaves case i out of what it
+        takes from the cases themselves; play already leaves it out of the rows."""
         trials = Trials(self, play)
         self.keep_rows = True
         try:
@@ -227,7 +228,7 @@ class Recorder:
                 blocks = min(BLOCKS, runs)
                 edges = [round(i * runs / blocks) for i in range(blocks + 1)]
                 by_run = [calculate(trials.replay(drop=span)) for span in zip(edges, edges[1:])] if blocks > 1 else []
-                by_shape = [calculate(trials.replay(without=i)) for i in range(cases)] if cases > 1 else []
+                by_shape = [calculate(trials.replay(without=i), i) for i in range(cases)] if cases > 1 else []
                 self.stats[band] = self._stat_record(weights, by_run, by_shape, len(trials.made), runs, cases)
         return weights
 

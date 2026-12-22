@@ -269,7 +269,6 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         broken, rows = recorded_tiebreak(recorded(), keys_in, mana_value, 2*len(cases)*runs + CONFIRM_RUNS * 7000)
         tiebreak = dict(rows=rows, chosen=broken, changed=broken != selected)
         selected = broken
-    sampling_errors.compare("order", candidates, batches[0], selected, batches)
 
     def paired(key):
         a, b = (score(*key, i) for i in range(2))
@@ -309,6 +308,7 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         verification = confirm(initial, selected)
         if select(verification) is not verification[1]:
             best, without, faults = check(initial)
+    sampling_errors.compare("order", candidates, batches[0], (best["priority"], best["reserve"]), batches)
     return dict(choice=best, without=without, faults=faults, original=paired(initial), agree=keys[0] == keys[1],
                 verification=verification, tiebreak=tiebreak,
                 rejected=rejected, runs=2*runs, candidates=len(candidates))

@@ -140,6 +140,34 @@ class WeightErrors(unittest.TestCase):
             self.assertEqual(weight_error_file.measured_errors(Path(d) / "missing.json"), {})
 
 
+class Diagnostics(unittest.TestCase):
+    def reported(self, work):
+        """auto() on one pending run with a stand-in replay and installation: (runs reported, installations)."""
+        session = "2026-12-15T11:43:09"
+        (work / "dungeon-history.json").write_text(json.dumps(dict(sessions=history(
+            (session, "Alcaz Prison", ar.MIN_RUN_PULLS, ar.time.time() - 2 * ar.SETTLE_S)))), encoding="utf-8")
+        with unittest.mock.patch.object(ar, "analyse", return_value=row()), \
+                unittest.mock.patch.object(ar.fpl_common, "load_constants", return_value=dict(paths={})), \
+                unittest.mock.patch.object(ar, "weight_errors", return_value={"Armor": dict(error=.5, samples=9)}), \
+                unittest.mock.patch.object(ar, "summary", return_value="report\n"), \
+                unittest.mock.patch.object(ar, "install_review", return_value="installed") as install:
+            return ar.auto(work), install.call_count, len(ar.pending(work))
+
+    def test_ranges_that_cannot_be_written_do_not_cost_the_run_its_review(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "weight-error-ranges.json").mkdir()
+            self.assertEqual(self.reported(work), (1, 1, 0))
+            self.assertTrue((work / "weight-errors.json").is_file())
+            self.assertTrue((work / "after-run.md").is_file())
+            self.assertEqual(self.reported(work), (0, 0, 0))
+
+    def test_ranges_that_cannot_be_calculated_do_not_cost_the_run_its_review(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                unittest.mock.patch.object(ar, "weight_error_ranges", side_effect=ZeroDivisionError("no")):
+            self.assertEqual(self.reported(Path(folder)), (1, 1, 0))
+
+
 class Watcher(unittest.TestCase):
     def test_starts_only_with_a_pending_run_and_not_twice(self):
         with tempfile.TemporaryDirectory() as d:
