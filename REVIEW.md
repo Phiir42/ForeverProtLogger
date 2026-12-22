@@ -50,8 +50,8 @@ It keeps a checkout whose commit changed and refuses to reuse an existing folder
 
 The author fixes every failure the report confirms, or answers it on the pull request with the evidence that it is not one, before merging.
 
-Batch confirmed fixes and their regression tests before pushing. A clean review is sufficient. Leave optional
-suggestions out of the correction cycle unless they are worth the additional verification. Compare the reviewed
+Batch confirmed fixes and their regression tests before pushing. A clean review is sufficient. After one, leave
+optional suggestions for a later change and reopen the pull request only for a confirmed failure. Compare the reviewed
 commit with the final head before merging. If an edit changes behaviour materially, including cache validity,
 parsing or timer lifetime, get independent review of that change and its effects. For edits that cannot affect
 the verdict, explain why the existing evidence still applies. Always check the final diff and applicable gate.
@@ -77,15 +77,49 @@ not hold up a merge.
 - Read the diff and the code it calls. Run the tests the change touches, `ruff check .` and `luacheck addon` when Lua
   changed. Run the accuracy benchmark (`python tests/accuracy_benchmark.py`) when `model/` or the simulator's inputs
   changed.
+- List the changed behaviours and their readers before testing them. After confirming a failure, try the same cause on
+  related operations, inputs and readers, then finish the list. Group failures by cause and name any listed behaviour
+  you did not test.
+- Follow up every test or probe result that differs from what you expected. Report it as a failure or a suggestion, or
+  explain it in one line.
 - Report each failure with its file and line, the input or situation that triggers it, and what happens. A failure
   with no file and line, or no way to trigger it, is a suggestion.
-- When an earlier review of the same pull request exists, say for each failure whether a fix made after that review
-  caused it. Mark it "Caused by an earlier fix" with the commit. It is a failure of the author's process as well as
-  of the code ([AGENTS.md](AGENTS.md#fixing-bugs)), and the repeat-bug audit counts it.
-- Check that every failure fixed since an earlier review came with a test that fails without the fix, and that a
-  `No-test-change:` reason in a commit message is true.
+- When an earlier review of the same pull request exists, name for each failure the earliest revision that the
+  evidence supports, and say whether you ran the trigger there or read the code. Then give one origin:
+  "Present in the first revision", "Incomplete correction" (name the earlier failure), "Caused by an earlier fix" (name
+  the commit), "Came with added scope" (name the commit), "On master already" or "Uncertain". Use "Uncertain" rather
+  than a long search. The repeat-bug audit counts these.
+- Check that each test added for a failure since the last review fails without its fix, and that a `No-test-change:`
+  reason in a commit message is true. Tests an earlier review checked this way only need to pass.
 - List what was run and its result, and what could not be checked (in-game behaviour, the PC's game data).
 - Do not edit the branch. The author makes the changes.
+
+## Cases to cover
+
+The author picks from these before requesting review and the reviewer uses them to look for gaps. Take the cases the
+change can reach, and combine two only where they can affect each other.
+
+- **Addon:** each answer the game can give (present, late, partial, missing, secret) with each arrangement of the
+  slots, bars or units involved. Follow the result to every place that shows or saves it, including the PC's readers.
+- **Model and scoring:** paired trials with and without the change; zero, cap and boundary values; each profile or
+  level band it touches. Python and Lua agree, caches rebuild and unrelated results stay identical.
+- **Unattended installation and recovery:** each read, inspection, write, replacement, deletion and process exit
+  failing once and failing every time; a stop between steps; records that are missing, cut short, `null`, `[]`, wrongly
+  typed, not UTF-8 or in an older format. When the owner of shared results changes, let the previous owner go on or
+  start late, up to its last write. Run the tests beside an installed version as well as in a clean checkout.
+
+Check the outcome, not only that no error appears: one service runs, the next ordinary update installs, and every
+history entry is still there. A refresh that goes on after losing history has failed.
+
+A change that rejects, removes, replaces or stops something also needs the opposite cases: valid input that it must
+still accept, data that it must keep, and a process that survives and acts later. A check of a file must agree with the
+code that reads it. A question that got no answer, such as a refused process listing, is unknown and never success. A
+fallback or recovery route meets the same conditions as the normal route, such as the passed `gate` and the right to
+publish. A setup that fails leaves the working installation able to go on.
+
+Before requesting review of a change to how the PC service starts, stops, installs or hands over, rehearse the changed
+steps on the desktop with a disposable checkout, data folder and scheduled task that can't write to the real
+installation. The stand-ins in the tests don't show what Windows does with real tasks and processes.
 
 ## Selecting review checks
 
@@ -111,10 +145,28 @@ access or disable the sandbox. Report both results for a split run. A failed com
 or a skip of a required integration class leaves verification incomplete. Report BLOCKED if you cannot complete
 a required check. The regular developer and CI suite still discovers every test.
 
+## Checks the environment blocks
+
+A sandbox can refuse clones, shells, links or process control. Do not work around a refusal or ask for wider access.
+The one-command approval described above is part of the policy, and a refused approval is final for that review.
+
+- Give the exact command, the error and the behaviour that stays unverified. Show with a separate probe that the
+  environment causes the failure. A test failure without that evidence is an unexpected result to follow up.
+- Use the refusal as a case: read what the changed code does when the same call is refused on the PC. Code that takes
+  a refused call for success is a failure.
+- Finish everything else, then report BLOCKED with the failures found.
+
+A BLOCKED review is not a clean review. The author runs each blocked command on the reviewed commit where it can run: a
+disposable checkout on the desktop, or GitHub's Windows job when it ran those tests on that commit. Post the command,
+commit, place, counts and skips on the pull request. Every blocked test must run and pass there before merging. A skip
+leaves it blocked, and a failure counts like one the review reported. Passing tests settle only what they cover. Behaviour that the
+reviewer could not judge, and that no such run covers, still needs independent review.
+
 ## Prompt
 
 `tools/review.sh` writes the prompt: the pull request's base and head commits, read REVIEW.md and AGENTS.md first,
-report failures with file:line, trigger and effect, then suggestions, then the checks run and what could not be
+list the changed behaviours first, look for related cases after each failure, follow up unexpected results, report
+failures with file:line, trigger, effect and origin, then suggestions, then the checks run and what could not be
 checked, and change nothing.
 
 ## Repeat-bug audit

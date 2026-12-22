@@ -27,6 +27,10 @@
 - Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
   longer brings larger heals, which had raised Stamina's measured value by 8% against one attacker and by about two
   thirds against five or more and on single bosses. Other stats and effects score higher against Stamina there.
+- Authors test required outcomes, opposite cases and earlier corrections together before a review. Reviewers go on past
+  a confirmed failure, explain unexpected results, name the earliest revision each failure is known from, and say which
+  checks their sandbox blocked. Those checks must pass on the same commit outside the sandbox before a merge
+  (AGENTS.md, REVIEW.md, `tools/review.sh`). The posted report says when the review ran.
 
 ## 2026-12-21
 

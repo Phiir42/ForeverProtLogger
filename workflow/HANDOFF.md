@@ -8,6 +8,26 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Evaluate the review rules after ten substantial pull requests
+
+AGENTS.md ("Fixing bugs") and REVIEW.md ("Cases to cover", "What the reviewer does") aim at fewer review rounds. When
+ten qualifying pull requests have merged, or Chris asks, compare them with the baseline from their GitHub
+pages. Authors record nothing for this. Qualifying: full route, opened after these rules merged, and either 200 changed
+lines of Python, Lua, shell, PowerShell or YAML, or new saved state, live advice or an unattended step.
+
+| Measure | Baseline | Aim |
+| --- | --- | --- |
+| Reviews for each pull request | median 2, mean 3.1 (25 pull requests, 401 to 474) | mean of 2 or less |
+| First posted review to merge | median 33 minutes (24 merged of those) | 20 minutes or less |
+| Later failures caused by a commit made after the first review | 15 of 37 (470, 473, 474 and five reviews of 475) | at most 2 in total |
+| Other later failures with a cause already reported | 17 of 37 (same four) | at most 2 in total |
+| Confirmed defects within 14 days of merge | not measured; count the 25 the same way | no increase |
+
+Take origins and run times from the posted reports. List waiting for Chris and blocked checks separately. The four pull
+requests were chosen because they went badly, and ten is a small sample, so only a large difference means anything.
+Fewer failures found counts as better only if defects after merge don't rise. Tell Chris earlier if two of the first
+five need five or more reviews. Then keep, shorten or drop the rules and remove this entry.
+
 ## Worn slots the game can't name, 22 December 2026
 
 `ItemEstimate.lua` `wornSlot` and its readers are verified on the mock client only. After the first sessions that load
