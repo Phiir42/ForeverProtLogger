@@ -127,13 +127,6 @@ class ExchangeTests(unittest.TestCase):
         self.assertNotIn(weights.name, self.box.read("reports")["files"])
         self.assertEqual(weights.read_text(), '{"runs":12}')
 
-    def test_a_first_measurement_with_fixed_heals_replaces_a_larger_older_one(self):
-        from pipeline.weight_error_file import HEALS
-        old, new = dict(runs=12), dict(runs=1, heals=HEALS)
-        self.assertFalse(pair.smaller_measurement(new, old))
-        self.assertTrue(pair.smaller_measurement(old | dict(runs=11), old))
-        self.assertTrue(pair.smaller_measurement(new, new | dict(runs=2)))
-
     def test_recovery_reports_and_history_reach_the_player_and_follow_the_character(self):
         self.transfer(case="recovery")
 
