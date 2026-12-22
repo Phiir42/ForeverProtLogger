@@ -116,16 +116,24 @@ class Replacements(unittest.TestCase):
             sim.wake_at(1.001)
         return sim.run(), plan.counts
 
-    def test_one_cheaper_cast_in_the_available_slot_and_no_extra_cast_at_a_wake(self):
-        args = (90, [(1.0, ps.GROUND, None), (2.5, ps.FURY, None)], ps.STRIKE, ps.SWIFT)
-        result, counts = self.play(*args)
-        again, other = self.play(*args, extra_wake=True)
-        self.assertEqual(counts, {(ps.GROUND, ps.STRIKE): 1})
-        self.assertEqual(result.casts, [(1.0, ps.STRIKE)])
-        self.assertEqual(result.paid, 15)
-        self.assertEqual((again.casts, again.threat, again.paid, other),
-                         (result.casts, result.threat, result.paid, counts))
-        self.assertAlmostEqual(again.mana_end, result.mana_end)
+    def test_one_replacement_per_unpaid_press_and_no_extra_cast_at_a_wake(self):
+        args = ([(1.0, ps.GROUND, None), (2.5, ps.FURY, None)], ps.STRIKE, ps.SWIFT)
+        # The seal waits until the last 0.25 s check before 12 s. Holy Strike is ready again at 11 s.
+        for mana in (15, 90):
+            with self.subTest(mana=mana):
+                result, counts = self.play(mana, *args)
+                again, other = self.play(mana, *args, extra_wake=True)
+                expected = {(ps.GROUND, ps.STRIKE): 1}
+                casts = [(1.0, ps.STRIKE)]
+                if mana == 90:
+                    expected[ps.FURY, ps.STRIKE] = 1
+                    casts.append((11.75, ps.STRIKE))
+                self.assertEqual(counts, expected)
+                self.assertEqual(result.casts, casts)
+                self.assertEqual(result.paid, 15 * len(casts))
+                self.assertEqual((again.casts, again.threat, again.paid, other),
+                                 (result.casts, result.threat, result.paid, counts))
+                self.assertAlmostEqual(again.mana_end, result.mana_end)
 
     def test_an_affordable_or_delayed_original_wins_even_with_a_cheaper_choice(self):
         for mana in (288, 250):
