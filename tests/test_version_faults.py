@@ -338,7 +338,7 @@ class Faults(unittest.TestCase):
                 self.scenario(upstream, ())
 
     def test_a_fault_at_every_step(self):
-        for upstream in ("newer", "dead", "bad", "mute", "brief"):
+        for upstream in ("newer", "dead", "bad", "mute", "brief", "sleepy"):
             steps = self.steps_of(upstream)
             self.assertGreater(steps, 10)
             choices = [(step, kind) for step in range(1, steps + 1) for kind in KINDS]
@@ -400,6 +400,8 @@ class StandIn(vs.Watcher):
             self.proc.returncode = 1
 
     def stop(self):
+        if self.proc and self.proc.returncode is None:
+            self.proc.returncode = 1        # as TerminateProcess leaves it
         self.proc = None
 
     def trial(self):
