@@ -6,6 +6,7 @@ fpl_service.py does, and then waits."""
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -58,6 +59,12 @@ function Start-ScheduledTask { param($TaskName)
     $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
     Write-Task $t }
 """
+
+
+def plain(text):
+    """The text without PowerShell's layout: it colours an error and wraps it at the window's width, in some versions
+    with a bar before each line and in others inside a word."""
+    return re.sub(r"\x1b\[[0-9;]*m|[\s|]", "", text)
 
 
 @unittest.skipUnless(SHELL, "needs PowerShell")
@@ -116,7 +123,7 @@ class InstallRefreshTask(unittest.TestCase):
             code = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, timeout=120).returncode
             out.seek(0)
-            return code, " ".join(out.read().split())
+            return code, plain(out.read())
 
     def running(self):
         """The task's current state after checking that its service really runs."""
@@ -144,7 +151,7 @@ class InstallRefreshTask(unittest.TestCase):
         self.start_old()
         code, said = self.install(broken=True)
         self.assertNotEqual(code, 0)
-        self.assertIn("is running again", said)
+        self.assertIn(plain("is running again"), said)
         self.assertEqual(self.running(), self.old)
 
     def test_nothing_changes_when_the_move_cannot_begin(self):
@@ -153,13 +160,13 @@ class InstallRefreshTask(unittest.TestCase):
             (self.work / "update-undo.json").write_text("{}", encoding="utf-8")
             code, said = self.install()
             self.assertNotEqual(code, 0)
-            self.assertIn("update is under way", said)
+            self.assertIn(plain("update is under way"), said)
             (self.work / "update-undo.json").unlink()
         with self.subTest("a service that does not load"):
             self.service.write_text("def (\n", encoding="utf-8")
             code, said = self.install()
             self.assertNotEqual(code, 0)
-            self.assertIn("The task was not changed", said)
+            self.assertIn(plain("The task was not changed"), said)
         with self.subTest("a rollback with nothing saved"):
             self.assertNotEqual(self.install("-Rollback")[0], 0)
         self.assertEqual(self.saved(), self.old)
