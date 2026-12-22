@@ -244,6 +244,8 @@ class StepCache:
         writes: dict[str, str] = {}
         for path in trace["writes"]:
             real = finals.get(path, path)
+            if os.path.isdir(real):
+                continue                       # tempfile.NamedTemporaryFile opens the folder that it makes a file in
             try:
                 data = Path(real).read_bytes()
             except MISSING:

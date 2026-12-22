@@ -151,8 +151,19 @@ class StepCache(unittest.TestCase):
         manifest.write_text(json.dumps(dict(reads={}, listed={}, checked={}, untraced=None, writes=[str(side)])), encoding="utf-8")
         self.assertIsNone(cache.store("x", manifest, [], ""))                   # it wrote the file and removed it
         self.assertEqual(cache.lookup("x")["writes"], {})
-        side.mkdir()                                                            # refused like a file in use
-        self.assertIn("could not store it", cache.store("x", manifest, [], ""))
+        side.write_text("in use")
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("in use")):
+            self.assertIn("could not store it", cache.store("x", manifest, [], ""))
+
+    def test_an_output_written_through_a_temporary_file_is_kept(self):
+        # As the table scripts write theirs. Python reports the folder of a NamedTemporaryFile as opened for writing.
+        self.script.write_text(SCRIPT + "from pipeline import generated\ngenerated.write_atomic(Path(args.out), text)\n")
+        ok, line, first = self.run_step()
+        self.assertTrue(ok, self.last_log)
+        self.assertEqual(len(self.last_log), 1, self.last_log)
+        ok, line, second = self.run_step()
+        self.assertIn("reused", line)
+        self.assertEqual(second, first)
 
     def test_old_entries_and_their_files_are_pruned(self):
         for word in range(step_cache.KEEP + 2):
