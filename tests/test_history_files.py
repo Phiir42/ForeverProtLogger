@@ -11,8 +11,9 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+import replay_fixture
 from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_restore as hs
-from pipeline import boss_spell_logs, recovery, recovery_archive, snapshot_archive, wisdom_observations
+from pipeline import boss_spell_logs, fpl_common, history_store, recovery, recovery_archive, snapshot_archive, wisdom_observations
 
 NAME = "dungeon-history.json"
 NEXT = {**hf.STORES, NAME: hf.STORES[NAME]._replace(format=4)}
@@ -363,7 +364,7 @@ class Readers(Case):
 
 MOB = dict(id=5, name="Rat", level=50, hp=900, life=9.5, armor=None, peak=40, damage=80, spells={"Bite": 2}, resisted={},
            schools={"1": {"hit": 80}})
-ROW = dict(zone="Maraudon", profile="1", start=10.0, t0=1.0, t1=11.0, seconds=10.0, damage=80, threat=300.0, end=700, mana=900,
+ROW = dict(zone="Maraudon", profile="1", start="2026-12-14T23:58:34", t0=1.0, t1=11.0, seconds=10.0, damage=80, threat=300.0, end=700, mana=900,
            cap=1000, enemies=[MOB])
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
@@ -373,7 +374,7 @@ UNIT = "Creature-0-1-349-1-5-0001"
 ENTRIES = {
     NAME: (dict(fingerprint=[1], rows=[ROW]),
            [None, {}, dict(fingerprint=[1], rows=[{**ROW, "seconds": "10"}]), dict(fingerprint=[1], rows=[{**ROW, "threat": "3"}]),
-            dict(fingerprint=[1], rows=[{**ROW, "enemies": [{**MOB, "life": "9"}]}]), dict(fingerprint=None, rows=[ROW])]),
+            dict(fingerprint=[1], rows=[{**ROW, "start": 10.0}]), dict(fingerprint=[1], rows=[{**ROW, "enemies": [{**MOB, "life": "9"}]}]), dict(fingerprint=None, rows=[ROW])]),
     "wisdom.json": (dict(fingerprint=[1], rows=[TRIAL]),
                     [None, [], dict(fingerprint=[1], rows=[{**TRIAL, "hits": 21}]), dict(fingerprint=[1], rows=[{**TRIAL, "n": "20"}])]),
     "defense.json": (dict(fingerprint=[1], counts={"block": 3, "block_n": 9}),
@@ -449,6 +450,49 @@ class Entries(Case):
                         before = path.read_bytes()
                         self.assertEqual(hs.prepare(self.work), [])
                         self.assertEqual(path.read_bytes(), before)
+
+    def test_everything_that_the_writers_write_is_taken_back(self):
+        """Files that the modules wrote from recorded logs, once into an empty file and once in place of a damaged one."""
+        folder = self.work.parent / "logs"
+        folder.mkdir()
+        log, sv = replay_fixture.unpack(folder)
+        guid = replay_fixture.CHARACTER["guid"]
+        cfg = fpl_common.load_constants()
+        cfg.update(character={**cfg["character"], **replay_fixture.CHARACTER},
+                   paths={**cfg["paths"], "combat_logs_dir": str(folder), "combat_log_archive": ""})
+        copy_of_save = self.work / "save-copy" / "ForeverProtLogger.lua"
+        copy_of_save.parent.mkdir()
+        shutil.copyfile(sv, copy_of_save)
+        db = snapshot_archive.load(str(copy_of_save))
+        history_store.refresh(cfg, db, sv, self.work)
+        wisdom_observations.refresh(cfg, fpl_sv.snapshots(db), self.work)
+        defense_observations.refresh(cfg, self.work)
+        enemy_observations.scanned([log], guid, self.work / "enemy-scan.json")
+        boss_spell_logs.scan([log], guid, self.work / "boss-spell-scan.json")
+        recovery.scan_logs([log], guid, self.work)
+        written = {name: hf.load(self.work / name) for name in hf.STORES if (self.work / name).is_file()}
+        self.assertLessEqual(set(hf.STORES) - set(written), {"save-copy/recovery-archive.json.xz", "save-copy/text-archive.json.xz"})
+        self.assertTrue(next(iter(written[NAME]["sessions"].values()))["rows"])
+        for name in ("dungeon-history.json", "boss-spell-scan.json"):         # weeks of play
+            weeks = hf.load(Path(__file__).parent / "fixtures" / "benchmark" / f"{name}.xz")
+            group = hf.STORES[name].groups[0]
+            written[f"weeks {name}"] = {**weeks, group: dict(list(weeks[group].items())[::4])}
+        for title, data in written.items():
+            name, store = title.removeprefix("weeks "), hf.STORES[title.removeprefix("weeks ")]
+            for entry in (e for group in store.groups if isinstance(data.get(group), dict) for e in data[group].values()):
+                if title != name:
+                    entry.setdefault("fingerprint", [])         # the fixture leaves out what names the PC's files
+                    entry.setdefault("size", 0)
+            for active in ("empty", "damaged"):
+                with self.subTest(title, active=active):
+                    shutil.rmtree(self.work / hf.KEPT, ignore_errors=True)
+                    saved(self.work, name, data)
+                    if active == "damaged":
+                        (self.work / name).write_bytes(b"{")
+                    else:
+                        hs.dump(self.work / name, {**data, **{group: type(data[group])() for group in store.groups if group in data}})
+                    self.assertNotIn("can't be used", " ".join(hs.prepare(self.work)))
+                    self.assertTrue(hf.load(self.work / name) == data)      # a diff of files this size takes minutes
 
     def test_an_entry_that_only_fails_beside_others_is_left_out(self):
         """A text where the other entries hold a number passes alone in some readers."""
