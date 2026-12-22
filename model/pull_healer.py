@@ -1,7 +1,7 @@
 """The group's healer in pull_sim: when it starts a heal on you, how long its casts take, and its Renew and Prayer
 of Mending timing."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from random import Random
 
@@ -33,10 +33,9 @@ class Healer:
     seconds after the first hit you take once it is on you. The first charge is on you a draw from `mend_first`
     seconds after your first hit, each later one a draw from `mend_gap` seconds after the last one healed. Its mana
     is not counted: one cast heals up to five party members, so the part spent on you cannot be told apart.
-    With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
-    amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
-    a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
-    (2,295 heals, 39 groups of one healer and spell; docs/parser-validation.md).
+    With reference_hp set, `size`, `hot` and `mend` are shares of that health instead of yours, so a heal stays the
+    same amount when your maximum health changes; the thresholds stay shares of yours. This is an assumption the logs
+    support but don't prove: they leave a weak growth of the heal open (config/facts.yaml, healer.heal_size).
     While enemies attack the healer, each direct heal it decides on goes to you with chance `attacked_share`; the
     rest of those casts go to itself or others and keep it busy for the cast. `attacked_chance` gives, as
     (fewest enemies in the pull, chance) pairs in ascending order, the chance that enemies attack the healer in a
@@ -57,6 +56,14 @@ class Healer:
     mend_gap: tuple = (0.0,)
     attacked_share: float = 1.0
     attacked_chance: tuple = ()
+
+
+def sized_for(healer: Healer | None, hp: float) -> Healer | None:
+    """The healer with its heals sized for `hp`, the worn sheet's maximum health, unless they already have a
+    reference. Call it before a comparison changes the sheet's health."""
+    if healer is None or healer.reference_hp:
+        return healer
+    return replace(healer, reference_hp=hp)
 
 
 def draw_quantile(quantiles: tuple[float, ...], rng: Random) -> float:

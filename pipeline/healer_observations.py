@@ -12,6 +12,7 @@ from statistics import mean, median
 from pipeline import combatlog_pulls
 from pipeline import combatlog_lines
 from model import pull_sim as ps
+from model.pull_healer import sized_for
 
 # Seconds after a pull's last exchange in which heals still count toward it. A judgement: one Renew's 15 s of
 # ticks, which also covers a top-off heal cast after the fight.
@@ -647,6 +648,15 @@ def trace_healer(trace, sheet_hp):
     heals = trace.get("party_heals")
     return dict(healer=healer_on(trace["start"], heals) if heals else None,
                 healer_attacked=trace_healer_attacked(trace, sheet_hp))
+
+
+def recorded_size(row, overrides=None):
+    """A prepared pull's encounter. Under a health override the healer's heals stay sized for the recorded maximum."""
+    encounter = row["encounter"]
+    if "HP" not in (overrides or {}):
+        return encounter
+    recorded = (row["native"].get("health") or {}).get("max") or row["setup"].char["HP"]
+    return replace(encounter, healer=sized_for(encounter.healer, recorded))
 
 
 def trace_healer_attacked(trace, sheet_hp):
