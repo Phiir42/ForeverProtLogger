@@ -545,7 +545,7 @@ def log_key(path):
     return name[len("Archive-"):] if name.lower().startswith("archive-") else name
 
 
-def _entry_gaps(entry):
+def entry_gaps(entry):
     """The Gaps a cache entry holds, or None when it is damaged."""
     try:
         return [_gap_from(d) for d in entry["gaps"]]
@@ -567,7 +567,7 @@ def load_cache(root, guid):
     logs = data.get("logs")
     out = {}
     for key, entry in (logs.items() if isinstance(logs, dict) else ()):
-        gaps = _entry_gaps(entry) if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list) else None
+        gaps = entry_gaps(entry) if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list) else None
         if gaps is not None:
             out[key] = (entry, gaps)
     return out

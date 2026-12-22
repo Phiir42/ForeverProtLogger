@@ -28,7 +28,7 @@ import time
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import pc_service as service
-from pipeline import destinations, history_files, locations, ownership, service_health, table_install, version_marks, versions
+from pipeline import destinations, history_restore, locations, ownership, service_health, table_install, version_marks, versions
 from pipeline.checkout_lock import PULSE, RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
 from pipeline.pc_service import UpdateState, git, health, last_line, note
@@ -273,7 +273,7 @@ def take_over() -> bool:
         with checkout_lock(WORK), ownership.changing():
             if (WORK / locations.STOPPED).exists():
                 return False
-            for line in history_files.prepare(WORK):
+            for line in history_restore.prepare(WORK):
                 note(line)
             if not locations.publisher(locations.CODE):
                 write_atomic(WORK / locations.PUBLISHER, VERSION.name)

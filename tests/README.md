@@ -64,10 +64,11 @@ expects.
 | `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. Also the log scan's mark on swings taken under Iron Creed's aura. |
 | `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
 | `test_fpl_service.py` | `pipeline/fpl_service.py`: the fast-forward on temporary git repositories, its undo when the fast tests fail, local changes and commits that stop an update, the refresh lock, the installed-addon comparison, the game's process names and the watcher's restart delays. |
+| `test_ownership.py` | `pipeline/ownership.py`: work that began before a change of owner changes no shared file, in real processes, and each service claims the PC when it starts. |
 | `test_versions.py` | `pipeline/versions.py`, `service_launcher.py` and `locations.py`: shared environments, installing a commit as a version, what is deleted, the launcher's choice and which version may publish. |
 | `test_version_service.py` | `pipeline/version_service.py` and `version_setup.py`: the start checks, the change of version between two builds, and the checkout that follows by fast-forward only. |
 | `test_version_faults.py` | An update with a fault at every step and with two faults together, and the return to an older history format. `FPL_ALL_FAULTS=1` runs every step. |
-| `test_history_files.py` | `pipeline/history_files.py`: a history is not overwritten by older code and keeps its sessions across a format change and back. |
+| `test_history_files.py` | `pipeline/history_files.py`, `history_restore.py`, `history_readers.py`: a history is not overwritten by older code, keeps its sessions across a format change and back, and takes only usable entries from a kept copy. |
 | `test_refresh_task.py` | `tools/install-refresh-task.ps1` with a stand-in task scheduler and a temporary checkout: the move to installed versions, a failed move, `-Rollback`, a first install and `-Remove`. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in a `docs/tools/` page under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |

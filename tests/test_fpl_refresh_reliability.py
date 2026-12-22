@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
+from private_home import setUpModule  # noqa: F401
 from pipeline import fpl_refresh as fr, generated
 
 

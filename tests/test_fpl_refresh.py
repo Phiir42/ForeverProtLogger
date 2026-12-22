@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
+from private_home import setUpModule  # noqa: F401
 from pipeline import checkout_lock
 from pipeline import fpl_refresh as fr
 from pipeline import run_windows

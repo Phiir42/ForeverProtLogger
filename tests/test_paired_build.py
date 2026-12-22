@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from private_home import setUpModule  # noqa: F401
 from pipeline import paired_build as pair
 
 

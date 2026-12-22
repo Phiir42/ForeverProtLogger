@@ -10,6 +10,7 @@ from unittest import mock
 
 import checkout_paths  # noqa: F401
 from harness import Game
+from private_home import setUpModule  # noqa: F401
 from pipeline import generated, lua_data, service_health as sh
 
 MINIMAP_STUB = """

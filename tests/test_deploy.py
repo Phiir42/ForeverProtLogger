@@ -1,5 +1,4 @@
 """tools/deploy.ps1 and the key bindings (addon/ForeverProtLogger/Bindings.xml)."""
-import os
 import shutil
 import subprocess
 import tempfile
@@ -8,8 +7,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from harness import ADDON_DIR, Game
+from private_home import addon_checkout
 
-ROOT = Path(__file__).resolve().parent.parent
 BINDINGS = Path(ADDON_DIR) / "Bindings.xml"
 
 
@@ -20,14 +19,7 @@ class Deploy(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.repo = Path(folder.name) / "checkout"
-        shutil.copytree(ADDON_DIR, self.repo / "addon" / "ForeverProtLogger")
-        (self.repo / "tools").mkdir()
-        shutil.copyfile(ROOT / "tools" / "deploy.ps1", self.repo / "tools" / "deploy.ps1")
-        self.env = {**os.environ, "USERPROFILE": str(Path(folder.name) / "profile")}
-        for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "addon"]):
-            subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
-                            "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+        self.repo, self.env = addon_checkout(Path(folder.name))
 
     @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
     def test_copies_every_toc_file_and_the_bindings(self):

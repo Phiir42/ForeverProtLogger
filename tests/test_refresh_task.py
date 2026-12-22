@@ -287,8 +287,9 @@ class InstallRefreshTask(unittest.TestCase):
         code, said = self.install(keep="all")
         self.assertNotEqual(code, 0)
         self.assertIn(plain("could not be ended"), said)
-        self.assertIsNone(left.poll())
         self.assertEqual(self.running(), self.old)
+        left.poll()
+        self.one_service("")            # the task's own service, which ends one that was left before it starts
 
     def test_a_launcher_that_does_not_work_brings_the_old_task_back(self):
         for confirmed, keep in ((True, ""), (False, ""), (False, "started")):

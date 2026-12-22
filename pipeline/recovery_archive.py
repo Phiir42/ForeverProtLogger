@@ -36,7 +36,7 @@ def path(sv) -> Path:
     return Path(os.path.abspath(sv)).parent / ARCHIVE_NAME
 
 
-def _valid(entry) -> bool:
+def valid(entry) -> bool:
     return (isinstance(entry, dict) and isinstance(entry.get("recovery"), dict)
             and isinstance(fpl_sv.saved_num(entry.get("start")), (int, float))
             and isinstance(fpl_sv.saved_num(entry.get("stop")), (int, float))
@@ -55,7 +55,7 @@ def read(file) -> dict:
         raise history_files.HistoryError(f"{file.name} was written by a newer version (format {data['format']})")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("pulls"), dict):
         raise ValueError("not a recovery archive")
-    return {k: v for k, v in data["pulls"].items() if isinstance(k, str) and _valid(v)}
+    return {k: v for k, v in data["pulls"].items() if isinstance(k, str) and valid(v)}
 
 
 def _write(file: Path, pulls: dict) -> None:
@@ -71,7 +71,7 @@ def key(guid, start) -> str:
     return f"{guid or '?'}|{float(start):.3f}"
 
 
-def _guid_at(snaps, start):
+def guid_at(snaps, start):
     """The character of the newest snapshot taken at or before start, else of the oldest one, else None."""
     best = None
     for s in snaps:
@@ -98,7 +98,7 @@ def entries(db) -> dict:
         instance = p.get("instance")
         if isinstance(instance, dict) and isinstance(instance.get("name"), str):
             entry["instance_name"] = instance["name"]
-        entry.update(start=start, stop=stop, guid=_guid_at(snaps, start), recovery=rec)
+        entry.update(start=start, stop=stop, guid=guid_at(snaps, start), recovery=rec)
         out[key(entry["guid"], start)] = entry
     return out
 

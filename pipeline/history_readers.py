@@ -1,9 +1,8 @@
-"""Whether the readers of a history file can use entries from a kept copy (history_files.py).
+"""Whether the readers of a history file can use entries from a kept copy (history_restore.py).
 
 usable() gives an entry to the functions that read it at the next refresh, so the check can't differ from them. fit() gives
 them all entries of a file together, because a reader can fail only where a wrong value meets those of other entries. Both
-are asked only when entries are about to be added to a file: the entries of the file in use are left to its readers. This
-module imports the readers, which import history_files.py, so that module imports it when it needs it."""
+are asked only when entries are about to be added to a file: the entries of the file in use are left to its readers."""
 from collections.abc import Callable
 import io
 import json
@@ -56,7 +55,7 @@ def _bosses(entries: Entries) -> bool:
 
 
 def _gaps(entries: Entries) -> bool:
-    return _fingerprints(entries) and all(recovery._entry_gaps(entry) is not None for entry in entries.values())
+    return _fingerprints(entries) and all(recovery.entry_gaps(entry) is not None for entry in entries.values())
 
 
 def _snapshots(entries: Entries) -> bool:
@@ -66,7 +65,7 @@ def _snapshots(entries: Entries) -> bool:
     fpl_sv.list_snapshots(db, io.StringIO())
     fpl_logvalues.spell_ranks(snaps)
     recorded_encounters.talent_names(db)
-    recovery_archive._guid_at(snaps, 0)
+    recovery_archive.guid_at(snaps, 0)
     recovery.rates_for(snaps, 0)
     wisdom_observations.speeds(snaps)
     return all(type(snap["id"]) is int for snap in snaps)
@@ -85,7 +84,7 @@ CHECKS: dict[tuple[str, str], Callable[[Entries], bool]] = {
     ("enemy-scan.json", "logs"): _enemies,
     ("boss-spell-scan.json", "logs"): _bosses,
     ("recovery-history.json", "logs"): _gaps,
-    ("save-copy/recovery-archive.json.xz", "pulls"): lambda entries: all(map(recovery_archive._valid, entries.values())),
+    ("save-copy/recovery-archive.json.xz", "pulls"): lambda entries: all(map(recovery_archive.valid, entries.values())),
     ("save-copy/snapshot-archive.json.xz", "value"): _snapshots,
     ("save-copy/text-archive.json.xz", "value"): _texts,
 }

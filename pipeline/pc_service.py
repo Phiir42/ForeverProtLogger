@@ -34,7 +34,7 @@ import urllib.error
 import urllib.request
 
 from pipeline import locations
-from pipeline import child_process, destinations, game_paths, history_files, ownership, service_health, table_install
+from pipeline import child_process, destinations, game_paths, history_restore, ownership, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
 from pipeline.generated import write_atomic
@@ -76,8 +76,8 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/pc_service.py", "pipeline/build_revision.py",
-                "pipeline/checkout_lock.py", "pipeline/history_files.py", "pipeline/locations.py",
-                "pipeline/child_process.py",
+                "pipeline/checkout_lock.py", "pipeline/history_files.py", "pipeline/history_readers.py", "pipeline/history_restore.py",
+                "pipeline/locations.py", "pipeline/ownership.py", "pipeline/child_process.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
@@ -892,10 +892,10 @@ def end_stale(name: str, what: str) -> bool:
 
 def prepare_history() -> bool:
     """Bring the recorded histories back to this code's formats, in case an installed version with newer ones ran before
-    (history_files.py). False while a build runs, which may be the last one of that version."""
+    (history_restore.py). False while a build runs, which may be the last one of that version."""
     try:
         with checkout_lock(WORK):
-            for line in history_files.prepare(WORK, last_resort=True):
+            for line in history_restore.prepare(WORK, last_resort=True):
                 note(line)
     except RefreshBusy:
         return False
