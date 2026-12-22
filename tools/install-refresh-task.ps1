@@ -70,7 +70,11 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on
 # Copy the launcher's two files into a folder named by their contents, so a new version never overwrites the one a task
 # uses, and try it with the service's --help before the task changes.
 $sources = @((Join-Path $Repo 'tools\service_launcher.py'), (Join-Path $Repo 'pipeline\service_start.py'))
-$version = ($sources | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.Substring(0, 8).ToLower() }) -join '-'
+# .NET's hash, because Windows PowerShell can't load Get-FileHash when PowerShell 7 started it.
+$sha = [Security.Cryptography.SHA256]::Create()
+$version = ($sources | ForEach-Object {
+    [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($_))).Replace('-', '').Substring(0, 8).ToLower()
+}) -join '-'
 $folder = Join-Path $LauncherDir $version
 $null = New-Item -ItemType Directory -Force -Path $folder
 foreach ($source in $sources) { Copy-Item -LiteralPath $source -Destination $folder -Force }
