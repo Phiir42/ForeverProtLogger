@@ -13,7 +13,7 @@ Open `inputs/auto/defense-validation.md` for defensive talent and item measureme
 
 Read **Adaptive rotation** for one fight and **Consecutive pulls** for a series of fights. The latter carries mana between pulls and compares extra drinking with continuing immediately after the recorded gap. **Prediction accuracy** separates historical estimates from forecasts scored during play.
 
-Use `/fpl rotation` to see the next spell. With a current rotation table, the advisor can show a cheaper Consecration rank, reserve mana for Holy Shield and switch seals. The time estimate is for the current target. **Save mana**, **Build threat** and **Recover threat** require readable party data. The panel only recommends actions. Its new combat readings still need verification on Forever.
+Use `/fpl rotation` to see the next spell. With a current rotation table, the advisor can show a cheaper Consecration rank, reserve mana for Holy Shield and switch seals. The time estimate is for the current target. **Save mana** and **Build threat** need readable party threat. **Recover threat** can use your own threat reading when the game confirms you are in a party. The panel only recommends actions. Its new combat readings still need verification on Forever.
 
 Item tooltips compare a bag item or an item link with your equipped gear for each recorded encounter. The score table also holds each worn item's own value, which is what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 
@@ -103,10 +103,20 @@ The addon skips an aura another paladin supplies. Target a living enemy to highl
 With an enemy targeted, a missing Righteous Fury, or one with under 5 minutes left, takes the Next line
 ahead of the opening seal. If a pull starts without it, it stays on the Next line until you cast it.
 
-During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party, a red
-line names an enemy attacking another player and suggests a Judgement to taunt it. This requires a readable
-tanking flag on nameplates, which still needs a dungeon check. If the client hides your casts, the panel
-keeps the priority list and warns you. Use `/fpl rotation reads` to check what the last pull recorded.
+During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party,
+**Recover threat** requires the game to say you are not tanking your target. Positive threat on it confirms
+the loss. With zero or hidden threat the panel needs confirmation that a party member is tanking it. The
+check uses only the current readings. **Save mana** and **Build threat** need the enemy ID to compare threat
+over time.
+
+During recovery the panel suggests Seal of Fury if needed, then Judgement or Swift Judgement when available.
+Survival can still put Holy Shield first. A red line can suggest switching to an enemy attacking another
+player. It pauses while the panel recommends recovering your target and can return during a cast or channel.
+The game must reveal the nameplate's tanking flag and who the enemy is targeting.
+Party and nameplate tanking flags still need verification in a Forever dungeon.
+If the client hides your casts, the panel keeps the priority list and warns you. `/fpl rotation reads` shows
+the last pull's checks. `recovery_without_id` records whether the panel detected a loss from positive threat
+(`player`) or from both tanking flags (`flags`).
 
 ### Prep and talents
 

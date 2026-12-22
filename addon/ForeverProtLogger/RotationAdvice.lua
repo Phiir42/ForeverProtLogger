@@ -289,10 +289,17 @@ end
 
 local BUILD_SHARE, SAVE_SHARE = 0.95, 0.80
 
+local function recovery(guid, source)
+    note("threat_recovery", source)
+    if not guid then note("recovery_without_id", source) end
+    return "Recover threat"
+end
+
 function R.pressure(now)
     local p = R.pull
     if not p then return end
     local guid = targetGUID()
+    if guid == "" then guid = nil end
     local previous = p.group
     local changed = p.threatChanged
     p.threatChanged = nil
@@ -306,7 +313,7 @@ function R.pressure(now)
         previous = nil
     end
     p.group = nil
-    if not guid or call("raid", IsInRaid) ~= false then return end
+    if call("raid", IsInRaid) ~= false then return end
     local n = call("party_size", GetNumSubgroupMembers)
     if not plainNumber(n) or n < 1 or n > 4 then return end
     if not cached then own, tanking = threatValue("player") end
@@ -317,15 +324,15 @@ function R.pressure(now)
         if not tanking then
             for i = 1, n do
                 local _, other = threatValue("party" .. i)
-                if other == true then
-                    note("threat_recovery", "flags")
-                    return "Recover threat"
-                end
+                if other == true then return recovery(guid, "flags") end
             end
         end
         return
     end
-    if not tanking then note("threat_recovery", "player") end
+    -- In instances the enemy ID is hidden (client.instance_secret), but player threat was plain on
+    -- 18 Zul'Farrak pulls. A current loss needs one reading. A trend needs the same enemy on both reads.
+    local loss = not tanking and recovery(guid, "player") or nil
+    if not guid then return loss end
     local group = { guid = guid, at = now, n = n, own = own, tanking = tanking, members = {} }
     local valid = previous and previous.guid == guid and previous.n == n and now - previous.at <= 2
         and own >= previous.own
@@ -336,8 +343,7 @@ function R.pressure(now)
         local value = threatValue(unit)
         if not plainString(id) or not value or group.members[id] then
             -- The player's own reading confirms lost aggro even without a complete party comparison.
-            if not tanking then return "Recover threat" end
-            return
+            return loss
         end
         group.members[id] = value
         highest = math.max(highest, value)
@@ -371,7 +377,7 @@ function R.pressure(now)
     -- SAVE_SHARE: on 1,059 replayed group pulls (pipeline/switch_thresholds.py) Sustain below 80% of your threat
     -- kept 26 more mana per pull than never switching with no change in time at risk over all of them (+0.18 s on
     -- 2-4 attackers); 90% was within noise of 80% and lower shares kept less. BUILD_SHARE (95%) is unmeasured.
-    if not tanking then group.mode = "Recover threat"
+    if loss then group.mode = loss
     elseif valid and demand >= own * BUILD_SHARE then group.mode = "Build threat"
     elseif valid and demand < own * SAVE_SHARE then group.mode = "Save mana" end
     return group.mode

@@ -444,6 +444,9 @@ local function nextAction(profile, why, d, plain)
     local split = not R.pull and R.prepullSplit(d)
     local sizes = split and ("  (Crusader " .. split[CRUSADER] .. " mobs, Fury " .. split[FURY] .. ")") or ""
     if opening then opening = opening .. sizes end
+    -- Only a recovery decision from this refresh can suppress the warning about another enemy.
+    -- R.pick also sets the mode when the best available action is melee.
+    R.mode = nil
     if casting then
         pick, opening, R.pair = nil, nil, nil
         if plain then nextText:SetText("Casting " .. casting) end
@@ -631,7 +634,8 @@ local function panelState(st, d, profile, why, pick, casting, fury, ok, hint)
             or "Count unknown"
         st.because = source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "")
         local p = R.pull
-        if p.loose then
+        -- Switching enemies would contradict the instruction to recover this target.
+        if p.loose and R.mode ~= "Recover threat" then
             local now = GetTime()
             local ready
             for _, name in ipairs(JUDGEMENTS) do
