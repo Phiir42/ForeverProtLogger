@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -320,6 +321,25 @@ class Choice(Folder):
                 pass
         with marks.only_one(self.base / "x.lock"):
             pass
+
+    def test_a_launcher_waits_for_the_one_before_to_end(self):
+        """Windows calls a stopped task ended while its process is still there. A launcher that gave up then left none."""
+        self.version("0001-a", "ready")
+        (self.base / "settings.json").write_text(json.dumps({"home": str(self.tmp)}), encoding="utf-8")
+        run = mock.Mock(side_effect=KeyboardInterrupt)
+        before = marks.only_one(self.base / "launcher.lock")
+        before.__enter__()
+        with mock.patch.object(sys, "argv", ["x", str(self.base)]), mock.patch.object(launcher.Launcher, "once", run):
+            ended = threading.Timer(1.0, before.__exit__, (None, None, None))
+            ended.start()
+            self.assertRaises(KeyboardInterrupt, launcher.main)
+            ended.join()
+            run.reset_mock()
+            with mock.patch.object(launcher, "LOCK_WAIT_S", 0.5), marks.only_one(self.base / "launcher.lock"), \
+                    self.assertRaises(SystemExit) as gave_up:
+                launcher.main()
+        run.assert_not_called()
+        self.assertEqual(gave_up.exception.code, 1)         # a failure, which the task scheduler answers with a new start
 
 
 class Processes(Folder):

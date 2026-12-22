@@ -114,18 +114,24 @@ def skipped(base: Path, now: float) -> tuple[Path, ...]:
 
 
 @contextmanager
-def only_one(path: Path) -> Iterator[None]:
-    """Hold the file's lock, which the system releases when the process ends. BlockingIOError when another holds it."""
+def only_one(path: Path, wait_s: float = 0) -> Iterator[None]:
+    """Hold the file's lock, which the system releases when the process ends. BlockingIOError when another process still
+    holds it after wait_s."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as lock:
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise BlockingIOError(f"{path.name} is held by another process") from exc
+        end = time.monotonic() + wait_s
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if time.monotonic() >= end:
+                    raise BlockingIOError(f"{path.name} is held by another process") from exc
+            time.sleep(0.2)
         yield

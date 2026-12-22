@@ -21,6 +21,8 @@ from pipeline.version_marks import HANDOVER, MAX_STARTS, REST_S, SKIP, STEADY_S,
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
 WAIT_S = 60
+# A stopped task's launcher was still there 1.2 s after Windows said that the task had ended (22 December 2026).
+LOCK_WAIT_S = 30
 SCRIPT = Path("code", "pipeline", "version_service.py")
 
 
@@ -184,7 +186,7 @@ def main() -> None:
     if not (base / "versions").is_dir():
         ap.error(f"{base} holds no versions")
     try:
-        with only_one(base / "launcher.lock"):
+        with only_one(base / "launcher.lock", LOCK_WAIT_S):
             try:
                 claim(base)
             except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -199,6 +201,7 @@ def main() -> None:
                     time.sleep(WAIT_S)
     except BlockingIOError:
         note(base, "Another launcher is running; this one ended.")
+        sys.exit(1)                         # the task starts it again, in case that one ends too
 
 
 if __name__ == "__main__":
