@@ -22,6 +22,56 @@ def native(*events):
 
 
 class ManaRecovery(unittest.TestCase):
+    def test_recovery_hidden_by_a_payment_uses_the_same_spells_observed_drop(self):
+        # Three casts of one rank list 20 mana. The first costs at least 18.
+        # The next two readings show 8 and 22 mana recovered after that cost.
+        events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77),
+                        row(12, mana=77), row(15, mana=67), row(17, "SWING_DAMAGE", mana=71))
+        self.assertEqual(recovery(events, "healer", 10, 100), ((5, 8), (7, 22)))
+
+    def test_mana_drop_is_a_lower_bound_even_when_both_casts_hide_recovery(self):
+        events = native(row(3, mana=90), row(6, mana=82), row(9, mana=65))
+        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
+        events[1:1] = native(row(4, "SPELL_CAST_FAILED", cost=None), row(5, src="other"))
+        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
+
+    def test_insufficient_cost_evidence_leaves_only_visible_gains(self):
+        for cast in (row(0, spell=2), row(0, cost=22), row(0, cost=None),
+                     row(0, cost=0), row(0, spell=None), row(0, src="other")):
+            with self.subTest(cast=cast):
+                events = native(cast, row(.01, "SWING_DAMAGE", mana=80),
+                                row(2, mana=80), row(4, "SWING_DAMAGE", mana=75))
+                self.assertEqual(recovery(events, "healer", 0, 100), ())
+
+    def test_no_inferred_gain_from_a_duplicate_or_ambiguous_payment(self):
+        start = [row(0), row(.02, "SWING_DAMAGE", mana=80), row(2, mana=80)]
+        for end in ([row(2, "SWING_DAMAGE", mana=80), row(3, "SWING_DAMAGE", mana=60)],
+                    [row(2, "SWING_DAMAGE", mana=74)], [row(3, "SWING_DAMAGE", mana=80)],
+                    [row(2, mana=80), row(3, "SWING_DAMAGE", mana=77)],
+                    [row(3, "SPELL_DRAIN", mana=77)],
+                    [row(2.5, "SPELL_LEECH", cost=None, src="enemy", dst="healer"),
+                     row(3, "SWING_DAMAGE", mana=77)],
+                    [row(2.5, cost=None), row(3, "SWING_DAMAGE", mana=77)]):
+            with self.subTest(end=end):
+                self.assertEqual(recovery(native(*start, *end), "healer", 0, 100), ())
+
+    def test_ambiguous_costs_cannot_exceed_the_listed_price_or_available_mana(self):
+        events = native(row(0), row(1, "SWING_DAMAGE", mana=74), row(2, mana=74),
+                        row(3, "SWING_DAMAGE", mana=59), row(4, "SWING_DAMAGE", mana=10),
+                        row(5, mana=10), row(6, "SWING_DAMAGE", mana=8))
+        self.assertEqual(recovery(events, "healer", 0, 100), ())
+
+    def test_visible_gain_after_same_timestamp_payment_still_waits_one_tick(self):
+        events = native(row(0), row(.02, "SWING_DAMAGE", mana=80),
+                        row(2, mana=75), row(2, "SPELL_ENERGIZE", mana=80))
+        self.assertEqual(recovery(events, "healer", 0, 100), ((2.000001, 5),))
+
+    def test_drain_does_not_establish_a_spell_cost_or_hide_visible_gains(self):
+        events = native(row(0), row(.01, "SPELL_DRAIN", mana=80),
+                        row(2, mana=80), row(4, "SWING_DAMAGE", mana=76),
+                        row(6, mana=76), row(7, "SPELL_PERIODIC_DRAIN", mana=81))
+        self.assertEqual(recovery(events, "healer", 0, 100), ((7, 5),))
+
     def test_only_visible_increases_after_the_opening_balance(self):
         events = native(row(10, mana=80, cost=20), row(11, "SPELL_ENERGIZE", mana=75),
                         row(11.100004, "SWING_DAMAGE", mana=87), row(12, "SWING_DAMAGE", mana=87),

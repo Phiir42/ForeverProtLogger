@@ -10,6 +10,9 @@ from pipeline import healer_observations, mana_order
 from pipeline.rotation_observations import mana_reading
 
 
+_DRAINS = mana_order.POWER_EVENTS - mana_order.ENERGIZES
+
+
 def cast_cost(e):
     """Native mana on a successful cast. A zero must be present in the caster's own mana block."""
     block = e.adv
@@ -23,33 +26,55 @@ def cast_cost(e):
     return value if isfinite(value) and value >= 0 else None
 
 
-def recovery(events, healer, start, pool):
-    """Visible increases in the healer's mana, in pull seconds and mana points."""
-    if not healer or not pool or pool < 0 or not isfinite(pool):
-        return ()
-    previous = paid_at = None
-    gains: dict[float, float] = {}
+def _balances(events, healer, start, pool):
+    """Consecutive balances with the one payment between them if it can be identified."""
+    previous = paid_at = payment = None
     for e, _ in events:
+        if e.ev in _DRAINS and healer in (e.src, e.dst):
+            payment = None
         success = e.ev == "SPELL_CAST_SUCCESS" and e.src == healer
         reading = e.adv and e.adv[log.A_GUID] == healer
         if not success and not reading:
             continue
         t = round(e.t - start, 6)
+        value = None
         if reading:
             value, cap = mana_reading(e, healer) if len(e.adv) > log.A_POWMAX else (None, None)
             if cap != pool:
                 value = None
-            # Judgement. Credit only a visible rise, without adding back a cost or
-            # assuming how much regeneration a spend concealed. A changed cap or
-            # unreadable balance leaves no basis for measuring the next increase.
-            if value is not None and previous is not None and value > previous:
-                # Success readings precede payment (parser validation). A later
-                # gain on that timestamp waits one tick of party_battle's clock.
+            if value is not None and previous is not None and value != previous:
+                # A later reading at success may still precede payment. Count only
+                # a visible gain then, one tick after the cast on the battle clock.
                 when = round(t + .000001, 6) if paid_at == t else t
-                gains[when] = gains.get(when, 0) + (value - previous)
+                yield when, previous, value, payment if paid_at is not None and t > paid_at else None
+            payment = None
             previous = value
         if success:
+            cost = cast_cost(e)
+            # Several successes at one time leave their individual debits uncertain.
+            payment = (e.spell_id, cost) if paid_at != t and value is not None and e.spell_id and cost else None
             paid_at = t
+
+
+def recovery(events, healer, start, pool):
+    """Estimate recovered mana from consecutive readings. Return pull seconds and mana points."""
+    if not healer or not pool or pool < 0 or not isfinite(pool):
+        return ()
+    balances = list(_balances(events, healer, start, pool))
+    # Success readings precede payment (85 isolated casts, parser validation).
+    # Without drains or another payment, before - after = cost - gains. Assume
+    # a stable cost per spell ID and listed price within this pull. The largest
+    # observed drop is a lower bound. The listed cost can exceed the actual debit.
+    costs: dict[tuple, float] = {}
+    for _, before, after, key in balances:
+        if key and 0 < before - after <= key[1]:
+            costs[key] = max(costs.get(key, 0), before - after)
+    gains: dict[float, float] = {}
+    for when, before, after, key in balances:
+        debit = costs.get(key, 0)
+        amount = after - before + (debit if debit <= before else 0)
+        if amount > 0:
+            gains[when] = gains.get(when, 0) + amount
     return tuple(gains.items())
 
 
