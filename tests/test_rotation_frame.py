@@ -1230,6 +1230,121 @@ class StyledDisplay(StyledBase):
         self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
         self.assertEqual(g.errors, [])
 
+    BRONZE = """
+        local dm, chat = {}, {}
+        EllesmereUI = { IS_FOREVER = true, ELLESMERE_GREEN = { r = .1, g = .8, b = .6 },
+            _ModuleNS = { EllesmereUIDamageMeters = dm, EllesmereUIChat = chat },
+            FOREVER_BORDER = { fill = 2.75, shade = 3 }, FOREVER_HEAVY = { fill = 3, band = 6, k = .9 } }
+        local e = EllesmereUI
+        Reads, Rings, Kind = 0, 0, "heavy"
+        function dm.DMFvKindShared() Reads = Reads + 1; return Kind end
+        function chat.ChatFvKind() return "textured" end
+        function e.ForeverBorderOK() return true end
+        function e.ForeverHeavyOK() return true end
+        function e.ForeverBorder(host, _, _, _, kind)
+            Rings = Rings + 1
+            return { host = host, kind = kind }
+        end
+        function e.ForeverHeavy(host) return e.ForeverBorder(host, nil, nil, nil, "heavy") end
+        function e.ForeverBorderSeat(ring, owner)
+            Ring, Owner = ring, owner
+        end
+        e.ForeverHeavySeat = e.ForeverBorderSeat
+        C_Texture = { GetAtlasInfo = function(name)
+            if name == "ui-questtracker-primary-objective-header" then
+                return { file = 123, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1 }
+            end
+        end }
+    """
+
+    def test_forever_border(self):
+        g = self.start(self.BRONZE)
+        g.setTarget({})
+        before = self.state().name
+        ui = g.ns.rotationView.ui
+        self.assertEqual(g.G.Rings, 0)
+        g.slash("/fpl rotation eui")
+        self.assertEqual(self.state().name, before)
+        self.assertEqual(g.G.Rings, 1)
+        self.assertTrue(g.lua.eval("Owner == Mock.addon.rotationView.frame and Ring.host:GetParent() == Owner"))
+        self.assertEqual(g.G.Ring.kind, "heavy")
+        self.assertEqual(g.lua.eval("Ring.host:GetScale()"), .9)
+        self.assertFalse(any(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
+        self.assertEqual(ui.bronze.header.GetTexture(ui.bronze.header), 123)
+        self.assertEqual(ui.bronze.body.GetPoint(ui.bronze.body)[3:], (3, -3))
+        g.slash("/fpl rotation compact")
+        g.slash("/fpl rotation width 370")
+        self.assertFalse(len(self.state().notes))
+        self.assertGreaterEqual(g.lua.eval("Owner:GetWidth()"), 370)
+        self.assertFalse(self.shown(ui.seps[1]))
+        self.assertEqual((g.G.Rings, g.G.Reads), (1, 1))
+        heavy = ui.bronze
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
+        self.assertFalse(any(self.shown(t) for t in (heavy.host, heavy.header, heavy.body)))
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertEqual(g.G.Rings, 1)
+        self.assertTrue(g.lua.eval("Ring.host:IsShown()"))
+        g.lua.execute("Mock.addon.rotationView.detach()")
+        self.assertFalse(any(self.shown(t) for t in (heavy.host, heavy.header, heavy.body)))
+        self.assertEqual(g.errors, [])
+
+    def test_forever_slim_and_chat(self):
+        for kind, expected in (('"slim"', "slim"), ("nil", "textured")):
+            with self.subTest(kind=kind):
+                g = self.start(self.BRONZE + "Kind = " + kind + "; C_Texture = nil")
+                g.slash("/fpl rotation eui")
+                self.state()
+                self.assertEqual(g.G.Rings, 1)
+                self.assertEqual(g.G.Ring.kind, expected)
+                ui = g.ns.rotationView.ui
+                self.assertEqual(ui.bronze.body.GetPoint(ui.bronze.body)[3:], (2.75, -2.75))
+                self.assertTrue(self.shown(ui.seps[1]))
+                self.assertEqual(g.errors, [])
+
+    def test_forever_unavailable(self):
+        for change in ("e.ForeverHeavy = nil", "e.ForeverHeavySeat = function() error('missing art') end",
+                       "e.ForeverBorderOK = function() return false end", "e._ModuleNS = nil"):
+            with self.subTest(change=change):
+                g = self.start(self.BRONZE + change)
+                g.slash("/fpl rotation eui")
+                self.state()
+                ui = g.ns.rotationView.ui
+                self.assertTrue(all(self.shown(t) for t in (ui.bg, ui.edge[1], ui.inner[1], ui.seps[1])))
+                self.assertEqual(ui.edge[1].GetTexture(ui.edge[1])[1], 0)
+                self.assertEqual(g.errors, [])
+
+    def test_panel_theme(self):
+        g = self.start("""
+            EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },
+                DARK_BG = { r = 0.2, g = 0.1, b = 0.1 },
+                BORDER_COLOR = { r = 0.3, g = 0.4, b = 0.5, a = 0.7 } }
+        """)
+        g.setTarget({})
+        self.state()
+        ui = "Mock.addon.rotationView.ui."
+
+        def colors():
+            return [g.lua.eval(ui + part + ":GetTexture()[1]") for part in
+                    ("bg", "edge[1]", "inner[1]", "seps[1]", "badge", "rows[1].bar")]
+
+        default = colors()
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertEqual(colors(), [0.2, 0.3, 0.1, 0.1, 0.1, 0.1])
+        self.assertEqual(g.lua.eval(ui + "edge[1]:GetTexture()[4]"), 0.7)
+        self.assertEqual(g.lua.eval("(" + ui + "name:GetTextColor())"), 0.1)
+        self.assertEqual(g.lua.eval("(" + ui + "rows[1].num:GetTextColor())"), 0.1)
+        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; Mock.addon.rotationView.last = nil")
+        self.state()
+        self.assertEqual(colors(), [0.2, 0.3, 0.9, 0.9, 0.9, 0.9])
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertEqual(colors(), default)
+        self.assertEqual(g.lua.eval("(" + ui + "name:GetTextColor())"), 1)
+
     def test_ellesmereui_style(self):
         g = self.start("""
             EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },

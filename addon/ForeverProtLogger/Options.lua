@@ -56,7 +56,7 @@ O.CONTROLS = {
         function() return tonumber(rotationSettings().scale) or 1 end,
         function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
     { "check", "eui", "Match EllesmereUI style",
-        "Use EllesmereUI's accent colour and font on the panel. Without EllesmereUI, nothing changes.", false,
+        "Use EllesmereUI's font and colours. Match the Forever border of Damage Meters or Chat when available.", false,
         function() return rotationSettings().eui == true end,
         function(v) if (rotationSettings().eui == true) ~= v then rotation("eui") end end },
     { "check", "compact", "Compact", "Hides the conditions and notes.", false,
