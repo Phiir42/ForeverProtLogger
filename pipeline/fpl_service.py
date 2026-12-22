@@ -91,9 +91,11 @@ CRASH_WAIT_S = 60               # the supervisor's wait before starting a servic
 WAITING = ("CI on ", "CI still running", CI_FAILED)
 # A fast-forward, a pip install or a test run that stopped at its timeout can fail for reasons outside the commit
 # (a file held open by another program, the package index unreachable, a slow disk), so the service tries the same
-# commit again RETRY_S later, up to MAX_ATTEMPTS times. Failed tests reject the commit at once. Both numbers are a
-# judgement: 15 minutes of retries.
+# commit again RETRY_S later, and every RETRY_LATER_S from the MAX_ATTEMPTS-th failure on, so updates resume once the
+# fault has cleared. Failed tests reject the commit at once. The numbers are a judgement: a test run that hangs until
+# TEST_TIMEOUT_S every time takes 6% of the PC's time at 4 hours.
 RETRY_S = 300
+RETRY_LATER_S = 4 * 3600
 MAX_ATTEMPTS = 3
 TIMED_OUT = 124                                 # returncode of run() and git() when the command hit its timeout
 KEPT, REJECTED, RETRY = "kept", "rejected", "retry"   # apply_update's outcomes
@@ -103,7 +105,7 @@ Run = subprocess.CompletedProcess[str]
 
 class UpdateState(TypedDict, total=False):
     """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
-    that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
+    that is not tried again (its tests failed), the commit that failed for a reason
     outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
     failure (reported once), the commit to move back to (set from before a fast-forward until the update is kept or
     undone), the packages from before an update that installs others (None when pip could not list them), the
@@ -232,6 +234,12 @@ def pending(fetch: bool = True, skip: Callable[[str], bool] | None = None) -> tu
     dirty = [line[3:] for line in dirty if line.strip()]
     if dirty:
         return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
+    blocking = service_start.in_the_way(git, ROOT, head, target)
+    if blocking:
+        return f"local files where the update adds its own: {', '.join(blocking[:5])}; move or delete them"
+    locks = [path.name for path in service_start.git_locks(ROOT)]
+    if locks:
+        return f"git is at work in the checkout or was ended ({', '.join(locks[:5])}); a lock left over is removed later"
     ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, checks_to_pass(head, target))
     if ci is not None:
         return ci
@@ -262,7 +270,8 @@ def load_state() -> UpdateState:
 
 def save_state(state: UpdateState) -> bool:
     """Write state to disk; False (logged) when that failed. While an update may need undoing a second copy is kept, so
-    one damaged file can't make a failed update look finished."""
+    one damaged file can't make a failed update look finished. The order of the writes is what service_start.load
+    relies on: a record goes to UNDO first, and UNDO is deleted only after STATE says the update is over."""
     names = [service_start.UNDO] * ("move_back_to" in state) + [service_start.STATE]
     try:
         for name in names:
@@ -272,12 +281,15 @@ def save_state(state: UpdateState) -> bool:
                 out.flush()
                 os.fsync(out.fileno())      # else a power cut after the rename can leave an empty file
             os.replace(tmp, WORK / name)
-        if len(names) == 1:
-            (WORK / service_start.UNDO).unlink(missing_ok=True)
-        return True
     except OSError as exc:
         note(f"Cannot write the update state: {exc}")
         return False
+    if len(names) == 1:
+        try:
+            (WORK / service_start.UNDO).unlink(missing_ok=True)
+        except OSError:
+            pass                                # STATE decides while it is intact; the next save tries again
+    return True
 
 
 def run(cmd: list[str], timeout: float) -> Run:
@@ -375,38 +387,16 @@ def undo_update(state: UpdateState, report: list[str]) -> bool:
     """Move the checkout back to state's move_back_to, then restore the packages if the update installed others.
     False, with state unchanged so it is tried again, when either failed. The packages wait for the checkout, whose
     requirements.lock is the failed update's until then."""
-    if not move_back(state["move_back_to"], report):
+    problem = service_start.move_back(git, ROOT, {**state})
+    report.append(f"Could not move back to {state['move_back_to'][:7]}: {problem}" if problem
+                  else f"Moved back to {state['move_back_to'][:7]}")
+    if problem:
         return False
     if "packages_before" in state and not restore_packages(state["packages_before"], report):
         return False
     state.pop("move_back_to", None)
     state.pop("packages_before", None)
     return True
-
-
-def move_back(head: str, report: list[str]) -> bool:
-    """Put HEAD, the index and the tracked files back at head after a failed update. pending() found no local
-    changes to tracked files before the update, so whatever differs now came from the update, and `reset --hard`
-    may discard it when `reset --keep` refuses or keeps a changed file (a fast-forward that stopped partway leaves
-    changed files, and `--keep` keeps a change to a file that is the same in HEAD and head). A checkout the update
-    never changed is left alone: whatever blocked the fast-forward (another git's index.lock) also blocks a reset."""
-    if at_commit(head):
-        report.append(f"The checkout is at {head[:7]}")
-        return True
-    service_start.clear_git_locks(ROOT)
-    for mode in ("--keep", "--hard"):
-        back = git("reset", mode, head)
-        if back.returncode == 0 and at_commit(head):
-            report.append(f"Moved back to {head[:7]}")
-            return True
-    report.append(f"Could not move back to {head[:7]}: {last_line(back)}")
-    return False
-
-
-def at_commit(sha: str) -> bool:
-    """True when HEAD is sha and no tracked file differs from it. A git command that fails answers False."""
-    status = git("status", "--porcelain", "--untracked-files=no")
-    return git("rev-parse", "HEAD").stdout.strip() == sha and status.returncode == 0 and not status.stdout.strip()
 
 
 def saved_variables() -> str:
@@ -498,8 +488,9 @@ def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> 
     holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
     UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
     no update is waiting, or when the task's installer or a recovery holds UPDATE_LOCK."""
-    problem = fetch_upstream()          # outside the lock: a slow fetch never holds up a build
     with checkout_lock(WORK, UPDATE_LOCK):
+        service_start.clear_git_locks(ROOT)
+        problem = fetch_upstream()      # outside the build's lock: a slow fetch never holds up a build
         try:
             return locked(lambda: checkout_update(dest, state, stop_watcher, fetched=True, fetch_error=problem))
         except UpdateWaiting:
@@ -520,22 +511,19 @@ def record_outcome(state: UpdateState, target: str, outcome: str, report: list[s
         state.pop("rejected", None)
         note(f"Updated to {target[:7]}" + ("" if tables else " (table code unchanged; no rebuild)"))
         health("update", True, f"Installed {target[:7]}.", commit=target[:7])
-    elif outcome == RETRY and attempts < MAX_ATTEMPTS:
-        state["retrying"], state["attempts"], state["retry_at"] = target, attempts, time.time() + RETRY_S
-        report.append(f"Attempt {attempts} of {MAX_ATTEMPTS}; the service tries this commit again in "
-                      f"{RETRY_S // 60} minutes.")
-        note(f"Update to {target[:7]} failed outside its tests (attempt {attempts} of {MAX_ATTEMPTS}); "
-             "see last-update.md")
+    elif outcome == RETRY:
+        wait = RETRY_S if attempts < MAX_ATTEMPTS else RETRY_LATER_S
+        state["retrying"], state["attempts"], state["retry_at"] = target, attempts, time.time() + wait
+        report.append(f"Attempt {attempts}; the service tries this commit again in {wait // 60} minutes.")
+        note(f"Update to {target[:7]} failed outside its tests (attempt {attempts}); see last-update.md")
+        if attempts >= MAX_ATTEMPTS:
+            health("update", False, f"Update to {target[:7]} failed {attempts} times outside its tests; the PC keeps "
+                   "the code it had and tries again later. See last-update.md.", commit=target[:7])
     else:
         state["rejected"] = target
-        if outcome == RETRY:
-            report.append(f"Failed {attempts} times; the service waits for a newer commit.")
-            why = f"failed {attempts} times outside its tests"
-        else:
-            why = "failed its tests on the PC"
         note(f"Update to {target[:7]} not kept; see last-update.md")
-        health("update", False, f"Update to {target[:7]} {why}; the PC keeps the code it had. See last-update.md.",
-               commit=target[:7])
+        health("update", False, f"Update to {target[:7]} failed its tests on the PC; the PC keeps the code it had. "
+               "See last-update.md.", commit=target[:7])
 
 
 def skipped(state: UpdateState, target: str) -> bool:

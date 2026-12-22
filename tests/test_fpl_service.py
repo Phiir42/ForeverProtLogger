@@ -742,7 +742,7 @@ class Update(unittest.TestCase):
             self.update(state)
         self.assertEqual((self.head(), state), (before, {}))
 
-    def test_a_test_run_that_times_out_is_tried_again_then_rejected(self):
+    def test_a_test_run_that_times_out_is_tried_again_and_later_less_often(self):
         before = self.head()
         target = self.commit("t_fast.py", PASS + "# slow\n")
         real, state = fs.run, {}
@@ -757,12 +757,13 @@ class Update(unittest.TestCase):
                 self.assertEqual(self.head(), before)
                 self.assertEqual((state["retrying"], state["attempts"]), (target, attempt))
                 self.assertNotIn("rejected", state)
-            self.update(state)
-        self.assertEqual(state["rejected"], target)
-        self.assertNotIn("retrying", state)
-        self.assertIn(f"Failed {fs.MAX_ATTEMPTS} times", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
-        self.update(state)                                      # rejected now: not tried again
+            for _ in range(2):                                  # the second is not due for RETRY_LATER_S
+                self.update(state)
+        self.assertEqual((state["retrying"], state["attempts"]), (target, fs.MAX_ATTEMPTS))
+        self.assertGreater(state["retry_at"], fs.time.time() + fs.RETRY_LATER_S - 60)
         self.assertEqual(self.head(), before)
+        health = json.loads((fs.WORK / "health-update.json").read_text(encoding="utf-8"))
+        self.assertIn(f"failed {fs.MAX_ATTEMPTS} times", health["note"])
 
     def test_a_retry_waits_its_time(self):
         before = self.head()
