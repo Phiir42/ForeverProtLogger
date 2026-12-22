@@ -12,6 +12,10 @@
 
 ## 2026-12-22
 
+- The gear score build writes `inputs\auto\sampling-errors.json`: the sampling error of each stat value and of each
+  ability order and aura comparison (`pipeline/sampling_errors.py`). The after-run job writes
+  `weight-error-ranges.json`: how far the stored stat errors move with other dungeon runs
+  (`pipeline/error_ranges.py`). No score, margin, order or label reads either file.
 - Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
   longer brings larger heals, which had raised Stamina's measured value by 8% against one attacker and by about two
   thirds against five or more and on single bosses. Other stats and effects score higher against Stamina there.

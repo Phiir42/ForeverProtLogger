@@ -490,11 +490,12 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     sv, game_sv, deploy, refine, build = target.sv, target.game_sv, target.deploy, target.refine, target.build
     verify, generate, log = target.verify, target.generate, target.log
     scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
-    measurements = build / "gear-measurements.json"
+    measurements, sampling = build / "gear-measurements.json", build / "sampling-errors.json"
 
     def score_items(source: Path) -> bool | None:
         return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores, "--report", report,
-                        "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS)
+                        "--write-measurements", measurements, "--candidates", ROOT / PLAN_ITEMS,
+                        "--sampling-errors", sampling)
 
     try:  # whole-run picks the rotation build holds; a failure or timeout keeps the earlier picks
         generate("run_orders.py", "--auto", "--sv", sv)
@@ -553,6 +554,10 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
     # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
     restore_errors: list[str] = []
     with table_install.publish(built, WORK, verify, restore_errors):
+        try:  # outside the tables' transaction: diagnostics that can't be replaced must not hold the tables back
+            os.replace(sampling, WORK / sampling.name)
+        except OSError as exc:
+            log.append(f"The sampling errors keep their previous file: {exc}")
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
             return Built(True, log)

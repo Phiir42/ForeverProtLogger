@@ -48,6 +48,27 @@ stat measurements. The harder-enemy scenario uses its own analytical comparison.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.
 
+### Sampling errors of a build (`sampling_errors.py`)
+
+The refresh passes `--sampling-errors`, which writes `inputs\auto\sampling-errors.json`. Nothing reads the file for a
+score, margin, tie or label, and the tables are the same without it. It holds two kinds of measurement, both taken
+from the simulator runs the build makes anyway.
+
+- For each stat value, a standard error over other random rolls (`se_rolls`: the 40 runs are split into 20 blocks of
+  consecutive seeds, and the whole calculation is repeated without each block) and over other fight shapes
+  (`se_shapes`: without each shape in turn). Every repeat leaves the same runs out of the worn, Stamina and stat
+  trials, so the error includes the Stamina measurement that every stat is divided by.
+- For each ability order, aura and conditional spell that was compared, the difference in survival cost and in net
+  threat with three standard errors: `se_separate`, which adds the two orders' errors as the tie rule does;
+  `se_paired`, from the run-by-run differences, since both play the same random rolls; and `se_pulls`, which treats
+  the recorded pulls as a sample of the pulls to come.
+
+A fault while measuring is listed under `problems` and doesn't stop the build. To read the file:
+
+```powershell
+.venv\Scripts\python pipeline\sampling_errors.py inputs\auto\sampling-errors.json
+```
+
 ### Enchants
 
 Items are compared without their enchants, so a score doesn't change with the enchant an item happens to carry and
