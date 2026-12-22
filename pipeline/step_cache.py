@@ -117,6 +117,7 @@ class StepCache:
 
     def is_code(self, path: str) -> bool:
         """Whether path is in the code's folder. A checkout holds its own inputs/, which is data."""
+        path = os.path.normcase(path)
         inside = path == self.code or path.startswith(self.code + os.sep)
         return inside and path != self.data and not path.startswith(self.data + os.sep)
 

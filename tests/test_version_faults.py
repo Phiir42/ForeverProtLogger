@@ -114,7 +114,7 @@ class Faults(unittest.TestCase):
         self.home, self.base, self.dest = case / "home", case / "service", case / "game"
         self.work = self.home / "inputs" / "auto"
         self.settings = versions.Settings(self.home, str(self.origin), "main")
-        shutil.rmtree(case, ignore_errors=True)
+        versions.delete(case)               # with git's read-only files
         git(self.origin, "update-ref", "refs/heads/main", self.commits["good"])
         if first.exists():
             shutil.copytree(first, case)
