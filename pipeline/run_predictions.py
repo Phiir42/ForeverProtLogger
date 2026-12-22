@@ -314,20 +314,24 @@ def weight_errors(runs):
 
 
 def write_weight_errors(work=WORK):
-    """Recompute weight-errors.json from every row file. Returns (new, previous)."""
+    """Recompute weight-errors.json from every current row file (weight_error_file.current). Returns (new, previous)."""
     path = work / "weight-errors.json"
     try:
         previous = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         previous = None
+    if not weight_error_file.current(previous):
+        previous = None
     runs = []
     for p in sorted((folder(work) / "rows").glob("*.json")):
-        runs += json.loads(p.read_text(encoding="utf-8"))["rows"]
+        saved = json.loads(p.read_text(encoding="utf-8"))
+        if weight_error_file.current(saved):
+            runs += saved["rows"]
     stats = weight_errors(runs)
     if not stats:
         return None, previous
-    new = dict(runs=len(runs), by="survival by lowest health, else by damage taken", stats=stats,
-               written=dt.datetime.now().isoformat(timespec="seconds"))
+    new = dict(runs=len(runs), heals=weight_error_file.HEALS, by="survival by lowest health, else by damage taken",
+               stats=stats, written=dt.datetime.now().isoformat(timespec="seconds"))
     write_atomic(path, json.dumps(new, indent=1))
     return new, previous
 
@@ -348,7 +352,8 @@ def report_run(run, consts, sessions, work=WORK, **kwargs):
     name = run_id(run["session"], run["zone"])
     if row is None:
         raise fpl_common.Stop(f"no replayable pull of {run['zone']} in the log")
-    write_atomic(folder(work) / "rows" / f"{name}.json", json.dumps(dict(runs=kwargs.get("runs", RUNS), rows=[row])))
+    write_atomic(folder(work) / "rows" / f"{name}.json", json.dumps(
+        dict(runs=kwargs.get("runs", RUNS), heals=weight_error_file.HEALS, rows=[row])))
     errors, previous = write_weight_errors(work)
     table = run_review.review(row)
     write_atomic(folder(work) / f"{name}.md", summary(row, errors, previous, table))

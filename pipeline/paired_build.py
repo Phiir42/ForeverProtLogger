@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, fpl_logs, table_install
+from pipeline import build_revision, fpl_logs, table_install, weight_error_file
 from pipeline.generated import write_atomic
 
 
@@ -440,6 +440,13 @@ def build(box, request, root, workers, verify):
     report(box, request, sandbox, workers, verify)
 
 
+def smaller_measurement(new, previous):
+    """Whether new weight errors cover fewer runs than the earlier ones and are no newer kind of measurement."""
+    if weight_error_file.current(new) and not weight_error_file.current(previous):
+        return False
+    return new["runs"] < previous["runs"]
+
+
 def report(box, request, sandbox, workers, verify):
     identity = {key: request[key] for key in ("player", "builder", "job", "code")}
     work = sandbox / "inputs" / "auto"
@@ -447,8 +454,8 @@ def report(box, request, sandbox, workers, verify):
     previous = weights.read_text(encoding="utf-8") if weights.exists() else None
     run_step(sandbox, "after_run.py", "--auto", workers)
     # Later reports reuse this sandbox when another run settles without a new save.
-    reduced = previous is not None and (
-        not weights.exists() or json.loads(weights.read_text(encoding="utf-8"))["runs"] < json.loads(previous)["runs"])
+    reduced = previous is not None and (not weights.exists() or smaller_measurement(
+        json.loads(weights.read_text(encoding="utf-8")), json.loads(previous)))
     if reduced and previous is not None:
         write_atomic(weights, previous)
     verify()

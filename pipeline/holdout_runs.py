@@ -43,6 +43,7 @@ from pipeline import fpl_sv
 from model import model_modes
 from pipeline import enemy_observations as ep
 from pipeline import upcoming_dungeons as up
+from pipeline import weight_error_file
 from pipeline.replay_experiment import load_orders
 from pipeline.holdout_trials import report, run_rows
 
@@ -90,7 +91,8 @@ def main():
         rows = run_rows(args.log, zones, sessions, scan, lsr.Template(data, db, consts),
                         load_orders(args.rotation_data),
                         args.runs, args.jobs, up.load_catalog(before=key), boss_spells=held)
-        args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
+        saved = dict(runs=args.runs, heals=weight_error_file.HEALS, rows=rows)
+        args.rows[0].write_text(json.dumps(saved), encoding="utf-8")
         print(f"{len(rows)} runs written to {args.rows[0]}")
         return
     runs = sorted((r for path in args.rows for r in json.loads(path.read_text(encoding="utf-8"))["rows"]),

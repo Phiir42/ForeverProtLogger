@@ -133,11 +133,31 @@ class WeightErrors(unittest.TestCase):
     def test_measured_errors_need_enough_samples(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "weight-errors.json"
-            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5,
-                samples=weight_error_file.MEASURED_MIN_SAMPLES),
-                                                   "Defense": dict(error=0.2, samples=3)})), encoding="utf-8")
+            saved = dict(heals=weight_error_file.HEALS, stats={
+                "Armor": dict(error=0.5, samples=weight_error_file.MEASURED_MIN_SAMPLES),
+                "Defense": dict(error=0.2, samples=3)})
+            path.write_text(json.dumps(saved), encoding="utf-8")
             self.assertEqual(weight_error_file.measured_errors(path), {"Armor": 0.5})
+            del saved["heals"]
+            path.write_text(json.dumps(saved), encoding="utf-8")
+            self.assertEqual(weight_error_file.measured_errors(path), {})
             self.assertEqual(weight_error_file.measured_errors(Path(d) / "missing.json"), {})
+
+
+    def test_row_files_measured_with_growing_heals_are_left_out(self):
+        rows = [self.run_with(0.02, 0.04, 0.02)]
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            folder = ar.folder(work) / "rows"
+            folder.mkdir(parents=True)
+            (work / "weight-errors.json").write_text(json.dumps(dict(runs=12, stats={})), encoding="utf-8")
+            (folder / "old.json").write_text(json.dumps(dict(runs=20, rows=rows * 3)), encoding="utf-8")
+            self.assertEqual(ar.write_weight_errors(work), (None, None))
+            (folder / "new.json").write_text(
+                json.dumps(dict(runs=20, heals=weight_error_file.HEALS, rows=rows)), encoding="utf-8")
+            new, previous = ar.write_weight_errors(work)
+            self.assertEqual((new["runs"], previous), (1, None))
+            self.assertTrue(weight_error_file.current(new))
 
 
 class Watcher(unittest.TestCase):
