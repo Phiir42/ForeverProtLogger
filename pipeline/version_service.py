@@ -246,6 +246,21 @@ def give_way(base: Path, watcher: service.Watcher, state: UpdateState) -> bool:
     return True
 
 
+def deploy(dest: Path, state: UpdateState) -> None:
+    report: list[str] = []
+    service.deploy_if_needed(dest, state, report)
+    if report:
+        service.write_report(report)
+
+
+def attempt(part: Callable[..., None], *args: object) -> None:
+    """One part of a check. Its failure is logged and holds back neither the other parts nor the watcher."""
+    try:
+        part(*args)
+    except Exception as exc:
+        note(f"{part.__name__} failed ({type(exc).__name__}): {exc}")
+
+
 def serve(base: Path, settings: versions.Settings, new: bool, wait: Callable[[float], None] = time.sleep) -> int:
     """The service after its version is confirmed; new says that this is its first start. Returns HANDOVER when another version should run."""
     sv = service.saved_variables()
@@ -267,18 +282,12 @@ def serve(base: Path, settings: versions.Settings, new: bool, wait: Callable[[fl
                         health("update", True, f"Installed {commit}.", commit=commit)
             if prepared and now - last_check >= service.CHECK_S:
                 last_check = now
-                try:
-                    report: list[str] = []
-                    service.deploy_if_needed(dest, state, report)
-                    if report:
-                        service.write_report(report)
-                    follower.follow()
-                    versions.clean(base, VERSION)
-                    if settings.update:
-                        watcher.keep_running(time.monotonic())      # an installation takes minutes
-                        updates.look()
-                except Exception as exc:                            # the watcher goes on after any failure
-                    note(f"Update check failed ({type(exc).__name__}): {exc}")
+                attempt(deploy, dest, state)
+                attempt(follower.follow)
+                attempt(versions.clean, base, VERSION)
+                if settings.update:
+                    watcher.keep_running(time.monotonic())          # an installation takes minutes
+                    attempt(updates.look)
                 service.save_state(state, WORK / STATE)
             if prepared:
                 if give_way(base, watcher, state):

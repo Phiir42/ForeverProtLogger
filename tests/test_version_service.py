@@ -200,6 +200,22 @@ class Service(Folder):
             vs.start(self.base)
         check.assert_not_called()
 
+    def test_a_part_that_fails_holds_back_no_other_part(self):
+        """Without PowerShell, for instance, the next version is still installed."""
+        done = []
+
+        def stop(_seconds):
+            raise KeyboardInterrupt
+        self.patched((fs, "saved_variables", lambda: str(self.tmp / "a/b/c/d/e/f.lua")), (fs, "Watcher", mock.Mock()),
+                     (fs, "UsageMeter", mock.Mock()), (vs.service_health, "Heartbeat", mock.Mock()),
+                     (fs, "deploy_if_needed", mock.Mock(side_effect=FileNotFoundError("powershell"))),
+                     (vs.Follower, "follow", mock.Mock(side_effect=ValueError, __name__="follow")),
+                     (vs.versions, "clean", mock.Mock(side_effect=OSError, __name__="clean")),
+                     (vs.Updates, "look", lambda self: done.append("looked")))
+        with self.assertRaises(KeyboardInterrupt):
+            vs.serve(self.base, versions.load_settings(self.base), False, stop)
+        self.assertEqual(done, ["looked"])
+
     def test_history_waits_for_the_refresh_lock(self):
         with checkout_lock.checkout_lock(self.work):
             self.assertFalse(vs.prepare_history())

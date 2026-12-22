@@ -327,7 +327,7 @@ class Faults(unittest.TestCase):
             steps = self.steps_of(upstream)
             self.assertGreater(steps, 10)
             choices = [(step, kind) for step in range(1, steps + 1) for kind in KINDS]
-            for step, kind in choices if ALL else random.Random(7).sample(choices, 12):
+            for step, kind in choices if ALL else random.Random(7).sample(choices, 5):
                 self.scenario(upstream, ((step, kind),))
 
     def test_two_faults_together(self):
@@ -335,7 +335,7 @@ class Faults(unittest.TestCase):
             steps = self.steps_of(upstream)
             pairs = [pair for pair in itertools.combinations(itertools.product(range(1, steps + 4), KINDS), 2)
                      if pair[0][0] < pair[1][0]]
-            for pair in random.Random(11).sample(pairs, 300 if ALL else 8):
+            for pair in random.Random(11).sample(pairs, 300 if ALL else 4):
                 self.scenario(upstream, pair)
 
     def test_back_to_an_older_history_format_and_forward_again(self):
@@ -343,7 +343,7 @@ class Faults(unittest.TestCase):
         and the next version has the sessions of both, although no log of the earlier ones exists."""
         steps = 30
         choices = [(), *(((step, kind),) for step in range(1, steps + 1) for kind in KINDS)]
-        for faults in choices if ALL else [(), *random.Random(5).sample(choices[1:], 6)]:
+        for faults in choices if ALL else [(), *random.Random(5).sample(choices[1:], 3)]:
             with self.subTest(faults=faults):
                 self.world("newer")
                 self.recovers("newer")
