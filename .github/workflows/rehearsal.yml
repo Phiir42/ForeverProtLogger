@@ -1,0 +1,52 @@
+# Rehearses installations, updates and failures of the PC service on disposable machines at GitHub
+# (.github/rehearsal/rehearse.py). commit.txt there names the commit under test, its branch and a commit whose checks
+# failed; groups.json names the groups to run.
+name: rehearsal
+on:
+  push:
+    branches: [claude/project-thread-bhq75f]
+    paths: [".github/rehearsal/**", ".github/workflows/rehearsal.yml"]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.read.outputs.groups }}
+      commit: ${{ steps.read.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          echo "groups=$(cat .github/rehearsal/groups.json)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(cut -d' ' -f1 .github/rehearsal/commit.txt)" >> "$GITHUB_OUTPUT"
+  rehearse:
+    needs: plan
+    name: ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      # With the token that this step stores for git, so that the check tries a push with all the rights a job here has.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: isolation check, without any code of the project
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github/isolation_check.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git config --local --unset-all http.https://github.com/.extraheader
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          path: under-test
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: python .github/rehearsal/rehearse.py ${{ matrix.group }}
