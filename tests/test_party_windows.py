@@ -1,4 +1,5 @@
 """Native party windows, including deaths after the tank's last exchange."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -7,9 +8,9 @@ import unittest
 import checkout_paths  # noqa: F401
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
-from tools import party_sim
 from test_party_sim import fight
-from tools.party_battle import Action
+from tools import party_sim
+from tools.party_battle import Action, simulate
 from tools.party_healer import Cast
 
 
@@ -62,13 +63,44 @@ class Windows(unittest.TestCase):
             self.assertEqual(row["model"]["group_damage"], 20)
 
     def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
-        from dataclasses import replace
         pull = fight(Action(0, "swing", "tank", "a", 9), Action(0, "spell", "b", "tank", 40),
                      Action(2.1, "swing", "a", "tank", 20), Action(3, "swing", "tank", "b", 20),
                      Action(4, "swing", "a", "tank", 20), mana=20)
         main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
         self.assertEqual(main["healer_offense_spent"], 20)
         self.assertEqual(spread, [-20, 0])
+
+    def test_gains_allow_a_later_heal_without_resetting_the_balance(self):
+        pull = fight(Action(0, "swing", "a", "tank", 40), mana=0, end=4)
+        self.assertEqual(simulate(pull)["healer_spent"], 0)
+        paid = replace(pull, recovery=((1, 20), (2, 10), (5, 40)))
+        base, alt, _ = party_sim.compare(paid)
+        self.assertEqual(base, alt)
+        self.assertEqual(base["members"][0]["healed"], 40)
+        self.assertEqual((base["healer_recovered"], base["healer_spent"], base["healer_left"]), (30, 20, 10))
+        self.assertEqual(simulate(replace(paid, events=pull.events + (Action(.3, "free", "mage", "a", 0),))), base)
+
+    def test_credit_stops_at_the_pool_cap_death_or_final_kill(self):
+        pull = fight(Action(0, "swing", "a", "tank", 1), Action(1, "spell", "a", "priest", 100),
+                     mana=95, end=3)
+        check = replace(pull, recovery=((0, 20), (1, 32), (2, 30)), casts=(Cast(.1, .1, "a", 15),))
+        result = simulate(check)
+        self.assertEqual((result["healer_left"], result["healer_recovered"]), (85, 5))
+        early = replace(check, events=(Action(.5, "swing", "tank", "a", 100),
+                                       Action(1, "swing", "tank", "b", 100)), kills=(.5, 1),
+                        recovery=((0, 20), (2, 30)))
+        self.assertEqual(simulate(early)["healer_left"], 85)
+
+    def test_a_measured_increase_can_fund_the_next_recorded_spell(self):
+        opening = attack(.2, HEALER, A, 10).replace("0,100,100,0,", "0,5,100,0,")
+        cost = advanced(HEALER).replace("0,100,100,0,", "0,15,100,15,")
+        cast = event(1.5, "SPELL_CAST_SUCCESS", HEALER, A, '1,"Smite",0x2,' + cost)
+        row, = self.read(attack(0, A, ME, 10), opening, heal(.8, ME, 5),
+                         cast, attack(1.5, HEALER, A, 5, "Smite"), kill(2.5, ME, A))
+        self.assertEqual(row["observed"]["healer_recovered"], 10)
+        self.assertEqual(row["model"]["healer_recovered"], 10)
+        self.assertEqual(row["model"]["healer_offense_spent"], 15)
+        self.assertEqual(row["model"]["healer_left"], 0)
 
     def test_combined_schedule_prices_linked_offense_once_and_changes_the_kill(self):
         cost = advanced(HEALER).replace("0,100,100,0,", "0,100,100,15,")

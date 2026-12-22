@@ -49,5 +49,16 @@ The modeled total includes successful attacks, utility and generated heals. A re
 unknown cost takes time and raises the unknown-cost count. Its debit is absent from the estimate.
 Direct heals and Renew cost their fitted shares of the opening mana pool, rounded to mana points.
 A cast must have enough mana to start. The healer pays once at success. Death of the healer or
-its target before completion cancels payment. The simulation omits mana recovery, so a long fight
-can exhaust this budget earlier than the log shows.
+its target before completion cancels payment.
+
+## How much mana comes back?
+
+Both trials receive the positive differences between consecutive healer mana readings at the later
+reading. Both readings must have the opening mana cap. The simulation caps each increase at the space
+left in that trial's mana pool. A gain visible on a success can pay for that spell. A later reading
+at that timestamp cannot fund it. Recovery stops at death, the last kill or the end of the recorded
+window, whichever comes first.
+
+This estimates a lower bound on gains in the log. Spending between readings can hide recovery.
+The simulation never resets its balance to a later reading. It assumes the same gains are available
+with different casts and does not estimate regeneration during extra time.

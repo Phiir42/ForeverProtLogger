@@ -117,11 +117,15 @@ class _Record:
         for i, delta in corrections.items():
             self.events[i] = replace(self.events[i], amount=self.events[i].amount + delta)
         self.casts, self.costs = (), {}
+        self.recovery: tuple[tuple[float, float], ...] = ()
         if self.healer:
             self.schedule(events)
 
     def schedule(self, events):
         self.costs = party_healer.payments(events, self.healer)
+        if self.healer in self.mana:
+            pool = self.mana[self.healer][1]
+            self.recovery = party_healer.recovery(events, self.healer, self.pull["t_start"], pool)
         self.casts, links = party_healer.recorded(events, self.healer, self.enemies,
                                                   self.pull["t_start"], costs=self.costs)
         passive = party_healer.passive_heals(events, self.healer, self.enemies)
@@ -233,9 +237,11 @@ class _Record:
                 result[category] = None if None in costs else sum(costs)
             if self.healer in self.last_mana:
                 t, value, event = self.last_mana[self.healer]
+                limit = end if end is not None else self.end
+                result["healer_recovered"] = sum(amount for when, amount in self.recovery if when <= limit)
                 cost = self.costs.get(event) if event is not None else 0
                 # Stale readings cannot tell us the final mana after regeneration or later casts.
-                if t == (end if end is not None else self.end) and cost is not None and value >= cost:
+                if t == limit and cost is not None and value >= cost:
                     result["healer_left"] = value - cost
         return result
 
@@ -275,7 +281,8 @@ class _Record:
         members = tuple(self.opening[k] for k in self.party)
         enemies = tuple(self.opening[k] for k in self.enemies)
         return Fight(members, enemies, tuple(self.events), max(self.kills, default=self.end),
-                     self.healer, mana, pool, profile, high, kills=self.kills, casts=self.casts)
+                     self.healer, mana, pool, profile, high, kills=self.kills, casts=self.casts,
+                     recovery=self.recovery)
 
     def row(self):
         p = self.pull
@@ -399,7 +406,9 @@ def report(rows, details=False):
             lines += ["", "Healer mana spent on healing, attacks and utility", ""]
             for key, title in cases:
                 if r[key]:
-                    lines.append(f"- {title} {_amount(r[key]['healer_spent'])}")
+                    side = r[key]
+                    lines.append(f"- {title} spent {_amount(side['healer_spent'])} and recovered "
+                                 f"{_amount(side.get('healer_recovered'))} visible mana.")
     return "\n".join(lines)
 
 

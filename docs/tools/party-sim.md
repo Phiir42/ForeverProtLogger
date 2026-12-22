@@ -93,7 +93,7 @@ the opening budget. On a paid cast that reading precedes the debit in the isolat
 had already happened. A final mana reading must coincide with the end of the fight.
 
 The [healer schedule](party-healer.md) gives each attack, utility spell and heal one caster and one mana pool.
-Rejected casts cannot deal damage later. The model omits mana regeneration, shields as separate casts and
+Rejected casts cannot deal damage later. Only visible mana increases count. The model omits shield effects and
 Prayer of Mending. A logged effect can land during another cast when the earlier spell has already succeeded.
 
 One healer chooses among all injured survivors, including itself. It projects recent damage over a cast

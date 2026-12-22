@@ -67,7 +67,8 @@ spending less mana can mean a fight ended unfinished.
 the pull start, including individual kills in unfinished fights. `member_low_pct` counts one minimum
 per participating player per pull, matched by the anonymous label within that pull. `group_low_pct`
 is the lowest percentage among teammates and requires all their minima. Health errors are in percentage
-points. Damage and healing use HP. Healer spending and remaining mana use mana points.
+points. Damage and healing use HP. Healer spending, [visible recovery](party-healer.md) and
+remaining mana use mana points.
 
 ## tools/party_report.py
 

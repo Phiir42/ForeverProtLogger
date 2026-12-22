@@ -17,7 +17,7 @@ from tools import party_sim
 
 CASES = ("observed", "model", "alternative")
 TOTALS = ("kills", "deaths", "group_damage", "off_tank_swings", "healer_spent", "healer_left",
-          "healer_attacks", "healer_offense_spent", "healer_utility_spent")
+          "healer_attacks", "healer_offense_spent", "healer_utility_spent", "healer_recovered")
 DIAGNOSTICS = ("redirects", "extra_swings", "healer_spent", "healer_left", "healer_attacks",
                "healer_cast_conflicts", "healer_cast_short", "healer_cost_unknown",
                "healer_swings_blocked", "healer_unlinked", "healer_offense_spent", "healer_utility_spent")

@@ -57,6 +57,7 @@ class Fight:
     mana_high: float | None = None  # Sensitivity when the first balance is on a paid cast.
     kills: tuple[float, ...] = ()  # Verified killing hits in enemy order. Empty keeps a fixed window.
     casts: tuple[Cast, ...] = ()
+    recovery: tuple[tuple[float, float], ...] = ()  # Observed increases in healer mana, in pull seconds.
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,7 @@ class _Battle:
         self.dealt: Counter[str] = Counter()
         self.off_tank = self.redirects = 0
         self.healer_attacks = self.unlinked = self.blocked = 0
+        self.recovered = 0.0
         self.healer_hits: set[str] = set()
         self.kill_times: dict[str, float] = {}
         self.extra_swings = 0
@@ -156,6 +158,9 @@ class _Battle:
         if self.clock:
             for when in self.clock.times():
                 self.schedule(Action(when, "free", self.healer, self.healer, 0))
+            for when, amount in fight.recovery:
+                if when <= end and amount > 0:
+                    self.schedule(Action(when, "mana", self.healer, self.healer, amount))
 
     def keep(self, event):
         if self.healer is None or event.src != self.healer:
@@ -321,6 +326,12 @@ class _Battle:
                 self.attack(e, rescue)
         if self.clock:
             alive = self.hp[self.healer] > 0
+            # Native successes show the balance before payment. Cap at the trial's own headroom.
+            if alive:
+                gain = sum(e.amount for e in group if e.kind == "mana")
+                applied = max(0, min(gain, self.fight.pool - self.clock.mana))
+                self.clock.mana += applied
+                self.recovered += applied
             for e in group:
                 if e.kind == "direct":
                     self.clock.finish(alive and self.hp[e.dst] > 0)
@@ -355,6 +366,7 @@ class _Battle:
         result = summary(members, len(self.kill_times), self.off_tank, self.clock.spent if self.clock else None)
         if self.clock:
             result.update(self.clock.metrics())
+            result["healer_recovered"] = self.recovered
         return dict(result, status=status, seconds=seconds, kill_times=[self.kill_times.get(k) for k in self.threat],
                     redirects=self.redirects, extra_swings=self.extra_swings,
                     healer_attacks=self.healer_attacks if self.fight.healer else None,
