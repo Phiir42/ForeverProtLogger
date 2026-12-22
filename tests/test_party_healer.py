@@ -73,6 +73,50 @@ class LogEvidence(unittest.TestCase):
         _, links = recorded(events, "healer", ["a", "b"], 0)
         self.assertEqual(links, {id(tick): 0})
 
+    def test_ticks_follow_native_order_at_a_same_target_refresh(self):
+        early, before = row(0, "SPELL_PERIODIC_DAMAGE"), row(3, "SPELL_PERIODIC_DAMAGE")
+        after = row(3, "SPELL_PERIODIC_MISSED")
+        events = native(early, row(0), before, row(3), after)
+        casts, links = recorded(events, "healer", ["a"], 0)
+        self.assertEqual(links, {id(before): 0, id(after): 1})
+        clock = Schedule(casts, 20)
+        for t in sorted(clock.times()):
+            clock.advance(t, True, {"a": 10})
+        self.assertTrue(clock.allowed(links[id(before)]))
+        self.assertFalse(clock.allowed(links[id(after)]))
+
+    def test_projectile_keeps_its_target_when_another_success_coincides(self):
+        for kind in ("RANGE_DAMAGE", "RANGE_MISSED", "SPELL_DAMAGE", "SPELL_MISSED"):
+            with self.subTest(kind=kind):
+                hit = row(2, kind)
+                events = native(row(0), row(2, dst="b"), hit)
+                casts, links = recorded(events, "healer", ["a", "b"], 0)
+                self.assertEqual(links[id(hit)], 0)
+                clock = Schedule(casts, 20)
+                for t in sorted(clock.times()):
+                    clock.advance(t, True, {"a": 10, "b": 10})
+                self.assertTrue(clock.allowed(links[id(hit)]))
+                self.assertFalse(clock.allowed(1))
+
+    def test_wand_shots_in_flight_at_the_same_target_land_once_in_order(self):
+        first, second = row(2, "RANGE_DAMAGE"), row(3, "RANGE_MISSED")
+        unrelated = row(2, "RANGE_DAMAGE", dst="b")
+        events = native(row(0), row(2), first, unrelated, second)
+        _, links = recorded(events, "healer", ["a", "b"], 0)
+        self.assertEqual(links, {id(first): 0, id(second): 1})
+
+    def test_direct_area_hits_can_both_precede_the_success(self):
+        hit, miss = row(0, "SPELL_DAMAGE"), row(0, "SPELL_MISSED", dst="b")
+        events = native(hit, miss, row(0))
+        _, links = recorded(events, "healer", ["a", "b"], 0)
+        self.assertEqual(links, {id(hit): 0, id(miss): 0})
+
+    def test_untargeted_area_application_updates_all_targets(self):
+        hit, tick = row(2, "SPELL_DAMAGE"), row(3, "SPELL_PERIODIC_DAMAGE")
+        events = native(row(0), hit, row(2, dst=""), tick)
+        _, links = recorded(events, "healer", ["a"], 0)
+        self.assertEqual(links, {id(hit): 1, id(tick): 1})
+
     def test_failed_or_stale_start_cannot_occupy_another_cast(self):
         events = native(row(0, "SPELL_CAST_START"), row(1, "SPELL_CAST_FAILED"), row(2),
                         row(4, "SPELL_CAST_START"), row(12))

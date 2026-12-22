@@ -1,5 +1,5 @@
 """Reconstruct one party healer's casts and share its time and mana with generated heals."""
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from math import isfinite
 from statistics import median
@@ -94,25 +94,42 @@ def _successes(rows, start):
 
 
 def _links(rows, enemies, successes):
-    # Effects can precede success in the log at the same timestamp. Match by spell and
-    # target, letting a single area spell own several hits. A periodic effect on one
-    # enemy survives a later application on another.
-    by_spell = defaultdict(list)
+    # Direct area effects can appear before their success at the same timestamp.
+    # A ranged hit or miss instead consumes one shot at that enemy. Arrival in
+    # launch order for several shots in flight to one enemy is a judgement.
+    shots: dict[tuple, deque[tuple[float, int]]] = defaultdict(deque)
+    direct, area = {}, {}
     for index, (e, _, _) in enumerate(successes):
         if e.spell_id:
-            by_spell[e.spell_id].append((index, e))
-    links = {}
+            shots[e.spell_id, e.dst].append((e.t, index))
+            direct[e.t, e.spell_id, e.dst if e.dst in enemies else None] = index
+            area[e.t, e.spell_id] = index
+
+    indices = {id(e): i for i, (e, _, _) in enumerate(successes)}
+    links, latest = {}, {}
     for e in rows:
-        if (not e.spell_id or e.dst not in enemies or not e.ev.startswith(("SPELL_", "RANGE_"))
-                or (e.ev not in log.DAMAGE_EVENTS and e.ev not in log.MISS_EVENTS)):
+        key = e.spell_id, e.dst
+        if e.ev == "SPELL_CAST_SUCCESS":
+            latest[key if e.dst in enemies else (e.spell_id, None)] = indices[id(e)]
             continue
-        for index, cast in reversed(by_spell[e.spell_id]):
-            if cast.t > e.t:
-                continue
-            secondary = cast.t == e.t and not e.ev.startswith("SPELL_PERIODIC_")
-            if cast.dst == e.dst or cast.dst not in enemies or secondary:
-                links[id(e)] = index
-                break
+        if not e.spell_id or e.dst not in enemies:
+            continue
+        if e.ev in ("RANGE_DAMAGE", "RANGE_MISSED"):
+            if shots[key] and shots[key][0][0] <= e.t:
+                links[id(e)] = shots[key].popleft()[1]
+            continue
+        if not e.ev.startswith("SPELL_") or (e.ev not in log.DAMAGE_EVENTS and e.ev not in log.MISS_EVENTS):
+            continue
+        # A tick preceding a refresh belongs to the prior application even when
+        # both share a timestamp. A pre-pull effect may have no visible cast.
+        origin = max(latest.get(key, -1), latest.get((e.spell_id, None), -1))
+        if not e.ev.startswith("SPELL_PERIODIC_"):
+            # Prefer the spell on this enemy over a coincident cast at another one.
+            origin = max(origin, direct.get((e.t, *key), -1), direct.get((e.t, e.spell_id, None), -1))
+            if origin < 0:
+                origin = area.get((e.t, e.spell_id), -1)
+        if origin >= 0:
+            links[id(e)] = origin
     return links
 
 
