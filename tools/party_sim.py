@@ -245,7 +245,7 @@ class _Record:
 
 def compare(fight):
     """Vary one tank decision on the same opportunities, repeating with earlier and later healer thresholds,
-    both unknown aura states and uncertain mana. The range covers these sensitivity cases only.
+    both unknown aura states, uncertain mana and the healer spending all its time healing.
     """
     fury = (True, False) if any(e.rates and e.rates[0] != e.rates[1] for e in fight.events) else (True,)
     timings = (.5, .25, .75) if fight.profile else (.5,)
@@ -253,8 +253,11 @@ def compare(fight):
     budgets = [fight.mana]
     if fight.mana_high is not None and fight.mana_high != fight.mana:
         budgets.append(fight.mana_high)
-    for active, timing, mana in product(fury, timings, budgets):
-        policy = Policy(fury=active, timing=timing)
+    # Removing every healer attack is an extreme sensitivity case. The central pair keeps them all.
+    offense = fight.profile and fight.healer and any(
+        e.src == fight.healer and e.kind in ("swing", "spell") for e in fight.events)
+    for active, timing, mana, replay in product(fury, timings, budgets, (True, False) if offense else (True,)):
+        policy = Policy(fury=active, timing=timing, replay_healer_attacks=replay)
         case = replace(fight, mana=mana)
         pairs.append((simulate(case, policy), simulate(case, replace(policy, rescue=True))))
     differences = [alt["group_damage"] - model["group_damage"] for model, alt in pairs]
@@ -312,7 +315,8 @@ def report(rows, details=False):
         lines += ["", f"Mean absolute error in modeled group damage was {error / len(paired):,.1f} HP per pull.",
                   "The alternative moves your next melee swing to an enemy targeting a teammate. "
                   "Its change in group damage is relative to the model. The range varies healer timing, "
-                  "uncertain opening mana and unknown Righteous Fury. It does not measure confidence.", "",
+                  "uncertain opening mana and unknown Righteous Fury. It also tests omitting all attacks by the "
+                  "modeled healer. It does not measure confidence.", "",
                   "| Pull | Changed swings | Change in group damage | Range |",
                   "|---|---:|---:|---:|"]
         for number, r in enumerate(rows, 1):
@@ -323,7 +327,8 @@ def report(rows, details=False):
                              f"{lo:+,.0f} to {hi:+,.0f} |")
     lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
               "Highest estimated threat takes each swing. A changed target keeps the original damage or miss. "
-              "The modeled healer spends its opening mana on direct heals and Renew. No regeneration, range, "
+              "Both main estimates keep the healer's recorded attacks. They can overlap a generated heal. "
+              "Only direct heals and Renew cost the healer time and mana in the model. No regeneration, range, "
               "taunts or other players' threat modifiers are modeled. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
         lines.append(f"- {warning} ({n} of {len(rows)})")

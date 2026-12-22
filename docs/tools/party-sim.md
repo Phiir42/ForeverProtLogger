@@ -30,9 +30,10 @@ The mean absolute error compares the model with the same logs that supplied its 
 agreement on those pulls. It cannot validate the alternative.
 
 The range shows the smallest and largest paired change across the fitted healer's early, median and late
-thresholds (25th, 50th and 75th percentiles), uncertain opening mana and both possibilities for unknown Righteous Fury. The
-central pair uses median thresholds and assumes the aura active until a known state. These choices are
-judgements. The range does not cover every uncertainty or give a probability.
+thresholds (25th, 50th and 75th percentiles), uncertain opening mana and both possibilities for unknown
+Righteous Fury. It also tests the extreme case where the modeled healer makes no attacks. The central pair
+keeps the healer's recorded attacks, uses median thresholds and assumes the aura active until a known state.
+These choices are judgements. The range does not cover every uncertainty or give a probability.
 
 ### What the log supplies
 
@@ -70,12 +71,17 @@ timing rules are judgements.
 
 The likely healer is the single other player who restored the most health to you. Ties, no effective
 healing on you or missing healer mana leave the simulation using recorded heals. With an identified
-healer and mana, generated casts replace that player's logged actions. The first mana reading estimates
+healer and mana, generated heals replace that player's recorded heals. The first mana reading estimates
 the opening budget. On a paid cast the [log configuration](../../config/constants.yaml) places that
 reading before payment and [recovery](../../pipeline/recovery.py) places it after. The range also tests
 adding back the cast cost up to the mana maximum. The log shows mana spent
 on all recorded casts. The model spends only on direct heals and Renew. It omits mana recovery,
-shields as separate casts, Prayer of Mending and the healer's attacks.
+shields as separate casts and Prayer of Mending.
+
+Both main estimates replay the healer's recorded attacks, including misses, with the same rules for
+damage, threat, targeting and death as other players. Their timing stays fixed and can overlap a
+generated heal. The model schedules no new attacks for the healer and charges no time or mana for the
+recorded ones. It can overstate how much healing the player could fit around those attacks.
 
 One healer chooses among all injured survivors, including itself. It projects recent damage over a cast
 using the [fitted healer](../../pipeline/healer_observations.py). It starts a direct heal on the player

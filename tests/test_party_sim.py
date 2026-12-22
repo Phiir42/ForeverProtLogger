@@ -68,6 +68,42 @@ class PartyBattle(unittest.TestCase):
         short = simulate(replace(pull, mana=19))
         self.assertEqual((short["healer_spent"], short["healer_left"]), (0, 19))
 
+    def test_generated_heals_replace_only_healing_and_keep_the_healers_attack_threat(self):
+        pull = fight(Action(0, "spell", "a", "tank", 60), Action(.25, "heal", "priest", "tank", 20),
+                     Action(.5, "spell", "priest", "a", 25), Action(1, "swing", "priest", "a", 10),
+                     Action(1.5, "swing", "a", "tank", 5), Action(2.5, "spell", "priest", "a", 65),
+                     Action(3, "spell", "priest", "a", 50), mana=20)
+        for row in party_sim.compare(pull)[:2]:
+            tank, priest, _ = row["members"]
+            self.assertEqual((tank["taken"], tank["healed"]), (60, 40))
+            self.assertEqual((priest["dealt"], priest["taken"], row["kills"]), (100, 5, 1))
+            self.assertEqual((row["healer_spent"], row["healer_left"]), (20, 0))
+        recorded = simulate(replace(pull, mana=None))
+        self.assertEqual(recorded["members"][0]["healed"], 20)
+        self.assertEqual(recorded["members"][1]["dealt"], 100)
+        self.assertIsNone(recorded["healer_spent"])
+
+    def test_healer_miss_engages_add_for_healing_threat(self):
+        pull = fight(Action(0, "swing", "tank", "a", 15), Action(.1, "spell", "a", "tank", 40),
+                     Action(.2, "swing", "priest", "b", 0), Action(2.2, "swing", "a", "tank", 10))
+        self.assertEqual(simulate(pull)["off_tank_swings"], 0)
+        self.assertEqual(simulate(replace(pull, events=pull.events[:2] + pull.events[3:]))["off_tank_swings"], 1)
+
+    def test_healer_death_cancels_recorded_attacks_and_generated_healing(self):
+        pull = fight(Action(0, "spell", "a", "tank", 60), Action(.5, "spell", "priest", "a", 10),
+                     Action(1, "swing", "priest", "a", 90), Action(1, "spell", "b", "priest", 100),
+                     Action(2, "spell", "priest", "b", 100))
+        row = simulate(pull)
+        self.assertEqual((row["members"][1]["dealt"], row["kills"], row["deaths"]), (10, 0, 1))
+        self.assertEqual((row["healer_spent"], row["members"][0]["healed"]), (0, 0))
+
+    def test_healing_only_sensitivity_keeps_recorded_attacks_in_both_main_trials(self):
+        pull = fight(Action(0, "spell", "priest", "a", 10), Action(1, "swing", "a", "tank", 5),
+                     Action(2, "swing", "tank", "b", 20), Action(3, "swing", "a", "tank", 20), mana=0)
+        model, alternative, limits = party_sim.compare(pull)
+        self.assertEqual((model["group_damage"], alternative["group_damage"]), (25, 5))
+        self.assertEqual(limits, [-20, 0])
+
     def test_caster_or_patient_death_cancels_direct_heal_and_no_resurrection(self):
         for who in ("priest", "tank"):
             with self.subTest(who=who):

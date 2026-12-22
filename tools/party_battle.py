@@ -56,6 +56,7 @@ class Policy:
     fury: bool = True
     # Judgement for the central trial and the two sensitivity trials, using the fitted threshold distribution.
     timing: float = .5
+    replay_healer_attacks: bool = True
 
 
 def labels(keys, tank, healer):
@@ -104,9 +105,12 @@ class _Battle:
         self.healer = fight.healer if fight.profile and fight.pool and fight.mana is not None else None
         self.mana = fight.mana
         for event in fight.events:
-            # A modeled healer spends its time healing instead of repeating its recorded casts.
-            if self.healer is None or event.src != self.healer:
-                self.schedule(event)
+            # Replace recorded healing once. Attack opportunities keep their recorded times even
+            # during a generated heal. Only generated heals use the modeled mana budget.
+            if self.healer is not None and event.src == self.healer:
+                if event.kind == "heal" or not policy.replay_healer_attacks:
+                    continue
+            self.schedule(event)
 
     def schedule(self, event):
         when = round(event.t, _PRECISION)
