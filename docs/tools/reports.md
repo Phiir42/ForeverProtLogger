@@ -285,7 +285,10 @@ the gear score margins. Each run's report is kept as `inputs\auto\after-run\<ses
 `after-run\rows\<session>_<dungeon>.json`. After each run every row file is measured again for each stat's error
 in Stamina equivalents (the method of [parser validation](../archive/validation/2026-12-15.md#whole-runs-predicted-before-they-were-played-15-december-2026))
 and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
-`encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
+`encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh. Beside it,
+`weight-error-ranges.json` says how far each error could move with other runs (`pipeline/error_ranges.py`): its 95%
+range when whole runs are drawn again with replacement, its range when any one run is left out, how often a redraw
+picks the other survival measure or has no samples, and the largest share one run and pull size contributes. No score reads it.
 
 Each report opens with the review the addon shows (`pipeline/run_review.py`): the pull where your health was
 lowest, with whether enemies attacked the healer in it, the share of the swings at you that came while Holy Shield

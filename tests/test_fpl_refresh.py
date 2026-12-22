@@ -475,7 +475,7 @@ class Refresh(unittest.TestCase):
                     raise fr.StepTimeout(name, log)
                 if name in failing:
                     return False
-                for flag in ("--out", "--report", "--addon-data"):
+                for flag in ("--out", "--report", "--addon-data", "--sampling-errors"):
                     if flag in args:
                         Path(args[args.index(flag) + 1]).write_text("built")
                 return True
@@ -495,6 +495,18 @@ class Refresh(unittest.TestCase):
             # a checkout without the candidate list skips the step
             self.assertTrue(fr.refresh("sv")[0])
             self.assertNotIn("gear_plan.py", ran)
+            # the sampling errors are diagnostics: kept with the build's files, never beside the game's tables
+            self.assertEqual((root / "auto" / "sampling-errors.json").read_text(), "built")
+            self.assertFalse((root / "inputs" / "sampling-errors.json").exists())
+            self.assertFalse((root / "addon" / "sampling-errors.json").exists())
+            # and a file that can't be replaced holds nothing back
+            (root / "auto" / "sampling-errors.json").unlink()
+            (root / "auto" / "sampling-errors.json").mkdir()
+            (root / "addon" / "ItemScoreData.lua").write_text("older")
+            done, log = fr.refresh("sv")
+            self.assertTrue(done)
+            self.assertIn("sampling-errors.json keeps its previous version", "\n".join(log))
+            self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
             self.assertFalse((root / "inputs" / "gear-plan.md").exists())
             items = root / fr.PLAN_ITEMS
             items.parent.mkdir(parents=True)

@@ -29,6 +29,14 @@ def drop(path: Path) -> None:
         pass
 
 
+def keep_report(report: Path, dest: Path, log: list[str]) -> None:
+    """Move a report no table depends on beside the tables. One that can't be moved must not hold them back."""
+    try:
+        replace(report, dest / report.name)
+    except OSError as exc:
+        log.append(f"{report.name} keeps its previous version: {exc}")
+
+
 def addon_dir(sv: str | Path) -> Path:
     """The installed addon beside the save file: <game>/WTF/Account/<account>/SavedVariables/<file> ->
     <game>/Interface/AddOns/ForeverProtLogger."""

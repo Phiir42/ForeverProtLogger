@@ -8,6 +8,78 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Sampling errors of a build and the Stamina measurement, 22 December 2026
+
+What was measured. `pipeline/sampling_errors.py` recalculates a build's stat values without one block of runs or one
+fight shape at a time. The checks below ask whether its errors match the spread of real repeated builds, whether it
+leaves the tables unchanged, and what more precision would change. Level 54 means the planned character of
+snapshot 314 (5,597 health); level 51 is the public fixture.
+
+The errors against real repeats. On level 51 the ratio of the estimated error to the actual spread over 5 seed sets has
+a median of 0.93 for single stat values. Leaving the shared Stamina measurement out, as if every stat value were
+independent, changes an item score's error by a factor of 0.47 to 1.44 (10th to 90th percentile of 389 listed items
+at level 54, median 0.90), so the shared measurement can both widen and cancel a score's error.
+
+Unchanged tables. On the same level 54 inputs, master 48a354e and 75bb638 wrote byte-identical item scores, stat
+measurements, rotation table and rotation report, and so did builds with and without the diagnostics.
+
+Cost of the diagnostics on the desktop, 8 workers, two builds each, alternating: 176.7 s without and 186.3 s with. The two
+builds without differ by 10.6 s, so the 9.6 s is not separable from noise. The main process uses 16 MB more in both pairs
+(374 MB against 358 MB). The file is 174 KB.
+
+The Stamina measurement at level 54, from 24 blocks of 960 runs in each band, before and after the planned character's
+Kings and Fortitude (#480). The spread is one standard deviation between blocks; with 24 blocks it is itself
+known to about 15%, so the changes between the two characters are within noise.
+
+| | 1 attacker | 2-4 attackers | 5+ attackers | Single boss |
+|---|---:|---:|---:|---:|
+| Deaths per 960 runs, before and after | 0, 0 | 0.1, 0 | 4.7, 1.9 | 8.3, 3.4 |
+| Spread, before and after | 7.7%, 10.8% | 12.9%, 8.8% | 17.9%, 19.3% | 20.0%, 17.6% |
+| Share of the variance from deaths, after | 0 | 0 | 50% | 68% |
+| Spread after, deaths left out | 10.8% | 8.8% | 13.7% | 13.0% |
+| Spread after, four times the runs | 4.4% | 5.4% | 10.6% | 7.5% |
+
+Death share means the covariance of the death term with the whole value, so it can include what deaths share with lowest
+health. Level 51 has almost no deaths on the planned character and does not show this. Smoothing the death
+rate over the existing runs leaves 16% on 5+ attackers and single bosses.
+
+What an exact Stamina value would change at level 54. Eight builds with different seeds, each compared with the mean of
+the eight, which includes the build itself, so the counts are probably somewhat low:
+
+| Wrong per build | Now | Near-exact Stamina |
+|---|---:|---:|
+| Owned verdicts (6), best survival, threat and mana sets (24) | 0 | 0 |
+| Best damage set (8 profiles) | 0.9 | 0.9 |
+| Mana set eligibility (40) | 0.1 | 0.1 |
+| Sign of an owned item's score (16) | 0.2 | 0.2 |
+| Owned item beyond its margin (16) | 0.8 | 0.4 |
+| Sign on the upgrade list (395) | 20.2 | 16.5 |
+
+The aura choice at 4 runs a pull. Devotion's survival cost is 6.2%, 4.6%, 3.2% and 2.9% below Retribution's (1
+attacker, 2-4, 5+, boss; 36, 123, 142 and 39 pulls, 160 runs each). The shipped rule keeps an aura whose
+cost is within two standard errors, taken as if the two auras did not share random rolls. At 4 runs a pull that picks
+Devotion in 0, 35, 26 and 0 of 40 repeats; at 40 runs a pull it picks Devotion in all 4 repeats of every band. The
+effect of either aura on the rest of the group is not simulated.
+
+Ways to estimate the stored stat errors (`weight-errors.json`), on 12 dungeon runs with 40 groups of pulls, 19 of them
+with 5 or more pulls. The estimate leaves one run out, and coverage is the share of that run's groups with 5 or more
+pulls that fall within one error; 68% is the target if errors are normal. One group moves a share by 5 points. Errors in
+brackets are the middle 95% when whole runs are drawn again. The measure is lowest health.
+
+| | Current | At least 5 pulls | Weight by pulls, up to 10 |
+|---|---:|---:|---:|
+| Armor | 0.64 (0.21-0.77), 95% | 0.30 (0.18-0.40), 58% | 0.42 (0.22-0.55), 79% |
+| Block value | 0.40 (0.21-0.55), 84% | 0.26 (0.10-0.43), 58% | 0.31 (0.20-0.45), 63% |
+| Defense | 0.47 (0.18-0.56), 89% | 0.34 (0.20-0.40), 74% | 0.34 (0.19-0.44), 74% |
+| Dodge | 0.33 (0-0.43), 58% | 0.17 (0-0.37), 26% | 0.21 (0-0.36), 37% |
+| Hit | 1.14 (0-2.60), 79% | 1.45 (0-1.54), 79% | 1.29 (0-1.57), 79% |
+
+No estimator is best for every stat. A minimum of 5 pulls leaves 2 groups with 1 attacker and 3 on single bosses. In
+groups below 5 pulls the prediction is lower than the run's own value for Armor, Block value, Defense and Dodge
+(22-28% lower against at most 3% in larger groups), so leaving them out also removes a consistent difference, not only noise.
+For Strength and Attack power the current estimate is 0 on one of the two measures, because a change of seed moves
+the values more than the prediction misses them.
+
 ## The planned character's Kings and Fortitude, 22 December 2026
 
 Fault. Scores and advice used the snapshot with only your own buffs. A snapshot saved without your Blessing of Kings
