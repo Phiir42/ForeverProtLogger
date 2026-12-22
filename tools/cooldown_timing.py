@@ -20,8 +20,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from pipeline import combatlog_lines as log, cooldown_runs as cr
+from pipeline import combatlog_lines as log, cooldown_runs as cr, survival_cost
 from pipeline.pull_bands import ABOVE, LEVEL_SCALE
+from pipeline.rotation_cumulative import LEVEL_GAP
 
 
 class Point(NamedTuple):
@@ -56,15 +57,59 @@ class Visit:
     points: list[Point]
 
 
+def _target(run, pull, t):
+    """Lock the choice to the last enemy hit in this pull without a death seen by t."""
+    selected, when = [], -math.inf
+    for g in pull.enemies:
+        u = run.units[g]
+        if u.died is not None and u.died <= t:
+            continue
+        last = bisect.bisect_right(u.target_of_me, t) - 1
+        if last >= 0 and u.target_of_me[last] >= pull.start and u.target_of_me[last] > when:
+            selected, when = [g], u.target_of_me[last]
+    return replace(pull, enemies=selected)
+
+
+def _outcome_run(run, pull, shape, t):
+    """Keep observed hits out of the avoided damage and the lowest-health gain."""
+    if shape.kind == "defensive":
+        after = [s for s in run.me.to_me if t < s[0] <= t + shape.lasts]
+        return replace(run, me=replace(run.me, to_me=after))
+    me = run.me
+    if shape.kind == "area":
+        # Future movement can change which enemies stay in the cloud but cannot move its centre.
+        spot = cr.before(me.pos, t)
+        me = replace(me, pos=[spot] if spot else [])
+
+    def at_risk(hits):
+        # Keep the timestamps used by end_of even for a mob with no later hits. The first tick is the
+        # earliest that killing it sooner could prevent a hit.
+        return [(s, amount if s >= t + shape.every else 0) for s, amount in hits]
+
+    units = {}
+    for g in pull.enemies:
+        u = run.units[g]
+        units[g] = replace(u, to_me=at_risk(u.to_me), to_group=at_risk(u.to_group))
+    return replace(run, me=me, units=units)
+
+
 def _points(run, shape, joined, bosses):
-    for t, index, _, _, *outcomes in cr.steps(run, shape):
-        pull = run.pulls[index]
-        # The log can place an enemy nearby before it joins the fight. Membership in the finished pull would
-        # give away a later add or boss even when its first hit was still to come.
-        seen = [g for g in pull.enemies if joined[pull.start, g] <= t]
-        boss = any(log.npc_id(g) in bosses for g in seen)
-        estimate = cr.estimate(shape, run, replace(pull, enemies=seen), t)
-        yield Point(t - run.pulls[0].start, index, boss, estimate, *outcomes)
+    # Use the same recorded windows as cooldown_runs.steps. Only the outcome can see later events.
+    for index, pull in enumerate(run.pulls):
+        for moment in range(_us(pull.start), _us(pull.end) + 1, _us(cr.STEP_S)):
+            t = moment / 1_000_000
+            seen = [g for g in pull.enemies if joined[pull.start, g] <= t]
+            boss = any(log.npc_id(g) in bosses for g in seen)
+            visible = replace(pull, enemies=seen)
+            if shape.kind == "target":
+                visible = _target(run, visible, t)
+            estimate = cr.estimate(shape, run, visible, t)
+            actual = visible if shape.kind == "target" else pull
+            outcome = _outcome_run(run, actual, shape, t)
+            damage, avoided = cr.realized(shape, outcome, actual, t)
+            cost = cr.full(shape, outcome, actual, t, avoided)
+            rate = survival_cost.TAKEN_RATE / cr.max_health(run, t)
+            yield Point(t - run.pulls[0].start, index, boss, estimate, damage, avoided, cost[0], rate, cost[1:])
 
 
 def read(path, player, bosses, shape, min_pulls):
@@ -139,7 +184,9 @@ def _weights(visits):
     latest = max(v.level for v in visits)
     for visit in visits:
         reached = max(reached, visit.level)
-        yield visit, math.exp((reached - latest) / LEVEL_SCALE)
+        # Apply the cumulative cutoff to a whole visit so dropping individual pulls cannot create free uses.
+        if visit.level + LEVEL_GAP >= reached:
+            yield visit, math.exp((reached - latest) / LEVEL_SCALE)
 
 
 def _band(boss, estimate):
@@ -221,7 +268,8 @@ def evaluate(visits, cooldown):
         plans = {name: [slot[4] for slot in plan] for name, plan in chosen.items()}
         missed = [s for s in best if s not in uses]
         blocked = sum(any(u[0] < s[0] < u[0] + cd for u in uses) for s in missed)
-        yield Result(visit, len(prior), forecast.thresholds, plans, forecasts, len(missed) - blocked, blocked)
+        yield Result(visit, len(forecast.futures), forecast.thresholds, plans, forecasts,
+                     len(missed) - blocked, blocked)
 
 
 def _change(results, left, right):
@@ -248,8 +296,12 @@ def report(visits, shape):
     lines = [f"# When to spend {shape.name}", "", f"{len(visits)} visit{'s' if len(visits) != 1 else ''} "
              f"with maximum health, {len(rows)} evaluated visit{'s' if len(rows) != 1 else ''} "
              f"with {pulls} pull{'s' if pulls != 1 else ''}. "
-             "Training uses only earlier completed visits with enemy levels, weighted toward the highest level "
-             "reached by then.", ""]
+             "Training uses earlier completed visits with enemy levels, weighted toward the highest level "
+             f"reached by then. The {LEVEL_GAP}-level cutoff applies to whole visits by median enemy level.",
+             "",
+             "Opportunities run from the first through the last recorded exchange of each pull. "
+             "Estimates count only enemies seen fighting by then. Later events score the chosen target or cast "
+             "position. Damage already taken cannot be avoided.", ""]
     if not rows:
         return "\n".join(lines + ["No visit has eligible earlier history."])
     lines += [
@@ -261,8 +313,8 @@ def report(visits, shape):
         "All plans require a positive estimate. The boss habit spends on first opportunity after boss contact. "
         "Threshold fits separate boss and trash cutoffs on earlier visits. Only hindsight sees future outcomes. "
         "Score is the full survival cost saved in healer mana pools plus the damage tie-break from cooldown_runs. "
-        "Damage also estimates "
-        "threat. Differences show two paired standard errors over visits when at least two are available.",
+        "Damage also estimates threat. Differences show two paired standard errors over visits when at least two "
+        "are available.",
         "",
         "| Policy | Uses | On bosses | Damage | Damage avoided | Score | vs boss | vs threshold | Gap to hindsight |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",

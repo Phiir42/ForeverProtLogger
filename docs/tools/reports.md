@@ -580,9 +580,16 @@ as JSON, the source of `model/item_effects.USE_POLICY`. Results:
 
 `python -m tools.cooldown_timing` compares the boss habit, a fitted threshold, a rule that prices later uses and
 the best schedule in hindsight. It reads the same combat logs and uses the full survival cost from
-`cooldown_runs.py`. Each plan starts ready and considers the same two-second steps with a positive estimate.
-Only enemies that have joined the fight count toward that estimate or identify a boss. Positions come from the
-log. The report makes no change to advice or scores.
+`cooldown_runs.py`. Each plan starts ready. Opportunities depend on the recorded fight windows. As in
+`cooldown_runs.steps`, the two-second steps start at a pull's first exchange and stop at its last. All plans
+require a positive estimate. Only enemies seen fighting by that step count toward the estimate or identify a boss.
+The report makes no change to advice or scores.
+
+A defensive use can respond to a hit at that step and prevent damage only after it. A single-target use stays
+on the last enemy you hit in the pull that you had not seen die. A cloud stays at your last observed position.
+Later movement and deaths determine which ticks land. The estimate of damage avoided by killing an enemy sooner
+uses only hits from the first possible tick onward in the recorded damage rates. It still assumes the group's
+other actions and healing stay as recorded.
 
 The timing rule compares two quantities in healer mana pools.
 
@@ -599,8 +606,10 @@ while the rule was waiting.
 The comparison needs maximum health within each visit. Training also needs an enemy level and leaves room after
 the last hit for death and position samples. Visits use the log timestamps. Both fits weight history by
 `exp(-levels behind / LEVEL_SCALE)` from the cumulative model. The level reached is the highest median enemy
-level of any completed visit so far plus `ABOVE`. Differences show sampling error across the same evaluated visits.
-They do not measure error in the simulated effects.
+level of any completed visit so far plus `ABOVE`. The cumulative model filters individual pulls. This study
+keeps a schedule intact by dropping a whole training visit when its median enemy level falls more than
+`LEVEL_GAP` below the highest previous median. Such visits still count in the evaluation. Differences show
+sampling error across the same evaluated visits. They do not measure error in the simulated effects.
 
 Use `--shape` for any one name in `cooldown_runs.SHAPES` (default `cloud`), `--player` for the character (Phiir)
 and `--min-pulls` for the shortest visit to include (8 pulls). The report prints unless you give `--out`.

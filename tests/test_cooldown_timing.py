@@ -9,6 +9,7 @@ from pathlib import Path
 import checkout_paths  # noqa: F401
 from pipeline import cooldown_runs as cr
 from pipeline.pull_bands import LEVEL_SCALE
+from pipeline.rotation_cumulative import LEVEL_GAP
 from tests import test_cooldown_runs as logs
 from tools import cooldown_timing as ct
 
@@ -94,6 +95,14 @@ class Timing(unittest.TestCase):
         self.assertAlmostEqual(cost, (9 + math.e * 2) / (1 + math.e))
         self.assertIsNone(forecast.values(0, True, 280))
 
+    def test_later_low_visits_still_get_scored_but_do_not_train_past_the_level_gap(self):
+        at_limit = visit(2, [point(0, 7)], 40 - LEVEL_GAP)
+        below = visit(3, [point(0, 400)], 40 - LEVEL_GAP - 1)
+        later = visit(4, [point(0, 1)])
+        results = list(ct.evaluate([self.train, at_limit, below, later], 10))
+        self.assertEqual([r.prior for r in results], [1, 2, 2])
+        self.assertEqual(results[-1].forecasts[0][0], (1 + 1 + 7) / 3)
+
     def test_report_pairs_the_same_visits_and_distinguishes_unknown_error(self):
         self.assertIn("No visit", ct.report([self.train], cr.CLOUD))
         text = ct.report([self.train, self.trial], cr.Shape("test", "defensive", 10, 1))
@@ -128,6 +137,48 @@ class Read(unittest.TestCase):
         self.assertEqual([p.boss for p in b.points], [False, False, True])
         self.assertEqual([p.estimate for p in a.points], [p.estimate for p in b.points[:2]])
         self.assertGreater(a.points[-1].estimate, 0)
+
+    def test_defensive_starts_after_the_damage_that_prompted_it(self):
+        lines = [logs.zone(0), logs.hit_me(1, logs.BOSS, 1, 100), logs.i_hit(1.1, logs.BOSS)]
+        later = [logs.hit_me(2, logs.BOSS, 1, 40), logs.hit_me(21, logs.BOSS, 1, 10),
+                 logs.hit_me(21.001, logs.BOSS, 1, 90)]
+        shape = cr.SHAPES["defensive"]
+        early, = ct.read(self.write("early", lines), "Phiir", {5710}, shape, 1)
+        full, = ct.read(self.write("both", lines + later), "Phiir", {5710}, shape, 1)
+        self.assertGreater(early.points[0].estimate, 0)
+        self.assertEqual(early.points[0].estimate, full.points[0].estimate)
+        self.assertEqual((early.points[0].survival, early.points[0].full), (0, 0))
+        self.assertEqual(full.points[0].survival, (40 + 10) * shape.amount)
+
+    def test_target_stays_on_the_last_enemy_hit_even_if_another_lives_longer(self):
+        lines = [logs.zone(0), logs.hit_me(1, logs.ADD, 1), logs.i_hit(1.1, logs.ADD),
+                 logs.hit_me(2, logs.BOSS, 1), logs.i_hit(3, logs.BOSS)]
+        shape = cr.SHAPES["target"]
+        for later, ticks in [([], 0), ([logs.hit_me(5, logs.BOSS, 1)], 1)]:
+            after = [*later, logs.hit_me(5, logs.ADD, 1), logs.hit_me(7, logs.ADD, 1)]
+            visit, = ct.read(self.write("targets", lines + after), "Phiir", {5710}, shape, 1)
+            at_three = visit.points[1]
+            self.assertGreater(at_three.estimate, 0)
+            self.assertEqual(at_three.damage, ticks * shape.amount)
+            if not ticks:
+                self.assertEqual((at_three.survival, at_three.full), (0, 0))
+
+    def test_cloud_stays_at_the_position_observed_at_the_time_of_use(self):
+        lines = [logs.zone(0), logs.hit_me(1, logs.ADD, 1), logs.i_hit(1.1, logs.ADD), logs.hit_me(3, logs.ADD, 1)]
+        for x in (0, 30):
+            later = [logs.i_hit(3.1, logs.ADD, me_x=x), logs.hit_me(5, logs.ADD, 1)]
+            visit, = ct.read(self.write("cloud", lines + later), "Phiir", set(), cr.CLOUD, 1)
+            self.assertGreater(visit.points[1].estimate, 0)
+            self.assertEqual(visit.points[1].damage, cr.CLOUD.amount)
+
+    def test_damage_cannot_save_health_already_lost(self):
+        lines = [logs.zone(0), logs.hit_me(1, logs.ADD, 1), logs.i_hit(1.1, logs.ADD),
+                 logs.hit_me(3, logs.ADD, 1), logs.i_hit(5, logs.ADD)]
+        for name in ("cloud", "target"):
+            visit, = ct.read(self.write(name, lines), "Phiir", set(), cr.SHAPES[name], 1)
+            at_three = visit.points[1]
+            self.assertGreater(at_three.damage, 0)
+            self.assertEqual((at_three.survival, at_three.full), (0, 0))
 
     def test_missing_health_cannot_borrow_from_a_later_visit(self):
         lines = [logs.zone(0), logs.hit_me(1, logs.ADD, 1), logs.hit_me(20, logs.OTHER_VISIT, 1),
