@@ -15,6 +15,9 @@
   its own folder (`pipeline/destinations.py`). The watcher and the report scripts read the game folder set in
   `config/local.yaml`; they used the default one, while the service copied the addon to the configured one.
 - `compute: {workers: N}` in `config/local.yaml` limits the worker processes on that PC.
+- Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
+  longer brings larger heals, which had raised Stamina's measured value by 8% against one attacker and by about two
+  thirds against five or more and on single bosses. Other stats and effects score higher against Stamina there.
 
 ## 2026-12-21
 

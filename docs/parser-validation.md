@@ -8,6 +8,58 @@ with its sample and the command that produced it. Once its result is entered in
 [config/facts.yaml](../config/facts.yaml), move the section to the [archive](archive/README.md) and list it in the index below.
 The register holds the current values; the archived records are the history behind them.
 
+## Heal size when a candidate changes maximum health, 22 December 2026
+
+Fault. The group healer's heals are shares of maximum health. `live_encounters.healed` gave the healer no reference,
+so a trial with 10 more Stamina also got heals about 3.5% larger. That trial is the unit every measured gear score is
+divided by. The held-out stat steps, talent builds, the Wisdom gear table and the replay's health override had the
+same fault. `gear_trials.compare` and the carried Ogre Dominance stacks already kept the worn size.
+
+Rule. Heals are sized for the worn sheet's maximum health (`pull_healer.sized_for`). When she heals follows the share
+missing of the candidate's own health. Touch of the Grave, Lay on Hands and Templar's Bulwark still follow the
+candidate's health, and so does the party damage term of the survival cost, which this change leaves as it was.
+
+What the logs show. The fixed size is an assumption the logs support without proving it. Within one log, healer, spell
+and rank, with maximum health varying by 5% or more, direct heals without crits grew as maximum health to the power
+0.19 +/- 0.09 (2,311 heals, 48 logs, 7 November to 20 December): 0.19 +/- 0.10 up to 13 December and 0.21 +/- 0.03 on
+257 heals of 4 later logs, too few logs for that error to be trusted. Heal over time ticks gave 0.15 +/- 0.12, Prayer
+of Mending -0.02 +/- 0.03 (360 heals) and missing health when the heal lands 0.77 +/- 0.37. A heal that scaled with
+your health would give 1. The variation comes from buffs, not gear swaps, so a small growth stays possible.
+
+Calibration. Over the main healer's logs the median direct heal went from 300 health at 979 maximum health (level 20)
+to 1,759 at 6,137 (level 48), and its share stayed between 0.22 and 0.36, because her level and spell ranks rose with
+your health. The model's median direct heal is 0.284 of maximum health and its Renew 0.145; the casts of 16 to 19
+December gave 0.274 (32 heals) and 0.147. Prayer of Mending reads 0.0605 against 0.082. The export's sheet has less
+health (4,682) than those pulls (about 6,100), so in health points the planned heals are about 25% smaller than the
+logged ones. That difference existed before and is unchanged; no recent pull was near 4,682 to test it.
+
+Effect on Stamina's value, snapshot 314 (level 54, five seed sets of 40 runs on 24 pull shapes), growing heals over
+fixed heals, 95% range over pulls: 1 attacker 1.08 (1.03 to 1.14), 2-4 attackers 1.36 (1.27 to 1.44), 5+ attackers
+1.66 (1.48 to 1.86), single boss 1.67 (1.48 to 1.94). No band fell to zero or lost its measurement. 34,560 runs with
+unchanged health were identical in every result field.
+
+Step size. 60 measurements of 40 runs per step with fixed heals, percent difference from the 10-point step (two
+standard errors) and the spread of one measurement:
+
+| Band | 10 | 20 | 30 | 40 |
+|---|---|---|---|---|
+| 1 attacker | spread 7.4% | -1.4 +/- 1.6, 5.4% | -2.5 +/- 1.9, 4.2% | -4.2 +/- 1.9, 3.9% |
+| 2-4 attackers | spread 12.1% | +0.1 +/- 2.2, 7.6% | -0.5 +/- 2.6, 6.2% | -2.0 +/- 2.7, 5.1% |
+| 5+ attackers | spread 21.1% | -5.7 +/- 4.5, 14.3% | -8.3 +/- 4.5, 10.4% | -9.7 +/- 4.9, 7.4% |
+| Single boss | spread 19.3% | -1.8 +/- 3.8, 12.7% | -3.9 +/- 4.3, 10.0% | -6.9 +/- 4.2, 8.6% |
+
+A larger step is steadier but reads Stamina low, by a different amount in each band. An error in the unit raises every
+other stat's score by the same share on every build, so the step stays at 10. Four times the runs at step 10 had about
+the error of step 30 without the bias (15 estimates a band); that is not adopted here.
+
+Stat error margins. The errors behind `weight-errors.json` were recomputed on its 12 runs with growing and with fixed
+heals. Resampling the runs, every stat's change includes zero, and other seeds move most stats by more (Dodge 0.77
+against 0.45, Attack power 0.30 against 0.19). The stored errors stay. How far they depend on the seeds is a separate
+weakness of the method.
+
+The accuracy benchmark is unchanged in every score, because it never changes maximum health; it can't detect this
+fault. `tests/test_candidate_health.py` covers it.
+
 ## Recovery records, paired delivery and drink attribution, 21 December 2026
 
 Three faults in the first recovery release (master 1442105), each shown on that revision before the fix. A paired

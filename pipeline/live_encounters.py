@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
+from model.pull_healer import sized_for
 from pipeline import dungeon_tips
 from pipeline import enemy_lifetimes
 from pipeline import healer_observations
@@ -695,10 +696,13 @@ def swap_seconds(rows, picked, swapped):
     return round(cost * best["seconds"] / gain, 1)
 
 
-def healed(case):
-    """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
+def healed(case, worn_hp=None):
+    """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer). Her heals are sized for
+    worn_hp, the case's own maximum health by default, and keep that size when a trial changes the sheet's health.
+    Pass the worn sheet's health when the case is already a changed sheet."""
     sheet, enc, start = case
-    return sheet, replace(enc, healer=healer_observations.GROUP_HEALER, top_threat_share=TOP_THREAT_SHARE), start
+    healer = sized_for(healer_observations.GROUP_HEALER, worn_hp or sheet.char["HP"])
+    return sheet, replace(enc, healer=healer, top_threat_share=TOP_THREAT_SHARE), start
 
 
 def finite_setup(ch, weighted, band):

@@ -3,6 +3,7 @@ from dataclasses import replace
 import re
 
 from model import pull_sim as ps
+from model.pull_healer import sized_for
 from pipeline import talent_tree as tt
 
 HOJ = "Improved Hammer of Justice"
@@ -139,7 +140,9 @@ class TalentEffects:
         return {n: ranks[n] - r0[n] for n in ranks if ranks[n] != r0.get(n, 0)}
 
     def build_case(self, sheet, enc, ranks, stamina=0.0):
-        """(sheet, encounter) for one pull with the ranks' effects, against the saved ranks'."""
+        """(sheet, encounter) for one pull with the ranks' effects, against the saved ranks'. The healer's heals keep
+        the size they have on the given sheet."""
+        enc = replace(enc, healer=sized_for(enc.healer, sheet.char["HP"]))
         ctx, per, r0 = self.ctx, self.ctx.per, self.ctx.saved
         diff = self.changed(ranks)
         char = sheet_char(ctx, sheet.char, ranks) if diff else dict(sheet.char)
