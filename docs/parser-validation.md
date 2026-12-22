@@ -27,19 +27,30 @@ runs again), and what 620 armor would have kept off them:
 An enemy's swing took 60.1 +/- 1.7% of its hit before armor from another player and 24.5 +/- 1.7% from Chris, avoided
 swings included (58.0% and 21.1% since 14 December).
 
+Enemies' direct physical abilities on Chris in the same pulls, before his 6,638 armor and in the same hits, and what
+620 armor would have kept off him. They fell by half or more, so the comparison uses the later values and takes the
+distance to the whole sample as their error:
+
+| Enemies | Abilities | Saved a pull | Abilities since 14 December | Saved |
+|---|---:|---:|---:|---:|
+| 1 | 0.15 +/- 0.15 | 0.9 +/- 0.6 | 0.03 | 0.2 |
+| 2 to 4 | 3.33 +/- 1.16 | 20 +/- 6 | 1.32 | 9 |
+| 5 or more | 7.79 +/- 2.65 | 36 +/- 12 | 3.13 | 15 |
+| Boss | 2.12 +/- 1.00 | 18 +/- 7 | 1.10 | 12 |
+
 Devotion Aura's survival cost below Retribution Aura's on the planned level 54 character of snapshot 314 (5,597 health,
 620 armor), 160 paired trials a pull, with one standard error from the rolls and one from the measured effects. "None
 of the four" uses 40 trials:
 
 | Enemies | Pulls | Lead | Rolls | Effects | Without its armor on the others | None of the four | Net threat | Damage |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 36 | 8.2% | 0.2 | 0.3 | 7.3% | 6.4% | -3.4% | -3.0% |
-| 2 to 4 | 123 | 6.7% | 0.1 | 0.6 | 5.4% | 4.3% | -6.9% | -6.2% |
-| 5 or more | 142 | 5.2% | 0.1 | 1.1 | 3.7% | 3.2% | -9.2% | -7.9% |
+| 1 | 36 | 8.1% | 0.2 | 0.3 | 7.2% | 6.4% | -3.4% | -3.0% |
+| 2 to 4 | 123 | 6.4% | 0.1 | 0.6 | 5.1% | 4.3% | -6.9% | -6.2% |
+| 5 or more | 142 | 5.1% | 0.1 | 1.2 | 3.7% | 3.2% | -9.2% | -7.9% |
 | Boss | 39 | 4.3% | 0.2 | 0.5 | 3.4% | 2.5% | -6.4% | -5.4% |
 
 The tie boundary is 2% or two standard errors of the effects, whichever is larger. The check picked Devotion in 40 of 40
-repeats with other rolls in every row, at 4 trials a pull in 137 of the 160 and never more than 32. The repeats say nothing about the effects' own
+repeats with other rolls in every row, at 4 trials a pull in 139 of the 160 and once at the limit of 64. The repeats say nothing about the effects' own
 error. A saving of nothing on the others would still leave every row past 2%. Not modeled: deaths of other members (all
 3 to 5 in these runs came in one pull, too few for a rate), and the group's changed targeting under another aura.
 
