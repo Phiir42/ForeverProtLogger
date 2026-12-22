@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-22
+
+- Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
+  longer brings larger heals, which had raised Stamina's measured value by 8% against one attacker and by about two
+  thirds against five or more and on single bosses. Other stats and effects score higher against Stamina there.
+
 ## 2026-12-21
 
 - `tools/review.sh` reviews Codex's pull requests with Claude Opus 5.6 at medium effort.
