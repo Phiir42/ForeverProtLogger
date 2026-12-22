@@ -10,6 +10,7 @@ import traceback
 
 from model import model_modes
 from pipeline.generated import write_atomic
+from pipeline import error_ranges
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import weight_error_file
@@ -295,9 +296,14 @@ def weight_errors(runs):
     the own-pull value. Survival by lowest health first; a stat whose error is inside the seed noise there takes
     survival by damage taken (holdout_runs.stat_effects). Same method as docs/parser-validation.md "Whole runs
     predicted before they were played"."""
-    out = {}
     pairs: dict[tuple[int, str, str], list[tuple[float, float]]] = {}
     _weight_pairs(runs, pairs)
+    return errors_from(pairs)
+
+
+def errors_from(pairs):
+    """weight_errors from collected _weight_pairs."""
+    out = {}
     for name in sorted({k[1] for k in pairs}):
         for i, label in ((0, "lowest health"), (1, "damage taken")):
             level = pairs.get((i, name, "level"))
@@ -311,6 +317,16 @@ def weight_errors(runs):
                 out[name] = dict(error=round(corrected / own_rms, 2), samples=len(level), measure=label)
                 break
     return out
+
+
+def weight_error_ranges(runs):
+    """error_ranges.ranges of weight_errors over whole runs."""
+    by_run = []
+    for run in runs:
+        pairs: dict[tuple[int, str, str], list[tuple[float, float]]] = {}
+        _weight_pairs([run], pairs)
+        by_run.append(pairs)
+    return error_ranges.ranges(by_run, errors_from)
 
 
 def write_weight_errors(work=WORK):
@@ -329,6 +345,8 @@ def write_weight_errors(work=WORK):
     new = dict(runs=len(runs), by="survival by lowest health, else by damage taken", stats=stats,
                written=dt.datetime.now().isoformat(timespec="seconds"))
     write_atomic(path, json.dumps(new, indent=1))
+    # How far the table could move with other runs. Diagnostics only: no score reads this file.
+    write_atomic(work / "weight-error-ranges.json", json.dumps(weight_error_ranges(runs), indent=1))
     return new, previous
 
 

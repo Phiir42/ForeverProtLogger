@@ -13,6 +13,7 @@ from pipeline.kit_spells import (  # noqa: F401  (le.exorcism_spell etc. stay re
 )
 from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
+from pipeline import sampling_errors
 from pipeline import sim_pool
 
 ps, rt = replay.ps, replay.theory
@@ -110,9 +111,9 @@ def recorded_tiebreak(cases, keys, mana_value, seed):
         rows[i].update(tiebreak_cost=cost, tiebreak_cost_se=cost_se, tiebreak_gain=gain, tiebreak_gain_se=gain_se)
         if cost < -2 * cost_se or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0):
             winners.append((cost < -2 * cost_se, -cost if cost < -2 * cost_se else 0., gain, i))
-    if not winners:
-        return keys[0], rows
-    return keys[max(winners)[3]], rows
+    chosen = keys[max(winners)[3]] if winners else keys[0]
+    sampling_errors.compare("order tiebreak", keys, rows, chosen, blocks)
+    return chosen, rows
 
 
 def survival_only_reversal(rows, safe, top):
@@ -159,6 +160,16 @@ def healer_runs(cases, policy, seed, runs=2, scale=1.0):
 MIN_PULL_SECONDS = ps.AURA_GCD
 
 
+def _outcomes(results, sheet, enc, start):
+    """Each run's sampling_errors.FIELDS, as measure() sums them. The cost is None without a healer or a tracked
+    health."""
+    costs = survival_costs(results, enc, sheet.char["HP"]) or [None] * len(results)
+    return [(r.taken["melee"] + r.taken["other"],
+             max(MIN_PULL_SECONDS, enemy_lifetimes.comparison_seconds(r, enc) + r.counts.get("before_cast", 0.0)),
+             r.threat, start.mana - r.mana_end, sum(r.damage_by_source.values()), cost)
+            for r, cost in zip(results, costs, strict=True)]
+
+
 def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, paired=False):
     """The weighted means of one (order, reserve) over the cases, runs trials each from seed: damage taken, seconds,
     threat and its value net of mana, damage per second, lowest health and, when every case has a modeled healer, the
@@ -173,9 +184,12 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
     scored = all(enc.healer is not None for _, (_, enc, _) in cases)
     cost = cost_var = mana_total = group = 0.
     samples = []
+    kept = sampling_errors.new_sample(mana_value)
     batches = sim_pool.simulate_many((sheet, enc, start, policy, (), runs, seed + i * runs)
                                      for i, (_, (sheet, enc, start)) in enumerate(cases))
     for (weight, (sheet, enc, start)), results in zip(cases, batches):
+        if kept is not None:
+            kept.add(weight, _outcomes(results, sheet, enc, start))
         if scored and results[0].health_min is not None:
             per_s = group_swing_rate(enc)
             values = survival_costs(results, enc, sheet.char["HP"])
@@ -209,13 +223,16 @@ def measure(cases, key, mana_value, runs, seed, below=None, *, policy=None, pair
         raise ValueError("No elapsed combat time for priority comparison")
     weights = sum(w for w, _ in cases)
     scored = scored and tracked
-    return dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
-                died=deaths/n,
-                **({"paired_costs": samples} if paired and scored else {}),
-                value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
-                lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None,
-                survival=cost / weights if scored else None, survival_se=cost_var ** 0.5 / weights if scored else None,
-                healer_mana=mana_total / weights if scored else None, group_taken=group / weights if scored else None)
+    row = dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
+               died=deaths/n,
+               **({"paired_costs": samples} if paired and scored else {}),
+               value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
+               lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None,
+               survival=cost / weights if scored else None, survival_se=cost_var ** 0.5 / weights if scored else None,
+               healer_mana=mana_total / weights if scored else None, group_taken=group / weights if scored else None)
+    if kept is not None:
+        sampling_errors.keep(row, kept)
+    return row
 
 
 def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
@@ -250,6 +267,7 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
         broken, rows = recorded_tiebreak(recorded(), keys_in, mana_value, 2*len(cases)*runs + CONFIRM_RUNS * 7000)
         tiebreak = dict(rows=rows, chosen=broken, changed=broken != selected)
         selected = broken
+    sampling_errors.compare("order", candidates, batches[0], selected, batches)
 
     def paired(key):
         a, b = (score(*key, i) for i in range(2))
@@ -298,8 +316,15 @@ def held_result(cases, key, mana_value, runs):
     """compare()'s result for a held order: both trial batches pooled, each removal measured, no faults."""
     order, reserve = key
 
+    batches: tuple[list, list] = ([], [])
+    keys = []
+
     def pooled_key(k):
-        return pooled([measure(cases, k, mana_value, runs, batch * len(cases) * runs) for batch in range(2)])
+        rows = [measure(cases, k, mana_value, runs, batch * len(cases) * runs) for batch in range(2)]
+        keys.append(k)
+        for batch, row in zip(batches, rows):
+            batch.append(row)
+        return pooled(rows)
     best = pooled_key(key)
     without = {}
     for name in order:
@@ -307,6 +332,7 @@ def held_result(cases, key, mana_value, runs):
             continue
         remaining = tuple(s for s in order if s != name and not (name == ps.JUDGE and s == ps.SWIFT))
         without[name] = pooled_key((remaining, reserve and ps.GROUND in remaining and ps.SHIELD in remaining))
+    sampling_errors.compare("order", keys, batches[0], key, batches)
     single = [name for name in (ps.STRIKE, ps.GROUND) if name in without and select([best, without[name]]) is not best]
     return dict(choice=best, without=without, faults=[], single_pull_faults=single, original=best, agree=True,
                 verification=None, tiebreak=None, rejected=False, runs=2 * runs, candidates=1, held=True)
@@ -373,10 +399,12 @@ def hammer_check(full, key, mana_value, seed):
     gains = [b[1]["value"] - b[0]["value"] for b in blocks]
     gain = sum(gains) / len(gains)
     gain_se = (sum((g - gain) ** 2 for g in gains) / (len(gains) - 1) / len(gains)) ** 0.5 if len(gains) > 1 else 0.
+    rejected = (not any(r is added for r in safe_rows([without, added]))
+                or gain <= 2 * gain_se or gain <= 0)
+    sampling_errors.compare("Hammer of Wrath", ("without", "last"), (without, added),
+                            "without" if rejected else "last", blocks)
     return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS,
-                gain=gain, gain_se=gain_se,
-                rejected=(not any(r is added for r in safe_rows([without, added]))
-                          or gain <= 2 * gain_se or gain <= 0))
+                gain=gain, gain_se=gain_se, rejected=rejected)
 
 
 def pooled(rows):
@@ -465,6 +493,7 @@ def exorcism_check(full, key, mana_value, seed, spell):
                           *(with_exorcism(order, place) for place in EXORCISM_PLACES))]
     best = exorcism_choice(rows)
     place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
+    sampling_errors.compare("Exorcism", ("without", *EXORCISM_PLACES), rows, place or "without")
     return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
                 eligible=eligible_share(typed_cases(full, UNDEAD_OR_DEMON)[0], UNDEAD_OR_DEMON))
 
@@ -532,6 +561,7 @@ def justice_check(full, key, mana_value, seed, spell):
         rows.append(measure(stunning, (with_justice(order, place), reserve), mana_value, HAMMER_RUNS, seed, below))
     best = exorcism_choice(rows)
     place = None if best is None else JUSTICE_PLACES[rows.index(best) - 1]
+    sampling_errors.compare("Hammer of Justice", ("without", *JUSTICE_PLACES), rows, place or "without")
     return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
 
 
@@ -579,6 +609,8 @@ def holy_wrath_check(full, key, mana_value, seed, spell, exorcism=None, before=T
         kept = order if place is None else with_holy_wrath(order, place)
         rows.append(measure(ahead, (kept, reserve), mana_value, HAMMER_RUNS, seed))
         first = exorcism_choice(rows) is rows[-1]
+    sampling_errors.compare("Holy Wrath", ("without", *HOLY_WRATH_PLACES, "before the pull")[:len(rows)], rows,
+                            "before the pull" if first else place or "without")
     return dict(rows=rows, place=place, before=first, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
                 eligible=eligible_share(typed, UNDEAD_OR_DEMON))
 
@@ -603,6 +635,7 @@ def turn_check(full, key, mana_value, seed, spell):
         rows.append(measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed, below))
     best = exorcism_choice(rows)
     place = None if best is None else TURN_PLACES[rows.index(best) - 1]
+    sampling_errors.compare("Turn Undead", ("without", *TURN_PLACES), rows, place or "without")
     return dict(rows=rows, place=place, pulls=len(typed), runs=HAMMER_RUNS, typed=how,
                 eligible=eligible_share(typed, UNDEAD))
 
@@ -653,6 +686,7 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
     most = max(r["dps"] for r in tied)
     best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
     picked = rows.index(best)
+    sampling_errors.compare("aura", (RETRIBUTION, DEVOTION), rows, (RETRIBUTION, DEVOTION)[picked])
     # The same pulls opened on the other aura with a change to the pick at the first global cooldown
     # (Setup.aura_swap): the pick's own run less the global cooldown the change takes.
     other_cases = devotion if picked == 0 else full
@@ -839,6 +873,7 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
 
+        sampling_errors.start_band(band)
         memo = []
 
         def qualifying(band=band, summary=summary, base=base, fight=fight, memo=memo):
@@ -878,6 +913,7 @@ def refine(ch, sessions, cumulative, installed=None, held=None):
             late_checks(checked, qualifying, cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS),
                         base.spells, turn, armor and (armor, worn_devotion(ch, base)))
         row["event"] = checked
+    sampling_errors.start_band(None)
     checks = {band: (row.get("event") or {}).get("prepull")
               for band, row in cumulative["bands"].items() if band in history.PACKS}
     cumulative["prepull"] = prepull_pick(list(checks.values()))
@@ -915,7 +951,10 @@ def prepull_check(full, key, mana_value, seed):
         pairs.append((a, b))
         gains.append(b["threat"] * b["seconds"] - a["threat"] * a["seconds"] - mana_value * (b["spend"] - a["spend"]))
         costs.append(survival(b) - survival(a))
-    return dict(fury=pooled([a for a, _ in pairs]), crusader=pooled([b for _, b in pairs]), gains=gains,
+    fury, crusader_row = pooled([a for a, _ in pairs]), pooled([b for _, b in pairs])
+    # The pick pools several bands (prepull_pick), so none is recorded for one band.
+    sampling_errors.compare("seal before the pull", (ps.FURY, ps.CRUSADER), (fury, crusader_row), None, pairs)
+    return dict(fury=fury, crusader=crusader_row, gains=gains,
                 costs=costs, weight=sum(w for w, _ in full), pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS)
 
 
