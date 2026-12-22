@@ -21,27 +21,30 @@ local function finite(v)
     if v and v == v and v > -math.huge and v < math.huge then return v end
 end
 
+-- Whether an answer of E.wornSlot means the item of a table key (nil: an empty slot): true, false, or nil when the client
+-- doesn't say. An unreadable item with another item ID is another item, and one with any ID isn't an empty slot.
+local function holds(wanted, state, key, id)
+    if state ~= "unread" then return key == wanted end
+    if id and id ~= (wanted and tonumber(wanted:match("^item:(%d+)"))) then return false end
+end
+
 -- Whether a worn slot holds what the table was built with: true, false, or nil when the client doesn't say. Two rings or
--- trinkets that changed places are the same gear, so each counts in its old slot; with the other slot unreadable, the
--- client hasn't said whether they did.
--- Then the slot's state, key, link and item ID from E.wornSlot (after such a swap, those of the item from this slot).
+-- trinkets that changed places, or one moved to the empty slot, are the same gear, so each slot counts as unchanged.
+-- Then the slot's state, key, link and item ID from E.wornSlot (after such a move, those of its pair slot, which has
+-- what was in this one).
 local function sameAsBuilt(cache, slot)
-    local built = cache.equipped[slot]
-    local builtKey = type(built) == "table" and built.key or nil
+    local function builtKey(of)
+        local built = cache.equipped[of]
+        return type(built) == "table" and built.key or nil
+    end
     local state, key, link, id = readSlot(slot)
-    local same
-    if state ~= "unread" then same = key == builtKey
-    elseif id and id ~= (builtKey and tonumber(builtKey:match("^item:(%d+)"))) then same = false end
-    local pair = PAIRED[slot]
-    if same == false and key and builtKey and pair then
-        local other = cache.equipped[pair]
-        if type(other) == "table" and other.key == key then
-            local pairState, pairKey, pairLink, pairID = readSlot(pair)
-            if pairKey == builtKey then return true, pairState, pairKey, pairLink end
-            if pairState == "unread" and (not pairID or pairID == tonumber(builtKey:match("^item:(%d+)"))) then
-                return nil, pairState, nil, nil, pairID
-            end
-        end
+    local mine, pair = builtKey(slot), PAIRED[slot]
+    local same = holds(mine, state, key, id)
+    if same == false and pair then
+        local pairState, pairKey, pairLink, pairID = readSlot(pair)
+        local here, there = holds(builtKey(pair), state, key, id), holds(mine, pairState, pairKey, pairID)
+        if here and there then return true, pairState, pairKey, pairLink end
+        if here ~= false and there ~= false then return nil, "unread" end      -- they may have changed places
     end
     return same, state, key, link, id
 end

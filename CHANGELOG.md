@@ -45,8 +45,8 @@
   which item it can't read and draws the scores without the upgrade colors. The same grey applies when nothing
   prices the item you wear now.
 - "As enchanted" leaves out the enchant of the item the row compares with, not that of another item worn since.
-- Two rings or trinkets that changed places count as the same gear: scores, verdicts and the "Scored before you changed"
-  line stay as they were.
+- Two rings or trinkets that changed places, or one moved to the empty slot, count as the same gear: scores,
+  verdicts and the "Scored before you changed" line stay as they were.
 - A Wear or Sell line changes to Keep, with the reason, when the gear it was compared with has changed or can't be
   read. Sell stays when the item still loses to what you wear now. `/fpl gear list` leaves those items out of the
   Sell total. Another character's table gives no Wear, Keep or Sell lines.

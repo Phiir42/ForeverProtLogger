@@ -1,5 +1,6 @@
 """Gear comparisons when a worn slot's item can't be read (ItemEstimate.lua wornSlot, ItemCompare.lua and their readers): a slot counts as
 empty only when the client says so, and doubt never becomes an upgrade or a Sell."""
+import itertools
 import os
 import unittest
 
@@ -308,6 +309,67 @@ class CandidateRows(Base):
                 self.assertIn(("  Boss", "-7.0"), self.render())
                 self.assertEqual(self.verdict()[0], "Keep")
                 self.restore()
+
+
+    def test_a_ring_moved_to_the_empty_slot_changes_no_comparison(self):
+        """The review's case: the candidate still fits the empty slot, whichever of the two it is."""
+        ring = self.game.G.GetInventoryItemLink("player", 12)
+        self.sell("Wear", "fits an empty slot")
+        self.cache["equipped"][11] = None
+        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([dict(delta=3.0, slot=11)] * 2)
+        self.cache["items"][variant(ring)] = self.game.to_lua(dict(name="Copy", scores=[dict(delta=10.0, slot=11)] * 2))
+        self.game.equip(11, None)
+        before = self.render()
+        self.assertIn(("  Boss", "+3.0"), before)
+        # slot 11 now answers as slot 12 did, and slot 12 as an empty slot
+        self.game.lua.execute("""
+            for _, name in ipairs({ "GetInventoryItemLink", "GetInventoryItemID", "GetInventoryItemTexture" }) do
+                local real = _G[name]
+                _G[name] = function(unit, slot)
+                    if slot == 12 then return nil end
+                    return real(unit, slot == 11 and 12 or slot)
+                end
+            end
+            local real = C_TooltipInfo.GetInventoryItem
+            C_TooltipInfo.GetInventoryItem = function(unit, slot)
+                if slot == 12 then return nil end
+                return real(unit, slot == 11 and 12 or slot)
+            end""")
+        self.assertEqual(self.render(), before)
+        self.assertEqual(self.verdict(), ("Wear", "fits an empty slot"))
+
+    def test_a_pair_slot_never_contradicts_the_worn_gear(self):
+        """Every pair of rings the table can have seen against every pair worn now, each readable, late or hidden."""
+        items = [None, "item:101:0:0:0:0:0:0", "item:102:0:0:0:0:0:0", "item:103:0:0:0:0:0:0"]
+        self.game.lua.execute("""
+            TestPair = {}
+            for _, name in ipairs({ "GetInventoryItemLink", "GetInventoryItemID", "GetInventoryItemTexture" }) do
+                _G[name] = function(_, slot)
+                    local worn = TestPair[slot]
+                    if not worn then return nil end
+                    if worn.how == "hidden" then return Mock.secret("string") end
+                    if name == "GetInventoryItemLink" then
+                        return worn.how == "readable" and "|H" .. worn.key .. "|h[Ring]|h" or nil
+                    end
+                    return tonumber(worn.key:match("item:(%d+)"))
+                end
+            end
+            C_TooltipInfo.GetInventoryItem = function() end
+            function TestSame(a, b, x, xhow, y, yhow)
+                TestPair[11], TestPair[12] = x and { key = x, how = xhow }, y and { key = y, how = yhow }
+                return (ForeverTestSame({ equipped = { [11] = a and { key = a }, [12] = b and { key = b } } }, 11))
+            end""")
+        self.game.G.ForeverTestSame = self.game.ns.itemCompare.sameAsBuilt
+        same = self.game.G.TestSame
+        for a, b, x, y in itertools.product(items, repeat=4):
+            truth = x == a or {x, y} == {a, b} and (x == y) == (a == b)
+            for xhow, yhow in itertools.product(("readable", "late", "hidden"), repeat=2):
+                answer = same(a, b, x, xhow, y, yhow)
+                case = (a, b, x, xhow, y, yhow)
+                if answer is None:
+                    self.assertTrue((x and xhow != "readable") or (y and yhow != "readable"), case)
+                else:
+                    self.assertEqual(answer, truth, case)
 
 
 class WornItem(Base):
