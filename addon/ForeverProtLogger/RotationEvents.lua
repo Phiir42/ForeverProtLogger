@@ -249,7 +249,7 @@ local function showHelp(s, say)
         .. tostring(s.width or "auto") .. ")")
     say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
         .. (s.fade == false and "off" or "on") .. ")")
-    say("/fpl rotation eui            use EllesmereUI's accent colour and font (now " .. (s.eui and "on" or "off") .. ")")
+    say("/fpl rotation eui            use EllesmereUI's panel style (now " .. (s.eui and "on" or "off") .. ")")
     say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
     say("/fpl rotation prep           show prep items in your bags (now "
         .. (s.prep ~= false and "on" or "off") .. ")")

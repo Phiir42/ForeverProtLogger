@@ -119,11 +119,16 @@ local function placeSeparator(t, f, y)
     t:Show()
 end
 
+local function tint(texture, color, alpha, fallback)
+    if color then texture:SetColorTexture(color[1], color[2], color[3], alpha)
+    else texture:SetColorTexture(rgba(fallback)) end
+end
+
 -- One line of the priority list: highlight bar, number, icon, name, condition.
-local function newRow(f)
+local function newRow(f, accent)
     local r = {}
     r.bar = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-    r.bar:SetColorTexture(rgba(C.nextBar))
+    tint(r.bar, accent, 0.20, C.nextBar)
     r.num = text(f, "GameFontDisableSmall")
     r.num:SetJustifyH("RIGHT")
     r.num:SetWidth(14)
@@ -156,22 +161,43 @@ local function placeRow(r, f, y)
     r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
 end
 
--- The "match EllesmereUI style" setting: EllesmereUI's accent colour and font, read from its public table
--- (EllesmereUI.ELLESMERE_GREEN, which it updates in place when the accent changes, and GetFontPath /
--- GetFontOutlineFlag). Without EllesmereUI, or with the setting off, the panel keeps its own gold and the
--- GameFonts.
 local function eui()
     local e = EllesmereUI
     return type(e) == "table" and e or nil
 end
 
-local function accent(on)
-    local e = on and eui()
-    local a = e and e.ELLESMERE_GREEN
-    if type(a) == "table" and type(a.r) == "number" and type(a.g) == "number" and type(a.b) == "number" then
-        return { a.r, a.g, a.b }
+-- EllesmereUI updates its public colours in place. Keep a copy to detect changes
+-- without repainting the frame textures on every combat update.
+local function readColor(out, source, fallback)
+    local r, g, b, a = rgba(fallback)
+    if type(source) == "table" and type(source.r) == "number"
+        and type(source.g) == "number" and type(source.b) == "number" then
+        r, g, b = source.r, source.g, source.b
+        if type(source.a) == "number" then a = source.a end
     end
-    return C.gold
+    if out[1] == r and out[2] == g and out[3] == b and out[4] == a then return false end
+    out[1], out[2], out[3], out[4] = r, g, b, a
+    return true
+end
+
+local function panelStyle(ui, on)
+    local e = on and eui()
+    local theme = ui.theme
+    local changed = readColor(theme.accent, e and e.ELLESMERE_GREEN, C.gold)
+    changed = readColor(theme.bg, e and e.DARK_BG, C.panel) or changed
+    changed = readColor(theme.edge, e and e.BORDER_COLOR, C.edge) or changed
+    local accent = e and theme.accent or nil
+    if changed or theme.enabled ~= (accent ~= nil) then
+        theme.enabled = accent ~= nil
+        ui.bg:SetColorTexture(rgba(theme.bg))
+        for _, t in ipairs(ui.edge) do t:SetColorTexture(rgba(theme.edge)) end
+        for _, t in ipairs(ui.inner) do tint(t, accent, 0.65, C.innerEdge) end
+        for _, t in ipairs(ui.seps) do tint(t, accent, 0.35, C.separator) end
+        for _, row in ipairs(ui.rows) do tint(row.bar, accent, 0.20, C.nextBar) end
+        tint(ui.badge, accent, 0.22, C.badge)
+        ui.name:SetTextColor(rgb(accent or C.nextName))
+    end
+    return accent or C.gold
 end
 
 -- EllesmereUI's font path and outline flags. nil when the setting is off or EllesmereUI gives no path.
@@ -251,6 +277,7 @@ function V.attach(frame, legacy)
     V.frame, V.legacy, V.last = frame, legacy, nil
     local f = frame
     local ui = { rows = {}, notes = {}, seps = {} }
+    ui.theme = { accent = {}, bg = {}, edge = {} }
     V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
     f:SetWidth(W)
     V.width = W
@@ -762,18 +789,18 @@ local function placeRows(ui, f, rows, gold)
     placeSeparator(ui.seps[2], f, -31 - ICON - 7)
     local y = -31 - ICON - 13
     for i, data in ipairs(rows) do
-        local r = ui.rows[i] or newRow(f)
+        local r = ui.rows[i] or newRow(f, ui.theme.enabled and gold)
         ui.rows[i] = r
         placeRow(r, f, y)
         showRow(r, true)
         r.bar:SetShown(data.on)
-        -- Brightness as well as the green bar, for colour-blind players.
+        -- Brightness as well as the bar, for colour-blind players.
         if data.on then
             r.name:SetTextColor(rgb(C.nextName))
             r.num:SetTextColor(rgb(gold))
         else
             r.name:SetTextColor(rgb(C.name))
-            r.num:SetTextColor(rgb(C.num))
+            r.num:SetTextColor(rgb(ui.theme.enabled and gold or C.num))
         end
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
@@ -863,7 +890,7 @@ function V.render(st)
     -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
     local path, flags = euiFont(st.eui)
     if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
-    local gold = accent(st.eui)
+    local gold = panelStyle(ui, st.eui)
     ui.header:SetTextColor(rgb(gold))
     remember(st)
     V.drawn = (V.drawn or 0) + 1

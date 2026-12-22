@@ -243,7 +243,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation reset` | Restore the starting position, automatic width and all prep rows |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width; longer text still widens it |
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
-| `/fpl rotation eui` | Use EllesmereUI's accent colour and font (off by default) |
+| `/fpl rotation eui` | Use EllesmereUI's background, border, font and accent colour (off by default) |
 | `/fpl rotation compact` | Hide the conditions and notes |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |

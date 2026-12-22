@@ -1230,6 +1230,35 @@ class StyledDisplay(StyledBase):
         self.assertFalse(any(n.startswith("Aura by pull size") for n in notes()))
         self.assertEqual(g.errors, [])
 
+    def test_panel_theme(self):
+        g = self.start("""
+            EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },
+                DARK_BG = { r = 0.2, g = 0.1, b = 0.1 },
+                BORDER_COLOR = { r = 0.3, g = 0.4, b = 0.5, a = 0.7 } }
+        """)
+        g.setTarget({})
+        self.state()
+        ui = "Mock.addon.rotationView.ui."
+
+        def colors():
+            return [g.lua.eval(ui + part + ":GetTexture()[1]") for part in
+                    ("bg", "edge[1]", "inner[1]", "seps[1]", "badge", "rows[1].bar")]
+
+        default = colors()
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertEqual(colors(), [0.2, 0.3, 0.1, 0.1, 0.1, 0.1])
+        self.assertEqual(g.lua.eval(ui + "edge[1]:GetTexture()[4]"), 0.7)
+        self.assertEqual(g.lua.eval("(" + ui + "name:GetTextColor())"), 0.1)
+        self.assertEqual(g.lua.eval("(" + ui + "rows[1].num:GetTextColor())"), 0.1)
+        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; Mock.addon.rotationView.last = nil")
+        self.state()
+        self.assertEqual(colors(), [0.2, 0.3, 0.9, 0.9, 0.9, 0.9])
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertEqual(colors(), default)
+        self.assertEqual(g.lua.eval("(" + ui + "name:GetTextColor())"), 1)
+
     def test_ellesmereui_style(self):
         g = self.start("""
             EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.156 (2026-12-22)
+
+- Match EllesmereUI style now uses its background and border on the rotation panel and its accent colour on the
+  suggested action, row numbers, highlight, count badge, inner border and dividers.
+
 ## 2026-12-22
 
 - Gear, talent and stat trials keep the group healer's heals at the size they have on your worn gear. More Stamina no
