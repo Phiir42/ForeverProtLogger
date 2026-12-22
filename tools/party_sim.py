@@ -124,8 +124,10 @@ class _Record:
         if key in self.party and key not in self.mana:
             value, pool = mana_reading(e, key)
             if value is not None and pool and isfinite(pool):
-                # A successful cast's block already paid the spell cost (pipeline/incoming_healing.py).
-                self.mana[key] = (min(value + self.costs[key], pool), pool)
+                # config/constants.yaml places the reading before payment. recovery.Reading.before_cast
+                # places it after. Keep the first value and test adding back the possible debit separately.
+                cost = self.costs[key] if e.ev == "SPELL_CAST_SUCCESS" and e.src == key else 0
+                self.mana[key] = (value, pool, min(value + cost, pool))
 
     def collect(self, e, fury):
         t = round(e.t - self.pull["t_start"], 3)
@@ -202,19 +204,22 @@ class _Record:
             self.warnings.append("Some enemy damage has no party source. It adds no threat.")
         if any(e.rates and e.rates[0] != e.rates[1] for e in self.events):
             self.warnings.append("Righteous Fury initially unknown. Main estimates assume it was active.")
-        mana, pool = self.mana.get(self.healer, (None, None))
+        mana, pool, high = self.mana.get(self.healer, (None, None, None))
         profile = None
         if self.healer is None:
             self.warnings.append("No unique healer. Recorded heals only.")
         elif pool is None:
             self.warnings.append("Healer mana unknown. Recorded heals only.")
         else:
+            if high != mana:
+                self.warnings.append("First healer mana came from a paid cast. The range tests both payment orders.")
             heals = [dict(src=src, amount=amount) for _, src, dst, amount in self.roles.heals
                      if dst == self.me and src != self.me]
             profile = healer_observations.healer_on(self.pull["start"], heals)
         members = tuple(self.opening[k] for k in self.party)
         enemies = tuple(self.opening[k] for k in self.enemies)
-        return Fight(members, enemies, tuple(self.events), self.pull["duration_s"], self.healer, mana, pool, profile)
+        return Fight(members, enemies, tuple(self.events), self.pull["duration_s"], self.healer,
+                     mana, pool, profile, high)
 
     def row(self):
         p = self.pull
@@ -230,15 +235,19 @@ class _Record:
 
 
 def compare(fight):
-    """Vary one tank decision on the same opportunities, repeating with earlier and later healer thresholds
-    and both unknown aura states. These are sensitivity cases, not a statistical confidence interval.
+    """Vary one tank decision on the same opportunities, repeating with earlier and later healer thresholds,
+    both unknown aura states and uncertain mana. The range covers these sensitivity cases only.
     """
     fury = (True, False) if any(e.rates and e.rates[0] != e.rates[1] for e in fight.events) else (True,)
     timings = (.5, .25, .75) if fight.profile else (.5,)
     pairs = []
-    for active, timing in product(fury, timings):
+    budgets = [fight.mana]
+    if fight.mana_high is not None and fight.mana_high != fight.mana:
+        budgets.append(fight.mana_high)
+    for active, timing, mana in product(fury, timings, budgets):
         policy = Policy(fury=active, timing=timing)
-        pairs.append((simulate(fight, policy), simulate(fight, replace(policy, rescue=True))))
+        case = replace(fight, mana=mana)
+        pairs.append((simulate(case, policy), simulate(case, replace(policy, rescue=True))))
     differences = [alt["group_damage"] - model["group_damage"] for model, alt in pairs]
     return *pairs[0], [min(differences), max(differences)]
 
@@ -293,8 +302,8 @@ def report(rows, details=False):
         error = sum(abs(r["model"]["group_damage"] - r["observed"]["group_damage"]) for r in paired)
         lines += ["", f"Mean absolute error in modeled group damage was {error / len(paired):,.1f} HP per pull.",
                   "The alternative moves your next melee swing to an enemy targeting a teammate. "
-                  "Its change in group damage is relative to the model. The range varies healer timing and "
-                  "unknown Righteous Fury. It does not measure confidence.", "",
+                  "Its change in group damage is relative to the model. The range varies healer timing, "
+                  "uncertain opening mana and unknown Righteous Fury. It does not measure confidence.", "",
                   "| Pull | Changed swings | Change in group damage | Range |",
                   "|---|---:|---:|---:|"]
         for number, r in enumerate(rows, 1):

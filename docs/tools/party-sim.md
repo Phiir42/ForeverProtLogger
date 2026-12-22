@@ -30,7 +30,7 @@ The mean absolute error compares the model with the same logs that supplied its 
 agreement on those pulls. It cannot validate the alternative.
 
 The range shows the smallest and largest paired change across the fitted healer's early, median and late
-thresholds (25th, 50th and 75th percentiles) and both possibilities for unknown Righteous Fury. The
+thresholds (25th, 50th and 75th percentiles), uncertain opening mana and both possibilities for unknown Righteous Fury. The
 central pair uses median thresholds and assumes the aura active until a known state. These choices are
 judgements. The range does not cover every uncertainty or give a probability.
 
@@ -67,8 +67,10 @@ timing rules are judgements.
 
 The likely healer is the single other player who restored the most health to you. Ties, no effective
 healing on you or missing healer mana leave the simulation using recorded heals. With an identified
-healer and mana, generated casts replace that player's logged actions. The first mana reading plus costs
-already paid estimates the opening budget, capped at that reading's maximum. The log shows mana spent
+healer and mana, generated casts replace that player's logged actions. The first mana reading estimates
+the opening budget. On a paid cast the [log configuration](../../config/constants.yaml) places that
+reading before payment and [recovery](../../pipeline/recovery.py) places it after. The range also tests
+adding back the cast cost up to the mana maximum. The log shows mana spent
 on all recorded casts. The model spends only on direct heals and Renew. It omits mana recovery,
 shields as separate casts, Prayer of Mending and the healer's attacks.
 

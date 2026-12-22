@@ -38,6 +38,7 @@ class Fight:
     mana: float | None = None
     pool: float | None = None
     profile: Healer | None = None
+    mana_high: float | None = None  # Sensitivity when the first balance is on a paid cast.
 
 
 @dataclass(frozen=True)
@@ -232,15 +233,15 @@ class _Battle:
             # Same-time damage or healing cannot explain an enemy's swing. Resolve incoming attacks
             # before outgoing attacks, then heals, preserving native order within each group.
             for e in group:
-                if e.kind in ("swing", "spell"):
-                    enemy = e.src if e.src in self.threat else e.dst
-                    if enemy in self.threat:
-                        self.active[enemy] = None
-            for e in group:
                 if e.kind in ("swing", "spell") and e.src in self.threat:
+                    self.active[e.src] = None
                     self.attack(e, rescue)
             for e in group:
-                if e.kind in ("swing", "spell") and e.src not in self.threat:
+                if e.kind in ("swing", "spell") and e.src not in self.threat and (
+                        e.src is None or self.hp[e.src] > 0):
+                    # A player who died cannot engage a new enemy or divert healing threat to it.
+                    if e.dst in self.threat:
+                        self.active[e.dst] = None
                     self.attack(e, rescue)
             for e in group:
                 if e.kind in ("heal", "direct", "tick"):
