@@ -180,8 +180,8 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
         versions.must(can_run(base, version, staged), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
-    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),
-            "version": version.name}
+    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str((folder / LAUNCHER[0]).resolve()),
+            "base": str(base.resolve()), "version": version.name}
 
 
 def main() -> None:

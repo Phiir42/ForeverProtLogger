@@ -82,7 +82,7 @@ shutil.copyfile(Path(__file__).with_name("launcher.py"), launcher)
 (args.base / "next" / "settings.json").write_text(json.dumps({"home": str(args.home), "update": not args.no_update}))
 (args.base / "next" / "installation.json").write_text(json.dumps({"addon": (args.home / "game.txt").read_text()}))
 print("Installed 0001-x.")
-print(json.dumps({"python": sys.executable, "launcher": str(launcher), "version": "0001-x"}))
+print(json.dumps({"python": sys.executable, "launcher": str(launcher.resolve()), "base": str(args.base.resolve()), "version": "0001-x"}))
 """
 # A real task has triggers, settings and an account; "keep" stands for everything an action change must not touch.
 # As in Windows, the commands lie in a module: an error of theirs ends the caller's command only when the caller asks for
@@ -284,7 +284,7 @@ class InstallRefreshTask(unittest.TestCase):
         return "checkout" if returned else "versions"
 
     def install(self, *args, broken=False, wait=30, trial=True, keep="", fault="", watch=""):
-        where = f"-ServiceDir '{self.base}' -Name trial -Within '{self.tmp}'" if trial else ""
+        where = f"-ServiceDir '{self.base.as_posix()}' -Name trial -Within '{self.tmp}'" if trial else ""
         script = self.tmp / "run.ps1"
         script.write_text(f"{SCHEDULER}\n& '{ROOT / 'tools' / 'install-refresh-task.ps1'}' -Repo '{self.repo}' "
                           f"{where} -WaitSeconds {wait} -SteadySeconds 1 "

@@ -297,8 +297,9 @@ if ($Rollback) {
     if ($LASTEXITCODE -ne 0) { throw 'No version could be prepared. The task was not changed.' }
     $ready = $said[-1] | ConvertFrom-Json
     $said | Select-Object -SkipLast 1
-    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ServiceDir + '" "' + $Name + '"') `
-        -WorkingDirectory $ServiceDir
+    # The launcher checks this exact action before clearing a rollback. Use the same paths it resolves.
+    $action = New-ScheduledTaskAction -Execute $ready.python -Argument ('-E -s "' + $ready.launcher + '" "' + $ready.base + '" "' + $Name + '"') `
+        -WorkingDirectory $ready.base
     $change = {
         Use-Planned
         if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action }
