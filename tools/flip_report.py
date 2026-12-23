@@ -197,6 +197,27 @@ def lead_columns(choice):
     return [("points of Stamina", worth_lead), *columns] if choice["kind"] == "gear" else columns
 
 
+def today_lead(choice):
+    """The lead of today's pick in what decides between it and the option that matters most."""
+    i = rival(choice)
+    lead, reason = choice["leads"][i], choice["reasons"][i]
+    if reason in ("survival", "replay error"):
+        return f"{survival_lead(lead)} in survival{', within the replay error' if reason == 'replay error' else ''}"
+    if reason == "threat":
+        return f"{threat_lead(lead)} in net threat"
+    if reason == "damage":
+        return f"{damage_lead(lead)} in damage dealt"
+    return f"{worth_lead(lead)} points of Stamina" if reason == "worth" else "a tie"
+
+
+def remarks(choice):
+    """What qualifies today's pick in the summary: how often the redraws confirm it, and what is installed instead."""
+    ours, found = choice["picked"] == choice["installed"], choice.get("whole_runs")
+    installed = ("whole runs picked another order" if found and not choice["held"] else "" if ours else
+                 "whole runs keep the installed order" if choice["held"] else "not the installed pick")
+    return [text for text in (unsure(choice), installed) if text]
+
+
 def _errors(lead):
     parts = (("survival_se", "random rolls"), ("effect_se", "the measured effects on the group"),
              ("pulls_se", "which pulls were recorded"))
@@ -411,9 +432,11 @@ def markdown(report):
     lines = ["# What would change the installed advice", "", " ".join(intro(report)), "", "## Summary", ""]
     rows = []
     for c in report["choices"]:
-        rows.append([c["title"], capital(named(c["options"][c["picked"]])) + (f" ({unsure(c)})" if unsure(c) else ""),
-                     *("; ".join(find(report, c)) or "none" for find in (inside, within_error, situations))])
-    lines += table(["Choice", "Wins today", "Flips inside the recorded range", "Flips there within the error",
+        marks = "; ".join(remarks(c))
+        rows.append([c["title"], capital(named(c["options"][c["picked"]])) + (f" ({marks})" if marks else ""),
+                     today_lead(c), *("; ".join(find(report, c)) or "none"
+                                      for find in (inside, within_error, situations))])
+    lines += table(["Choice", "Wins today", "Lead", "Flips inside the recorded range", "Flips there within the error",
                     "Another healer"], rows)
     for c in report["choices"]:
         lines += [f"## {c['title']}", "", headline(c), ""]

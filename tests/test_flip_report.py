@@ -280,10 +280,39 @@ class Summary(unittest.TestCase):
         pick = fr.capital(fr.named(first["options"][first["picked"]]))
         self.assertIn(f"| {pick} (in 47% of the redraws) |", fr.markdown(report))
         self.assertIn("drawing the trials' error again 200 times", fr.markdown(report))
-        self.assertIn(f"<td>{pick}<span>in 47% of the redraws</span></td>", page.page(report))
+        self.assertIn("</span><span>in 47% of the redraws</span></td>", page.page(report))
         listed = page._reached(dict(self.report, choices=[dict(self.choice, sure=.47)]))
         self.assertIn("</a> (today's pick holds in 47% of the redraws): swing timing above 3.50 s</li>", listed)
         self.assertNotIn("redraws", page._reached(dict(self.report, choices=[self.choice])))
+
+    def test_the_lead_stands_beside_each_pick(self):
+        orders = ("installed order", "with Consecration last")
+        behind = dict(LEAD, survival=-.038, survival_se=.0084, effect_se=0.)
+        for made, words in (
+                (choice(), "+6.3% ± 1.9% in survival"),
+                (choice("seal", "threat", lead=dict(LEAD, threat=.0037, threat_se=.0008), options=SEALS),
+                 "+0.37% ± 0.16% in net threat"),
+                (choice("order", "replay error", 0, 0, behind, orders),
+                 "-3.8% ± 1.7% in survival, within the replay error"),
+                (choice("order", "damage", 0, 0, dict(LEAD, damage=.09), orders), "+9.0% in damage dealt"),
+                (choice("order", "tie", 0, 0, options=orders), "a tie"),
+                (choice("gear", "worth", lead=dict(LEAD, worth=20.3, worth_low=17.7, worth_high=24.4)),
+                 "+20.3 (17.7 to 24.4) points of Stamina")):
+            self.assertEqual(fr.today_lead(made), words)
+        self.assertIn(f"| {fr.today_lead(MADE['choices'][0])} |", fr.markdown(MADE))
+        self.assertIn(f"<span>{fr.today_lead(MADE['choices'][0])}</span>", page.page(MADE))
+
+    def test_a_pick_that_is_not_installed_is_marked(self):
+        """Else the summary would read as if another order were installed."""
+        orders = dict(options=("installed order", "with Consecration last"))
+        other = dict(whole_runs=dict(pick="without Holy Strike", runs=8, pulls=104))
+        for made, words in ((choice(), []), (choice(sure=.9), ["in 90% of the redraws"]),
+                            (choice(installed=0), ["not the installed pick"]),
+                            (choice("order", picked=1, installed=0, **orders), ["not the installed pick"]),
+                            (choice("order", picked=1, installed=0, held=True, sure=.9, **orders),
+                             ["in 90% of the redraws", "whole runs keep the installed order"]),
+                            (choice("order", "tie", 0, 0, **orders, **other), ["whole runs picked another order"])):
+            self.assertEqual(fr.remarks(made), words)
 
     def test_a_situation_has_no_range_and_its_own_line(self):
         self.assertEqual(fr.situations(self.report, self.choice), ["no healer: Retribution Aura"])

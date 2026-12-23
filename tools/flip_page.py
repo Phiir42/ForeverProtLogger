@@ -380,9 +380,9 @@ def matrix(report):
     out = ['<div class="scroll"><table class="matrix"><thead><tr><th>Choice</th><th>Wins today</th>',
            *(f"<th>{escape(fr.SHORT[k])}</th>" for k in keys), "</tr></thead><tbody>"]
     for n, c in enumerate(report["choices"]):
-        pick = fr.capital(fr.named(c["options"][c["picked"]]))
-        share = f"<span>{fr.unsure(c)}</span>" if fr.unsure(c) else ""
-        out.append(f'<tr><th><a href="#c{n}">{escape(c["title"])}</a></th><td>{escape(pick)}{share}</td>')
+        pick = escape(fr.capital(fr.named(c["options"][c["picked"]])))
+        pick += "".join(f"<span>{escape(text)}</span>" for text in (fr.today_lead(c), *fr.remarks(c)))
+        out.append(f'<tr><th><a href="#c{n}">{escape(c["title"])}</a></th><td>{pick}</td>')
         maps = {m["assumption"]: m for m in c["maps"]}
         out += [f"<td>{_matrix_cell(report, c, maps[k])}</td>" for k in keys]
         out.append("</tr>")
