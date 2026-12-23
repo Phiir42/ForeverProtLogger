@@ -100,17 +100,22 @@ def may_run(version: Path, now: float) -> bool:
     return eligible(version) and rested(version, now)
 
 
-def pick(base: Path, now: float, skip: tuple[Path, ...] = ()) -> Path | None:
-    """Prefer the newest usable version. If all are resting, retry the oldest rest among confirmed versions."""
-    resting = []
+def pick(base: Path, now: float, skip: tuple[Path, ...] = (), *, deferred: dict[Path, float] | None = None) -> Path | None:
+    """Prefer a usable version, then the earliest retry. Only the launcher can retry a refused mark write."""
+    retries: dict[Path, float] = {}
     for version in versions(base):
         if version in skip or not eligible(version):
             continue
+        until = (deferred or {}).get(version)
         if rested(version, now):
-            return version
-        if marked(version, "confirmed"):
-            resting.append(version)
-    return min(resting, key=lambda v: written(v / "marks" / "resting") or 0, default=None)
+            if until is None or until <= now:
+                return version
+            retries[version] = until
+        elif marked(version, "confirmed"):
+            # An unwritable rest has the same duration and priority as a written one.
+            expiry = (written(version / "marks" / "resting") or 0) + REST_S
+            retries[version] = max(expiry, until) if until is not None else expiry
+    return min(retries, key=retries.__getitem__, default=None)
 
 
 def skipped(base: Path, now: float) -> tuple[Path, ...]:
