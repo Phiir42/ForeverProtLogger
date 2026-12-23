@@ -6,6 +6,7 @@ when no other version can run. The caller serializes selection with changes to t
 """
 from collections.abc import Iterator
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import re
@@ -150,6 +151,8 @@ def only_one(path: Path, wait_s: float = 0) -> Iterator[None]:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
                 if time.monotonic() >= end:
                     raise BlockingIOError(f"{path.name} is held by another process") from exc
             time.sleep(0.2)

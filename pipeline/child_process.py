@@ -17,12 +17,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 if not __package__:  # run or imported as a file: put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import only_one
+from pipeline.version_marks import holder, only_one
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # Seconds to wait for the tree to exit after it was told to end. taskkill /F and SIGKILL can't be refused, so this
@@ -86,6 +87,86 @@ def tests_failed(done: subprocess.CompletedProcess[str]) -> bool:
     """Whether unittest ended with failures. A run of the tests that was stopped, ended from outside or not started has no
     such result, so it says nothing about the code."""
     return done.returncode != 0 and any(line.startswith("FAILED (") for line in (done.stdout + done.stderr).splitlines()[-30:])
+
+
+def end_previous_service(work: Path, script: Path) -> None:
+    """A checkout service from before service.lock wrote only its PID. Only end that checkout's Python child."""
+    if os.name != "nt":
+        return
+    try:
+        pid = int((work / "service.pid").read_text(encoding="ascii"))
+    except (FileNotFoundError, ValueError):
+        return
+    if not 1 < pid < 2**31 or pid == os.getpid():
+        return
+    # Keep a handle to the same process while checking its command. A recycled PID alone identifies nobody.
+    command = r"""
+$ErrorActionPreference = 'Stop'
+try { $old = Get-Process -Id $env:FPL_OLD_PID }
+catch { if ($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*') { exit 0 }; throw }
+if ($old.ProcessName -notin 'python', 'pythonw') { exit 0 }
+$null = $old.Handle
+if ($old.HasExited) { exit 0 }
+$line = (Get-CimInstance Win32_Process -Filter "ProcessId=$($old.Id)").CommandLine
+if ($old.HasExited) { exit 0 }
+if (!$line) { throw 'Cannot identify previous Python process' }
+foreach ($suffix in @($env:FPL_OLD_CHILD, "$env:FPL_OLD_CHILD --no-update")) {
+    if ($line.EndsWith(" $suffix", [StringComparison]::OrdinalIgnoreCase)) {
+        $old.Kill()
+        if (!$old.WaitForExit(10000)) { throw 'Old service still running' }
+        break
+    }
+}
+"""
+    env = dict(os.environ, FPL_OLD_PID=str(pid), FPL_OLD_CHILD=subprocess.list2cmdline([str(script), "--child"]))
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        subprocess.run([str(shell), "-NonInteractive", "-NoProfile", "-Command", command], env=env, check=True,
+                       timeout=END_WAIT_S, creationflags=NO_WINDOW, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BlockingIOError("Could not exclude a previous checkout service") from exc
+
+
+def end_holder(path: Path) -> None:
+    """Try to end the process that holds the lock file, with those it started. Call it only while the lock is held, so that
+    the number in the file is that process's own. Whether it worked, only taking the lock shows."""
+    pid = holder(path)
+    if pid is None or not 1 < pid < 2**31 or pid == os.getpid():
+        return
+    # A process can leave between the timeout and this read. The file keeps its old number.
+    try:
+        with only_one(path):
+            return
+    except BlockingIOError:
+        if holder(path) != pid:
+            return
+    except OSError:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
+                           timeout=END_WAIT_S)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+@contextmanager
+def alone(path: Path) -> Iterator[None]:
+    """only_one() for a process that takes the place of another: a holder that doesn't end by itself is ended.
+    BlockingIOError when the lock stays held, whatever the reason."""
+    lock = only_one(path, LEAVE_S)
+    try:
+        lock.__enter__()
+    except BlockingIOError:
+        end_holder(path)
+        lock = only_one(path, END_WAIT_S)
+        lock.__enter__()
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def only_watcher(work: Path, watch: Callable[[], None]) -> None:
