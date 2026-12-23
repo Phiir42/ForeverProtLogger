@@ -15,7 +15,10 @@ from pipeline.generated import write_atomic
 from tools import party_sim
 
 
-CASES = ("observed", "model", "alternative")
+# The log, the forecast by rule alone, the replay that follows the log and the replay with the tank's switches.
+CASES = ("observed", "model", "replay", "alternative")
+FORECAST, SWITCH = CASES[:2], ("observed", "replay", "alternative")
+HALVES = "development", "held out"
 ROLES = {"You": "tank", "Likely healer": "healer"}
 # (Recorded death, modeled death) for one player in one pull.
 DEATH_OUTCOME = {(True, True): "matched", (False, True): "false", (True, False): "missed", (False, False): "neither"}
@@ -44,19 +47,19 @@ def _measurements(case):
 
 
 def _statistics(samples, keys):
-    """Sum matched values. Only the plan without extra tank switches has a logged outcome to score."""
+    """Sum matched values. The bias and error are those of the first trial after the log."""
     n = len(samples)
     totals = {key: sum(values[i] for values in samples) if n else None for i, key in enumerate(keys)}
-    model, alternative = totals["model"], totals.get("alternative")
-    result = dict(n=n, **totals, delta=alternative - model if alternative is not None else None)
+    result = dict(n=n, **totals)
+    if "alternative" in totals:
+        result["delta"] = totals["alternative"] - totals["replay"] if n else None
     if "observed" in totals:
         errors = [v[1] - v[0] for v in samples]
         result.update(bias=sum(errors) / n if n else None, mae=sum(map(abs, errors)) / n if n else None)
-        result.setdefault("alternative", None)
     return result
 
 
-def _metrics(rows, keys=CASES):
+def _metrics(rows, keys=FORECAST):
     samples = defaultdict(list)
     for row in rows:
         cases = [_measurements(row[k]) for k in keys]
@@ -95,24 +98,56 @@ def _death_outcomes(paired):
 
 
 def summary(rows):
-    paired = [r for r in rows if r["model"] and r["alternative"]]
+    paired = [r for r in rows if r["model"]]
     dynamic = [r for r in paired if r["observed"]["status"] == "clear"]
     baseline = [r for r in dynamic if r["model"]["status"] == "clear"]
-    complete = [r for r in baseline if r["alternative"]["status"] == "clear"]
+    complete = [r for r in dynamic if r["replay"]["status"] == r["alternative"]["status"] == "clear"]
     return dict(pulls=len(rows), party=sum(len(r["observed"]["members"]) > 1 for r in rows),
                 paired=len(paired), dynamic=len(dynamic), complete=len(complete),
                 verified=sum(r["observed"]["status"] == "clear" for r in rows),
                 changed=sum(bool(r["alternative"]["redirects"]) for r in paired),
                 changed_complete=sum(bool(r["alternative"]["redirects"]) for r in complete),
-                exclusions=Counter(r["warnings"][-1] for r in rows if not (r["model"] and r["alternative"])),
+                exclusions=Counter(r["warnings"][-1] for r in rows if not r["model"]),
                 dynamic_reasons=Counter(r["dynamic_reason"] for r in paired if r["dynamic_reason"]),
                 status={k: Counter(r[k]["status"] for r in paired) for k in CASES},
                 death_outcomes=_death_outcomes(paired),
-                metrics=_metrics(paired), baseline_metrics=_metrics(baseline, CASES[:2]),
-                complete_metrics=_metrics(complete), diagnostics=_diagnostics(paired))
+                metrics=_metrics(paired), baseline_metrics=_metrics(baseline),
+                switch_metrics=_metrics(paired, SWITCH), complete_metrics=_metrics(complete, SWITCH),
+                diagnostics=_diagnostics(paired))
 
 
-def _inventory(paths):
+def halves(logs):
+    """Every other log session, from the first, chose the party replay's rules. The others are held out."""
+    return {session: HALVES[i % 2] for i, session in enumerate(sorted({session for session, _, _ in logs}))}
+
+
+def by_half(report, half):
+    """Add up the forecast's scores per run in each half. Accepts a report from any version of this script."""
+    result = {name: dict(pulls=0, paired=0, death_outcomes=defaultdict(Counter), metrics=defaultdict(Counter),
+                         diagnostics=defaultdict(Counter)) for name in HALVES}
+    for run in report["runs"]:
+        if not run["pulls"]:
+            continue
+        total = result[half[run["session"]]]
+        for name in ("pulls", "paired"):
+            total[name] += run[name]
+        for role, counts in run["death_outcomes"].items():
+            total["death_outcomes"][role].update(counts)
+        for name, value in run["metrics"].items():
+            if value["n"]:
+                total["metrics"][name].update({key: value[key] for key in ("n", *FORECAST)})
+                total["metrics"][name].update({key: value[key] * value["n"] for key in ("bias", "mae")})
+        for name, value in run["diagnostics"].items():
+            if value["n"]:
+                total["diagnostics"][name].update({key: value[key] for key in ("n", "model")})
+    for total in result.values():
+        for value in total["metrics"].values():
+            for key in ("bias", "mae"):
+                value[key] /= value["n"]
+    return result
+
+
+def inventory(paths):
     """Include both copies. A partial active log and its archived counterpart can cover different pulls."""
     logs, issues = [], []
     for key in ("combat_logs_dir", "combat_log_archive"):
@@ -138,10 +173,10 @@ def _inventory(paths):
     return logs, issues
 
 
-def _scan(path, consts):
+def _scan(path, consts, reader):
     try:
         before = path.stat()
-        rows = list(party_sim.viewer_rows(str(path), consts))
+        rows = list(reader(str(path), consts))
         after = path.stat()
     except SystemExit as exc:
         # combatlog_pulls.Parser refuses a version mismatch or disabled advanced logging.
@@ -169,16 +204,16 @@ def _history(root, guid):
     return "loaded", data["sessions"]
 
 
-def _native(logs, issues, consts, workers):
-    """One pull per local start timestamp for this character. Preserve the longer window on overlap."""
+def native(logs, issues, consts, workers, reader):
+    """One row from reader per local start timestamp for this character. Preserve the longer window on overlap."""
     unique = {}
     count = 0
     pool = (ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
             if workers > 1 and len(logs) > 1 else nullcontext())
     with pool as executor:
         paths = [path for _, _, path in logs]
-        results = (executor.map(_scan, paths, [consts] * len(paths)) if executor
-                   else (_scan(path, consts) for path in paths))
+        results = (executor.map(_scan, paths, [consts] * len(paths), [reader] * len(paths)) if executor
+                   else (_scan(path, consts, reader) for path in paths))
         for (session, key, _), (issue, rows) in zip(logs, results, strict=True):
             if issue:
                 issues.append(dict(session=session, source=key, reason=issue))
@@ -212,7 +247,7 @@ def _runs(groups, history):
         missing = [r["index"] for r, m in zip(expected[session, zone], matches, strict=True) if m is None]
         runs.append(dict(session=session, zone=zone, dungeon=zone in zones, history_rows=len(matches),
                          history_matched=len(matches) - len(missing), missing_indices=missing,
-                         history_paired=sum(bool(m and m["model"] and m["alternative"]) for m in matches),
+                         history_paired=sum(bool(m and m["model"]) for m in matches),
                          **summary(rows)))
     return runs, dungeon
 
@@ -229,12 +264,16 @@ def _run_counts(runs):
     return counts
 
 
-def validate(root, workers):
+def settings(root):
     cfg = game_paths.local_settings(game_paths.CONFIG / "constants.yaml")
-    consts = game_paths.complete(cfg, game_paths.local_settings(root / "config/local.yaml"))
+    return game_paths.complete(cfg, game_paths.local_settings(root / "config/local.yaml"))
+
+
+def validate(root, workers):
+    consts = settings(root)
     state, history = _history(root, consts["character"]["guid"])
-    logs, issues = _inventory(consts["paths"])
-    groups, duplicates = _native(logs, issues, consts, workers)
+    logs, issues = inventory(consts["paths"])
+    groups, duplicates = native(logs, issues, consts, workers, party_sim.viewer_rows)
     rows = [row for group in groups.values() for row in group]
     runs, dungeon = _runs(groups, history)
     sessions = {session for session, _, _ in logs}
@@ -260,11 +299,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=game_paths.CONFIG.parent,
                         help="checkout with the local game paths and dungeon history")
-    parser.add_argument("--out", type=Path, required=True, help="private JSON report under inputs/local-comparisons")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--out", type=Path, help="private JSON report under inputs/local-comparisons")
+    target.add_argument("--halves", type=Path, help="print an earlier report's scores for both halves of the sessions")
     parser.add_argument("--workers", type=int, default=sim_pool.workers(), help="log readers to run in parallel")
     args = parser.parse_args(argv)
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if args.halves:
+        logs, _ = inventory(settings(args.root)["paths"])
+        report = json.loads(args.halves.read_text(encoding="utf-8"))
+        print(json.dumps(by_half(report, halves(logs)), allow_nan=False))
+        return
     report = validate(args.root, args.workers)
     write_atomic(args.out, json.dumps(report, allow_nan=False) + "\n")
     print(json.dumps({k: report[k] for k in ("coverage", "overall", "dungeon")}, allow_nan=False))

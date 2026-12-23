@@ -239,10 +239,10 @@ function partyPanel(p) {
   }
   if (r.model) {
     const n = r.alternative.redirects;
-    panel.append(node("p","The model chooses each enemy’s swing target by threat. Recovery redirected "+fmt(n)+
-      (n===1?" melee swing":" melee swings")+" toward enemies attacking teammates. Reassigned swings keep their damage or miss."));
+    panel.append(node("p","The forecast chooses every enemy target and heal by rule. The replay follows the log. The switch follows it too, but moved "+
+      fmt(n)+" of your attacks to enemies in reach that were on a teammate. Compare the switch with the replay."));
   }
-  const sides = [["Log",r.observed],["Model",r.model],["Recovery",r.alternative]].filter(([,side]) => side);
+  const sides = [["Log",r.observed],["Forecast",r.model],["Replay",r.replay],["Switch",r.alternative]].filter(([,side]) => side);
   const t = scrollTable(panel,["Party","End","Deaths","Kills","Swings at others","Damage to others","Extra swings"]);
   const names = {clear:"Cleared",window:"Fixed window",wipe:"Wipe",unfinished:"Unfinished"};
   for (const [label,s] of sides) {
@@ -251,7 +251,7 @@ function partyPanel(p) {
   }
   if (r.dynamic_reason) panel.append(node("p","Fixed window. "+r.dynamic_reason));
   else if (r.model) {
-    panel.append(node("p","The party continues until the last kill, a wipe or the simulation limit. Extra swings are estimates. This comparison changes your melee targets independently of the cast study."));
+    panel.append(node("p","The party continues until the last kill, a wipe or the simulation limit. Extra swings are estimates. This comparison changes the targets of your attacks independently of the cast study."));
     if (sides.some(([,s]) => s.status!=="clear"))
       panel.append(node("p","One plan did not finish. Less damage can reflect less time fighting."));
     const detail = node("details","");
@@ -263,7 +263,7 @@ function partyPanel(p) {
   }
   if (r.group_delta_range) {
     const [a,b] = r.group_delta_range;
-    panel.append(node("p","Across model assumptions, recovery changes damage to others by "+delta(a)+" to "+delta(b)+" HP."));
+    panel.append(node("p","Across model assumptions, the switch changes damage to others by "+delta(a)+" to "+delta(b)+" HP."));
   }
   if (sides.some(([,s]) => Number.isFinite(s.healer_spent) || s.healer_attacks!=null || s.healer_offense_spent!=null)) {
     panel.append(node("h3","Healer"));
@@ -271,7 +271,7 @@ function partyPanel(p) {
     for (const [name,s] of sides)
       row(h,[name,fmt(s.healer_spent),fmt(s.healer_offense_spent),fmt(s.healer_utility_spent),fmt(s.healer_recovered),fmt(s.healer_left),
              fmt(s.healer_cast_conflicts),fmt(s.healer_cast_short)]);
-    panel.append(node("p","Recorded spells compete with generated heals for time and mana. Estimated mana gains can include recovery hidden by a payment. Busy and Too little mana count rejected casts. A dash means no reading."));
+    panel.append(node("p","In the forecast, recorded spells compete with generated heals for time and mana. Estimated mana gains include recovery hidden by a payment. Busy and Too little mana count rejected casts. A dash means no reading."));
     const detail = node("details","");
     detail.append(node("summary","Healer attack and cost checks"));
     const audit = scrollTable(detail,["Plan","Attacks","Swings blocked","Unlinked impacts","Missing costs"]);
@@ -389,7 +389,7 @@ function shortcut(key, label, predicate) {
   $("band").add(new Option(label+" · "+subset.length,key));
 }
 shortcut("others","Swings at teammates",p=>p.party?.observed.off_tank_swings>0);
-shortcut("shared","Both party plans clear",p=>p.party?.model?.status==="clear" && p.party.alternative.status==="clear");
+shortcut("shared","Both party plans clear",p=>p.party?.replay?.status==="clear" && p.party.alternative.status==="clear");
 shortcut("paired","Paired kills",p=>p.dynamic?.paired>0);
 $("band").onchange = list;
 window.addEventListener("resize", () => {move = chart(); draw();});
