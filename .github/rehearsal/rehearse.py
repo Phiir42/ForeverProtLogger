@@ -1,7 +1,7 @@
 """Goes through installations, updates and failures of the PC service on a throwaway Windows machine that GitHub hosts
 (rehearsal.yml). Never run it on a PC of the project: it uses the folders and the task name of the live installations.
 
-    python rehearse.py <group>
+    python rehearse.py <scenario>
 
 The machine gets what a PC has: the checkout C:\\CharacterExport with its virtual environment, the game's folder with a save
 and a log, and earlier sessions whose logs are gone. All of it comes from the public test fixtures. A repository on this
@@ -356,6 +356,8 @@ def set_up(root: Path) -> None:
                "sessions": {key: {"fingerprint": [], **entry} for key, entry in list(history["sessions"].items())[:4]}}
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "dungeon-history.json").write_text(json.dumps(history), encoding="utf-8")
+    for name in TABLES:                 # as on a PC that has built tables before: the copy script lists them in the addon's .toc
+        (root / "inputs" / name).write_text("-- Nothing built yet.\n", encoding="utf-8")
     script(root / "tools" / "deploy.ps1")
     say(f"set up; the history holds {sessions()}")
 
@@ -373,14 +375,16 @@ def installer(*args: str) -> tuple[int, str]:
     return script(INSTALLER, *args)
 
 
-def old_service(master: str, *args: str) -> None:
-    """Start the service in the checkout with master's own installer, as both PCs have it."""
+def old_service(master: str, *args: str, settled: bool = True) -> None:
+    """Start the service in the checkout with master's own installer, as both PCs have it. It isn't settled when an update waits
+    for it, which it takes before it starts its watcher."""
     path = ROOT / "tools" / "rehearsal-master-installer.ps1"
     path.write_text(run(["git", "-C", ROOT, "show", f"{master}:tools/install-refresh-task.ps1"]).stdout, encoding="utf-8")
     code, _ = script(path, *args)
     path.unlink()
     check("master's installer starts the service in the checkout", code == 0)
-    one_service(CHECKOUT_RUNS)
+    if settled:
+        one_service(CHECKOUT_RUNS)
 
 
 def push(message: str, change: Callable[[], None], undo: str | None = None) -> str:
@@ -516,29 +520,41 @@ def settings() -> dict[str, str | None]:
     return {path.name: text(path) for path in (WORK / "installation.json", SERVICE / "settings.json")}
 
 
-def migration() -> None:
-    """The way that both PCs go: the old service takes the merged code by itself, then the documented move, an automatic
-    update, the return, the move again and the removal."""
-    master, _ = prepare("master")
+def old_pc() -> tuple[str, dict[str, int], dict[str, str] | None]:
+    """A PC at the change under test whose task runs the service in the checkout, with tables. Returns the commit, the recorded
+    sessions and the task."""
+    master, merged = prepare("merged")
     old_service(master)
     tables_built("checkout")
-    earlier, before = sessions(), task()
+    return merged, sessions(), task()
+
+
+def new_pc() -> tuple[str, str, dict[str, int]]:
+    """A PC without a task gets its first version, which builds the tables and is proven. Returns the version, its commit and
+    the recorded sessions."""
+    _, merged = prepare("merged")
+    code, said = installer()
+    check("the first installation succeeds", code == 0, said[-900:])
+    one = owner()
+    one_service(versions_run(one))
+    tables_built(one)
+    earlier = sessions()
+    moved(merged, earlier)
+    proven(one)
+    return one, merged, earlier
+
+
+def migration() -> None:
+    """The way that both PCs go: the old service takes the merged code by itself, then the documented move and an automatic
+    update."""
+    master, _ = prepare("master")
     merged = merge()
     say(f"merged as {merged[:7]}")
+    old_service(master, settled=False)
     taken_by_checkout(merged)
-
-    run([PYTHON, ROOT / "pipeline" / "version_setup.py", "--home", ROOT, "--base", SERVICE], limit=3600)
-    say("     a version is ready, so that the installer comes to the table build at once")
-    shutil.rmtree(WORK / "step-cache")          # so that the build is a long one
-    os.utime(SAVE)
-    wait("a table build runs", lambda: list(WORK.glob(".build-*")), 300)
-    code, said = installer()
-    check("the installer does not cut a table build short", code != 0 and "not changed" in said, said[-300:])
-    check("the task is as it was", task() == before)
     one_service(CHECKOUT_RUNS)
-    tables_built("checkout")
+    earlier, before, held, line = sessions(), task(), tables(), Timeline()
 
-    held, line = tables(), Timeline()
     one = move(merged, earlier)
     now = task()
     check("the task keeps its trigger, settings and account", kept_parts(now) == kept_parts(before), f"{kept_parts(before)}\n{kept_parts(now)}")
@@ -557,6 +573,31 @@ def migration() -> None:
     proven(two)
     followed(second)
 
+
+def held_up() -> None:
+    """The installer while Windows gives no answer about the task, and during a table build, which it must not cut short."""
+    merged, earlier, before = old_pc()
+    answers(False)
+    code, said = installer()
+    answers(True)
+    check("without an answer about the task the installer changes nothing", code != 0 and "does not say" in said, said[-600:])
+    as_before("no answer", before, earlier)
+
+    run([PYTHON, ROOT / "pipeline" / "version_setup.py", "--home", ROOT, "--base", SERVICE], limit=3600)
+    say("     a version is ready, so that the installer comes to the table build at once")
+    shutil.rmtree(WORK / "step-cache")          # so that the build is a long one
+    os.utime(SAVE)
+    wait("a table build runs", lambda: list(WORK.glob(".build-*")), 300)
+    code, said = installer()
+    check("the installer does not cut a table build short", code != 0 and "not changed" in said, said[-300:])
+    as_before("a table build", before, earlier)
+    move(merged, earlier)
+
+
+def back() -> None:
+    """The return to the checkout's service, its next update, the move again and the removal."""
+    merged, earlier, before = old_pc()
+    move(merged, earlier)
     go_back(earlier)
     check("the task is the one from before the move", task() == before, f"{before}\n{task()}")
     third = push("A change of the documentation", add_text("docs/pc-tools.md", "\n<!-- rehearsal -->\n"))
@@ -577,8 +618,7 @@ def migration() -> None:
 
 def direct() -> None:
     """The checkout is brought to the merged code by hand, and the move ends a service that still runs master's code. Then the
-    installer runs without and beside a running service and after a change of the launcher, and the whole test suite runs
-    beside the installation."""
+    installer starts a service that did not run, and runs beside one that does."""
     master, _ = prepare("master")
     old_service(master, "-NoUpdate")            # or it takes the merged code by itself
     tables_built("checkout")
@@ -595,6 +635,10 @@ def direct() -> None:
     check("it needs no new version", move(merged, earlier, "the installer can run again beside a running service") == one)
     proven(one)
 
+
+def launcher() -> None:
+    """An update that changes the launcher, which only the installer replaces."""
+    _, _, earlier = new_pc()
     held = (task() or {})["Actions"]
     changed = push("A change of the launcher", add_text("pipeline/service_launcher.py", "\n# rehearsal\n"))
     wait("the change is installed", lambda: owned_by(changed), 2400, 5)
@@ -604,59 +648,89 @@ def direct() -> None:
     move(changed, earlier, "the installer replaces the launcher")
     check("the task runs the new launcher", (task() or {})["Actions"] != held)
     tables_built(owner())
-    suite()
 
 
-def suite() -> None:
+def beside() -> None:
     """The whole test suite beside the running installation, which it must leave alone."""
+    new_pc()
+
     def state() -> tuple:
         name = owner()
         return (name, settings(), installed(), sessions(), task(), {p.name: marks(p.name) for p in (SERVICE / "versions").iterdir()})
     before = state()
-    done = run([PYTHON, "-m", "unittest", "discover", "-s", "tests"], cwd=UNDER, limit=9000, good=False)
+    done = run([PYTHON, ".github/windows_tests.py"], cwd=UNDER, limit=9000, good=False)
     said = (done.stdout + done.stderr).strip().splitlines()
     check("the whole test suite passes beside the installation", done.returncode == 0, "\n".join(said[-60:]))
-    say(f"     {' / '.join(said[-3:])}")
+    say("     " + " / ".join(line for line in said if re.match(r"Ran \d+ tests|OK|FAILED", line)))
     check("the tests left the installation alone", state() == before)
     one_service(versions_run(owner()))
 
 
-def candidates() -> None:
-    """A PC without a task, and then updates that fail in every stage before a good one."""
-    _, merged = prepare("merged")
-    code, said = installer()
-    check("the first installation succeeds", code == 0, said[-900:])
-    one = owner()
-    one_service(versions_run(one))
-    tables_built(one)
-    earlier = sessions()
-    moved(merged, earlier)
-    proven(one)
-    LIVE.write_text("")
-    line = Timeline()
-
+def rejected() -> None:
+    """An update whose tests fail, then a good one."""
+    one, _, earlier, line = to_break()
     bad = push("A commit that fails its tests", both(harmless(2), failing_test))
     wait("the commit is rejected", lambda: "rejected" in marks(version_of(bad) or "none"), 2400, 5)
     unchanged(one, bad, line, earlier)
+    recovers(bad, earlier)
 
-    bad = push("A commit whose service ends at its start", both(harmless(3), DIES_AT_START), bad)
+
+def dies() -> None:
+    """An update whose service ends at its start, then a good one."""
+    one, _, earlier, line = to_break()
+    bad = push("A commit whose service ends at its start", both(harmless(3), DIES_AT_START))
     wait("it is started three times", lambda: "start-3" in marks(version_of(bad) or "none"), 2400, 2)
     unchanged(one, bad, line, earlier)
+    recovers(bad, earlier)
 
-    for n, title, fault in (
-            (4, "A commit whose watcher ends 10 s after it publishes", once_it_publishes(10, "os._exit(7)")),
-            (5, "A commit whose watcher hangs 10 s after it publishes", once_it_publishes(10, "time.sleep(1e6)")),
-            (6, "A commit whose watcher ends 9 min after it publishes", once_it_publishes(540, "os._exit(7)"))):
-        bad = push(title, both(harmless(n), fault), bad)
-        wait("it publishes", lambda: owned_by(bad), 2400, 1)
-        returns(one, owner(), line, earlier)
 
-    good = push("A good commit that changes the table code", both(harmless(7), add_text("pipeline/rotation_report.py", "\n# rehearsal\n")), bad)
-    wait("the good commit is installed", lambda: owned_by(good), 3600, 1)
+def fails_later(n: int, title: str, fault: Callable[[], None]) -> None:
+    one, _, earlier, line = to_break()
+    bad = push(title, both(harmless(n), fault))
+    wait("it publishes", lambda: owned_by(bad), 2400, 1)
+    returns(one, owner(), line, earlier)
+    recovers(bad, earlier)
+
+
+def ends_early() -> None:
+    """An update whose watcher ends soon after it began to publish, then a good one."""
+    fails_later(4, "A commit whose watcher ends 10 s after it publishes", once_it_publishes(10, "os._exit(7)"))
+
+
+def hangs() -> None:
+    """An update whose watcher hangs soon after it began to publish, then a good one."""
+    fails_later(5, "A commit whose watcher hangs 10 s after it publishes", once_it_publishes(10, "time.sleep(1e6)"))
+
+
+def ends_late() -> None:
+    """An update whose watcher ends just before the version would count as installed, then a good one."""
+    fails_later(6, "A commit whose watcher ends 9 min after it publishes", once_it_publishes(540, "os._exit(7)"))
+
+
+def tables_change() -> None:
+    """An update that changes the code of the tables."""
+    _, _, earlier = new_pc()
+    good = push("A commit that changes the table code", both(harmless(7), add_text("pipeline/rotation_report.py", "\n# rehearsal\n")))
+    pushed = time.monotonic()
+    wait("the commit is installed", lambda: owned_by(good), 3600, 1)
     last = moved(good, earlier)
     tables_built(last)
+    say(f"     its tables were there {time.monotonic() - pushed:.0f} s after the push")
     proven(last)
     followed(good)
+
+
+def to_break() -> tuple[str, str, dict[str, int], Timeline]:
+    """A PC with a proven version, on which the faulty commits fail."""
+    one, merged, earlier = new_pc()
+    LIVE.write_text("")
+    return one, merged, earlier, Timeline()
+
+
+def recovers(bad: str, earlier: dict[str, int]) -> None:
+    good = push("The good commit after it", harmless(9), bad)
+    wait("the next good commit is installed", lambda: owned_by(good), 3600, 2)
+    moved(good, earlier)
 
 
 def failing_test() -> None:
@@ -722,42 +796,40 @@ def changed_installer(name: str, *changes: tuple[str, str]) -> Path:
     return path
 
 
-def refusals() -> None:
-    """Moves and returns that Windows or the new version refuses. The service from before each runs afterwards."""
-    master, _ = prepare("merged")
-    old_service(master)
+def as_before(title: str, before: dict[str, str] | None, earlier: dict[str, int]) -> None:
+    """The checkout's service goes on as it did before a move that failed."""
+    one_service(CHECKOUT_RUNS)
+    check(f"{title}: the task and the owner are as they were", task() == before and owner() == "checkout", f"{before}\n{task()}")
+    histories_hold(earlier)
     tables_built("checkout")
-    earlier, before = sessions(), task()
 
-    def as_before(title: str) -> None:
-        one_service(CHECKOUT_RUNS)
-        check(f"{title}: the task and the owner are as they were", task() == before and owner() == "checkout", f"{before}\n{task()}")
-        histories_hold(earlier)
-        tables_built("checkout")
 
-    answers(False)
-    code, said = installer()
-    answers(True)
-    check("without an answer about the task the installer changes nothing", code != 0 and "does not say" in said, said[-600:])
-    as_before("no answer")
-
+def unwilling() -> None:
+    """A move to a version that does not start, then one to a good version."""
+    _, earlier, before = old_pc()
     bad = push("A commit whose service ends at its start", both(harmless(1), DIES_AT_START))
     LIVE.write_text("")
     taken_by_checkout(bad)
     files = settings()
     code, said = installer("-WaitSeconds", "200")
     check("a version that does not start is noticed", code != 0 and "is running again" in said, said[-900:])
-    as_before("a version that does not start")
+    as_before("a version that does not start", before, earlier)
     check("the settings and the record are as they were", settings() == files, f"{files}\n{settings()}")
     check("nobody asks for help while the checkout's service runs", not (WORK / "service-problem.md").exists())
-
     good = push("The good commit after it", harmless(2), bad)
     taken_by_checkout(good)
+    move(good, earlier, "the move with the good commit succeeds")
+
+
+def denied() -> None:
+    """Windows refuses the change of the task, or stops answering during it. The checkout's service runs afterwards."""
+    merged, earlier, before = old_pc()
+    files = settings()
     with read_only_task():
         code, said = installer()
         check("a refused change of the task is noticed", code != 0 and "denied" in said.lower(), said[-900:])
         one_service(CHECKOUT_RUNS)
-    as_before("refused change")
+    as_before("refused change", before, earlier)
     check("the settings and the record are as they were", settings() == files, f"{files}\n{settings()}")
 
     path = changed_installer("no-answer", ("try {\n    & $change | Out-Null\n", "Set-Service winmgmt -StartupType Disabled; "
@@ -767,9 +839,14 @@ def refusals() -> None:
     path.unlink()
     check("an answer that stops during the change is noticed", code != 0 and "NO SERVICE RUNS NOW" in said, said[-900:])
     log_on()
-    as_before("no answer during the change")
+    as_before("no answer during the change", before, earlier)
+    move(merged, earlier, "the move then succeeds")
 
-    one = move(good, earlier, "the move with the good commit succeeds")
+
+def denied_return() -> None:
+    """Windows refuses the return or the removal, or doesn't answer. The installed version goes on."""
+    merged, earlier, _ = old_pc()
+    one = move(merged, earlier)
     tables_built(one)
     here = task()
     with read_only_task():
@@ -781,12 +858,13 @@ def refusals() -> None:
     code, said = installer("-Rollback")
     answers(True)
     check("a return without an answer changes nothing", code != 0 and "does not say" in said, said[-600:])
-    moved(good, earlier)
+    moved(merged, earlier)
     with read_only_task():
         code, said = installer("-Remove")
         check("a refused removal is noticed", code != 0 and "denied" in said.lower(), said[-900:])
         one_service(versions_run(one))
-    moved(good, earlier)
+    moved(merged, earlier)
+    go_back(earlier)
 
 
 END = "Stop-Process -Id $PID -Force\n"
@@ -816,45 +894,56 @@ RETURN_ENDS = (("before the task's change", before_line(REGISTER)), ("after the 
 REMOVE_ENDS = (("before the task goes", before_line(REMOVE)), ("after the task has gone", after_line(REMOVE)))
 
 
-def kills() -> None:
-    """The installer ends between two of its steps and the PC goes off. After the next logon one service runs, and the same
-    command then finishes the change."""
-    master, merged = prepare("merged")
-    old_service(master)
-    tables_built("checkout")
-    earlier = sessions()
+def cut(merged: str, earlier: dict[str, int], kind: str, title: str, change: tuple[str, str], *args: str) -> None:
+    """The installer ends between two of its steps and the PC goes off. After the next logon one service runs."""
+    say(f"---- the {kind} ends {title}")
+    path = changed_installer("cut", change)
+    code, said = script(path, *args)
+    path.unlink()
+    check("the installer was ended there", code != 0 and not re.search("Started '|Put back|Removed", said), said[-300:])
+    end_all()
+    if task() is None:
+        check("only a removal leaves no task, and nothing runs", kind == "removal" and running() == {}, running())
+        return
+    log_on()
+    if "service_launcher.py" in (task() or {})["Actions"]:
+        wait("a version publishes", lambda: owned_by(merged), 600)
+        one_service(versions_run(owner()))
+    else:
+        one_service(CHECKOUT_RUNS)
+        check("the checkout owns the results", owner() == "checkout")
+    histories_hold(earlier)
+    tables_built(owner())
 
-    def cut(kind: str, title: str, change: tuple[str, str], *args: str) -> None:
-        say(f"---- the {kind} ends {title}")
-        path = changed_installer("cut", change)
-        code, said = script(path, *args)
-        path.unlink()
-        check("the installer was ended there", code != 0 and not re.search("Started '|Put back|Removed", said), said[-300:])
-        end_all()
-        if task() is None:
-            check("only a removal leaves no task, and nothing runs", kind == "removal" and running() == {}, running())
-            return
-        log_on()
-        if "service_launcher.py" in (task() or {})["Actions"]:
-            wait("a version publishes", lambda: owned_by(merged), 600)
-            one_service(versions_run(owner()))
-        else:
-            one_service(CHECKOUT_RUNS)
-            check("the checkout owns the results", owner() == "checkout")
-        histories_hold(earlier)
-        tables_built(owner())
 
-    for title, change in MOVE_ENDS:
-        cut("move", title, change)
+def cut_moves(ends: tuple) -> None:
+    merged, earlier, _ = old_pc()
+    for title, change in ends:
+        cut(merged, earlier, "move", title, change)
         move(merged, earlier, "the same command then finishes the move")
         go_back(earlier)
+
+
+def cut_move_1() -> None:
+    """The first half of the places where a move can be cut short. The same command then finishes it."""
+    cut_moves(MOVE_ENDS[:3])
+
+
+def cut_move_2() -> None:
+    """The second half of the places where a move can be cut short. The same command then finishes it."""
+    cut_moves(MOVE_ENDS[3:])
+
+
+def cut_back() -> None:
+    """A return and a removal are cut short. The same command then finishes them."""
+    merged, earlier, _ = old_pc()
     for title, change in RETURN_ENDS:
         move(merged, earlier)
-        cut("return", title, change, "-Rollback")
+        cut(merged, earlier, "return", title, change, "-Rollback")
         go_back(earlier)
     for title, change in REMOVE_ENDS:
         move(merged, earlier)
-        cut("removal", title, change, "-Remove")
+        cut(merged, earlier, "removal", title, change, "-Remove")
         code, said = installer("-Remove")
         check("the same command then finishes the removal", code == 0 and task() is None and running() == {}, said[-900:])
     move(merged, earlier, "an installation after the removal succeeds")
@@ -890,17 +979,9 @@ def broken(name: str) -> None:
             run(["taskkill", "/PID", number, "/T", "/F"], good=False)
 
 
-def repair() -> None:
-    """The documented recovery of sessions from a kept copy, processes that end by themselves, and the documented repair when
-    no version runs or the settings are damaged."""
-    _, merged = prepare("merged")
-    code, said = installer()
-    check("the first installation succeeds", code == 0, said[-900:])
-    one = owner()
-    tables_built(one)
-    full = sessions()
-    moved(merged, full)
-
+def recovery() -> None:
+    """The documented recovery of sessions from a kept copy, and processes that end by themselves."""
+    one, _, full = new_pc()
     env = SERVICE / "env" / (text(SERVICE / "versions" / one / "marks" / "ready") or "") / "Scripts" / "python.exe"
     run([env, "-B", "-c", LOSE], cwd=folder_of(one))
     fewer = sessions()
@@ -920,7 +1001,6 @@ def repair() -> None:
     histories_hold(full)
     kept = list((WORK / "history-kept" / "dungeon-history.json").iterdir())
     check("both earlier states of the history are kept", len(kept) == 2, kept)
-    proven(one)
 
     for kind, limit in (("watcher", 240), ("version", 240), ("launcher", 480)):
         gone = {number for number, (_, script_name, _) in processes().items()
@@ -932,6 +1012,10 @@ def repair() -> None:
         one_service(versions_run(one))
         check("the same version publishes", owner() == one)
 
+
+def help_wanted() -> None:
+    """The documented repair when no version runs, and when the settings are damaged."""
+    one, merged, full = new_pc()
     kept_tables, kept_addon = tables(), installed()
     broken(one)
     wait("the PC asks for help", lambda: (WORK / "service-problem.md").exists(), 900, 5)
@@ -976,8 +1060,12 @@ def github() -> None:
     check("the version is of that commit", owned_by(TESTED))
 
 
+SCENARIOS = (migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+             denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
+
+
 def main() -> None:
-    group = {f.__name__: f for f in (migration, direct, candidates, refusals, kills, repair, github)}[sys.argv[1]]
+    group = {f.__name__: f for f in SCENARIOS}[sys.argv[1]]
     say(f"{group.__name__}: {' '.join((group.__doc__ or '').split())} Under test: {TESTED[:12]}")
     try:
         group()
