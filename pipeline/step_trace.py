@@ -54,6 +54,9 @@ class Trace:
         # A lock and the right to publish are never inputs or results of a cached calculation.
         self.owner = {os.path.normcase(os.path.abspath(locations.WORK / name))
                       for name in (locations.PUBLISHER, locations.STOPPED, ownership.LOCK)}
+
+    def loaded(self) -> None:
+        """Record dependencies the runner imported before the trace began."""
         for module in (locations, ownership):
             path = self.path(module.__file__)
             if path:
@@ -165,6 +168,7 @@ def main() -> None:
     manifest, script = sys.argv[1], sys.argv[2]
     sys.argv = [script, *sys.argv[3:]]
     trace = Trace(manifest)
+    trace.loaded()
     atexit.register(trace.save)
     os.stat = trace.traced_stat  # type: ignore[assignment]
     # On Windows some of these call the system directly instead of os.stat; through traced_stat they are recorded.

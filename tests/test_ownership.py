@@ -58,6 +58,9 @@ class Lock(Folder):
                 trace.check(path, "missing")
                 self.assertIsNone(trace.path(path))
                 self.assertIsNotNone(trace.path(self.tmp / name))
+            trace.loaded()
+            for module in (locations, ownership):
+                self.assertIn(trace.path(module.__file__), trace.reads)
             self.assertFalse(trace.writes)
             self.assertFalse(trace.checked)
             self.assertIsNotNone(trace.path(self.work / "installation.json"))
