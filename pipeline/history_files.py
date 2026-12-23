@@ -16,11 +16,14 @@ import os
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pipeline import child_process
 from pipeline.generated import replace, write_atomic
 
 KEPT = "history-kept"
 RECOVERED = "history-recovered"
 NOTICES = "history-notices"
+WRITER = "history.lock"     # held from guard() to the replacement, so that no other process changes the file between them
+WAIT_S = 60                 # for another process that writes a history; a judgement
 
 
 class Store(NamedTuple):
@@ -190,11 +193,13 @@ def report_kept(work: Path, folder: Path | None = None, extra: tuple[str, ...] =
 
 def write_json(path: Path, data: dict, text: str) -> None:
     """Replace the history file at path with text, the JSON of data, under guard()'s rules."""
-    guard(path, data)
-    write_atomic(path, text)
+    with child_process.only_one(Path(path).parent / WRITER, WAIT_S):
+        guard(path, data)
+        write_atomic(path, text)
 
 
 def publish(part: str | Path, path: Path, data: dict) -> None:
     """Replace the history file at path with the finished file part, which holds data, under guard()'s rules."""
-    guard(path, data)
-    replace(part, path)
+    with child_process.only_one(Path(path).parent / WRITER, WAIT_S):
+        guard(path, data)
+        replace(part, path)

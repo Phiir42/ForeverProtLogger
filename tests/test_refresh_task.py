@@ -16,6 +16,8 @@ function New-ScheduledTaskTrigger { }
 function New-ScheduledTaskSettingsSet { }
 function Get-ScheduledTask { @{State = 'Running'} }
 function Start-Sleep { }
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow)
+    $script:calls += @{end = "$ArgumentList"}; @{ExitCode = $exitCode} }
 function Stop-ScheduledTask { $script:calls += @{stop = "$args"} }
 function Start-ScheduledTask { $script:calls += @{start = "$args"} }
 function Unregister-ScheduledTask { $script:calls += @{unregister = "$args"} }
@@ -28,15 +30,16 @@ function Register-ScheduledTask {
 
 @unittest.skipUnless(SHELL, "needs PowerShell")
 class InstallRefreshTask(unittest.TestCase):
-    def calls(self, *switches, python=True):
+    def calls(self, *switches, python=True, busy=0):
         with tempfile.TemporaryDirectory() as tmp:
             self.repo = Path(tmp).resolve()
             (self.repo / "tools").mkdir()
             shutil.copyfile(SCRIPT, self.repo / "tools" / SCRIPT.name)
             if python:
                 (self.repo / ".venv" / "Scripts").mkdir(parents=True)
-                (self.repo / ".venv" / "Scripts" / "pythonw.exe").touch()
-            command = (f"{STAND_INS}\n$null = . '{self.repo / 'tools' / SCRIPT.name}' {' '.join(switches)}\n"
+                for name in ("python.exe", "pythonw.exe"):
+                    (self.repo / ".venv" / "Scripts" / name).touch()
+            command = (f"$exitCode = {busy}\n{STAND_INS}\n$null = . '{self.repo / 'tools' / SCRIPT.name}' {' '.join(switches)}\n"
                        "ConvertTo-Json -Compress @($script:calls)")
             done = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
                                   capture_output=True, text=True)
@@ -45,9 +48,10 @@ class InstallRefreshTask(unittest.TestCase):
     def test_the_task_runs_the_checkouts_service(self):
         for switches, end in (((), "fpl_service.py\""), (("-NoUpdate",), "fpl_service.py\" --no-update")):
             _, calls = self.calls(*switches)
-            self.assertEqual([next(iter(set(call) & {"stop", "register", "start"})) for call in calls],
-                             ["stop", "register", "start"])
-            task = calls[1]
+            self.assertEqual([next(iter(set(call) & {"end", "stop", "register", "start"})) for call in calls],
+                             ["end", "stop", "register", "start"])
+            self.assertTrue(calls[0]["end"].endswith("fpl_service.py\" --stop"), calls[0])
+            task = calls[2]
             self.assertTrue(task["run"].endswith("pythonw.exe"), task)
             self.assertTrue(task["argument"].endswith(end), task)
 
@@ -58,7 +62,13 @@ class InstallRefreshTask(unittest.TestCase):
 
     def test_remove(self):
         _, calls = self.calls("-Remove")
-        self.assertEqual([sorted(call) for call in calls], [["stop"], ["unregister"]])
+        self.assertEqual([sorted(call) for call in calls], [["end"], ["stop"], ["unregister"]])
+
+    def test_a_running_build_keeps_the_task(self):
+        for switches in ((), ("-Remove",)):
+            done, _ = self.calls(*switches, busy=1)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("The task was not changed", " ".join(done.stderr.split()))
 
 
 if __name__ == "__main__":

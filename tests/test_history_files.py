@@ -16,7 +16,7 @@ import checkout_paths  # noqa: F401
 import replay_fixture
 from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_recover
 from pipeline import boss_spell_logs, fpl_common, history_store, locations, recovery, recovery_archive, snapshot_archive
-from pipeline import checkout_lock, enemy_lifetimes, rotation_cumulative, wisdom_observations
+from pipeline import checkout_lock, child_process, enemy_lifetimes, rotation_cumulative, wisdom_observations
 
 NAME = "dungeon-history.json"
 SNAPSHOTS = "save-copy/snapshot-archive.json.xz"
@@ -101,6 +101,16 @@ class Replacing(Case):
         self.write(3, ["a"])
         self.replace(["a", "b"])
         self.assertEqual((self.sessions(), self.kept(), hf.notices(self.work)), (["a", "b"], {}, []))
+
+    def test_no_other_writer_comes_between_the_check_and_the_replacement(self):
+        def guard(path, _data, check=hf.guard):
+            check(path, _data)
+            with self.assertRaises(BlockingIOError), child_process.only_one(path.parent / hf.WRITER):
+                pass
+        self.write(3, ["a"])
+        with mock.patch.object(hf, "guard", guard):
+            self.replace(["a", "b"])
+        self.assertEqual(self.sessions(), ["a", "b"])
 
     def test_a_file_that_would_lose_entries_is_kept_once(self):
         self.write(3, ["gone", "a"])

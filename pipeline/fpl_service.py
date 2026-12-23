@@ -13,7 +13,10 @@ def main() -> None:
                     help="keep the watcher running but don't pull, test or deploy new code")
     ap.add_argument("--child", action="store_true",
                     help="run the service itself; without it this process supervises one and restarts it")
+    ap.add_argument("--stop", action="store_true", help="end the running service and its watcher, unless a build is running")
     args = ap.parse_args()
+    if args.stop:
+        sys.exit(pc_service.stop())
     if args.child:
         sys.exit(pc_service.serve(update_code=not args.no_update))
     pc_service.supervise(["--no-update"] if args.no_update else [])

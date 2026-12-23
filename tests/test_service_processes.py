@@ -59,6 +59,17 @@ with child_process.only_one(Path(sys.argv[1]) / {name!r}):
     (Path(sys.argv[1]) / "ready").write_text("")
     time.sleep(60)""")
 
+    def test_stop_ends_the_service_but_not_during_an_update(self):
+        service = self.holder("service.lock")
+        with mock.patch.object(pc_service, "WORK", self.work), mock.patch.object(pc_service, "ROOT", self.work), \
+                mock.patch.object(child_process, "end_children_with_this_process"), \
+                mock.patch.object(pc_service.time, "sleep", lambda s, wait=time.sleep: wait(min(s, 0.05))):
+            with pc_service.checkout_lock(self.work):
+                self.assertEqual(pc_service.stop(), 1)
+                self.assertIsNone(service.poll())
+            self.assertEqual(pc_service.stop(), 0)
+            self.assertIsNotNone(service.wait(10))
+
     @unittest.skipUnless(os.name == "nt", "Windows task restart")
     def test_a_leftover_checkout_child_and_an_unrelated_python(self):
         script = self.work / "pipeline" / "fpl_service.py"

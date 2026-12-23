@@ -8,17 +8,26 @@
 param([switch]$Remove, [switch]$NoUpdate)
 $ErrorActionPreference = 'Stop'
 $name = 'ForeverProtLogger refresh'
+$repo = Split-Path -Parent $PSScriptRoot
+$service = '"' + (Join-Path $repo 'pipeline\fpl_service.py') + '"'
+$python = Join-Path $repo '.venv\Scripts\python.exe'
+# Stopping the task ends only the process that restarts the service, so the service and its watcher are ended first.
+function Stop-Running {
+    if (-not (Test-Path -LiteralPath $python)) { return }
+    $ended = Start-Process -FilePath $python -ArgumentList $service, '--stop' -Wait -PassThru -NoNewWindow
+    if ($ended.ExitCode) { throw 'A table build or an update is running, or the service did not end. The task was not changed; try again later.' }
+}
 if ($Remove) {
+    Stop-Running
     Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -Confirm:$false
     Write-Output "Removed the scheduled task '$name'."
     return
 }
-$repo = Split-Path -Parent $PSScriptRoot
 $pythonw = Join-Path $repo '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path -LiteralPath $pythonw)) { throw "No virtual environment Python at $pythonw (see tests\README.md)" }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH; the service needs it to update the checkout.' }
-$arguments = '"' + (Join-Path $repo 'pipeline\fpl_service.py') + '"'
+$arguments = $service
 if ($NoUpdate) { $arguments += ' --no-update' }
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument $arguments -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
@@ -26,6 +35,7 @@ $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 7 `
     -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 5) -StartWhenAvailable
+Stop-Running
 Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings `
     -Description 'Keeps the FPL refresh running and the checkout and addon up to date.' -Force | Out-Null

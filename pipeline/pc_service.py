@@ -838,6 +838,18 @@ def only_service() -> Iterator[None]:
         yield
 
 
+def stop() -> int:
+    """End this PC's service and its watcher for tools/install-refresh-task.ps1. 1, with both left running, while a build or
+    an update holds the checkout: an update that is ended between its fast-forward and its install tests would never be tested."""
+    for wait in (1,) * 10 + (0,):       # the paired watcher holds the lock for a moment in every pass
+        try:
+            with checkout_lock(WORK), only_service():
+                return 0
+        except RefreshBusy:
+            time.sleep(wait)
+    return 1
+
+
 def serve_alone(update_code: bool) -> int:
     """serve() once no other service or watcher is there."""
     note("Service started.")
