@@ -57,7 +57,9 @@ class GamePaths(unittest.TestCase):
 
         save = self.save("test", 1000)
         local = {"paths": {"forever_root": self.tmp.as_posix()}}
-        with mock.patch.object(game_paths, "local_settings", return_value=local):
+        with mock.patch.object(game_paths, "local_settings", return_value=local), \
+                mock.patch.object(game_paths.locations, "record_path", return_value=self.tmp / "absent"), \
+                mock.patch.object(game_paths.locations, "there", return_value=False):
             self.assertEqual(Path(fpl_service.saved_variables()), save)
             paths = fpl_common.load_constants()["paths"]
             self.assertEqual(Path(paths["saved_variables"]), save)
