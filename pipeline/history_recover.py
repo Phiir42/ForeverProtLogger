@@ -17,6 +17,7 @@ import hashlib
 import json
 import lzma
 import os
+import uuid
 from pathlib import Path
 import sys
 from typing import Any, NamedTuple
@@ -109,6 +110,9 @@ def add(work: Path, name: str, copy: Path) -> Plan:
             part = path.with_name(f"{path.name}.{os.getpid()}.part")
             try:
                 files.write_bytes(part, lzma.compress(text) if path.suffix == ".xz" else text + b"\n")
+                # Between two watcher ticks the builder can still be using the previous history.
+                # Invalidate that request before publishing so even an interrupted recovery is safe.
+                files.write_atomic(work / files.RECOVERED, uuid.uuid4().hex)
                 files.publish(part, path, found.data)
             finally:
                 part.unlink(missing_ok=True)

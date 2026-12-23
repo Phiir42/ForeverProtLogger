@@ -33,7 +33,7 @@ from pipeline import build_revision
 from pipeline import child_process, defense_observations, fpl_common, fpl_logs, fpl_sv
 from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
 from pipeline.generated import write_atomic
-from pipeline import recovery, service_health, snapshot_archive
+from pipeline import history_files, recovery, service_health, snapshot_archive
 from model import run_rejected
 from pipeline.run_windows import local, runs, slug
 from pipeline import step_cache
@@ -801,7 +801,7 @@ def write_status(log: Log) -> None:
     raised, so the watcher keeps going."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n")
+        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log + history_files.notices()) + "\n")
     except OSError as exc:
         print(f"Cannot write the refresh status: {exc}", file=sys.stderr)
 
@@ -896,6 +896,7 @@ def check_wisdom(cfg: dict, pending: LogSignature | None, handled: LogSignature 
                 from pipeline import history_store
                 saved = cfg["paths"]["saved_variables"]
                 history_store.refresh(cfg, fpl_sv.load_sv(saved), saved, WORK)
+        history_files.report_kept(WORK)
         handled = signature
     return signature, handled
 

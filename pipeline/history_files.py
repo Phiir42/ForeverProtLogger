@@ -20,6 +20,7 @@ from pipeline import ownership
 from pipeline.generated import replace, write_atomic
 
 KEPT = "history-kept"
+RECOVERED = "history-recovered"
 _notices: list[str] = []
 
 
@@ -155,6 +156,20 @@ def guard(path: Path, new: dict) -> None:
     if gone or found != store.format:
         _notices.append(f"{path.name}: {len(gone)} recorded entries are not in the new file. The old file (format {found}) is "
                        f"kept as {keep(work, name, f'format-{found}')}.")
+
+
+def report_kept(folder: Path) -> bool:
+    """Include local copies in an existing refresh report, including one received from a builder."""
+    if not _notices:
+        return False
+    report = folder / "last-refresh.md"
+    try:
+        text = report.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = "# Refresh"
+    write_atomic(report, text.rstrip() + "\n\n" + "\n".join(_notices) + "\n")
+    _notices.clear()
+    return True
 
 
 def notices() -> list[str]:

@@ -70,7 +70,9 @@ To restore missing entries, replace `COPY` below with a name from the list and r
 
 Recovery saves the current file first and keeps its entries when two values disagree. It lists entries the
 readers cannot use and leaves them in the copy. It refuses a changed copy, another character or format, a
-running build or a checkout that no longer publishes.
+running local build or a checkout that no longer publishes. When a paired builder is still working, the
+player requests a new build after recovery and ignores any reply based on the earlier history. The player
+keeps its own copy before accepting a shorter history. The refresh report names that copy.
 
 ## Running the reports
 
