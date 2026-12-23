@@ -13,7 +13,7 @@ from model import pull_rules
 from pipeline import rotation_data as rd
 from pipeline import recorded_casts as rr
 from pipeline import rotation_report as report
-from pipeline.generated import lua
+from pipeline.generated import lua, table_file
 from pipeline import fpl_common, locations
 from pipeline import event_replays as er
 from test_model_modes import inputs_file, m
@@ -123,6 +123,37 @@ class RotationComparison(unittest.TestCase):
         self.assertTrue(boss["reserve"])
         self.assertFalse(boss["pulls"])
         self.assertNotIn("Other", complete["encounter_plans"])
+
+    def test_a_close_aura_comparison_keeps_the_installed_aura_of_its_pull_size(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        ret, dev = rd.live_encounters.RETRIBUTION, rd.live_encounters.DEVOTION
+        sizes = ("1 attacker", "2-4 attackers", "5+ attackers", "Single boss")
+        chosen = dict(priority=["Judgement"], reserve=False)
+        plans = dict(plans=dict(sustain=dict(spend=10), survival=chosen), openings={})
+
+        def advised(sure, installed):
+            aura = dict(pick=dev, sure=sure, swapped={}, swap_seconds=9.)
+            bands = {size: dict(seconds=40, mobs=1, choice=chosen,
+                                event=dict(choice=chosen, faults=[], aura=dict(aura))) for size in sizes}
+            result = dict(profiles={}, level=52, combat_levels=[52], zone="Zone", boss_identities={})
+            with (patch.object(rd.event_objectives, "event_band_plans", return_value=plans),
+                  patch.object(rd.seal_events, "history_grids", return_value={}),
+                  patch.object(rd.seal_events, "single_target", return_value=({}, {})),
+                  patch.object(rd.seal_events, "boss_opener", return_value=None)):
+                profiles = rd.complete_profiles(
+                    result, SimpleNamespace(char={"LEVEL": 52}, spells={ret: {}, dev: {}}), sessions={},
+                    cumulative=dict(bands=bands, mana_value=1), installed=installed)["profiles"]
+            return [(profiles[size]["aura"], profiles[size].get("aura_swap")) for size in sizes]
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "RotationData.lua"
+            shown = [dict(label=size, aura=aura) for size, aura in ((sizes[0], ret), (sizes[1], dev), (sizes[3], ret))]
+            path.write_text(table_file("FPLRotationData", "test", dict(profiles=shown)), encoding="utf-8")
+            # Two sizes showed the other aura and keep it, with no change in combat; the others take the pick.
+            self.assertEqual(advised(False, path), [(ret, None), (dev, 9.), (dev, 9.), (ret, None)])
+            self.assertEqual(advised(True, path), [(dev, 9.)] * 4)
+            self.assertEqual(advised(False, Path(folder) / "missing.lua"), [(dev, 9.)] * 4)
 
     def test_projected_sheet_keeps_the_deficit_and_temporary_spell_power(self):
         cond = dict(max_mana=1600, start_mana=300, spell_power=92)

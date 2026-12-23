@@ -10,7 +10,7 @@ if not __package__:  # run as a file (python pipeline/x.py): put the checkout ro
 from pipeline import locations
 from pipeline import score_tables as gear
 from pipeline.event_replays import comparison, utility_timing
-from pipeline import event_report
+from pipeline import carried_runs, event_report
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline.fpl_logs import boss_names, boss_sample_exclusion
@@ -178,6 +178,8 @@ def main() -> None:
     parser.add_argument("--json", type=Path, help="Write every proposed and recorded cast with its timestamp")
     parser.add_argument("--refine", action="store_true", help="Double the number of paired event trials")
     parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")
+    parser.add_argument("--installed", type=Path,
+                        help="Folder of the tables the game has: a close aura comparison keeps the aura shown there")
     parser.add_argument("--read-measurements", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
@@ -210,7 +212,8 @@ def main() -> None:
                     cumulative = evidence.get("cumulative")
                     if cumulative:
                         print("Using this refresh's gear simulation for cumulative rotation orders.")
-            complete = rd.complete_profiles(result, character, enemies, sessions, cumulative=cumulative)
+            complete = rd.complete_profiles(result, character, enemies, sessions, cumulative=cumulative,
+                                            installed=args.installed and carried_runs.rotation_input(args.installed))
             report += seal_planner.history_report(complete["seal_grids"])
             report += rd.ground_plan_report(complete)
             report += rd.event_plan_report(complete)

@@ -18,9 +18,11 @@ Deaths of other members, and any other aura's effect on them, are not modeled.
 import math
 import re
 from dataclasses import replace
+from pathlib import Path
 from statistics import fmean
 
 from model.ability_formulas import physical_share, usable_rank
+from pipeline import lua_data
 from pipeline import rotation_cumulative as history
 from pipeline.survival_cost import TAKEN_RATE, group_scale, roll_se, survival
 
@@ -219,3 +221,20 @@ def margin(devotion, armor, rows):
     credit = TAKEN_RATE * saved / devotion[0][1][0].char["HP"]
     return dict(lead=1 - dev["survival"] / cost, lead_se=roll_se(ret, dev) / cost,
                 lead_effect_se=dev["effect_se"] / cost, lead_alone=1 - (dev["survival"] + credit) / cost, saved=saved)
+
+
+def keep_installed(cumulative, path):
+    """Change a band's pick back to the aura of the RotationData.lua the game has (path) unless the comparison is sure
+    of the change: the other aura wins past the tie rules, and the trials put it clearly on that side of them. Every
+    save rebuilds the table, and near a boundary new pulls alone would otherwise swap the advice back and forth. Each
+    pull size keeps its own aura."""
+    try:
+        profiles = lua_data.read_table(Path(path), "FPLRotationData").get("profiles")
+    except (AttributeError, OSError, ValueError):
+        return
+    shown = {p.get("label"): p.get("aura") for p in profiles or () if isinstance(p, dict)}
+    for band, row in cumulative["bands"].items():
+        check = (row.get("event") or {}).get("aura")
+        if check and shown.get(band) in (RETRIBUTION, DEVOTION) and shown[band] != check["pick"] and not check["sure"]:
+            # The change in combat was measured for the other pick, and a tie never pays for a global cooldown.
+            check.update(pick=shown[band], kept=True, swapped=None, swap_seconds=None)

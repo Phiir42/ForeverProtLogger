@@ -308,6 +308,23 @@ class Consumers(unittest.TestCase):
         self.assertIs(le.aura_pick([a, b]), a)
         self.assertIs(le.aura_pick([b, a]), b)
 
+    def test_only_a_pick_past_the_ties_and_the_noise_is_sure(self):
+        def check(*rows):
+            with mock.patch.object(le, "compared_auras", return_value=(list(rows), [0])), \
+                    mock.patch.object(le, "swap_seconds", return_value=None), \
+                    mock.patch.object(auras, "margin", return_value={}):
+                return le.aura_check(cases(), KEY, .5, 3, 500)
+
+        def costs(center, noise):
+            return [[center + d for d in (-noise, noise) * 20]]
+
+        for name, retribution, devotion, pick, sure in (
+                ("clear lead", 1.2, 1., le.DEVOTION, True), ("clear loss", 1., 1.2, le.RETRIBUTION, True),
+                ("tie order", 1., 1., le.RETRIBUTION, False), ("beside the boundary", 1.021, 1., le.DEVOTION, False)):
+            with self.subTest(name):
+                found = check(row(costs(retribution, .02)), row(costs(devotion, -.02)))
+                self.assertEqual((found["pick"], found["sure"]), (pick, sure))
+
     def test_the_report_states_the_lead_and_its_errors(self):
         found = le.aura_check(cases(), KEY, .5, 3, 500)
         text = "\n".join(event_report.check_lines(dict(aura=found)))

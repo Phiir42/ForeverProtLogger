@@ -643,8 +643,10 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
     swapped = pooled([measure(change, key, mana_value, auras.BLOCK_RUNS, seed + k * stride, paired=True)
                       for k in range(len(blocks))])
     swapped["effect_se"] = rows[picked]["effect_se"]
-    out = dict(rows=rows, pick=names[picked], pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS, armor=armor,
-               swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], armor, rows))
+    # Neither the tie order nor unresolved trials made the pick (aura_comparison.keep_installed).
+    sure = aura_pick(rows[::-1]) is rows[picked] and auras.settled(rows)
+    out = dict(rows=rows, pick=names[picked], sure=sure, pulls=len(full), runs=len(blocks) * auras.BLOCK_RUNS,
+               armor=armor, swapped=swapped, swap_seconds=swap_seconds(rows, picked, swapped), **auras.margin(arms[1], armor, rows))
     for row in (*rows, swapped):
         row.pop("paired_costs", None)       # every run's cost, needed only for the errors above
     return out

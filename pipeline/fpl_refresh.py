@@ -525,7 +525,7 @@ def build_and_install(export: Path, reference: Path, single: Exports, stage: str
                 shutil.copyfile(WORK / cache, build / cache)
         if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
                         "--report", comparison, "--addon-data", rotation, "--read-measurements", measurements,
-                        *(["--refine"] if refine else [])):
+                        "--installed", WORK, *(["--refine"] if refine else [])):
             if stage == "saved":
                 log.append("Rotation failed for the kept export. Skipping it.")
                 return None
