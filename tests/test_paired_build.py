@@ -95,29 +95,75 @@ class ExchangeTests(unittest.TestCase):
     def test_after_run_rows_and_weights_round_trip(self):
         self.transfer(case="rows")
 
+    def test_recovery_invalidates_a_reply_in_flight(self):
+        self.transfer(case="restored")
+
     def test_a_reply_without_the_players_own_sessions_replaces_a_file_that_is_kept(self):
         self.transfer(case="history")
 
     def test_a_reply_replaces_a_damaged_history_that_is_kept(self):
         self.transfer(case="history-damaged")
 
-    def test_a_reply_never_replaces_a_history_that_can_not_be_read_or_is_newer(self):
-        request = dict(job="job", code="version", player="laptop", builder="desktop")
-        reply = dict(request, phase="tables", files={name: self.box.send(self.save) for name in pair.REQUIRED})
-        self.save.write_bytes(b'{"version": 1, "guid": "me", "sessions": {}}')
-        reply["files"]["wisdom.json"] = self.box.send(self.save)
+    def offer(self):
         work = self.root / "player" / "inputs" / "auto"
         work.mkdir(parents=True)
+        request = dict(job="job", code="version", player="laptop", builder="desktop")
+        reply = dict(request, phase="tables", files={name: self.box.send(self.save) for name in pair.REQUIRED})
+        return work, request, reply
+
+    def test_unusable_histories_do_not_block_good_tables(self):
+        from unittest.mock import patch
+        work, request, reply = self.offer()
+        with patch.object(pair.table_install, "install_tables", return_value=(True, "")) as install:
+            for name in ("wisdom.json", "defense.json", "dungeon-history.json"):
+                path = work / name
+                for current, incoming in ((b"{", b"{"), (b'{"version":99}', b'{"version":99}'),
+                                          (b'{"version":99}', HISTORY), (HISTORY, b"{"), (HISTORY, b"[]")):
+                    with self.subTest(name=name, current=current, incoming=incoming):
+                        path.write_bytes(current)
+                        self.save.write_bytes(incoming)
+                        reply["files"][name] = self.box.send(self.save)
+                        install.reset_mock()
+                        pair.accept(self.box, request, reply, work, self.root / "sv", lambda: None)
+                        self.assertEqual(path.read_bytes(), current)
+                        install.assert_called_once()
+                        if current != incoming:
+                            self.assertIn(name, (work / "last-refresh.md").read_text())
+                del reply["files"][name]
+
+    def test_a_locked_history_is_retried(self):
+        work, request, reply = self.offer()
         path = work / "wisdom.json"
-        newer = b'{"version": 2, "guid": "me", "sessions": {"a": {}}}'
-        for case in ("newer", "unreadable"):
-            path.write_bytes(newer) if case == "newer" else path.mkdir()
-            with self.subTest(case), self.assertRaisesRegex(OSError, "wisdom.json"):
+        path.mkdir()
+        self.save.write_bytes(b'{"version": 1, "guid": "me", "sessions": {}}')
+        reply["files"][path.name] = self.box.send(self.save)
+        with self.assertRaisesRegex(OSError, "wisdom.json"):
+            pair.accept(self.box, request, reply, work, self.root / "sv", lambda: None)
+        self.assertEqual(list(work.iterdir()), [path])
+
+    def test_notice_survives_a_failed_installation(self):
+        from unittest.mock import patch
+        work, request, reply = self.offer()
+        path = work / "wisdom.json"
+        path.write_bytes(b"{")
+        history_files.write_json(path, {"version": 1}, '{"version":1}')
+        with patch.object(pair.table_install, "install_tables", side_effect=[(False, "failed"), (True, "")]):
+            with self.assertRaisesRegex(OSError, "failed"):
                 pair.accept(self.box, request, reply, work, self.root / "sv", lambda: None)
-            self.assertEqual([p.name for p in work.iterdir()], ["wisdom.json"])
-            if case == "newer":
-                self.assertEqual(path.read_bytes(), newer)
-                path.unlink()
+            pair.accept(self.box, request, reply, work, self.root / "sv", lambda: None)
+        self.assertIn(path.name, (work / "last-refresh.md").read_text())
+
+    def test_builder_reports_its_own_copy(self):
+        from pipeline import recovery_archive
+        player, builder = self.root / "receive", self.root / "inputs" / "auto"
+        for path in (player, builder):
+            (path / "save-copy").mkdir(parents=True)
+        record = {"id": 7, "start": 1000.0, "stop": 1020.0, "recovery": {"v": 1, "why": "pull", "ended": 30}}
+        recovery_archive.update(str(player / "save-copy" / pair.SAVE), {"pulls": [record]})
+        (builder / "save-copy" / pair.RECOVERY).write_bytes(b"{")
+        pair.absorb_recovery(self.root, player)
+        self.assertIn(pair.RECOVERY, (builder / "last-refresh.md").read_text())
+        self.assertFalse((player / "last-refresh.md").exists())
 
     def test_later_report_for_same_save_reaches_player(self):
         self.transfer(case="late")
@@ -351,6 +397,15 @@ class ExchangeTests(unittest.TestCase):
         with patch.object(pair, "checkout", fake_checkout), patch.object(pair, "run_step", fake_run):
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
             pair.builder_tick(self.box, identity, builder, 16, lambda: None)
+        if case == "restored":
+            old = self.box.read("request")["job"]
+            (work / "history-recovered").write_text("new")
+            with patch("pipeline.snapshot_archive.load", return_value={}), patch("pipeline.client_checks.refresh"):
+                tick(job)
+            self.assertNotEqual(self.box.read("request")["job"], old)
+            self.assertFalse(self.box.read("request")["reports_only"])
+            self.assertFalse((work / "dungeon-history.json").exists())
+            return
         if case == "recovery-truncated":
             sent = self.box.path(self.box.read("tables")["files"]["recovery.md"])
             sent.write_bytes(sent.read_bytes()[:12])
@@ -378,6 +433,8 @@ class ExchangeTests(unittest.TestCase):
             self.box.write("reports", reply)
             tick(job)
             self.assertEqual((work / "after-run.md").read_bytes(), b"first")
+        if own:
+            self.assertIn("dungeon-history.json", (work / "last-refresh.md").read_text())
         self.assertEqual((work / "dungeon-history.json").read_bytes(), HISTORY)
         self.assertEqual([p.read_bytes() for p in (work / history_files.KEPT).rglob("*.json") if p.is_file()], [own] * bool(own))
         if case in ("recovery-unwritable", "recovery-stuck", "recovery-truncated", "recovery-denied"):

@@ -1,23 +1,8 @@
-"""Keep the background refresh running and this checkout current, with nobody at the PC.
+"""Keep the watcher running and install commits that pass the required GitHub and local checks.
 
-fpl_service.py runs this on a PC whose task was not moved to installed versions, and version_service.py uses parts
-of it. It runs
-`fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
-checkout's upstream branch. A commit on GitHub waits until every check named in .github/required-checks.txt
-passed on it and no other check failed. A fast-forward that passes
-its fast tests (tests_for) is kept; a failing one is undone and that commit is
-not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
-game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
-update. After a change to the table code (TABLE_CODE) the watcher restarts on the new code, and because its saved
-state names the code revision (fpl_refresh.code_revision) it rebuilds the tables from the current save.
-
-A running build is never stopped for an update. An update that leaves TABLE_CODE alone (the addon, docs, tests,
-tools) is applied while the build runs. One that changes it waits: the service keeps the update-waiting file
-fresh (checkout_lock.hold_builds), the watcher starts no new build meanwhile, and the update takes the lock as
-soon as the running build ends, so a run of merges can't keep the tables from being built.
-
-The process and its children run below normal priority. Events go to inputs/auto/service.log and the latest
-update attempt to inputs/auto/last-update.md.
+The checkout service waits for running builds before changing table code. If a failed update cannot
+be undone, builds stay on hold until the checkout is restored. Installed versions share the watcher,
+deployment and reporting functions. See docs/tools/refresh.md for the two update procedures.
 """
 import datetime as dt
 import json
