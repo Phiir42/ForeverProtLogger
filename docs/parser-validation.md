@@ -160,9 +160,9 @@ The next table puts one earlier rule back at a time on the development half.
 | Rule put back | Same player | False | Missed |
 |---|---:|---:|---:|
 | None | 4.2 | 6.0 | 5.8 |
-| Mana gains are a lower bound | 6.1 | 10.0 | 3.9 |
+| Mana gains are a lower bound | 6.2 | 10.0 | 3.8 |
 | The highest threat always takes the swing | 5.0 | 7.0 | 5.0 |
-| A swing at a different player keeps its damage | 3.8 | 3.4 | 6.2 |
+| A swing at a different player keeps its damage | 3.6 | 3.4 | 6.4 |
 | Judgement of Fury does not taunt | 4.2 | 6.6 | 5.8 |
 | An instant cast blocks the healer for 1.5 s | 4.2 | 5.9 | 5.8 |
 | Only logged hits and heals change health | 4.4 | 5.9 | 5.6 |
