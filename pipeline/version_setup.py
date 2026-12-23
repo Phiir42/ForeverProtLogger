@@ -1,19 +1,9 @@
-"""Prepare the service folder for tools/install-refresh-task.ps1: the settings, the launcher and a first version made
-from this checkout's commit with every installation test. The scheduled task, the running service and the data are not
-touched. Prints what the task must run, as JSON on the last line."""
-import argparse
-import contextlib
-import hashlib
+"""Check the checkout revision and the folders an installed service may use."""
 import json
-import os
 from pathlib import Path
-import sys
-import time
 
-if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
-    import _paths  # noqa: F401
 from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
-from pipeline.version_marks import PROBLEM, marked, may_run, pick
+from pipeline.version_marks import marked
 
 CODE = Path(__file__).resolve().parent
 LAUNCHER = ("service_launcher.py", "version_marks.py", "_paths.py")
@@ -32,16 +22,6 @@ def followed(home: Path) -> tuple[str, str, str]:
         raise versions.Failed("The checkout has commits that are not on the branch it follows")
     url = versions.must(versions.git(home, "remote", "get-url", remote), "Cannot read the repository's address")
     return url, merge.removeprefix("refs/heads/"), commit
-
-
-def write(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
-    with part.open("wb") as out:
-        out.write(data)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(part, path)
 
 
 def served(base: Path) -> str | None:
@@ -91,32 +71,6 @@ def record(home: Path, base: Path, within: Path | None) -> bytes:
                        "paths": game_paths.local_settings(local).get("paths") or {}}, indent=1).encode()
 
 
-def mend(home: Path, base: Path) -> None:
-    """Put the planned settings and record in place at once where the present ones are damaged, which no service can use. While
-    nobody can read where the real installation writes, no other copy of the code may write anywhere
-    (destinations.live_problem): not even the tests of the version that is to repair it."""
-    record, settings = destinations.record_path(home), base / versions.SETTINGS
-    if destinations.read(settings) is None:
-        return                                          # nothing is installed yet
-    held = destinations.read(record) or {}
-    # test_home reads these paths before the installer can activate the planned record.
-    addon = held.get("addon")
-    # A trial can be confined to its folder without naming an addon. The live service must name the game.
-    bounds = held.get("within")
-    trial = bounds and destinations.valid_bounds(bounds) and destinations.real(base) != destinations.real(destinations.live_service())
-    usable = isinstance(held.get("paths"), dict) and (
-        (addon is None or destinations.absolute(addon)) if trial else destinations.live_addon(addon))
-    damaged = [] if usable else [record]
-    try:
-        versions.load_settings(base)
-    except versions.Failed:
-        damaged.append(settings)
-    for path in damaged:
-        with contextlib.suppress(FileNotFoundError):
-            write(path.with_name(f"{path.name}.damaged"), path.read_bytes())
-        write(path, (base / "next" / path.name).read_bytes())
-
-
 def verified(home: Path, repo: Path) -> tuple[str, str, str]:
     """followed() for a checkout whose commit passed the GitHub checks that it requires. Failed when it did not, or when
     GitHub can't be asked: no service starts on code that nobody checked."""
@@ -137,78 +91,3 @@ def returnable(home: Path, base: Path) -> None:
     refused = destinations.problem(table_install.addon_dir(pc_service.saved_variables()), destinations.shared_folder(home))
     if refused:
         raise versions.Failed(refused)
-
-
-def can_run(base: Path, version: Path, staged: Path) -> versions.Run:
-    """The version's own check of this PC, with the planned record."""
-    try:
-        env = base / "env" / (version / "marks" / "ready").read_text(encoding="utf-8")
-    except (OSError, ValueError) as exc:            # a damaged mark
-        return versions.Run([], 1, "", str(exc))
-    script = version / "code" / "pipeline" / "version_service.py"
-    return versions.call([str(versions.env_python(env)), str(script), str(base), "--check"], 300, base,
-                         {locations.TRY_RECORD: str(staged)})
-
-
-def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
-    """Make everything ready in the service folder without changing what the present service uses. The new settings and the
-    new record lie in its folder `next` until the installer puts them in place, just before it starts the new service."""
-    planned = record(home, base, within)
-    base.mkdir(parents=True, exist_ok=True)
-    url, branch, commit = verified(home, home)
-    destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)        # a new checkout has no folder for its data
-    settings = versions.Settings(home, url, branch, update)
-    versions.renew(base)            # a fetch doesn't notice a damaged file
-    versions.fetch(base, settings)
-    files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
-    # Named by its content, so a new launcher is never written over one in use.
-    folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
-    for name, data in files.items():
-        write(folder / name, data)
-    staged = base / "next" / destinations.record_path(home).name
-    write(staged, planned)
-    write(base / "next" / versions.SETTINGS,
-          json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
-    mend(home, base)
-    now = time.time()
-    version = pick(base, now)
-    if version and may_run(version, now) and not destinations.record_path(home).with_name(PROBLEM).exists():
-        check = can_run(base, version, staged)
-        if check.returncode in (versions.TIMED_OUT, versions.NOT_STARTED):
-            versions.must(check, f"Could not check {version.name}")
-        if check.returncode:
-            version = None
-    else:
-        version = None
-    if version is None:
-        version = versions.install(base, commit, None, settings, report)
-        versions.must(can_run(base, version, staged), f"{version.name} can't run here")
-    base_python = versions.interpreter()
-    windowless = base_python.with_name("pythonw.exe")
-    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str(folder / LAUNCHER[0]),
-            "version": version.name}
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--home", type=Path, required=True, help="the checkout that holds inputs/ and config/local.yaml")
-    ap.add_argument("--base", type=Path, required=True, help="the service folder")
-    ap.add_argument("--no-update", action="store_true", help="the service installs no new commits")
-    ap.add_argument("--within", type=Path, help="for a trial: the folder that the checkout, the service and the game lie in")
-    ap.add_argument("--may-return", action="store_true",
-                    help="only say whether the checkout's own service may run again: its commit passed its GitHub checks")
-    args = ap.parse_args()
-    report: list[str] = []
-    try:
-        if args.may_return:
-            return returnable(args.home.resolve(), args.base.resolve())
-        ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
-                        args.within.resolve() if args.within else None)
-    except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:
-        sys.exit(f"{exc}\nNo version runs because of this; the scheduled task and the service are as they were.")
-    print("\n".join(report))
-    print(json.dumps(ready))
-
-
-if __name__ == "__main__":
-    main()
