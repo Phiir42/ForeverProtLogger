@@ -1,4 +1,4 @@
-"""The PC service's scheduled task runs a copy of this script: `pythonw -E -s service_launcher.py <service folder>`.
+"""The PC service's scheduled task runs a copy of this script: `pythonw -E -s service_launcher.py <service folder> <task name>`.
 
 It chooses an installed version of the code (version_marks.py) and keeps that version's service running. The copy lies
 outside every version with copies of version_marks.py and _paths.py, uses only the standard library and is run by the base
@@ -17,8 +17,8 @@ from typing import TypeVar
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
-from pipeline.version_marks import AHEAD_S, HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
-    only_one, pick, put_mark, starts, waiting, written
+from pipeline.version_marks import HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
+    only_one, pick, put_mark, starts, waiting
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -204,12 +204,36 @@ def returned(base: Path) -> str | None:
         return None
 
 
-def claim(base: Path, seen: str | None) -> None:
-    """Take the PC back for the versions when it belonged to the checkout's own service as this process began: the installer
-    made the scheduled task start a launcher again. seen is what returned() gave then. Returned when the file says something
-    else now, so the PC was returned while this launcher waited or was left over. The installer holds publish.lock while it
-    writes the file, so it can't change between the comparison and the deletion. Until a version takes over, the checkout
-    stays the owner of the shared results, because the version named before is forgotten first."""
+TASK_QUERY = r"""
+$ErrorActionPreference = 'Stop'
+try { $task = Get-ScheduledTask -TaskPath '\' -TaskName $env:FPL_TASK }
+catch {
+    if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') { 'checkout'; exit 0 }
+    throw
+}
+if (@($task).Count -ne 1 -or @($task.Actions).Count -ne 1 -or !$task.Actions[0].Execute) { throw 'Unexpected task' }
+if ($task.Actions[0].Execute -eq $env:FPL_PYTHON -and $task.Actions[0].Arguments -eq $env:FPL_ACTION) { 'launcher' }
+else { 'checkout' }
+"""
+
+
+def check_task(base: Path, task: str) -> None:
+    """Only the registered launcher can take back a stopped installation. Retry an unreadable task."""
+    action = f'-E -s "{Path(__file__).resolve()}" "{base}" "{task}"'
+    env = dict(os.environ, FPL_TASK=task, FPL_PYTHON=sys.executable, FPL_ACTION=action)
+    shell = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    answer = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-Command", TASK_QUERY],
+                            capture_output=True, timeout=15, creationflags=NO_WINDOW, env=env)
+    if answer.returncode or answer.stdout.strip() not in (b"launcher", b"checkout"):
+        raise OSError(f"Windows did not identify the action of task {task}")
+    if answer.stdout.strip() == b"checkout":
+        raise Returned("the scheduled task no longer starts this launcher")
+
+
+def claim(base: Path, seen: str | None, task: str | None = None) -> None:
+    """When the task starts this launcher again, clear the previous return under the installer's publication lock.
+    A different token means the checkout took ownership while this launcher waited. Forget the old publisher first
+    so the checkout keeps control until a version takes over."""
     if seen is None:
         return              # when the file is there by now, the version's service ends with STOPPED
     work = stopped_file(base).parent
@@ -219,6 +243,8 @@ def claim(base: Path, seen: str | None) -> None:
             return
         if now != seen:
             raise Returned("the PC was returned to the checkout's own service again")
+        if task is not None:
+            check_task(base, task)
         for name in ("publisher", "versions-stopped"):
             for wait in (0.1, 0.4, 1.5, None):
                 try:
@@ -250,31 +276,20 @@ def lasting(base: Path, part: Callable[[], T]) -> T:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("base", type=Path, help="the service folder")
-    base = ap.parse_args().base.resolve()
-    began, started, looks = time.time(), time.monotonic(), 0
+    ap.add_argument("task", nargs="?", default="ForeverProtLogger refresh", help="the Windows task that started the launcher")
+    args = ap.parse_args()
+    base = args.base.resolve()
 
     def look() -> str | None:
-        nonlocal looks
-        looks += 1
         if not (base / "versions").is_dir():
             ap.error(f"{base} holds no versions")
-        seen = returned(base)
-        # When the first look failed, the file can say what the installer wrote since then.
-        if seen is not None and looks > 1:
-            stamp = written(stopped_file(base)) or 0
-            now, elapsed = time.time(), time.monotonic() - started
-            # After a clock correction a real return can bear either clock's time.
-            before = began < stamp <= began + elapsed + AHEAD_S
-            corrected = abs(now - began - elapsed) > AHEAD_S
-            if before or (corrected and now - elapsed < stamp <= now + AHEAD_S):
-                raise Returned("the PC was returned to the checkout's own service after this launcher began")
-        return seen
+        return returned(base)
 
     with ExitStack() as held:
         try:
             seen = lasting(base, look)          # before anything that waits for another process
             lasting(base, lambda: held.enter_context(only_one(base / "launcher.lock", LOCK_WAIT_S)))
-            lasting(base, lambda: claim(base, seen))
+            lasting(base, lambda: claim(base, seen, args.task))
             launcher = Launcher(base)
             while True:
                 lasting(base, launcher.once)
