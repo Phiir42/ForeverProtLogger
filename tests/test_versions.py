@@ -477,6 +477,45 @@ class Choice(Folder):
             one.once()
         self.assertEqual(seen, [(two,)])
 
+    def mixed_retries(self, refused, *, persistent=False):
+        old = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
+        new = self.version("0002-bbbbbbbbbbbb", "ready")
+        if refused == "resting":
+            marks.put_mark(new, "confirmed")
+        one, ran = self.launcher()
+        clock = time.time()
+        failures = []
+
+        def write(version, mark):
+            if version == new and mark == refused and (persistent or not failures):
+                failures.append(mark)
+                raise PermissionError("blocked")
+            marks.put_mark(version, mark)
+            os.utime(version / "marks" / mark, (clock, clock))
+
+        with mock.patch.object(launcher, "put_mark", side_effect=write), mock.patch.object(time, "time", side_effect=lambda: clock):
+            for _ in range(marks.MAX_STARTS * 5):
+                one.once()
+                clock += 60
+        self.assertTrue(failures)
+        return old, new, ran
+
+    def test_a_refused_trial_retries_when_the_confirmed_service_fails(self):
+        old, new, ran = self.mixed_retries("start-1")
+        self.assertEqual(ran[:marks.MAX_STARTS + 1], [old.name] * marks.MAX_STARTS + [new.name])
+        self.assertTrue(marks.marked(new, "start-1"))
+
+    def test_a_persistent_trial_refusal_still_runs_the_resting_service(self):
+        old, new, ran = self.mixed_retries("start-1", persistent=True)
+        self.assertGreaterEqual(len(ran), marks.MAX_STARTS * 3)
+        self.assertEqual(set(ran), {old.name})
+        self.assertFalse(marks.marked(new, "start-1"))
+
+    def test_a_refused_rest_takes_turns_with_a_written_rest(self):
+        old, new, ran = self.mixed_retries("resting")
+        self.assertEqual(ran[:marks.MAX_STARTS * 2], [new.name] * marks.MAX_STARTS + [old.name] * marks.MAX_STARTS)
+        self.assertEqual(set(ran[marks.MAX_STARTS * 2:]), {old.name, new.name})
+
     def test_a_refused_rest_still_retries_the_only_confirmed_version(self):
         version = self.version("0001-aaaaaaaaaaaa", "ready", "confirmed")
         one, ran = self.launcher()
