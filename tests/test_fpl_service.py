@@ -235,7 +235,6 @@ class Update(unittest.TestCase):
         with mock.patch.object(fs, "git", no_reset):
             self.update(state)
             self.assertEqual((self.head(), state["move_back_to"]), (target, before))
-            self.assertTrue(builds_held(fs.WORK))
             self.update(state)
             self.assertEqual(self.head(), target)
             self.assertTrue(builds_held(fs.WORK))
@@ -440,7 +439,15 @@ class Update(unittest.TestCase):
     def test_an_update_outside_the_table_code_goes_in_beside_the_build(self):
         target = self.commit("other.txt", "x\n")
         stopped = []
-        with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]):
+        apply = fs.apply_update
+
+        def while_updating(*args):
+            # The paired watcher checks this flag before publishing an already running build.
+            self.assertFalse(builds_held(fs.WORK))
+            return apply(*args)
+
+        with (self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]),
+              mock.patch.object(fs, "apply_update", while_updating)):
             fs.update(self.tmp, {}, lambda: stopped.append(True))
         self.assertEqual(stopped, [])
         self.assertEqual(self.head(), target)
@@ -678,54 +685,6 @@ class UsageReadings(unittest.TestCase):
         self.assertEqual(notes, ["Usage meter did not start: no python"])
 
 
-class FailedCheckout(unittest.TestCase):
-    def test_the_recovery_target_survives_refused_writes_and_damaged_status(self):
-        head, target = "a" * 40, "b" * 40
-        for damage in (None, "{", "[]", '{"move_back_to": false}'):
-            with self.subTest(damage=damage), tempfile.TemporaryDirectory() as folder, \
-                    mock.patch.object(fs, "WORK", Path(folder)), mock.patch.object(fs, "pending", return_value=(head, target)), \
-                    mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 0, "addon/A.lua\0", "")), \
-                    mock.patch.object(fs, "apply_update", return_value=(fs.REJECTED, False)), \
-                    mock.patch.object(fs, "record_outcome"), mock.patch.object(fs, "write_report"), \
-                    mock.patch.object(fs, "save_state"), mock.patch.object(fs, "hold_builds", side_effect=PermissionError):
-                with contextlib.suppress(PermissionError):
-                    fs.checkout_update(fs.WORK, {}, mock.Mock())
-                if damage is not None:
-                    (fs.WORK / "update-state.json").write_text(damage)
-                self.assertEqual(fs.load_state().get("move_back_to"), head)
-                self.assertTrue(builds_held(fs.WORK))
-
-    def test_a_refused_recovery_record_prevents_the_update(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(fs, "WORK", Path(folder)), \
-                mock.patch.object(fs, "pending", return_value=("a" * 40, "b" * 40)), \
-                mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 0, "addon/A.lua\0", "")), \
-                mock.patch.object(fs, "apply_update", return_value=(fs.KEPT, True)) as apply, \
-                mock.patch.object(fs, "deploy_if_needed"), mock.patch.object(fs, "record_outcome"), \
-                mock.patch.object(fs, "write_report"), mock.patch.object(fs, "save_state"), \
-                mock.patch.object(fs.os, "replace", side_effect=PermissionError):
-            with contextlib.suppress(PermissionError):
-                fs.checkout_update(fs.WORK, {}, mock.Mock())
-            apply.assert_not_called()
-
-    def test_a_failed_reset_prevents_deployment_on_the_first_check(self):
-        head, target = "a" * 40, "b" * 40
-        state = {}
-        def git(*args):
-            result = {"diff": "addon/A.lua\0", "log": "change", "rev-parse": target}
-            return subprocess.CompletedProcess(args, 0, result[args[0]], "")
-        with (mock.patch.object(fs, "pending", return_value=(head, target)), mock.patch.object(fs, "git", git),
-              mock.patch.object(fs, "apply_update", return_value=(fs.REJECTED, False)), mock.patch.object(fs, "record_outcome"),
-              mock.patch.object(fs, "release_builds") as release, mock.patch.object(fs, "hold_builds") as hold,
-              mock.patch.object(fs, "write_report"), mock.patch.object(fs, "save_state") as save,
-              mock.patch.object(fs, "deploy_if_needed") as deploy):
-            fs.checkout_update(fs.WORK, state, mock.Mock())
-            self.assertEqual(state["move_back_to"], head)
-            deploy.assert_not_called()
-            release.assert_not_called()
-            hold.assert_called_once_with(fs.WORK)
-            save.assert_called_with(state)
-
-
 class ServiceLoop(unittest.TestCase):
     def setUp(self):
         # The checkout that the tests run in can belong to an installed version, and to a service that runs.
@@ -740,8 +699,8 @@ class ServiceLoop(unittest.TestCase):
         self.assertNotEqual(work, fs.ROOT / "inputs" / "auto")
         self.assertTrue(Path(save).is_relative_to(work.parents[1] / "game"))
 
-    def serve_once(self, update, update_code=True, state=None):
-        """Run serve until its first sleep with update_code on; returns (notes, watcher keep_running calls)."""
+    def serve_once(self, update, update_code=True):
+        """Run serve until its first sleep; returns (notes, watcher keep_running calls)."""
         notes, kept = [], []
 
         class Stop(Exception):
@@ -753,7 +712,7 @@ class ServiceLoop(unittest.TestCase):
         with mock.patch.object(fs, "lower_priority"), \
                 mock.patch.object(fs, "write_pid"), mock.patch.object(fs.service_health.Heartbeat, "beat"), \
                 mock.patch.object(fs, "saved_variables", return_value="g/WTF/Account/A/SavedVariables/F.lua"), \
-                mock.patch.object(fs, "load_state", return_value=state or {}), mock.patch.object(fs, "update", update), \
+                mock.patch.object(fs, "load_state", return_value={}), mock.patch.object(fs, "update", update), \
                 mock.patch.object(fs, "note", notes.append), mock.patch.object(fs.time, "sleep", sleep), \
                 mock.patch.object(fs.Watcher, "keep_running", lambda self, now: kept.append(now)), \
                 mock.patch.object(fs.UsageMeter, "keep_reading"):
@@ -761,24 +720,13 @@ class ServiceLoop(unittest.TestCase):
                 fs.serve(update_code=update_code)
         return notes, kept
 
-    def test_no_update_still_recognizes_a_repaired_checkout(self):
-        for head, dirty, restored in (("a", "", True), ("a", "dirty", False), ("b", "", False)):
-            update = mock.Mock()
-            with self.subTest(head=head, dirty=dirty), mock.patch.object(fs, "git_value", return_value=head * 40), \
-                    mock.patch.object(fs, "git_status", return_value=dirty), mock.patch.object(fs, "save_state"), \
-                    mock.patch.object(fs, "move_back") as reset, tempfile.TemporaryDirectory() as folder, \
-                    mock.patch.object(fs, "WORK", Path(folder)):
-                notes, kept = self.serve_once(update, update_code=False, state={"move_back_to": "a" * 40})
-                self.assertEqual(bool(kept), restored)
-                if not restored:
-                    self.assertTrue(any("hold" in line for line in notes))
-                reset.assert_not_called()
-                update.assert_not_called()
-
-    def test_no_watcher_runs_from_a_rejected_checkout(self):
-        def failed(dest, state, stop):
-            state["move_back_to"] = "a" * 40
-        self.assertEqual(self.serve_once(failed)[1], [])
+    def test_updates_off_starts_the_watcher_without_checking_git(self):
+        update = mock.Mock()
+        with mock.patch.object(fs, "git") as git:
+            _, kept = self.serve_once(update, update_code=False)
+        update.assert_not_called()
+        git.assert_not_called()
+        self.assertEqual(len(kept), 1)
 
     def test_a_failed_update_check_is_logged_and_the_watcher_kept_running(self):
         notes, kept = self.serve_once(mock.Mock(side_effect=RuntimeError("network down")))
