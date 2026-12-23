@@ -174,8 +174,8 @@ class Words(unittest.TestCase):
         self.assertEqual(fr.error_note(TIES, choice(reason="threat", picked=0, rows=rows)), "")
 
     def test_a_seal_lead_stands_beside_the_error_of_the_simulator(self):
-        for threat, words in ((.0037, "8% (live_encounters.TOLERANCE), 22 times this lead"),
-                              (.0321, "8% (live_encounters.TOLERANCE), 2.5 times this lead")):
+        for threat, words in ((.0037, "about 8% (live_encounters.TOLERANCE), 22 times this lead"),
+                              (.0321, "about 8% (live_encounters.TOLERANCE), 2.5 times this lead")):
             text = fr.error_note(TIES, choice("seal", "threat", lead=dict(LEAD, threat=threat), options=SEALS))
             self.assertIn(words, text)
             self.assertIn("live_encounters.prepull_pick", text)
@@ -357,6 +357,10 @@ class Markdown(unittest.TestCase):
         for name in ("aura_pick", "select", "prepull_pick", "TOLERANCE"):
             self.assertIn(f"live_encounters.{name}", " ".join(fr.notes(MADE)))
             self.assertTrue(hasattr(le, name), name)
+        self.assertIn("a lead of 5% on survival decides between two auras and not between two orders",
+                      " ".join(fr.notes(MADE)))
+        wider = dict(MADE, ties=dict(survival=.02, threat=.04, damage=.04))
+        self.assertIn("a lead of 3% on survival decides between two auras", " ".join(fr.notes(wider)))
 
     def test_a_seal_table_shows_the_threat_that_its_rule_compares(self):
         """The rule compares threat per pull. A seal that ends the pulls sooner gains less there than per second."""

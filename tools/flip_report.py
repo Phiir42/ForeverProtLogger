@@ -318,23 +318,25 @@ def installed_order(choice):
 def error_note(report, choice):
     """The simulator's own error beside today's lead, where the rule that made the choice has no margin for it."""
     i, margin = rival(choice), report["ties"]["threat"]
-    lead, other = choice["leads"][i], choice["rows"][i] if choice["kind"] == "aura" else None
-    error = f"{percent(margin, 0)} (live_encounters.TOLERANCE)"
-    if other and choice["reasons"][i] == "survival" and "survival" in lead:
-        ours = choice["rows"][choice["picked"]]
-        if le.survival_only_reversal([other, ours], [ours], ours["value"]):
-            return (f"That lead is below {error}, the simulator's measured error in the damage and threat of a "
-                    "recorded pull. An ability order ahead by as little on survival alone would not replace the "
-                    "installed one (live_encounters.select). The auras are chosen without that margin "
-                    f"(live_encounters.aura_pick). With it, {choice['options'][i]} would stay if it were installed.")
-    if choice["kind"] == "seal" and (gain := abs(lead["threat"])) < margin:
-        times = margin / gain if gain > margin / 1000 else 0.
-        size = f", {times:.{0 if times >= 10 else 1}f} times this lead" if times else ""
-        return (f"The simulator's measured error in the threat of a recorded pull is {error}{size}. What both seals "
-                "share of it cancels here. How much that is has not been measured, and the seals' rule has no margin "
-                "for the rest (live_encounters.prepull_pick). So a flip below is where the trials stop or start "
-                "confirming a gain. It doesn't show which seal is better in the game.")
-    return ""
+    lead, error = choice["leads"][i], f"{percent(margin, 0)} (live_encounters.TOLERANCE)"
+    if choice["kind"] == "aura" and choice["reasons"][i] == "survival" and "survival" in lead:
+        ours, other = (choice["rows"][k] for k in (choice["picked"], i))
+        if not le.survival_only_reversal([other, ours], [ours], ours["value"]):
+            return ""
+        return (f"That lead is below {error}, the simulator's measured error in the damage and threat of a recorded "
+                "pull. An ability order ahead by as little on survival alone would not replace the installed one "
+                "(live_encounters.select). The auras are chosen without that margin (live_encounters.aura_pick). "
+                f"With it, {choice['options'][i]} would stay if it were installed.")
+    gain = abs(lead["threat"])
+    if choice["kind"] != "seal" or gain >= margin:
+        return ""
+    # Beside a lead of nearly nothing the error has no useful ratio.
+    times = margin / gain if gain > margin / 1000 else 0.
+    size = f", {times:.{0 if times >= 10 else 1}f} times this lead" if times else ""
+    return (f"The simulator's measured error in the threat of a recorded pull is about {error}{size}. What both seals "
+            "share of it cancels here. How much that is has not been measured, and the seals' rule has no margin for "
+            "the rest (live_encounters.prepull_pick). So a flip below is where the trials stop or start confirming a "
+            "gain. It doesn't show which seal is better in the game.")
 
 
 def options_table(choice):
@@ -415,7 +417,7 @@ NOTES = (
     "simulator's measured error in the damage and threat of a recorded pull, rounded up (live_encounters.TOLERANCE). "
     "An installed order has one more protection: an order that is ahead on survival alone replaces it only when it is "
     "ahead by more than those {tie} (live_encounters.select). An installed aura has none (live_encounters.aura_pick), "
-    "so a lead of 5% on survival decides between two auras and not between two orders.",
+    "so a lead of {between} on survival decides between two auras and not between two orders.",
     "Seal of the Crusader before the pull has to gain threat by more than two standard errors without costing the "
     "healer more by as much (live_encounters.prepull_pick). The error from which pulls were recorded is shown and "
     "decides nothing.",
@@ -439,10 +441,10 @@ GEAR_NOTE = (
 
 
 def notes(report):
-    least, tie = (percent(report["ties"][k], 0) for k in ("survival", "threat"))
-    worn = f", {report['aura']}," if report.get("aura") else ","
-    made = [note.format(mana=report["mana_value"], draws=report["draws"], least=least, tie=tie, worn=worn)
-            for note in NOTES]
+    least, tie = (report["ties"][k] for k in ("survival", "threat"))
+    words = dict(least=percent(least, 0), tie=percent(tie, 0), between=percent((least + tie) / 2, 0),
+                 worn=f", {report['aura']}," if report.get("aura") else ",")
+    made = [note.format(mana=report["mana_value"], draws=report["draws"], **words) for note in NOTES]
     return [*made, GEAR_NOTE] if any(c["kind"] == "gear" for c in report["choices"]) else made
 
 
