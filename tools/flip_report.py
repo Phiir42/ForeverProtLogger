@@ -183,7 +183,8 @@ def lead_columns(choice):
 def _errors(lead):
     parts = (("survival_se", "random rolls"), ("effect_se", "the measured effects on the group"),
              ("pulls_se", "which pulls were recorded"))
-    return "two standard errors: " + ", ".join(f"{percent(2 * lead[k])} from {what}" for k, what in parts if lead.get(k))
+    made = (f"{percent(2 * lead[k])} from {what}" for k, what in parts if lead.get(k))
+    return "two standard errors: " + ", ".join(made)
 
 
 def lead_text(choice, i):
@@ -200,11 +201,11 @@ def lead_text(choice, i):
     if reason == "damage":
         return f"It ties with {other} on survival and threat and deals {percent(lead['damage'])} more damage."
     if reason == "replay error":
-        return (f"{capital(other)} costs the healer {percent(-lead['survival'])} less, which is within the replay error "
-                "of 8%, so the installed order stays.")
+        return (f"{capital(other)} costs the healer {percent(-lead['survival'])} less, which is within the replay "
+                "error of 8%, so the installed order stays.")
     if choice["kind"] == "seal":
-        return (f"{capital(other)} would change threat net of mana by {_threat(lead, -1, True)[0]} {threat}, which counts "
-                "as a tie, and ties go to Seal of Fury.")
+        return (f"{capital(other)} would change threat net of mana by {_threat(lead, -1, True)[0]} {threat}, which "
+                "counts as a tie, and ties go to Seal of Fury.")
     return f"It ties with {other} on survival, threat and damage, and ties go to {named(choice['options'][0])}."
 
 
@@ -213,14 +214,14 @@ def gear_headline(choice):
     picked, (worn, new), swap = choice["picked"], choice["options"], choice["swap"]
     lead = choice["leads"][1 - picked]
     candidate = f"{new} ({swap['place']})" if swap["place"] else new
-    text = (f"{f'{candidate} wins today, as installed,' if picked else f'{worn} wins today'} by {lead['worth']:.1f} points "
-            f"of Stamina over {choice['options'][1 - picked]} (95% interval {lead['worth_low']:.1f} to "
-            f"{lead['worth_high']:.1f}).")
+    wins = f"{candidate} wins today, as installed," if picked else f"{worn} wins today"
+    text = (f"{wins} by {lead['worth']:.1f} points of Stamina over {choice['options'][1 - picked]} "
+            f"(95% interval {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
     if not picked:
         text += f" The installed scores put {candidate} first."
     if unsure(choice):
-        text += (f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error the other item wins, so these "
-                 "trials don't tell the two apart.")
+        text += (f" In {percent(1 - choice['sure'], 0)} of the redraws of the trials' error the other item wins, so "
+                 "these trials don't tell the two apart.")
     margin = f" with a margin of {swap['margin']:.1f}" if swap["margin"] else ""
     text += f" The installed score of {new} is {swap['score']:.1f}{margin}."
     return f"{text} {new} has {swap['left_out']}, which the trials don't play." if swap["left_out"] else text
@@ -296,38 +297,39 @@ def table(head, rows):
 def intro(report):
     """What the page is made from, in a few sentences."""
     pulls, total = report["pulls"], [sum(counts) for counts in zip(*report["pulls"].values())]
-    made = [f"Each choice is played again on the recorded pulls near level {report['level']} with one assumption changed "
-            "and everything else fixed. A flip is the value at which another option wins.",
+    made = [f"Each choice is played again on the recorded pulls near level {report['level']} with one assumption "
+            "changed and everything else fixed. A flip is the value at which another option wins.",
             "Pulls: " + ", ".join(f"{n} with {band}" if band != "Single boss" else f"{n} boss pulls"
                                   for band, (n, _) in pulls.items()) + "."]
     if report["sample"]:
         made.append(f"This is a sample of at most {report['sample']} pulls of each size, for a quick look only.")
     elif total[1] < total[0]:
-        made.append(f"{total[1]} of them are recorded. The others are projected for dungeons without a recording, as in "
-                    "the installed tables. The recorded ranges leave them out.")
+        made.append(f"{total[1]} of them are recorded. The others are projected for dungeons without a recording, as "
+                    "in the installed tables. The recorded ranges leave them out.")
     return made + [f"{gap}." for gap in report["gaps"]]
 
 
 NOTES = (
     "Every option and every setting plays the same pulls on the same random rolls, with the functions that make the "
-    "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your lowest "
-    "health and the damage the rest of the group takes. Net threat takes off {mana} threat for each point of mana spent.",
+    "installed choices. A survival cost is what a pull costs the healer, as a share of her mana. It includes your "
+    "lowest health and the damage the rest of the group takes. Net threat takes off {mana} threat for each point of "
+    "mana spent.",
     "An aura or an order wins on survival when it costs the healer less by more than 2% and more than two standard "
-    "errors. Otherwise net threat decides (8%), then damage (8%), then the tie rule. Seal of the Crusader before the pull "
-    "has to gain threat by more than two standard errors without costing the healer more by as much. The error from "
-    "which pulls were recorded is shown and decides nothing.",
+    "errors. Otherwise net threat decides (8%), then damage (8%), then the tie rule. Seal of the Crusader before the "
+    "pull has to gain threat by more than two standard errors without costing the healer more by as much. The error "
+    "from which pulls were recorded is shown and decides nothing.",
     "Between two tested values the results are taken to change in a straight line, and two more values are tested near "
-    "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes in "
-    "more than 5% of these redraws, the summary says how often it holds. The intervals leave out errors of the simulator "
-    "itself.",
-    "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size it "
-    "runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured rate "
-    "with two standard errors on each side.")
+    "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes "
+    "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out errors of the "
+    "simulator itself.",
+    "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size "
+    "it runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured "
+    "rate with two standard errors on each side.")
 GEAR_NOTE = (
-    "The gear plan's best items that you own or can get now are put on whole: stats, weapon and procs, without enchants. "
-    "The value is what the change in survival and threat is worth in points of Stamina, the unit of the gear scores. At "
-    "every setting a point of Stamina saves the share of the healer's mana that it saves on today's pulls. The item with "
-    "the higher value wins, by however little. Without a healer there is no value.")
+    "The gear plan's best items that you own or can get now are put on whole: stats, weapon and procs, without "
+    "enchants. The value is what the change in survival and threat is worth in points of Stamina, the unit of the gear "
+    "scores. At every setting a point of Stamina saves the share of the healer's mana that it saves on today's pulls. "
+    "The item with the higher value wins, by however little. Without a healer there is no value.")
 
 
 def notes(report):

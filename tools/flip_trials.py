@@ -44,8 +44,8 @@ class InputError(ValueError):
 
 @dataclass(frozen=True)
 class Files:
-    """The character export, the addon's saved variables, the recorded dungeons and the installed rotation table, with the
-    installed score table beside it."""
+    """The character export, the addon's saved variables, the recorded dungeons and the installed rotation table, with
+    the installed score table beside it."""
     export: Path
     saved: Path
     history: Path
@@ -87,8 +87,8 @@ class Band:
 @dataclass(frozen=True)
 class World:
     """Everything the trials read. seal and opening are the installed seals before a trash pull and before a boss, gear
-    the items to test (flip_gear.load). gaps says why a band, its recorded range or an item is missing, and sample is the
-    most pulls a band may play, None for all of them."""
+    the items to test (flip_gear.load). gaps says why a band, its recorded range or an item is missing, and sample is
+    the most pulls a band may play, None for all of them."""
     bands: dict
     mana_value: float
     assumptions: list
@@ -204,8 +204,8 @@ def bands(ch, weighted, installed, auras_on, held, projected=(), sample=None):
 
 
 def installed_seals(table):
-    """(the seal before a trash pull, the seal before a boss) of a rotation table: rotation_table.prepull_entry names the
-    first only where it is not Seal of Fury, and rotation_data.event_opening gives the second."""
+    """(the seal before a trash pull, the seal before a boss) of a rotation table: rotation_table.prepull_entry names
+    the first only where it is not Seal of Fury, and rotation_data.event_opening gives the second."""
     boss = next((p for p in table.get("profiles") or () if p.get("label") == le.BOSS_BAND), {})
     return table.get("prepull_seal") or ps.FURY, (boss.get("opening") or {}).get("seal")
 
@@ -240,7 +240,8 @@ def load(files, mana_value=None, sample=None, gear=True):
         errors = flip_assumptions.proc_errors(ch)
         if not found:
             raise InputError("Nothing to compare. " + ". ".join(gaps.values()))
-        items, left = flip_gear.load(files, sessions, mana_value, partial(sampled, count=sample)) if gear else (None, {})
+        items, left = (flip_gear.load(files, sessions, mana_value, partial(sampled, count=sample)) if gear
+                       else (None, {}))
     seal, opening = installed_seals(table)
     return World(found, mana_value, flip_assumptions.assumptions(errors), seal, opening, {**gaps, **left}, sample,
                  ch.char["LEVEL"], items)
@@ -349,7 +350,8 @@ def _aura(world, band, cases, counted):
             row["effect_se"] = auras.uncertainty(arm, armor, ret, row, rows[0])
             row["saved"] = (math.fsum(w * auras.saved_on_others(enc, armor) for w, (_, enc, _) in arm)
                             / math.fsum(w for w, _ in arm))
-    return measured(le.aura_pick, [(arm, band.key) for arm in played], band.stride * AURA_SEED, world.mana_value, finish)
+    return measured(le.aura_pick, [(arm, band.key) for arm in played], band.stride * AURA_SEED, world.mana_value,
+                    finish)
 
 
 def _order(world, band, cases, _counted):

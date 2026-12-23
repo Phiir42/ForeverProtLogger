@@ -49,8 +49,8 @@ def record(name, loc, stats, item_id=100, **kw):
 
 
 def swapped(new, slot, worn=WORN, **row):
-    return fg.swap(dict(dict(name=new["name"], slot="Feet", place="Somewhere", score=12., margin=3., set_slot=False), **row),
-                   new, slot, worn)
+    planned = dict(name=new["name"], slot="Feet", place="Somewhere", score=12., margin=3., set_slot=False)
+    return fg.swap(dict(planned, **row), new, slot, worn)
 
 
 class Chosen(unittest.TestCase):
@@ -83,16 +83,18 @@ class Chosen(unittest.TestCase):
                           self.candidate("Good", "INVTYPE_FEET", 12, (4., 20.)),
                           self.candidate("Best", "INVTYPE_WRIST", 13, (20., 20.)),
                           self.candidate("Worse than worn", "INVTYPE_WAIST", 14, (-1., -1.)))
-        self.assertEqual([(row["name"], row["score"], slot) for row, _, slot in found], [("Best", 20., 9), ("Good", 16., 8)])
+        self.assertEqual([(row["name"], row["score"], slot) for row, _, slot in found],
+                         [("Best", 20., 9), ("Good", 16., 8)])
 
     def test_only_items_that_you_own_or_can_get_now(self):
-        mine = dict(record("Mine", "INVTYPE_FEET", {"Armor": 5}, 21), link="|Hitem:21::::::::54:::::|h[Mine]|h", usable=True)
+        mine = dict(record("Mine", "INVTYPE_FEET", {"Armor": 5}, 21), link="|Hitem:21::::::::54:::::|h[Mine]|h",
+                    usable=True)
+        scored = dict(name="Mine", scores=[dict(delta=9., slot=8)] * 2)
         found = self.best(self.candidate("Too high", "INVTYPE_FEET", 11, (90., 90.), req_level=55),
                           self.candidate("Too far", "INVTYPE_WRIST", 12, (90., 90.), place="Far"),
                           self.candidate("Leather", "INVTYPE_WAIST", 13, (90., 90.), armor_type="Leather"),
                           self.candidate("Open", "INVTYPE_WRIST", 14, (5., 5.), place="Near"),
-                          items={fg.recordings.item_key(mine["link"]): dict(name="Mine", scores=[dict(delta=9., slot=8)] * 2)},
-                          owned=[mine])
+                          items={fg.recordings.item_key(mine["link"]): scored}, owned=[mine])
         self.assertEqual([(row["name"], row["place"]) for row, _, _ in found], [("Mine", fg.OWNED), ("Open", "Near")])
         self.assertIs(found[0][1], mine)
 
@@ -103,13 +105,14 @@ class Chosen(unittest.TestCase):
 
     def test_the_first_slots_that_can_be_played_are_taken_and_the_others_named(self):
         made = [({"name": n, "slot": n, "score": s, "margin": 1., "place": "", "set_slot": False},
-                 record(n, "INVTYPE_FEET", {"Armor": 5}, unscored=[]), 8) for n, s in (("A", 9.), ("B", 8.), ("C", 7.), ("D", 6.))]
+                 record(n, "INVTYPE_FEET", {"Armor": 5}, unscored=[]), 8)
+                for n, s in (("A", 9.), ("B", 8.), ("C", 7.), ("D", 6.))]
         made[1][1]["effects"] = [dict(text="Use: Summons a cannon.")]
         with mock.patch.object(fg, "SLOTS", 2):
             swaps, left = fg.playable(made, WORN)
         self.assertEqual([s.name for s in swaps], ["A", "C"])
-        self.assertEqual(left, {"gear: B": "Gear, B: these trials can't play B (installed score 8.0). Use: Summons a cannon: "
-                                           "summoned helper (damage unmeasured)"})
+        self.assertEqual(left, {"gear: B": "Gear, B: these trials can't play B (installed score 8.0). Use: Summons a "
+                                           "cannon: summoned helper (damage unmeasured)"})
 
     def test_a_score_against_another_worn_item_is_not_shown_as_todays(self):
         """The export can be newer than the score table, or another one."""
@@ -129,7 +132,8 @@ class Worn(unittest.TestCase):
         worn = [dict(WORN[0], enchant={"Stamina": 7.})]
         found = swapped(record("New", "INVTYPE_FEET", {"Armor": 340., "Strength": 11.}), 8, worn)
         self.assertEqual(found.stats, {"Armor": 40., "Stamina": -9., "Strength": 11.})
-        self.assertEqual((found.name, found.worn, found.added, found.removed, found.weapons), ("New", "Old Boots", (), (), None))
+        self.assertEqual((found.name, found.worn, found.added, found.removed, found.weapons),
+                         ("New", "Old Boots", (), (), None))
 
     def test_procs_are_taken_off_and_put_on(self):
         found = swapped(record("New", "INVTYPE_WAIST", {}, effects=[dict(text=PROC)]), 6)
@@ -172,12 +176,14 @@ def gear(*swaps, cases=None, runs=4):
     events.ctx, events.spread, events.sworn_seconds, events.runs, events.mana_value = ctx, False, 4., runs, .5
     events.stamina_hp = te.STAMINA_STEP * a["HP_PER_STA"] * a["KINGS"]
     cases = pulls() if cases is None else cases
-    events.bands = {PACK: dict(cases=cases, order=KEY[0], orders=[KEY[0]], reserve=False, weight=sum(w for w, _ in cases))}
+    events.bands = {PACK: dict(cases=cases, order=KEY[0], orders=[KEY[0]], reserve=False,
+                               weight=sum(w for w, _ in cases))}
     return fg.Gear(events, {}, 1., tuple(swaps))
 
 
 def made(name="New", **kw):
-    return fg.Swap(**dict(dict(slot="Feet", name=name, worn="Old Boots", place="", score=12., margin=3., stats={}), **kw))
+    row = dict(slot="Feet", name=name, worn="Old Boots", place="", score=12., margin=3., stats={})
+    return fg.Swap(**dict(row, **kw))
 
 
 def value(g, name="New", cases=None):
@@ -188,7 +194,7 @@ def value(g, name="New", cases=None):
 
 class Trials(unittest.TestCase):
     def test_an_item_that_changes_nothing_is_worth_nothing(self):
-        """The same pulls on the same rolls: the worn item and the new one can't differ, and a tie leaves the worn one."""
+        """The same pulls on the same rolls: the worn item and the new one can't differ. A tie leaves the worn one."""
         found = value(gear(made()))
         self.assertEqual((found.value(), found.pick()), (0., 0))
         lead = found.leads(0)[1]
@@ -232,7 +238,8 @@ class Trials(unittest.TestCase):
         g.events.swap = None
         g.events.bands[PACK]["cases"] = pulls()
         kept = cost["stamina"] / cost["worn"]
-        scorer = te.Scorer(g.events, {PACK: [[dict(r, cost=[c * kept for c in r["cost"]]) for r in base[PACK][0]]]}, g.lam)
+        unit = [dict(r, cost=[c * kept for c in r["cost"]]) for r in base[PACK][0]]
+        scorer = te.Scorer(g.events, {PACK: [unit]}, g.lam)
         self.assertAlmostEqual(value(g, cases=harder).value(), scorer(metrics, base), places=9)
 
     def test_todays_pulls_measure_the_unit_with_runs_of_its_own(self):
@@ -366,7 +373,8 @@ class Swept(unittest.TestCase):
     def setUpClass(cls):
         cls.swaps = (made("Boots of Armor", stats={"Armor": 400.}, left_out="10 less Nature resistance"),
                      made("Bracers of Strength", slot="Wrists", worn="Old Bracers", stats={"Strength": 30.}))
-        cls.world = replace(world(pulls()), gear=gear(*cls.swaps), gaps={"gear: Odd Ring": "Odd Ring: no rule"}, level=54)
+        cls.world = replace(world(pulls()), gear=gear(*cls.swaps), gaps={"gear: Odd Ring": "Odd Ring: no rule"},
+                            level=54)
         cls.played = []
         real = ft.play
 
@@ -404,7 +412,8 @@ class Swept(unittest.TestCase):
         c = self.sweep.choices[0]
         a = self.world.assumption("damage")
         settings, _ = self.sweep.settings(c, a)
-        self.assertEqual(settings[-1].result, fg.joined(c.swap.name, [damage], [ft.play(self.world, ft.Job("gear", PACK))]))
+        today = ft.play(self.world, ft.Job("gear", PACK))
+        self.assertEqual(settings[-1].result, fg.joined(c.swap.name, [damage], [today]))
 
     def test_there_is_no_value_without_a_healer(self):
         """The value counts what a pull costs her. The other settings of her situation are played."""
@@ -429,20 +438,20 @@ class Swept(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
-    LEAD = dict(worth=19.3, worth_low=15., worth_high=33.2, survival=.05, survival_se=.01, effect_se=0., threat=.03, threat_se=.002,
-                damage=.01)
+    LEAD = dict(worth=19.3, worth_low=15., worth_high=33.2, survival=.05, survival_se=.01, effect_se=0., threat=.03,
+                threat_se=.002, damage=.01)
 
     def choice(self, picked=1, sure=1.):
         leads, reasons = [None, None], [None, None]
         leads[1 - picked], reasons[1 - picked] = self.LEAD, fg.WORTH
-        return dict(kind="gear", title="Feet", options=["Old Boots", "New Boots"], installed=1, picked=picked, sure=sure,
-                    held=False, leads=leads, reasons=reasons, runs=8, bands=[PACK],
+        return dict(kind="gear", title="Feet", options=["Old Boots", "New Boots"], installed=1, picked=picked,
+                    sure=sure, held=False, leads=leads, reasons=reasons, runs=8, bands=[PACK],
                     swap=dict(place="Scholomance", score=18.2, margin=8.3, left_out=""))
 
     def test_the_headline_compares_the_trials_with_the_installed_score(self):
         self.assertEqual(flip_report.headline(self.choice()),
-                         "New Boots (Scholomance) wins today, as installed, by 19.3 points of Stamina over Old Boots (95% "
-                         "interval 15.0 to 33.2). The installed score of New Boots is 18.2 with a margin of 8.3.")
+                         "New Boots (Scholomance) wins today, as installed, by 19.3 points of Stamina over Old Boots "
+                         "(95% interval 15.0 to 33.2). The installed score of New Boots is 18.2 with a margin of 8.3.")
 
     def test_a_worn_item_that_wins_is_not_the_installed_advice(self):
         text = flip_report.headline(self.choice(0))
@@ -450,8 +459,8 @@ class Words(unittest.TestCase):
                       "installed scores put New Boots (Scholomance) first.", text)
 
     def test_a_lead_within_its_error_is_called_that(self):
-        self.assertIn("In 12% of the redraws of the trials' error the other item wins, so these trials don't tell the two "
-                      "apart.", flip_report.headline(self.choice(sure=.88)))
+        self.assertIn("In 12% of the redraws of the trials' error the other item wins, so these trials don't tell the "
+                      "two apart.", flip_report.headline(self.choice(sure=.88)))
         self.assertNotIn("apart", flip_report.headline(self.choice()))
 
     def test_what_the_trials_leave_out_is_named(self):

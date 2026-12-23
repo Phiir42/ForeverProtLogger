@@ -163,7 +163,8 @@ class Rows:
                         threat_se=share_of(self.value_se[i][of], r["value"]),
                         damage=share_of(ours["dps"] - r["dps"], r["dps"]))
             if r["survival"] is None:
-                lead.update(lowest=ours["lowest"] - r["lowest"], lowest_se=math.hypot(ours["lowest_se"], r["lowest_se"]),
+                lead.update(lowest=ours["lowest"] - r["lowest"],
+                            lowest_se=math.hypot(ours["lowest_se"], r["lowest_se"]),
                             taken=share_of(r["taken"] - ours["taken"], r["taken"]))
             else:
                 lead.update(survival=share_of(r["survival"] - ours["survival"], r["survival"]),

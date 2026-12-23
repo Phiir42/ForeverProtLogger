@@ -17,7 +17,7 @@ SECONDS = 10.0
 
 
 def enemy(**kw):
-    """A recorded enemy with every kind of hit: 10 s, 1,000 health, 40% of it the group's by 4 s and the rest at 10 s."""
+    """A recorded enemy with every kind of hit: 10 s, 1,000 health, 40% of it the group's by 4 s, the rest at 10 s."""
     return ps.Mob(**{**dict(
         level=54, hp=1000.0, armor=3000.0, swing=200.0, speed=2.0,
         party=ps.PartyDamage((4.0, SECONDS), (400.0, 1000.0), SECONDS, 100.0), focus_at=0.0, retarget=(5.0,),
@@ -36,8 +36,8 @@ def cases(*pulls, **sheet):
 def outlived(**kw):
     """An enemy whose periodic damage is recorded past its death at 10 s, as a disease or a poison is in the log. The
     simulator plays those hits only when the enemy lives longer."""
-    return enemy(**{**dict(other_hits=((8.0, 40.0), (11.0, 300.0), (14.0, 300.0)), magic_hits=((6.0, 50.0), (10.5, 70.0)),
-                           contacts=(4.0, 10.2)), **kw})
+    return enemy(**{**dict(other_hits=((8.0, 40.0), (11.0, 300.0), (14.0, 300.0)),
+                           magic_hits=((6.0, 50.0), (10.5, 70.0)), contacts=(4.0, 10.2)), **kw})
 
 
 def encounters(rows):
@@ -91,12 +91,12 @@ class Today(unittest.TestCase):
                                      runs=1, seed=3)[0]
                 self.assertTrue(result.died_at is not None or len(result.deaths) == len(enc.mobs), (a.key, x))
 
-
     def test_a_change_too_small_to_matter_changes_no_trial(self):
         """Otherwise a choice could change between today's value and one beside it for no reason in the pulls."""
         # Uneven seconds, so that no recorded hit falls together with one of your own actions.
         uneven = dict(swing_times=(1.013, 3.127, 5.231, 7.339, 9.241), retarget=(5.071,), contacts=(4.057, 10.2),
-                      other_hits=((8.083, 40.0), (11.0, 300.0), (14.0, 300.0)), magic_hits=((6.091, 50.0), (10.5, 70.0)))
+                      other_hits=((8.083, 40.0), (11.0, 300.0), (14.0, 300.0)),
+                      magic_hits=((6.091, 50.0), (10.5, 70.0)))
         rows = cases((outlived(**uneven), outlived(level=52, **uneven)), (outlived(boss=True, **uneven),),
                      item_procs=(Procs.FIRE,))
 

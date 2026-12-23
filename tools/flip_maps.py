@@ -3,10 +3,10 @@
     python -m tools.flip_maps --inputs C:\\CharacterExport\\inputs\\auto --workers 8 --html maps.html --out maps.md
         --json maps.json
 
-The choices are the aura and the ability order of each pull size, the seal before a pull and the best scored items against
-the worn ones. Each is played again on the recorded pulls with one assumption changed and everything else fixed. The
-reports give the option that wins today and its lead beside the measured error, the value at which another option wins
-with a 95% interval, and the range the recorded pulls cover. The inputs folder is only read.
+The choices are the aura and the ability order of each pull size, the seal before a pull and the best scored items
+against the worn ones. Each is played again on the recorded pulls with one assumption changed and everything else fixed.
+The reports give the option that wins today and its lead beside the measured error, the value at which another option
+wins with a 95% interval, and the range the recorded pulls cover. The inputs folder is only read.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from tools.flip_trials import Job
 
 VERSION = 1
 # Times a setting is added where a choice seems to change, after the first settings. A judgement: each round leaves at
-# most nine tenths of the distance between the two settings around a flip, and usually far less (flip_points.next_steps).
+# most nine tenths of the distance between the two settings around a flip, usually far less (flip_points.next_steps).
 ROUNDS = 2
 # Significant digits kept in the JSON report.
 DIGITS = 6
@@ -122,8 +122,9 @@ class Sweep:
                 if sign * (target - value) > 0 and x != a.today]
 
     def plan(self, choice, a):
-        """The first inputs of an assumption: its steps that change these pulls, each to a value of its own, and the ends
-        of the recorded range. Pulls of several sizes together span more than one change of all of them can reach."""
+        """The first inputs of an assumption: its steps that change these pulls, each to a value of its own, and the
+        ends of the recorded range. Pulls of several sizes together span more than one change of all of them can
+        reach."""
         kept = [a.today]
         for x in sorted(a.steps, key=lambda x: abs(x - a.today)) if a.value else a.steps:
             if not flip_trials.can_play(choice.kind, x):
@@ -212,21 +213,21 @@ def _rounded(value):
     return float(f"{value:.{DIGITS}g}") if isinstance(value, float) else value
 
 
-ROW = ("worth", "survival", "healer_mana", "lowest", "taken", "group_taken", "saved", "value", "threat", "dps", "seconds",
-       "died")
+ROW = ("worth", "survival", "healer_mana", "lowest", "taken", "group_taken", "saved", "value", "threat", "dps",
+       "seconds", "died")
 SWAP = ("place", "score", "margin", "left_out")
 
 
 def reach(flip, low, high):
-    """Whether the recorded range from low to high holds a flip ("inside"), only its 95% interval reaches it ("interval")
-    or neither ("outside")."""
+    """Whether the recorded range from low to high holds a flip ("inside"), only its 95% interval reaches it
+    ("interval") or neither ("outside")."""
     if flip["value"] is not None and low <= flip["value"] <= high:
         return "inside"
     return "interval" if (flip["near"] <= high if flip["up"] else flip["near"] >= low) else "outside"
 
 
 def _map(found, choice, a, picked):
-    """One assumption's settings with the lead of today's pick at each, and the flips where the assumption has a scale."""
+    """One assumption's settings with the lead of today's pick at each, and its flips where it has a scale."""
     settings, start = found.settings(choice, a)
     out = dict(assumption=a.key, settings=[
         dict(x=s.x, value=s.value, picked=s.result.pick(), runs=s.result.runs, sure=s.result.sure(),

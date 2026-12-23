@@ -46,7 +46,8 @@ def write_inputs(folder):
         json.dumps(fpl_build.json_safe(export), default=str), encoding="utf-8")
     (folder / "dungeon-history.json").write_text(json.dumps(ab._load("dungeon-history.json")), encoding="utf-8")
     shutil.copy(Path(ab.BENCH) / "RotationData.lua", folder)
-    (folder / "rotation-comparison.md").write_text("Unspent mana is valued at 1.91 threat per mana.\n", encoding="utf-8")
+    (folder / "rotation-comparison.md").write_text("Unspent mana is valued at 1.91 threat per mana.\n",
+                                                   encoding="utf-8")
     (folder / "ItemScoreData.lua").write_text(score_table(), encoding="utf-8")
     return consts
 

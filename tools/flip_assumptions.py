@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
 import math
+import operator
 import random
 from statistics import median
 
@@ -41,10 +42,11 @@ COPY_PHASE = (math.sqrt(5) - 1) / 2
 @dataclass(frozen=True)
 class Assumption:
     """One thing the advice takes as given. change(cases, x) makes the cases of setting x, and `today` is the x of the
-    recorded pulls. value(cases) is what a reader sees for a setting, in `unit`, and covered(cases) the recorded range of
-    it. measured(cases, x) gives the cases an aura's measured effects on the group are read from (aura_comparison.arm)
-    where those are not the changed ones. names holds the settings of an assumption that has no scale between them, and
-    its covered(cases) the share of the recorded pulls with an attacked healer. suffix is the unit after a number."""
+    recorded pulls. value(cases) is what a reader sees for a setting, in `unit`, and covered(cases) the recorded range
+    of it. measured(cases, x) gives the cases an aura's measured effects on the group are read from
+    (aura_comparison.arm) where those are not the changed ones. names holds the settings of an assumption that has no
+    scale between them, and its covered(cases) the share of the recorded pulls with an attacked healer. suffix is the
+    unit after a number."""
     key: str
     title: str
     unit: str
@@ -393,7 +395,7 @@ def assumptions(errors):
                    START_FACTORS, _healer(start_deficit=_waits, hot_deficit=_waits), digits=0, suffix="%",
                    **_fitted("start_deficit")),
         Assumption("heal size", "Heal size at the same mana", "% of your health in her median direct heal", FACTORS,
-                   _healer(size=_each, hot=float.__mul__, mend=float.__mul__), digits=0, suffix="%",
+                   _healer(size=_each, hot=operator.mul, mend=operator.mul), digits=0, suffix="%",
                    **_fitted("size")),
         Assumption("healer", "The healer's situation", "", ("left alone", "attacked", "none"), healer_state,
                    covered=_attacked, today="recorded", names={"recorded": "attacked as often as recorded",

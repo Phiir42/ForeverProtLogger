@@ -36,9 +36,9 @@ def setUpModule():
 
 
 def shielded(swings, size, armor, spread=0., pulls=1, party=None):
-    """A world of one enemy whose every swing is blocked, a healer who never has to heal and Devotion Aura worth `armor`.
-    Your damage taken is then the only survival cost: per swing its size times the share your armor lets through, less
-    the block."""
+    """A world of one enemy whose every swing is blocked, a healer who never has to heal and Devotion Aura worth
+    `armor`. Your damage taken is then the only survival cost: per swing its size times the share your armor lets
+    through, less the block."""
     sheet = setup(char=dict(HP=HP), values=dict(RET=True))
     mob = ps.Mob(level=54, hp=1e9, armor=3000., swing=size, speed=1., spread=spread, party=party,
                  leave=None if party else swings + 1.,
@@ -81,8 +81,8 @@ class ClosedForm(unittest.TestCase):
     """Retribution ties Devotion on survival, and wins the tie, where its cost is TAKEN_TOLERANCE above Devotion's."""
 
     def damage_flip(self, w, size):
-        """Both costs are straight lines in the size of a hit s: swings x (s x share - block) with LOWEST_RATE, less what
-        Devotion saves on abilities, which grows with s, at TAKEN_RATE."""
+        """Both costs are straight lines in the size of a hit s: swings x (s x share - block) with LOWEST_RATE, less
+        what Devotion saves on abilities, which grows with s, at TAKEN_RATE."""
         ret, dev = shares(w)
         n = len(w.bands[ALONE].cases[0][1][1].mobs[0].swing_times)
         slope = sc.LOWEST_RATE * n * (TIED * dev - ret) - TIED * sc.TAKEN_RATE * saved_on_you(w) / size
@@ -111,8 +111,8 @@ class ClosedForm(unittest.TestCase):
         self.assertLess(flip["far"] - flip["near"], .2 * exact)
 
     def test_swing_timing_needs_the_added_settings(self):
-        """At the same damage per second the block stops 1/k as much damage in swings k times as large, so the costs bend
-        and a straight line between two settings misses the flip. The settings added near it close the gap."""
+        """At the same damage per second the block stops 1/k as much damage in swings k times as large, so the costs
+        bend and a straight line between two settings misses the flip. The settings added near it close the gap."""
         n, size = 60, 300.
         # The group kills it at one stroke after the last swing, a little later without Retribution's share.
         party = ps.PartyDamage((n + .5,), (1e9,), n + .5, 1e9)

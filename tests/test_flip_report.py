@@ -31,16 +31,18 @@ def setUpModule():
 
 LEAD = dict(survival=.063, survival_se=.0074, effect_se=.0057, pulls_se=.0061, threat=-.0709, threat_se=.0015,
             damage=-.0626)
-SWINGS = dict(title="Enemy swing timing at the same damage per second", unit="seconds between one enemy's recorded swings",
-              digits=2, suffix=" s", names=None)
+SWINGS = dict(title="Enemy swing timing at the same damage per second",
+              unit="seconds between one enemy's recorded swings", digits=2, suffix=" s", names=None)
 
 
-def choice(kind="aura", reason="survival", picked=1, installed=1, lead=None, options=(le.RETRIBUTION, le.DEVOTION), **kw):
+def choice(kind="aura", reason="survival", picked=1, installed=1, lead=None, options=(le.RETRIBUTION, le.DEVOTION),
+           **kw):
     other = 1 - picked
     leads, reasons = [None, None], [None, None]
     leads[other], reasons[other] = lead or LEAD, reason
     return dict(dict(kind=kind, title="Aura, 2-4 attackers", options=list(options), picked=picked, installed=installed,
-                     leads=leads, reasons=reasons, sure=1., held=False, pulls=123, runs=4, bands=["2-4 attackers"]), **kw)
+                     leads=leads, reasons=reasons, sure=1., held=False, pulls=123, runs=4, bands=["2-4 attackers"]),
+                **kw)
 
 
 def flip(value=4.1, near=3.02, far=6.11, up=True, to=0, why="threat", reach="inside", **kw):
@@ -63,7 +65,8 @@ class Words(unittest.TestCase):
 
     def test_an_open_interval_is_said_to_be_open(self):
         up, down = flip(near=2.64, far=None), flip(value=1.5, near=2.64, far=None, up=False)
-        self.assertIn("above 4.10 s (95% interval 2.64 s to over 6.34 s)", fr.flip_text(up, choice(), SWINGS, mapped(up)))
+        self.assertIn("above 4.10 s (95% interval 2.64 s to over 6.34 s)",
+                      fr.flip_text(up, choice(), SWINGS, mapped(up)))
         self.assertIn("below 1.50 s (95% interval under 1.06 s to 2.64 s)",
                       fr.flip_text(down, choice(), SWINGS, mapped(down)))
 
@@ -130,13 +133,10 @@ class Words(unittest.TestCase):
                       fr.headline(choice(sure=.9)))
         self.assertNotIn("redraws", fr.headline(choice(sure=1.)))
 
-
     def test_a_seal_gives_its_gain_and_error_to_the_same_digit(self):
-        for gain, error, words in ((.0187, .003, "1.9% more threat net of mana than Seal of Fury (two standard errors: "
-                                                 "0.6%)"),
-                                   (.0037, .0004, "0.37% more threat net of mana than Seal of Fury (two standard errors: "
-                                                  "0.08%)")):
+        for gain, error, more, twice in (.0187, .003, "1.9%", "0.6%"), (.0037, .0004, "0.37%", "0.08%"):
             lead = dict(LEAD, threat=gain, threat_se=error)
+            words = f"{more} more threat net of mana than Seal of Fury (two standard errors: {twice})"
             self.assertIn(words, fr.headline(choice("seal", "threat", lead=lead,
                                                     options=("Seal of Fury", "Seal of the Crusader"))))
 
@@ -148,9 +148,9 @@ class Words(unittest.TestCase):
         self.assertEqual(fr.threat_lead(lead), "+12.1% ± 0.8%")
         self.assertEqual(fr.threat_lead(dict(lead, threat=.0037, threat_se=.0004)), "+0.37% ± 0.08%")
 
-
     def test_how_often_the_healer_is_attacked_stands_beside_its_setting(self):
-        a = dict(title="The healer's situation", names={"recorded": "attacked as often as recorded", "none": "no healer"})
+        a = dict(title="The healer's situation",
+                 names={"recorded": "attacked as often as recorded", "none": "no healer"})
         m = dict(share=.0062, settings=[dict(name=n, picked=1, leads=[LEAD, None]) for n in a["names"]])
         _, rows = fr.situation_table(choice(), a, m)
         self.assertEqual([r[0] for r in rows], ["Attacked as often as recorded (0.6% of pulls)", "No healer"])

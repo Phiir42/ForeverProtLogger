@@ -6,9 +6,9 @@ talent_history.Scorer gives the value of the trials in points of Stamina, the un
 the worn item, as a score above 0 does (gear_plan.best_per_slot).
 
 A point of Stamina saves a share of what the pulls cost the healer. That share is measured on today's pulls and kept at
-every setting. In harder pulls it can lie within the error of the trials: 60 pulls with 2 to 4 attackers from the level 54
-history, each with four more enemies, gave 0.01% with a standard error of 0.12% at RUNS runs a pull. A value divided by
-that says nothing.
+every setting. In harder pulls it can lie within the error of the trials: 60 pulls with 2 to 4 attackers from the level
+54 history, each with four more enemies, gave 0.01% with a standard error of 0.12% at RUNS runs a pull. A value divided
+by that says nothing.
 """
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from tools import flip_points
 PLAN = Path(__file__).resolve().parents[1] / "config" / "candidates" / "levels_48_60.yaml"
 # Slots whose best item is tested. A judgement: each one adds a quarter to the time of the gear trials.
 SLOTS = 3
-# Runs a pull of every build. A judgement: on the 339 pulls of the level 54 history the 95% intervals of three swaps worth
-# 14 to 20 points of Stamina were 7 points wide.
+# Runs a pull of every build. A judgement: on the 339 pulls of the level 54 history the 95% intervals of three swaps
+# worth 14 to 20 points of Stamina were 7 points wide.
 RUNS = 8
 # Runs a pull behind the worth of a point of Stamina: as many as the score build gives its own stat values.
 UNIT_RUNS = gear_trials.EVENT_RUNS
@@ -114,8 +114,8 @@ def best(table, spec, data, profiles, level):
     rows, records = [], {}
     for it, record, scores in entries:
         key = recordings.item_key(record["link"])
-        for row in gear_plan.plan_rows(dict(profiles=profiles, items={key: dict(scores=scores or {})}), dict(items=[it]),
-                                       [record], set_slots=worn_sets):
+        cache = dict(profiles=profiles, items={key: dict(scores=scores or {})})
+        for row in gear_plan.plan_rows(cache, dict(items=[it]), [record], set_slots=worn_sets):
             if row["req_level"] <= level and gear_plan.first_level(levels.get(row["place"])) <= level + gear_plan.NEAR:
                 rows.append(row)
                 records[id(row)] = record, _slot(scores, profiles)
@@ -166,6 +166,7 @@ def swap(row, record, slot, equipped):
     stats = model_modes.plus(record.get("stats"), worn.get("stats"), sign=[1, -1])
     # The simulator plays no resistances, so the swap is played without them and the report says so.
     resistances = {name: stats.pop(name) for name in list(stats) if name.endswith(" resistance")}
+    left_out = ", ".join(f"{abs(v):g} {'more' if v > 0 else 'less'} {name}" for name, v in resistances.items())
     unknown = sorted(set(stats) - _stat_names())
     if unknown:
         raise ValueError(f"the simulator has no rule for {', '.join(unknown)}")
@@ -174,8 +175,7 @@ def swap(row, record, slot, equipped):
     return Swap(row["slot"], row["name"], worn["name"], row["place"], row["score"], row["margin"], stats,
                 item_events.procs_of(_lines(record), _swing(record).get("speed") or speed, record.get("item_id")),
                 tuple(p.name for p in item_events.procs_of(_lines(worn), speed, worn.get("item_id"))),
-                (worn["weapon"], record["weapon"]) if model_modes.complete_weapon(record) else None,
-                left_out=", ".join(f"{abs(v):g} {'more' if v > 0 else 'less'} {name}" for name, v in resistances.items()))
+                (worn["weapon"], record["weapon"]) if model_modes.complete_weapon(record) else None, left_out=left_out)
 
 
 def playable(found, equipped, scored=None):
@@ -194,13 +194,14 @@ def playable(found, equipped, scored=None):
             swaps.append(made)
         except ValueError as error:
             reason = str(error).replace(".: ", ": ").rstrip(".")
-            left[f"gear: {row['name']}"] = (f"Gear, {row['slot']}: these trials can't play {row['name']} (installed score "
-                                            f"{row['score']:.1f}). {reason[:1].upper()}{reason[1:]}")
+            left[f"gear: {row['name']}"] = (
+                f"Gear, {row['slot']}: these trials can't play {row['name']} (installed score {row['score']:.1f}). "
+                f"{reason[:1].upper()}{reason[1:]}")
     return tuple(swaps), left
 
 
 def _rates(snapshot, new):
-    """{worn proc that stays: its chance with the new weapon's speed over that with the worn one's}, where they differ."""
+    """{worn proc that stays: its chance at the new weapon's speed over that at the worn one's}, where they differ."""
     before, after = (recorded_sheet.worn_item_procs(snapshot, w["speed"]) for w in new.weapons)
     return {a.name: b.chance / a.chance for a, b in zip(before, after, strict=True)
             if a.chance != b.chance and a.name not in new.removed}
@@ -355,7 +356,8 @@ class Value:
         out = []
         for worth, rows in zip((0., self.value()), self._scored[1:], strict=True):
             weight = sum(r["weight"] for r in rows)
-            mean = {k: sum(r["weight"] * r[k] for r in rows) / weight for k in ("cost", "net", "dealt", "taken", "seconds")}
+            mean = {k: sum(r["weight"] * r[k] for r in rows) / weight
+                    for k in ("cost", "net", "dealt", "taken", "seconds")}
             out.append(dict(worth=worth, survival=mean["cost"], taken=mean["taken"], seconds=mean["seconds"],
                             value=mean["net"] / mean["seconds"], dps=mean["dealt"] / mean["seconds"]))
         return tuple(out)
@@ -387,8 +389,8 @@ class Value:
                     damage=share(ours["dps"] - theirs["dps"], theirs["dps"]))
 
     def leads(self, of):
-        """flip_points.Rows.leads for the two items, with the lead in points of Stamina that decides (worth) and the ends
-        of its 95% interval."""
+        """flip_points.Rows.leads for the two items, with the lead in points of Stamina that decides (worth) and the
+        ends of its 95% interval."""
         lead = self._lead(of)
         moved = [self.drawn(draw)._lead(of) for draw in range(flip_points.DRAWS)] if self.draws else [lead] * 2
         lead.update({f"{k}_se": stdev(m[k] for m in moved) for k in ("survival", "threat")}, effect_se=0.)

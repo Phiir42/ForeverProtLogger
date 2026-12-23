@@ -39,7 +39,8 @@ h3 {font-size:15px; font-weight:650; margin:22px 0 6px}
 p {margin:0 0 10px; max-width:88ch}
 a {color:inherit; text-underline-offset:3px}
 a:focus-visible,summary:focus-visible,svg:focus-visible {outline:2px solid var(--s1); outline-offset:2px}
-section {background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:22px 24px; margin-top:20px}
+section {background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:22px 24px;
+  margin-top:20px}
 .note,figcaption span,.legend {color:var(--muted); font-size:13.5px}
 .scroll {overflow-x:auto; margin:12px 0}
 table {border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums}
@@ -72,16 +73,22 @@ text.strong {fill:var(--ink); font-weight:600}
 .line {fill:none; stroke:var(--c); stroke-width:2; stroke-linejoin:round; stroke-linecap:round}
 .dot {fill:var(--c); stroke:var(--surface); stroke-width:2}
 .span {stroke:var(--ink); stroke-width:1.5} .flip {stroke:var(--muted); stroke-width:1.5; stroke-dasharray:6 4}
-.mark {fill:var(--ink); stroke:var(--surface); stroke-width:2} .maybe {fill:var(--surface); stroke:var(--ink); stroke-width:1.5}
+.mark {fill:var(--ink); stroke:var(--surface); stroke-width:2}
+.maybe {fill:var(--surface); stroke:var(--ink); stroke-width:1.5}
 .today {fill:var(--surface); stroke:var(--ink); stroke-width:2}
 .cross {stroke:var(--muted); visibility:hidden}
 summary {cursor:pointer; font-weight:600; margin-top:18px}
 #tip {position:fixed; z-index:2; pointer-events:none; background:var(--surface); color:var(--ink); font-size:13px;
-  border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.18); padding:9px 12px; max-width:300px}
-#tip b {font-weight:650; color:var(--ink)} #tip div {color:var(--muted)} #tip i {display:inline-block; width:14px; height:2px;
-  background:var(--c); vertical-align:middle; margin-right:6px}
+  border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.18); padding:9px 12px;
+  max-width:300px}
+#tip b {font-weight:650; color:var(--ink)} #tip div {color:var(--muted)}
+#tip i {display:inline-block; width:14px; height:2px; background:var(--c); vertical-align:middle; margin-right:6px}
 @media (max-width:640px) {main {padding:18px 12px 40px} section {padding:16px 14px}}
 """
+
+# The page loads nothing from anywhere and sends nothing.
+POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; "
+          "form-action 'none'")
 
 SCRIPT = """
 const charts = JSON.parse(document.getElementById("data").textContent);
@@ -172,11 +179,13 @@ def _line(name, x1, y1, x2, y2):
 
 
 def _text(x, y, text, anchor="middle", name=""):
-    return f'<text x="{_f(x)}" y="{_f(y)}" text-anchor="{anchor}"{f" class={name}" if name else ""}>{escape(text)}</text>'
+    kind = f" class={name}" if name else ""
+    return f'<text x="{_f(x)}" y="{_f(y)}" text-anchor="{anchor}"{kind}>{escape(text)}</text>'
 
 
 def _diamond(x, y, r, name):
-    return f'<path class="{name}" d="M{_f(x)} {_f(y - r)}L{_f(x + r)} {_f(y)}L{_f(x)} {_f(y + r)}L{_f(x - r)} {_f(y)}Z"/>'
+    corners = "L".join(f"{_f(px)} {_f(py)}" for px, py in ((x, y - r), (x + r, y), (x, y + r), (x - r, y)))
+    return f'<path class="{name}" d="M{corners}Z"/>'
 
 
 # What a chart holds
@@ -200,7 +209,8 @@ def bounds(lead, part):
 def drawn(choice):
     """{option: its slot} of the rivals the charts show: the DRAWN closest ones, in the order of the options."""
     rivals = [i for i, lead in enumerate(choice["leads"]) if lead]
-    near = sorted(rivals, key=lambda i: (fr.CLOSEST.index(choice["reasons"][i]), choice["leads"][i].get("survival", 0.)))
+    near = sorted(rivals, key=lambda i: (fr.CLOSEST.index(choice["reasons"][i]),
+                                         choice["leads"][i].get("survival", 0.)))
     return {i: "abc"[n] for n, i in enumerate(sorted(near[:DRAWN]))}
 
 
@@ -258,10 +268,13 @@ def apart(places, gap, limits):
     def middle(group):
         half = (len(group) - 1) / 2 * gap
         return min(limits[1] - half, max(limits[0] + half, fmean(group)))
+
+    def close(a, b):
+        return middle(b) - middle(a) < (len(a) + len(b)) / 2 * gap
     groups: list[list[float]] = []
     for place in places:
         groups.append([place])
-        while len(groups) > 1 and middle(groups[-1]) - middle(groups[-2]) < (len(groups[-1]) + len(groups[-2])) / 2 * gap:
+        while len(groups) > 1 and close(*groups[-2:]):
             groups[-2:] = [groups[-2] + groups[-1]]
     return [middle(g) + (k - (len(g) - 1) / 2) * gap for g in groups for k in range(len(g))]
 
@@ -385,8 +398,8 @@ def _matrix_cell(report, choice, m):
         return "<span>nothing to vary</span>"
     x = Scale(axis(m), (6, 106))
     flips = _measured(m)
-    words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>{escape(fr.side(f, a, m["today"]))}</span>'
-                    for f in flips)
+    words = "".join(f'<span{" class=inside" if f["reach"] == "inside" else ""}>'
+                    f'{escape(fr.side(f, a, m["today"]))}</span>' for f in flips)
     return (f'<svg viewBox="0 0 112 16" aria-hidden="true">{"".join(_strip(m, x, 8, flips, 5))}</svg>'
             f'{words or "<span>no flip</span>"}')
 
@@ -400,7 +413,8 @@ def _legend(choice, rivals):
         return (f'<li><svg width="{width}" height="14" viewBox="0 0 {width} 14" aria-hidden="true">{body}</svg>'
                 f'{escape(words)}</li>')
     pick, several = fr.named(choice["options"][choice["picked"]]), len(rivals) > 1
-    out = [key(f'<rect class="band {slot}" x="0" y="1" width="26" height="12"/><path class="line {slot}" d="M1 7L25 7"/>',
+    out = [key(f'<rect class="band {slot}" x="0" y="1" width="26" height="12"/>'
+               f'<path class="line {slot}" d="M1 7L25 7"/>',
                f"{slot.upper() + ': ' if several else ''}lead of {pick} over {fr.named(choice['options'][i])}")
            for i, slot in rivals.items()]
     if choice["kind"] in fr.TIED:
@@ -463,7 +477,7 @@ def page(report):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="{POLICY}">
 <title>What would change the installed advice</title><style>{STYLE}</style></head><body><main>
 <h1>What would change the installed advice</h1>{intro}
 <section><h2>Summary</h2>{matrix(report)}{_reached(report)}</section>
