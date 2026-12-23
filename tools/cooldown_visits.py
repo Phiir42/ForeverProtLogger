@@ -1,0 +1,133 @@
+"""The recorded visits that cooldown_planner.py plays, and how closely the simulator repeats what the logs show."""
+import functools
+import io
+import statistics
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+from pipeline import carried_runs, enemy_observations, fpl_common, fpl_sv, recorded_encounters, replay_experiment
+from pipeline import replay_validation, run_predictions, run_trials
+from pipeline.pull_bands import ABOVE
+from pipeline.rotation_cumulative import LEVEL_GAP
+from tools import cooldown_spends as cs, dynamic_fights
+
+ps = cs.ps
+# The shares of maximum health whose crossings accuracy() counts: the installed ladder's three and one half, where the
+# Auto objective turns to survival (advice_trials.LOW_HEALTH).
+CROSSED = (0.7, 0.5, 0.3, 0.2)
+
+
+@functools.cache
+def inputs(work, sv):
+    """(constants, template, sessions of the dungeon history) from the PC's files. Raises fpl_common.Stop with the
+    reason when no export has its whole snapshot in the save."""
+    consts = fpl_common.load_constants()
+    template, _ = run_predictions.template(consts, fpl_sv.load_sv(Path(sv)), Path(work))
+    return consts, template, replay_experiment.history(Path(work) / "dungeon-history.json", consts)
+
+
+def logs(work, sv):
+    """The combat logs of the dungeon history's sessions, oldest session first."""
+    consts, _, sessions = inputs(work, sv)
+    found = (run_predictions.log_for(consts, key) for key, s in sorted(sessions.items()) if s["rows"])
+    return [str(log) for log in found if log]
+
+
+def read_log(job):
+    """The visits of one combat log, as run_trials.log_runs, with what the log shows for each pull (logged): damage
+    taken, lowest health and `fight`, the pull with enemies that die from damage (dynamic_fights), None where the
+    log doesn't show every death."""
+    work, sv, path = job
+    consts, template, sessions = inputs(work, sv)
+    rows = [r for s in sessions.values() for r in s["rows"]]
+    keep, cases = [], []
+    collect = carried_runs.collector(rows, keep)
+
+    def row_for(case):
+        collect(case)
+        cases.append((replace(case, encounter=keep[-1].encounter), None))
+    path = Path(path)
+    recorded_encounters.log_rows(template, path, {r["zone"] for r in rows if r.get("zone")}, sessions, 1,
+                                 out=io.StringIO(), row_for=row_for)
+    if not keep:
+        return []
+    logged = {}
+    finite = dynamic_fights.with_tails(cases, enemy_observations.session_key(path.name), Path(work))
+    for pull, (case, _) in zip(keep, finite, strict=True):
+        seen = replay_validation.observed(case.trace, pull.setup)
+        logged[id(pull)] = dict(taken=seen["melee"] + seen["other"], low=case.low,
+                                fight=dynamic_fights.encounter(case)[0])
+    carried_runs.attach_between(keep, carried_runs.own_mana(path, consts["character"]["guid"]))
+    out = []
+    for run in carried_runs.split_runs(keep):
+        name = f"{run[0].zone}, {run[0].stamp[:10]}"
+        out.append(cs.Visit(name, run, carried_runs.fit_outside(run, carried_runs.gap_check(run)),
+                            [logged[id(p)] for p in run]))
+    return out
+
+
+def grouped(visit, least=8):
+    """A visit with a healer: a modeled one in at least half of its pulls, which the survival cost needs, and enough
+    pulls for a cooldown to come back (`least`, as cooldown_runs.read_log; both judgements)."""
+    return len(visit.pulls) >= least and 2 * sum(p.encounter.healer is not None for p in visit.pulls) >= len(visit.pulls)
+
+
+def at_level(visit):
+    """False when the median enemy is so far below you that the cumulative model would pass the visit over
+    (rotation_cumulative.weigh)."""
+    levels = sorted(m.level for p in visit.pulls for m in p.encounter.mobs if m.level)
+    return not levels or levels[len(levels) // 2] + ABOVE + LEVEL_GAP >= visit.level
+
+
+def with_fights(visit):
+    """The visit with enemies that die from damage wherever the log allows it. Only there can extra damage end a
+    fight sooner. The other pulls keep the times at which their enemies left."""
+    pulls = [replace(p, encounter=seen["fight"]) if seen["fight"] else p
+             for p, seen in zip(visit.pulls, visit.logged, strict=True)]
+    return replace(visit, pulls=pulls)
+
+
+def replay(visit, trial, seed=0):
+    """One trial of the casts as they were made, defensive ones included, with mana and cooldowns carried: for each
+    pull (damage taken, lowest health share, died, mana at the start)."""
+    carry, out = None, []
+    for i, pull in enumerate(visit.pulls):
+        recorded = replace(pull, encounter=pull.recorded_encounter, start=pull.recorded_start)
+        start = recorded.start if carry is None else carried_runs.opening(recorded, recorded.start, carry, visit.outside)
+        sim = ps.Pull(recorded.setup, recorded.encounter, start, None, pull.recorded, cs.seed_of(visit, trial, i, seed))
+        result = sim.run()
+        carry = carried_runs.after(recorded, sim, result)
+        low = 1.0 if result.health_min is None else cs.survival_cost.lowest_share(result, pull.setup.char["HP"])
+        out.append((result.taken["melee"] + result.taken["other"], low, result.died_at is not None, start.mana))
+    return out
+
+
+def accuracy(job):
+    """How the replay of the casts made compares with the log over one visit's pulls: sums over the pulls whose log
+    shows the measure."""
+    visit, trials, seed = job
+    played = [replay(visit, k, seed) for k in range(trials)]
+    out = Counter(pulls=len(visit.pulls))
+    for i, (pull, seen) in enumerate(zip(visit.pulls, visit.logged, strict=True)):
+        runs = [trial[i] for trial in played]
+        out.update(taken_log=seen["taken"], taken=statistics.fmean(r[0] for r in runs), deaths=sum(r[2] for r in runs)
+                   / trials)
+        if pull.mana_start is not None:
+            gap = statistics.fmean(r[3] for r in runs) - pull.mana_start
+            out.update(openings=1, opening=gap, opening_off=abs(gap))
+        if seen["low"] is None:
+            continue
+        lows = [r[1] for r in runs]
+        off = statistics.fmean(lows) - seen["low"]
+        out.update(lows=1, low_log=seen["low"], low=statistics.fmean(lows), low_off=abs(off), low_square=off * off,
+                   deaths_log=seen["low"] <= 0)
+        for share in CROSSED:
+            out[f"log<{share}"] += seen["low"] < share
+            out[f"sim<{share}"] += sum(low < share for low in lows) / trials
+    return dict(out)
+
+
+def near(visit, level):
+    """run_trials.near: the visit's level and enemies are close enough to a character at `level`."""
+    return run_trials.near(visit.pulls, level)
