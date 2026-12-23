@@ -13,6 +13,11 @@ from private_home import addon_checkout
 BINDINGS = Path(ADDON_DIR) / "Bindings.xml"
 
 
+# Use the service's process options so a restricted default cannot hide a refusal by deploy.ps1.
+SHELL = [shutil.which("pwsh") or shutil.which("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass"]
+
+
+@unittest.skipUnless(SHELL[0], "needs PowerShell")
 class Deploy(unittest.TestCase):
     """These run before each update, in the checkout or version that is being updated. The script runs from a checkout of
     its own, so that they don't depend on which installation the real one belongs to."""
@@ -22,27 +27,24 @@ class Deploy(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.repo, self.env = addon_checkout(Path(folder.name))
 
-    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
     def test_damaged_trial_bounds_do_not_allow_deployment(self):
+        self.env["PSExecutionPolicyPreference"] = "Restricted"
         dest = self.repo.parent / "outside"
         record = self.repo / "inputs" / "auto" / "installation.json"
         record.parent.mkdir(parents=True)
-        shell = shutil.which("pwsh") or shutil.which("powershell")
         record.write_text(json.dumps({"addon": str(dest), "within": []}))
-        result = subprocess.run([shell, "-NoProfile", "-File", str(self.repo / "tools" / "deploy.ps1"),
+        result = subprocess.run([*SHELL, "-File", str(self.repo / "tools" / "deploy.ps1"),
                                  "-Destination", str(dest)], env=self.env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("trial folder", result.stderr)
         self.assertFalse(dest.exists())
 
-    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
     def test_copies_every_toc_file_and_the_bindings(self):
-        shell = shutil.which("pwsh") or shutil.which("powershell")
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "ForeverProtLogger"
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            subprocess.run([*SHELL, "-File",
                             str(self.repo / "tools" / "deploy.ps1"),
                             "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing),
                             "-AdviceData", str(missing)],
@@ -62,7 +64,7 @@ class Deploy(unittest.TestCase):
             for name in ("RunReviewData.lua", "ServiceHealthData.lua"):
                 self.assertTrue((dest / name).read_text(encoding="utf-8").startswith("--"), name)
             # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
-            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            subprocess.run([*SHELL, "-File",
                             str(self.repo / "tools" / "deploy.ps1"), "-Destination", str(dest),
                             "-ScoreData", str(missing)], capture_output=True, check=True, env=self.env)
             self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-5:], tables)
@@ -77,15 +79,13 @@ class Deploy(unittest.TestCase):
             self.assertTrue(lines[lines.index(builds[0]) - 1].startswith("## Version:"))
 
 
-    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
     def test_the_staging_folder_of_another_run_stays_until_that_run_has_ended(self):
         """Windows can fail to say whether a process runs. No process has the number 99999999."""
-        shell = shutil.which("pwsh") or shutil.which("powershell")
         dest = self.repo.parent / "ForeverProtLogger"
         other = dest / ".deploy-staging-99999999"
         other.mkdir(parents=True)
         for answer, stays in (("function Get-Process { throw 'no answer' }; ", True), ("", False)):
-            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            subprocess.run([*SHELL, "-Command",
                             f"{answer}& '{self.repo / 'tools' / 'deploy.ps1'}' -Destination '{dest}'"],
                            capture_output=True, check=True, env=self.env)
             self.assertEqual([p.name for p in dest.glob(".deploy-staging*")], [other.name] * stays)
