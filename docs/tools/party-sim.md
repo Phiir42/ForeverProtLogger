@@ -75,8 +75,7 @@ including misses. The second copy of a landed swing supplies a health reading on
 excludes overkill. Observed healing excludes overheal and absorbed healing. Lowest observed health is the
 lowest reading, or zero on a confirmed death. Sparse readings can miss the minimum. The report counts a
 player death on a killing blow or when a death marker and a zero-health reading agree within that pull.
-A death the log shows after the last hit of the window still counts when no hit or heal on that player
-came in between.
+A death that shows only after the window's last hit counts too if nothing hit that player in between.
 An unconfirmed player death marker leaves the minimum unchanged and produces a warning. Enemy kills use
 either the killing blow or the death marker. Each actor counts at most once per pull.
 
@@ -146,8 +145,9 @@ costs mana immediately, takes the global cooldown and ticks separately. Casts re
 Sizes use the fit's reference health when available and your opening maximum health otherwise. The model
 uses the fitted median direct heal or fitted Renew amount unless a shortage forces a cheaper direct heal.
 That heal uses the time, cost and size of an earlier cast. Healing stops at
-the recipient's maximum. The fit measured healing on you. Extending it to
-everyone and choosing patients this way are assumptions.
+the recipient's maximum. The recorded healers gave 1,123 of 1,257 direct heals to the player with the highest
+projected fraction missing. The fit measured healing on you, so using its thresholds for everyone is an
+assumption.
 
 The modeled healer starts a heal the moment a player needs it. In half of those moments the recorded healers
 made another cast first, and otherwise they started the heal about a second later. Giving the modeled healer

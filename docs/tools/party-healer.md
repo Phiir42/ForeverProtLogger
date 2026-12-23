@@ -92,11 +92,12 @@ If that reading was 900, the spell cost 100 and the next reading was 850, the he
 The balance alone shows a loss of 50.
 
 A gain is the change since the last balance plus the prices the simulation charges for the casts in between.
-The model credits it at the later reading. A trial that makes every recorded cast then has the recorded mana
-at each reading, and the recorded casts end on the last recorded balance in 483 of 491 development pulls.
-Losses stay out of the estimate. Two of those pulls had a mana drain and two ended at the healer's death.
+The model credits it at the later reading. With the prices of all recorded casts these gains give the last
+recorded balance in 485 of 491 development pulls. The other six contain a loss, which the estimate leaves
+out. Two had a mana drain, two ended at the healer's death and two lost at most 7 mana.
 
-The simulation caps each increase at the space left in that trial's mana pool.
+The simulation caps each increase at the space left in that trial's mana pool. The pool keeps the first
+recorded maximum, although the maximum rose by 32 to 60 mana during five of those pulls.
 A gain visible on a success can pay for that spell. A later reading
 at that timestamp cannot fund it. Recovery stops at death, the last kill or the end of the recorded
 window, whichever comes first.

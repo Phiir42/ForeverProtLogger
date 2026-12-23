@@ -93,7 +93,8 @@ but the comparison shows one false death and one missed death.
 ### Which pulls test the rules?
 
 The rules for enemy targets, swing sizes and mana were chosen on every other log session, in order of time and
-starting with the first. The sessions in between are held out. Read a saved report's forecast scores for both halves
+starting with the first. The sessions in between are held out. One exception is the chance that an enemy turns to
+the healer, which comes from a study of all the logs. Read a saved report's forecast scores for both halves
 with the following command. It orders the sessions by the names of the log files and opens no log. It also
 accepts a report from an earlier version, so two versions can be compared on the held-out pulls.
 

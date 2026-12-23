@@ -66,8 +66,9 @@ def _tick_mana(e):
 def credits(events, healer, start, links, costs=None):
     """Yield pull seconds, estimated mana and the required cast index, if any, per reading.
 
-    Losses are left out. On 491 development pulls two had a mana drain and two ended at the healer's
-    death. The recorded casts end on the last recorded balance in 483 of them (parser validation).
+    Losses are left out. With the prices of all recorded casts the gains give the last recorded balance in
+    485 of 491 development pulls. The other six have a loss: a mana drain in two, the healer's death in two
+    and at most 7 mana in two (parser validation).
     """
     if not healer:
         return

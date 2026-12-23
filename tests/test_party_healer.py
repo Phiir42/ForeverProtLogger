@@ -140,7 +140,7 @@ class RecordedHeals(unittest.TestCase):
             self.assertEqual((clock.spent, clock.offense, clock.utility), (spent, 10, 0))
             self.assertEqual(clock.allowed(1), done)
 
-    def test_a_heal_she_no_longer_wants_takes_no_time_or_mana(self):
+    def test_a_heal_no_longer_wanted_takes_no_time_or_mana(self):
         casts = (Cast(0, 2, "tank", 30, False, heal="direct"), Cast(1, 3, "mage", 20, False, heal="direct"),
                  Cast(4, 4, "a", 5))
         clock = Schedule(casts, 100, heals=True)
@@ -167,7 +167,7 @@ class ManaRecovery(unittest.TestCase):
             result[t] = clock.mana
         return result
 
-    def test_her_recorded_casts_leave_the_recorded_balance_at_every_reading(self):
+    def test_the_recorded_casts_leave_the_recorded_balance_at_every_reading(self):
         # The first price lists 20 but the balance falls 18 in 0.01 s. Whatever each spell really cost,
         # paying our price and receiving the rest of the change must end on the next reading.
         events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77), row(12, mana=77),
@@ -390,7 +390,7 @@ class LogEvidence(unittest.TestCase):
             clock.advance(t, True, {"tank": 10})
         self.assertEqual((clock.spent, clock.utility, clock.allowed(2)), (20, 20, False))
 
-    def test_her_next_recorded_cast_proves_the_global_cooldown_was_over(self):
+    def test_the_next_recorded_cast_proves_the_global_cooldown_was_over(self):
         # Dropping the heal keeps its evidence that the healer could cast again at 3.1.
         events = native(row(0), row(1.1, "SPELL_CAST_START"), row(2), row(3.1, spell=2, dst="tank", name="Renew"),
                         row(9))
