@@ -72,14 +72,15 @@ The game is told how the PC is doing through `ServiceHealthData.lua` (`FPLServic
 
 ## Restoring a working addon (`restore_addon.py`)
 
-Before each addon update the service copies the installed addon with its tables to `inputs\auto\kept-addons`, one copy for
-each build, the newest five. When an update misbehaves, run this in the checkout and type `/reload`:
+Before each update that changes the addon or how its tables are built, the service copies the installed addon with its
+tables to `inputs\auto\kept-addons`, under the name of the commit they came from. It keeps the newest five. When an update
+or its advice misbehaves, run this in the checkout and type `/reload`:
 
 ```powershell
 .venv\Scripts\python tools\restore_addon.py
 ```
 
-It puts back the newest copy of another build. `--list` shows the copies and `--copy NAME` picks one. The file
+It puts back the newest copy that differs from what is installed. Running it again goes one copy further back. `--list` shows the copies and `--copy NAME` picks one. The file
 `inputs\auto\addon-hold` then keeps the service and new builds from changing the installed addon. Saves and histories stay
 as they are, and builds go on. After the fix is released, `--resume` installs the current addon and tables and ends the hold.
 

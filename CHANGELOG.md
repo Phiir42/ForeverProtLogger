@@ -32,7 +32,8 @@
   Their tests run on request, not with the routine tests. `cooldown_timing.py` was removed because
   `cooldown_planner.py` answers the same question.
 - `python tools/restore_addon.py` puts back the last addon and tables from before an update and holds updates until
-  `--resume`. The service keeps the newest five copies.
+  `--resume`. The service keeps a copy before each update that changes the addon or how its tables are built, the
+  newest five.
 - The PC service checks an update with 17 tests of this PC's own setup instead of up to 421. GitHub still runs the
   whole suite before the service takes a commit.
 - The PCs install the `release` branch, so merging to master no longer updates them.

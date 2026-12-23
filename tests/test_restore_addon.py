@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,7 @@ class RestoreAddon(unittest.TestCase):
         self.sv = game / "WTF" / "Account" / "1" / "SavedVariables" / "ForeverProtLogger.lua"
         self.dest = table_install.addon_dir(self.sv)
         self.dest.mkdir(parents=True)
+        self.state = {}
         self.enterContext(mock.patch.object(pc_service, "WORK", locations.WORK))
         self.enterContext(mock.patch.object(pc_service, "saved_variables", return_value=str(self.sv)))
         self.addCleanup(lambda: shutil.rmtree(locations.WORK / "kept-addons", ignore_errors=True))
@@ -30,14 +32,20 @@ class RestoreAddon(unittest.TestCase):
                            ("ForeverProtLogger.toc", f"## Version: 1\n## X-Build: {build}\nA.lua\nRotationData.lua\n")):
             (self.dest / name).write_text(text, encoding="utf-8")
 
-    def update(self, build):
-        """The service finds a new addon and installs it."""
-        def deploy(_dest):
+    def update(self, build, head="0ld", changed="addon/A.lua", deploy=None):
+        """The service on commit head takes a commit that changes one file, and installs the addon if it differs."""
+        def install(_dest):
             self.install(build)
             return True, ""
-        with mock.patch.object(pc_service, "addon_differs", side_effect=[["A.lua"], []]), \
-                mock.patch.object(pc_service, "deploy", side_effect=deploy) as called:
-            pc_service.deploy_if_needed(self.dest, {}, [])
+        def git(*args):
+            return subprocess.CompletedProcess(args, 0, f"{changed}\0" if args[0] == "diff" else head, "")
+        differ = [["A.lua"], []] if changed.startswith("addon/") else [[]]
+        with mock.patch.object(pc_service, "addon_differs", side_effect=differ), \
+                mock.patch.object(pc_service, "pending", return_value=(head, "new")), \
+                mock.patch.object(pc_service, "git", git), \
+                mock.patch.object(pc_service, "apply_update", return_value=pc_service.KEPT), \
+                mock.patch.object(pc_service, "deploy", side_effect=deploy or install) as called:
+            pc_service.checkout_update(self.dest, self.state, lambda: None)
         return called
 
     def command(self, *args):
@@ -64,10 +72,10 @@ class RestoreAddon(unittest.TestCase):
         self.assertEqual((self.dest / "RotationData.lua").read_text(), "new")
 
     def test_one_copy_for_each_build_and_only_the_newest_stay(self):
+        self.install("b")
         for i in range(table_install.KEPT + 2):
-            self.install(f"b{i}")
-            table_install.keep_addon(self.dest)
-            table_install.keep_addon(self.dest)
+            table_install.keep_addon(self.dest, f"b{i}")
+            table_install.keep_addon(self.dest, f"b{i}")
             os.utime(table_install.kept_addons()[0].parent / f"b{i}", (i + 1, i + 1))
         self.assertEqual([p.name for p in table_install.kept_addons()][0], f"b{table_install.KEPT + 1}")
         self.assertLessEqual(len(table_install.kept_addons()), table_install.KEPT)
@@ -77,12 +85,20 @@ class RestoreAddon(unittest.TestCase):
             (self.dest / "A.lua").write_text("bbb2")
             return False, "stopped"
         self.install("aaa1")
-        state = {}
-        with mock.patch.object(pc_service, "addon_differs", return_value=["A.lua"]), \
-                mock.patch.object(pc_service, "deploy", side_effect=half):
-            for _ in range(2):
-                pc_service.deploy_if_needed(self.dest, state, [])
+        for _ in range(2):
+            self.update("bbb2", deploy=half)
         self.assertEqual((table_install.kept_addons()[0] / "A.lua").read_text(), "aaa1")
+
+    def test_advice_goes_back_after_an_update_of_the_builds_alone(self):
+        self.install("aaa1", table="good advice")
+        self.update("aaa1", changed="model/x.py").assert_not_called()
+        self.install("aaa1", table="bad advice")                # the next build, with the same addon
+        self.update("aaa1", head="bad", changed="docs/x.md")    # keeps nothing
+        self.assertEqual([p.name for p in table_install.kept_addons()], ["0ld"])
+        self.assertEqual(self.command()[0], 0)
+        self.assertEqual((self.dest / "RotationData.lua").read_text(), "good advice")
+        self.update("ccc3", head="0ld")                         # the restored files are not kept as that commit's
+        self.assertEqual(self.command()[0], 1)
 
     def test_a_failed_restore_changes_nothing(self):
         self.install("aaa1")
@@ -101,6 +117,7 @@ class RestoreAddon(unittest.TestCase):
 
     def test_an_unknown_copy_changes_nothing(self):
         self.install("aaa1")
+        self.assertIn("No copies are kept yet", self.command("--list")[1])
         self.assertEqual(self.command("--copy", "zzz")[0], 1)
         self.assertFalse(table_install.hold_file().exists())
 
