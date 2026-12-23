@@ -352,7 +352,7 @@ class Checkout(Folder):
             with self.subTest(works=works, reported=reported), mock.patch.object(version_setup, "record", return_value=b"{}"), \
                     mock.patch.object(fs, "ci_result", return_value=None), \
                     mock.patch.object(versions, "install", return_value=self.ready()), \
-                    mock.patch.object(version_setup, "can_run", lambda base, version, staged:
+                    mock.patch.object(version_setup, "can_run", lambda base, version, staged, home:
                                       versions.Run([], 0 if works or version != old else 1, "", "broken")):
                 problem.write_text("x") if reported else problem.unlink(missing_ok=True)
                 self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], wanted)
@@ -365,6 +365,40 @@ class Checkout(Folder):
 
 
 class Repair(Folder):
+    def test_setup_reuses_only_a_runnable_version_for_the_requested_home(self):
+        old = self.base / "versions" / "0001-aaaaaaaaaaaa"
+        code = old / "code"
+        code.mkdir(parents=True)
+        other = self.tmp / "other"
+        for home in (self.home, other):
+            (home / "inputs").mkdir(parents=True)
+        vs.put_mark(old, "confirmed")
+        python = versions.env_python(self.base / "env" / "env")
+        python.parent.mkdir(parents=True)
+        python.touch()
+
+        def run(command, *args):
+            return versions.Run(command, 0 if Path(command[0]).is_file() else versions.NOT_STARTED, "", "")
+
+        for name, folder, reuse in (("gone", self.home, False), ("", self.home, False), ("\0", self.home, False),
+                                    ("env", other, False), ("env", self.home, True)):
+            versions.set_home(code, folder)
+            vs.put_mark(old, "ready", name)
+            with (self.subTest(name=name, folder=folder), mock.patch.object(version_setup, "record", return_value=b"{}"),
+                  mock.patch.object(version_setup, "verified", return_value=("url", "main", "b" * 40)),
+                  mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                  mock.patch.object(versions, "call", side_effect=run) as call,
+                  mock.patch.object(versions, "install", side_effect=versions.Failed("replacement")) as install):
+                if reuse:
+                    self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], old.name)
+                    install.assert_not_called()
+                    call.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(versions.Failed, "replacement"):
+                        version_setup.prepare(self.home, self.base, True, [])
+                    install.assert_called_once()
+                    call.assert_not_called()
+
     def test_setup_stages_logs_from_the_new_configuration_even_if_the_old_record_is_unreadable(self):
         local = self.home / "config" / "local.yaml"
         local.parent.mkdir(parents=True)
