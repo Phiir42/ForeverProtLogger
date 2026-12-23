@@ -89,6 +89,44 @@ def tests_failed(done: subprocess.CompletedProcess[str]) -> bool:
     return done.returncode != 0 and any(line.startswith("FAILED (") for line in (done.stdout + done.stderr).splitlines()[-30:])
 
 
+def end_previous_service(work: Path, script: Path) -> None:
+    """A checkout service from before service.lock wrote only its PID. Only end that checkout's Python child."""
+    if os.name != "nt":
+        return
+    try:
+        pid = int((work / "service.pid").read_text(encoding="ascii"))
+    except (FileNotFoundError, ValueError):
+        return
+    if not 1 < pid < 2**31 or pid == os.getpid():
+        return
+    # Keep a handle to the same process while checking its command. A recycled PID alone identifies nobody.
+    command = r"""
+$ErrorActionPreference = 'Stop'
+try { $old = Get-Process -Id $env:FPL_OLD_PID }
+catch { if ($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*') { exit 0 }; throw }
+if ($old.ProcessName -notin 'python', 'pythonw') { exit 0 }
+$null = $old.Handle
+if ($old.HasExited) { exit 0 }
+$line = (Get-CimInstance Win32_Process -Filter "ProcessId=$($old.Id)").CommandLine
+if ($old.HasExited) { exit 0 }
+if (!$line) { throw 'Cannot identify previous Python process' }
+foreach ($suffix in @($env:FPL_OLD_CHILD, "$env:FPL_OLD_CHILD --no-update")) {
+    if ($line.EndsWith(" $suffix", [StringComparison]::OrdinalIgnoreCase)) {
+        $old.Kill()
+        if (!$old.WaitForExit(10000)) { throw 'Old service still running' }
+        break
+    }
+}
+"""
+    env = dict(os.environ, FPL_OLD_PID=str(pid), FPL_OLD_CHILD=subprocess.list2cmdline([str(script), "--child"]))
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        subprocess.run([str(shell), "-NonInteractive", "-NoProfile", "-Command", command], env=env, check=True,
+                       timeout=END_WAIT_S, creationflags=NO_WINDOW, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BlockingIOError("Could not exclude a previous checkout service") from exc
+
+
 def end_holder(path: Path) -> None:
     """Try to end the process that holds the lock file, with those it started. Call it only while the lock is held, so that
     the number in the file is that process's own. Whether it worked, only taking the lock shows."""

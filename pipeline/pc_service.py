@@ -19,7 +19,7 @@ from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
 
-from pipeline import locations
+from pipeline import checkout_lock as recovery, locations
 from pipeline import child_process, destinations, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
@@ -97,13 +97,7 @@ Run = subprocess.CompletedProcess[str]
 
 
 class UpdateState(TypedDict, total=False):
-    """inputs/auto/update-state.json: the reason the last check could not update (logged once), the upstream commit
-    that is not tried again (its tests failed, or it failed MAX_ATTEMPTS times), the commit that failed for a reason
-    outside its code with its attempt count, the commit waiting for the running build, the last deploy.ps1
-    failure (reported once), the commit to move back to after a failed update that could not move back, the
-    short hash of a commit whose CI failed with the time that was read, since when the checkout has been
-    blocked and since when an update has waited for a build, each with whether that was reported in game
-    (service_health), and the version whose failed start was reported (version_service.py)."""
+    """Saved retries and notices. A separate record keeps the recovery commit even when these notices are lost."""
     blocked: str
     rejected: str
     retrying: str
@@ -379,12 +373,14 @@ def load_state(path: Path | None = None) -> UpdateState:
     try:
         raw = json.loads((path or WORK / "update-state.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
-        return {}
+        raw = {}
     state: UpdateState = {}
     if isinstance(raw, dict):
         for key, kind in UpdateState.__annotations__.items():
             if isinstance(raw.get(key), (int, float) if kind is float else kind):
                 state[key] = raw[key]       # type: ignore[literal-required]
+    if path is None and (head := recovery.previous_checkout(WORK)):
+        state["move_back_to"] = head
     return state
 
 
@@ -581,10 +577,7 @@ def touches_tables(changed: list[str]) -> bool:
 
 
 def update(dest: Path, state: UpdateState, stop_watcher: Callable[[], None]) -> None:
-    """One update check. Under the checkout lock (no build running) the update is applied at once. While a build
-    holds the lock, an update outside TABLE_CODE is applied beside it, and one inside TABLE_CODE raises
-    UpdateWaiting after asking the watcher to start no new build. Raises RefreshBusy when the lock is held and
-    no update is waiting."""
+    """Apply changes outside TABLE_CODE beside a running build. Other updates wait for the checkout lock."""
     problem = fetch_upstream()          # outside the lock: a slow fetch never holds up a build
     try:
         return locked(lambda: checkout_update(dest, state, stop_watcher, fetched=True, fetch_error=problem))
@@ -639,6 +632,7 @@ def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool)
     the watcher starts no build on the failed code and no update is tried."""
     head = state["move_back_to"]
     if not build_running and move_back(head, report):
+        recovery.forget_checkout(WORK)
         state.pop("move_back_to", None)
         release_builds(WORK)
         note(f"Moved back to {head[:7]} after the failed update")
@@ -748,9 +742,13 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
         if tables:
             stop_watcher()
+        recovery.remember_checkout(WORK, head)
+        state["move_back_to"] = head
         outcome, safe = apply_update(head, target, report, changed)
-        if not safe:
-            state["move_back_to"] = head
+        if safe:
+            recovery.forget_checkout(WORK)
+            state.pop("move_back_to")
+        else:
             hold_builds(WORK)
             save_state(state)
         record_outcome(state, target, outcome, report, tables)
@@ -899,11 +897,7 @@ def gave_way() -> bool:
 
 
 def serve(update_code: bool = True) -> int:
-    """Run until the process ends, or return RESTART after an update to the service's own code: every CHECK_S
-    seconds look for new code on the upstream branch (update), keep the refresh watcher running, and write the
-    health heartbeat for the game. A failed update check is logged and retried; a busy checkout is retried in two
-    minutes, or in LOOP_S while an update waits for the build. Returns NOT_OWNER when the PC belongs to an installed
-    version: only tools/install-refresh-task.ps1 gives it back to the checkout."""
+    """Run the checkout service until a restart or handover."""
     if not locations.publisher():
         note("The installed versions own this PC; the checkout's service does not run.")
         return NOT_OWNER
@@ -922,6 +916,7 @@ def only_service() -> Iterator[None]:
     is ended. BlockingIOError when it can't be: the locks, which the system releases when their holder ends, are the only
     proof that it did."""
     with child_process.alone(WORK / "service.lock"):
+        child_process.end_previous_service(WORK, ROOT / "pipeline" / "fpl_service.py")
         write_pid("service.pid", os.getpid())       # first, so that the installer can end a service that waits here
         with child_process.alone(WORK / child_process.WATCHER_LOCK):
             pass
@@ -961,6 +956,14 @@ def serve_alone(update_code: bool) -> int:
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
+                elif state.get("move_back_to"):
+                    if git_value("rev-parse", "HEAD") == state["move_back_to"] and not git_status():
+                        recovery.forget_checkout(WORK)
+                        state.pop("move_back_to")
+                        release_builds(WORK)
+                        save_state(state)
+                    else:
+                        note("Builds on hold until the checkout is restored or updates resume.")
             except ServiceCodeChanged as exc:
                 note(f"Restarting: {exc}.")
                 watcher.stop()
@@ -981,9 +984,7 @@ def serve_alone(update_code: bool) -> int:
 
 
 def supervise(args: list[str], wait: Callable[[float], None] = time.sleep) -> None:
-    """The scheduled task's process: run the service as a child (--child) and start it again when it ends, at once
-    after a RESTART for new code, after CRASH_WAIT_S otherwise. Only this loop stays on the code it started with,
-    so it is kept small. Returns when the PC belongs to an installed version."""
+    """Restart the child after service updates or crashes until an installed version takes over."""
     while True:
         try:
             code = subprocess.run([PY, str(ROOT / "pipeline" / "fpl_service.py"), "--child", *args], cwd=ROOT,
