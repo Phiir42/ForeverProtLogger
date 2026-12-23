@@ -6,7 +6,8 @@
 The choices are the aura and the ability order of each pull size, the seal before a pull and the best scored items
 against the worn ones. Each is played again on the recorded pulls with one assumption changed and everything else fixed.
 The reports give the option that wins today and its lead beside the measured error, the value at which another option
-wins with a 95% interval, and the range the recorded pulls cover. The inputs folder is only read.
+wins with an interval from the trials' random rolls, and the range the recorded pulls cover. The inputs folder is only
+read.
 """
 from __future__ import annotations
 

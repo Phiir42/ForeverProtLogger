@@ -200,7 +200,7 @@ def panels(choice):
 
 
 def bounds(lead, part):
-    """The ends of a lead's error band: two standard errors, or the 95% interval of an item's value."""
+    """The ends of a lead's error band: two standard errors, or the interval of an item's value."""
     if part == "worth":
         return lead["worth_low"], lead["worth_high"]
     error = 2 * (math.hypot(lead["survival_se"], lead["effect_se"]) if part == "survival" else lead[f"{part}_se"])
@@ -378,7 +378,7 @@ def settings_table(report, choice):
                 lead = s["leads"][i]
                 row += [text(lead) for _, text in columns]
             rows.append([*row, s["runs"], "" if s["sure"] is None else fr.percent(s["sure"], 0)])
-    head += ["Runs a pull", "Redraws with this winner"]
+    head += ["Runs a pull", "Redrawn rolls with this winner"]
     return _table(head, rows, (1, *range(3, len(head))))
 
 
@@ -433,7 +433,7 @@ def _legend(report, choice, rivals):
                        f"counts as a tie{more if choice['kind'] == 'order' else ''}"))
     out += [key('<rect class="range" x="0" y="4" width="26" height="6" rx="3"/>', "recorded range"),
             key('<circle class="today" cx="7" cy="7" r="4"/>', "today", 14),
-            key(_line("span", 0, 7, 26, 7) + _diamond(13, 7, 5.5, "mark"), "flip, with 95% of the redraws' flips"),
+            key(_line("span", 0, 7, 26, 7) + _diamond(13, 7, 5.5, "mark"), "flip, with the random rolls' interval"),
             key(_diamond(7, 7, 5, "maybe"), "flip outside the recorded range", 14)]
     left = [fr.named(choice["options"][i]) for i, lead in enumerate(choice["leads"]) if lead and i not in rivals]
     if left:
@@ -445,7 +445,7 @@ def _section(report, n, choice, data):
     rivals = drawn(choice)
     out = [f'<section id="c{n}"><h2>{escape(choice["title"])}</h2><p>{escape(fr.headline(choice))}</p>']
     out += [f'<p class="note">{escape(note)}</p>'
-            for note in (fr.installed_order(choice), fr.error_note(report, choice)) if note]
+            for note in (fr.installed_order(choice), fr.error_note(report, choice), fr.rolls_note(choice)) if note]
     if choice.get("by_band"):
         out.append('<p class="note">By pull size alone: ' + escape(", ".join(
             f"{fr.named(choice['options'][i])} with {band}" for band, i in choice["by_band"].items())) + ".</p>")

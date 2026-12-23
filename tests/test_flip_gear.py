@@ -520,16 +520,16 @@ class Words(unittest.TestCase):
     def test_the_headline_compares_the_trials_with_the_installed_score(self):
         self.assertEqual(flip_report.headline(self.choice()),
                          "New Boots (Scholomance) wins today, as in the installed scores, by 19.3 points of Stamina "
-                         "over Old Boots (95% interval 15.0 to 33.2). The installed score of New Boots is 18.2 with a "
+                         "over Old Boots (random rolls: 15.0 to 33.2). The installed score of New Boots is 18.2 with a "
                          "margin of 8.3.")
 
     def test_a_worn_item_that_wins_is_not_the_installed_advice(self):
         text = flip_report.headline(self.choice(0))
-        self.assertIn("Old Boots wins today by 19.3 points of Stamina over New Boots (95% interval 15.0 to 33.2). The "
+        self.assertIn("Old Boots wins today by 19.3 points of Stamina over New Boots (random rolls: 15.0 to 33.2). The "
                       "installed scores put New Boots (Scholomance) first.", text)
 
     def test_a_lead_within_its_error_is_called_that(self):
-        self.assertIn("In 12% of the redraws of the trials' error the other item wins, so these trials don't tell the "
+        self.assertIn("In 12% of the redrawn rolls the other item wins, so these trials don't tell the "
                       "two apart.", flip_report.headline(self.choice(sure=.88)))
         self.assertNotIn("apart", flip_report.headline(self.choice()))
 
@@ -544,7 +544,7 @@ class Words(unittest.TestCase):
         found = dict(value=40., low=30., high=50., up=True, to=0, why=fg.WORTH, reach="inside")
         m = dict(today=20., settings=[dict(value=v) for v in (9., 90.)])
         self.assertEqual(flip_report.flip_text(found, self.choice(), a, m),
-                         "above 40.0 s (30.0 s to 50.0 s in 95% of the redraws) Old Boots wins: the trials value it "
+                         "above 40.0 s (random rolls: 30.0 s to 50.0 s) Old Boots wins: the trials value it "
                          "higher")
 
 

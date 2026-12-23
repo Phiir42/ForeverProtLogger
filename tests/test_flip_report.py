@@ -61,12 +61,33 @@ def mapped(*flips, today=2.64):
 class Words(unittest.TestCase):
     def test_a_flip_names_its_value_interval_winner_and_reason(self):
         self.assertEqual(fr.flip_text(flip(), choice(), SWINGS, mapped(flip())),
-                         "above 4.10 s (3.02 s to 6.11 s in 95% of the redraws) Retribution Aura wins: survival ties "
+                         "above 4.10 s (random rolls: 3.02 s to 6.11 s) Retribution Aura wins: survival ties "
                          "and it makes more threat")
         below = flip(value=1.5, low=1.2, high=1.9, up=False, why="survival")
         self.assertEqual(fr.flip_text(below, choice(), SWINGS, mapped(below)),
-                         "below 1.50 s (1.20 s to 1.90 s in 95% of the redraws) Retribution Aura wins: it costs the "
+                         "below 1.50 s (random rolls: 1.20 s to 1.90 s) Retribution Aura wins: it costs the "
                          "healer less")
+
+    def test_every_section_says_that_its_intervals_leave_out_which_pulls_were_recorded(self):
+        """The redraws move the rolls alone. For the seal before trash other pulls move a flip much further."""
+        self.assertEqual(fr.rolls_note(choice()),
+                         "The intervals of this choice cover the random rolls and the measured effects on the group, "
+                         "not which pulls were recorded. Another sample of similar pulls gives today's lead in "
+                         "survival over Retribution Aura two standard errors of 1.2%, rolls included.")
+        orders = ("installed order", "with Consecration last")
+        self.assertIn("cover the random rolls, not which pulls were recorded. Another sample of similar pulls gives "
+                      "today's lead in survival over the installed order two standard errors of 1.2%",
+                      fr.rolls_note(choice("order", "threat", options=orders)))
+        unknown = ("The intervals of this choice cover the random rolls, not which pulls were recorded. These trials "
+                   "don't measure what other pulls would change, which can be more.")
+        without = {k: v for k, v in LEAD.items() if k != "pulls_se"}
+        for made in (choice("seal", "threat", lead=without, options=SEALS),
+                     choice("order", "damage", lead=without, options=orders)):
+            self.assertEqual(fr.rolls_note(made), unknown)
+        for text in (fr.markdown(MADE), page.page(MADE)):       # in every section and once on top
+            self.assertEqual(text.count("not which pulls were recorded."), len(MADE["choices"]) + 1)
+            self.assertNotIn("95% interval", text)
+            self.assertNotIn("is shown and decides nothing", text)
 
     def test_a_choice_that_changes_back_is_not_called_a_lasting_change(self):
         """Both changes are given, and the summary says between which values the other option wins."""
@@ -74,9 +95,9 @@ class Words(unittest.TestCase):
         back = flip(value=1.4, low=1.3, high=1.5, up=False, to=1, why="survival")
         m = mapped(out, back)
         self.assertEqual(fr.flips_text(choice(), SWINGS, m),
-                         "below 2.10 s (2.00 s to 2.20 s in 95% of the redraws) Retribution Aura wins: the other order "
-                         "is ahead on survival alone, by less than the replay error; below 1.40 s (1.30 s to 1.50 s in "
-                         "95% of the redraws) Devotion Aura wins again: it costs the healer less")
+                         "below 2.10 s (random rolls: 2.00 s to 2.20 s) Retribution Aura wins: the other order "
+                         "is ahead on survival alone, by less than the replay error; below 1.40 s (random rolls: "
+                         "1.30 s to 1.50 s) Devotion Aura wins again: it costs the healer less")
         report = dict(assumptions=dict(swings=SWINGS))
         self.assertEqual(fr.inside(report, choice(maps=[m])), ["swing timing from 1.40 s to 2.10 s"])
         self.assertIn("from 1.40 s to 2.10 s</span>", page._matrix_cell(report, choice(maps=[m]), m))
@@ -109,15 +130,15 @@ class Words(unittest.TestCase):
     def test_a_flip_that_hardly_any_redraw_repeats_says_so(self):
         for end in ("under", "over"):
             rare = flip(low=end, high=end, share=.015)
-            self.assertIn("above 4.10 s (in only 2% of the redraws) Retribution Aura wins",
+            self.assertIn("above 4.10 s (in only 2% of the redrawn rolls) Retribution Aura wins",
                           fr.flip_text(rare, choice(), SWINGS, mapped(rare)))
             self.assertNotIn("NaN", page._matrix_cell(dict(assumptions=dict(swings=SWINGS)), choice(), mapped(rare)))
 
     def test_an_open_interval_is_said_to_be_open(self):
         up, down = flip(low=2.64, high="over"), flip(value=1.5, low="under", high=2.64, up=False)
-        self.assertIn("above 4.10 s (2.64 s to over 6.34 s in 95% of the redraws)",
+        self.assertIn("above 4.10 s (random rolls: 2.64 s to over 6.34 s)",
                       fr.flip_text(up, choice(), SWINGS, mapped(up)))
-        self.assertIn("below 1.50 s (under 1.06 s to 2.64 s in 95% of the redraws)",
+        self.assertIn("below 1.50 s (random rolls: under 1.06 s to 2.64 s)",
                       fr.flip_text(down, choice(), SWINGS, mapped(down)))
 
     def test_a_change_only_the_error_allows_is_not_called_a_flip(self):
@@ -138,8 +159,9 @@ class Words(unittest.TestCase):
     def test_a_flip_beside_todays_value_is_said_to_be_there(self):
         """Both would read as today's own number."""
         up, down = flip(value=2.644), flip(value=2.636, up=False)
-        self.assertIn("just above today's 2.64 s (3.02 s to", fr.flip_text(up, choice(), SWINGS, mapped(up)))
-        self.assertIn("just below today's 2.64 s (3.02 s to", fr.flip_text(down, choice(), SWINGS, mapped(down)))
+        self.assertIn("just above today's 2.64 s (random rolls: 3.02 s", fr.flip_text(up, choice(), SWINGS, mapped(up)))
+        self.assertIn("just below today's 2.64 s (random rolls: 3.02 s",
+                      fr.flip_text(down, choice(), SWINGS, mapped(down)))
 
     def test_no_flip_is_said_plainly(self):
         self.assertEqual(fr.flips_text(choice(), SWINGS, mapped()), "no flip from 1.06 s to 6.34 s")
@@ -165,8 +187,7 @@ class Words(unittest.TestCase):
     def test_the_headline_gives_the_lead_beside_its_error(self):
         self.assertEqual(fr.headline(choice()),
                          "Devotion Aura wins today, as installed. It costs the healer 6.3% less than Retribution Aura "
-                         "(two standard errors: 1.5% from random rolls, 1.1% from the measured effects on the group, "
-                         "1.2% from which pulls were recorded).")
+                         "(two standard errors: 1.5% from random rolls, 1.1% from the measured effects on the group).")
         lead = {k: v for k, v in dict(LEAD, effect_se=0.).items() if k != "pulls_se"}
         self.assertIn("(two standard errors: 1.5% from random rolls).", fr.headline(choice("seal", lead=lead)))
 
@@ -262,15 +283,15 @@ class Words(unittest.TestCase):
         self.assertEqual(fr.error_note(TIES, choice("gear", "worth", lead=dict(LEAD, worth=3.))), "")
 
     def test_an_unsure_pick_says_how_often_the_error_changes_it(self):
-        self.assertIn("In 10% of the redraws of the trials' error another option wins.",
+        self.assertIn("In 10% of the redrawn rolls another option wins.",
                       fr.headline(choice(sure=.9)))
-        self.assertNotIn("redraws", fr.headline(choice(sure=1.)))
+        self.assertNotIn("redrawn", fr.headline(choice(sure=1.)))
 
     def test_the_redraws_for_and_against_a_pick_add_up(self):
         """200 redraws give half percents, which both shares round."""
         for lost in range(11, 60):
             made = choice(sure=1 - lost / 200)
-            held, other = (int(re.search(r"(\d+)% of the redraws", text)[1])
+            held, other = (int(re.search(r"(\d+)% of the redrawn rolls", text)[1])
                            for text in (fr.unsure(made), fr.headline(made)))
             self.assertEqual(held + other, 100, lost)
 
@@ -345,17 +366,17 @@ class Summary(unittest.TestCase):
 
     def test_an_unsure_pick_is_marked_where_its_flips_are_listed(self):
         """A flip of a pick that the trials hardly tell apart says little."""
-        for sure, words in ((.47, "in 47% of the redraws"), (.96, ""), (None, "")):
+        for sure, words in ((.47, "in 47% of the redrawn rolls"), (.96, ""), (None, "")):
             self.assertEqual(fr.unsure(dict(self.choice, sure=sure)), words)
         first = MADE["choices"][0]
         report = dict(MADE, choices=[dict(first, sure=.47)])
         pick = fr.capital(fr.named(first["options"][first["picked"]]))
-        self.assertIn(f"| {pick} (in 47% of the redraws) |", fr.markdown(report))
-        self.assertIn("drawing the trials' error again 200 times", fr.markdown(report))
-        self.assertIn("</span><span>in 47% of the redraws</span></td>", page.page(report))
+        self.assertIn(f"| {pick} (in 47% of the redrawn rolls) |", fr.markdown(report))
+        self.assertIn("The random rolls are drawn again 200 times", fr.markdown(report))
+        self.assertIn("</span><span>in 47% of the redrawn rolls</span></td>", page.page(report))
         listed = page._reached(dict(self.report, choices=[dict(self.choice, sure=.47)]))
-        self.assertIn("</a> (today's pick holds in 47% of the redraws): swing timing above 3.50 s</li>", listed)
-        self.assertNotIn("redraws", page._reached(dict(self.report, choices=[self.choice])))
+        self.assertIn("</a> (today's pick holds in 47% of the redrawn rolls): swing timing above 3.50 s</li>", listed)
+        self.assertNotIn("redrawn", page._reached(dict(self.report, choices=[self.choice])))
 
     def test_the_lead_stands_beside_each_pick(self):
         orders = ("installed order", "with Consecration last")
@@ -378,11 +399,11 @@ class Summary(unittest.TestCase):
         """Else the summary would read as if another order were installed."""
         orders = dict(options=("installed order", "with Consecration last"))
         other = dict(whole_runs=dict(pick="without Holy Strike", runs=8, pulls=104))
-        for made, words in ((choice(), []), (choice(sure=.9), ["in 90% of the redraws"]),
+        for made, words in ((choice(), []), (choice(sure=.9), ["in 90% of the redrawn rolls"]),
                             (choice(installed=0), ["not the installed pick"]),
                             (choice("order", picked=1, installed=0, **orders), ["not the installed pick"]),
                             (choice("order", picked=1, installed=0, held=True, sure=.9, **orders),
-                             ["in 90% of the redraws", "whole runs keep the installed order"]),
+                             ["in 90% of the redrawn rolls", "whole runs keep the installed order"]),
                             (choice("order", "tie", 0, 0, **orders, **other), ["whole runs picked another order"])):
             self.assertEqual(fr.remarks(made), words)
 

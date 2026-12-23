@@ -32,7 +32,7 @@ from tools import flip_points
 PLAN = Path(__file__).resolve().parents[1] / "config" / "candidates" / "levels_48_60.yaml"
 # Slots whose best item is tested. A judgement: each one adds a quarter to the time of the gear trials.
 SLOTS = 3
-# Runs a pull of every build. A judgement: on the 339 pulls of the level 54 history the 95% intervals of three swaps
+# Runs a pull of every build. A judgement: on the 339 pulls of the level 54 history the intervals of three swaps
 # worth 14 to 20 points of Stamina were 7 points wide.
 RUNS = 8
 # Runs a pull behind the worth of a point of Stamina: as many as the score build gives its own stat values.
@@ -426,7 +426,7 @@ class Value:
 
     def leads(self, of):
         """flip_points.Rows.leads for the two items, with the lead in points of Stamina that decides (worth) and the
-        ends of its 95% interval."""
+        ends of its interval."""
         lead = self._lead(of)
         moved = [self.drawn(draw)._lead(of) for draw in range(flip_points.DRAWS)] if self.draws else [lead] * 2
         lead.update({f"{k}_se": stdev(m[k] for m in moved) for k in ("survival", "threat")}, effect_se=0.)

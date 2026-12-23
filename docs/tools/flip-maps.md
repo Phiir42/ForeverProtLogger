@@ -30,12 +30,13 @@ The summary shows every choice against every assumption, with today's pick and i
 which another option wins. The gray bar is the recorded range, the circle is today's value and a diamond is a
 flip. A filled diamond lies inside the recorded range, so pulls like that happen in your dungeons. The lists
 under the table name the choices with such a flip and those where only the error of the trials allows one. Where
-today's pick itself changes in more than 5% of the [redraws of that error](#how-a-flip-is-found), the table says
-how often it holds. Its flips mean little then.
+today's pick itself changes in more than 5% of the [redrawn rolls](#how-a-flip-is-found), the table says how often it
+holds. Its flips mean little then. A choice can change and change back. The report gives each change, and the table
+names the values between them.
 
 Each choice then has its trials on today's pulls and one chart per assumption. A chart shows how far today's
-pick is ahead of a rival in survival and in net threat. The shaded band around a line is two standard errors.
-Inside the gray zone around zero the options tie. All charts of a choice have the same axes, so their
+pick is ahead of a rival in survival and in net threat. The shaded band around a line is two standard errors of the
+random rolls. Inside the gray zone around zero the options tie. All charts of a choice have the same axes, so their
 slopes compare. Point at a chart or move through it with the arrow keys to read the values.
 **All tested values** holds the same numbers as a table.
 
@@ -49,8 +50,8 @@ because [whole runs](reports.md#advice-orders-over-whole-runs-run_orderspy) carr
 comparison over them has the last word. The report reads its pick from `run-orders.json`. When that is another
 order than the installed one, the next build installs it, and the report says that too.
 
-An item's lead is in points of Stamina, the unit of the gear scores, with a 95% interval as its band. Any value
-above zero beats the worn item, as in the gear plan, so these charts have no gray zone.
+An item's lead is in points of Stamina, the unit of the gear scores, and its band is the interval from the random
+rolls. Any value above zero beats the worn item, as in the gear plan, so these charts have no gray zone.
 
 ### What each assumption changes
 
@@ -96,9 +97,18 @@ repeat the build's own trials. Every option and every setting plays the same pul
 most of the luck cancels in their differences.
 
 Between two tested values the results are taken to change in a straight line. The tool finds where the pick changes
-on that line, tests that value and repeats this once. The 95% interval comes from drawing the error of the
-trials again 200 times and finding the change each time. A pick that already changes in some of the draws at today's
-value says so beside its lead.
+on that line, tests that value and repeats this once.
+
+The random rolls are then drawn again 200 times. The interval of a flip, marked "random rolls", holds the change in
+95% of these redraws. For an aura it also covers the error of its measured effects on the group. A pick that already
+changes in some of the redraws at today's value says so beside its lead.
+
+The intervals leave out which pulls happened to be recorded, and that error can be larger. Each section gives it for
+today's lead in survival where the trials measure it, which they do for the auras and the orders
+([sampling_errors.py](../../pipeline/sampling_errors.py)). For the seals it was measured once, on 22 December 2026.
+Redrawing the 122 recorded pulls behind the 300 trash pulls of the level 54 history moved the flip of the seal by kill
+time between 24.5 and 34.4 s, and redrawing the rolls alone between 27.5 and 29.0 s. Seal of the Crusader won today in
+all the redrawn rolls and in 60% of the redrawn pulls.
 
 ### How large a lead has to be
 
@@ -139,8 +149,8 @@ change in them.
 
 ### What it leaves out
 
-One assumption moves at a time. Two that move together can change a choice sooner. The intervals cover the random
-rolls and, for an aura, the measured effects on the group. The aura and the seal are compared with the installed
+One assumption moves at a time. Two that move together can change a choice sooner. The intervals leave out which pulls
+were recorded and the simulator's own error. The aura and the seal are compared with the installed
 ability order, and an order only with its closest rivals. No setting searches all orders again. Hammer of Wrath,
 Exorcism, Holy Wrath and Turn Undead are left out of every order, because the build adds them after these
 comparisons. The mana a pull leaves for the next one is outside these trials.

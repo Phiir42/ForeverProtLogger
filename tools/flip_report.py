@@ -26,7 +26,7 @@ RESULT = {None: "wins", "survival": "loses on survival", "threat": "loses on thr
 CLOSEST = ("tie", "replay error", "damage", "threat", "survival", "worth")
 # The choices whose rule has ties of a fixed size (the report's `ties`).
 TIED = ("aura", "order")
-# A pick that fewer redraws than this confirm is called unsure, as in the 95% intervals.
+# A pick that fewer redraws than this confirm is called unsure: the share of them that an interval holds.
 SURE = .95
 
 
@@ -94,17 +94,17 @@ def today_text(m, a):
 
 
 def _redrawn(flip, a, m):
-    """Between which values the redraws have a flip. An end past the tested values has no number. Where both are past
-    the same end, hardly any redraw repeats the flip."""
+    """Where the redrawn rolls put a flip. An end past the tested values has no number. Where both are past the same
+    end, hardly any redraw repeats the flip."""
     if flip["low"] == flip["high"] and flip["low"] in ("under", "over"):
-        return f"in only {percent(flip['share'], 0)} of the redraws"
+        return f"in only {percent(flip['share'], 0)} of the redrawn rolls"
     past = {end: f"{end} {value}" for end, value in zip(("under", "over"), ends(m, a), strict=True)}
     low, high = (past.get(end) or number(end, a) for end in (flip["low"], flip["high"]))
-    return f"{low} to {high} in 95% of the redraws"
+    return f"random rolls: {low} to {high}"
 
 
 def flip_text(flip, choice, a, m):
-    """One flip in words: from which value on another option wins, where the redraws have it, which one and why."""
+    """One flip in words: from which value on another option wins, its interval, which one and why."""
     again = " again" if flip["to"] == choice["picked"] else ""
     return (f"{side(flip, a, m['today'])} ({_redrawn(flip, a, m)}) {named(choice['options'][flip['to']])} wins{again}: "
             f"{_why(choice, flip['why'])}")
@@ -183,8 +183,10 @@ def situations(report, choice):
 
 
 def unsure(choice):
-    """How often the redraws of the trials' error confirm today's pick, where that is less often than SURE."""
-    return "" if choice["sure"] is None or choice["sure"] >= SURE else f"in {percent(choice['sure'], 0)} of the redraws"
+    """How often the redrawn rolls confirm today's pick, where that is less often than SURE."""
+    if choice["sure"] is None or choice["sure"] >= SURE:
+        return ""
+    return f"in {percent(choice['sure'], 0)} of the redrawn rolls"
 
 
 def _lost(choice):
@@ -226,7 +228,7 @@ def threat_lead(lead):
 
 
 def worth_lead(lead):
-    """An item's lead in value with its 95% interval, in points of Stamina."""
+    """An item's lead in value with its interval, in points of Stamina."""
     return f"{lead['worth']:+.1f} ({lead['worth_low']:.1f} to {lead['worth_high']:.1f})"
 
 
@@ -262,8 +264,7 @@ def remarks(choice):
 
 
 def _errors(lead):
-    parts = (("survival_se", "random rolls"), ("effect_se", "the measured effects on the group"),
-             ("pulls_se", "which pulls were recorded"))
+    parts = ("survival_se", "random rolls"), ("effect_se", "the measured effects on the group")
     made = (f"{percent(2 * lead[k])} from {what}" for k, what in parts if lead.get(k))
     return "two standard errors: " + ", ".join(made)
 
@@ -297,12 +298,12 @@ def gear_headline(choice):
     candidate = f"{new} ({swap['place']})" if swap["place"] else new
     wins = f"{candidate} wins today, as in the installed scores," if picked else f"{worn} wins today"
     text = (f"{wins} by {lead['worth']:.1f} points of Stamina over {choice['options'][1 - picked]} "
-            f"(95% interval {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
+            f"(random rolls: {lead['worth_low']:.1f} to {lead['worth_high']:.1f}).")
     if not picked:
         text += f" The installed scores put {candidate} first."
     if unsure(choice):
-        text += (f" In {_lost(choice)} of the redraws of the trials' error the other item wins, so "
-                 "these trials don't tell the two apart.")
+        text += (f" In {_lost(choice)} of the redrawn rolls the other item wins, so these trials don't tell the two "
+                 "apart.")
     margin = f" with a margin of {swap['margin']:.1f}" if swap["margin"] else ""
     text += f" The installed score of {new} is {swap['score']:.1f}{margin}."
     return f"{text} {new} has {swap['left_out']}, which the trials don't play." if swap["left_out"] else text
@@ -343,7 +344,7 @@ def headline(choice):
     when = "" if ours == order else ", as installed" if ours else ", one pull at a time"
     text = [f"{capital(named(choice['options'][choice['picked']]))} wins today{when}.",
             lead_text(choice, rival(choice)),
-            f"In {_lost(choice)} of the redraws of the trials' error another option wins." if unsure(choice) else "",
+            f"In {_lost(choice)} of the redrawn rolls another option wins." if unsure(choice) else "",
             _installed(choice)]
     return " ".join(filter(None, text))
 
@@ -380,6 +381,17 @@ def error_note(report, choice):
             "share of it cancels here. How much that is has not been measured, and the seals' rule has no margin for "
             "the rest (live_encounters.prepull_pick). So a flip below is where the trials stop or start confirming a "
             "gain. It doesn't show which seal is better in the game.")
+
+
+def rolls_note(choice):
+    """What the intervals of a choice leave out, with the error from other pulls where the trials measure it."""
+    i = rival(choice)
+    covers = "the random rolls" + (" and the measured effects on the group" if choice["kind"] == "aura" else "")
+    text = f"The intervals of this choice cover {covers}, not which pulls were recorded."
+    if error := choice["leads"][i].get("pulls_se"):
+        return (f"{text} Another sample of similar pulls gives today's lead in survival over "
+                f"{named(choice['options'][i])} two standard errors of {percent(2 * error)}, rolls included.")
+    return f"{text} These trials don't measure what other pulls would change, which can be more."
 
 
 def options_table(choice):
@@ -446,6 +458,7 @@ def intro(report):
     elif total[1] < total[0]:
         made.append(f"{total[1]} of them are recorded. The others are projected for dungeons without a recording, as "
                     "in the installed tables. The recorded ranges leave them out.")
+    made.append("The errors and intervals cover the random rolls of the trials, not which pulls were recorded.")
     return made + [f"{gap}." for gap in report["gaps"]]
 
 
@@ -463,12 +476,15 @@ NOTES = (
     "(live_encounters.aura_pick), so a lead of {between} on survival decides between two auras and not between two "
     "orders.",
     "Seal of the Crusader before the pull has to gain threat by more than two standard errors without costing the "
-    "healer more by as much (live_encounters.prepull_pick). The error from which pulls were recorded is shown and "
-    "decides nothing.",
+    "healer more by as much (live_encounters.prepull_pick).",
     "Between two tested values the results are taken to change in a straight line, and two more values are tested near "
-    "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes "
-    "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out the simulator's "
-    "own error. What two options share of it cancels in a lead, and how much that is has not been measured.",
+    "each flip. The random rolls are drawn again {draws} times. The interval marked \"random rolls\" holds the flip or "
+    "the lead in 95% of these redraws. Where today's pick changes in more than 5% of them, the summary says how often "
+    "it holds. The other errors shown are two standard errors of the rolls.",
+    "Two other errors are not in these intervals. One is which pulls happened to be recorded: with others like them a "
+    "flip can move further than with other rolls. The installed choices don't allow for it either. The other is the "
+    "simulator's own error. What two options share of it cancels in a lead, and how much that is has not been "
+    "measured.",
     "Where the number of enemies changes, each pull plays the order installed for its new size, as the addon shows it, "
     "and a boss pull keeps the boss order. An ability order is compared only within the size it is installed for.",
     "The recorded range holds the middle 80% of the recorded pulls, taken one by one. For how early the healer starts "
@@ -506,7 +522,7 @@ def markdown(report):
                     "Another healer", "Not tested"], rows)
     for c in report["choices"]:
         lines += [f"## {c['title']}", "", headline(c), ""]
-        for note in filter(None, (installed_order(c), error_note(report, c))):
+        for note in filter(None, (installed_order(c), error_note(report, c), rolls_note(c))):
             lines += [note, ""]
         if c.get("by_band"):
             lines += ["By pull size alone: " + ", ".join(f"{named(c['options'][i])} with {band}"
