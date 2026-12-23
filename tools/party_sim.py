@@ -164,7 +164,7 @@ class _Record:
         if self.healer in self.mana:
             pool = self.mana[self.healer][1]
             recovery = defaultdict(float)
-            for t, amount, index in party_healer.credits(events, self.healer, start, pool, links):
+            for t, amount, index in party_healer.credits(events, self.healer, start, links, self.costs):
                 if index is None:
                     recovery[t] += amount
                 else:

@@ -57,9 +57,9 @@ class DarkSacrifice(unittest.TestCase):
         events = native(row(10, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=10),
                         tick(11, 30, 12, 4), row(11, "SWING_DAMAGE", mana=35), tick(12, 38))
         _, links = recorded(events, "healer", ["a"], 10)
-        self.assertEqual(tuple(party_healer.credits(events, "healer", 10, 100, links)),
+        self.assertEqual(tuple(party_healer.credits(events, "healer", 10, links)),
                          ((1, 8, 0), (1, 12, None), (1, 5, None), (2, 3, 0)))
-        self.assertEqual(recovery(events, "healer", 10, 100), ((1, 25), (2, 3)))
+        self.assertEqual(recovery(events, "healer", 10), ((1, 25), (2, 3)))
 
     def test_no_extra_gain_for_invalid_or_unlinked_ticks(self):
         for fields in ([], ["10", "0"], ["0", "0", "0"], ["10", "10", "0"], ["5", "8", "0"],
@@ -71,7 +71,7 @@ class DarkSacrifice(unittest.TestCase):
                                 row(1, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=30),
                                 invalid, tick(3, 40))
                 _, links = recorded(events, "healer", ["a"], 0)
-                self.assertEqual(tuple(party_healer.credits(events, "healer", 0, 100, links)),
+                self.assertEqual(tuple(party_healer.credits(events, "healer", 0, links)),
                                  ((1, 10, None), (2, 10, None)))
 
     def test_tick_after_simultaneous_success_still_waits_and_hidden_recovery_is_preserved(self):
@@ -79,99 +79,125 @@ class DarkSacrifice(unittest.TestCase):
                         row(2, spell=7, name="Dark Sacrifice", dst="healer", cost=0, mana=80),
                         tick(2, 85), row(4, mana=85), tick(5, 80))
         _, links = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(tuple(party_healer.credits(events, "healer", 0, 100, links)),
+        self.assertEqual(tuple(party_healer.credits(events, "healer", 0, links)),
                          ((2.000001, 5, 1), (5, 10, 1), (5, 5, None)))
-        self.assertEqual(recovery(events, "healer", 0, 100), ((2.000001, 5), (5, 15)))
+        self.assertEqual(recovery(events, "healer", 0), ((2.000001, 5), (5, 15)))
 
 
 class ManaRecovery(unittest.TestCase):
-    def test_recovery_hidden_by_a_payment_uses_the_same_spells_observed_drop(self):
-        # Three casts of one rank list 20 mana. The first costs at least 18.
-        # The next two readings show 8 and 22 mana recovered after that cost.
-        events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77),
-                        row(12, mana=77), row(15, mana=67), row(17, "SWING_DAMAGE", mana=71))
-        self.assertEqual(recovery(events, "healer", 10, 100), ((5, 8), (7, 22)))
+    def balances(self, events, start=0):
+        """Mana after each reading's time if she makes every recorded cast at the prices we charge."""
+        costs = payments(events, "healer")
+        casts, links = recorded(events, "healer", ["a"], start, costs)
+        gains = party_healer.credits(events, "healer", start, links, costs)
+        clock = Schedule(casts, float(events[0][0].adv[log.A_POW]))
+        changes = [(t, 0, amount) for t, amount, _ in gains] + [(t, 1, 0) for t in clock.times()]
+        times = sorted({round(e.t - start, 6) for e, _ in events} | {t for t, _, _ in changes})
+        result = {}
+        for t in times:
+            clock.mana += sum(amount for when, _, amount in changes if when == t)
+            clock.advance(t, True, {"a": 10})
+            result[t] = clock.mana
+        return result
 
-    def test_mana_drop_is_a_lower_bound_even_when_both_casts_hide_recovery(self):
-        events = native(row(3, mana=90), row(6, mana=82), row(9, mana=65))
-        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
-        events[1:1] = native(row(4, "SPELL_CAST_FAILED", cost=None), row(5, src="other"))
-        self.assertEqual(recovery(events, "healer", 3, 100), ((3, 9),))
+    def test_her_recorded_casts_leave_the_recorded_balance_at_every_reading(self):
+        # The first price lists 20 but the balance falls 18 in 0.01 s. Whatever each spell really cost,
+        # paying our price and receiving the rest of the change must end on her next reading.
+        events = native(row(10, mana=95), row(10.01, "SWING_DAMAGE", mana=77), row(12, mana=77),
+                        row(15, mana=67), row(17, "SWING_DAMAGE", mana=71), row(18, mana=71, spell=2, cost=30),
+                        row(18.5, mana=41, cost=5), row(20, "SWING_DAMAGE", mana=60))
+        after = self.balances(events, 10)
+        self.assertEqual([after[t] for t in (.01, 7, 10)], [77, 71, 60])
+        self.assertEqual(recovery(events, "healer", 10), ((.01, 2), (5, 10), (7, 24), (10, 24)))
 
-    def test_insufficient_cost_evidence_leaves_only_visible_gains(self):
-        for cast in (row(0, spell=2), row(0, cost=22), row(0, cost=None),
-                     row(0, cost=0), row(0, spell=None), row(0, src="other")):
-            with self.subTest(cast=cast):
-                events = native(cast, row(.01, "SWING_DAMAGE", mana=80),
-                                row(2, mana=80), row(4, "SWING_DAMAGE", mana=75))
-                self.assertEqual(recovery(events, "healer", 0, 100), ())
+    def test_several_payments_between_readings_all_count(self):
+        silent = row(2, cost=None)
+        silent.adv = ["0"] * log.ADV_N
+        silent.adv[log.A_GUID], silent.adv[log.A_COST] = "healer", "15"
+        silent.adv[log.A_POW:log.A_POWMAX + 1] = ["nil", "100"]
+        events = native(row(0), silent, row(3, src="other"), row(4, "SPELL_CAST_FAILED", cost=None),
+                        row(5, "SWING_DAMAGE", mana=70))
+        self.assertEqual(recovery(events, "healer", 0), ((5, 5),))
 
-    def test_no_inferred_gain_from_a_duplicate_or_ambiguous_payment(self):
-        start = [row(0), row(.02, "SWING_DAMAGE", mana=80), row(2, mana=80)]
-        for end in ([row(2, "SWING_DAMAGE", mana=80), row(3, "SWING_DAMAGE", mana=60)],
-                    [row(2, "SWING_DAMAGE", mana=74)], [row(3, "SWING_DAMAGE", mana=80)],
-                    [row(2, mana=80), row(3, "SWING_DAMAGE", mana=77)],
-                    [row(3, "SPELL_DRAIN", mana=77)],
-                    [row(2.5, "SPELL_LEECH", cost=None, src="enemy", dst="healer"),
-                     row(3, "SWING_DAMAGE", mana=77)],
-                    [row(2.5, cost=None), row(3, "SWING_DAMAGE", mana=77)]):
-            with self.subTest(end=end):
-                self.assertEqual(recovery(native(*start, *end), "healer", 0, 100), ())
+    def test_a_payment_before_the_first_reading_is_not_a_gain(self):
+        early = row(0, cost=None)
+        early.adv = ["healer"] + ["0"] * (log.ADV_N - 1)
+        early.adv[log.A_POW], early.adv[log.A_COST] = "nil", "20"
+        events = native(early, row(1, "SWING_DAMAGE", mana=60), row(2, "SWING_DAMAGE", mana=65))
+        self.assertEqual(payments(events, "healer"), {id(early): 20})
+        self.assertEqual(recovery(events, "healer", 0), ((2, 5),))
 
-    def test_ambiguous_costs_cannot_exceed_the_listed_price_or_available_mana(self):
-        events = native(row(0), row(1, "SWING_DAMAGE", mana=74), row(2, mana=74),
-                        row(3, "SWING_DAMAGE", mana=59), row(4, "SWING_DAMAGE", mana=10),
-                        row(5, mana=10), row(6, "SWING_DAMAGE", mana=8))
-        self.assertEqual(recovery(events, "healer", 0, 100), ())
+    def test_no_gain_without_evidence(self):
+        paid = row(0, mana=80)
+        for cast, later in ((row(0, cost=None), 80), (row(0, cost=0, mana=80), 80), (row(0, src="other"), 80),
+                            (paid, 60), (paid, 55)):
+            with self.subTest(cast=cast, later=later):
+                events = native(row(0, "SWING_DAMAGE", mana=80), cast, row(4, "SWING_DAMAGE", mana=later))
+                self.assertEqual(recovery(events, "healer", 0), ())
+
+    def test_a_reading_at_the_success_may_precede_payment(self):
+        # At the time of the cast the log can still show 80 or already show 60. Either way she regained
+        # nothing by the reading of 60, and 14 by a reading of 74.
+        for same in ([], [80], [60], [80, 60]):
+            for later, gains in ((60, ()), (74, ((3, 14),))):
+                with self.subTest(same=same, later=later):
+                    events = native(row(2, mana=80), *[row(2, "SWING_DAMAGE", mana=m) for m in same],
+                                    row(3, "SWING_DAMAGE", mana=later))
+                    self.assertEqual(recovery(events, "healer", 0), gains)
+
+    def test_a_drain_is_no_gain_and_costs_the_trial_nothing(self):
+        events = native(row(0), row(1, "SWING_DAMAGE", mana=80), row(2, "SPELL_DRAIN", mana=50),
+                        row(3, "SWING_DAMAGE", mana=55))
+        self.assertEqual(recovery(events, "healer", 0), ((3, 5),))
 
     def test_visible_gain_after_same_timestamp_payment_still_waits_one_tick(self):
         events = native(row(0), row(.02, "SWING_DAMAGE", mana=80),
                         row(2, mana=75), row(2, "SPELL_ENERGIZE", mana=80))
-        self.assertEqual(recovery(events, "healer", 0, 100), ((2.000001, 5),))
+        self.assertEqual(recovery(events, "healer", 0), ((2.000001, 5),))
 
-    def test_drain_does_not_establish_a_spell_cost_or_hide_visible_gains(self):
-        events = native(row(0), row(.01, "SPELL_DRAIN", mana=80),
-                        row(2, mana=80), row(4, "SWING_DAMAGE", mana=76),
-                        row(6, mana=76), row(7, "SPELL_PERIODIC_DRAIN", mana=81))
-        self.assertEqual(recovery(events, "healer", 0, 100), ((7, 5),))
-
-    def test_only_visible_increases_after_the_opening_balance(self):
+    def test_the_opening_cast_can_hide_a_gain_too(self):
         events = native(row(10, mana=80, cost=20), row(11, "SPELL_ENERGIZE", mana=75),
                         row(11.100004, "SWING_DAMAGE", mana=87), row(12, "SWING_DAMAGE", mana=87),
                         row(13, mana=92, cost=30), row(14, "SWING_DAMAGE", mana=62))
-        self.assertEqual(recovery(events, "healer", 10, 100), ((1.100004, 12), (3, 5)))
-        self.assertEqual(recovery(events, "healer", 10, None), ())
-        self.assertEqual(recovery(events, None, 10, 100), ())
-        self.assertEqual(recovery(events[:1], "healer", 10, 100), ())
+        self.assertEqual(recovery(events, "healer", 10), ((1, 15), (1.100004, 12), (3, 5)))
+        self.assertEqual(recovery(events, None, 10), ())
+        self.assertEqual(recovery(events[:1], "healer", 10), ())
 
     def test_other_actors_and_events_without_readings_do_not_change_the_chain(self):
         hit = row(4, "SPELL_DAMAGE", dst="healer", src="enemy", mana=40)
         hit.adv[log.A_GUID] = "healer"
         events = native(row(1, "SWING_DAMAGE", mana=0), row(2, "SPELL_CAST_START", cost=None),
                         row(3, "SWING_DAMAGE", src="other", mana=90), hit)
-        self.assertEqual(recovery(events, "healer", 1, 100), ((3, 40),))
+        self.assertEqual(recovery(events, "healer", 1), ((3, 40),))
 
-    def test_changed_caps_and_invalid_readings_break_the_chain(self):
-        for field, value in ((log.A_POWMAX, "110"), (log.A_POWMAX, "nil"), (log.A_PTYPE, "1"),
+    def test_gains_continue_after_a_change_of_maximum_mana(self):
+        changed = row(1, "SWING_DAMAGE", mana=60), row(3, "SWING_DAMAGE", mana=90)
+        for e in changed:
+            e.adv[log.A_POWMAX] = "110"
+        events = native(row(0, "SWING_DAMAGE", mana=30), *changed)
+        self.assertEqual(recovery(events, "healer", 0), ((1, 30), (3, 30)))
+
+    def test_an_unreadable_balance_waits_for_the_next_readable_one(self):
+        for field, value in ((log.A_POWMAX, "nil"), (log.A_PTYPE, "1"),
                              (log.A_POW, "nan"), (log.A_POW, "-1"), (log.A_POW, "101"), (log.A_POW, "bad")):
             with self.subTest(field=field, value=value):
                 broken = row(1, "SWING_DAMAGE", mana=60)
                 broken.adv[field] = value
-                events = native(row(0, "SWING_DAMAGE", mana=30), broken, row(2, "SWING_DAMAGE", mana=75),
+                events = native(row(0, mana=50), broken, row(2, "SWING_DAMAGE", mana=75),
                                 row(3, "SWING_DAMAGE", mana=90))
-                self.assertEqual(recovery(events, "healer", 0, 100), ((3, 15),))
+                self.assertEqual(recovery(events, "healer", 0), ((2, 45), (3, 15)))
 
     def test_same_time_post_success_gain_cannot_fund_earlier_cast(self):
         events = native(row(2, "SWING_DAMAGE", mana=10), row(2.119, "SPELL_ENERGIZE", mana=13),
-                        row(2.119, mana=17), row(2.119, "SPELL_ENERGIZE", mana=25),
+                        row(2.119, mana=17, cost=5), row(2.119, "SPELL_ENERGIZE", mana=25),
                         row(2.119, "SWING_DAMAGE", mana=27), row(2.119001, "SWING_DAMAGE", mana=29))
-        self.assertEqual(recovery(events, "healer", 2, 100), ((.119, 7), (.119001, 12)))
+        self.assertEqual(recovery(events, "healer", 2), ((.119, 7), (.119001, 17)))
 
     def test_only_the_healers_success_delays_a_later_reading(self):
         events = native(row(1, "SWING_DAMAGE", mana=10), row(2, src="other"),
                         row(2, "SPELL_ENERGIZE", mana=20), row(2, cost=None),
                         row(2, "SPELL_ENERGIZE", mana=25))
-        self.assertEqual(recovery(events, "healer", 1, 100), ((1, 10), (1.000001, 5)))
+        self.assertEqual(recovery(events, "healer", 1), ((1, 10), (1.000001, 5)))
 
 
 class LogEvidence(unittest.TestCase):
@@ -336,6 +362,15 @@ class CastClock(unittest.TestCase):
             clock.advance(t, True, self.hp)
             self.assertTrue(clock.allowed(0))
         self.assertEqual((clock.spent, clock.mana, clock.metrics()["healer_offense_spent"]), (25, 0, 25))
+
+    def test_mana_that_arrives_during_a_recorded_cast_can_pay_for_it(self):
+        for gain, paid in ((5, 20), (4, 0)):
+            clock = Schedule((Cast(0, 2, "a", 20),), 15)
+            clock.advance(0, True, self.hp)
+            self.assertTrue(clock.casting(1))
+            clock.mana += gain
+            clock.advance(2, True, self.hp)
+            self.assertEqual((clock.spent, clock.short, clock.allowed(0)), (paid, int(not paid), bool(paid)))
 
     def test_death_at_success_cancels_payment_and_impacts(self):
         for alive, target in ((False, 50), (True, 0)):
