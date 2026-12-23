@@ -437,28 +437,36 @@ def compare(fight):
     return *pairs[0], [min(differences), max(differences)]
 
 
+def record(pull, core, tail, me):
+    """Reconstruct one native window, longer or shorter where the log verifies the last kill elsewhere."""
+    extension = party_windows.continuation(tail, *_roster(core, me))
+    result = _Record(pull, core + extension, me)
+    if extension and not result.kills:
+        reason = result.reason
+        result = _Record(pull, core, me)
+        # An ambiguous second killing blow also disqualifies the earlier timing.
+        result.kills, result.reason = (), reason
+    if result.kills and max(result.kills) < result.end:
+        # Late ticks can keep the tank window open past the final kill. Do not charge the
+        # observed healer for post-fight casts that the simulation has no chance to perform.
+        end = max(result.kills)
+        trimmed = [(e, aura) for e, aura in core if round(e.t - pull["t_start"], 6) <= end]
+        earlier = _Record(pull, trimmed, me)
+        if earlier.enemies == result.enemies and earlier.kills == result.kills:
+            result = earlier
+        else:
+            result.kills, result.reason = (), "Evidence for opening health arrived after the last kill."
+    end = max(result.kills, default=result.end)
+    later = [(e, aura) for e, aura in core + tail if round(e.t - pull["t_start"], 6) > end]
+    result.deaths |= party_windows.late_deaths(later, result.party)
+    return result
+
+
 def viewer_rows(path, consts):
     """One anonymous row per native pull. Match the local replay by the parser's start and zero-based index."""
     me = consts["character"]["guid"]
     for pull, core, tail in party_windows.windows(path, consts):
-        extension = party_windows.continuation(tail, *_roster(core, me))
-        record = _Record(pull, core + extension, me)
-        if extension and not record.kills:
-            reason = record.reason
-            record = _Record(pull, core, me)
-            # An ambiguous second killing blow also disqualifies the earlier timing.
-            record.kills, record.reason = (), reason
-        if record.kills and max(record.kills) < record.end:
-            # Late ticks can keep the tank window open past the final kill. Do not charge the
-            # observed healer for post-fight casts that the simulation has no chance to perform.
-            end = max(record.kills)
-            trimmed = [(e, aura) for e, aura in core if round(e.t - pull["t_start"], 6) <= end]
-            earlier = _Record(pull, trimmed, me)
-            if earlier.enemies == record.enemies and earlier.kills == record.kills:
-                record = earlier
-            else:
-                record.kills, record.reason = (), "Evidence for opening health arrived after the last kill."
-        yield record.row()
+        yield record(pull, core, tail, me).row()
 
 
 def _amount(value):

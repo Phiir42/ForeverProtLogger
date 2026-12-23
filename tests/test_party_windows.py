@@ -126,6 +126,28 @@ class Windows(unittest.TestCase):
                 self.assertEqual(row["observed"]["kills"], 0)
                 self.assertTrue(row["dynamic_reason"])
 
+    def test_a_death_shown_after_the_window_counts_if_no_later_hit_explains_it(self):
+        def evidence(who, zero=2.006, marker=2.024):
+            block = advanced(who).replace(",900,", ",0,")
+            return (event(zero, "SPELL_CAST_SUCCESS", who, who, '2,"Buff",0x2,' + block),
+                    event(marker, "UNIT_DIED", A, who))
+
+        lines = attack(0, ME, A), attack(1, OTHER, A), attack(1.5, A, OTHER, 50), attack(2, A, ME, 100)
+        zero, marker = evidence(ME)
+        late = evidence(ME, 2.03)
+        mage, bolt = evidence(OTHER), attack(2.003, A, OTHER, 5, "Bolt")
+        for after, who in (((zero, marker), "You"), ((late[1], late[0]), "You"), ((zero,), None), ((marker,), None),
+                           (mage, "Member 1"), ((bolt, *mage), None), ((bolt, zero, marker), "You")):
+            with self.subTest(after=after):
+                row, = self.read(*lines, *after)
+                died = [m["label"] for m in row["observed"]["members"] if m["died"]]
+                self.assertEqual(died, [who] if who else [])
+                self.assertEqual([m["low"] for m in row["observed"]["members"] if m["died"]], [0] if who else [])
+        # The same evidence after the last kill of a verified pack.
+        row, = self.read(attack(0, A, ME), attack(1, OTHER, A), attack(2, A, ME, 100), kill(3, OTHER, A),
+                         *evidence(ME, 3.2, 3.3))
+        self.assertEqual((row["observed"]["status"], row["observed"]["deaths"]), ("clear", 1))
+
     def test_heals_can_prevent_a_false_kill_and_next_pull_cannot_complete_this_one(self):
         row, = self.read(attack(0, A, ME), attack(1, OTHER, A, 200), attack(2, ME, A, 200),
                          heal(3, A, 300, src=A), kill(4, OTHER, A, 520))
