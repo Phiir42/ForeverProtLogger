@@ -341,64 +341,43 @@ class Checkout(Folder):
                     else:
                         self.assertEqual(path.read_text(encoding="utf-8") if path.exists() else None, present.get(path))
 
-    def test_the_repair_makes_a_new_version_when_the_one_that_may_run_does_not_work(self):
-        """A version that broke just now, or whose rest is over, still may run."""
-        old = self.base / "versions" / "0001-ffffffffffff"
-        vs.put_mark(old, "ready", "env")
-        vs.put_mark(old, "confirmed")
-        problem = destinations.record_path(self.home).with_name(fs.PROBLEM)
-        problem.parent.mkdir(parents=True, exist_ok=True)
-        for works, reported, wanted in ((True, False, old.name), (False, False, "0009-ffffffffffff"), (True, True, "0009-ffffffffffff")):
-            with self.subTest(works=works, reported=reported), mock.patch.object(version_setup, "record", return_value=b"{}"), \
-                    mock.patch.object(fs, "ci_result", return_value=None), \
-                    mock.patch.object(versions, "install", return_value=self.ready()), \
-                    mock.patch.object(version_setup, "can_run", lambda base, version, staged, home:
-                                      versions.Run([], 0 if works or version != old else 1, "", "broken")):
-                problem.write_text("x") if reported else problem.unlink(missing_ok=True)
-                self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], wanted)
-
     def ready(self):
         version = self.base / "versions" / "0009-ffffffffffff"
         vs.put_mark(version, "ready", "env")
-        vs.put_mark(version, "removed")         # so that pick() passes it over and each case installs
         return version
 
 
 class Repair(Folder):
-    def test_setup_reuses_only_a_runnable_version_for_the_requested_home(self):
+    def test_manual_setup_always_tests_a_fresh_copy_of_the_verified_commit(self):
         old = self.base / "versions" / "0001-aaaaaaaaaaaa"
-        code = old / "code"
-        code.mkdir(parents=True)
-        other = self.tmp / "other"
-        for home in (self.home, other):
-            (home / "inputs").mkdir(parents=True)
+        new = self.base / "versions" / "0002-bbbbbbbbbbbb"
         vs.put_mark(old, "confirmed")
+        (old / "code").mkdir()
+        (self.home / "inputs").mkdir(parents=True)
         python = versions.env_python(self.base / "env" / "env")
         python.parent.mkdir(parents=True)
-        python.touch()
-
-        def run(command, *args):
-            return versions.Run(command, 0 if Path(command[0]).is_file() else versions.NOT_STARTED, "", "")
-
-        for name, folder, reuse in (("gone", self.home, False), ("", self.home, False), ("\0", self.home, False),
-                                    ("env", other, False), ("env", self.home, True)):
-            versions.set_home(code, folder)
-            vs.put_mark(old, "ready", name)
-            with (self.subTest(name=name, folder=folder), mock.patch.object(version_setup, "record", return_value=b"{}"),
-                  mock.patch.object(version_setup, "verified", return_value=("url", "main", "b" * 40)),
-                  mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
-                  mock.patch.object(versions, "interpreter", return_value=python),
-                  mock.patch.object(versions, "call", side_effect=run) as call,
-                  mock.patch.object(versions, "install", side_effect=versions.Failed("replacement")) as install):
-                if reuse:
-                    self.assertEqual(version_setup.prepare(self.home, self.base, True, [])["version"], old.name)
-                    install.assert_not_called()
-                    call.assert_called_once()
-                else:
-                    with self.assertRaisesRegex(versions.Failed, "replacement"):
-                        version_setup.prepare(self.home, self.base, True, [])
-                    install.assert_called_once()
-                    call.assert_not_called()
+        other = self.tmp / "other"
+        (other / "inputs").mkdir(parents=True)
+        cases = (("env", b"", self.home), ("env", b"MZ", self.home), ("env", b"working", self.home),
+                 ("gone", b"", self.home), ("", b"", self.home), ("\0", b"", self.home), ("env", b"working", other))
+        for update in (True, False):
+            for name, contents, folder in cases:
+                vs.put_mark(old, "ready", name)
+                versions.set_home(old / "code", folder)
+                python.write_bytes(contents)
+                with (self.subTest(update=update, name=name, contents=contents, folder=folder),
+                      mock.patch.object(version_setup, "record", return_value=b"{}"),
+                      mock.patch.object(version_setup, "verified", return_value=("url", "main", "b" * 40)),
+                      mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
+                      mock.patch.object(versions, "interpreter", return_value=python),
+                      mock.patch.object(versions, "install", return_value=new) as install,
+                      mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", "")) as check):
+                    plan = version_setup.prepare(self.home, self.base, update, [])
+                    install.assert_called_once_with(self.base, "b" * 40, None, versions.Settings(self.home, "url", "main", update),
+                                                    [], self.home / "config" / "local.yaml")
+                    self.assertEqual(plan["version"], new.name)
+                    self.assertEqual(check.call_args.args[1], new)
+                    self.assertEqual(python.read_bytes(), contents)
 
     def test_setup_stages_logs_from_the_new_configuration_even_if_the_old_record_is_unreadable(self):
         local = self.home / "config" / "local.yaml"
@@ -509,7 +488,7 @@ class Repair(Folder):
         self.assertEqual(settings.read_bytes(), b"damaged")
         self.assertEqual(settings.with_name(settings.name + ".damaged").read_bytes(), b"damaged")
 
-    def test_an_inconclusive_startup_check_does_not_replace_the_current_version(self):
+    def test_an_inconclusive_startup_check_does_not_return_a_plan(self):
         current = self.base / "versions" / "0002-bbbbbbbbbbbb"
         vs.put_mark(current, "ready", "env")
         vs.put_mark(current, "confirmed")
@@ -518,10 +497,10 @@ class Repair(Folder):
                   mock.patch.object(version_setup, "verified", return_value=("url", "main", "a" * 40)),
                   mock.patch.object(versions, "renew"), mock.patch.object(versions, "fetch"),
                   mock.patch.object(version_setup, "can_run", return_value=subprocess.CompletedProcess([], code, "", "lost")),
-                  mock.patch.object(versions, "install") as install):
+                  mock.patch.object(versions, "install", return_value=self.base / "versions" / "0003-aaaaaaaaaaaa") as install):
                 with self.assertRaises(versions.Failed):
                     version_setup.prepare(self.home, self.base, True, [])
-                install.assert_not_called()
+                install.assert_called_once()
 
     def test_installation_is_reported_before_the_version_counts_as_working(self):
         watcher = vs.Watcher()

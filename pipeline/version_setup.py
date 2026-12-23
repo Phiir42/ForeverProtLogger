@@ -8,12 +8,11 @@ import os
 import re
 from pathlib import Path
 import sys
-import time
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
-from pipeline.version_marks import PROBLEM, marked, may_run, pick
+from pipeline.version_marks import marked
 
 CODE = Path(__file__).resolve().parent
 LAUNCHER = ("service_launcher.py", "version_marks.py", "_paths.py")
@@ -163,8 +162,7 @@ def can_run(base: Path, version: Path, staged: Path, home: Path) -> versions.Run
 
 
 def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
-    """Make everything ready in the service folder without changing what the present service uses. The new settings and the
-    new record lie in its folder `next` until the installer puts them in place, just before it starts the new service."""
+    """Test a fresh version of the verified commit. Stage its settings and record in `next` for the installer."""
     planned = record(home, base, within)
     base.mkdir(parents=True, exist_ok=True)
     url, branch, commit = verified(home, home)
@@ -182,19 +180,9 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     write(base / "next" / versions.SETTINGS,
           json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
     mend(home, base)
-    now = time.time()
-    version = pick(base, now)
-    if version and may_run(version, now) and not destinations.record_path(home).with_name(PROBLEM).exists():
-        check = can_run(base, version, staged, home)
-        if check.returncode in (versions.TIMED_OUT, versions.NOT_STARTED):
-            versions.must(check, f"Could not check {version.name}")
-        if check.returncode:
-            version = None
-    else:
-        version = None
-    if version is None:
-        version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
-        versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
+    # An older version can start yet have no way to update to the branch this checkout follows.
+    version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
+    versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
     return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str((folder / LAUNCHER[0]).resolve()),
@@ -217,7 +205,7 @@ def main() -> None:
         ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
                         args.within.resolve() if args.within else None)
     except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:
-        sys.exit(f"{exc}\nNo version runs because of this; the scheduled task and the service are as they were.")
+        sys.exit(f"{exc}\nSetup failed before changing the scheduled task.")
     print("\n".join(report))
     print(json.dumps(ready))
 
