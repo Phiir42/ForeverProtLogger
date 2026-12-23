@@ -211,6 +211,11 @@ class Evaluation(unittest.TestCase):
     def test_the_cues_are_compared_with_the_installed_share_of_lay_on_hands(self):
         cues, kits = self.doc["cues"]["ways"], self.doc["kits"]["ways"]
         self.assertEqual(list(cues), ["every cue", *(f"Lay on Hands at {share}%" for share in (30, 40, 50, 60))])
+        for share in (30, 60):
+            got = {r.name: r for r in cp.kits(cs.habit(), {})[f"Lay on Hands at {share}%"]}
+            installed = {r.name: r for r in cp.kits(cs.habit(), {})["every cue"]}
+            self.assertEqual(got.pop(ps.LAY_ON_HANDS), replace(installed.pop(ps.LAY_ON_HANDS), limits=(share / 100,) * 3))
+            self.assertEqual(got, installed)
         for way, row in cues.items():
             self.assertAlmostEqual(row["change"]["survival"][0],
                                    kits[way]["change"]["survival"][0] - kits["every cue"]["change"]["survival"][0])
@@ -256,6 +261,11 @@ class Evaluation(unittest.TestCase):
         self.assertEqual([line.split(" | ")[0] for line in cues.split("\n") if line.startswith("| ")],
                          ["| Under", "| 20%", "| 30%", "| 40%", "| 50%", "| 60%"])
         self.assertIn(ca.HEALER, cues)
+        # Both what the installed cues save against the habit and what each other share saves against them.
+        at_50 = next(line for line in cues.split("\n") if line.startswith("| 50%")).split(" | ")
+        for column, group in ((1, "cues"), (3, "kits")):
+            saved = self.doc[group]["ways"]["Lay on Hands at 50%"]["change"]["survival"]
+            self.assertEqual(at_50[column], ca.change(saved, scale=-1))
 
     def test_the_report_of_an_immunity_names_its_price(self):
         s = study(recorded(1, *HARD[:3]), recorded(2, *HARD[:3]), recorded(3, *HARD[:3]), scored=[1, 2], trials=1)
@@ -290,6 +300,8 @@ class Evaluation(unittest.TestCase):
         self.assertEqual(doc["missing"], [])
         text = cr.report({**doc, "missing": [cs.CLOUD]})
         self.assertIn(f"That snapshot does not show {cs.CLOUD}, so the report leaves it out.", text)
+        self.assertIn("## Lay on Hands at another share", text)
+        self.assertNotIn("## Lay on Hands at another share", cr.report({**doc, "missing": [ps.LAY_ON_HANDS]}))
         self.assertIn("No scored visit has an earlier visit to learn from", text)
         self.assertIn("One visit gives no error over visits, so there is no verdict.", text)
         for word in ("±", "better survival", "worse survival"):

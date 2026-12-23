@@ -177,21 +177,24 @@ def _answer(doc):
 
 def _cues(doc):
     """Lay on Hands' cue at other shares of health against the installed one."""
+    if ps.LAY_ON_HANDS in doc["missing"]:
+        return
     yield "## Lay on Hands at another share of health"
     yield ""
-    yield ("Every installed cue on every pull and the rest as the habit, with Lay on Hands at another share of health, against "
-           "the same cues with it at the installed 20%. Cooling down is the share of the visit in which it was cooling down. "
-           f"{ca.HEALER}")
+    yield ("Every installed cue on every pull and the rest as the habit, with Lay on Hands at another share of health. All but "
+           "one column compare it with the same cues at the installed 20%. Cooling down is the share of the visit in which Lay "
+           f"on Hands was cooling down. {ca.HEALER}")
     yield ""
     rows = []
     for way, row in doc["cues"]["ways"].items():
         by, base = row["change"], way == "every cue"
         rows.append([f"{20 if base else int(way.split()[-1][:-1])}%", _saved(row), _share(row["share"], 1),
-                     "-" if base else _rest(row), change(by["deaths"]), change(by["lowest"], 2, 100), change(by["threat"], 0),
+                     _saved(doc["kits"]["ways"][way]), "-" if base else _rest(row), change(by["deaths"]), change(by["lowest"], 2, 100), change(by["threat"], 0),
                      f"{_uses(row, ps.LAY_ON_HANDS):.1f}", _share(row["cooling"].get(ps.LAY_ON_HANDS, 0.0)),
                      *(["-", "-"] if base else [ca.verdict(row), ca.shown(row)])])
-    yield from _table(["Under", "Survival cost saved", "Of the cost", "Without its best visit", "Deaths", "Lowest health",
-                       "Threat", "Uses", "Cooling down", "By the paired error", "By the build's margins"], rows)
+    yield from _table(["Under", "Survival cost saved", "Of the cost", "Saved against the habit", "Without its best visit",
+                       "Deaths", "Lowest health", "Threat", "Uses", "Cooling down", "By the paired error",
+                       "By the build's margins"], rows)
 
 
 def _immunities(doc):

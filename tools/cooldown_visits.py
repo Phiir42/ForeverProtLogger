@@ -16,7 +16,7 @@ ps = cs.ps
 # The shares of maximum health whose crossings accuracy() counts: the installed ladder's three and one half, where the
 # Auto objective turns to survival (advice_trials.LOW_HEALTH).
 CROSSED = (0.7, 0.5, 0.3, 0.2)
-# Seconds after a pull's last event in which a death still belongs to it. The log wrote each of your 11 deaths in a
+# Seconds after a pull's last event in which a death still belongs to it. The log wrote each of your 10 deaths in a
 # recorded pull within a tenth of a second of that event (8 November to 16 December 2026). One second is a judgement.
 LATE = 1.0
 

@@ -73,11 +73,13 @@ def without_best(mine, base, names):
 def pick(totals):
     """The way that an answer names, None to keep the habit. totals: {way: the totals of each visit}.
 
-    The fitted rule has to beat the habit beyond the paired error. Of the ways that do, the answer is the simplest that
-    no richer one beats by the build's margins. One comparison for each cooldown decides whether anything beats the
+    The fitted rule has to beat the habit beyond the paired error, and the build's margins must not put it behind the
+    habit, as they do when a small saving costs too much threat. Of the ways that pass both, the answer is the simplest
+    that no richer one beats by the build's margins. One comparison for each cooldown decides whether anything beats the
     habit, because the best of several ways on the same visits looks better than it is."""
     ways = [way for way in SIMPLEST if way in totals]
-    real = {way for way in ways if versus(totals[way], totals["habit"])["better"]}
+    against = {way: versus(totals[way], totals["habit"]) for way in ways}
+    real = {way for way, row in against.items() if row["better"] and row["build"] != "worse"}
     if "fitted" not in real:
         return None
     return next(way for i, way in enumerate(ways) if way in real
@@ -104,7 +106,9 @@ def doubts(row, windows):
     if row["build"] != "better":
         out.append(f"the build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the cost")
     rest = row["without"]
-    if not (rest and rest["better"]):
+    if rest and rest["visits"] < 2:
+        out.append(f"without {rest['visit']}, which helps it most, one visit is left and gives no error")
+    elif not (rest and rest["better"]):
         out.append(f"without {rest['visit']}, which helps it most, it is inside the error "
                    f"({change(rest['change']['survival'], scale=-1)})" if rest else "one visit gives no error")
     cancels = break_even(row)
@@ -184,12 +188,13 @@ def spend_text(limits, signal):
 
 
 def _result(row):
-    found = {"better survival": "saved survival cost", "worse survival": "cost survival",
-             "survival tied, more threat": "was as safe and made more threat",
-             "survival tied, less threat": "was as safe and lost threat"}.get(verdict(row))
+    found = {"better survival": "saved survival cost against the habit", "worse survival": "cost survival against the habit",
+             "survival tied, more threat": "was as safe as the habit and made more threat",
+             "survival tied, less threat": "was as safe as the habit and lost threat"}.get(
+                 verdict(row), "changed nothing beyond the error")
     figures = (f"({change(row['change']['survival'], scale=-1)} pools a visit, {percent(row['share'])} of the cost, threat "
                f"{change(row['change']['threat'], 0)})")
-    return f"{found} against the habit {figures}" if found else f"changed nothing beyond the error {figures}"
+    return f"{found} {figures}"
 
 
 def _rest(row):
@@ -201,7 +206,21 @@ def _rest(row):
         text = f"it saves {change(rest['change']['survival'], scale=-1)}"
     else:
         text = f"it makes {change(rest['change']['threat'], 0)} threat"
+    if rest["visits"] < 2:
+        return f" Without {rest['visit']}, which helps it most, {text}. One visit gives no error."
     return f" Without {rest['visit']}, which helps it most, {text}{'' if rest['better'] else ', which is inside the error'}."
+
+
+def _richer(ways, way):
+    """The richer way that saved the most beyond the answer. The build calls the two tied, or it would be the answer."""
+    rows = {other: versus(ways[other]["by_visit"], ways[way]["by_visit"]) for other in SIMPLEST[SIMPLEST.index(way) + 1:]
+            if other in ways}
+    rows = {other: row for other, row in rows.items() if row["better"] and row["decides"] == "survival"}
+    if not rows:
+        return ""
+    best = min(rows, key=lambda other: rows[other]["change"]["survival"][0])
+    return (f' "{best}" saved {change(rows[best]["change"]["survival"], scale=-1)} more than that '
+            f"({percent(rows[best]['share'])} of the cost), which the build calls a tie.")
 
 
 def _learned(found, way):
@@ -225,7 +244,10 @@ def advice(name, found, windows):
     if not way:
         others = [w for w in ways if w not in ("habit", "never", "fitted", "route known", "hindsight") and ways[w]["better"]]
         named = ", ".join(f'"{w}"' for w in others)
-        return (f"{name}: keep the habit. The fitted rule {_result(ways['fitted'])}."
+        fitted = ways["fitted"]
+        behind = (f" The build's margins put it behind the habit on {dict(dealt='damage').get(fitted['decides'], 'threat')}."
+                  if fitted["better"] and fitted["build"] == "worse" else "")
+        return (f"{name}: keep the habit. The fitted rule {_result(fitted)}.{behind}"
                 + (f" On the same visits {named} beat the habit, but picked afterwards, so test that on new visits first."
                    if others else "") + note)
     row = ways[way]
@@ -242,4 +264,4 @@ def advice(name, found, windows):
         margin = (f"{TAKEN_TOLERANCE:.0%} of the cost" if row["decides"] == "survival" else f"{TOLERANCE:.0%} of the threat")
         text += (f" That is real, but the build calls two ways tied within {margin}, so it is too small to change what the "
                  "game shows.")
-    return text + _rest(row) + _learned(found, way) + price + note
+    return text + _rest(row) + _learned(found, way) + _richer(ways, way) + price + note

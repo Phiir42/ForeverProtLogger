@@ -241,7 +241,7 @@ def kits(habit, fitted):
     cues = {**habit, **cs.ladder()}
     out = {"habit": kit(base=habit), "nothing": (), EVERY_CUE: kit(base=cues)}
     for way, share in RAISED.items():
-        out[way] = kit(ps.LAY_ON_HANDS, cs.Rule(ps.LAY_ON_HANDS, (share,) * 3), cues)
+        out[way] = kit(ps.LAY_ON_HANDS, replace(cues[ps.LAY_ON_HANDS], limits=(share,) * 3), cues)
     if any(fitted.values()):
         for way in ("fitted", "fitted, boss known"):
             out[f"all {way}"] = kit(base={**habit, **{name: ways[way] for name, ways in fitted.items()}})

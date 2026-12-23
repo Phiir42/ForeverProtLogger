@@ -27,7 +27,8 @@ at most 8). The report prints unless you give `--out`, and `--json` also writes 
 
 One cooldown at a time follows another rule while the rest follow the habit. The habit is how the logs show you play:
 Templar's Bulwark at its cue on any pull, Lay on Hands and Divine Shield at their cues on boss pulls, the cloud at the
-first contact with a boss and nothing else. The evidence for each part is in `cooldown_spends.habit`.
+first contact with a boss, and a potion at each second where the log of that visit shows one. The evidence for each part
+is in `cooldown_spends.habit`.
 
 | Way | When it spends |
 |---|---|
@@ -35,14 +36,20 @@ first contact with a boss and nothing else. The evidence for each part is in `co
 | bosses only | at its cue on boss pulls. Without a cue, on cooldown there |
 | cue | at the installed emergency cue on every pull (`carried_runs.LADDER`), for Blessing of Protection at the 15% that `whole_runs.py` studied |
 | on cooldown | as soon as it is ready. A potion waits until all of its restore fits, Lay on Hands until half health |
+| one limit | at one limit for every pull, the one that earned the most on earlier visits. A cue in the addon holds one |
 | now against later | where a use now is worth at least the best one expected within the next recharge |
 | fitted | at the limits that earned the most on earlier visits, by the number of attackers |
 | fitted, boss known | the same, with separate limits for boss pulls |
 | route known | at one limit for each pull, planned on this very visit but on other dice |
-| hindsight | at the best moments of each trial, dice included |
+| hindsight | at the moments of each trial whose uses add up to the most, dice included |
 
-Nobody can play the last two. Hindsight is the ceiling, taken over the moments that a limit can pick. The route shows how
-much of it is knowledge of the dungeon and how much is luck.
+Nobody can play the last two. Hindsight picks from the moments that a limit can pick and values each use alone. Several
+uses together can earn less than their sum, so it is no strict upper limit, and the report gives both the sum and what
+the plan earned when played. The route shows how much of it is knowledge of the dungeon and how much is luck.
+
+The report also plays whole kits: no long cooldown at all, every installed cue on every pull, and all fitted rules at
+once. A separate table plays the installed cues with Lay on Hands at 30, 40, 50 and 60% of health instead of 20% and
+compares each with the installed ones.
 
 ## What a rule may read
 
@@ -61,13 +68,31 @@ order with the installed orders, as in [the whole-run comparison](reports.md#adv
 Mana, cooldowns and Forbearance carry from pull to pull, so a use can keep another from going out later. A use also
 changes your health, the healer's casts and whether you die. Every way meets the same dice.
 
-The spells take today's cooldowns from the tooltips in the snapshot. A visit starts with everything ready and with the
-potions that the snapshot's bags hold.
+The spells take today's cooldowns and the immunities today's length from the tooltips in the snapshot. A visit starts with
+everything ready and with the potions that the snapshot's bags hold. A potion that the log shows is taken out of the
+recorded pull. The habit drinks it at the same second out of those bags, and it starts the cooldown that the potions
+share. What the Satchel of Potions gave you stays in the pull, because that trinket has its own cooldown.
 
 Enemies come, hit and leave at their recorded times. Extra damage then ends nothing sooner, so the cloud is played with
 enemies that die from damage on the pulls whose log shows every death (as in
 [the fight-length study](dynamic-fights.md#what-ends-a-fight)). `--fights` plays every cooldown that way and serves as a
 second opinion on the immunities, because Divine Protection and Blessing of Protection stop your own attacks.
+
+## The price of an immunity
+
+Under an immunity your enemies turn on the group, and the simulator leaves out what they do there. The tool adds it to
+the survival cost at the rate of the damage that the rest of the group takes. Of each swing kept off you, another member
+takes the share in `config/facts.yaml` (`loose.moved`), and of the other damage the share in
+`cooldown_spends.TURNED_OTHER`. Blessing of Protection turns swings only.
+
+`cooldown_windows.py` checks that price. It reads every immunity in the logs of the visits and compares what the enemies
+dealt the group in it with as many seconds before. The report gives both sums.
+
+Two things have no price: the death of another member, and the heals that you lose while the enemies attack the healer.
+The report therefore gives how many times the price would cancel the saving, and in how many uses one death of another
+member would. An immunity keeps the habit unless its saving passes the build's margins, holds without the visit that
+helps it most, and the logs hold enough uses with few enough deaths of others to rule that rate out
+(`cooldown_answers.doubts`).
 
 ## How a rule learns
 
@@ -90,19 +115,30 @@ are added up, and when the visit is played in full.
 
 ## Reading the report
 
-The report starts with one sentence for each cooldown. The fitted rule alone decides it, because the best of nine ways on
-the same visits looks better than it is. Another way that beat the habit is only named.
+The report starts with a short answer for each cooldown. The fitted rule alone decides whether anything beats the habit,
+because the best of ten ways on the same visits looks better than it is. If it does, the answer names the simplest way
+that beats the habit too and that no richer way beats. The order is the cue, on cooldown, one limit, the fitted limits.
+Other ways that beat the habit are only named. The answer gives the saving again without the visit that helps it most.
 
-Visits carry the UTC date of their first pull, as the exports do. Survival cost is in pools of the group healer's mana
-(`survival_cost.py`): the healer's work, your lowest health, the damage the rest of the group takes, and two pools for a
-death. Every change is a mean per visit against the habit with two standard errors over the visits. It leaves out the
-simulator's own error, which the section on the replay against the logs shows for the casts that were really made.
+The limits in the answer are for the next visit, learned from every visit so far. The saving was earned with the limits of
+each visit, learned from the visits before it. Each cooldown's last table lists them.
 
-"Of hindsight" is the share of what the best uses in hindsight save over never using the cooldown. The verdict follows
-`run_trials.verdict`: a way is better when its survival cost is lower by more than two standard errors, or when survival
-ties and its threat is higher by more than two. Over eight visits a way with no effect passes two standard errors about
-one time in twelve (Student's t with 7 degrees of freedom), and the report makes more than fifty such comparisons. Trust
-a verdict more when related ways agree with it.
+Survival cost is in pools of the group healer's mana (`survival_cost.py`): the healer's work, your lowest health, the
+damage the rest of the group takes, and two pools for a death. Every change is a mean per visit against the habit with two
+standard errors over the visits. It leaves out the simulator's own error, which the section on the replay against the
+logs shows for the casts that were really made. Visits carry the date of their first pull in the log's local time.
+
+Each way is judged twice. By the paired error it is better when its survival cost is lower by more than two standard
+errors, or when survival ties and its threat is higher by more than two (`run_trials.verdict`). By the build's margins two
+ways tie within 2% of the lower survival cost and then within 8% of the threat and the damage
+(`survival_cost.safe_rows`, `live_encounters.select`). A way that passes only the first is better by too little to
+change what the game shows.
+
+A rule with no effect still passes the paired error now and then. The report gives that chance for its number of visits
+(Student's t) and the chance that at least one of its fitted rules passes. Trust a verdict more when related ways agree
+with it.
+
+"Of hindsight" is the share of what the plans in hindsight save over never using the cooldown.
 
 The table of uses per pull has the bands of `USE_POLICY` in `model/item_effects.py`, which values trinkets with a long
 cooldown.
@@ -110,9 +146,10 @@ cooldown.
 ## What it leaves out
 
 - Health, seal, Holy Shield and Consecration at the start of a pull are as recorded. A visit goes on after a death.
-- The healer's own mana between pulls is not tracked.
-- An immunity turns every enemy on the group for as long as it lasts. The damage they do there is an estimate from their
-  swings, because the simulator leaves it out.
+- The group healer never dies and never runs out of mana. The Lay on Hands cue at 20% was chosen for a pull whose healer is
+  gone ([15 December 2026](../archive/validation/2026-12-15.md)), so a saving here does not settle it.
+- The death of another member and the heals you lose under an immunity have [no price](#the-price-of-an-immunity).
+- Blessing of Protection on yourself replaces your own Blessing of Kings, and the tool keeps the Kings.
 - A potion restores its tooltip's mean, and what it costs you to replace is not weighed. Items take no global cooldown
   and wait for a cast to end.
 - Each rule is fitted with the other cooldowns on the habit. "All fitted" in the table of whole kits shows what they do

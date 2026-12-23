@@ -81,6 +81,14 @@ class Choice(unittest.TestCase):
         self.assertTrue(ca.versus(more, few)["better"])
         self.assertEqual(ca.pick({"habit": habit, "cue": few, "on cooldown": more, "fitted": more}), "cue")
 
+    def test_a_small_saving_that_costs_too_much_threat_is_no_answer(self):
+        habit, more, quiet = (played(*saved, cost=30.0, threat=threat) for saved, threat in (
+            ([0.0] * 8, 0.0), (MORE_SAVED, 0.0), (MORE_SAVED, -100.0)))
+        got = ca.versus(quiet, habit)
+        self.assertEqual((got["better"], got["build"], got["decides"]), (True, "worse", "threat"))
+        self.assertIsNone(ca.pick(dict(habit=habit, fitted=quiet)))
+        self.assertEqual(ca.pick({"habit": habit, "on cooldown": quiet, "fitted": more}), "fitted")
+
     def test_a_way_without_a_rule_for_a_visit_is_compared_on_the_others(self):
         got = ca.versus([None, *MORE[1:]], HABIT)
         self.assertEqual(got["visits"], 7)
@@ -117,7 +125,7 @@ class Price(unittest.TestCase):
         mine = [dict(row, turned=charged, uses=uses)
                 for row in played(*[saved + d for d in (.1, -.1, .1, -.1) * 2], cost=cost)]
         return dict(ca.versus(mine, played(*[0.0] * 8, cost=cost, uses=0.0)),
-                    without=dict(visit="Visit 0", better=rest, change=dict(survival=(-0.4, 0.1), threat=(0.0, 0.0))))
+                    without=dict(visit="Visit 0", visits=7, better=rest, change=dict(survival=(-0.4, 0.1), threat=(0.0, 0.0))))
 
     def test_the_break_even_price_and_deaths(self):
         multiple, per_death = ca.break_even(self.row())
@@ -152,7 +160,7 @@ class Words(unittest.TestCase):
         """A cooldown's part of the document with these ways' totals."""
         out = {}
         for way, totals in {"habit": habit, **{w.replace("_", " "): t for w, t in ways.items()}}.items():
-            out[way] = dict(ca.versus(totals, habit), without=ca.without_best(totals, habit, NAMES))
+            out[way] = dict(ca.versus(totals, habit), by_visit=totals, without=ca.without_best(totals, habit, NAMES))
         limits = {"one limit": dict(limits=(0.6,) * 3), "fitted": dict(limits=(0.6, None, 2.0))}
         earlier = [{"one limit": dict(limits=(share,) * 3), "fitted": dict(limits=(share, None, 2.0))}
                    for share in (0.4, 0.8, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)]
@@ -175,6 +183,15 @@ class Words(unittest.TestCase):
         self.assertIn("Without Visit 7, which helps it most, it saves +0.21 ± 0.25, which is inside the error.",
                       ca.advice("X", self.found("fitted", fitted=frail), WINDOWS))
 
+    def test_two_visits_leave_one_without_the_best_and_that_has_no_error(self):
+        habit, mine = HABIT[:2], played(0.5, 0.6)
+        said = ca.advice("X", self.found("fitted", habit=habit, fitted=mine), WINDOWS)
+        self.assertIn("Without Visit 1, which helps it most, it saves +0.50. One visit gives no error.", said)
+        self.assertNotIn("inside the error", said)
+        mine = [dict(row, turned=0.25, uses=5.0) for row in mine]
+        said = ca.advice(ps.DIVINE_SHIELD, self.found("fitted", habit=habit, fitted=mine), dict(WINDOWS, uses=99))
+        self.assertIn("but not clearly: without Visit 1, which helps it most, one visit is left and gives no error.", said)
+
     def test_a_real_saving_inside_the_builds_margin_changes_nothing_in_game(self):
         habit, more = (played(*saved, cost=30.0) for saved in ([0.0] * 8, MORE_SAVED))
         said = ca.advice("X", self.found("on cooldown", habit=habit, fitted=more, on_cooldown=more), WINDOWS)
@@ -185,15 +202,30 @@ class Words(unittest.TestCase):
             said)
         louder = [dict(row, threat=1000.0 + gain) for row, gain in zip(HABIT, (20, 25, 30, 22, 28, 24, 26, 25))]
         said = ca.advice("X", self.found("fitted", fitted=louder), WINDOWS)
-        self.assertIn("was as safe and made more threat against the habit (0 pools a visit, 0.0% of the cost, threat +25 ± 2)."
+        self.assertIn("was as safe as the habit and made more threat (0 pools a visit, 0.0% of the cost, threat +25 ± 2)."
                       " That is real, but the build calls two ways tied within 8% of the threat, so", said)
         self.assertIn("Without Visit 2, which helps it most, it makes +24 ± 2 threat.", said)
+
+    def test_a_tie_that_a_simple_way_wins_names_the_richer_way_that_saved_more(self):
+        habit, few, more = (played(*saved, cost=30.0) for saved in ([0.0] * 8, FEW_SAVED, MORE_SAVED))
+        ways = dict(habit=habit, cue=few, on_cooldown=more, fitted=few)
+        said = ca.advice("X", self.found("cue", **ways), WINDOWS)
+        self.assertIn('"on cooldown" saved +0.22 ± 0.02 more than that (0.7% of the cost), which the build calls a tie.', said)
+        # Nothing richer saved more beyond the error, so there is nothing to name.
+        self.assertNotIn("more than that", ca.advice("X", self.found("on cooldown", **ways), WINDOWS))
+        louder = [dict(row, threat=1000.0 + gain) for row, gain in zip(few, (20, 25, 30, 22, 28, 24, 26, 25))]
+        said = ca.advice("X", self.found("cue", habit=habit, cue=few, fitted=louder), WINDOWS)
+        self.assertNotIn("more than that", said)
 
     def test_the_answer_keeps_the_habit_and_only_names_ways_picked_afterwards(self):
         said = ca.advice("X", self.found(None, fitted=NOISE, on_cooldown=MORE, cue=HABIT), WINDOWS)
         self.assertRegex(said, r"^X: keep the habit\. The fitted rule changed nothing beyond the error \(")
         self.assertIn('On the same visits "on cooldown" beat the habit, but picked afterwards, so test that on new visits '
                       "first.", said)
+        habit, quiet = played(*[0.0] * 8, cost=30.0), played(*MORE_SAVED, cost=30.0, threat=-100.0)
+        self.assertIn("The fitted rule saved survival cost against the habit (+0.49 ± 0.05 pools a visit, 1.6% of the cost, "
+                      "threat -100 ± 0). The build's margins put it behind the habit on threat.",
+                      ca.advice("X", self.found(None, habit=habit, fitted=quiet), WINDOWS))
         worse = played(*[-s for s in MORE_SAVED])
         self.assertIn("The fitted rule cost survival against the habit (-0.49",
                       ca.advice("X", self.found(None, fitted=worse), WINDOWS))
