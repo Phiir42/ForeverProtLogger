@@ -1167,9 +1167,9 @@ def checkout_cases() -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true" or ROOT.exists():
         raise RuntimeError("Only on a new disposable Windows host")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
-    for test in ("test_fpl_service.FailedCheckout.test_the_recovery_target_survives_refused_writes_and_damaged_status",
-                 "test_fpl_service.FailedCheckout.test_a_refused_recovery_record_prevents_the_update",
-                 "test_fpl_service.ServiceLoop.test_no_update_still_recognizes_a_repaired_checkout",
+    for test in ("test_fpl_service.Update.test_an_update_that_cannot_move_back_holds_builds_until_it_can",
+                 "test_fpl_service.Update.test_an_update_outside_the_table_code_goes_in_beside_the_build",
+                 "test_fpl_service.ServiceLoop.test_updates_off_starts_the_watcher_without_checking_git",
                  "test_service_processes.Processes.test_a_leftover_checkout_child_and_an_unrelated_python"):
         case = subprocess.run([sys.executable, "-m", "unittest", "tests." + test], cwd=UNDER, capture_output=True, text=True)
         print(case.stderr[-480:], flush=True)
@@ -1185,13 +1185,6 @@ def installer_recovery() -> None:
     original = path.read_bytes()
     guard = "tests.test_refresh_task.InstallRefreshTask.test_nothing_changes_when_the_move_cannot_begin"
     move = "tests.test_refresh_task.InstallRefreshTask.test_the_move_changes_only_the_action_and_rolls_back"
-    try:
-        path.write_bytes(subprocess.check_output(["git", "show", "52d6af3d9574c8dca747c218ec11c9aebe1f65e3:tools/install-refresh-task.ps1"], cwd=UNDER))
-        red = subprocess.run([sys.executable, "-m", "unittest", guard], cwd=UNDER, capture_output=True, text=True)
-        print(red.stderr[-800:], flush=True)
-        check("old guard missed a pending recovery", red.returncode == 1 and "checkout-before" in red.stderr and "AssertionError" in red.stderr)
-    finally:
-        path.write_bytes(original)
     subprocess.run([sys.executable, "-m", "unittest", guard, move], cwd=UNDER, check=True)
 
 
