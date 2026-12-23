@@ -12,6 +12,8 @@ import os
 from datetime import date
 from pathlib import Path
 
+from pipeline import history_files
+
 
 # Seconds within which one unit's hits and debuffs of one spell on the group are one use: a volley or an area spell
 # lands on every target in the same instant (the Alcaz Prison bosses' within 0.1 s), and no logged spell without a
@@ -164,7 +166,7 @@ def scan(logs, me, out):
     apart ({"version", "logs": {name: {"size", "npcs"}}}), so a log the game is still writing is scanned again alone,
     and a log no longer on disk keeps its counts. Returns the counts of every log in the file merged (merged())."""
     path = Path(out)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = history_files.read(path)
     if data.get("version") != VERSION:
         data = {"version": VERSION, "logs": {}}
     changed = False
@@ -179,9 +181,7 @@ def scan(logs, me, out):
         changed = True
     if changed or not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        history_files.write_json(path, data, json.dumps(data))
     return merged(data)
 
 

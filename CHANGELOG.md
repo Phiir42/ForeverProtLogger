@@ -46,6 +46,7 @@
 - The PC service waits if Git cannot read the update details or either revision's required checks.
 - The dungeon replay can show both studies and compare the fight length after changing one decision.
 - The offline dungeon replay shows decisions, combat events and the estimated results of alternative casts.
+- A scan keeps a copy before replacing older history or dropping recorded sessions. Recovery from a copy is explicit.
 - The adaptive replay compares skipping a cast after waiting for mana with using a cheaper spell over a whole run.
 - The party threat report tracks each enemy's swing targets, estimated threat before a switch and attacks on the healer.
 - The cooldown report uses earlier dungeon visits to compare spending now with saving a cooldown for later pulls.

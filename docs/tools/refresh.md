@@ -50,6 +50,34 @@ See [PC usage checks](../../workflow/DELEGATION.md) for the report and the pause
 
 The game is told how the PC is doing through `ServiceHealthData.lua` (`FPLServiceHealth`, `pipeline/service_health.py`), which `deploy.ps1` lists in the installed `.toc` and the client reads at each `/reload`. The service records each kept or rejected update, each deploy, a checkout blocked for an hour by something that won't pass by itself (local changes, a failing fetch), and every 10 minutes a heartbeat with the time of a save the tables still haven't been built from after an hour. The watcher records each build that installs tables and each save whose retries ran out. When any of these is a failure, or the heartbeat at login is more than 30 minutes old, the minimap button turns red and its tooltip and `/fpl status` say what failed and when. Nothing prints in chat, and the addon keeps using the tables it has.
 
+## Kept copies of recorded histories (`history_recover.py`)
+
+A history can contain sessions whose logs no longer exist. Before a scan replaces a damaged history, changes
+its format or drops entries, it saves the old file in `inputs\auto\history-kept`. A scan stops if it cannot read
+the file or the file uses a newer format. The refresh report names the copies it kept.
+
+On the PC that plays, run this command from the checkout to list the copies.
+
+```powershell
+.venv\Scripts\python pipeline\history_recover.py
+```
+
+To restore missing entries, replace `COPY` below with a name from the list and run the command between builds.
+
+```powershell
+.venv\Scripts\python pipeline\history_recover.py --add COPY
+```
+
+Recovery saves the current file first and keeps its entries when two values disagree. It lists entries the
+readers cannot use and leaves them in the copy. It refuses a changed copy, another character or format, a
+running local build or a checkout that no longer publishes. When a paired builder is still working, the
+player requests a new build after recovery and ignores any reply based on the earlier history. The player
+keeps its own copy before accepting a shorter history. Each PC records its latest copy of each history in
+`inputs\auto\history-notices` before replacement. Its refresh report reads those notices again after a
+restart or a failed installation. The builder and player keep separate copies. A returned history that
+matches the player's file needs no replacement. If a returned history has an unsupported format or the
+player already has a newer format, the player reports the skipped file and still installs the tables.
+
 ## Running the reports
 
 Commands for the reports named above, with what to read in each.

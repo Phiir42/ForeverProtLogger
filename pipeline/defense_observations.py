@@ -7,6 +7,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+from pipeline import locations
+from pipeline import history_files
 from pipeline.generated import write_atomic
 from pipeline import fpl_logs
 from model import item_effects
@@ -17,7 +19,7 @@ from pipeline import redoubt_observations
 from pipeline import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
-ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+ROOT = locations.WORK
 CACHE_VERSION = 7
 # 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
 # blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
@@ -465,10 +467,10 @@ def _attack_trials(counts, procs, t, attack, starts, contact):
 
 def load(guid, root=ROOT):
     """The cached defense.json for this character. An older cache version keeps its sessions under legacy_sessions,
-    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, unreadable or
-    another character's."""
+    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, damaged or
+    another character's. OSError when it can't be read now."""
+    state = history_files.read(root / "defense.json")
     try:
-        state = json.loads((root / "defense.json").read_text(encoding="utf8"))
         if state.get("guid") != guid:
             return {}
         version = state.get("version")
@@ -481,7 +483,7 @@ def load(guid, root=ROOT):
             for date, session in state.get("sessions", {}).items():
                 legacy[date] = dict(session, version=version)
             return dict(guid=guid, version=CACHE_VERSION, sessions={}, counts={}, legacy_sessions=legacy)
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         pass
     return {}
 
@@ -630,6 +632,6 @@ def refresh(cfg, root=ROOT):
                 legacy.pop(date, None)
     counts, rows = summarize(sessions)
     state = dict(guid=guid, version=CACHE_VERSION, sessions=sessions, counts=counts, legacy_sessions=legacy)
-    write_atomic(root / "defense.json", json.dumps(state, indent=2) + "\n")
+    history_files.write_json(root / "defense.json", state, json.dumps(state, indent=2) + "\n")
     write_atomic(root / "defense-validation.md", report(counts, rows, len(legacy)))
     return state
