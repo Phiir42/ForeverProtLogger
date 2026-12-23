@@ -15,6 +15,10 @@
 - Match EllesmereUI style now uses its background and border on the rotation panel and its accent colour on the
   suggested action, row numbers, highlight, count badge, inner border and dividers.
 
+## 2026-12-23
+
+- `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.
+
 ## 2026-12-22
 
 - `tools/flip_maps.py` shows how far each assumption behind the installed auras, ability orders, seals and best items

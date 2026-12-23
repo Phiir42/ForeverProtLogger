@@ -15,7 +15,6 @@ import ast
 import builtins
 import inspect
 import os
-import py_compile
 import re
 import symtable
 import unittest
@@ -57,7 +56,7 @@ class StaticChecksTest(unittest.TestCase):
         cls.g.save_sv()         # sets g.sv_skipped, an attribute the tests read
 
     def test_compiles(self):
-        py_compile.compile(ADDON_TESTS, doraise=True)
+        compile(SOURCE, ADDON_TESTS, "exec")     # py_compile would write a cache file into the checkout
 
     def test_every_name_resolves(self):
         top = symtable.symtable(SOURCE, ADDON_TESTS, "exec")

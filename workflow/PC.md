@@ -31,9 +31,11 @@ outside the code, and must hold for old code that the run starts.
 
 - Anything that installs, publishes, rolls back, starts or stops the service, or ends processes by number runs on
   GitHub's Windows machines, which hold no live files.
-- Other tests run on the desktop in a process whose rights don't let it write the live folders,
-  such as a low-integrity process. That doesn't stop it from ending live processes. The reviewer's approval for two Git
-  test classes ([REVIEW.md](../REVIEW.md#selecting-review-checks)) is an exception until Chris decides on it.
+- Every other test on a PC runs through [protected_run.py](../tools/protected_run.py), started from the main checkout:
+  `python C:/CharacterExport/tools/protected_run.py python -m unittest discover -s tests`, in your worktree. Windows
+  then refuses writes to every existing folder, for the command and everything it starts. It doesn't stop a test from
+  ending live processes. The reviewer's approval for two Git test classes
+  ([REVIEW.md](../REVIEW.md#selecting-review-checks)) is an exception until Chris decides on it.
 - A disposable checkout, a temporary folder or a guard in the code is not enough by itself.
 - Before and after, record the hash of every file in the live folders and compare the full lists. If one changed for
   another reason, name the process that changed it. If you can't, stop and tell Chris.
