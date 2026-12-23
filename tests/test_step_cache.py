@@ -1,6 +1,8 @@
 """pipeline/step_cache.py and step_trace.py through fpl_refresh.step: a step whose recorded inputs are unchanged is
 reused with identical outputs; a changed input file, imported module, listed folder or checked path runs it
 again; a script that starts a process is not stored. The scripts are small stand-ins run as real processes."""
+import json
+import os
 import shutil
 import tempfile
 import textwrap
@@ -115,6 +117,70 @@ class StepCache(unittest.TestCase):
         self.assertNotIn("reused", self.run_step(other)[1])
         self.assertFalse((self.cache_dir / "entries").exists())
 
+    def test_unchanged_timestamp_and_length_do_not_hide_changed_source(self):
+        cache = step_cache.StepCache(self.tmp / "home" / "inputs" / "auto" / "step-cache", self.tmp, self.code)
+        path = self.code / "helper.py"
+        stamp = path.stat().st_mtime_ns
+        before = cache.content(str(path))
+        path.write_text("WORD = 'two'\n")
+        os.utime(path, ns=(stamp, stamp))
+        self.assertNotEqual(before, cache.content(str(path)))
+
+    def test_cache_rejects_an_entry_from_before_the_trace_captured_preloaded_modules(self):
+        cache = step_cache.StepCache(self.cache_dir, self.tmp)
+        entry = cache.entry_path("before")
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(json.dumps(dict(version=1, reads={}, checked={}, listed={}, writes={}, stdout="")))
+        self.assertIsNone(cache.lookup("before"))
+
+    def test_a_damaged_entry_is_not_used(self):
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        (self.cache_dir / "hashes.json").write_text('{"a": null, "b": [1, 2, "c"]}', encoding="utf-8")
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        self.assertEqual(list(cache.hashes), ["b"])
+        path = cache.entry_path("x")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for text in ("[]", "null", "{", json.dumps({"version": step_cache.VERSION}),
+                     json.dumps({"version": step_cache.VERSION, "reads": None}),
+                     json.dumps({"version": step_cache.VERSION, "writes": {}, "reads": {}, "listed": {}, "checked": {}}),
+                     json.dumps({"version": step_cache.VERSION, "writes": None})):
+            path.write_text(text, encoding="utf-8")
+            self.assertIsNone(cache.lookup("x"), text)
+            cache.prune("y")
+
+    def test_an_input_that_can_not_be_read_now_is_not_taken_for_a_missing_one(self):
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        path, absent = cache.entry_path("x"), str(self.data / "absent")
+        path.parent.mkdir(parents=True)
+        entry = dict(version=step_cache.VERSION, stdout="", writes={}, reads={}, listed={}, checked={})
+        for part, state, call in (("reads", None, "stat"), ("listed", None, "listdir"), ("checked", "missing", "stat")):
+            path.write_text(json.dumps({**entry, part: {absent: state}}), encoding="utf-8")
+            with self.subTest(part):
+                self.assertIsNotNone(cache.lookup("x"))
+                with mock.patch.object(step_cache.os, call, side_effect=PermissionError("in use")):
+                    self.assertIsNone(cache.lookup("x"))
+
+    def test_an_output_that_can_not_be_read_is_not_left_out(self):
+        """The entry would bring back the other outputs without it."""
+        cache = step_cache.StepCache(self.cache_dir, self.tmp, self.tmp)
+        manifest, side = self.tmp / "manifest.json", self.data / "side.json"
+        manifest.write_text(json.dumps(dict(reads={}, listed={}, checked={}, untraced=None, writes=[str(side)])), encoding="utf-8")
+        self.assertIsNone(cache.store("x", manifest, [], ""))                   # it wrote the file and removed it
+        self.assertEqual(cache.lookup("x")["writes"], {})
+        side.write_text("in use")
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("in use")):
+            self.assertIn("could not store it", cache.store("x", manifest, [], ""))
+
+    def test_an_output_written_through_a_temporary_file_is_kept(self):
+        # As the table scripts write theirs. Python reports the folder of a NamedTemporaryFile as opened for writing.
+        self.script.write_text(SCRIPT + "from pipeline import generated\ngenerated.write_atomic(Path(args.out), text)\n")
+        ok, line, first = self.run_step()
+        self.assertTrue(ok, self.last_log)
+        self.assertEqual(len(self.last_log), 1, self.last_log)
+        ok, line, second = self.run_step()
+        self.assertIn("reused", line)
+        self.assertEqual(second, first)
+
     def test_old_entries_and_their_files_are_pruned(self):
         for word in range(step_cache.KEEP + 2):
             self.inputs = self.data / f"export{word}.json"        # another argument: another entry
@@ -122,6 +188,50 @@ class StepCache(unittest.TestCase):
             self.run_step()
         self.assertEqual(len(list((self.cache_dir / "entries").glob("gear_plan.py-*.json"))), step_cache.KEEP)
         self.assertEqual(len(list((self.cache_dir / "blobs").iterdir())), 2 * step_cache.KEEP)
+
+    def test_a_version_never_reuses_the_output_of_another_versions_code(self):
+        """Each installed version of the code has its own folder and the old ones stay on disk, unchanged."""
+        def version(name, word):
+            folder = self.tmp / "versions" / name / "code"
+            shutil.copytree(self.code, folder / "pipeline")
+            (folder / "pipeline" / "helper.py").write_text(f"WORD = '{word}'\n")
+            return folder
+
+        def run(folder):
+            build = self.tmp / ".build"
+            build.mkdir()
+            cache = step_cache.StepCache(self.tmp / "home" / "inputs" / "auto" / "step-cache", build, folder)
+            log = []
+            out = build / "plan.md"
+            self.assertTrue(fr.step(log, folder / "pipeline" / "gear_plan.py", "--inputs", self.inputs, "--out", out,
+                                    cache=cache), log)
+            cache.close()
+            text = out.read_text()
+            shutil.rmtree(build)
+            return "reused" in log[-1], text
+        old, new, same = version("1", "one"), version("2", "two"), version("3", "two")
+        self.assertEqual(run(old), (False, "export onea.txtno flag"))
+        self.assertEqual(run(new), (False, "export twoa.txtno flag"))
+        self.assertEqual(run(same), (True, "export twoa.txtno flag"))       # only the folder and the times differ
+        self.assertEqual(run(old), (False, "export onea.txtno flag"))       # going back
+        shutil.rmtree(old)
+        self.assertEqual(run(new)[1], "export twoa.txtno flag")
+
+    def test_a_checked_code_file_is_compared_by_its_contents(self):
+        folders = [self.tmp / name for name in "ab"]
+        for folder in folders:
+            folder.mkdir()
+            (folder / "rates.yaml").write_text("x: 1")
+        os.utime(folders[1] / "rates.yaml", (1, 1))
+        a, b = (step_cache.StepCache(self.tmp / "home" / "inputs" / "auto" / "cache", self.tmp / "build", f)
+                for f in folders)
+        path = str(folders[0] / "rates.yaml")
+        info = os.stat(path)
+        state = a.recorded(path, [info.st_size, info.st_mtime_ns])
+        self.assertEqual(b.checked(b.real(a.norm(path))), state)
+        (folders[1] / "rates.yaml").write_text("x: 2")
+        self.assertNotEqual(b.checked(b.real(a.norm(path))), state)
+        self.assertEqual(a.recorded(path, [info.st_size, 5]), [info.st_size, 5])      # changed since it was checked
 
 
 if __name__ == "__main__":

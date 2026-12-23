@@ -1,13 +1,16 @@
 """pipeline/step_trace.py's Trace, in this process: which opens count as reads and writes, moved files, folder
-listings, stat-only checks, compiled modules and the standard library. test_step_cache.py runs it end to end."""
+listings, stat-only checks, compiled modules and the standard library, and the modules of a whole run.
+test_step_cache.py runs it end to end."""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 from pipeline import step_cache
@@ -39,6 +42,24 @@ class TraceRecords(unittest.TestCase):
     def test_a_missing_input_is_recorded_as_missing(self):
         self.trace.opened(str(self.tmp / "absent.txt"), "r", 0)
         self.assertEqual(self.trace.reads[self.key(self.tmp / "absent.txt")], [None, None, None])
+
+    def test_an_input_that_can_not_be_read_leaves_the_run_untraced(self):
+        """It is there, so the script could get other contents the next time, and the entry would still match."""
+        path = str(self.file("in.txt"))
+        refused = mock.Mock(side_effect=PermissionError("in use"))
+        for name, target, ask in (("content", (step_trace, "file_hash"), lambda trace: trace.opened(path, "r", 0)),
+                                  ("listing", (step_trace, "listing_hash"), lambda trace: trace.hook("os.listdir", (path,))),
+                                  ("check", None, lambda trace: trace.test(path, lambda info: True))):
+            trace = step_trace.Trace(self.tmp / "manifest.json")
+            with self.subTest(name):
+                if target is None:
+                    trace.real_stat = refused
+                    ask(trace)
+                else:
+                    with mock.patch.object(*target, refused):
+                        ask(trace)
+                self.assertIn("could not read", trace.untraced)
+                self.assertEqual((trace.listed, trace.checked), ({}, {}))
 
     def test_truncating_writes_are_outputs_and_appends_are_also_inputs(self):
         out, log = self.file("out.txt"), self.file("log.txt")
@@ -98,6 +119,21 @@ class TraceRecords(unittest.TestCase):
         saved = json.loads((self.tmp / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["checked"], {})
         self.assertEqual(list(saved["reads"]), [self.key(path)])
+
+    def test_every_module_of_the_code_that_a_run_uses_is_an_input(self):
+        """step_trace.py loads some of them for itself before its hook, and the traced script then opens no file for them."""
+        script = self.file("script.py", "import json, sys\nfrom pipeline import fpl_common, generated, step_cache\n"
+                           "print(json.dumps([m.__file__ for m in sys.modules.values() if getattr(m, '__file__', None)]))\n")
+        root = Path(step_trace.__file__).resolve().parents[1]
+        run = subprocess.run([sys.executable, step_trace.__file__, str(self.tmp / "manifest.json"), str(script)], cwd=root,
+                             check=True, capture_output=True, text=True)
+        used = {self.key(name) for name in json.loads(run.stdout) if Path(name).resolve().is_relative_to(root)}
+        early = {"generated.py", "locations.py", "ownership.py", "step_cache.py", "_paths.py"}
+        self.assertLessEqual(early | {"fpl_common.py"}, {os.path.basename(name) for name in used})
+        used.add(self.key(step_trace.__file__))
+        reads = json.loads((self.tmp / "manifest.json").read_text(encoding="utf-8"))["reads"]
+        self.assertLessEqual(used, reads.keys())
+        self.assertTrue(all(reads[name][0] for name in used))
 
 
 if __name__ == "__main__":
