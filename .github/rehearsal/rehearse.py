@@ -257,8 +257,8 @@ def changed_inputs(before: dict[str, dict]) -> dict[str, set[str]]:
         elif old["created"] != entry["created"]:
             for part in ("reads", "listed", "checked"):
                 for path in sorted({*old[part], *entry[part]}):
-                    if old[part].get(path, "-") != entry[part].get(path, "-"):
-                        say(f"     {step} {part} {path}: {old[part].get(path, '-')} then {entry[part].get(path, '-')}")
+                    if old[part].get(path) != entry[part].get(path):        # None too for a temporary file, which is gone
+                        say(f"     {step} {part} {path}: {old[part].get(path)} then {entry[part].get(path)}")
                         found.setdefault(step, set()).add(path)
     return found
 
@@ -818,7 +818,8 @@ def changed_installer(name: str, *changes: tuple[str, str]) -> Path:
 
 
 RULE = "$PSDefaultParameterValues = @{ '*-ScheduledTask*:ErrorAction' = 'Stop' }\n"
-REFUSED = RULE + "".join(
+# The module's commands are functions too. It is loaded first, because loading it later would replace these.
+REFUSED = RULE + "Import-Module ScheduledTasks\n" + "".join(
     f"function {verb}-ScheduledTask {{ [CmdletBinding()] param($TaskName, $Action, $Xml, $Trigger, $Settings, $Description, "
     "[switch]$Force, [switch]$Confirm) Write-Error 'Access is denied.' -Category PermissionDenied }\n"
     for verb in ("Set", "Register", "Unregister"))
@@ -1046,8 +1047,11 @@ def recovery() -> None:
             run(["taskkill", "/PID", number, "/F"])                 # this process alone
         say(f"     ended the {kind} {gone}")
         if kind == "launcher":
-            wait("what it had started ends with it", lambda: not processes(), 60)
-            log_on()                                                # Windows starts no program again that has ended
+            # Windows starts no program again that has ended. What the launcher had started goes on without it, until the
+            # version that a new launcher starts ends it.
+            one_service({what: n for what, n in versions_run(one).items() if what != "launcher"})
+            check("the version left over publishes", owner() == one)
+            log_on()
         wait(f"another {kind} runs", lambda: running() == versions_run(one) and not gone & set(processes()), 240, 5)
         one_service(versions_run(one))
         check("the same version publishes", owner() == one)
