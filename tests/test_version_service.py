@@ -244,6 +244,15 @@ class Checkout(Folder):
         with self.assertRaisesRegex(versions.Failed, "commits that are not on the branch"):
             version_setup.followed(self.home)
 
+    def test_setup_takes_no_commit_that_failed_its_checks(self):
+        (self.home / "inputs" / "auto").mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(fs, "ci_result", return_value="a check failed") as checks, \
+                mock.patch.object(version_setup, "record"), mock.patch.object(versions, "install") as install, \
+                self.assertRaisesRegex(versions.Failed, "a check failed"):
+            version_setup.prepare(self.home, self.base, True, [])
+        self.assertEqual(checks.call_args.args[:2], (str(self.origin), self.first))
+        install.assert_not_called()
+
     def test_the_checkout_takes_the_pc_back_only_at_a_commit_that_passed(self):
         """Its service asks GitHub about newer commits only, so the commit it stands at is asked about before it returns."""
         with mock.patch.object(fs, "ci_result", return_value="CI failed on x") as checks:
@@ -258,6 +267,71 @@ class Checkout(Folder):
 
     def tracked(self):
         return git(self.home, "ls-files").splitlines()[0]
+
+    def test_setup_refuses_a_checkout_behind_the_fetched_branch(self):
+        self.commit("a.txt", "two")
+        self.assertEqual(git(self.home, "rev-parse", "@{u}"), self.first)
+        with (mock.patch.object(version_setup, "record", return_value=b"{}"),
+              mock.patch.object(fs, "ci_result", return_value=None),
+              mock.patch.object(versions, "install") as install,
+              self.assertRaisesRegex(versions.Failed, "branch tip")):
+            version_setup.prepare(self.home, self.base, False, [])
+        install.assert_not_called()
+        self.assertFalse((self.base / "next").exists())
+
+
+class InitialSetup(Folder):
+    def test_a_previous_installation_or_an_interrupted_setup_is_never_replaced(self):
+        record = destinations.record_path(self.home)
+        for path in (record, self.base / "settings.json", self.base / "versions" / "0001-aaaaaaaaaaaa" / "marks" / "ready"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"{")
+            with (self.subTest(path=path), mock.patch.object(version_setup, "record") as planned,
+                  mock.patch.object(version_setup, "verified") as verified, mock.patch.object(versions, "install") as install,
+                  self.assertRaisesRegex(versions.Failed, "first installation")):
+                version_setup.prepare(self.home, self.base, True, [])
+            planned.assert_not_called()
+            verified.assert_not_called()
+            install.assert_not_called()
+            self.assertEqual(path.read_bytes(), b"{")
+            path.unlink()
+
+    def test_only_the_fetched_tip_can_be_staged_for_first_installation(self):
+        commit = "a" * 40
+        for n, (update, tip) in enumerate(((True, "b" * 40), (False, "c" * 40), (False, commit), (True, commit))):
+            base = self.tmp / str(n)
+            new = base / "versions" / "0001-aaaaaaaaaaaa"
+
+            def installed(*args, folder=new):
+                source = folder / "code" / "pipeline"
+                source.mkdir(parents=True)
+                for name in version_setup.LAUNCHER:
+                    (source / name).write_bytes(name.encode())
+                return folder
+
+            with (self.subTest(update=update, tip=tip), mock.patch.object(version_setup, "record", return_value=b"{}"),
+                  mock.patch.object(version_setup, "verified", return_value=("url", "main", commit)),
+                  mock.patch.object(versions, "fetch", return_value=tip),
+                  mock.patch.object(versions, "interpreter", return_value=self.tmp / "python"),
+                  mock.patch.object(versions, "install", side_effect=installed) as install,
+                  mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", ""))):
+                if tip != commit:
+                    with self.assertRaisesRegex(versions.Failed, "branch tip"):
+                        version_setup.prepare(self.home, base, update, [])
+                    install.assert_not_called()
+                    continue
+                plan = version_setup.prepare(self.home, base, update, [])
+                self.assertEqual(plan["version"], new.name)
+                for name in version_setup.LAUNCHER:
+                    self.assertEqual(Path(plan["launcher"]).with_name(name).read_bytes(), name.encode())
+                install.assert_called_once_with(base, commit, None, versions.Settings(self.home, "url", "main", update),
+                                                [], self.home / "config" / "local.yaml")
+                self.assertFalse(destinations.record_path(self.home).exists())
+                self.assertFalse((base / versions.SETTINGS).exists())
+                self.assertEqual((base / "next" / locations.RECORD).read_bytes(), b"{}")
+                with self.assertRaisesRegex(versions.Failed, "first installation"):
+                    version_setup.prepare(self.home, base, update, [])
+                self.assertEqual(install.call_count, 1)
 
 
 class InstallationReport(Folder):

@@ -1,7 +1,15 @@
-"""Check the checkout revision and the folders an installed service may use."""
+"""Prepare a version and its settings without changing the scheduled task.
+Only the first installation is supported. Print the launch paths as JSON."""
+import argparse
+import hashlib
 import json
+import os
+import re
 from pathlib import Path
+import sys
 
+if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
+    import _paths  # noqa: F401
 from pipeline import destinations, game_paths, locations, pc_service, table_install, versions
 from pipeline.version_marks import marked
 
@@ -22,6 +30,16 @@ def followed(home: Path) -> tuple[str, str, str]:
         raise versions.Failed("The checkout has commits that are not on the branch it follows")
     url = versions.must(versions.git(home, "remote", "get-url", remote), "Cannot read the repository's address")
     return url, merge.removeprefix("refs/heads/"), commit
+
+
+def write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    with part.open("wb") as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(part, path)
 
 
 def served(base: Path) -> str | None:
@@ -91,3 +109,84 @@ def returnable(home: Path, base: Path) -> None:
     refused = destinations.problem(table_install.addon_dir(pc_service.saved_variables()), destinations.shared_folder(home))
     if refused:
         raise versions.Failed(refused)
+
+
+def can_run(base: Path, version: Path, staged: Path, home: Path) -> versions.Run:
+    """The version's own check of this PC, with the planned record."""
+    code = version / "code"
+    try:
+        name = (version / "marks" / "ready").read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError("Invalid environment name")
+        python = versions.env_python(base / "env" / name)
+        if not python.is_file():
+            raise ValueError("Missing interpreter")
+        # The staged record overrides path settings during --check. Startup also requires this exact data folder.
+        data = locations.home(code)
+        if data == code or not data.samefile(home):
+            raise ValueError(f"{locations.HOME_FILE} does not name {home}")
+    except PermissionError as exc:
+        return versions.Run([], versions.NOT_STARTED, "", str(exc))
+    except (OSError, ValueError) as exc:
+        return versions.Run([], 1, "", str(exc))
+    script = code / "pipeline" / "version_service.py"
+    return versions.call([str(python), str(script), str(base), "--check"], 300, base,
+                         {locations.TRY_RECORD: str(staged)})
+
+
+def prepare(home: Path, base: Path, update: bool, report: list[str], within: Path | None = None) -> dict[str, str]:
+    """Test a fresh version of the verified commit. Stage its settings and record in `next` for the installer."""
+    # A launcher watching this folder could start a ready version before its settings take effect.
+    refusal = "Only a first installation is supported. Preserve the existing service folder and installation record."
+    if locations.there(base) or locations.there(destinations.record_path(home)):
+        raise versions.Failed(refusal)
+    planned = record(home, base, within)
+    url, branch, commit = verified(home, home)
+    try:
+        base.mkdir(parents=True)
+    except FileExistsError as exc:
+        raise versions.Failed(refusal) from exc
+    settings = versions.Settings(home, url, branch, update)
+    if versions.fetch(base, settings) != commit:
+        raise versions.Failed("The checkout differs from the fetched branch tip")
+    destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)
+    staged = base / "next" / destinations.record_path(home).name
+    write(staged, planned)
+    write(base / "next" / versions.SETTINGS,
+          json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
+    version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
+    versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
+    files = {name: (version / "code" / "pipeline" / name).read_bytes() for name in LAUNCHER}
+    # The checkout may have local edits or may have advanced while installation tests ran.
+    folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
+    for name, data in files.items():
+        write(folder / name, data)
+    base_python = versions.interpreter()
+    windowless = base_python.with_name("pythonw.exe")
+    return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str((folder / LAUNCHER[0]).resolve()),
+            "base": str(base.resolve()), "version": version.name}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--home", type=Path, required=True, help="the checkout that holds inputs/ and config/local.yaml")
+    ap.add_argument("--base", type=Path, required=True, help="the service folder")
+    ap.add_argument("--no-update", action="store_true", help="the service installs no new commits")
+    ap.add_argument("--within", type=Path, help="for a trial: the folder that the checkout, the service and the game lie in")
+    ap.add_argument("--may-return", action="store_true",
+                    help="only say whether the checkout's own service may run again: its commit passed its GitHub checks")
+    args = ap.parse_args()
+    report: list[str] = []
+    try:
+        if args.may_return:
+            return returnable(args.home.resolve(), args.base.resolve())
+        ready = prepare(args.home.resolve(), args.base.resolve(), not args.no_update, report,
+                        args.within.resolve() if args.within else None)
+    except (versions.Failed, versions.Rejected, OSError, ValueError) as exc:
+        sys.exit(f"{exc}\nSetup failed before changing the scheduled task.")
+    print("\n".join(report))
+    print(json.dumps(ready))
+
+
+if __name__ == "__main__":
+    main()

@@ -156,12 +156,10 @@ sandbox. For a broad review run this with the launcher's Python:
 python .github/windows_tests.py --sandbox
 ```
 
-It leaves out `tests.test_fpl_service.Update` and `tests.test_review_script.ReviewScript`, whose Git clones the sandbox
-can refuse. GitHub's Windows job runs both, for every pull request that changes a file they load from `pipeline/` or
-`tools/`. If the change can affect either class, say so in the report. That alone does not make the review BLOCKED. The
-author confirms before merging that the job passed on the reviewed commit, and a failure there counts like one the review
-reported. Any other failed command, missing tool or skip of a required test leaves verification incomplete: report
-BLOCKED.
+The command lists the integration classes it leaves out. They use Git, start services, end processes or create links.
+GitHub's Windows job runs them. If the change can affect any of those classes, name them in the report. The author
+checks that the job passed on the reviewed commit before merging. A failure there counts like one the review reported.
+Report BLOCKED for any other failed command, missing tool or skip of a required check.
 
 The Claude reviewer has no sandbox. It runs every test through
 [protected_run.py](workflow/PC.md#keep-tests-away-from-live-files).

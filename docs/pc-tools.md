@@ -94,5 +94,7 @@ The talent order, consumables by value per gold and the in-game advice table.
 The background refresh, the hands-off service and the commands that run each report by hand.
 
 - [Background refresh (`fpl_refresh.py`)](tools/refresh.md#background-refresh-fpl_refreshpy)
-- [Hands-off service (`fpl_service.py`)](tools/refresh.md#hands-off-service-fpl_servicepy)
+- [Installed versions (`version_service.py`)](tools/refresh.md#installed-versions-version_servicepy)
+- [Preparing the service folder (`version_setup.py`)](tools/refresh.md#preparing-the-service-folder-version_setuppy)
+- [Service in the checkout (`fpl_service.py`)](tools/refresh.md#service-in-the-checkout-fpl_servicepy)
 - [Running the reports](tools/refresh.md#running-the-reports)

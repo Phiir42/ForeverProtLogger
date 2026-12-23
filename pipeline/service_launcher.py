@@ -110,10 +110,9 @@ def report(base: Path, version: Path | None) -> None:
             "The addon and tables in the game stay as they are; they are not refreshed.", "",
             f"What happened: `{base / 'launcher.log'}` and `{home / 'inputs' / 'auto' / 'service.log'}`. "
             "The last start said:", "", "```", *said, "```", "",
-            "To repair it, run in PowerShell:", "", "```", f"& '{home / 'tools' / 'install-refresh-task.ps1'}'", "```", "",
-            "This makes and tests a new version from the checkout's commit and starts it. When that fails too, the same "
-            "command with `-Rollback` returns to the service in the checkout. See docs/tools/refresh.md, "
-            '"When no version runs".', ""))
+            "If the previous task was saved, return to it in PowerShell:", "", "```",
+            f"& '{home / 'tools' / 'install-refresh-task.ps1'}' -Rollback", "```", "",
+            'See docs/tools/refresh.md, "When no version runs".', ""))
         path = home / "inputs" / "auto" / PROBLEM
         part = path.with_name(f"{path.name}.{os.getpid()}")
         part.write_text(text, encoding="utf-8")

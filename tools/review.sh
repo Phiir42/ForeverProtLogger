@@ -122,7 +122,7 @@ fi
 # Tests of unmerged code run beside the live installation, so neither reviewer runs them with normal rights.
 if [ "$AGENT" = codex ]; then
   RIGHTS="Run tests only inside your sandbox and never ask to run one outside it. For broad coverage run
-.github/windows_tests.py --sandbox. GitHub's Windows job covers the two Git classes it leaves out."
+.github/windows_tests.py --sandbox. GitHub's Windows job covers the integration classes it leaves out."
 else
   RIGHTS="You have no sandbox. Start every test command with $PY $REPO/tools/protected_run.py, which makes Windows
 refuse writes to live files. Leave tests that end processes to GitHub's Windows job, and name them."

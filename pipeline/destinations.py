@@ -117,12 +117,12 @@ def refused(addon: str | Path | None, shared: str | Path | None) -> str | None:
     if record is None and not locations.there(locations.CODE / locations.HOME_FILE):
         record = {}                     # a plain checkout, which the PC's own service has not been installed from
     elif not record or "within" not in record or not (record.get("addon") or record.get("within")):
-        return f"This {MISSING}. Run tools/install-refresh-task.ps1 again."
+        return f"This {MISSING}. Preserve the installation and check docs/tools/refresh.md."
     if not valid_bounds(record.get("within")) or (record.get("addon") is not None and not absolute(record["addon"])):
         return f"This {MISSING}"
     if addon and record.get("addon") and real(addon) != real(record["addon"]):
         return (f"The settings lead to the addon folder {addon}, but this installation was set up for {record['addon']}. "
-                "After a wanted change run tools/install-refresh-task.ps1 again.")
+                "Restore the recorded paths before continuing.")
     for path in (Path(p) for p in (addon, shared) if p):
         within = record.get("within")
         if within and not any(inside(path, folder) for folder in within):

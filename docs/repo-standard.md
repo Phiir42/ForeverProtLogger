@@ -62,7 +62,8 @@ repository does not meet these rules yet.
 - Windows 3.11 runs for the PC service, pipeline modules outside the portable reports list, Windows integration
   tests, tools, workflows and dependency changes. [Path rules](../tools/changed_parts.py) select the jobs.
   The [Windows runner](../.github/windows_tests.py) runs the Git integration classes in a second process
-  alongside the rest of discovery. Both must pass. Changes under `.github/` require fresh checks on master.
+  alongside the rest of discovery. Both must pass and change neither the checkout's `inputs/` nor a stand-in game folder where the settings lead.
+  Changes under `.github/` require fresh checks on master.
   Keep Windows coverage when a portable report starts managing processes or using platform-specific APIs.
 - After merge the [gate](../tools/ci_gate.py) checks for a successful PR workflow from this repository with
   the same parents, tree and required jobs. Direct pushes, different bases, workflow or verification changes

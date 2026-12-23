@@ -377,7 +377,7 @@ class Choice(Folder):
                 one.once()
             self.assertEqual(ran, ["0001-aaaaaaaaaaaa"] * marks.MAX_STARTS)
             self.assertIn("No module named yaml", self.problem.read_text(encoding="utf-8"))
-            self.assertIn("install-refresh-task.ps1", self.problem.read_text(encoding="utf-8"))
+            self.assertIn("install-refresh-task.ps1' -Rollback", self.problem.read_text(encoding="utf-8"))
             with mock.patch.object(time, "time", return_value=time.time() + marks.REST_S + 60):
                 one.once()
             other.assert_not_called()

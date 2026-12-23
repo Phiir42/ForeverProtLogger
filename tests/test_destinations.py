@@ -272,7 +272,7 @@ class Setup(Folder):
                 if damaged is None:
                     version_setup.returnable(self.home, base)
                 else:
-                    with self.assertRaisesRegex((versions.Failed, OSError), "Run tools/install-refresh-task.ps1 again|no readable record"):
+                    with self.assertRaisesRegex((versions.Failed, OSError), "Preserve the installation|no readable record"):
                         version_setup.returnable(self.home, base)
 
     def test_a_trial_does_not_take_the_data_of_another_service(self):

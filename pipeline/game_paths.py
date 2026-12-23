@@ -70,7 +70,7 @@ def configured(local: Path | None = None) -> dict:
             if locations.there(locations.CODE / locations.HOME_FILE):
                 raise
         except (ValueError, TypeError) as exc:      # local.yaml may name another folder than the installation was set up for
-            raise OSError(f"{record} is damaged ({exc}). Run tools/install-refresh-task.ps1 again.") from exc
+            raise OSError(f"{record} is damaged ({exc}). Preserve the installation and check docs/tools/refresh.md.") from exc
     return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), settings)
 
 
