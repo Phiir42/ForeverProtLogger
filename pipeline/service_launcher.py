@@ -18,7 +18,7 @@ from typing import TypeVar
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.version_marks import HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
-    only_one, pick, put_mark, starts, written
+    eligible, only_one, pick, put_mark, starts, written
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -137,6 +137,12 @@ class Launcher:
         now = time.time()
         self.skip = {version: until for version, until in self.skip.items() if now < until}
         version = pick(self.base, now, tuple(self.skip))
+        if version is None:
+            # A failed mark write defers to another version. It must not leave the PC without a service.
+            for retry in sorted(self.skip, key=self.skip.__getitem__):
+                if eligible(retry) and (marked(retry, "confirmed") or may_run(retry, now)):
+                    version = retry
+                    break
         if version is None or version in self.skip or not may_run(version, now):
             note(self.base, "No installed version works.")
             report(self.base, version)
@@ -152,8 +158,11 @@ class Launcher:
         except OSError as exc:
             # Without the mark a version that always fails would be started for ever.
             note(self.base, f"Not starting {version.name}: {exc}")
+            if version in self.skip:
+                self.wait(WAIT_S)
             self.skip[version] = now + REST_S
             return
+        self.skip.pop(version, None)
         note(self.base, f"Starting {version.name}.")
         os.environ[SKIP] = ";".join(f"{path.name}={until}" for path, until in self.skip.items())
         try:
