@@ -35,9 +35,6 @@ SEEDS = 1_000_000
 # "On cooldown" spends as soon as the use is not mostly wasted. A potion waits until all of its restore fits. Lay on
 # Hands heals to full, so half of maximum health stands for that here (a judgement).
 HALF = 0.5
-# Calibrations that the pipeline reads from the checkout's own work folder, whatever --work says. Without one the model
-# uses its default.
-CALIBRATIONS = ("wisdom.json", "conditions-on-you.json")
 MEASURES = ("survival", "threat", "dealt", "taken", "healer", "turned", "deaths", "lowest", "seconds")
 
 
@@ -379,7 +376,7 @@ def main(argv=None):
         study = study_of(visits, spends, orders, template.base.char, args.trials, last=args.last, seed=args.seed,
                          fights=args.fights)
         doc = evaluate(study, names, args.workers, say)
-        doc["uncalibrated"] = [n for n in CALIBRATIONS if not (run_predictions.WORK / n).is_file()]
+        doc["snapshot"] = {k: template.base.snap.get(k) for k in ("id", "date")}
         text = cooldown_report.report(doc)
         if args.json:
             write_atomic(args.json, json.dumps(doc, allow_nan=False, indent=1) + "\n")

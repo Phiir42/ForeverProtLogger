@@ -15,8 +15,8 @@ Run it on the desktop from the checkout root.
 It reads the newest export whose snapshot is whole, the save, `dungeon-history.json`, `RotationData.lua` and the combat
 log of every session in the history. `--work` names the folder with the first four (default `inputs\auto`) and `--sv` the
 save (default the copy in that folder's `save-copy`, else the game's). `--log` reads one combat log alone and can be
-repeated. The calibrations `wisdom.json` and `conditions-on-you.json` come from the `inputs\auto` of the checkout you
-run it in, whatever `--work` says. The report says when they are missing there.
+repeated. The newest export is the one written last, so a copy of the folder has to keep the times of its files. The
+report names the snapshot it used.
 
 `--trials` sets how often each visit is played with each rule (default 16) and `--seed` the first dice. `--last 2` tries the
 rules on the two newest visits. `--only "Lay on Hands"` compares one cooldown and can be repeated. `--fights` is described

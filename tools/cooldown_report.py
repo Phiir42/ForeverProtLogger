@@ -177,12 +177,12 @@ def _sample(doc, kinds):
         yield (f"No earlier visit to learn from: {', '.join(first)}. The fitted rules leave "
                f"{'it' if len(first) == 1 else 'them'} out.")
         yield ""
-    if doc["missing"]:
-        yield f"The newest snapshot does not show {', '.join(doc['missing'])}, so the report leaves it out."
+    if doc.get("snapshot"):
+        yield (f"Your level, cooldowns and potions are those of snapshot #{doc['snapshot']['id']} "
+               f"({doc['snapshot']['date']}).")
         yield ""
-    if doc.get("uncalibrated"):
-        yield (f"The checkout's `inputs/auto` lacks {' and '.join(doc['uncalibrated'])}, so the simulator used the model's "
-               "defaults instead of your measured values.")
+    if doc["missing"]:
+        yield f"That snapshot does not show {', '.join(doc['missing'])}, so the report leaves it out."
         yield ""
 
 

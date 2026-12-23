@@ -172,7 +172,7 @@ class Evaluation(unittest.TestCase):
         doc = cp.evaluate(study(recorded(1, *HARD), trials=1), NAMES[:1])
         self.assertEqual(doc["missing"], [])
         text = cr.report({**doc, "missing": [cs.CLOUD]})
-        self.assertIn(f"The newest snapshot does not show {cs.CLOUD}, so the report leaves it out.", text)
+        self.assertIn(f"That snapshot does not show {cs.CLOUD}, so the report leaves it out.", text)
         self.assertIn("No scored visit has an earlier visit to learn from", text)
         self.assertIn("One visit gives no error over visits, so there is no verdict.", text)
         for word in ("±", "better survival", "worse survival"):
@@ -237,6 +237,7 @@ class Command(unittest.TestCase):
         seen, = self.result["numbers"]["visits"]
         self.assertEqual((seen["name"], seen["pulls"], seen["level"], seen["earlier"]), ("Maraudon, 2026-12-14", 8, 50, 0))
         self.assertIn("No earlier visit to learn from: Maraudon, 2026-12-14.", self.result["report"])
+        self.assertIn("Your level, cooldowns and potions are those of snapshot #216 ", self.result["report"])
 
     def test_the_replay_of_the_casts_made_stays_near_the_log(self):
         got, = self.result["numbers"]["accuracy"]
