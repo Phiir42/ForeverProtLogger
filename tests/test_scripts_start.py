@@ -9,7 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ("fpl_refresh.py", "fpl_service.py", "fpl_export.py", "build_item_scores.py", "rotation_report.py",
-           "advice_data.py", "gear_plan.py", "performance_report.py", "modifier_events.py", "after_run.py")
+           "advice_data.py", "gear_plan.py", "performance_report.py", "modifier_events.py", "after_run.py",
+           "service_launcher.py", "version_service.py", "version_setup.py")
 
 
 class ScriptsStart(unittest.TestCase):

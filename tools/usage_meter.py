@@ -31,7 +31,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIR = ROOT / "inputs" / "auto" / "usage"
+sys.path.insert(0, str(ROOT))
+from pipeline import locations
+
+DIR = locations.WORK / "usage"
 READINGS = DIR / "readings.jsonl"
 SUMMARY = DIR / "today.json"
 PERIODS = DIR / "periods.jsonl"
