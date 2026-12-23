@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import unittest
 from unittest import mock
 
 import checkout_paths  # noqa: F401
-from pipeline import locations, service_launcher as launcher, version_marks as marks, versions
+from pipeline import locations, ownership, service_launcher as launcher, version_marks as marks, version_setup, versions
 
 ROOT = Path(__file__).resolve().parents[1]
 CHOICE = """import json, sys
@@ -544,3 +545,109 @@ class Choice(Folder):
                     launcher.main()
                 self.assertEqual((left[0], run.call_count, stopped.exists()), (0, not returned, returned))
                 self.assertEqual((self.base / "launcher.log").read_text(encoding="utf-8").count(f"{name}'. The launcher tries again"), 1 + returned)
+
+
+class Processes(Folder):
+    def service(self, text):
+        version = self.version("0001-aaaaaaaaaaaa", "ready")
+        script = version / launcher.SCRIPT
+        script.parent.mkdir(parents=True)
+        script.write_text("import sys, time\nfrom pathlib import Path\nup = Path(sys.argv[1]) / 'up'\n" + text)
+        with mock.patch.object(launcher, "python", return_value=Path(sys.executable)), \
+                mock.patch.object(launcher, "START_LIMIT_S", 3):
+            return launcher.run_version(self.base, version)
+
+    def test_what_a_start_can_do(self):
+        self.assertEqual(self.service("up.write_text('1'); time.sleep(1); sys.exit(3)")[0], 3)
+
+    def test_a_service_that_fails_or_hangs(self):
+        code, lasted = self.service("this is not (python")
+        self.assertEqual((code, lasted), (1, 0))
+        self.assertIn("SyntaxError", (self.base / "start.log").read_text())
+        shutil.rmtree(self.base / "versions")
+        self.assertEqual(self.service("time.sleep(60)"), (None, 0))
+
+    def test_the_launcher_runs_alone(self):
+        """A copy outside the checkout, as the task runs it."""
+        folder = self.tmp / "copy" / "pipeline"
+        folder.mkdir(parents=True)
+        for name in version_setup.LAUNCHER:
+            shutil.copyfile(version_setup.CODE / name, folder / name)
+        done = subprocess.run([sys.executable, "-E", "-s", str(folder / "service_launcher.py"), str(self.tmp / "nothing")],
+                              cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual((done.returncode, "holds no versions" in done.stderr), (2, True))
+
+
+class Publisher(Folder):
+    def test_only_the_named_version_publishes(self):
+        home = self.tmp / "home"
+        (home / "inputs" / "auto").mkdir(parents=True)
+        one, two = (self.version(name, "ready") / "code" for name in ("0001-aaaaaaaaaaaa", "0002-bbbbbbbbbbbb"))
+        self.assertTrue(locations.publisher(home))                      # a checkout with its own data
+        for code in (one, two):
+            versions.set_home(code, home)
+            self.assertFalse(locations.publisher(code))
+        (home / "inputs" / "auto" / locations.PUBLISHER).write_text("0002-bbbbbbbbbbbb")
+        self.assertEqual([locations.publisher(code) for code in (one, two)], [False, True])
+        (home / "inputs" / "auto" / locations.STOPPED).write_text("", encoding="utf-8")
+        self.assertEqual([locations.publisher(code) for code in (two, home)], [False, True])
+        (home / "inputs" / "auto" / locations.PUBLISHER).write_bytes(b"\xff\xfe\xff")
+        self.assertFalse(locations.publisher(two))
+
+    def test_a_wrong_setting_is_an_error_and_never_an_empty_history(self):
+        code = self.version("0001-aaaaaaaaaaaa") / "code"
+        for text in ("", "somewhere", str(self.tmp / "gone")):
+            (code / locations.HOME_FILE).write_text(text)
+            for asked in (locations.home, locations.publisher):
+                with self.assertRaises(OSError):
+                    asked(code)
+
+
+class InstallationTests(unittest.TestCase):
+    @unittest.skipIf((ROOT / locations.HOME_FILE).exists(), "this run is one of a new version")
+    def test_the_tests_that_use_the_data_folder_pass_beside_and_in_a_version_and_leave_it_alone(self):
+        """A version's code names its data folder in a file, which a checkout's doesn't. No version could be installed when
+        these tests fail there, or when one of them takes the folder from the version and stops the tests after it. In a
+        checkout on a PC with installed versions, the folder belongs to one of them."""
+        names = [p.stem for p in sorted((ROOT / "tests").glob("test_*.py"))
+                 if "\nfrom private_home import setUpModule" in p.read_text(encoding="utf-8")]
+        self.assertIn("test_fpl_service", names)
+        names[names.index("test_fpl_service")] = "test_fpl_service.ServiceLoop"
+        names[names.index("test_version_service")] = (
+            "test_version_service.Checkout.test_the_repair_of_damaged_settings_can_test_its_version")
+        names.append("test_fpl_service.Update.test_a_rejected_update_is_reported_to_the_game")
+        for installed in (True, False):
+            with self.subTest(installed=installed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                version, home = Path(os.path.realpath(folder)) / "versions" / "0001-aaaaaaaaaaaa", Path(folder) / "home"
+                (home / "inputs" / "auto").mkdir(parents=True)
+                for part in ("addon", "config", "model", "pipeline", "tests", "tools"):
+                    shutil.copytree(ROOT / part, version / "code" / part,
+                                    ignore=shutil.ignore_patterns("__pycache__", "local.yaml"))
+                # Where the settings lead, as on a PC with the game. A test wrote its own message into the real addon folder.
+                game, constants = Path(folder) / "game", version / "code" / "config" / "constants.yaml"
+                constants.write_text(re.sub("forever_root: .*", f'forever_root: "{game.as_posix()}"',
+                                            constants.read_text(encoding="utf-8")), encoding="utf-8")
+                health = shutil.copytree(ROOT / "addon" / "ForeverProtLogger", game / "Interface" / "AddOns" / "ForeverProtLogger")
+                with (health / "ForeverProtLogger.toc").open("a", encoding="utf-8") as toc:
+                    toc.write("\nServiceHealthData.lua\n")
+                (health / "ServiceHealthData.lua").write_text("-- the PC's own", encoding="utf-8")
+                held = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
+                scratch = versions.test_home(version, home)
+                if installed:
+                    versions.set_home(version / "code", scratch)
+                else:
+                    shutil.copytree(scratch / "inputs", version / "code" / "inputs")
+                    scratch = version / "code"
+                done = subprocess.run([sys.executable, "-m", "unittest", *(f"tests.{name}" for name in names)],
+                                      cwd=version / "code", capture_output=True, text=True, timeout=600)
+                work = scratch / "inputs" / "auto"
+                left = {p.name for p in work.iterdir()} - {ownership.LOCK}
+                self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+                self.assertEqual(left, {locations.PUBLISHER, "installation.json"})
+                self.assertEqual((work / locations.PUBLISHER).read_text(encoding="utf-8"), version.name)
+                now = {path: path.read_bytes() for path in game.rglob("*") if path.is_file()}
+                self.assertEqual([path.name for path in held | now if held.get(path) != now.get(path)], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

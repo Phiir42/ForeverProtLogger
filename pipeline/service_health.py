@@ -61,11 +61,13 @@ def table(work: Path, now: float) -> dict:
     return out
 
 
-def write_part(work: Path, part: str, value: dict) -> None:
+def write_part(work: Path, part: str, value: dict) -> bool:
     try:
         generated.write_atomic(part_path(work, part), json.dumps(value))
+        return True
     except OSError as exc:
         print(f"Cannot write {part_path(work, part).name}: {exc}", file=sys.stderr)
+        return False
 
 
 def render(work: Path, sv: str | Path | None, now: float | None = None) -> None:
@@ -84,13 +86,14 @@ def render(work: Path, sv: str | Path | None, now: float | None = None) -> None:
 
 
 def record(work: Path, sv: str | Path | None, part: str, ok: bool, note: str, now: float | None = None,
-           commit: str | None = None) -> None:
+           commit: str | None = None) -> bool:
     """Keep part's latest outcome (ok, a one-line note and the commit it concerns, if any) and rewrite the
     table."""
     now = time.time() if now is None else now
-    write_part(work, part, {"ok": bool(ok), "at": int(now), "note": short(note),
+    saved = write_part(work, part, {"ok": bool(ok), "at": int(now), "note": short(note),
                             **({"commit": short(commit)} if commit else {})})
     render(work, sv, now)
+    return saved
 
 
 def build_outcome(work: Path, sv: str | Path, ok: bool | None, log: list[str], installs: bool) -> None:

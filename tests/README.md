@@ -67,6 +67,8 @@ expects.
 | `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. Also the log scan's mark on swings taken under Iron Creed's aura. |
 | `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
 | `test_service_processes.py` | The services, watchers and their children as real processes: which of them end with the one that started them, and what a new service does about one that is left. |
+| `test_version_service.py` | `pipeline/version_service.py` and `version_setup.py`: the start checks, the change of version between two builds, the checkout that follows by fast-forward only, and questions to git, GitHub or the disk that get no answer. |
+| `test_version_faults.py` | An update with a fault at every step and with two faults together, and the return to an older history format. `FPL_ALL_FAULTS=1` runs every step. |
 | `test_versions.py` | Version tests use temporary repositories, settings and environments. They check retry, cleanup and launcher behavior. |
 | `test_version_marks.py` | Which installed version may start after failed checks, failed starts and clock changes. |
 | `test_fpl_service.py` | `pipeline/fpl_service.py`: the fast-forward on temporary git repositories, its undo when the fast tests fail, local changes and commits that stop an update, the refresh lock, the installed-addon comparison, the game's process names and the watcher's restart delays. |

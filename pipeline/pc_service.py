@@ -140,14 +140,14 @@ class ServiceCodeChanged(Exception):
     """An installed update changed SERVICE_CODE: the service restarts on the new code."""
 
 
-def health(part: str, ok: bool, message: str, commit: str | None = None) -> None:
+def health(part: str, ok: bool, message: str, commit: str | None = None) -> bool:
     """Record an outcome for the game (service_health.record). A checkout without a game path still records it in
     inputs/."""
     try:
         sv: str | None = saved_variables()
     except Exception:                                    # no config, or a path the config can't complete
         sv = None
-    service_health.record(WORK, sv, part, ok, message, commit=commit)
+    return service_health.record(WORK, sv, part, ok, message, commit=commit)
 
 
 def note(message: str, log: Path | None = None) -> None:
