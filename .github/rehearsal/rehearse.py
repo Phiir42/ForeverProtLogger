@@ -1197,6 +1197,37 @@ def checkout_cases() -> None:
         check(test, case.returncode == 0 and "skipped" not in case.stderr)
 
 
+def first_task():
+    """Move a live checkout, refuse a repeat, restore the task and refuse to overwrite the retained version."""
+    merged, earlier, before = old_pc()
+    held = tables()
+    one = move(merged, earlier)
+    current = task()
+    check("task settings preserved", kept_parts(current) == kept_parts(before))
+    check("tables preserved", tables() == held)
+    code, said = installer()
+    check("launcher refuses second install", code != 0 and "first installation" in said, said[-600:])
+    check("task unchanged", current == task())
+    one_service(versions_run(one))
+    go_back(earlier)
+    check("old task restored", task() == before)
+    code, said = installer()
+    check("old folder refuses second install", code != 0 and "first installation" in said, said[-600:])
+    check("rollback unchanged", task() == before)
+    one_service(CHECKOUT_RUNS)
+
+
+def task_refusal():
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
+        raise RuntimeError("Requires a fresh hosted runner")
+    run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER)
+    suite = "tests.test_refresh_task.InstallRefreshTask."
+    run_tests = [suite + name for name in ("test_the_move_changes_only_the_action_and_rolls_back",
+                 "test_an_existing_launcher_is_left_alone_even_if_its_settings_are_missing",
+                 "test_an_existing_launcher_with_damaged_settings_is_not_replaced")]
+    subprocess.run([sys.executable, "-m", "unittest", "-v", *run_tests], cwd=UNDER, check=True)
+
+
 def setup_repair():
     """Check setup and repeated repair without registering a task."""
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists() or SERVICE.exists():
@@ -1343,7 +1374,7 @@ def checkout_cycle():
     one_service(CHECKOUT_RUNS)
 
 
-SCENARIOS = (installed_cache, setup_repair, installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+SCENARIOS = (first_task, task_refusal, installed_cache, setup_repair, installation_modes, checkout_negative, checkout_switch, checkout_off, checkout_build, checkout_cycle, installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
