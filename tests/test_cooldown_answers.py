@@ -125,7 +125,7 @@ class Price(unittest.TestCase):
         mine = [dict(row, turned=charged, uses=uses)
                 for row in played(*[saved + d for d in (.1, -.1, .1, -.1) * 2], cost=cost)]
         return dict(ca.versus(mine, played(*[0.0] * 8, cost=cost, uses=0.0)),
-                    without=dict(visit="Visit 0", visits=7, better=rest, change=dict(survival=(-0.4, 0.1), threat=(0.0, 0.0))))
+                    without=dict(visit="Visit 0", visits=7, better=rest, change=dict(survival=(-0.4 if rest else -0.1, 0.1), threat=(0.0, 0.0))))
 
     def test_the_break_even_price_and_deaths(self):
         multiple, per_death = ca.break_even(self.row())
@@ -141,6 +141,20 @@ class Price(unittest.TestCase):
                                      (self.row(rest=False), dict(uses=20), 1), (self.row(cost=30.0), dict(uses=20), 1),
                                      (self.row(cost=30.0, rest=False), dict(uses=8), 3)):
             self.assertEqual(len(ca.doubts(row, dict(WINDOWS, **windows))), doubts)
+
+    def test_more_threat_does_not_settle_an_immunity(self):
+        # The group pays for an immunity, so only survival can speak for one.
+        louder = [dict(row, threat=1150.0, uses=5.0) for row in NOISE]
+        frail = [dict(row, threat=1005.0 + k % 2, uses=5.0)
+                 for k, row in enumerate(played(*[0.0, 0.3, 0.0, 0.0, 0.3, 0.0, 0.9, 1.2]))]
+        for mine, reasons in ((louder, ("its survival cost ties", "it is inside the error")),
+                              (frail, ("without Visit 7, which helps it most, it is inside the error",))):
+            row = dict(ca.versus(mine, HABIT), without=ca.without_best(mine, HABIT, NAMES))
+            self.assertTrue(row["build"] == "better" and row["without"]["better"])
+            got = ca.doubts(row, dict(WINDOWS, uses=99))
+            self.assertEqual(len(got), len(reasons), got)
+            for reason, said in zip(reasons, got):
+                self.assertIn(reason, said)
 
     def test_chance(self):
         one, some = ca.by_chance(8, 8)
@@ -181,8 +195,10 @@ class Words(unittest.TestCase):
                       said)
         self.assertIn("Each visit was played with the limits learned before it, which are listed below.", said)
         frail = played(*[0.0, 0.3, 0.0, 0.0, 0.3, 0.0, 0.9, 1.2])
-        self.assertIn("Without Visit 7, which helps it most, it saves +0.21 ± 0.25, which is inside the error.",
-                      ca.advice("X", self.found("fitted", fitted=frail), WINDOWS))
+        louder = [dict(row, threat=1005.0 + k % 2) for k, row in enumerate(frail)]
+        for mine in (frail, louder):
+            self.assertIn("Without Visit 7, which helps it most, it saves +0.21 ± 0.25, which is inside the error.",
+                          ca.advice("X", self.found("fitted", fitted=mine), WINDOWS))
 
     def test_two_visits_leave_one_without_the_best_and_that_has_no_error(self):
         habit, mine = HABIT[:2], played(0.5, 0.6)
@@ -237,11 +253,16 @@ class Words(unittest.TestCase):
         mine = [dict(row, turned=0.25, uses=5.0) for row in MORE]
         found = self.found("fitted", fitted=mine)
         said = ca.advice(ps.DIVINE_SHIELD, found, dict(WINDOWS, deaths=4, with_deaths=1))
-        self.assertEqual(said, 'Divine Shield: keep the habit. The best other rule ("fitted") saved survival cost against '
-                         "the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0), but not clearly: no "
+        self.assertEqual(said, 'Divine Shield: keep the habit. The simplest rule that no richer one beats ("fitted") saved '
+                         "survival cost against the habit (+0.49 ± 0.05 pools a visit, 4.9% of the cost, threat 0), but not clearly: no "
                          "price covers another member's death, one in 21 uses would cancel the saving, and in the 8 "
                          "uses in a group that the logs show 4 others died. The saving is gone at 3.0 times the price "
                          "charged for the group's damage.")
+        habit, few, more = ([dict(row, turned=turned, uses=uses) for row in played(*saved, cost=30.0)]
+                            for saved, turned, uses in (([0.0] * 8, 0.0, 0.0), (FEW_SAVED, 0.25, 5.0), (MORE_SAVED, 0.25, 5.0)))
+        said = ca.advice(ps.DIVINE_SHIELD, self.found("cue", habit=habit, cue=few, fitted=more), WINDOWS)
+        self.assertIn('The simplest rule that no richer one beats ("cue") saved', said)
+        self.assertIn('"fitted" saved +0.22 ± 0.02 more than that (0.7% of the cost), which the build calls a tie.', said)
         said = ca.advice(ps.DIVINE_SHIELD, found, dict(WINDOWS, uses=30))
         self.assertTrue(said.startswith("Divine Shield: spend it by your health"), said)
         self.assertIn("The saving is gone at 3.0 times the price charged for the group's damage.", said)
@@ -251,7 +272,8 @@ class Words(unittest.TestCase):
         for found in (self.found("on cooldown", fitted=MORE, on_cooldown=MORE), self.found(None, fitted=NOISE)):
             said = ca.advice(ps.LAY_ON_HANDS, found, WINDOWS)
             self.assertIn("The healer of this study never dies and never runs out of mana.", said)
-            self.assertIn("without a healer it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7", said)
+            self.assertIn("chosen on pulls with and without a healer", said)
+            self.assertIn("Without one it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7", said)
             self.assertNotIn("never dies", ca.advice(ps.BULWARK, found, WINDOWS))
 
     def test_a_verdict_says_what_decided_it(self):

@@ -146,8 +146,9 @@ cooldown.
 ## What it leaves out
 
 - Health, seal, Holy Shield and Consecration at the start of a pull are as recorded. A visit goes on after a death.
-- The group healer never dies and never runs out of mana. The Lay on Hands cue at 20% was chosen for a pull whose healer is
-  gone ([15 December 2026](../archive/validation/2026-12-15.md)), so a saving here does not settle it.
+- The group healer never dies and never runs out of mana. The Lay on Hands cue at 20% was chosen on
+  pulls with and without a healer ([15 December 2026](../archive/validation/2026-12-15.md)), so a saving here does not
+  settle it.
 - The death of another member and the heals you lose under an immunity have [no price](#the-price-of-an-immunity).
 - Blessing of Protection on yourself replaces your own Blessing of Kings, and the tool keeps the Kings.
 - A potion restores its tooltip's mean, and what it costs you to replace is not weighed. Items take no global cooldown

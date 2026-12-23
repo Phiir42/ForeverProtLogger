@@ -3,9 +3,10 @@ import datetime as dt
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (the checkout root on the import path)
-from tools import cooldown_spends as cs, cooldown_windows as cw
+from tools import cooldown_spends as cs, cooldown_visits as cv, cooldown_windows as cw
 
 ps = cs.ps
 ME, FRIEND, HEALER, STRANGER = (f"Player-1-0000000{k}" for k in range(1, 5))
@@ -97,6 +98,14 @@ class Windows(unittest.TestCase):
         self.assertEqual(got, dict(uses=2, seconds=22.0, logged=850.0, deaths=2, with_deaths=1, first="2026-12-19",
                                    last="2026-12-19"))
         self.assertEqual(cw.check([])["uses"], 0)
+
+
+class Deaths(unittest.TestCase):
+    def test_a_death_belongs_to_the_pull_it_ends(self):
+        pull = SimpleNamespace(at=100.0, seconds=30.0)
+        for deaths, inside in (([], False), ([99.9], False), ([100.0], True), ([115.0], True), ([130.0], True),
+                               ([130.0 + cv.LATE], True), ([130.1 + cv.LATE], False), ([50.0, 120.0], True)):
+            self.assertEqual(cv.died_in(pull, deaths), inside, deaths)
 
 
 if __name__ == "__main__":

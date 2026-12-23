@@ -18,10 +18,10 @@ ps = cs.ps
 SIMPLEST = ("cue", "on cooldown", "one limit", "fitted")
 # Each measure's sign for "more is better" and the share of the better value within which the build calls two ways tied.
 MARGINS = (("survival", -1, TAKEN_TOLERANCE), ("threat", 1, TOLERANCE), ("dealt", 1, TOLERANCE))
-HEALER = ("The healer of this study never dies and never runs out of mana. The 20% cue was chosen for that case: "
-          "without a healer it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7 "
+HEALER = ("The healer of this study never dies and never runs out of mana. The 20% cue was chosen on pulls with and "
+          "without a healer. Without one it prevented 25.0 deaths per 100 pulls and 40% prevented 20.7 "
           "(docs/archive/validation/2026-12-15.md, "
-          '"Defensive cooldowns and self-heals"). A gain at a higher share with a healer does not settle the cue.')
+          '"Defensive cooldowns and self-heals"). So a gain at a higher share here does not settle the cue.')
 
 
 def _build(both, several):
@@ -99,19 +99,26 @@ def break_even(row):
     return 1 + saved / charged, survival_cost.DEATH_COST * uses / saved
 
 
+def _holds(rest, measure):
+    """Whether the gain in survival or threat is still beyond the paired error without the visit that helps the most."""
+    mean, error = rest["change"][measure]
+    return error is not None and (-mean if measure == "survival" else mean) > 2 * error
+
+
 def doubts(row, windows):
-    """Why an immunity's saving is not clear, in words. Empty when it is.
+    """Why an immunity's saving is not clear, in words. Empty when it is. More threat does not count, because the group
+    pays for the immunity.
 
     No price covers the death of another member, so the logs must show fewer deaths than would cancel the saving. That
     takes at least as many logged uses as the saving allows for one death (a judgement). windows:
     cooldown_windows.check."""
     out = []
-    if row["build"] != "better":
-        out.append(f"the build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the cost")
+    if row["build"] != "better" or row["decides"] != "survival":
+        out.append(f"its survival cost ties with the habit's by the build's margins ({TAKEN_TOLERANCE:.0%} or the error)")
     rest = row["without"]
     if rest and rest["visits"] < 2:
         out.append(f"without {rest['visit']}, which helps it most, one visit is left and gives no error")
-    elif not (rest and rest["better"]):
+    elif not (rest and _holds(rest, "survival")):
         out.append(f"without {rest['visit']}, which helps it most, it is inside the error "
                    f"({change(rest['change']['survival'], scale=-1)})" if rest else "one visit gives no error")
     cancels = break_even(row)
@@ -209,13 +216,14 @@ def _rest(row):
     rest = row["without"]
     if not rest:
         return ""
-    if row["decides"] == "survival":
+    measure = "survival" if row["decides"] == "survival" else "threat"
+    if measure == "survival":
         text = f"it saves {change(rest['change']['survival'], scale=-1)}"
     else:
         text = f"it makes {change(rest['change']['threat'], 0)} threat"
     if rest["visits"] < 2:
         return f" Without {rest['visit']}, which helps it most, {text}. One visit gives no error."
-    return f" Without {rest['visit']}, which helps it most, {text}{'' if rest['better'] else ', which is inside the error'}."
+    return f" Without {rest['visit']}, which helps it most, {text}{'' if _holds(rest, measure) else ', which is inside the error'}."
 
 
 def _richer(ways, way):
@@ -266,8 +274,8 @@ def advice(name, found, windows):
     cancels = break_even(row) if name in ps.IMMUNITY else None
     price = (f" The saving is gone at {cancels[0]:.1f} times the price charged for the group's damage." if cancels else "")
     if name in ps.IMMUNITY and (why := doubts(row, windows)):
-        return (f'{name}: keep the habit. The best other rule ("{way}") {_result(row)}, but not clearly: '
-                f"{'; '.join(why)}.{price}")
+        return (f'{name}: keep the habit. The simplest rule that no richer one beats ("{way}") {_result(row)}, but not '
+                f"clearly: {'; '.join(why)}.{price}{_richer(ways, way)}")
     how = spend_text((found["next"].get(way) or found["rules"].get(way))["limits"], found["signal"])
     text = f"{name}: spend it {how}." if row["build"] == "better" else \
         f"{name}: spending it {how} is a little better than the habit."
