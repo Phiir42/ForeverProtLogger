@@ -181,6 +181,7 @@ class Summary(unittest.TestCase):
         report = dict(MADE, choices=[dict(first, sure=.47)])
         pick = fr.capital(fr.named(first["options"][first["picked"]]))
         self.assertIn(f"| {pick} (in 47% of the redraws) |", fr.markdown(report))
+        self.assertIn("drawing the trials' error again 200 times", fr.markdown(report))
         self.assertIn(f"<td>{pick}<span>in 47% of the redraws</span></td>", page.page(report))
         listed = page._reached(dict(self.report, choices=[dict(self.choice, sure=.47)]))
         self.assertIn("</a> (today's pick holds in 47% of the redraws): swing timing above 3.50 s</li>", listed)

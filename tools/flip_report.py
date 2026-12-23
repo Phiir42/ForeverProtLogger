@@ -317,7 +317,9 @@ NOTES = (
     "has to gain threat by more than two standard errors without costing the healer more by as much. The error from "
     "which pulls were recorded is shown and decides nothing.",
     "Between two tested values the results are taken to change in a straight line, and two more values are tested near "
-    "each flip. The 95% intervals come from redrawing the trials' error. They leave out errors of the simulator itself.",
+    "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes in "
+    "more than 5% of these redraws, the summary says how often it holds. The intervals leave out errors of the simulator "
+    "itself.",
     "The recorded range holds the middle 80% of the recorded pulls. For how early the healer starts and her heal size it "
     "runs from the lowest to the highest median of the healers fitted from the logs. For procs it is the measured rate "
     "with two standard errors on each side.")
@@ -329,7 +331,7 @@ GEAR_NOTE = (
 
 
 def notes(report):
-    made = [note.format(mana=report["mana_value"]) for note in NOTES]
+    made = [note.format(mana=report["mana_value"], draws=report["draws"]) for note in NOTES]
     return [*made, GEAR_NOTE] if any(c["kind"] == "gear" for c in report["choices"]) else made
 
 

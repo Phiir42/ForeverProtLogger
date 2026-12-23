@@ -3,10 +3,10 @@
     python -m tools.flip_maps --inputs C:\\CharacterExport\\inputs\\auto --workers 8 --html maps.html --out maps.md
         --json maps.json
 
-The choices are the aura and the ability order of each pull size and the seal before a pull. Each is played again on the
-recorded pulls with one assumption changed and everything else fixed. The reports give the option that wins today and its
-lead beside the measured error, the value at which another option wins with a 95% interval, and the range the recorded
-pulls cover. The inputs folder is only read.
+The choices are the aura and the ability order of each pull size, the seal before a pull and the best scored items against
+the worn ones. Each is played again on the recorded pulls with one assumption changed and everything else fixed. The
+reports give the option that wins today and its lead beside the measured error, the value at which another option wins
+with a 95% interval, and the range the recorded pulls cover. The inputs folder is only read.
 """
 from __future__ import annotations
 
@@ -263,7 +263,7 @@ def report(found: Sweep) -> dict:
     return _rounded(dict(
         version=VERSION, level=world.level, mana_value=world.mana_value, sample=world.sample,
         pulls={name: (len(b.cases), len(_recorded(b))) for name, b in world.bands.items()},
-        gaps=list((world.gaps or {}).values()),
+        gaps=list((world.gaps or {}).values()), draws=flip_points.DRAWS,
         ties=dict(survival=history.TAKEN_TOLERANCE, threat=le.TOLERANCE, damage=le.TOLERANCE),
         assumptions={a.key: dict(title=a.title, unit=a.unit, digits=a.digits, suffix=a.suffix, names=a.names)
                      for a in found.assumptions},
@@ -273,7 +273,8 @@ def report(found: Sweep) -> dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True,
-                        help="folder with the newest export, dungeon-history.json, RotationData.lua and save-copy")
+                        help="folder with the newest export, dungeon-history.json, RotationData.lua, ItemScoreData.lua "
+                             "and save-copy")
     parser.add_argument("--export", type=Path, help="a character export to use in place of the newest")
     parser.add_argument("--mana-value", type=float, help="threat a point of mana is worth (default: the build's own)")
     parser.add_argument("--choices", nargs="+", choices=tuple(flip_trials.KINDS), help="only these choices")
