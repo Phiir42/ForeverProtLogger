@@ -33,7 +33,8 @@ class Unit:
 class Action:
     """Pull seconds, kind, actors and HP before overkill or overheal. Rates are threat per effective HP
     with unknown Righteous Fury off and on. Omit for party defaults. A missing source is outside the roster.
-    A max_hp action carries the player's new maximum in HP, without a current health reading.
+    A max_hp action carries the player's new maximum in HP, without a current health reading. An unlogged
+    action carries a signed change in HP that the log shows without a hit or heal.
     """
     t: float
     kind: str
@@ -350,9 +351,22 @@ class _Battle:
             if e.kind == "max_hp" and self.hp[e.dst] > 0:
                 self.hp[e.dst] = self.hp[e.dst] * e.amount / self.cap[e.dst]
                 self.cap[e.dst] = e.amount
-        if all(e.kind == "max_hp" or (e.kind in ("passive", "self_return") and e.trigger not in self.healer_hits)
-               for e in group):
-            return  # A reading or a cancelled effect gives the healer no new decision.
+        # A reading or a cancelled effect gives the healer no new decision.
+        decision = any(e.kind not in ("max_hp", "unlogged") and
+                       (e.kind not in ("passive", "self_return") or e.trigger in self.healer_hits) for e in group)
+        if decision:
+            self.exchange(t, group)
+        for e in group:
+            hp = self.hp[e.dst]
+            if e.kind == "unlogged" and hp > 0:
+                # Judgement. The log shows a player who survived this change, so it cannot kill in a
+                # trial. The reading that measured it followed the hits and heals at this time.
+                self.hp[e.dst] = min(self.cap[e.dst], max(min(hp, 1), hp + e.amount))
+                self.low[e.dst] = min(self.low[e.dst], self.hp[e.dst] / self.cap[e.dst])
+        if decision:
+            self.triage(t)
+
+    def exchange(self, t, group):
         rescue = self.rescue_target() if self.policy.rescue else None
         attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
@@ -387,7 +401,6 @@ class _Battle:
         for e in group:
             if e.kind in ("heal", "passive", "self_return", "direct", "tick"):
                 self.heal(e)
-        self.triage(t)
 
     def run(self):
         while self.queue:

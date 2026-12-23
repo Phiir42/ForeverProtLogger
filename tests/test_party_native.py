@@ -92,7 +92,8 @@ class MaximumHealth(unittest.TestCase):
         changes = [(a.t, a.dst, a.amount) for a in case.events if a.kind == "max_hp"]
         self.assertCountEqual(changes, [(1, ME, 2000), (1, OTHER, 1300), (3, ME, 1000)])
         self.assertEqual(record.observed()["members"][0]["low"], .005)
-        # 900 - 100 = 800, then 1,600 - 1,000 = 600, then 300 - 100 = 200.
+        # 900 - 100 = 800, then 1,600 - 1,000 = 600, then 300 - 100 = 200, before what the readings add.
+        case = replace(case, events=tuple(a for a in case.events if a.kind != "unlogged"))
         for result in party_sim.compare(case)[:2]:
             tank, other = result["members"]
             self.assertEqual((tank["low"], tank["taken"], other["low"]), (.2, 1200, .9))
@@ -130,3 +131,81 @@ class MaximumHealth(unittest.TestCase):
         result = simulate(case)
         mage = result["members"][2]
         self.assertEqual((result["deaths"], result["kills"], mage["healed"], mage["taken"]), (1, 0, 0, 45))
+
+
+class UnloggedHealth(unittest.TestCase):
+    """The log can show a player's health change with no hit or heal to explain it."""
+
+    def record(self, *lines):
+        # Misses by the tank keep one window open. The timestamp has a fixed width.
+        around = (attack(0, A, ME, 0), attack(.1, OTHER, A, None), attack(3.5, ME, A, None), attack(6, ME, A))
+        return native(*sorted(around + lines, key=lambda line: line.split("  ")[0]))
+
+    def changes(self, *lines, who=OTHER):
+        record = self.record(*lines)
+        self.assertTrue(record.encounter())
+        return [(a.t, round(a.amount, 6)) for a in record.events if a.kind == "unlogged" and a.dst == who]
+
+    def test_a_cost_and_regeneration_are_replayed_from_consecutive_readings(self):
+        self.assertEqual(self.changes(reading(1, OTHER, 900, 1000), reading(2, OTHER, 755, 1000),
+                                      reading(3, OTHER, 755, 1000), reading(4, OTHER, 761, 1000)),
+                         [(2, -145), (4, 6)])
+
+    def test_logged_hits_and_heals_explain_their_own_changes(self):
+        restore = heal(3, OTHER, 150, over=50, src=ME).replace(",900,1000,", ",800,1000,")
+        explained = (reading(1, OTHER, 900, 1000), attack(2, A, OTHER, 200), reading(2.5, OTHER, 700, 1000),
+                     restore, reading(4, OTHER, 800, 1000))
+        self.assertEqual(self.changes(*explained), [])
+        # A maximum that changes keeps the percentage, as in the replay.
+        self.assertEqual(self.changes(*explained, reading(5, OTHER, 960, 1200)), [])
+        self.assertEqual(self.changes(*explained, reading(5, OTHER, 950, 1200)), [(5, -10)])
+
+    def test_a_reading_taken_before_its_hit_is_logged_nets_to_nothing(self):
+        self.assertEqual(self.changes(reading(1, OTHER, 900, 1000), reading(2, OTHER, 850, 1000),
+                                      attack(2.1, A, OTHER, 50), reading(3, OTHER, 850, 1000)),
+                         [(2, -50), (3, 50)])
+
+    def test_a_reading_with_a_later_hit_at_the_same_time_waits(self):
+        self.assertEqual(self.changes(reading(1, OTHER, 900, 1000), reading(2, OTHER, 900, 1000),
+                                      attack(2, A, OTHER, 50), reading(3, OTHER, 840, 1000)), [(3, -10)])
+
+    def test_a_killing_blow_measures_the_health_that_was_left(self):
+        kill = attack(3, A, OTHER, 100).replace("100,100,-1", "100,100,60")
+        for hp, delta in ((55, -15), (30, 10), (40, None)):
+            with self.subTest(hp=hp):
+                found = self.changes(reading(1, OTHER, hp, 1000), kill, reading(4, OTHER, 0, 1000))
+                self.assertEqual(found, [(2.999999, delta)] if delta else [])
+
+    def test_the_recorded_blow_kills_in_the_replay(self):
+        kill = attack(3, A, OTHER, 100).replace("100,100,-1", "100,100,60")
+        for hp in (150, 41, 40, 5):
+            record = self.record(attack(.5, OTHER, A, 30), reading(1, OTHER, hp, 1000), kill)
+            result = simulate(record.encounter())
+            self.assertEqual((record.observed()["deaths"], result["deaths"]), (1, 1))
+
+    def test_a_zero_reading_never_counts_as_a_loss(self):
+        self.assertEqual(self.changes(reading(1, OTHER, 900, 1000), reading(2, OTHER, 0, 1000),
+                                      event(2, "UNIT_DIED", A, OTHER)), [])
+
+
+class ReplayedChanges(unittest.TestCase):
+    def test_both_plans_share_a_change_that_cannot_kill_or_exceed_the_maximum(self):
+        loss, gain = Action(1, "unlogged", None, "mage", -80), Action(2, "unlogged", None, "mage", 500)
+        case = fight(Action(0, "spell", "a", "mage", 10), loss, gain, Action(3, "swing", "a", "mage", 20), mana=0)
+        for policy in (Policy(), Policy(rescue=True)):
+            mage = simulate(case, policy)["members"][2]
+            self.assertEqual((mage["died"], mage["low"], mage["taken"], mage["healed"]), (False, .02, 30, 0))
+        dead = fight(Action(0, "spell", "a", "mage", 50), gain, Action(3, "spell", "mage", "a", 100), mana=0)
+        self.assertEqual((simulate(dead)["deaths"], simulate(dead)["kills"]), (1, 0))
+
+    def test_a_change_applies_after_hits_and_heals_at_the_same_time(self):
+        case = fight(Action(1, "unlogged", None, "mage", -30), Action(1, "heal", "tank", "mage", 40),
+                     Action(1, "spell", "a", "mage", 25), mana=0)
+        self.assertEqual(simulate(case)["members"][2]["low"], .4)
+
+    def test_a_change_alone_offers_no_new_heal_but_counts_at_the_next_decision(self):
+        case = fight(Action(0, "spell", "a", "tank", 10), Action(3, "swing", "a", "mage", 0), mana=20)
+        loss = Action(1, "unlogged", None, "tank", -40)
+        self.assertEqual(simulate(case)["healer_spent"], 0)
+        self.assertEqual(simulate(replace(case, seconds=2, events=(*case.events, loss)))["healer_spent"], 0)
+        self.assertEqual(simulate(replace(case, events=(*case.events, loss)))["healer_spent"], 20)

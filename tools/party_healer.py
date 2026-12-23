@@ -67,7 +67,7 @@ def credits(events, healer, start, links, costs=None):
     """Yield pull seconds, estimated mana and the required cast index, if any, per reading.
 
     Losses are left out. On 491 development pulls two had a mana drain and two ended at the healer's
-    death. The recorded casts end on the last recorded balance in 484 of them (party validation).
+    death. The recorded casts end on the last recorded balance in 483 of them (party validation).
     """
     if not healer:
         return

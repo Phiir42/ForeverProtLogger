@@ -88,11 +88,15 @@ class _Record:
         self.opening: dict[str, Unit] = {}
         self.unknown_openings: set[str] = set()
         self.last_hp: dict[str, tuple[int, int]] = {}
+        # HP, maximum and net logged change (see net) at a player's reading. Readings hold one timestamp.
+        self.readings: dict[str, tuple[int, int, float]] = {}
+        self.balances: dict[str, tuple[int, int, float]] = {}
         self.player_caps: dict[str, int] = {}
         self.mana: dict[str, tuple] = {}
         self.last_mana = {}
         self.low: dict[str, float] = {}
         self.damage = defaultdict(int)
+        self.spent = defaultdict(int)
         self.dealt = defaultdict(int)
         self.restored = defaultdict(int)
         self.unknown_heals: set[str] = set()
@@ -128,6 +132,7 @@ class _Record:
                 if cap != caps.get(key, self.opening[key].cap):
                     caps[key] = cap
                     self.events.append(Action(round(when - pull["t_start"], 6), "max_hp", None, key, cap))
+            self.reconcile(round(when - pull["t_start"], 6))
         # In the Maraudon fixture eight markers on one player across seven pulls have neither a
         # killing blow nor zero health. Preserve the measured minimum when neither confirms a death.
         self.deaths.update(k for k in player_markers if self.low.get(k) == 0)
@@ -156,6 +161,31 @@ class _Record:
             self.native[id(e)] = len(self.events)
             t = round(e.t - self.pull["t_start"], 6)
             self.events.append(Action(t, "health_cost", None, e.dst, prior[0] - hp))
+            self.spent[e.dst] += prior[0] - hp
+
+    def net(self, key):
+        """HP gained from logged heals less logged hits and costs so far."""
+        return self.restored[key] - self.damage[key] - self.spent[key]
+
+    def unlogged(self, t, key, hp, cap, net):
+        """Replay the part of a change in HP since the last reading that no logged hit or heal explains."""
+        if key in self.balances:
+            before, maximum, earlier = self.balances[key]
+            # Keep the percentage when the maximum changes, as party_battle does.
+            delta = hp - (before * cap / maximum + net - earlier)
+            if abs(delta) >= 1:
+                self.events.append(Action(t, "unlogged", None, key, delta))
+        self.balances[key] = hp, cap, net
+
+    def reconcile(self, t):
+        # Of 144,158 development readings 9,878 differed by at least 1 HP (party validation). The
+        # largest group was 214 clean Life Taps, a median 14.5% of maximum health each. Others were
+        # regeneration and hits the log listed just after the reading. Skip a reading followed by a
+        # hit or heal at the same time, and zero, which the death rules judge.
+        for key, (hp, cap, net) in self.readings.items():
+            if hp and key not in self.deaths and net == self.net(key):
+                self.unlogged(t, key, hp, cap, net)
+        self.readings.clear()
 
     def schedule(self, events):
         self.costs = party_healer.payments(events, self.healer)
@@ -201,6 +231,7 @@ class _Record:
                 self.samples[key].append(dict(t=t, hp=hp, max_hp=cap))
             else:
                 self.last_hp[key] = hp, cap
+                self.readings[key] = hp, cap, self.net(key)
             self.low[key] = min(self.low.get(key, 1), hp / cap)
             if key not in self.opening:
                 # Advanced health is post-event (incoming_healing). Undo effective damage and healing
@@ -281,9 +312,12 @@ class _Record:
         self.off_tank += swing and e.dst in self.party and e.dst != self.me
         amount = log.damage_fields(e.sfx)["amount"] if e.ev in log.DAMAGE_EVENTS else 0
         over = log.int_or_none(e.sfx[2]) if e.ev in log.DAMAGE_EVENTS and len(e.sfx) > 2 else None
-        if over is not None and over >= 0:
-            self.deaths.add(e.dst)
         effective = max(0, amount - max(0, over or 0))
+        if over is not None and over >= 0:
+            if e.dst in self.balances and e.dst not in self.deaths:
+                # The damage of a killing blow before overkill is the health that was left.
+                self.unlogged(max(0, round(t - .000001, 6)), e.dst, effective, self.balances[e.dst][1], self.net(e.dst))
+            self.deaths.add(e.dst)
         self.damage[e.dst] += effective
         if src in self.party:
             self.dealt[src] += effective
