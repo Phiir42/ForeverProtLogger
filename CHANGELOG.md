@@ -4,6 +4,10 @@
 
 - The panel can suggest recovering threat on your target when the game hides its ID. It pauses suggestions
   to switch enemies while it shows the recovery advice.
+- Between pulls in a dungeon the panel lists its mobs one per line, with what to do about each: Crusader and
+  Judgement, Exorcism, or caster. Before, the names ran together in three paragraphs.
+- Item tooltips start with a verdict in words, such as "Upgrade", "Downgrade (uncertain)" or "Upgrade, but worse on
+  Noxxion". A score inside its measured error is marked "(uncertain)" and no longer shows a ± figure.
 - Between dungeon pulls the panel shows which seal to open with for each pull size, such as "Seal before a pull:
   Crusader 1-4 and bosses, Fury 5+". Before, it named Seal of the Crusader only with an enemy targeted and left out
   bosses.
@@ -20,8 +24,16 @@
 
 ## 2026-12-23
 
+- The working rules are one page (`AGENTS.md`). A second agent reviews only changes that could lose recorded history,
+  write to live files in a new way, or change the objective or the foundations of the model (`REVIEW.md`).
+- Removed: the usage meter, the coordinator script, the review launcher, the pending jobs script, and the checks of
+  file size, complexity, described flags and changed tests.
+- The simulator studies moved from `tools/` to `research/`, with their answers on one page (`research/README.md`).
+  Their tests run on request, not with the routine tests. `cooldown_timing.py` was removed because
+  `cooldown_planner.py` answers the same question.
 - `python tools/restore_addon.py` puts back the last addon and tables from before an update and holds updates until
-  `--resume`. The service keeps the newest five copies.
+  `--resume`. The service keeps a copy before each update that changes the addon or how its tables are built, the
+  newest five.
 - The PC service checks an update with 17 tests of this PC's own setup instead of up to 421. GitHub still runs the
   whole suite before the service takes a commit.
 - The PCs install the `release` branch, so merging to master no longer updates them.
@@ -31,7 +43,6 @@
 - The aura advice for a pull size changes only when the new aura is better by more than the comparison's error. Before,
   two auras that were nearly equal could swap places from one table to the next. Each pull size is still decided on its own.
 - Build steps track source modules loaded at startup and ignore the publication lock when reusing results.
-- The review launcher recognises an unused Claude session when the meter shows 0% without a reset time.
 - `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.
 
 ## 2026-12-22

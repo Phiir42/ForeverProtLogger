@@ -2,8 +2,8 @@
 
 Compares tests/fixtures/benchmark/baseline.json with the same file at a base commit (the pull request's base, or the
 commit before a push). A score whose size grew past the benchmark's tolerance, or that was removed, must be named in
-the new baseline's "worse_because" table with the reason the worse number is the correct one; the reviewer checks
-that reason (REVIEW.md, failure 4). Only a reason added in this change counts. Scores that improve or stay within
+the new baseline's "worse_because" table with the reason the worse number is the correct one; docs/advice-rules.md
+states the rule. Only a reason added in this change counts. Scores that improve or stay within
 the tolerance need nothing.
 
     python tests/baseline_guard.py BASE_COMMIT

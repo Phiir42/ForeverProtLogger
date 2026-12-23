@@ -1,7 +1,7 @@
 # Repository standard
 
 The rules this repository follows for layout, linting, documents and generated files, with the source of each
-rule. [AGENTS.md](../AGENTS.md) covers writing style, review and handoff. The last section lists where the
+rule. [AGENTS.md](../AGENTS.md) covers how work is done and reported. The last section lists where the
 repository does not meet these rules yet.
 
 ## Layout
@@ -10,7 +10,10 @@ repository does not meet these rules yet.
   scripts a person or the refresh task runs, `model/` the model and simulators, which read no local data (only
   tracked files under `config/`) and have no command line except the stat-weight model's own (`model_modes.py`,
   which the [project brief](prompt.md) asks for; `tests/test_import_graph.py` checks both), `config/`
-  data that people edit, `tools/` PowerShell and shell scripts for the PC, `tests/` every test and fixture, `docs/` documents.
+  data that people edit, `tools/` scripts for the PC and for CI, `tests/` the tests and fixtures, `docs/` documents.
+- `research/` holds optional simulator studies with their own tests (`research/tests/`) and method pages. Nothing in
+  `pipeline/`, `model/` or the addon imports them, and routine tests don't run them. A new study goes there and names
+  the decision it could change.
 - The addon folder carries the addon's name and holds the `.toc`, the Lua files in load order and `Bindings.xml`.
   Addon projects that publish to CurseForge or Wago describe their package in `.pkgmeta` and build it with the
   [BigWigs packager](https://github.com/BigWigsMods/packager). This addon is private and installed by
@@ -24,13 +27,9 @@ repository does not meet these rules yet.
   ([Real Python, project layout](https://realpython.com/ref/best-practices/project-layout/)). It is not followed
   here because every worktree shares one virtual environment, and an editable install would point all of them
   and the refresh task at one checkout.
-- A script in `pipeline/` has a module docstring that says what it reads and writes, and every command-line flag
-  of a script in `pipeline/` or `model/` has a line in a [PC tools](pc-tools.md) page under `docs/tools/`, in the
-  section whose heading names the script (`tests/test_docs_flags.py` checks this).
-- Split Lua and Python files by responsibility before they exceed 1,000 lines. Functions in both languages
-  have a 100-line limit, including anonymous callbacks. `tests/test_size_limits.py` checks both limits.
-- Ruff reports functions above 20 branches. Radon includes boolean operators and reports complexity above 25
-  or the existing allowance in `tests/test_complexity.py`. Both are advisory. Keep the file and function size tests.
+- A script in `pipeline/` has a module docstring that says what it reads and writes, and explains its flags in
+  `--help`. The [PC tools](pc-tools.md) pages describe the scripts a person runs.
+- Split a file or function when it does more than one job. No test enforces a size.
 - `mypy` checks `pipeline/` and `model/` in CI, as on Linux and as on Windows (`[tool.mypy]` in `pyproject.toml`).
   It checks function bodies by default. The first override requires complete signatures. The second lists
   modules where mypy still skips unannotated bodies. Remove a module from that list when both platforms
@@ -53,7 +52,7 @@ repository does not meet these rules yet.
   `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
   `requirements.lock` pins those ranges to exact versions with hashes for every supported Python
   (`uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock`);
-  CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage, radon and mypy the same way.
+  CI and the PC install from it with `--require-hashes`. `requirements-dev.lock` pins ruff, coverage and mypy the same way.
 - The [test workflow](../.github/workflows/tests.yml) has one Ubuntu job (Python 3.11) that blocks a merge: Ruff, mypy
   for both platforms when Python changed, Luacheck when Lua changed, then the tests, a few modules at a time on every
   core. [Path rules](../tools/changed_parts.py) choose them. Markdown alone runs the documentation, version, facts and
@@ -62,20 +61,17 @@ repository does not meet these rules yet.
   the full suite.
 - A Windows job blocks the merge as well when the change touches the PC service, code that starts or ends processes or
   replaces files, PowerShell, the locked packages, a workflow, or a test of those. It runs only their tests
-  ([list](../tools/changed_parts.py), [runner](../.github/windows_tests.py)), the Git integration classes in a second
-  process beside the rest. They may change neither the checkout's `inputs/` nor a stand-in game folder where the
-  settings lead. Changes under `.github/` require fresh checks on master.
+  ([list](../tools/changed_parts.py), [runner](../.github/windows_tests.py)). They may change neither the checkout's
+  `inputs/` nor a stand-in game folder where the settings lead. Changes under `.github/` require fresh checks on master.
 - After merge the [gate](../tools/ci_gate.py) checks for a successful PR workflow from this repository with
   the same parents, tree and required jobs. Direct pushes, different bases, workflow or verification changes
   and missing evidence run fresh checks. The PC service still requires a successful master gate and local checks.
 - Run [diagnostics](../.github/workflows/diagnostics.yml) manually on a development branch for Python 3.13
   on Ubuntu and Windows and the Python 3.11 coverage report. Its 82% floor applies to that report only.
-  Use a branch commit away from an installation in progress because the PC service checks all jobs on a commit.
 - Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,
   configured in `.luacheckrc` for Lua 5.1 with the client calls the addon reads and the globals it defines. Run
   `luacheck addon` from the root. A new client call or addon global is added to `.luacheckrc` in the change that
   introduces it.
-- Follow [AGENTS.md](../AGENTS.md) for review, merge and ordinary prose changes.
 - Unused code is deleted, not commented out or kept for later. Git keeps it.
 
 ## Documents
@@ -96,10 +92,11 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `config/facts.yaml`, `docs/facts.md` | The register of current game facts, with confidence, evidence and what would change each; the page is generated from the register. |
 | `docs/findings.md`, `docs/parser-validation.md` | Client observations and current measurements. |
 | `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. Older pages are in the archive. |
-| `workflow/COORDINATOR.md` | Coordinating workers, pauses and audits. |
+| `REVIEW.md` | Which changes need an independent review, and what it looks for. |
+| `research/README.md` | The studies, their answers and how to run them. |
 | `docs/advice-rules.md` | Rules for evidence, advice, scores and sources, and the accuracy benchmark. |
 | `docs/addon-rules.md` | Rules for the addon and its versions. |
-| `workflow/PC.md` | Where work runs, keeping tests away from live files, holds, usage readings and the PC pause. |
+| `workflow/PC.md` | Releasing and restoring, where work runs, and keeping tests away from live files. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 

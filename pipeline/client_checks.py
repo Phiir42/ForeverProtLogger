@@ -74,7 +74,7 @@ def addon_label(version, build):
 
 def version_loaded(sessions, version):
     """Whether the game has loaded the addon version (any of its builds), for the rule that a change to the addon's
-    Lua joins the version on master until that version has been loaded in game (AGENTS.md, "Project checks")."""
+    Lua joins the version on master until that version has been loaded in game (docs/addon-rules.md)."""
     if not version:
         return "The installed addon has no version, so whether it was loaded in game is unknown."
     first = next((s for s in sessions if s.get("version") == version), None)

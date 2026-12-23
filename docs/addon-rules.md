@@ -22,7 +22,7 @@ changing one.
   refuses in combat (secret values), so an addon change is unverified until a self-check or a save shows it.
 - Lua that changes live advice, score display or combat cues ships with a regression test that runs the changed
   behaviour. Lua that changes what the addon records is checked against the pipeline's readers (`test_addon_records.py`,
-  `test_fpl_export.py`, the self-check tests); `tools/changed_parts.py` names those files.
+  `test_fpl_export.py`, the self-check tests).
 
 ## Versions
 

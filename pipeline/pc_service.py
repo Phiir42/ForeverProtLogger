@@ -701,6 +701,8 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
         if tables:
             stop_watcher()
+        if tables or any(name.startswith("addon/") for name in changed):
+            keep_working(dest, state, head)
         outcome = apply_update(head, target, report, changed)
         record_outcome(state, target, outcome, report, tables)
         if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
@@ -717,6 +719,17 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
         raise ServiceCodeChanged(f"{git('rev-parse', '--short', 'HEAD').stdout.strip()} changed the service's code")
 
 
+def keep_working(dest: Path, state: UpdateState, head: str) -> None:
+    """Keep the installed addon and tables of commit head for tools/restore_addon.py. Not while a restored copy is
+    installed, and not after a failed deploy, which can leave a mixture of two builds."""
+    if table_install.hold_file().exists() or "deploy_failed" in state:
+        return
+    try:
+        table_install.keep_addon(dest, head[:12])
+    except OSError as exc:
+        note(f"Cannot keep a copy of the installed addon: {exc}")
+
+
 def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
     """Run deploy.ps1 when the installed addon differs from the checkout's, and say so in report, service.log and
     the game's health table."""
@@ -724,11 +737,6 @@ def deploy_if_needed(dest: Path, state: UpdateState, report: list[str]) -> None:
         return
     differ = addon_differs(dest)
     if differ:
-        try:
-            if "deploy_failed" not in state:        # a failed deploy can leave a mixture of two builds
-                table_install.keep_addon(dest)
-        except OSError as exc:
-            note(f"Cannot keep a copy of the installed addon: {exc}")
         ok, tail = deploy(dest)
         still = addon_differs(dest) if ok else differ
         if ok and still:

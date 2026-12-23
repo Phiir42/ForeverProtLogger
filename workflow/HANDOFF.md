@@ -6,45 +6,6 @@ Use this file when another agent needs to resume unfinished work. Include the
 objective, branch or worktree, commit, and any uncommitted paths. Record what
 was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
-See the [shared instructions](../AGENTS.md) for review and test conventions.
-
-## Evaluate the review rules after ten substantial pull requests
-
-REVIEW.md ("Cases to cover", "What the reviewer does") aim at fewer review rounds. When
-ten qualifying pull requests have merged, or Chris asks, compare them with the baseline from their GitHub
-pages. Authors record nothing for this. Qualifying: full route, opened after these rules merged, and either 200 changed
-lines of Python, Lua, shell, PowerShell or YAML, or new saved state, live advice or an unattended step.
-
-| Measure | Baseline | Aim |
-| --- | --- | --- |
-| Reviews for each pull request | median 2, mean 3.1 (25 pull requests, 401 to 474) | mean of 2 or less |
-| First posted review to merge | median 33 minutes (24 merged of those) | 20 minutes or less |
-| Later failures caused by a commit made after the first review | 15 of 37 (470, 473, 474 and five reviews of 475) | at most 2 in total |
-| Other later failures with a cause already reported | 17 of 37 (same four) | at most 2 in total |
-| Confirmed defects within 14 days of merge | not measured; count the 25 the same way | no increase |
-
-Take origins and run times from the posted reports. List waiting for Chris and blocked checks separately. The four pull
-requests were chosen because they went badly, and ten is a small sample, so only a large difference means anything.
-Fewer failures found counts as better only if defects after merge don't rise. Tell Chris earlier if two of the first
-five need five or more reviews. Then keep, shorten or drop the rules and remove this entry.
-
-At the same time, check whether running review beside the desktop checks (REVIEW.md, "When to request review") saved
-time. Use the qualifying pull requests opened after that rule merged.
-
-| Measure | Baseline | Expected | Existing record |
-| --- | --- | --- | --- |
-| Assignment to merge | median 80 minutes, 63 without recorded waits (16 assignments, 18 to 22 December) | about 10 minutes less on average | Chris's message and the merge time |
-| Score comparison that ended before the first review began | 3 of the 3 checked (474, 476, 483) | at most 2 in 10 | file times in `inputs/local-comparisons/`, run times in the posted report |
-| Waits of over 10 minutes for another thread's desktop work | 4 of 16 (11, 19, 27 and 78 minutes) | none without a hold | thread messages |
-| Score comparisons and full suites for each pull request | not measured | no large rise | output folders and the pull request |
-
-The first row is elapsed time and decides the question. It also moves with the size of the change and the number of
-review rounds, so compare pull requests that needed the same number of rounds. The last row shows added computation:
-checks stopped or repeated because a review failed cost the PC time and save none. If repeats rise and elapsed time
-doesn't fall, tell Chris and propose running the score comparison after a clean review instead.
-
-AGENTS.md ("Scope and stopping") gained size and review-round limits on 23 December, so count later pull requests
-apart.
 
 ## Worn slots the game can't name, 22 December 2026
 
@@ -133,7 +94,7 @@ identity (`item_effects.parse`) instead of text.
 
 Whether a pack is within 20 yards of a cast before the pull without aggro first rests on 3 Sunken Temple casts.
 Review suggestions left: once the seal is up, the Holy Wrath line does not reserve the opening Judgement's mana;
-`tools/holy_wrath_casts.py` does not count SPELL_MISSED, so "no miss" in parser validation needs that count. The Holy Wrath, Exorcism and Turn Undead checks type enemies by creature ID
+`research/holy_wrath_casts.py` does not count SPELL_MISSED, so "no miss" in parser validation needs that count. The Holy Wrath, Exorcism and Turn Undead checks type enemies by creature ID
 (`live_encounters.typed_cases`); a band whose pulls have no listed Undead or Demon still assumes every enemy is
 eligible, and outdoor creatures are not in `config/creature_types.txt`.
 
@@ -149,7 +110,7 @@ eligible, and outdoor creatures are not in `config/creature_types.txt`.
   no place, no spell, other type or added; `exorcism_answer`); the first instance run after it ships settles the
   cause. With the typed checks (PR 438), Exorcism's place on the Sunken Temple inputs is decided on the pulls with a
   logged Undead or Demon.
-- Dungeon card. The tips window (`DungeonCard.lua`, `/fpl card`) and the `undead_order`/`exorcism_answer` reads are
+- Dungeon card. The panel now lists the tips one mob per line (PR 513), which covers that part. The separate tips window (`DungeonCard.lua`, `/fpl card`) and the `undead_order`/`exorcism_answer` reads are
   built and tested on 43bcc4b (62 tests in test_dungeon_tips, test_load_order, test_rotation_frame pass, luacheck
   clean) but not pushed: apply `/mnt/project-files/dungeon-card/dungeon-card-on-43bcc4b.patch` (one commit) on
   master (PR 438 has merged), resolve `undeadOrder` in RotationAdvice.lua, and open it as its own PR under the
@@ -215,7 +176,7 @@ State on 19 December 2026, 22:30Z:
 ## Chained Essence of Eranikus, 19 December 2026
 
 The trinket's cloud is checked against a group member's three uses in the Sunken Temple log (facts
-`item.chained_essence_cloud`, `tools/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
+`item.chained_essence_cloud`, `research/cloud_check.py`). "Twice as much damage to Trolls" counts on the share of a
 profile's attackers listed in `config/creature_races.txt`, written from creature models by
 `pipeline/creature_races_build.py` (422 creatures). The model rule matches the four creatures the log shows in a
 cloud; undead trolls such as Ogom and Unliving Atal'ai were never in one, so whether Forever doubles damage on them is
@@ -358,7 +319,6 @@ Open, in order:
 2. Stop `Workarounds.lua`'s per-pull reads only once the register lists, from saves, which fields are plain in
    combat and in instances (Chris, 17 December).
 3. Add the remaining game constants to the register (about 100 to 150 in all).
-4. Repeat-bug audit when assigned by Chris ([REVIEW.md](../REVIEW.md)).
 
 ## Verification
 
@@ -377,8 +337,6 @@ drift. These items remain open:
 
 - Typing: `check_untyped_defs` is on by default (`pyproject.toml`); the second mypy override still lists the
   modules where it is off. Remove a module from that list when both platforms pass.
-- Complexity: radon grade D fell from 157 functions to 50 overnight on 17 December; sixteen remain above 25, each
-  with its maximum in `tests/test_complexity.py`, which runs on pull requests.
 - The service installs and uninstalls pip packages in the `.venv` that every worktree shares.
 - `tools/deploy.ps1` is tested under pwsh 7; the service runs it with Windows PowerShell 5.1.
 - `pipeline/healer_observations.py` names other players' GUIDs (game data, kept so the healer fit works).
