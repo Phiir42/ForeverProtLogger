@@ -4,7 +4,6 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
-import re
 import shutil
 import tempfile
 
@@ -143,22 +142,21 @@ def kept_addons() -> list[Path]:
     return sorted((locations.WORK / "kept-addons").glob("[!.]*"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
 
 
-def keep_addon(dest: Path) -> None:
-    """Copy the installed addon with its tables before an update replaces it: one copy for each build, the newest KEPT of
-    them. OSError when it can't be copied."""
+def keep_addon(dest: Path, name: str) -> None:
+    """Copy the installed addon with its tables as inputs/auto/kept-addons/<name>, in place of an earlier copy of that name.
+    The newest KEPT copies stay. OSError when it can't be copied."""
     toc = dest / "ForeverProtLogger.toc"
     if not toc.is_file():
         return
     text = toc.read_text(encoding="utf-8-sig")
-    build = re.search(r"(?m)^## X-Build: *([0-9a-z-]+)", text)
-    kept = locations.WORK / "kept-addons" / (build[1] if build else "unknown")
+    kept = locations.WORK / "kept-addons" / name
     kept.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=kept.parent, prefix=".") as folder:
         copy = Path(folder) / "addon"
         copy.mkdir()
-        for name in (*toc_files(text), "Bindings.xml", toc.name):
-            if (dest / name).is_file():
-                shutil.copyfile(dest / name, copy / name)
+        for file in (*toc_files(text), "Bindings.xml", toc.name):
+            if (dest / file).is_file():
+                shutil.copyfile(dest / file, copy / file)
         if kept.exists():
             shutil.rmtree(kept)
         os.replace(copy, kept)

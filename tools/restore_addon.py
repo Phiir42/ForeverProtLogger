@@ -1,12 +1,12 @@
 """Put back an earlier copy of the installed addon with its tables, and keep updates away from it.
 
-    python tools/restore_addon.py             the newest kept copy of another build than the installed one
+    python tools/restore_addon.py             the newest kept copy that differs from what is installed
     python tools/restore_addon.py --list      the kept copies
     python tools/restore_addon.py --copy NAME a copy from that list
     python tools/restore_addon.py --resume    install the current addon and tables, and allow updates again
 
-The PC service keeps a copy before each addon update. Your saves and histories stay as they are, and builds go on. The
-next /reload loads what was put back. Run it from the main checkout."""
+The PC service keeps a copy before each update that changes the addon or how its tables are built. Your saves and
+histories stay as they are, and builds go on. The next /reload loads what was put back. Run it from the main checkout."""
 import argparse
 import datetime as dt
 from pathlib import Path
@@ -14,9 +14,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pipeline import pc_service, table_install
+from pipeline import pc_service, service_health, table_install
 
 TOC = "ForeverProtLogger.toc"
+
+
+def differs(copy: Path, dest: Path) -> bool:
+    """Whether the addon or its tables differ. The service rewrites its own status table all the time."""
+    return any(p.name != service_health.FILE and not table_install.same(p, dest / p.name) for p in copy.iterdir())
 
 
 def restore(copy: Path, dest: Path) -> None:
@@ -43,6 +48,8 @@ def main() -> int:
     dest = table_install.addon_dir(pc_service.saved_variables())
     kept = table_install.kept_addons()
     if args.list:
+        if not kept:
+            print("No copies are kept yet. The service keeps the first one before the next update of the addon or the builds.")
         for copy in kept:
             print(f"{copy.name}  kept {dt.datetime.fromtimestamp(copy.stat().st_mtime):%Y-%m-%d %H:%M}")
         return 0
@@ -52,9 +59,9 @@ def main() -> int:
             ok, said = pc_service.deploy(dest)
         print("Installed the current addon and tables. /reload loads them." if ok else f"deploy.ps1 failed: {said}")
         return 0 if ok else 1
-    found = [c for c in kept if (c.name == args.copy if args.copy else not table_install.same(c / TOC, dest / TOC))]
+    found = [c for c in kept if (c.name == args.copy if args.copy else differs(c, dest))]
     if not found:
-        print("No such kept copy. --list shows them." if args.copy else "No copy of another build is kept.")
+        print("No such kept copy. --list shows them." if args.copy else "No kept copy differs from the installed addon.")
         return 1
     try:
         with table_install.changing_addon():
