@@ -90,6 +90,9 @@ are added up, and when the visit is played in full.
 
 ## Reading the report
 
+The report starts with one sentence for each cooldown. The fitted rule alone decides it, because the best of nine ways on
+the same visits looks better than it is. Another way that beat the habit is only named.
+
 Visits carry the UTC date of their first pull, as the exports do. Survival cost is in pools of the group healer's mana
 (`survival_cost.py`): the healer's work, your lowest health, the damage the rest of the group takes, and two pools for a
 death. Every change is a mean per visit against the habit with two standard errors over the visits. It leaves out the

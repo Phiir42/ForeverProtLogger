@@ -130,6 +130,43 @@ def _by_kind(ways, labels, kinds, name):
     return _table(head, rows)
 
 
+def spend_text(limits, signal):
+    """When a rule with a limit for each band of attackers spends, in words."""
+    if signal == "attackers":
+        limit, = limits
+        return "never" if limit is None else f"when {limit} or more enemies attack you"
+    if len(set(limits)) == 1:
+        limit = limits[0]
+        return ("never" if limit is None else "as soon as it is ready" if limit >= 1 else
+                f"when your {signal} is under {limit:.0%}")
+    parts = ("not at all" if limit is None else "at once" if limit >= 1 else f"under {limit:.0%}" for limit in limits)
+    return f"by your {signal}, " + ", ".join(
+        f"{part} with {band}" for part, band in zip(parts, ("one attacker", "2-4", "5 or more"), strict=True))
+
+
+def advice(name, found):
+    """One cooldown in plain words. The rule fitted on earlier visits decides. The best of the other ways on the same
+    visits looks better than it is, so a way that beat the habit is only named."""
+    ways = found["ways"]
+    row = ways["fitted"]
+    saved = f"{change(row['change']['survival'], scale=-1)} pools a visit"
+    threat = f"threat {change(row['change']['threat'], 0)}"
+    found_out = {"better survival": "saved survival cost", "worse survival": "cost survival",
+                 "survival tied, more threat": "was as safe as the habit and made more threat",
+                 "survival tied, less threat": "was as safe as the habit and lost threat"}.get(
+                     verdict(row, "fitted"), "changed nothing beyond the error")
+    if row["better"]:
+        how = spend_text(found["next"]["fitted"]["limits"], found["signal"])
+        return f"{name}: spend it {how}. The fitted rule {found_out} ({saved}, {threat})."
+    text = f"{name}: keep the habit. The fitted rule {found_out} ({saved}, {threat})."
+    others = [way for way in WAYS if way not in ("habit", "never", "fitted", "route known", "hindsight")
+              and way in ways and ways[way]["better"]]
+    if others:
+        named = ", ".join(f'"{way}"' for way in others)
+        text += f" On the same visits {named} beat the habit, but picked afterwards, so test that on new visits first."
+    return text
+
+
 def _answer(doc):
     yield "## Answer"
     yield ""
@@ -156,6 +193,9 @@ def _answer(doc):
         yield "No scored visit has an earlier visit to learn from, so there is no fitted rule."
         yield ""
         return
+    if len(doc["visits"]) > 1:
+        yield from (f"- {advice(name, found)}" for name, found in doc["cooldowns"].items() if "fitted" in found["ways"])
+        yield ""
     yield from _table(["Cooldown", "Reads", "Limits for the next visit", "Survival cost saved", "Cost", "Of hindsight",
                        "Threat", "Uses", "Fitted rule against the habit"], rows)
 

@@ -160,6 +160,8 @@ class Evaluation(unittest.TestCase):
     def test_the_report_shows_every_way_and_every_limit(self):
         text = cr.report(json.loads(json.dumps(self.doc)))
         self.assertIn("2 recorded visits near level", text)
+        self.assertEqual([line.split(":")[0] for line in text.split("\n") if ": keep the habit." in line or
+                          ": spend it " in line], [f"- {name}" for name in NAMES])
         for name in NAMES:
             section = text.split(f"## {name}\n")[1].split("\n## ")[0]
             for way in ("habit", "never", "on cooldown", "fitted", "route known", "hindsight"):
@@ -206,6 +208,29 @@ class Words(unittest.TestCase):
         self.assertEqual(cr.verdict(row(-0.1, 0.1), "cue"), "no difference beyond the error")
         self.assertEqual(cr.change((-0.5, 0.125), scale=-1), "+0.50 ± 0.25")
 
+
+    def test_the_advice_follows_the_fitted_rule_and_only_names_the_others(self):
+        def row(cost, error, threat=0.0, **verdict):
+            return dict(change=dict(survival=(cost, error), threat=(threat, 1.0)), better=False, worse=False, **verdict)
+        better = {"better": True}
+        found = dict(signal="health", next=dict(fitted=dict(limits=(0.6, None, 2.0))),
+                     ways={"habit": row(0, 0), "fitted": {**row(-1.0, 0.1), **better}, "cue": row(0, 0)})
+        self.assertEqual(cr.advice("X", found), "X: spend it by your health, under 60% with one attacker, not at all with "
+                         "2-4, at once with 5 or more. The fitted rule saved survival cost (+1.00 ± 0.20 pools a visit, "
+                         "threat +0 ± 2).")
+        found["ways"]["fitted"] = {**row(-0.1, 0.1, 500.0), **better}
+        self.assertIn("was as safe as the habit and made more threat (+0.10 ± 0.20 pools a visit, threat +500 ± 2)",
+                      cr.advice("X", found))
+        found["ways"].update(fitted=row(-0.1, 0.1), hindsight={**row(-9, 0.1), **better})
+        self.assertNotIn("beat the habit", cr.advice("X", found))
+        found["ways"]["cue"] = {**row(-2.0, 0.1), **better}
+        self.assertRegex(cr.advice("X", found), '^X: keep the habit. .* nothing beyond the error .* "cue" beat the habit, but')
+        found["ways"]["fitted"] = {**row(1.0, 0.1), "worse": True}
+        self.assertIn("X: keep the habit. The fitted rule cost survival (-1.00", cr.advice("X", found))
+        for limits, signal, words in (((None,) * 3, "mana", "never"), ((0.3,) * 3, "mana", "when your mana is under 30%"),
+                                      ((2.0,) * 3, "health", "as soon as it is ready"), ((None,), "attackers", "never"),
+                                      ((3,), "attackers", "when 3 or more enemies attack you")):
+            self.assertEqual(cr.spend_text(limits, signal), words)
 
     def test_a_measure_the_log_lacks_leaves_a_dash(self):
         self.assertEqual(cr._accuracy_row(dict(pulls=1, taken_log=0, taken=0.0, deaths=0.0))[1:5], ["-"] * 4)
