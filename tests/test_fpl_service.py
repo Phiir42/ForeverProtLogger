@@ -622,8 +622,9 @@ class WatcherRestarts(unittest.TestCase):
         start.assert_not_called()
 
     def test_start_runs_the_watcher_and_stop_ends_it(self):
-        # A stand-in fpl_refresh.py that runs until it is stopped; the pid file and service.log record it.
-        with tempfile.TemporaryDirectory() as folder:
+        # A stand-in fpl_refresh.py that runs until it is stopped; the pid file and service.log record it. On Windows
+        # stop() waits for the venv's python.exe, and the interpreter that it started can hold watcher.log a moment longer.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root, work = Path(folder) / "pc", Path(folder) / "pc" / "inputs" / "auto"
             (root / "pipeline").mkdir(parents=True)
             work.mkdir(parents=True)
