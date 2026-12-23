@@ -32,6 +32,7 @@ from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from model import model_modes
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from pipeline import rotation_cumulative
@@ -45,7 +46,7 @@ def main():
     parser.add_argument("--sv", type=Path, help="SavedVariables holding the template's snapshot")
     parser.add_argument("--logs", type=Path, nargs="+", required=True, help="Combat logs to replay")
     parser.add_argument("--zones", help="Comma-separated zones (default: the dungeon history's)")
-    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json")
     parser.add_argument("--runs", type=int, default=200, help="Trials per pull")
     parser.add_argument("--min-group", type=int, default=MIN_GROUP)
     parser.add_argument("--rows", type=Path, required=True, help="JSON file for the rows (sim_errors.py --rows)")

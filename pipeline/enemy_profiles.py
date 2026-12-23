@@ -10,12 +10,12 @@ a second. Measurements are in docs/parser-validation.md.
 """
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline.enemy_observations import refresh
 
 
 if __name__ == "__main__":
-    from pathlib import Path
     from pipeline import fpl_common
-    result = refresh(fpl_common.load_constants(), Path(fpl_common.REPO) / "inputs" / "auto")
+    result = refresh(fpl_common.load_constants(), locations.WORK)
     print(f"{len(result['kinds'])} enemy kinds written to inputs/auto/enemy-kinds.md" if result
           else "No enemy swings found")

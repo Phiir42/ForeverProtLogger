@@ -24,6 +24,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+from pipeline import locations
 from pipeline import replay_experiment as rx
 from pipeline import run_trials as rt
 from pipeline import talent_planning as tp
@@ -36,7 +37,7 @@ STAMINA = "Stamina"
 # the survival cost on the two runs of 14 and 16 December (archive validation/2026-12-16.md, "Talent builds over
 # whole runs").
 RUNS = 20
-WORK = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+WORK = locations.WORK
 # The refresh's check of a new talent search against the kept plan (advice_data.checked_plan): the newest logs near
 # your level and trials per run, a judgement to keep the step within its time (about a minute per log on the PC).
 CHECK_LOGS = 3

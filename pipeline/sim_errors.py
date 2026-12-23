@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from model import model_modes
@@ -29,7 +30,7 @@ def main():
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay; its rows go to the --rows file")
     parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export")
     parser.add_argument("--runs", type=int, default=200, help="Trials per pull")
-    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json",
                         help="Dungeon history that names the dual wielding enemies")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
                         help="With --inputs, the JSON file to write. Without it, the row files to report on")

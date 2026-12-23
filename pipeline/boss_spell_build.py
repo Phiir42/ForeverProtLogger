@@ -5,6 +5,7 @@ import argparse
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import boss_spells as bs
 from pipeline.boss_spell_model import refresh_files, write
 
@@ -12,9 +13,9 @@ from pipeline.boss_spell_model import refresh_files, write
 def main(argv=None):
     p = argparse.ArgumentParser(description="Write the boss spell catalog.")
     p.add_argument("--scan-file", default=str(bs.SCAN), help="creature spell scan from boss_spell_scan.py")
-    p.add_argument("--levels", default=str(bs.ROOT / "inputs" / "auto" / "enemy-scan.json"),
+    p.add_argument("--levels", default=str(locations.WORK / "enemy-scan.json"),
                    help="enemy_profiles scan with each creature's level")
-    p.add_argument("--history", default=str(bs.ROOT / "inputs" / "auto" / "dungeon-history.json"),
+    p.add_argument("--history", default=str(locations.WORK / "dungeon-history.json"),
                    help="dungeon history with the recorded bosses")
     p.add_argument("--refresh", action="store_true",
                    help="apply the scan to the committed catalog without the classic sources (writes "

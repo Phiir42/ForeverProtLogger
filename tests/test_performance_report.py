@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
+from pipeline import fpl_sv
 from pipeline import performance_report as report
 from pipeline import performance_trials as trials
 from model.cast_replay import Action, RotationRules, replay
@@ -157,14 +158,14 @@ class PerformanceReport(unittest.TestCase):
                          per_pull=[self.saved, dict(start="12:03", skip="fragment")])
 
     def test_target_readings_are_bounded_and_missing_is_unknown(self):
-        pull = dict(start=report.gear.fpl_sv.epoch_of(self.saved["start"]) - 1,
+        pull = dict(start=fpl_sv.epoch_of(self.saved["start"]) - 1,
                     threat=dict(samples="0 0 0 0 0 100 1;1 1 3 100 100 40 1;2 - 1;3 0 1 55 60 235 2;"
                                         "4 1 3 100 100 ? 2;6 0 1 50 50 245 2"))
         self.assertEqual(report.tanking_samples(self.saved, {1: pull}), (1, 2))
         self.assertEqual(report.tanking_samples(self.saved, {}), (0, 0))
 
     def test_losses_require_same_selection_and_unbroken_numeric_readings(self):
-        pull = dict(start=report.gear.fpl_sv.epoch_of(self.saved["start"]),
+        pull = dict(start=fpl_sv.epoch_of(self.saved["start"]),
                     threat=dict(samples="0 1 3 100 100 100 1;0.5 0 1 80 80 120 1;1 1 3 100 100 140 1;"
                                         "1.5 0 1 80 80 150 2;2 1 3 100 100 180 2;2.5 - 2;3 0 1 0 0 0 2;"
                                         "3.5 1 3 100 100 0 2;4 0 1 0 0 0 2"))

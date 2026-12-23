@@ -9,13 +9,16 @@ game elsewhere, or with more than one account, writes the paths it needs to conf
       forever_root: "D:/Games/World of Warcraft/_forever_"
       saved_variables: "D:/Games/World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua"
 
-This module imports nothing from the checkout, so the service and every script can use it."""
+This module imports only locations.py from the checkout, so the service and every script can use it."""
+import json
 from pathlib import Path
 
 import yaml
 
+from pipeline import locations
+
 CONFIG = Path(__file__).resolve().parent.parent / "config"
-LOCAL = CONFIG / "local.yaml"
+LOCAL = locations.LOCAL
 SV_NAME = "ForeverProtLogger.lua"
 
 
@@ -26,6 +29,13 @@ def local_settings(path: Path = LOCAL) -> dict:
             return yaml.safe_load(fh) or {}
     except FileNotFoundError:
         return {}
+
+
+def workers() -> int | None:
+    """This PC's limit on worker processes, `compute: {workers: 4}` in config/local.yaml, or None without one."""
+    compute = local_settings(LOCAL).get("compute")
+    count = compute.get("workers") if isinstance(compute, dict) else None
+    return count if type(count) is int and count >= 1 else None
 
 
 def saved_variables_file(root: Path, character: dict | None = None) -> Path:
@@ -42,6 +52,26 @@ def saved_variables_file(root: Path, character: dict | None = None) -> Path:
         own = [p for p in found if any(p.parent.parent.glob(pattern))]
         found = own or found
     return max(found, key=lambda p: p.stat().st_mtime_ns)
+
+
+def configured(local: Path | None = None) -> dict:
+    """config/constants.yaml with local.yaml (this PC's unless given) over it and the game paths filled in: what every process
+    uses. The paths of this PC's installation are the ones in its record (destinations.py), so an edit of the paths in
+    local.yaml can't lead a running installation elsewhere or stop it."""
+    settings = local_settings(local or LOCAL)
+    if local is None:
+        record = locations.record_path(locations.HOME)
+        try:
+            recorded = json.loads(record.read_text(encoding="utf-8-sig"))
+            if not isinstance(recorded, dict) or not isinstance(recorded.get("paths"), dict):
+                raise ValueError("missing or invalid paths")
+            settings = {**settings, "paths": recorded["paths"]}
+        except FileNotFoundError:
+            if locations.there(locations.CODE / locations.HOME_FILE):
+                raise
+        except (ValueError, TypeError) as exc:      # local.yaml may name another folder than the installation was set up for
+            raise OSError(f"{record} is damaged ({exc}). Run tools/install-refresh-task.ps1 again.") from exc
+    return complete(yaml.safe_load((CONFIG / "constants.yaml").read_text(encoding="utf-8")), settings)
 
 
 def complete(consts: dict, local: dict | None = None) -> dict:

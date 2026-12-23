@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from model import model_modes
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 # The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
@@ -41,7 +42,7 @@ def add_arguments(parser, runs_help):
     parser.add_argument("--template", type=Path, help="With --logs: an export whose snapshot is whole")
     parser.add_argument("--logs", type=Path, nargs="+", help="Combat logs to replay with their COMBATANT_INFO sheets")
     parser.add_argument("--runs", type=int, default=20, help=runs_help)
-    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json",
                         help="The dungeon history the replays read enemy profiles from")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
                         help="With --inputs or --logs, the JSON file to write. Otherwise the row files to report on")

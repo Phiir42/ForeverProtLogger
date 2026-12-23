@@ -6,7 +6,7 @@ of worker processes, and the results come back in the order the calls and seeds 
 the same lists as before. The pool uses spawn on every platform (the PC is Windows, and the refresh runs other
 steps in threads, where fork is unsafe), is made once per process and is reused.
 
-FPL_SIM_WORKERS sets the number of workers; 1 runs everything in this process.
+FPL_SIM_WORKERS, or else `compute: {workers: 4}` in config/local.yaml, sets the number of workers; 1 runs everything in this process.
 """
 import atexit
 import math
@@ -15,6 +15,7 @@ import os
 from concurrent.futures import ProcessPoolExecutor
 
 from model import pull_sim as ps
+from pipeline import game_paths
 
 # A batch with fewer runs than this stays in this process: sending it costs more than it saves.
 MIN_PARALLEL_RUNS = 40
@@ -25,11 +26,11 @@ _pool: ProcessPoolExecutor | None = None
 
 
 def workers() -> int:
-    """Worker processes: FPL_SIM_WORKERS, else one fewer than the CPUs, at most 8."""
+    """Worker processes: FPL_SIM_WORKERS, else config/local.yaml's limit, else one fewer than the CPUs, at most 8."""
     env = os.environ.get("FPL_SIM_WORKERS")
     if env:
         return max(1, int(env))
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
+    return game_paths.workers() or max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
 def _get_pool(n: int) -> ProcessPoolExecutor:

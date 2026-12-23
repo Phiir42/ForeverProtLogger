@@ -14,7 +14,7 @@ from pipeline import rotation_data as rd
 from pipeline import recorded_casts as rr
 from pipeline import rotation_report as report
 from pipeline.generated import lua
-from pipeline import fpl_common
+from pipeline import fpl_common, locations
 from pipeline import event_replays as er
 from test_model_modes import inputs_file, m
 
@@ -442,8 +442,8 @@ class RotationComparison(unittest.TestCase):
             self.assertIs(local_data.matching_save(files, wanted, "A", files.get), files[second])
 
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
-        current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
-        reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
+        current = locations.INPUTS / "fpl_rotation_level48_zulfarrak.json"
+        reference = locations.INPUTS / "fpl_inputs_zulfarrak_2026-12-09.json"
         c = fpl_common.load_constants()
         if not (current.is_file() and reference.is_file()):
             self.skipTest("Local Zul'Farrak exports required")
