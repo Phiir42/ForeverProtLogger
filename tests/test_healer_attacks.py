@@ -1,0 +1,332 @@
+"""tools/healer_attacks.py on made-up log lines and tools/healer_attack_fits.py on made-up swings."""
+from collections import Counter
+import contextlib
+import io
+import math
+from pathlib import Path
+import tempfile
+import unittest
+
+import checkout_paths  # noqa: F401
+import numpy as np
+
+from pipeline import combatlog_lines
+from tools import healer_attack_fits as fits
+from tools import healer_attacks as ha
+
+ME, HEALER, OTHER = "Player-1-Tank", "Player-1-Priest", "Player-1-Mage"
+A, B, C = (f"Creature-0-1-2-3-17-{k}" for k in ("AA", "BB", "CC"))
+FLAGS = {ME: "0x511", HEALER: "0x512", OTHER: "0x514", A: "0xa48", B: "0xa48", C: "0xa28"}
+
+
+def line(t, text):
+    t = round(t * 1000)
+    clock = f"{20 + t // 3600000}:{t // 60000 % 60:02d}:{t // 1000 % 60:02d}.{t % 1000:03d}"
+    return f"12/9/2026 {clock}-5  {text}"
+
+
+def unit(who):
+    return f'{who},"Hidden name",{FLAGS[who]},0x0'
+
+
+def advanced(who, hp=1000, power="1"):
+    return f"{who},0000000000000000,{hp},1000,50,0,800,0,0,0,{power},100,100,0,1.0,2.0,3,1.0,45"
+
+
+def event(t, name, src, dst, fields=""):
+    return line(t, f"{name},{unit(src)},{unit(dst)},{fields}")
+
+
+def zone(t, place, name="Maraudon"):
+    return line(t, f'ZONE_CHANGE,{place},"{name}",1')
+
+
+def swing(t, src, dst, amount=10, power="1"):
+    if not amount:
+        return event(t, "SWING_MISSED", src, dst, "PARRY,nil")
+    return event(t, "SWING_DAMAGE", src, dst, f"{advanced(src, power=power)},{amount},{amount},-1,1,0,0,0,nil,nil,nil")
+
+
+def spell(t, src, dst, amount=10, name="Bolt", kind="SPELL_DAMAGE"):
+    return event(t, kind, src, dst, f'1,"{name}",0x2,{advanced(dst)},{amount},{amount},-1,2,0,0,0,nil,nil,nil')
+
+
+def heal(t, dst, amount, over=0, src=HEALER, name="Heal", hp=1000):
+    return event(t, "SPELL_HEAL", src, dst, f'2,"{name}",0x2,{advanced(dst, hp)},{amount},0,{over},0,nil')
+
+
+def cast(t, name="Heal", start=False, src=HEALER):
+    return event(t, "SPELL_CAST_START" if start else "SPELL_CAST_SUCCESS", src, ME,
+                 f'2,"{name}",0x2' + ("" if start else "," + advanced(src)))
+
+
+def died(t, who):
+    return event(t, "UNIT_DIED", who, who)
+
+
+class ReadingLogs(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, "WoWCombatLog-120926_200000.txt")
+        self.consts = combatlog_lines.read_constants()
+        self.consts["character"]["guid"] = ME
+
+    def write(self, *lines):
+        self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return self.path
+
+    def scan(self, *lines, start=None):
+        return ha.scan(self.write(start or zone(0, 349), *lines), self.consts)
+
+    def test_a_swing_knows_only_what_came_before_it(self):
+        out = self.scan(spell(1, ME, A, 100, "Consecration"), swing(2, A, ME), heal(3, ME, 100, 20), cast(3),
+                        spell(4, HEALER, A, 7), swing(5, A, HEALER, 50), heal(5, ME, 60), spell(5, ME, A, 9),
+                        swing(6, A, OTHER, None), swing(7, ME, A))
+        first, turned, left = out.swings
+        self.assertEqual([(row.last, row.target) for row in out.swings],
+                         [(None, "you"), ("you", "healer"), ("healer", "other")])
+        self.assertEqual((first.since, first.heals, first.damage, first.share), (1, 0, 0, 0.01))
+        self.assertEqual((turned.since, turned.heals, turned.on_you, turned.damage), (4, 80, 80, 7))
+        self.assertAlmostEqual(turned.yours, 342)       # Holy damage under Righteous Fury, as in test_party_threat.py
+        self.assertEqual(turned.current, turned.yours)
+        self.assertEqual((turned.size, turned.hit, turned.judged, turned.mana, turned.cast),
+                         (1, True, False, False, False))
+        self.assertEqual(left.heals, 140)
+        self.assertGreater(left.yours, turned.yours)
+
+    def test_heals_split_over_engaged_enemies_and_reach_those_about_to_join(self):
+        out = self.scan(swing(1, A, ME), heal(2, ME, 100), cast(2), heal(4, ME, 60), swing(4, ME, A),
+                        swing(5.5, B, HEALER), heal(6, HEALER, 40), swing(7, A, ME), swing(7, B, ME), swing(8, ME, A))
+        rows = {(row.enemy, row.since): row for row in out.swings}
+        joined, a, b = rows[1, 0], rows[0, 6], rows[1, 1.5]
+        # The heal at 4 s counts and the one at 2 s is too old.
+        self.assertEqual((joined.heals, joined.early, joined.early_on_you), (0, 30, 30))
+        self.assertEqual(a.heals, 100 + 60 + 20)
+        self.assertEqual((b.heals, b.early, b.on_you), (20, 30, 0))
+
+    def test_some_heals_and_your_own_make_no_threat(self):
+        for name, expected in (("Prayer of Mending", 0), ("Heal", 100)):
+            with self.subTest(name):
+                out = self.scan(swing(1, A, ME), cast(1), heal(2, ME, 100, name=name), heal(2, ME, 900, src=ME),
+                                swing(3, A, ME), swing(4, ME, A))
+                self.assertEqual((out.swings[-1].heals, out.swings[-1].yours), (expected, 0))
+
+    def test_the_other_side_of_the_ratio_is_the_previous_target_or_the_highest(self):
+        out = self.scan(spell(1, ME, A, 100, "Consecration"), spell(1, OTHER, A, 500), heal(1, ME, 5), cast(1),
+                        swing(2, A, ME), swing(3, A, OTHER), swing(4, A, HEALER), swing(5, A, HEALER), swing(6, ME, A))
+        self.assertEqual([(row.last, round(row.current)) for row in out.swings],
+                         [(None, 500), ("you", 342), ("other", 500), ("healer", 500)])
+
+    def test_a_judgement_counts_for_the_next_swing_only(self):
+        out = self.scan(swing(0, ME, A), swing(1, A, OTHER), heal(1, ME, 5), cast(1), spell(2, ME, A, 10, ha.TAUNT),
+                        swing(3, A, ME),
+                        swing(5, A, ME), swing(6, ME, A))
+        self.assertEqual([row.judged for row in out.swings], [False, True, False])
+
+    def test_an_enemy_that_was_quiet_or_dead_starts_again(self):
+        lines = [zone(0, 349), swing(1, A, ME), heal(1, ME, 50), cast(1), swing(2, A, ME)]
+        for gap, enemies in ((ha.QUIET_S - 1, 1), (ha.QUIET_S + 1, 2)):
+            with self.subTest(gap):
+                out = self.scan(*lines[1:], swing(2 + gap, A, ME), swing(3 + gap, ME, A), cast(3 + gap))
+                self.assertEqual(len({row.enemy for row in out.swings}), enemies)
+                self.assertEqual(out.swings[-1].last, "you" if enemies == 1 else None)
+        out = self.scan(*lines[1:], died(3, A), swing(4, A, ME), swing(5, ME, A))
+        self.assertEqual([row.last for row in out.swings], [None, "you", None])
+        self.assertEqual(out.swings[-1].heals, 0)
+
+    def test_a_healer_who_dies_loses_all_threat_and_heals_nobody(self):
+        out = self.scan(swing(1, A, ME), heal(2, ME, 100, hp=500), cast(2), spell(2, HEALER, A, 30), died(3, HEALER),
+                        swing(4, A, HEALER), swing(5, ME, A), swing(8, ME, A), cast(8), swing(9, ME, A))
+        self.assertEqual((out.swings[-1].heals, out.swings[-1].damage, out.swings[-1].on_you), (0, 0, 0))
+        fight = out.fights[0]
+        self.assertEqual((fight.healer_died, fight.healer_first, fight.died), (True, True, False))
+        dead = [row.dead for row in out.moments]        # every half second from 1 s
+        self.assertEqual(dead, [k in range(4, 14) for k in range(len(dead))])
+        # Heals before an enemy joins are gone as well when the healer dies in between.
+        out = self.scan(swing(1, A, ME), cast(2), heal(2, ME, 100), died(3, HEALER), swing(4, B, ME), swing(5, ME, A))
+        self.assertEqual((out.swings[-1].early, out.swings[-1].early_on_you), (0, 0))
+        both = self.scan(swing(1, A, ME), heal(2, ME, 100), cast(2), swing(3, A, ME), died(3, ME),
+                         died(3.05, HEALER)).fights[0]
+        self.assertEqual((both.died, both.healer_died, both.healer_first), (True, True, False))
+
+    def test_only_dungeon_pulls_with_the_healer_count(self):
+        out = self.scan(swing(1, A, ME), heal(1, ME, 50), heal(1, ME, 40, src=OTHER), cast(1),
+                        zone(20, 1, "Desolace"), swing(30, B, ME), heal(30, ME, 9000, src=OTHER),
+                        zone(40, 349), swing(50, C, ME), heal(50, ME, 70, src=OTHER), cast(50, src=OTHER),
+                        swing(50 + ha.PRESENT_S + 20, C, ME))
+        self.assertEqual((out.pulls, out.outside, out.alone, out.runs), (4, 1, 1, ["Maraudon", "Maraudon"]))
+        self.assertEqual({n: fight.run for n, fight in out.fights.items()}, {0: 0, 2: 1})
+        later = 50 + ha.RUN_BREAK_S + 1
+        out = self.scan(swing(50, A, ME), heal(50, ME, 50), cast(50), swing(later, A, ME), heal(later, ME, 5),
+                        cast(later))
+        self.assertEqual([fight.run for fight in out.fights.values()], [0, 1])
+        self.assertEqual(self.scan(swing(1, A, ME), heal(1, ME, 50), cast(1), start=line(0, "MAP_CHANGE,1")).fights, {})
+
+    def test_damage_to_the_healer_by_source(self):
+        out = self.scan(swing(0, ME, A), spell(1, A, HEALER, 10), swing(2, A, HEALER, 20), spell(3, A, HEALER, 40),
+                        swing(4, A, ME), spell(5, A, HEALER, 80), spell(6, A, HEALER, 160, "Nova"),
+                        spell(6.05, A, ME, 160, "Nova"), spell(7, B, HEALER, 320, "Venom", "SPELL_PERIODIC_DAMAGE"),
+                        heal(7, ME, 5), cast(7), spell(7, OTHER, A, 5), swing(8, ME, A))
+        self.assertEqual({k: round(v * 1000) for k, v in out.fights[0].dealt.items()},
+                         dict(unseen=10 + 320, swing=20, spell=40, other=80, area=160))
+
+    def test_an_enemy_with_mana_is_marked(self):
+        for power, mana in (("0", True), ("1", False)):
+            with self.subTest(power):
+                out = self.scan(swing(1, A, ME, power=power), heal(1, ME, 5), cast(1), swing(2, ME, A))
+                self.assertEqual([row.mana for row in out.swings], [mana])
+
+    def test_direct_spells_stand_in_for_swings_only_when_an_enemy_never_swings(self):
+        out = self.scan(spell(1, A, ME), spell(3, A, HEALER), spell(4, A, HEALER, name="Nova"),
+                        spell(4, A, ME, name="Nova"), spell(5, A, HEALER, kind="SPELL_PERIODIC_DAMAGE"),
+                        spell(5, B, HEALER), swing(6, B, ME), heal(6, ME, 5), cast(6), swing(7, ME, A))
+        self.assertEqual([(row.enemy, row.cast, row.last, row.target) for row in out.swings],
+                         [(0, True, None, "you"), (0, True, "you", "healer"), (1, False, None, "you")])
+
+    def test_moments_read_the_free_healer(self):
+        out = self.scan(swing(0.5, A, ME), swing(1, A, HEALER, 100), heal(1, ME, 1, hp=600), cast(3, start=True),
+                        swing(3.5, A, HEALER, 100), swing(4, ME, A), cast(5.4), heal(5.42, ME, 300, hp=900),
+                        swing(6, A, ME), swing(8, ME, A))
+        rows = {0.5 + k * ha.STEP_S: row for k, row in zip(
+            [k for k in range(15) if not 3 < 0.5 + k * ha.STEP_S < 5.4], out.moments)}
+        self.assertEqual(len(rows), len(out.moments))
+        self.assertEqual({t for t, row in rows.items() if row.heal == "you"}, {2.5, 3.0})
+        self.assertEqual({t for t, row in rows.items() if row.on}, {1.0, 1.5, 2.0, 2.5, 3.0, 5.5})
+        self.assertAlmostEqual(rows[2.0].missing, 0.4)
+        self.assertAlmostEqual(rows[2.0].recent, 0.1)
+        self.assertAlmostEqual(rows[5.5].recent, 0.2)
+        fight = out.fights[0]
+        self.assertEqual([(hits, round(s, 2)) for hits, s in fight.casts], [(1, 2.4)])
+        self.assertEqual(fight.held, Counter({1: 5.0, 0: 2.5}))
+        alone = self.scan(swing(1, A, ME), heal(1, ME, 1), cast(1), swing(2, A, HEALER), swing(4, ME, A),
+                          swing(8, A, ME))
+        self.assertEqual(alone.fights[0].held, Counter({1: ha.HOLD_S, 0: 7 - ha.HOLD_S}))
+
+    def test_logs_without_advanced_lines_are_counted_and_known_logs_marked(self):
+        good = self.write(zone(0, 349), swing(1, A, ME), heal(1, ME, 50), cast(1), swing(2, A, ME))
+        bad = good.with_name("WoWCombatLog-121026_200000.txt")
+        bad.write_text(line(0, "COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,0,BUILD_VERSION,1.60.1,PROJECT_ID,2") + "\n",
+                       encoding="utf-8")
+        scans, refused = ha.scan_all([good, bad], ["120926"], 1)
+        self.assertEqual(([s.known for s in scans], refused), ([True], 1))
+
+    def test_the_command_prints_no_names(self):
+        path = self.write(zone(0, 349), swing(1, A, ME), heal(1, ME, 50), cast(1), swing(2, A, HEALER), swing(3, A, ME))
+        printed, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
+            ha.main([str(path), "--workers", "1"])
+        self.assertIn("| Others | 1 |", printed.getvalue())
+        for private in ("Player-", "Creature-", "Hidden", "120926", str(path.parent)):
+            self.assertNotIn(private, printed.getvalue() + errors.getvalue())
+
+
+def made_scans(turn, runs=6, seed=1):
+    """Scans of made-up swings, one run each. turn(size, log ratio, rng) says whether a swing is at the healer."""
+    rng = np.random.default_rng(seed)
+    scans = []
+    for s in range(runs):
+        scan = ha.Scan(s < runs / 2, ["Maraudon"], pulls=20)
+        for n in range(20):
+            size = int(rng.choice((1, 3, 8, 15)))
+            scan.fights[n] = ha.Fight(0, size, Counter(swing=0.1 * rng.random()), n == 0, False, False,
+                                      [(0, 2.5), (1, 2.6)], Counter({0: 10.0, 1: 2.0}))
+            for enemy in range(size):
+                last = None
+                for k in range(6):
+                    heals, yours = rng.exponential(300, 2)
+                    ratio = math.log((heals / 2 + fits.OFFSET) / (yours + fits.OFFSET))
+                    target = "healer" if turn(size, ratio, rng) else "you"
+                    scan.swings.append(ha.Swing(n, enemy, size, 2.0 * k, last, target, k > 0, False, False, False,
+                                                heals, 0.0, heals, 0.0, 0.0, yours, yours, 0.02))
+                    last = target
+            for missing in (0.1, 0.3, 0.5):
+                scan.moments.append(ha.Moment(n, missing, 0.0, False, 0, 0.0, "you" if rng.random() < 0.3 else None))
+                scan.moments.append(ha.Moment(n, missing, 0.0, False, 2, 0.1, None))
+        scans.append(scan)
+    return scans
+
+
+class Fits(unittest.TestCase):
+    def test_a_fit_recovers_the_weights_and_survives_no_events(self):
+        rng = np.random.default_rng(2)
+        x = np.column_stack([np.ones(40000), rng.normal(size=40000)])
+        w = np.array([-2.0, 1.5])
+        y = rng.random(len(x)) < fits.chance(x, w)
+        np.testing.assert_allclose(fits.fit(x, y), w, atol=0.06)
+        self.assertLess(fits.chance(x, fits.fit(x, np.zeros(len(x), bool))).max(), 1e-3)
+
+    def test_a_run_never_shapes_its_own_prediction(self):
+        rng = np.random.default_rng(3)
+        x = np.column_stack([np.ones(600), rng.normal(size=600)])
+        run = np.repeat([0, 1, 2], 200)
+        y = rng.random(600) < 0.2
+        before = fits.held_out(x, y, run)[0]
+        changed = np.where(run == 1, ~y, y)
+        after = fits.held_out(x, changed, run)[0]
+        np.testing.assert_allclose(before[run == 1], after[run == 1], atol=1e-9)
+        self.assertGreater(abs(before[run == 0] - after[run == 0]).max(), 0.01)
+
+    def test_auc_counts_ties_half(self):
+        rng = np.random.default_rng(4)
+        p, y = rng.integers(0, 5, 80) / 5, rng.random(80) < 0.3
+        pairs = [(a > b) + (a == b) / 2 for a in p[y] for b in p[~y]]
+        self.assertAlmostEqual(fits.auc(p, y), sum(pairs) / len(pairs))
+        self.assertTrue(math.isnan(fits.auc(p, np.ones(80, bool))))
+
+    def test_chance_of_any_and_the_interval_over_runs(self):
+        np.testing.assert_allclose(fits.any_of(np.array([0.5, 0.5, 0.1]), np.array([0, 0, 1])), [0.75, 0.1])
+        self.assertEqual(fits.interval([2, 2, 2], float), (6, 6))
+        low, high = fits.interval(np.arange(20), float)
+        self.assertTrue(low < 190 < high)
+        self.assertEqual((low, high), fits.interval(np.arange(20), float))
+
+    def gain(self, text, other):
+        return float(text.split(f"- Threat ratio against {other}: log loss lower by ")[1].split(" ")[0])
+
+    def test_the_comparison_finds_the_rule_that_made_the_turns(self):
+        by_threat = fits.report(made_scans(lambda size, ratio, rng: rng.random() < 1 / (1 + math.exp(3 - 1.5 * ratio))))
+        by_size = fits.report(made_scans(lambda size, ratio, rng: rng.random() < (0.3 if size >= 13 else 0.01)))
+        self.assertGreater(self.gain(by_threat, "pack size"), 50)
+        self.assertLess(self.gain(by_size, "pack size"), -50)
+        self.assertIn("### Fitted on the known logs, scored on the others", by_threat)
+        self.assertNotIn("nan", by_threat)
+        by_threat.encode("ascii")           # PowerShell writes redirected output in the system's code page
+
+    def test_the_known_logs_alone_make_the_second_fit(self):
+        known = made_scans(lambda size, ratio, rng: rng.random() < 0.3, runs=4)[:2]
+        others = made_scans(lambda *_: False, runs=4, seed=5)[2:]
+        swings = [row.last != "healer" for scan in known for row in scan.swings]
+        turned = [row.target == "healer" for scan in known for row in scan.swings if row.last != "healer"]
+        rate, new = sum(turned) / sum(swings), sum(len(scan.swings) for scan in others)
+        second = fits.report(known + others).split("### Fitted on the known logs")[1]
+        loss = float(second.split("| One rate | ")[1].split(" ")[0])
+        self.assertAlmostEqual(loss, -new * math.log(1 - rate), delta=0.01 * new)
+
+    def test_the_heal_table_compares_with_the_calm_rate_at_the_same_health(self):
+        text = fits.report(made_scans(lambda size, ratio, rng: rng.random() < 0.05))
+        rows = {cells[1]: cells for cells in ([c.strip() for c in row.split("|")] for row in text.splitlines())
+                if len(cells) > 6}
+        calm, two = rows["No enemy on the healer, unhurt"], rows["2 on the healer"]
+        self.assertEqual((calm[3], calm[6]), ("240", "1.00"))       # 0.1 missing is under MISSING
+        self.assertEqual((two[3], two[4], two[5]), ("240", "0", calm[5]))
+
+    def test_heals_are_expected_at_the_rate_of_the_same_run(self):
+        scans = made_scans(lambda size, ratio, rng: rng.random() < 0.05)
+        for s, scan in enumerate(scans):
+            scan.moments = [ha.Moment(n, 0.5, 0.0, False, on, 0.0, "you" if s % 2 and k % 2 else None)
+                            for n in range(20) for on in (0, 2) for k in range(40)]
+        text = fits.report(scans)
+        two = [cell.strip() for cell in text.split("| 2 on the healer |")[1].split("|")[:6]]
+        self.assertEqual(two[2:5], ["1200", "1200.0", "1.00"])
+        low, high = map(float, two[5].split(" to "))
+        self.assertGreater(low, 0.8)        # every run's rate moves from 1/4 toward its own 1/2 or 0
+        self.assertLess(high, 1.2)
+
+    def test_too_few_turns_say_so(self):
+        self.assertIn("Too few swings", fits.report([]))
+        self.assertIn("Too few swings", fits.report(made_scans(lambda *_: False)))
+
+
+if __name__ == "__main__":
+    unittest.main()
