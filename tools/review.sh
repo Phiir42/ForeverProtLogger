@@ -122,7 +122,7 @@ fi
 PROMPT="Review pull request #$PR of Phiir42/ForeverProtLogger: the changes from $BASE (master) to $HEAD, checked out
 in the current folder (git diff $BASE...HEAD). $SEEN Read REVIEW.md and AGENTS.md first.
 Test the changed behaviour and its consumers as REVIEW.md specifies. The full author suite is not a reviewer
-default. For broad Windows Codex coverage use both parts in REVIEW.md (.github/windows_tests.py --sandbox and the two Git
+default. For broad Windows Codex coverage use both parts in REVIEW.md (.github/windows_tests.py --sandbox and the Git
 classes). Never relax sandbox policy. Check earlier failures and subsequent edits; suggestions do not block.
 List the changed behaviours and their readers first and cover the whole list. After confirming a failure, try the same
 cause on related operations, inputs and readers, then continue with the rest. Follow up every unexpected test or probe
