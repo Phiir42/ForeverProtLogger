@@ -561,7 +561,10 @@ def migration() -> None:
     check("the task runs the launcher", "service_launcher.py" in (now or {}).get("Actions", ""))
     tables_built(one)
     check("the move leaves the tables as they were", tables() == held)
-    built_again(one)                            # with the steps that the checkout's service stored
+    os.utime(SAVE)                              # nothing is reused, because the version has an interpreter of its own
+    tables_built(one)
+    check("the version's first build makes the tables that the checkout made", tables() == held)
+    built_again(one)
     proven(one)
 
     pushed = time.monotonic()
@@ -997,7 +1000,10 @@ def recovery() -> None:
         return "added 2 entries" in out.stdout
     wait("the copy's sessions are added", added, 120, 5)            # refused for the seconds in which the watcher holds the lock
     check("the history holds every session again", sessions() == full, sessions())
-    built_again(one)
+    held = tables()
+    os.utime(SAVE)                              # the added sessions stand last in the file, so its steps run again
+    tables_built(one)
+    check("a build with the history that was put together again makes the same tables", tables() == held)
     histories_hold(full)
     kept = list((WORK / "history-kept" / "dungeon-history.json").iterdir())
     check("both earlier states of the history are kept", len(kept) == 2, kept)
