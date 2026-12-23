@@ -428,6 +428,12 @@ class Page(unittest.TestCase):
             self.assertTrue(attrs["aria-label"])
             self.assertEqual(attrs["tabindex"], "0")
 
+    def test_an_orders_legend_gives_the_margin_beyond_the_tie(self):
+        """A line can leave the gray zone below zero and the installed order still wins."""
+        words = "the installed order stays up to 8% behind on survival alone"
+        for c in MADE["choices"]:
+            self.assertEqual(words in page._legend(MADE, c, page.drawn(c)), c["kind"] == "order", c["title"])
+
     def test_every_mark_is_drawn_inside_its_chart(self):
         for svg in re.findall(r"<svg.*?</svg>", self.text, re.S):
             width, height = map(float, re.search(r'viewbox="0 0 ([\d.]+) ([\d.]+)"', svg, re.I).groups())

@@ -407,7 +407,7 @@ def _matrix_cell(report, choice, m):
 # The page
 
 
-def _legend(choice, rivals):
+def _legend(report, choice, rivals):
     """The rivals' line keys and the marks every chart uses."""
     def key(body, words, width=26):
         return (f'<li><svg width="{width}" height="14" viewBox="0 0 {width} 14" aria-hidden="true">{body}</svg>'
@@ -418,7 +418,11 @@ def _legend(choice, rivals):
                f"{slot.upper() + ': ' if several else ''}lead of {pick} over {fr.named(choice['options'][i])}")
            for i, slot in rivals.items()]
     if choice["kind"] in fr.TIED:
-        out.append(key('<rect class="tie" x="0" y="1" width="26" height="12"/>', "counts as a tie"))
+        # live_encounters.survival_only_reversal lies outside the zone that is drawn.
+        margin = fr.percent(report["ties"]["threat"], 0)
+        more = f", and the installed order stays up to {margin} behind on survival alone"
+        out.append(key('<rect class="tie" x="0" y="1" width="26" height="12"/>',
+                       f"counts as a tie{more if choice['kind'] == 'order' else ''}"))
     out += [key('<rect class="range" x="0" y="4" width="26" height="6" rx="3"/>', "recorded range"),
             key('<circle class="today" cx="7" cy="7" r="4"/>', "today", 14),
             key(_line("span", 0, 7, 26, 7) + _diamond(13, 7, 5.5, "mark"), "flip with its 95% interval"),
@@ -438,7 +442,8 @@ def _section(report, n, choice, data):
         out.append('<p class="note">By pull size alone: ' + escape(", ".join(
             f"{fr.named(choice['options'][i])} with {band}" for band, i in choice["by_band"].items())) + ".</p>")
     head, rows = fr.options_table(choice)
-    out += [_table(head, rows, range(1, len(head) - 1)), _legend(choice, rivals), '<div class="charts">']
+    out += [_table(head, rows, range(1, len(head) - 1)), _legend(report, choice, rivals),
+            '<div class="charts">']
     for m in scaled(choice):
         a = report["assumptions"][m["assumption"]]
         text = fr.capital(fr.flips_text(choice, a, m))
