@@ -58,10 +58,15 @@ def put_mark(version: Path, mark: str, text: str = "") -> None:
             time.sleep(wait)
 
 
+def waiting(until: float, now: float) -> bool:
+    """Ignore a rest whose start is more than AHEAD_S ahead of the current clock."""
+    return now < until <= now + REST_S + AHEAD_S
+
+
 def recent(path: Path, now: float) -> bool:
     """Whether the file was written in the last REST_S. A time in the future, after a clock change, doesn't count."""
     then = written(path)
-    return then is not None and -AHEAD_S <= now - then < REST_S
+    return then is not None and waiting(then + REST_S, now)
 
 
 def number(version: Path) -> int:
@@ -100,23 +105,30 @@ def may_run(version: Path, now: float) -> bool:
     return eligible(version) and rested(version, now)
 
 
-def pick(base: Path, now: float, skip: tuple[Path, ...] = ()) -> Path | None:
-    """Prefer the newest usable version. If all are resting, retry the oldest rest among confirmed versions."""
-    resting = []
+def pick(base: Path, now: float, skip: tuple[Path, ...] = (), *, deferred: dict[Path, float] | None = None) -> Path | None:
+    """Prefer a usable version, then the earliest retry. Only the launcher can retry a refused mark write."""
+    retries: dict[Path, float] = {}
     for version in versions(base):
         if version in skip or not eligible(version):
             continue
+        until = (deferred or {}).get(version)
+        if until is not None and not waiting(until, now):
+            until = None
         if rested(version, now):
-            return version
-        if marked(version, "confirmed"):
-            resting.append(version)
-    return min(resting, key=lambda v: written(v / "marks" / "resting") or 0, default=None)
+            if until is None:
+                return version
+            retries[version] = until
+        elif marked(version, "confirmed"):
+            # An unwritable rest has the same duration and priority as a written one.
+            expiry = (written(version / "marks" / "resting") or 0) + REST_S
+            retries[version] = max(expiry, until) if until is not None else expiry
+    return min(retries, key=retries.__getitem__, default=None)
 
 
 def skipped(base: Path, now: float) -> tuple[Path, ...]:
     """The versions that the launcher which started this process passes over because it can't write their marks."""
     pairs = (item.rpartition("=") for item in os.environ.get(SKIP, "").split(";") if item)
-    return tuple(base / "versions" / name for name, _, until in pairs if now < float(until))
+    return tuple(base / "versions" / name for name, _, until in pairs if waiting(float(until), now))
 
 
 @contextmanager
