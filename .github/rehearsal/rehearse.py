@@ -1176,7 +1176,26 @@ def checkout_cases() -> None:
         check(test, case.returncode == 0 and "skipped" not in case.stderr)
 
 
-SCENARIOS = (checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+def installer_recovery() -> None:
+    """Check the old and current migration guards with the paired Windows tests."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or ROOT.exists():
+        raise RuntimeError("Only on a new disposable Windows host")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
+    path = UNDER / "tools/install-refresh-task.ps1"
+    original = path.read_bytes()
+    guard = "tests.test_refresh_task.InstallRefreshTask.test_nothing_changes_when_the_move_cannot_begin"
+    move = "tests.test_refresh_task.InstallRefreshTask.test_the_move_changes_only_the_action_and_rolls_back"
+    try:
+        path.write_bytes(subprocess.check_output(["git", "show", "HEAD^:tools/install-refresh-task.ps1"], cwd=UNDER))
+        red = subprocess.run([sys.executable, "-m", "unittest", guard], cwd=UNDER, capture_output=True, text=True)
+        print(red.stderr[-800:], flush=True)
+        check("old guard missed a pending recovery", red.returncode == 1 and "checkout-before" in red.stderr and "AssertionError" in red.stderr)
+    finally:
+        path.write_bytes(original)
+    subprocess.run([sys.executable, "-m", "unittest", guard, move], cwd=UNDER, check=True)
+
+
+SCENARIOS = (installer_recovery, checkout_cases, registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
