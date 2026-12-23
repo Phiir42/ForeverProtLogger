@@ -1,6 +1,7 @@
 """The plans a run planner chooses between (tools/mana_plans.py), on made-up pulls: the order follows the enemies
 fighting you now, each plan changes what its name says, a plan that can't differ is played once, and the wrapper that
 picks a plan adds nothing of its own. tests/test_panel_rule.py compares the baseline with the addon."""
+import itertools
 import unittest
 from dataclasses import replace
 
@@ -36,10 +37,10 @@ def case(arrive, mana=900.0, seconds=30, leave=60.0, **spells):
     return replace(base, setup=setup, encounter=replace(base.encounter, mobs=mobs))
 
 
-def play(c, policy, seed=3, wake=None):
+def play(c, policy, seed=3, wakes=()):
     sim = ps.Pull(c.setup, c.encounter, c.start, policy, (), seed)
-    if wake is not None:
-        sim.wake_at(wake)
+    for when in wakes:
+        sim.wake_at(when)
     return sim.run()
 
 
@@ -175,26 +176,38 @@ class Picks(unittest.TestCase):
             plain = [play(c, ms.strategy_policy("advice", None, orders(), c, 0.4), seed) for seed in range(4)]
             policy = mp.Planned(mp.policies(orders(), c, 0.4, plans=(mp.JOINED,)), lambda share: mp.JOINED)
             for seed, a in enumerate(plain):
-                for wake in (None, 3.001):
-                    b = play(c, policy, seed, wake)
+                for wakes in ((), (3.001,)):
+                    b = play(c, policy, seed, wakes)
                     self.assertEqual((a.casts, a.threat, a.taken, a.mana_end), (b.casts, b.threat, b.taken, b.mana_end))
 
+    def test_low_mana_calls_for_wisdom_as_soon_as_the_opening_is_over(self):
+        """Nothing but the end of the opening seconds can prompt it: the Judgement of the seal you opened with is on
+        cooldown and nothing else in the order can be cast."""
+        only = {band: {key: ((ps.JUDGE, ps.FURY), False) for key in KEYS} for band in orders()}
+        c = case([0], mana=2000.0, **{ps.WISDOM: ps.Spell(cost=126)})
+        c = replace(c, start=ps.Start(mana=200.0, seal=ps.FURY, cooldowns=dict.fromkeys(ps.JUDGEMENTS, 9.0)))
+        policy = mp.policies(only, c, 0.4, plans=(mp.PANEL,))[mp.PANEL][0]
+        when, name = play(c, policy).casts[0]
+        self.assertEqual(name, ps.WISDOM)
+        self.assertAlmostEqual(when, mp.OPENING_S, 6)
+
     def test_a_wake_changes_nothing_in_the_panels_play(self):
-        """At openings from empty to more than enough, so that ranks and Seal of Wisdom come into reach between two
-        events, and just after the opening seconds."""
-        wisdom = {ps.WISDOM: ps.Spell(cost=126)}
-        for arrive in ([0], [0, 0, 5, 9, 9, 14]):
-            for mana in (0.0, 60.0, 110.0, 125.0, 200.0, 280.0, 600.0):
-                c = replace(case(arrive, mana=2000.0, **wisdom), start=ps.Start(mana=mana, seal=ps.FURY))
-                policy = mp.policies(orders(), c, 0.4, plans=(mp.PANEL,))[mp.PANEL][0]
-                plain = play(c, mp.Planned({mp.PANEL: (policy, mp.PANEL)}, lambda share: mp.PANEL))
-                for wake in (1.37, 3.001, 6.83, 12.41):
-                    b = play(c, mp.Planned({mp.PANEL: (policy, mp.PANEL)}, lambda share: mp.PANEL), wake=wake)
-                    self.assertEqual([n for _, n in plain.casts], [n for _, n in b.casts], (arrive, mana, wake))
-                    # The wake splits the sum of the mana regenerated, which moves a cast by a rounding error.
-                    for x, y in zip((*(t for t, _ in plain.casts), plain.threat, plain.mana_end),
-                                    (*(t for t, _ in b.casts), b.threat, b.mana_end), strict=True):
-                        self.assertAlmostEqual(x, y)
+        """The openings run from an empty bar to more than enough, so that ranks and Seal of Wisdom come into reach
+        between two events, and the seal you open with can be judged at once or only after the opening seconds."""
+        wisdom = {ps.WISDOM: ps.Spell(cost=131)}
+        for arrive, mana, ready in itertools.product(([0], [0, 0, 5, 9, 9, 14]),
+                                                     (0.0, 60.0, 110.0, 125.0, 133.0, 200.0, 280.0, 600.0), (0.0, 6.0)):
+            start = ps.Start(mana=mana, seal=ps.FURY, cooldowns=dict.fromkeys(ps.JUDGEMENTS, ready))
+            c = replace(case(arrive, mana=2000.0, **wisdom), start=start)
+            menu = mp.policies(orders(), c, 0.4, plans=(mp.PANEL,))
+            plain = play(c, mp.Planned(menu, lambda share: mp.PANEL))
+            for wakes in ((1.37,), (3.001,), (6.83, 12.41), [k / 10 for k in range(1, 300)]):
+                b = play(c, mp.Planned(menu, lambda share: mp.PANEL), wakes=wakes)
+                self.assertEqual([n for _, n in plain.casts], [n for _, n in b.casts], (arrive, mana, ready, wakes[:2]))
+                # A wake splits the sum of the mana regenerated, which moves a cast by a rounding error.
+                for x, y in zip((*(t for t, _ in plain.casts), plain.threat, plain.mana_end),
+                                (*(t for t, _ in b.casts), b.threat, b.mana_end), strict=True):
+                    self.assertAlmostEqual(x, y, 6)
 
     def test_a_change_of_plan_adds_nothing_of_its_own(self):
         """With mana to spare, the plan without the switch to Seal of Wisdom casts what the panel shows. Taking the two

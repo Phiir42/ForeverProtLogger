@@ -157,6 +157,38 @@ class Learned(unittest.TestCase):
             self.assertEqual(choice.plan(0, 0.0), best)
 
 
+class TieBreak(unittest.TestCase):
+    """Between plans that live_encounters.select leaves tied, the rule for recorded pulls, clause by clause."""
+
+    def pick(self, *challengers):
+        """The position owners_rule picks among a plan and challengers whose four pulls differ from it by (survival
+        cost, its spread, threat, its spread). Two standard errors of the mean are 1.15 spreads."""
+        rows = []
+        for k, (cost, wide, threat, broad) in enumerate(((0.0,) * 4, *challengers)):
+            units = [(1.0, 1.0 + cost + a * wide, 100.0 + threat + b * broad, 50.0)
+                     for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1))]
+            rows.append(dict(plan=k, survival=1.0 + cost, value=100.0 + threat, dps=50.0, units=units,
+                             paired_costs=[(1.0, [1.0 + cost] * 2)] * 4))
+        return mv.owners_rule(rows)["plan"]
+
+    def test_more_threat_wins_only_when_survival_is_not_worse(self):
+        self.assertEqual(self.pick((0.0, 0.0, 5.0, 1.0)), 1)
+        self.assertEqual(self.pick((0.01, 0.001, 5.0, 1.0)), 0)        # worse by nine errors of its cost
+        self.assertEqual(self.pick((0.01, 0.012, 5.0, 1.0)), 1)        # by 1.4, within two
+
+    def test_a_gain_within_two_errors_is_none(self):
+        self.assertEqual(self.pick((0.0, 0.0, 3.0, 1.0)), 1)
+        self.assertEqual(self.pick((0.0, 0.0, 3.0, 4.0)), 0)           # 1.3 errors of its threat
+        self.assertEqual(self.pick((-0.01, 0.012, 0.0, 0.0)), 0)       # 1.4 errors of its cost
+
+    def test_a_safer_plan_wins_whatever_its_threat(self):
+        self.assertEqual(self.pick((-0.01, 0.001, -5.0, 1.0)), 1)
+        self.assertEqual(self.pick((0.0, 0.0, 5.0, 1.0), (-0.005, 0.001, 0.0, 0.0), (-0.01, 0.001, -2.0, 1.0)), 3)
+
+    def test_of_several_with_more_threat_the_most_wins(self):
+        self.assertEqual(self.pick((0.0, 0.0, 3.0, 1.0), (0.0, 0.0, 5.0, 1.0), (0.0, 0.0, 4.0, 1.0)), 2)
+
+
 def once(kind, amounts, after=None, dice=1, **kw):
     """A Table whose every play of a plan costs the same: {plan: (cost, threat, damage)}, leaving `after`."""
     return mv.Table(kind=kind, opened=kw.pop("opened", 1.0), fill=30.0, plays={
@@ -239,6 +271,17 @@ class Blind(unittest.TestCase):
                 choice = self.learn((1.0, [pull(0.1), pull(0.1), pull(None)]), line=line, by_kind=by_kind,
                                     pick=mv.most_threat)
                 self.assertEqual(choice.plan(2, 0.1), plan, (by_kind, line))
+
+    def test_a_pull_leaves_what_it_leaves_after_the_drink(self):
+        """From 40% the first pull leaves a full bar and from less an empty one. SPEND pays in the second pull from a
+        full bar alone."""
+        first = table(0, {plan: (lambda j: (0.1, 10, 5, 1.0 if mv.LEVELS[j] >= 0.4 else 0.0)) for plan in PLANS},
+                      opened=0.1)
+        last = table(1, {SAVE: lambda j: (0.1, 10, 5, None),
+                         SPEND: lambda j: (0.1, 30 if mv.LEVELS[j] == 1.0 else 0, 5, None)})
+        for line, plan in ((0.0, SAVE), (0.4, SPEND)):
+            choice = self.learn((1.0, [first, last]), line=line, pick=mv.most_threat)
+            self.assertEqual(choice.plan(1, 1.0), plan, line)
 
     def test_a_kind_no_earlier_run_met(self):
         """It gets the incumbent, or the plan of every pull. With no earlier run both are the incumbent."""

@@ -122,6 +122,7 @@ class Parts(unittest.TestCase):
             for found in self.totals(healed(run([MANY, FEW, MANY]), swing)):
                 for t in found:
                     self.assertAlmostEqual(sum(t[part] for part in pa.PARTS), t["survival"])
+                    self.assertAlmostEqual(t["healer"] + t["health"] + t["others"], t["rest"])
                     self.assertGreater(min(t["healer"], t["health"], t["others"]), 0)
                     self.assertAlmostEqual(t["death"], 2.0 * t["deaths"])
                     self.assertEqual(t["deaths"] > 0, dies)
