@@ -172,7 +172,7 @@ class Update(unittest.TestCase):
         self.assertIn("Install tests passed", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
 
     def test_a_table_code_change_restarts_the_watcher(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         target = self.commit("pipeline/x.py", "x = 1\n")
         self.assertEqual(self.update({}), [True])
         self.assertEqual(self.head(), target)
@@ -267,7 +267,7 @@ class Update(unittest.TestCase):
                      PermissionError("python")])
 
         def no_result(cmd, **kw):
-            if "unittest" in cmd:
+            if Path(cmd[-1]).name == "install_tests.py":
                 end = next(ends)
                 if isinstance(end, Exception):
                     raise end
@@ -435,7 +435,7 @@ class Update(unittest.TestCase):
         return mock.patch.object(fs, "checkout_lock", lock)
 
     def test_a_table_code_update_waits_for_the_running_build(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         before = self.head()
         target = self.commit("pipeline/x.py", "x = 1\n")
         stopped, state = [], {}
@@ -482,7 +482,7 @@ class Update(unittest.TestCase):
         self.assertEqual(stopped, [])
 
     def test_a_kept_update_to_the_service_code_asks_for_a_restart_after_deploying(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         target = self.commit("pipeline/fpl_service.py", "x = 1\n")
         state = {}
         with mock.patch.object(fs, "addon_differs", side_effect=[["A.lua"], []]), \
@@ -511,7 +511,7 @@ class Update(unittest.TestCase):
         self.assertEqual(state, {})
 
     def test_an_update_held_by_a_build_that_does_not_end_is_reported_once_and_cleared_when_it_goes_in(self):
-        (self.dev / "pipeline").mkdir()
+        (self.dev / "pipeline").mkdir(exist_ok=True)
         first = self.commit("pipeline/x.py", "x = 1\n")
         stopped, state = [], {}
         health = fs.WORK / "health-update.json"
