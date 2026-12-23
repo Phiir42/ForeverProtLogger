@@ -318,7 +318,8 @@ if ($Rollback) {
 # Held until the old service has ended, so no build is cut short by the change.
 $lock = Lock-Checkout
 try {
-    if (-not $Rollback -and (Read-Text (Join-Path $work 'update-state.json')) -match '"move_back_to"') {
+    if (-not $Rollback -and ((Test-Path -LiteralPath (Join-Path $work 'checkout-before') -ErrorAction Stop) -or
+            (Read-Text (Join-Path $work 'update-state.json')) -match '"move_back_to"')) {
         throw 'The present service could not undo a failed update. The task was not changed; see inputs\auto\last-update.md.'
     }
     $oldXml = if ($existing) { Export-ScheduledTask -TaskName $Name } else { $null }
