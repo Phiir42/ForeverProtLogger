@@ -1,0 +1,58 @@
+# Runs chosen test modules of pull request 475 on GitHub's Windows machines, each in its own job, because the whole Windows
+# job takes half an hour and shows its result only at the end. commit.txt names the commit under test.
+name: quick
+on:
+  push:
+    branches: [claude/project-thread-bhq75f]
+    paths: [".github/quick/**", ".github/workflows/quick.yml"]
+permissions:
+  contents: read
+jobs:
+  quick:
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - tests.test_versions tests.test_destinations
+          - tests.test_version_service tests.test_ownership tests.test_deploy
+          - tests.test_refresh_task
+          - race
+          - installation
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - id: read
+        shell: bash
+        run: echo "commit=$(cut -d' ' -f1 .github/quick/commit.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ steps.read.outputs.commit }}
+          path: under-test
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --require-hashes -r under-test/requirements.lock
+      - name: tests
+        shell: bash
+        working-directory: under-test
+        run: |
+          if [ "${{ matrix.tests }}" = installation ]; then
+            echo null > ../changed.json
+            python pipeline/install_tests.py ../changed.json
+          elif [ "${{ matrix.tests }}" = race ]; then
+            for n in 1 2 3 4 5; do
+              python -m unittest tests.test_refresh_task.InstallRefreshTask.test_a_service_that_ends_by_itself_meanwhile_does_not_hold_back_the_move
+            done
+          else
+            python -m unittest ${{ matrix.tests }}
+          fi
+      - name: no files left in the checkout
+        shell: bash
+        working-directory: under-test
+        run: |
+          git status --porcelain --untracked-files=all
+          test ! -e inputs || { find inputs -type f; exit 1; }
