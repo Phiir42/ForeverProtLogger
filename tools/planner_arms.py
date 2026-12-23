@@ -8,7 +8,7 @@ import functools
 import math
 import statistics
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
 from pipeline import mana_strategies as ms
@@ -22,9 +22,11 @@ from tools import mana_value as mv
 # deviation of 0.05 to 0.1 healer pools between dice, and the plans' true differences vary by 0.02 to 0.03 between
 # pulls, so eight dice leave the noise at the size of what is looked for.
 DICE = 8
-# The scoring trials use the dice case.seed + k. The tables' start here, so no choice has seen the dice it is scored
-# on (run_mana gives every pull seed 0 and a run at most some hundred trials).
-TABLE_SEED = 1_000_000
+# Trial k of a pull rolls the dice case.seed + k. run_planner.load gives a run's pulls the seed of its start in epoch
+# seconds times SEEDS, so no two runs meet the same dice and their errors add up as those of independent samples. The
+# tables' dice start TABLE_SEED later, so no choice has seen the dice it is scored on. Both leave room for more trials
+# than any run has.
+SEEDS, TABLE_SEED = 10_000_000, 1_000_000
 # Healer pools a second of waiting, which sets a line for each kind of pull. No weight of the owner's: the range
 # spans what a step from one fixed line to the next bought in the study of 21 December 2026, from 0.07 (to 10% of
 # maximum) to 0.001 (to 100%).
@@ -43,7 +45,8 @@ HINDSIGHT = {"hindsight: least survival cost": mv.least_cost, "hindsight: most t
 @dataclass
 class Run:
     """One finished dungeon run ready to replay. boss: whether each pull is a boss's. still: seconds you stood still
-    in the gap before each pull (run_planner.standing), None where the log doesn't show it."""
+    in the gap before each pull and could have drunk in (run_planner.standing), None where the log doesn't show it.
+    drunk: further seconds there in which the log shows you drinking. The recorded opening holds that mana."""
     zone: str
     day: str
     cases: list
@@ -51,6 +54,10 @@ class Run:
     boss: list
     still: list
     reaction: float
+    drunk: list = field(default_factory=list)
+
+    def __post_init__(self):
+        self.drunk = self.drunk or [0.0] * len(self.cases)
 
     @property
     def start(self):
@@ -90,9 +97,13 @@ class Sit:
     lines: tuple
 
 
+def drink_rate(setup):
+    """Mana a second of the best vendor drink of the sheet's level (facts mana.drink_rates)."""
+    return rm.Drink(0.0, drinks=rm.VENDOR_DRINKS).rate(setup)
+
+
 class RunChain(rm.Chain):
-    """run_mana.Chain whose player can drink as Sit says, with the best vendor drink of the pull's level (facts
-    mana.drink_rates)."""
+    """run_mana.Chain whose player can drink as Sit says, at drink_rate."""
 
     def __init__(self, cases, links, still=(), outside=None):
         super().__init__(cases, links, outside)
@@ -103,10 +114,11 @@ class RunChain(rm.Chain):
         return self.cases[i].setup.char["MANA"]
 
     def rate(self, i):
-        return rm.Drink(0.0, drinks=rm.VENDOR_DRINKS).rate(self.cases[i].setup)
+        return drink_rate(self.cases[i].setup)
 
     def rest(self, i):
-        """The share of maximum mana that drinking while you stood still before pull i restores."""
+        """The share of maximum mana that drinking while you stood still before pull i restores beside what you drank
+        there."""
         if i in self.first or not self.still[i]:
             return 0.0
         return min(1.0, self.rate(i) * self.still[i] / self.top(i))

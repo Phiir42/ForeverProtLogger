@@ -19,7 +19,10 @@ import checkout_paths  # noqa: F401
 import test_mana_plans as tmp
 import test_planner_arms as tpa
 import test_pull_sim as tps
+import test_recovery as trc
 
+from model import pull_rules
+from pipeline import combatlog_lines as cl
 from pipeline import mana_strategies as ms
 from pipeline import recovery
 from pipeline import run_trials as rt
@@ -32,16 +35,19 @@ from tools import run_planner as rpl
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def gap(places, casts=(), end=100.0, start=130.0, hostile=()):
-    """A recovery.Gap from [(seconds, x, y)] of your positions and [seconds] of your casts."""
-    you = [recovery.Reading(t, None, None, None, None, x, y) for t, x, y in places]
+def gap(places, casts=(), end=100.0, start=130.0, gains=()):
+    """A recovery.Gap from your readings [(seconds, x, y, mana, cost of the cast read)], the last two optional, the
+    seconds of your casts and your logged gains [(seconds, mana)]."""
+    you = [recovery.Reading(t, mana, 2975, None, None, x, y, cost)
+           for t, x, y, mana, cost in ((*p, *(None, 0)[len(p) - 3:]) for p in places)]
     return recovery.Gap(log="x", zone="z", instance=True, end=end, start=start, pull_before=5.0, you=you,
-                        casts=[(t, "Seal of Fury", 126) for t in casts], hostile=list(hostile))
+                        casts=[(t, "Seal of Fury", 126) for t in casts], gain_times=list(gains))
 
 
 class Standing(unittest.TestCase):
-    def seconds(self, *gaps, since=100.0, until=130.0):
-        return rpl.standing(gaps, since, until)
+    def seconds(self, *gaps, fights=(), since=100.0, until=130.0):
+        found = rpl.standing(gaps, fights, since, until, (0.0, 0.0), 100.0)
+        return found and found[0]
 
     def test_the_time_between_two_readings_at_one_place_counts(self):
         self.assertEqual(self.seconds(gap([(102, 1, 1), (112, 1.2, 1), (125, 9, 9)])), 10)
@@ -67,8 +73,146 @@ class Standing(unittest.TestCase):
         self.assertIsNone(self.seconds())
         self.assertIsNone(self.seconds(gap([(110, 1, 1)])))
         self.assertIsNone(self.seconds(gap([(110, None, None), (120, None, None)])))
-        self.assertIsNone(self.seconds(gap([(102, 1, 1), (112, 1, 1)], hostile=[(105, 6)])))
         self.assertIsNone(self.seconds(gap([(202, 1, 1), (212, 1, 1)], end=200.0, start=230.0)))
+
+    def test_no_second_of_a_fight_the_replay_left_out_counts(self):
+        """The recorded pull between two replayed ones ends one gap and starts the next, and the readings of both
+        reach 5 s into it. Only the 6 s after it are free."""
+        before = gap([(118, 1, 1), (121, 1, 1), (123, 1, 1)], start=120.0)
+        after = gap([(121, 1, 1), (123, 1, 1), (126, 1, 1), (130, 1, 1)], end=124.0, start=160.0)
+        self.assertEqual(self.seconds(before, after, fights=[(120.0, 124.0)], until=160.0), 6)
+        self.assertEqual(self.seconds(before, after, until=160.0), 6)
+
+    def test_no_second_in_which_the_group_fights_counts(self):
+        places = [(102, 1, 1), (130, 1, 1)]
+        self.assertEqual(self.seconds(gap(places), fights=[(110.0, 113.0)]), 8 + 17)
+        self.assertEqual(self.seconds(gap(places), fights=[(106.0, 113.0), (117.0, 117.0)]), 13)
+        # The others can still be fighting when your part of the pull is over, and start the next one before you.
+        self.assertEqual(self.seconds(gap(places), fights=[(90.0, 107.0), (121.0, 140.0)]), 14)
+        self.assertEqual(self.seconds(gap(places), fights=[(90.0, 140.0)]), 0)
+        self.assertEqual(self.seconds(gap(places, casts=[111]), fights=[(110.0, 113.0)]), 8 + 17)
+
+
+class Fights(unittest.TestCase):
+    """When anyone in your group exchanges hits with an enemy, from a combat log."""
+
+    def read(self, *lines, since=0.0, until=60.0):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "WoWCombatLog-121326_210000.txt"
+            path.write_text("".join([trc.line(0, trc.ZONE), *lines]), encoding="utf-8")
+            zero = cl.parse_time("12/13/2026 21:00:00.000-5").timestamp()
+            return [(round(a - zero, 3), round(b - zero, 3)) for a, b in rpl.fights(path, zero + since, zero + until)]
+
+    def hit(self, sec, src=trc.PRIEST, flags="0x512", dst=trc.MOB, to="0xa48", event="SPELL_DAMAGE"):
+        tail = "nil,0,nil" if event == "SPELL_MISSED" else "50,60,-1,1,0,0,0,nil,nil,nil"
+        adv = "" if event == "SPELL_MISSED" else f"{trc.adv(src, 900)},"
+        return trc.line(sec, f'{event},{src},"P",{flags},0x0,{dst},"Mob",{to},0x0,589,"Smite",0x2,{adv}{tail}')
+
+    def test_hits_of_the_group_join_into_fights(self):
+        self.assertEqual(self.read(self.hit(10), self.hit(12), trc.swing(16.5, 900), self.hit(30)),
+                         [(10.0, 16.5), (30.0, 30.0)])
+
+    def test_a_miss_on_a_member_and_a_pets_hit_count(self):
+        self.assertEqual(self.read(self.hit(10, trc.MOB, "0xa48", trc.PRIEST, "0x512", "SPELL_MISSED")),
+                         [(10.0, 10.0)])
+        self.assertEqual(self.read(self.hit(10, "Pet-0-1-1-1-1-01", "0x1112")), [(10.0, 10.0)])
+
+    def test_heals_other_players_and_other_times_do_not(self):
+        lines = trc.heal(10, 900), self.hit(12, "Player-1-0000000C", "0x518"), self.hit(20), self.hit(50)
+        self.assertEqual(self.read(*lines, since=30.0, until=40.0), [])
+        self.assertEqual(self.read(*lines, until=40.0), [(20.0, 20.0)])
+
+
+class Drinks(unittest.TestCase):
+    """A drink the log shows, by mana that rises faster than regeneration, is in the recorded opening already."""
+
+    def found(self, *places, since=100.0, until=130.0, **kw):
+        """(seconds left, seconds a drink used) with 10 mana a second of regeneration and a drink of 100."""
+        found = rpl.standing([gap(places, **kw)], [], since, until, (0.0, 10.0), 100.0)
+        return tuple(round(x, 9) for x in found)
+
+    def test_a_drink_takes_its_seconds_from_the_stop(self):
+        """1,200 mana in 20 s, 200 of them regeneration: ten seconds of the best drink."""
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 1300)), (10.0, 10.0))
+
+    def test_every_stop_is_read_alone(self):
+        self.assertEqual(self.found((102, 1, 1, 100), (110, 1, 1, 980), (111, 9, 9, 990), (119, 9, 9, 1070)),
+                         (8.0, 8.0))
+
+    def test_regeneration_and_logged_gains_are_no_drink(self):
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 300)), (20.0, 0.0))
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 1300), gains=[(105, 500), (110, 500)]), (20.0, 0.0))
+
+    def test_only_a_rise_that_drinking_alone_reaches_is_one(self):
+        line = 100 + 200 + 20 * recovery.DRINK_EXCESS
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, line)), (20.0, 0.0))
+        used = (line + 10 - 300) / 100
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, line + 10)), (round(20 - used, 9), round(used, 9)))
+
+    def test_what_your_casts_cost_counts_as_mana_you_had(self):
+        """The reading of a cast is taken after its cost."""
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1, 1174, 126), casts=[122]), (10.0, 10.0))
+        # Read 1 s after the cast, inside the five-second rule.
+        self.assertEqual(self.found((102, 1, 1, 100), (123, 1, 1, 1174), casts=[122]), (10.0, 10.0))
+
+    def test_no_stop_gives_more_than_its_seconds(self):
+        """A level gained fills the bar at once."""
+        self.assertEqual(self.found((102, 1, 1, 100), (110, 1, 1, 1900)), (0.0, 8.0))
+
+    def test_a_stop_read_from_inside_both_pulls(self):
+        self.assertEqual(self.found((98, 1, 1, 100), (131, 1, 1, 100 + 330 + 1650)), (13.5, 16.5))
+
+    def test_a_stop_without_two_readings_of_mana_counts_whole(self):
+        self.assertEqual(self.found((102, 1, 1, 100), (122, 1, 1)), (20.0, 0.0))
+
+
+class Load(unittest.TestCase):
+    """One recorded run from its replayed pulls and its log, both made up."""
+
+    def load(self, run, readings, fights=()):
+        """readings: seconds after the first pull's end, x, y and mana."""
+        end, start = run.links[0].at + run.links[0].seconds, run.links[1].at
+        found = gap([(end + t, *rest) for t, *rest in readings], end=end, start=start)
+        fought = [(end + a, end + b) for a, b in fights]
+        inputs = dict(character=dict(guid="me")), None, {}, {}, {}
+        with mock.patch.object(rpl, "_inputs", lambda work, save: inputs), \
+                mock.patch.object(rpl.rp, "log_for", lambda consts, session: "log"), \
+                mock.patch.object(rpl.pd, "collect_cases", lambda *args: [(c, None) for c in run.cases]), \
+                mock.patch.object(rpl.cr, "own_mana", lambda log, guid: []), \
+                mock.patch.object(rpl.rm, "links", lambda cases, changes: run.links), \
+                mock.patch.object(rpl.pd, "run_reaction", lambda cases: 0.4), \
+                mock.patch.object(rpl, "fights", lambda log, since, until: fought), \
+                mock.patch.object(rpl.recovery, "scan", lambda log, guid: [found]):
+            return rpl.load(dict(session=run.day, zone="Maraudon"), "work", None, 2)
+
+    def test_only_the_seconds_left_beside_a_logged_drink_are_free(self):
+        made = tpa.run([tpa.MANY, tpa.FEW], gap=20, top=3000.0)
+        setup = made.links[1].setup
+        every, spirit = pull_rules.regen(setup)
+        # 16 s at one place after the five-second rule, 8 of them drinking.
+        rise = 16 * (every + spirit) + 8 * pa.drink_rate(setup)
+        run = self.load(made, [(2, 1, 1, 100), (18, 1, 1, 100 + rise)])
+        self.assertIsNone(run.still[0])
+        self.assertAlmostEqual(run.still[1], 8.0)
+        self.assertAlmostEqual(run.drunk[1], 8.0)
+        chain = tpa.chain_of(run)
+        self.assertAlmostEqual(chain.rest(1), 8.0 * chain.rate(1) / 3000.0)
+        run = self.load(made, [(2, 1, 1, 100), (18, 1, 1, 100)], fights=[(6, 9)])
+        self.assertAlmostEqual(run.still[1], 9.0)
+        self.assertEqual(run.drunk, [0.0, 0.0])
+
+    def test_every_run_has_dice_of_its_own(self):
+        """The runs' errors are added as those of independent samples, so two runs must not meet the same dice."""
+        still = [(2, 1, 1, 100), (18, 1, 1, 100)]
+        first, again, later = (self.load(tpa.run([tpa.MANY, tpa.MANY], day=day), still)
+                               for day in ("2026-12-10", "2026-12-10", "2026-12-12"))
+        self.assertEqual([c.seed for c in first.cases], [c.seed for c in again.cases])
+        self.assertEqual(len({c.seed for c in first.cases}), 1)
+        self.assertNotEqual(tpa.flat(tpa.chain_of(first).play()), tpa.flat(tpa.chain_of(later).play()))
+        self.assertEqual(tpa.flat(tpa.chain_of(first).play()), tpa.flat(tpa.chain_of(again).play()))
+        # Two runs start at least a second apart, and the dice of both the trials and the tables stay between them.
+        self.assertGreaterEqual(abs(later.cases[0].seed - first.cases[0].seed), pa.SEEDS)
+        self.assertGreater(pa.SEEDS, pa.TABLE_SEED + 1000 * pa.DICE)
 
 
 class Chosen(unittest.TestCase):
@@ -140,7 +284,8 @@ class Study(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         near = tps.m.FIGHT["MOB_LVL"]       # a run far above its enemies teaches nothing (run_trials.near)
-        first = tpa.run([tpa.MANY, tpa.FEW, tpa.MANY], day="2026-12-10", still=[None, 6.0, None], level=near)
+        first = tpa.run([tpa.MANY, tpa.FEW, tpa.MANY], day="2026-12-10", still=[None, 6.0, None], level=near,
+                        drunk=[0.0, 4.0, 0.0])
         last = tpa.run([tpa.MANY, [0, 0, 0]], day="2026-12-12", still=[None, 0.0], level=near)
         cls.runs = first, "no combat log", last
         cls.found = study(cls.runs, level=near + 1)
@@ -150,7 +295,7 @@ class Study(unittest.TestCase):
                          [("2026-12-10", 3, 0), ("2026-12-12", 2, 1)])
         self.assertEqual(self.found["left_out"],
                          [dict(zone="Maraudon", session="2026-12-11", reason="no combat log")])
-        self.assertEqual(self.found["runs"][0]["still"], [6.0, None])
+        self.assertEqual([self.found["runs"][0][key] for key in ("still", "drunk")], [[6.0, None], [4.0, 0.0]])
         # The value of mana with one run left out is that of the other run alone.
         kinds = [set(r["worth"]) for r in self.found["runs"]]
         self.assertEqual(kinds, [{mv.KINDS[1], mv.KINDS[2]}, {mv.KINDS[0], mv.KINDS[2]}])
@@ -199,7 +344,9 @@ class Study(unittest.TestCase):
         for arm in self.found["runs"][0]["played"]:
             self.assertIn(f"| {arm} |" if arm != ms.BASE else f"| {arm} (its totals) |", text)
         self.assertIn("- Maraudon 2026-12-11: no combat log", text)
-        self.assertIn("6 of the 60 seconds between pulls, in 1 of 3 gaps", text)
+        self.assertIn("for 10 of the 60 seconds between pulls, in 1 of 3 gaps", text)
+        self.assertIn("In 1 of those your mana rose as only a drink raises it, for 4 s", text)
+        self.assertIn("so the 6 s left are", text)
         text.encode("cp1252")       # what a Windows console prints
 
     def test_survival_is_unknown_without_a_healer(self):

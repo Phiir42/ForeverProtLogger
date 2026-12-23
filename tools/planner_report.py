@@ -260,13 +260,17 @@ def _policy(found, now):
 
 
 def _standing(found):
-    read = [s for r in found["runs"] for s in r["still"] if s is not None]
+    read = [(s, d) for r in found["runs"] for s, d in zip(r["still"], r["drunk"], strict=True) if s is not None]
     gaps = [g for r in found["runs"] for g in r["gaps"]]
     if not read:
         return "No gap between pulls shows where you stood, so no drinking is free here."
-    return (f"The logs show you standing still without casting for {sum(read):,.0f} of the {sum(gaps):,.0f} seconds "
-            f"between pulls, in {sum(s > 0 for s in read)} of {len(gaps)} gaps. Gaps that can't be read count as none: "
-            f"{len(gaps) - len(read)}. Drinking then costs no time.")
+    free, drunk = (sum(part) for part in zip(*read, strict=True))
+    return (f"The logs show you standing still without casting, while nobody in your group fought, for "
+            f"{free + drunk:,.0f} of the {sum(gaps):,.0f} seconds between pulls, in {sum(s + d > 0 for s, d in read)} "
+            f"of {len(gaps)} gaps. In {sum(d > 0 for _, d in read)} of those your mana rose as only a drink raises it, "
+            f"for {drunk:,.0f} s at the rate of your best drink. The recorded openings hold that mana already, so the "
+            f"{free:,.0f} s left are the ones to drink in at no cost in time. Gaps that can't be read count as none: "
+            f"{len(gaps) - len(read)}.")
 
 
 def _drinking(found, installed):

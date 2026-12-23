@@ -19,10 +19,14 @@ import re
 import sys
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
+from model import pull_rules
 from pipeline import carried_runs as cr
+from pipeline import combatlog_lines as cl
 from pipeline import fpl_common, fpl_sv, lua_data, recovery, sim_pool
 from pipeline import mana_strategies as ms
 from pipeline import play_disagreements as pd
@@ -38,35 +42,92 @@ TRIALS = ms.RUNS
 # the standing time of 166 gaps in 5 runs lay in stretches of 10 s or more, and a shorter stop is often looting.
 SIT_S = 5.0
 SAME_PLACE = 0.5        # yards on each axis, as recovery.still_share
+# The affiliation bits of a unit's flags that are yours (0x1), your party's (0x2) or your raid's (0x4), pets included
+# (debuff_lines.py).
+GROUP = 0x7
 
 
-def standing(gaps, since, until):
-    """Seconds you stood still between two pulls (epoch seconds) in stretches of SIT_S or more without a cast of
-    yours, or None when the log gives no two positions between them. gaps: recovery.scan of the run's log. A gap with
-    a short fight in it counts as unread, since you can't drink in combat. Two readings at one place can hide a walk
-    between them, so this can count too much, and too little where nothing gave your position."""
-    spans, read = [], False
-    for gap in gaps:
-        if gap.start <= since or gap.end >= until:
+def fights(path, since, until):
+    """[(first hit, last hit)] of every fight of anyone in your group between two times (epoch seconds): hits and
+    misses between them and an enemy, each at most recovery.GAP_S after the one before."""
+    found: list[list[float]] = []
+    for e in cl.iter_events(path, dict(events=Counter(), bad_lines=0, unexpected_layout=Counter())):
+        if e.ev not in cl.DAMAGE_EVENTS and e.ev not in cl.MISS_EVENTS:
             continue
-        if gap.hostile:
-            return None
-        places = [r for r in gap.you if r.x is not None]
-        casts = [c[0] for c in gap.casts]
-        for a, b in zip(places, places[1:]):
-            low, high = max(a.t, since), min(b.t, until)
-            if high <= low:
-                continue
-            read = True
-            if abs(a.x - b.x) >= SAME_PLACE or abs(a.y - b.y) >= SAME_PLACE:
-                continue
-            for left, right in zip([low, *(t for t in casts if low < t < high)],
-                                   [*(t for t in casts if low < t < high), high]):
-                if spans and spans[-1][1] == left and left not in casts:
-                    spans[-1][1] = right
-                else:
-                    spans.append([left, right])
-    return sum(b - a for a, b in spans if b - a >= SIT_S) if read else None
+        if not (cl.flag(e.src_flags) & GROUP and cl.is_hostile_npc(e.dst, e.dst_flags)
+                or cl.flag(e.dst_flags) & GROUP and cl.is_hostile_npc(e.src, e.src_flags)):
+            continue
+        t = e.ts.timestamp()
+        if t > until:
+            break
+        if t < since:
+            continue
+        if found and t - found[-1][1] <= recovery.GAP_S:
+            found[-1][1] = t
+        else:
+            found.append([t, t])
+    return [tuple(fight) for fight in found]
+
+
+def _stops(gap, fought, since, until):
+    """[(start, end)] of the stretches of SIT_S or more in one gap that you stood at one place without a cast of yours
+    while nobody in your group fought, or None without two positions in it."""
+    places = [r for r in gap.you if r.x is not None]
+    pairs = [(a, b) for a, b in zip(places, places[1:]) if a.t < until and b.t > since]
+    still: list[list[float]] = []
+    for a, b in pairs:
+        if abs(a.x - b.x) >= SAME_PLACE or abs(a.y - b.y) >= SAME_PLACE:
+            continue
+        if still and still[-1][1] == a.t:
+            still[-1][1] = b.t
+        else:
+            still.append([a.t, b.t])
+    busy = sorted([*((t, t) for t, *_ in gap.casts), *fought])
+    out = []
+    for low, high in still:
+        low, high = max(low, since), min(high, until)
+        for begin, end in [*busy, (high, high)]:
+            if min(begin, high) - low >= SIT_S:
+                out.append((low, min(begin, high)))
+            low = max(low, end)
+    return out if pairs else None
+
+
+def _drank(gap, low, high, regen, best):
+    """Seconds of a stop that a drink used, at `best` mana a second. Forever's log has no line for drinking, so a drink
+    is mana that rose by more than recovery.DRINK_EXCESS a second beyond regeneration and logged gains between the
+    readings that enclose the stop."""
+    read = [r for r in gap.you if r.mana is not None]
+    before, after = [r for r in read if r.t <= low], [r for r in read if r.t >= high]
+    if not before or not after:
+        return 0.0
+    a, b = before[-1], after[0]
+    every, spirit = regen
+    spends = [t for t, _, cost in gap.casts if cost > 0]
+    known = (recovery.regeneration(every + spirit, every, a.t, b.t, gap.last_spend, spends)
+             + sum(mana for t, mana in gap.gain_times if a.t < t <= b.t)
+             - sum(cost for t, _, cost in gap.casts if a.t < t < b.t))
+    rise = b.before_cast - a.mana - known
+    return min(high - low, rise / best) if rise > recovery.DRINK_EXCESS * (b.t - a.t) else 0.0
+
+
+def standing(gaps, fought, since, until, regen, best):
+    """(seconds you stood still between two pulls and could have drunk in, further seconds in which the log shows you
+    drinking), or None when the log gives no two positions between them. Times are epoch seconds. gaps: recovery.scan
+    of the run's log. fought: fights() of it. regen: pull_rules.regen's pair. best: mana a second of the best drink.
+
+    Only stretches of SIT_S or more without a cast of yours count (_stops). Two readings at one place can hide a walk
+    between them, so this can count too much, and too little where nothing gave your position."""
+    free = drunk = 0.0
+    read = False
+    for gap in gaps:
+        # A gap's readings reach recovery.EDGE_S into the fights on either side of it.
+        stops = _stops(gap, fought, max(since, gap.end), min(until, gap.start))
+        for low, high in stops or ():
+            used = _drank(gap, low, high, regen, best)
+            free, drunk = free + high - low - used, drunk + used
+        read = read or stops is not None
+    return (free, drunk) if read else None
 
 
 def save_in(work, game):
@@ -100,10 +161,13 @@ def load(found, work, save, trials):
     plain = [c for c, _ in cases]
     guid = consts["character"]["guid"]
     links = rm.links(plain, cr.own_mana(log, guid))
-    gaps = recovery.scan(log, guid)
-    still = [None] + [standing(gaps, a.at + a.seconds, b.at) for a, b in zip(links, links[1:])]
-    return pa.Run(found["zone"], found["session"][:10], plain, links, [band == rt.BOSS for _, band in cases], still,
-                  pd.run_reaction(plain))
+    plain = [replace(c, seed=c.seed + pa.SEEDS * int(links[0].at)) for c in plain]
+    gaps, fought = recovery.scan(log, guid), fights(log, links[0].at, links[-1].at)
+    stood = [standing(gaps, fought, a.at + a.seconds, b.at, pull_rules.regen(b.setup), pa.drink_rate(b.setup))
+             for a, b in zip(links, links[1:])]
+    return pa.Run(found["zone"], found["session"][:10], plain, links, [band == rt.BOSS for _, band in cases],
+                  [None, *(s and s[0] for s in stood)], pd.run_reaction(plain),
+                  [0.0, *(s[1] if s else 0.0 for s in stood)])
 
 
 def installed_price(work):
@@ -156,6 +220,7 @@ def row_of(run, own, visits, orders, limits, level):
     return dict(zone=run.zone, session=run.day, pulls=len(run.cases), level=run.level, prior=len(played.past),
                 healer=sum(c.encounter.healer is not None for c in run.cases), gaps=ms.gap_seconds(chain),
                 still=[run.still[i] for i in range(1, len(run.cases)) if i not in chain.first],
+                drunk=[run.drunk[i] for i in range(1, len(run.cases)) if i not in chain.first],
                 worth=pa.worth(visits, level), seen=played.seen, chosen=played.chosen, played=played.totals)
 
 

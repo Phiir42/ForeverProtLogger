@@ -24,7 +24,7 @@ MANY, FEW = [0] * 6, [0]
 TOP = 900.0
 
 
-def run(arrivals, day="2026-12-18", top=TOP, still=None, level=50, boss=(), gap=20, casts=trm.CASTS):
+def run(arrivals, day="2026-12-18", top=TOP, still=None, level=50, boss=(), gap=20, casts=trm.CASTS, drunk=()):
     """A made-up run: one pull of 14 s per list of arrival times, `gap` seconds apart, opened at a tenth less mana
     each time so that the log's openings differ."""
     cases, at = [], datetime.fromisoformat(f"{day}T19:40:00")
@@ -34,7 +34,7 @@ def run(arrivals, day="2026-12-18", top=TOP, still=None, level=50, boss=(), gap=
         cases.append(replace(c, setup=setup, when=(at + timedelta(seconds=i * (14 + gap))).isoformat(), casts=casts,
                              runs=TRIALS, start=replace(c.start, mana=top * (1 - 0.1 * i))))
     return pa.Run("Maraudon", day, cases, [trm.link(c) for c in cases], [i in boss for i in range(len(cases))],
-                  still or [None] * len(cases), 0.4)
+                  still or [None] * len(cases), 0.4, list(drunk))
 
 
 def chain_of(r):
