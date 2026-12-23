@@ -70,7 +70,13 @@ To restore missing entries, replace `COPY` below with a name from the list and r
 
 Recovery saves the current file first and keeps its entries when two values disagree. It lists entries the
 readers cannot use and leaves them in the copy. It refuses a changed copy, another character or format, a
-running build or a checkout that no longer publishes.
+running local build or a checkout that no longer publishes. When a paired builder is still working, the
+player requests a new build after recovery and ignores any reply based on the earlier history. The player
+keeps its own copy before accepting a shorter history. Each PC records its latest copy of each history in
+`inputs\auto\history-notices` before replacement. Its refresh report reads those notices again after a
+restart or a failed installation. The builder and player keep separate copies. A returned history that
+matches the player's file needs no replacement. If a returned history has an unsupported format or the
+player already has a newer format, the player reports the skipped file and still installs the tables.
 
 ## Running the reports
 
