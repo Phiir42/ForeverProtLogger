@@ -10,7 +10,7 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Evaluate the review rules after ten substantial pull requests
 
-AGENTS.md ("Fixing bugs") and REVIEW.md ("Cases to cover", "What the reviewer does") aim at fewer review rounds. When
+REVIEW.md ("Cases to cover", "What the reviewer does") aim at fewer review rounds. When
 ten qualifying pull requests have merged, or Chris asks, compare them with the baseline from their GitHub
 pages. Authors record nothing for this. Qualifying: full route, opened after these rules merged, and either 200 changed
 lines of Python, Lua, shell, PowerShell or YAML, or new saved state, live advice or an unattended step.
@@ -42,6 +42,16 @@ The first row is elapsed time and decides the question. It also moves with the s
 review rounds, so compare pull requests that needed the same number of rounds. The last row shows added computation:
 checks stopped or repeated because a review failed cost the PC time and save none. If repeats rise and elapsed time
 doesn't fall, tell Chris and propose running the score comparison after a clean review instead.
+
+AGENTS.md ("Scope and stopping") gained size and review-round limits on 23 December, so count later pull requests
+apart.
+
+## Reviewer tests outside the sandbox, 23 December 2026
+
+REVIEW.md ("Selecting review checks") lets a Codex reviewer ask to run two Git test classes on the desktop with normal
+rights. The [PC rules](PC.md#keep-tests-away-from-live-files) don't allow that. Chris has not decided whether the
+approval stays. Until he does, run those classes on GitHub's Windows machines. `tools/review.sh` doesn't yet start the
+reviewer with restricted rights itself.
 
 ## Worn slots the game can't name, 22 December 2026
 
@@ -382,7 +392,7 @@ drift. These items remain open:
 
 The [CI rules](../docs/repo-standard.md#linting-and-tests) describe the checks on each revision.
 The PC service checks master every minute and installs only after its gate passes. Lua changes
-join the pending version until the game loads it (AGENTS.md, "Project checks").
+join the pending version until the game loads it ([addon rules](../docs/addon-rules.md#versions)).
 
 ## Dungeon mob identification, 17 December 2026
 
