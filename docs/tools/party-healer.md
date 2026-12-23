@@ -31,9 +31,13 @@ from a cast before the pull.
 
 Generated healing replaces the healer's recorded heals and their costs. The simulation recognizes
 healing spell names from this pull and the priests' usual heals even when the first tick lies beyond
-the pull. The exception is [Touch of the Grave](../facts.md). Its self-heal needs matching damage
-from the healer on the same timestamp. The fit supplies direct heals and Renew. Prayer of Mending
-is omitted.
+the pull. The fit supplies direct heals and Renew. Prayer of Mending is omitted.
+
+The [passive heal check](../../tools/party_returns.py) keeps a [Touch of the Grave](../facts.md)
+self-heal only if its own hit lands. It pairs one hit with one heal from the same player and
+spell ID up to 25 milliseconds later. A hit on an enemy can differ from the heal in amount.
+Self-damage must precede the heal in log order and match the effective healing. The trial
+without healer attacks still includes those self-hits and their returns.
 
 ## What does mana spent include?
 
@@ -65,7 +69,7 @@ if eligible. An earlier cast does not grant another opportunity to heal or reset
 
 ## How much mana comes back?
 
-Both trials use the same estimated gains. A successful cast shows mana before it is paid.
+Both trials estimate gains from the same readings. A successful cast shows mana before it is paid.
 If that reading was 900, the spell cost 100 and the next reading was 850, the healer recovered 50.
 The balance alone shows a loss of 50.
 
@@ -76,10 +80,18 @@ like regeneration. The model credits a gain only at the later reading. It requir
 mana cap on both readings and uses only the visible increase if a drain, another payment or tied
 readings leave the debit uncertain. A repeated balance supplies no evidence of a gain.
 
-The simulation caps each increase at the space
-left in that trial's mana pool. A gain visible on a success can pay for that spell. A later reading
+The simulation caps each increase at the space left in that trial's mana pool.
+A gain visible on a success can pay for that spell. A later reading
 at that timestamp cannot fund it. Recovery stops at death, the last kill or the end of the recorded
 window, whichever comes first.
 
-The simulation never resets its balance to a later reading. It assumes the same gains are available
+Dark Sacrifice trades health for mana. A tick requires the preceding successful cast by that
+player with the same spell ID. If the healer skips the cast, the replay removes the tick's share
+of the estimated gain, up to the recorded mana less overflow. Any other gain remains available.
+The replay estimates health spent from consecutive live readings with the same maximum.
+It skips the payment when a hit or heal shares the timestamp or the prior balance is unknown.
+Spending health lowers the player's minimum without adding incoming damage. The replay assumes
+that paying the remaining health kills the player.
+
+The simulation never resets its balance to a later reading. It assumes other gains are available
 with different casts and does not estimate regeneration during extra time.

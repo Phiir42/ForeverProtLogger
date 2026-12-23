@@ -112,9 +112,11 @@ class _Record:
                 if e.spell_name == "Dark Sacrifice" and e.spell_id and e.src in self.party:
                     if e.ev == "SPELL_CAST_SUCCESS":
                         sacrifices.add((e.src, e.spell_id))
-                    elif (e.ev == "SPELL_PERIODIC_ENERGIZE" and e.src == e.dst and e.dst not in changed
-                          and (e.src, e.spell_id) in sacrifices):
-                        self.spend_health(e)
+                    elif e.ev == "SPELL_PERIODIC_ENERGIZE" and e.src == e.dst:
+                        if e.dst not in changed and (e.src, e.spell_id) in sacrifices:
+                            self.spend_health(e)
+                        # Even without an advanced block the tick invalidates the previous balance.
+                        self.last_hp.pop(e.dst, None)
                 if e.ev in ("UNIT_DIED", "PARTY_KILL"):
                     if e.dst in self.party:
                         player_markers.add(e.dst)

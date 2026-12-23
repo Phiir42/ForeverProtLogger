@@ -159,6 +159,10 @@ class _Battle:
                     self.schedule(event)
         for event in fight.events:
             # Only the healer's own schedule can release its cast or global cooldown.
+            if (self.clock and event.kind == "health_cost" and event.cast is not None
+                    and event.t == fight.casts[event.cast].success):
+                # Like its mana gain, a tick logged after a tied success must wait for payment.
+                event = replace(event, t=_later(event.t, 0))
             if event.kind != "free" and self.keep(event) and event.t <= end:
                 self.schedule(event)
         if self.clock:
@@ -337,6 +341,8 @@ class _Battle:
                 self.schedule(Action(tick, "tick", src, patient, reference * h.hot / HOT_TICKS))
 
     def resolve(self, t, group):
+        if self.clock:
+            group = [e for e in group if e.kind not in ("mana", "health_cost") or self.clock.allowed(e.cast)]
         # Preserving the tank's health fraction fit 321 Ogre Dominance increases and 32 larger
         # changes (pull_replay.replay_health and pull_incoming._set_max_health). Applying it to
         # teammates and applying the new maximum before simultaneous hits are judgements.
@@ -344,8 +350,9 @@ class _Battle:
             if e.kind == "max_hp" and self.hp[e.dst] > 0:
                 self.hp[e.dst] = self.hp[e.dst] * e.amount / self.cap[e.dst]
                 self.cap[e.dst] = e.amount
-        if all(e.kind == "max_hp" for e in group):
-            return  # A reading alone gives the healer no new decision.
+        if all(e.kind == "max_hp" or (e.kind in ("passive", "self_return") and e.trigger not in self.healer_hits)
+               for e in group):
+            return  # A reading or a cancelled effect gives the healer no new decision.
         rescue = self.rescue_target() if self.policy.rescue else None
         attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
@@ -360,14 +367,14 @@ class _Battle:
         # A health payment lowers the balance without adding damage or projected incoming hits.
         # As with damage, exhausting HP is fatal in the trial. This is an unmeasured judgement.
         for e in group:
-            if e.kind == "health_cost" and (not self.clock or self.clock.allowed(e.cast)):
+            if e.kind == "health_cost":
                 self.hp[e.dst] = max(0, self.hp[e.dst] - e.amount)
                 self.low[e.dst] = min(self.low[e.dst], self.hp[e.dst] / self.cap[e.dst])
         if self.clock:
             alive = self.hp[self.healer] > 0
             # Native successes show the balance before payment. Cap at the trial's own headroom.
             if alive:
-                gain = sum(e.amount for e in group if e.kind == "mana" and self.clock.allowed(e.cast))
+                gain = sum(e.amount for e in group if e.kind == "mana")
                 applied = max(0, min(gain, self.fight.pool - self.clock.mana))
                 self.clock.mana += applied
                 self.recovered += applied
