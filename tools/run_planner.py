@@ -39,7 +39,7 @@ from tools import planner_report
 
 TRIALS = ms.RUNS
 # Seconds of standing in one place, between two of your casts, worth sitting down to drink for. A judgement: half of
-# the standing time of 166 gaps in 5 runs lay in stretches of 10 s or more, and a shorter stop is often looting.
+# the standing time of 167 gaps in 5 runs lay in stretches of 10 s or more, and a shorter stop is often looting.
 SIT_S = 5.0
 SAME_PLACE = 0.5        # yards on each axis, as recovery.still_share
 # The affiliation bits of a unit's flags that are yours (0x1), your party's (0x2) or your raid's (0x4), pets included

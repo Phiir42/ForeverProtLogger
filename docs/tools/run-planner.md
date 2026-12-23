@@ -64,8 +64,9 @@ Each pull is first played under every plan from eight levels of opening mana. Th
 threat and damage of each play and the mana the next recorded pull would then open with. They use dice of their own,
 so no plan is scored on the dice that chose it.
 
-A run learns from the runs that ended before it started, weighted by level as the build weighs them. You know a coming
-pull only as one enemy, two to four, five or more, or a boss, counted from those that reach you in the first 5 seconds.
+A run learns from the runs that ended before it started, weighted by level as the build weighs them. Like the build, it
+leaves out runs far below your level and runs in which you were far above the enemies. You know a coming pull only as
+one enemy, two to four, five or more, or a boss, counted from those that reach you in the first 5 seconds.
 What followed such pulls in the earlier runs stands for what may follow this one. The mana a pull opens with is then
 worth the expected survival cost, threat and damage of the rest of the run. The plans and that value depend on each
 other and are solved together. A run without earlier runs plays the panel's advice. The table of what you would play
