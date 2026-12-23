@@ -24,7 +24,8 @@ Only Chris changes these. Decide routine technical matters yourself.
   better. Report unrelated findings without pursuing them.
 - Judge every proposal on the evidence, whoever made it, and say plainly where you disagree.
 - Keep recurring development disabled, and never enable paid usage.
-- The repository is public. Logs, saves, `inputs/`, credentials, player names and report codes stay on the PC.
+- The repository is public. Logs, saves, `inputs/`, credentials, pairing keys, player names and report codes stay on the PC.
+  Never print secrets in command output or agent transcripts.
 - No test or rehearsal may write to live addon folders, histories, configuration or service state. Something outside
   the code being run must prevent it ([PC rules](workflow/PC.md#keep-tests-away-from-live-files)). Tell Chris of any
   unintended effect at once.
