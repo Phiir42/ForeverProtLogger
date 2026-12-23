@@ -28,6 +28,7 @@ from typing import Any
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations, ownership
 from pipeline.step_cache import file_hash, listing_hash
 
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
@@ -50,6 +51,16 @@ class Trace:
         stdlib = {sysconfig.get_paths()[k] for k in ("stdlib", "platstdlib")}
         self.skip_prefixes = tuple(os.path.normcase(os.path.abspath(p)) + os.sep for p in stdlib)
         self.real_stat = os.stat
+        # A lock and the right to publish are never inputs or results of a cached calculation.
+        self.owner = {os.path.normcase(os.path.abspath(locations.WORK / name))
+                      for name in (locations.PUBLISHER, locations.STOPPED, ownership.LOCK)}
+
+    def loaded(self) -> None:
+        """Record dependencies the runner imported before the trace began."""
+        for module in (locations, ownership):
+            path = self.path(module.__file__)
+            if path:
+                self.reads[path] = self.state(path)
 
     def path(self, value: Any) -> str | None:
         """The normalized absolute path for an audited path argument, or None when it isn't recorded."""
@@ -66,7 +77,7 @@ class Trace:
             if os.path.basename(folder) != "__pycache__":
                 return None
             path = os.path.join(os.path.dirname(folder), name.split(".", 1)[0] + ".py")
-        if "__pycache__" in path or path == os.path.normcase(self.manifest):
+        if "__pycache__" in path or path == os.path.normcase(self.manifest) or path in self.owner:
             return None
         if path.startswith(self.skip_prefixes) and "site-packages" not in path:
             return None
@@ -157,6 +168,7 @@ def main() -> None:
     manifest, script = sys.argv[1], sys.argv[2]
     sys.argv = [script, *sys.argv[3:]]
     trace = Trace(manifest)
+    trace.loaded()
     atexit.register(trace.save)
     os.stat = trace.traced_stat  # type: ignore[assignment]
     # On Windows some of these call the system directly instead of os.stat; through traced_stat they are recorded.

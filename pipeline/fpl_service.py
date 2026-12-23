@@ -78,7 +78,7 @@ BUILD_LINE = "## X-Build:"
 # The files this process runs. After an update that changes one, serve() returns RESTART and the supervising
 # process (main) starts the service again on the new code, so no task restart or logon is needed.
 SERVICE_CODE = {"pipeline/fpl_service.py", "pipeline/build_revision.py", "pipeline/checkout_lock.py",
-                "pipeline/child_process.py",
+                "pipeline/child_process.py", "pipeline/locations.py", "pipeline/ownership.py",
                 "pipeline/table_install.py", "pipeline/game_paths.py", "pipeline/generated.py",
                 "pipeline/service_health.py", "pipeline/_paths.py"}
 USAGE_S = 900                   # seconds between readings of the subscription meters (tools/usage_meter.py)
@@ -197,9 +197,13 @@ def last_line(result: Run) -> str:
 def upstream() -> tuple[str, str] | str:
     """(remote, branch) of the checkout's upstream branch, or a str saying why there is none."""
     # Read the remote and its branch separately: either name may contain "/".
-    ref = git("symbolic-ref", "-q", "HEAD").stdout.strip()
-    listed = git("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref).stdout if ref else ""
-    remote, _, merge = listed.strip().partition("\0")
+    try:
+        ref = git_value("symbolic-ref", "-q", "HEAD")
+        listed = git_value("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref,
+                           allow_empty=True)
+    except OSError as exc:
+        return str(exc)
+    remote, _, merge = listed.partition("\0")
     if not remote or not merge.startswith("refs/heads/"):
         return "the checkout's branch has no upstream branch"
     return remote, merge[len("refs/heads/"):]
@@ -226,22 +230,39 @@ def pending(fetch: bool = True, skip: Callable[[str], bool] | None = None) -> tu
     problem = fetch_upstream() if fetch else None
     if problem:
         return problem
-    head = git("rev-parse", "HEAD").stdout.strip()
-    target = git("rev-parse", "@{u}").stdout.strip()
-    if not head or not target:
-        return "cannot read HEAD or the upstream branch"
-    if head == target or (skip is not None and skip(target)):
-        return None
-    if git("merge-base", "--is-ancestor", head, target).returncode != 0:
-        return f"HEAD {head[:7]} has commits the upstream branch lacks; update by hand"
-    dirty = git("status", "--porcelain", "--untracked-files=no").stdout.split("\n")
-    dirty = [line[3:] for line in dirty if line.strip()]
-    if dirty:
-        return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
-    ci = ci_result(git("remote", "get-url", remote).stdout.strip(), target, checks_to_pass(head, target))
-    if ci is not None:
-        return ci
-    return head, target
+    try:
+        head = git_value("rev-parse", "HEAD")
+        target = git_value("rev-parse", "@{u}")
+        if head == target or (skip is not None and skip(target)):
+            return None
+        inside = git("merge-base", "--is-ancestor", head, target)
+        if inside.returncode == 1:
+            return f"HEAD {head[:7]} has commits the upstream branch lacks; update by hand"
+        if inside.returncode:
+            return f"cannot check ancestry: {last_line(inside)}"
+        status = git("status", "--porcelain", "--untracked-files=no")
+        if status.returncode:
+            return f"cannot check local changes: {last_line(status)}"
+        dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+        if dirty:
+            return f"local changes in {', '.join(dirty[:5])}; commit or discard them"
+        url = git_value("remote", "get-url", remote)
+        required = checks_to_pass(head, target)
+    except OSError as exc:
+        return str(exc)
+    ci = ci_result(url, target, required)
+    return ci if ci is not None else (head, target)
+
+
+def git_value(*args: str, allow_empty: bool = False) -> str:
+    """A failed Git command can produce partial output. Never use it to authorize an update."""
+    result = git(*args)
+    if result.returncode:
+        raise OSError(f"git {args[0]} failed: {last_line(result)}")
+    value = result.stdout.strip()
+    if not value and not allow_empty:
+        raise OSError(f"git {args[0]} returned no value")
+    return value
 
 
 def checks_to_pass(head: str, target: str) -> set[str] | None:
@@ -254,10 +275,10 @@ def checks_to_pass(head: str, target: str) -> set[str] | None:
 
 def required_checks(sha: str) -> set[str] | None:
     """The check names listed in REQUIRED_CHECKS at commit sha, or None when that commit has no list."""
-    shown = git("show", f"{sha}:{REQUIRED_CHECKS}")
-    if shown.returncode != 0:
+    if not git_value("ls-tree", "--name-only", sha, "--", REQUIRED_CHECKS, allow_empty=True):
         return None
-    names = (line.split("#", 1)[0].strip() for line in shown.stdout.splitlines())
+    listed = git_value("show", f"{sha}:{REQUIRED_CHECKS}", allow_empty=True)
+    names = (line.split("#", 1)[0].strip() for line in listed.splitlines())
     return {name for name in names if name}
 
 

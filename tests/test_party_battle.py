@@ -1,8 +1,10 @@
 """Synthetic fights where changing one swing changes who attacks, casts or survives."""
 from dataclasses import replace
+from itertools import product
 import unittest
 
 import checkout_paths  # noqa: F401
+from test_party_sim import CertainTargets
 from model.pull_healer import Healer
 from tools.party_battle import Action, Fight, Policy, Unit, simulate
 
@@ -10,6 +12,7 @@ from tools.party_battle import Action, Fight, Policy, Unit, simulate
 PARTY = tuple(Unit(key, 100, 100) for key in ("tank", "priest", "mage"))
 HEALER = Healer((.3,), (.4,), cast=2, heal_mana=.2)
 RECOVER = Policy(rescue=True)
+FOLLOW = Policy(targets=True, heals=True)
 
 
 def delayed():
@@ -21,16 +24,18 @@ def delayed():
                  "priest", 20, 100, HEALER, kills=(2, 4))
 
 
-class KillTimes(unittest.TestCase):
+class KillTimes(CertainTargets):
     def test_recovery_extends_fight_and_changes_incoming_damage_heals_and_mana(self):
         fight = delayed()
         before, after = simulate(fight), simulate(fight, RECOVER)
         self.assertEqual((before["status"], before["seconds"], before["kill_times"]), ("clear", 4, [2, 4]))
-        self.assertEqual((after["status"], after["seconds"], after["kill_times"]), ("clear", 8, [8, 2]))
+        # The target of the mage's spell at 4 s is already dead. It hits the other enemy, which turns to the mage
+        # for two swings of 19 HP until the tank's swing at 6 s ends the fight.
+        self.assertEqual((after["status"], after["seconds"], after["kill_times"]), ("clear", 6, [6, 2]))
         self.assertEqual((before["extra_swings"], before["healer_spent"], before["group_damage"]), (0, 0, 10))
-        self.assertEqual((after["extra_swings"], after["healer_spent"], after["group_damage"]), (6, 20, 5))
-        tank = after["members"][0]
-        self.assertEqual((tank["taken"], tank["healed"], tank["dealt"]), (80, 40, 130))
+        self.assertEqual((after["extra_swings"], after["healer_spent"], after["group_damage"]), (4, 20, 43))
+        tank, _, mage = after["members"]
+        self.assertEqual((tank["taken"], tank["healed"], tank["dealt"], mage["dealt"]), (40, 40, 80, 60))
         self.assertEqual(after["redirects"], 1)
         self.assertEqual(simulate(fight), before)
         wake = Action(1.5, "free", "mage", "a", 0)
@@ -70,13 +75,14 @@ class KillTimes(unittest.TestCase):
         fight = delayed()
         events = tuple(replace(e, amount=40) if e.src == "a" else e for e in fight.events)
         alt = simulate(replace(fight, events=events, profile=None), RECOVER)
-        self.assertEqual((alt["deaths"], alt["kills"], alt["status"], alt["seconds"]), (3, 1, "wipe", 9))
+        self.assertEqual((alt["deaths"], alt["kills"], alt["status"], alt["seconds"]), (3, 1, "wipe", 6))
         self.assertEqual(alt["members"][0]["dealt"], 70)
-        self.assertEqual(alt["off_tank_swings"], 7)
+        # One by the second enemy at 1 s, then three at the teammates once the tank dies at 3 s.
+        self.assertEqual(alt["off_tank_swings"], 4)
 
     def test_continuation_uses_effective_damage_per_attempt_including_misses(self):
         fight = delayed()
-        events = tuple(replace(e, amount=80, overkill=30) if e.t == 2 else e for e in fight.events)
+        events = tuple(replace(e, amount=80, overkill=30) if e.t == 2 else e for e in fight.events[:-1])
         case = replace(fight, enemies=(Unit("a", 70, 70), fight.enemies[1]), events=events)
         self.assertEqual(simulate(case, RECOVER)["seconds"], 8)  # Two swings of 35 HP each cover 50 HP.
         miss = Action(1, "swing", "tank", "a", 0)
@@ -90,6 +96,28 @@ class KillTimes(unittest.TestCase):
                        replace(e, kind="spell") if e.src == "tank" and e.t == 0 else e for e in fight.events)
         alt = simulate(replace(fight, events=events), RECOVER)
         self.assertEqual((alt["status"], alt["seconds"], alt["extra_swings"]), ("unfinished", None, 298))
+
+    def test_a_hit_the_log_wasted_on_a_dead_enemy_stays_wasted(self):
+        # Enemy a dies at 1 s and the tank hits it again. Enemy b dies at 3 s.
+        for kind, when, kills, policy in product(("swing", "spell", "aimed", "proc"), (1, 1.5), ((1, 3), ()),
+                                                 (Policy(), FOLLOW)):
+            events = (Action(0, "swing", "b", "tank", 0), Action(0, "swing", "tank", "b", 10),
+                      Action(1, "spell", "mage", "a", 20), Action(when, kind, "tank", "a", 30),
+                      Action(2, "spell", "mage", "b", 25), Action(3, "spell", "mage", "b", 25))
+            case = Fight(PARTY, (Unit("a", 20, 20), Unit("b", 60, 60)), events, 3, kills=kills)
+            with self.subTest(kind=kind, when=when, kills=kills, policy=policy):
+                self.assertEqual(simulate(case, policy)["kill_times"], [1, 3])
+
+    def test_only_a_hit_that_landed_in_the_log_moves_on_when_its_target_died_sooner(self):
+        # The changed target kills enemy b at 2 s. In the log the mage's hit at 4 s kills it, and a second one is lost.
+        for kills in ((2, 4), ()):
+            case = replace(delayed(), kills=kills, profile=None)
+            for lost in ((), (Action(4, "spell", "mage", "b", 7),), case.events[-1:]):
+                events = (*case.events, *lost)
+                with self.subTest(kills=kills, lost=lost):
+                    result = simulate(replace(case, events=events), RECOVER)
+                    self.assertEqual(result["kill_times"][1], 2)
+                    self.assertEqual(result["members"][2]["dealt"], 60)
 
     def test_bad_kill_roster_and_times(self):
         for times in ((3,), (-.1, 1), (1, 4.01), (1, float("nan"))):
