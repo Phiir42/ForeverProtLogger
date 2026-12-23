@@ -15,22 +15,24 @@ from pipeline import boss_spell_logs, defense_observations, enemy_observations, 
 Entries = dict[str, Any]
 
 # Shapes of data after JSON: "number", "text" and "flag", with "?" also null; [x] a list of x; (x, y) a list of exactly
-# these; {"*": x} a table with any names; a table's key with "?" can be missing. First what history_store.observation()
-# writes. Rows whose logs were gone when contacts and ogre_open came have none.
+# these; {"*": x} a table with any names; a table's key with "?" can be missing. First what
+# history_store.observation() writes. The keys that can be missing came with later scans of the same format. A session
+# whose log was gone by then has none of them, and every reader has a value for a missing one.
 SECONDS = AMOUNT = "number"
 ENEMY_SHAPE = dict(
     id="number", unit="number", name="text", life="number?", armor="number?", hits="number", damage=AMOUNT, peak=AMOUNT,
     spells={"*": "number"}, schools={"*": {"*": AMOUNT}}, resisted={"*": "number"},
-    heals=[(SECONDS, AMOUNT, "number?")], health_events=[(SECONDS, "flag", AMOUNT, AMOUNT)], corrections=[("number", AMOUNT)],
-    hp="number?", sides=["flag?"], swing_bases=["number?"], offhand="flag", rolls="number", misses="number", first=SECONDS,
-    focus="number?", switches=[SECONDS], level="number?", swing_times=[SECONDS], raw="number?",
-    other=[(SECONDS, AMOUNT)], magic=[(SECONDS, AMOUNT)]) | {"contacts?": [SECONDS]}
+    health_events=[(SECONDS, "flag", AMOUNT, AMOUNT)], hp="number?", first=SECONDS, focus="number?", level="number?",
+    swing_times=[SECONDS], raw="number?", other=[(SECONDS, AMOUNT)]) | {
+    "heals?": [(SECONDS, AMOUNT, "number?")], "corrections?": [("number", AMOUNT)], "sides?": ["flag?"],
+    "swing_bases?": ["number?"], "switches?": [SECONDS], "rolls?": "number", "misses?": "number", "offhand?": "flag",
+    "magic?": [(SECONDS, AMOUNT)], "contacts?": [SECONDS]}
 PULL_SHAPE = dict(
-    supplemental={"*": AMOUNT}, arcs={"*": {"*": "number"}}, lf=dict(n="number", damage=AMOUNT, shield=AMOUNT),
-    other_hits=[(SECONDS, AMOUNT)], start="text", index="number", zone="text", profile="text", seconds=SECONDS,
-    boss_exclusion="text?", level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS,
-    damage=AMOUNT, threat="number?", cap="number?", mana="number?", end="number?",
-    enemies=[ENEMY_SHAPE]) | {"ogre_open?": ("number", SECONDS)}
+    start="text", index="number", zone="text", profile="text", seconds=SECONDS, boss_exclusion="text?",
+    level="number?", swings="number", raw="number?", t0=SECONDS, t1=SECONDS, duration_s=SECONDS, damage=AMOUNT,
+    threat="number?", cap="number?", mana="number?", end="number?", enemies=[ENEMY_SHAPE]) | {
+    "supplemental?": {"*": AMOUNT}, "arcs?": {"*": {"*": "number"}}, "other_hits?": [(SECONDS, AMOUNT)],
+    "lf?": dict(n="number", damage=AMOUNT, shield=AMOUNT), "ogre_open?": ("number", SECONDS)}
 # The addon's archived texts (Snap.archive in SnapshotStore.lua) by kind, and the snapshots that first and last showed each.
 SEEN = {"first": "number", "first_time?": "number?", "last": "number", "last_time?": "number?", "name?": "text"}
 LINES = [{"l": "text", "r?": "text", "c?": "text"}]
@@ -62,8 +64,9 @@ def session(entry: Any) -> bool:
     """Whether an entry of dungeon-history.json holds what history_store.scan() writes."""
     return (isinstance(entry, dict) and isinstance(entry.get("fingerprint"), list)
             and has_shape(entry.get("rows"), [PULL_SHAPE])
-            and all(len(e["swing_times"]) == len(e["sides"]) == len(e["swing_bases"])
-                    for row in entry["rows"] for e in row["enemies"]))
+            and all(len(e.get(name, e["swing_times"])) == len(e["swing_times"]) for row in entry["rows"]
+                    for e in row["enemies"] for name in ("sides", "swing_bases"))
+            and all("misses" in e or "rolls" not in e for row in entry["rows"] for e in row["enemies"]))
 
 
 def _number(value: Any) -> bool:

@@ -16,7 +16,7 @@ import checkout_paths  # noqa: F401
 import replay_fixture
 from pipeline import defense_observations, enemy_observations, fpl_sv, history_files as hf, history_readers, history_recover
 from pipeline import boss_spell_logs, fpl_common, history_store, locations, recovery, recovery_archive, snapshot_archive
-from pipeline import checkout_lock, wisdom_observations
+from pipeline import checkout_lock, enemy_lifetimes, rotation_cumulative, wisdom_observations
 
 NAME = "dungeon-history.json"
 SNAPSHOTS = "save-copy/snapshot-archive.json.xz"
@@ -240,6 +240,9 @@ ROW = dict(supplemental={}, arcs={"front": {"hit": 1}}, lf=dict(n=0, damage=0, s
            start="2026-12-14T23:58:34", index=1, zone="Maraudon", profile="Solo", seconds=10.0, boss_exclusion=None, level=50,
            swings=2, raw=40.5, t0=1.0, t1=11.0, duration_s=10.0, damage=80, threat=300.0, cap=1000, mana=900, end=700, enemies=[MOB],
            ogre_open=[3, 1.5])
+# What later scans of the same format added to a pull and to its enemies.
+LATER = {"supplemental", "arcs", "lf", "other_hits", "ogre_open", "heals", "corrections", "sides", "swing_bases", "switches",
+         "offhand", "rolls", "misses", "magic", "contacts"}
 TRIAL = dict(n=20, hits=5, effect="Seal of Wisdom", trigger="Melee", rank=2, weapon=1)
 GAP = dict(log="a", zone="Maraudon", instance=True, end=1.0, start=9.0, pull_before=5.0, healer=None, you=[], healer_readings=[],
            gains={}, gain_times=[], healer_gains=[], casts=[], last_spend=None, healer_costs=[], hostile=0)
@@ -425,10 +428,7 @@ class Recovering(Case):
                 yield from places(value[key], (*path, key))
         good = dict(fingerprint=[1], rows=[ROW])
         self.assertTrue(history_readers.session(good))
-        older = json.loads(json.dumps(good))
-        del older["rows"][0]["enemies"][0]["contacts"], older["rows"][0]["ogre_open"]
-        self.assertTrue(history_readers.session(older))
-        accepted = []
+        accepted, missing = [], set()
         for path in places(ROW):
             for new in (None, "x", 1, True, [], {}, ["x"], {"x": "x"}, "gone"):
                 entry = json.loads(json.dumps(good))
@@ -443,7 +443,12 @@ class Recovering(Case):
                     del holder[last]
                 else:
                     holder[last] = new
-                if history_readers.session(entry) and new != "gone" and type(new) is not type(old):
+                if not history_readers.session(entry):
+                    continue
+                if new == "gone":
+                    if path[:-1] in ((), ("enemies", 0)):
+                        missing.add(path[-1])
+                elif type(new) is not type(old):
                     accepted.append((path, old, new))
         # Left are a number for another number and the values that may be missing.
         self.assertEqual([a for a in accepted if {type(a[1]), type(a[2])} != {int, float}
@@ -451,6 +456,27 @@ class Recovering(Case):
         optional = {str(path[-1]) for path, _, new in accepted if new is None}
         self.assertLessEqual({"level", "threat", "end", "mana", "life"}, optional)
         self.assertFalse(optional & {"start", "zone", "id", "t0", "seconds", "enemies", "damage"})
+        # enemy_observations.tallies() reads the misses of every enemy that has rolls.
+        self.assertEqual(missing, LATER - {"misses"})
+
+    def test_a_session_from_an_earlier_scan_comes_back_and_is_read(self):
+        """A session whose log was gone when a later scan added fields has none of them."""
+        run = Scripts.scripts(self)[NAME]
+        run()
+        weeks = hf.load(Path(__file__).parent / "fixtures" / "benchmark" / f"{NAME}.xz")["sessions"]
+        earlier = json.loads(json.dumps({key: {"fingerprint": [], **weeks[key]} for key in list(weeks)[::4]}),
+                             object_hook=lambda table: {k: v for k, v in table.items() if k not in LATER})
+        code, said = self.run_script("--add", self.save_copy(NAME, {**hf.load(self.path), "sessions": earlier}).name)
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("can't be used", said)
+        run()                                                       # the next refresh reads and writes them
+        sessions = hf.load(self.path)["sessions"]
+        self.assertLess(earlier.keys(), sessions.keys())
+        rows = [row for entry in sessions.values() for row in entry["rows"]]
+        self.assertTrue(rotation_cumulative.summarize(rotation_cumulative.weigh(sessions, 50), 50))
+        self.assertTrue(rotation_cumulative.lifetimes(sessions, 50))
+        self.assertEqual(enemy_lifetimes.audit(rows)["pulls"], len(rows))
+        enemy_observations.dual_wielders(sessions)
 
     def test_a_copy_that_can_not_be_added_changes_nothing(self):
         name, (good, wrong) = "defense.json", ENTRIES["defense.json"]
