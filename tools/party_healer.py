@@ -46,7 +46,8 @@ def _balances(events, healer, start, pool):
                 # A later reading at success may still precede payment. Count only
                 # a visible gain then, one tick after the cast on the battle clock.
                 when = round(t + .000001, 6) if paid_at == t else t
-                yield when, previous, value, payment if paid_at is not None and t > paid_at else None
+                debit = payment if paid_at is not None and t > paid_at else None
+                yield when, previous, value, debit, e
             payment = None
             previous = value
         if success:
@@ -56,25 +57,51 @@ def _balances(events, healer, start, pool):
             paid_at = t
 
 
-def recovery(events, healer, start, pool):
-    """Estimate recovered mana from consecutive readings. Return pull seconds and mana points."""
+def _tick_mana(e):
+    # As in rotation_observations, energize suffixes give amount, overflow and power type (0 for mana).
+    fields = getattr(e, "sfx", None) or ()
+    if len(fields) < 3 or log.int_or_none(fields[2]) != 0:
+        return 0
+    try:
+        amount, overflow = map(float, fields[:2])
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return amount - overflow if isfinite(amount) and 0 <= overflow < amount else 0
+
+
+def credits(events, healer, start, pool, links):
+    """Yield pull seconds, estimated mana and the required cast index, if any, per reading."""
     if not healer or not pool or pool < 0 or not isfinite(pool):
-        return ()
+        return
     balances = list(_balances(events, healer, start, pool))
     # Success readings precede payment (85 isolated casts, parser validation).
     # Without drains or another payment, before - after = cost - gains. Assume
     # a stable cost per spell ID and listed price within this pull. The largest
     # observed drop is a lower bound. The listed cost can exceed the actual debit.
     costs: dict[tuple, float] = {}
-    for _, before, after, key in balances:
+    for _, before, after, key, _ in balances:
         if key and 0 < before - after <= key[1]:
             costs[key] = max(costs.get(key, 0), before - after)
-    gains: dict[float, float] = {}
-    for when, before, after, key in balances:
+    for when, before, after, key, e in balances:
         debit = costs.get(key, 0)
         amount = after - before + (debit if debit <= before else 0)
+        # A tick can explain part of this gain. Other recovery on the same reading or at
+        # the same time remains available even if the trial skipped the utility cast.
+        index = links.get(id(e))
+        if index is not None and e.ev == "SPELL_PERIODIC_ENERGIZE":
+            linked = min(amount, _tick_mana(e))
+            if linked > 0:
+                yield when, linked, index
+                amount -= linked
         if amount > 0:
-            gains[when] = gains.get(when, 0) + amount
+            yield when, amount, None
+
+
+def recovery(events, healer, start, pool):
+    """Estimate recovered mana from consecutive readings. Return pull seconds and mana points."""
+    gains: dict[float, float] = {}
+    for when, amount, _ in credits(events, healer, start, pool, {}):
+        gains[when] = gains.get(when, 0) + amount
     return tuple(gains.items())
 
 
@@ -162,10 +189,19 @@ def _links(rows, enemies, successes):
 
     indices = {id(e): i for i, (e, _, _) in enumerate(successes)}
     links, latest = {}, {}
+    sacrifices, ticks = {}, {}
     for e in rows:
         key = e.spell_id, e.dst
         if e.ev == "SPELL_CAST_SUCCESS":
             latest[key if e.dst in enemies else (e.spell_id, None)] = indices[id(e)]
+            if e.spell_id and e.spell_name == "Dark Sacrifice":
+                sacrifices[e.spell_id] = indices[id(e)]
+            continue
+        # All 219 self ticks followed a success with this caster and spell ID. Keep the
+        # utility cast separate from attacks, including a tick just before a refresh.
+        if (e.ev == "SPELL_PERIODIC_ENERGIZE" and e.src == e.dst and e.spell_name == "Dark Sacrifice"
+                and e.spell_id in sacrifices):
+            ticks[id(e)] = sacrifices[e.spell_id]
             continue
         if not e.spell_id or e.dst not in enemies:
             continue
@@ -185,16 +221,16 @@ def _links(rows, enemies, successes):
                 origin = area.get((e.t, e.spell_id), -1)
         if origin >= 0:
             links[id(e)] = origin
-    return links
+    return links, ticks
 
 
 def recorded(events, healer, enemies, start, costs=None):
-    """Return casts and the cast index for each linked attack, keyed by native event identity."""
+    """Return casts and cast indices for attacks and Dark Sacrifice ticks by native event identity."""
     if costs is None:
         costs = payments(events, healer)
     rows = [e for e, _ in events if e.src == healer]
     successes = list(_successes(rows, start))
-    links = _links(rows, enemies, successes)
+    links, ticks = _links(rows, enemies, successes)
     offensive = set(links.values())
     # Include heals whose ticks lie outside this window. Names come from the two
     # fitted priests' direct heals, Renew and Prayer of Mending (healer_observations).
@@ -209,6 +245,7 @@ def recorded(events, healer, enemies, start, costs=None):
         target = e.dst if e.dst and e.dst != "0000000000000000" else None
         indices[index] = len(casts)
         casts.append(Cast(began, success, target, costs[id(e)], attack))
+    links.update((key, value) for key, value in ticks.items() if value in indices)
     return tuple(casts), {key: indices[value] for key, value in links.items()}
 
 
