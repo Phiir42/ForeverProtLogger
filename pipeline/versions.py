@@ -6,7 +6,8 @@ version gets the location of the real data only after they pass. version_marks.p
 
 An installation that is interrupted leaves a folder without a ready mark. It is never used or repaired; the next attempt
 takes a new number, and clean() deletes it."""
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+import contextlib
 import hashlib
 import json
 import os
@@ -110,9 +111,19 @@ def repository(base: Path) -> Path:
     return base / "repo.git"
 
 
+def renew(base: Path) -> bool:
+    """Delete the service's repository when a file of it is damaged, or when a git command that was ended left a lock file,
+    which stops every later one. It holds nothing that is not on the server, and the next fetch() makes it again."""
+    repo = repository(base)
+    left = any(time.time() - lock.stat().st_mtime > GIT_LIMIT_S for lock in repo.rglob("*.lock"))   # git() lets none run longer
+    if not left and git(repo, "fsck").returncode in (0, TIMED_OUT, NOT_STARTED):
+        return False
+    delete(repo)
+    return True
+
+
 def fetch(base: Path, settings: Settings) -> str:
-    """Fetch the branch into the service's own repository and return its commit. A damaged repository holds nothing that
-    is not on the server, so it is made again."""
+    """Fetch the branch into the service's own repository and return its commit."""
     repo = repository(base)
     ref = f"refs/heads/{settings.branch}"
 
@@ -122,12 +133,21 @@ def fetch(base: Path, settings: Settings) -> str:
         return git(repo, "fetch", "--quiet", "--no-tags", settings.url, f"+{ref}:{ref}")
 
     done = get()
-    if done.returncode != 0 and "unable to access" not in done.stderr and git(repo, "fsck",
-                                                                                       "--connectivity-only").returncode:
-        delete(repo)
+    if done.returncode != 0 and "unable to access" not in done.stderr and renew(base):
         done = get()
     must(done, "fetch failed")
     return must(git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}"), "Cannot read the branch")
+
+
+@contextlib.contextmanager
+def reading(base: Path) -> Iterator[Path]:
+    """The service's repository, to read what fetch() brought into it. A fetch doesn't notice a damaged file, so the
+    repository is checked when a read fails."""
+    try:
+        yield repository(base)
+    except (Failed, OSError):
+        renew(base)
+        raise
 
 
 # Python environments
@@ -141,6 +161,16 @@ IDENTITY = ("import sys, sysconfig, platform; print(sys.implementation.name, pla
             "sysconfig.get_platform(), sysconfig.get_config_var('SOABI') or sys.implementation.cache_tag)")
 PACKAGES = ("import importlib.metadata as m; "
             "print('\\n'.join(sorted({f\"{d.metadata['Name']}=={d.version}\" for d in m.distributions()})))")
+# Fails unless every file of every package is as pip installed it, by the hashes in the package's RECORD.
+WHOLE = """
+import base64, csv, hashlib, importlib.metadata
+for package in importlib.metadata.distributions():
+    for name, digest, _ in csv.reader(package.read_text("RECORD").splitlines()):
+        kind, _, wanted = digest.partition("=")
+        if wanted:
+            found = hashlib.new(kind, package.locate_file(name).read_bytes()).digest()
+            assert base64.urlsafe_b64encode(found).decode().rstrip("=") == wanted, name
+"""
 
 
 def env_python(env: Path) -> Path:
@@ -160,8 +190,8 @@ def usable(env: Path, wanted: str) -> bool:
     except (OSError, ValueError, KeyError, TypeError, Failed):
         return False
     listed = call([str(env_python(env)), "-I", "-c", PACKAGES], 60, env)
-    checked = call([str(env_python(env)), "-I", "-m", "pip", "check"], 120, env)
-    return listed.returncode == 0 and listed.stdout.split() == record.get("packages") and checked.returncode == 0
+    return listed.returncode == 0 and listed.stdout.split() == record.get("packages") and all(
+        call([str(env_python(env)), "-I", *check], 120, env).returncode == 0 for check in (["-c", WHOLE], ["-m", "pip", "check"]))
 
 
 def environment(base: Path, lock: Path) -> Path:
@@ -258,14 +288,15 @@ def install(base: Path, commit: str, changed: list[str] | None, settings: Settin
         code = version / "code"
         (version / "marks").mkdir(parents=True)
         began = time.monotonic()
-        # Without --no-hardlinks the versions would share git's object files, and one damaged file would reach them all.
-        must(call(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", str(repository(base)), str(code)],
-                  GIT_LIMIT_S, base), "Cannot copy the code")
-        must(git(code, "remote", "set-url", "origin", settings.url), "Cannot name the repository")
-        must(git(code, "checkout", "--quiet", "--detach", commit), "Cannot check out the commit")
-        problem = damage(version)
-        if problem:
-            raise Failed(problem)
+        with reading(base) as repo:
+            # Without --no-hardlinks the versions would share git's object files, and one damaged file would reach them all.
+            must(call(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", str(repo), str(code)], GIT_LIMIT_S, base),
+                 "Cannot copy the code")
+            must(git(code, "remote", "set-url", "origin", settings.url), "Cannot name the repository")
+            must(git(code, "checkout", "--quiet", "--detach", commit), "Cannot check out the commit")
+            problem = damage(version)
+            if problem:
+                raise Failed(problem)
         copied = time.monotonic()
         env = environment(base, code / LOCK)
         built = time.monotonic()
@@ -304,8 +335,8 @@ def damage(version: Path) -> str | None:
 
 def clean(base: Path, running: Path) -> None:
     """Delete the code of versions that nothing needs, and environments no remaining version names. Kept are the running
-    version, the newest other that worked (its mark `proven`; else the newest confirmed one) and newer ones that may still start. Marks always stay, so a number is never
-    used again and a rejected commit is not tried again."""
+    version, the newest other that worked (its mark `proven`; else the newest confirmed one) and newer ones that may still
+    start. Marks always stay, so a number is never used again and a rejected commit is not tried again."""
     try:
         with only_one(base / "install.lock"):
             confirmed = [v for v in versions(base) if v != running and marked(v, "confirmed") and not marked(v, "removed")]

@@ -92,7 +92,7 @@ def plan(work: Path, name: str, copy: Path) -> Plan:
                 refused.append(" ".join(identity))
     except (AttributeError, KeyError, TypeError) as exc:
         raise Refused(f"the file is not as its readers expect ({type(exc).__name__}: {exc})") from exc
-    if new and not history_readers.fit(name, data):
+    if new and not history_readers.fit(name, data) and history_readers.fit(name, present(work / name) or {}):
         raise Refused("the file's readers can't use it together with these entries")
     return Plan(data, new, refused, other)
 

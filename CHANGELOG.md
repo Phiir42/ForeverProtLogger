@@ -33,7 +33,10 @@
   (`pipeline/ownership.py`). A table build started by hand in the checkout stops while an installed version publishes.
 - A service starts only when the locks of the service and the watcher before it are free, and what a service or watcher
   started ends with it (`pipeline/child_process.py`). When no installed version runs, the addon and tables stay as they
-  are and `inputs\auto\service-problem.md` says how to repair it.
+  are, the launcher goes on trying and `inputs\auto\service-problem.md` says how to repair it. A damaged file of the
+  service's settings, environments or copy of the repository is found and replaced.
+- `tools/deploy.ps1` copies the generated tables under the lock that a build takes to replace them, so it can't put older
+  tables over newer ones.
 - The step cache compares code files by content and names no code folder, so versions in different folders share
   results only when their code and inputs are equal.
 - An installation writes only to the addon and paired folders it was set up for, and a trial installation only inside

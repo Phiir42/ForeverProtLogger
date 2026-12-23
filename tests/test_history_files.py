@@ -489,6 +489,19 @@ class Recovering(Case):
         self.assertEqual(enemy_lifetimes.audit(rows)["pulls"], len(rows))
         enemy_observations.dual_wielders(sessions)
 
+    def test_an_entry_of_the_file_that_its_readers_refuse_keeps_no_other_out(self):
+        """Such as a pull recorded before enemies had their health events, with which the refresh goes on."""
+        mob = {key: value for key, value in MOB.items() if key not in ("hp", "health_events")}
+        ancient = dict(fingerprint=[1], rows=[{**ROW, "enemies": [mob]}])
+        for name, own in ((NAME, ancient), ("defense.json", ENTRIES["defense.json"][1][-1])):
+            with self.subTest(name=name):
+                self.assertFalse(history_readers.fit(name, holding(name, own)))
+                dump(self.work / name, holding(name, own))
+                gone = ENTRIES[name][0]
+                code, said = self.run_script("--add", self.save_copy(name, {**holding(name), "sessions": {"gone": gone}}).name)
+                self.assertEqual(code, 0, said)
+                self.assertEqual(self.held(name), [own, gone])
+
     def test_a_copy_that_can_not_be_added_changes_nothing(self):
         name, (good, wrong) = "defense.json", ENTRIES["defense.json"]
         path = self.work / name
@@ -511,9 +524,6 @@ class Recovering(Case):
         with self.subTest("an entry that only fails beside the others"), \
                 mock.patch.object(history_readers, "usable", lambda *_: True):
             self.refused(self.save_copy(name, {**holding(name), "sessions": {"x": wrong[-1]}}, "5"), "together with these entries")
-        with self.subTest("the file's own entries are wrong"):
-            dump(path, holding(name, wrong[-1]))
-            self.refused(copy, "together with these entries")
         with self.subTest("a file from another version"):
             dump(path, {**holding(name, good), "version": 8})
             self.refused(copy, "the file has format 8")

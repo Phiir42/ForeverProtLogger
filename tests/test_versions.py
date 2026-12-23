@@ -1,6 +1,8 @@
 """pipeline/versions.py, service_launcher.py and locations.py: environments, versions, the launcher's choice and the
 permission to publish. Git, virtual environments and processes are real; no package is downloaded.
 tests/test_version_faults.py covers interruptions."""
+import contextlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -77,6 +79,15 @@ class Environments(Folder):
         site = next(second.rglob("site-packages"))
         (site / "extra-1.0.dist-info").mkdir()
         (site / "extra-1.0.dist-info" / "METADATA").write_text("Metadata-Version: 2.1\nName: extra\nVersion: 1.0\n")
+        self.assertEqual(versions.environment(self.base, self.lock()), first)
+
+        # A file of a package is damaged or gone, for instance after a virus scanner took it.
+        module = next(first.rglob("pip/_internal/commands/download.py"))
+        text = module.read_bytes()
+        for damage in (lambda: module.write_bytes(b""), module.unlink):
+            damage()
+            self.assertFalse(versions.usable(first, versions.identity(versions.interpreter(), self.base)))
+            module.write_bytes(text)
         self.assertEqual(versions.environment(self.base, self.lock()), first)
 
         # Its Python is gone, for instance after Windows Python was removed.
@@ -178,6 +189,28 @@ class Install(Folder):
         second = self.commit("pass")
         self.assertEqual(versions.fetch(self.base, self.settings), second)
         (repo / "HEAD").unlink()
+        self.assertEqual(versions.fetch(self.base, self.settings), second)
+
+    def test_a_damaged_object_and_a_lock_that_git_left_hold_back_no_update(self):
+        """A fetch goes on without noticing a damaged file of the code, and a lock file stops every later one."""
+        versions.fetch(self.base, self.settings)
+        repo = versions.repository(self.base)
+        blob = git(repo, "rev-parse", f"{self.first}:verdict.txt")
+        for damage in (lambda path: path.unlink(), lambda path: path.write_bytes(bytes(40))):
+            path = repo / "objects" / blob[:2] / blob[2:]
+            path.chmod(0o600)
+            damage(path)
+            self.assertEqual(versions.fetch(self.base, self.settings), self.first)
+            with self.assertRaises(versions.Failed):
+                versions.install(self.base, self.first, None, self.settings, [])
+            self.assertEqual(versions.fetch(self.base, self.settings), self.first)
+            versions.install(self.base, self.first, None, self.settings, [])
+        second = self.commit("pass")
+        lock = repo / "refs" / "heads" / "main.lock"
+        lock.write_text("")
+        with self.assertRaisesRegex(versions.Failed, "fetch failed"):       # a git command that runs now can hold it
+            versions.fetch(self.base, self.settings)
+        os.utime(lock, (time.time() - versions.GIT_LIMIT_S - 60,) * 2)
         self.assertEqual(versions.fetch(self.base, self.settings), second)
 
     def test_a_run_of_the_tests_without_a_result_is_tried_again(self):
@@ -408,23 +441,56 @@ class Choice(Folder):
             self.assertEqual(marks.holder(self.base / "x.lock"), os.getpid())
 
     def test_a_launcher_waits_for_the_one_before_to_end(self):
-        """Windows calls a stopped task ended while its process is still there. A launcher that gave up then left none."""
+        """Windows calls a stopped task ended while its process is still there. A launcher that gave up then left none, because
+        Windows starts a task again only at the next logon."""
         self.version("0001-a", "ready")
         (self.base / "settings.json").write_text(json.dumps({"home": str(self.tmp)}), encoding="utf-8")
-        run = mock.Mock(side_effect=KeyboardInterrupt)
-        before = marks.only_one(self.base / "launcher.lock")
-        before.__enter__()
-        with mock.patch.object(sys, "argv", ["x", str(self.base)]), mock.patch.object(launcher.Launcher, "once", run):
-            ended = threading.Timer(1.0, before.__exit__, (None, None, None))
-            ended.start()
-            self.assertRaises(KeyboardInterrupt, launcher.main)
-            ended.join()
-            run.reset_mock()
-            with mock.patch.object(launcher, "LOCK_WAIT_S", 0.5), marks.only_one(self.base / "launcher.lock"), \
-                    self.assertRaises(SystemExit) as gave_up:
-                launcher.main()
-        run.assert_not_called()
-        self.assertEqual(gave_up.exception.code, 1)         # a failure, which the task scheduler answers with a new start
+        with mock.patch.object(sys, "argv", ["x", str(self.base)]), mock.patch.object(launcher, "WAIT_S", 0.05), \
+                mock.patch.object(launcher.Launcher, "once", mock.Mock(side_effect=KeyboardInterrupt)) as run:
+            for patience in (30, 0.2):                  # the second gives up on the lock a few times and goes on asking
+                before = marks.only_one(self.base / "launcher.lock")
+                before.__enter__()
+                ended = threading.Timer(1.0, before.__exit__, (None, None, None))
+                ended.start()
+                with mock.patch.object(launcher, "LOCK_WAIT_S", patience):
+                    self.assertRaises(KeyboardInterrupt, launcher.main)
+                self.assertFalse(ended.is_alive())
+        self.assertEqual(run.call_count, 2)
+
+    def test_no_refused_read_ends_the_launcher(self):
+        """At the logon a virus scanner can hold any of its files for a moment. Nothing starts a launcher that ended. When
+        the PC is given back meanwhile, the launcher leaves it."""
+        self.version("0001-a", "ready")
+        home = self.tmp / "home"
+        (home / "inputs" / "auto").mkdir(parents=True)
+        settings, stopped = self.base / "settings.json", home / "inputs" / "auto" / locations.STOPPED
+        settings.write_text(json.dumps({"home": str(home)}), encoding="utf-8")
+        real = Path.read_text, Path.stat, os.open
+        for returned, name in itertools.product((False, True), ("settings.json", locations.STOPPED, "versions", "launcher.lock",
+                                                                "publish.lock")):
+            stopped.write_text("1")
+            os.utime(stopped, (time.time() - 60,) * 2)
+            left = [4]
+
+            def refuse(call):
+                def refused(path, *args, **kwargs):
+                    if os.path.basename(path) == name and left[0]:
+                        left[0] -= 1
+                        if returned and left[0] == 1:
+                            time.sleep(0.05)
+                            stopped.write_text("2")
+                        raise PermissionError(13, "in use", str(path))
+                    return call(path, *args, **kwargs)
+                return refused
+            with self.subTest(name, returned=returned), mock.patch.object(sys, "argv", ["x", str(self.base)]), \
+                    mock.patch.multiple(launcher, WAIT_S=0.05, LOCK_WAIT_S=0), \
+                    mock.patch.object(Path, "read_text", refuse(real[0])), mock.patch.object(Path, "stat", refuse(real[1])), \
+                    mock.patch.object(os, "open", refuse(real[2])), \
+                    mock.patch.object(launcher.Launcher, "once", side_effect=SystemExit) as run:
+                with contextlib.suppress(SystemExit):
+                    launcher.main()
+                self.assertEqual((left[0], run.call_count, stopped.exists()), (0, not returned, returned))
+                self.assertEqual((self.base / "launcher.log").read_text(encoding="utf-8").count(f"{name}'. The launcher tries again"), 1 + returned)
 
 
 class Processes(Folder):

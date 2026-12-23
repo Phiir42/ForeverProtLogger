@@ -38,6 +38,7 @@ if ($Within) {
         }
     }
 }
+$noService = 'NO SERVICE RUNS NOW. A registered task starts again at the next logon.'
 $previousFile = Join-Path $ServiceDir 'previous-task.xml'
 $work = Join-Path $Repo 'inputs\auto'
 $pidFile = Join-Path $work 'service.pid'
@@ -90,9 +91,10 @@ function Lock-File([string]$lock, [int]$tries) {
 function Stop-Refresh {
     if (Get-Task) {
         Stop-ScheduledTask -TaskName $Name
-        # IgnoreNew drops a start while the old instance is still ending.
-        for ($i = 0; (Get-ScheduledTask -TaskName $Name).State -eq 'Running'; $i++) {
-            if ($i -ge $LockSeconds) { "Windows still lists the task '$Name' as running."; break }
+        for ($i = 0; ; $i++) {
+            $state = try { "$((Get-ScheduledTask -TaskName $Name).State)" } catch { "Running, or does not say ($_)" }
+            if ($state -notlike 'Running*') { break }
+            if ($i -ge $LockSeconds) { "Windows still lists the task '$Name' as $($state.ToLower())."; break }
             Start-Sleep -Seconds 1
         }
     }
@@ -170,29 +172,36 @@ function Restore-Files { foreach ($path in @($before.Keys)) { Set-File $path $be
 function Stop-Present {
     $left = try { Stop-Refresh } catch { "The present service could not be stopped ($_)." }
     if ($left) {
-        try { Start-ScheduledTask -TaskName $Name }
-        catch { $left += " $(Restore-Service '')" }
-        throw "$left The task '$Name' was not changed."
+        $stays = try { Invoke-Again { Start-Refresh '' $LockSeconds } } catch { $false }
+        throw "$left The task '$Name' was not changed.$(if (-not $stays) { " $noService" })"
     }
 }
 
-# Starts the task and returns whether its service came up and stayed. $signal is the file in which the service writes its
-# process number once it runs: a version's service writes "up" in the service folder after the version is confirmed.
-function Start-Refresh([string]$signal) {
+# Starts the task and returns whether its service came up and stayed for $steady seconds. $signal is the file in which the
+# service writes its process number once it runs: a version's service writes "up" in the service folder after the version is
+# confirmed. Without $signal it is enough that Windows lists the task as running. Windows drops a start while the program
+# that it stopped is still ending (IgnoreNew), so a task that isn't running is started again.
+function Start-Refresh([string]$signal, [int]$steady = $SteadySeconds) {
     $from = (Get-Date).ToUniversalTime()
     Start-ScheduledTask -TaskName $Name
+    $asked = $from
     $end = $from.AddSeconds($WaitSeconds)
     $seen = $null
-    while ((Get-Date).ToUniversalTime() -lt $end) {
+    while (($now = (Get-Date).ToUniversalTime()) -lt $end) {
         Start-Sleep -Seconds 1
+        $id = $null
         try {
-            $id = "$(Read-Text $signal)".Trim()
-            $up = $id -match '^\d+$' -and [IO.File]::GetLastWriteTimeUtc($signal) -ge $from -and
-                (Get-Process -Id $id -ErrorAction Stop) -and (Get-ScheduledTask -TaskName $Name).State -eq 'Running'
-        } catch { $up = $false }        # not there, or Windows doesn't say: it is asked again
-        if (-not $up) { $seen = $null }
-        elseif ($seen -ne $id) { $seen = $id; $since = Get-Date }
-        elseif (((Get-Date) - $since).TotalSeconds -ge $SteadySeconds) { return $true }
+            if ((Get-ScheduledTask -TaskName $Name).State -eq 'Running') {
+                $id = if ($signal) { "$(Read-Text $signal)".Trim() } else { 'listed' }
+                if ($signal -and ($id -notmatch '^\d+$' -or [IO.File]::GetLastWriteTimeUtc($signal) -lt $from -or
+                        -not (Get-Process -Id $id -ErrorAction Stop))) { $id = $null }
+            } elseif (($now - $asked).TotalSeconds -ge 5) {
+                $asked = $now
+                Start-ScheduledTask -TaskName $Name
+            }
+        } catch { $id = $null }         # not there, or Windows doesn't say: it is asked again
+        if (-not $id -or $seen -ne $id) { $seen = $id; $since = $now }
+        elseif (($now - $since).TotalSeconds -ge $steady) { return $true }
     }
     return $false
 }
@@ -227,7 +236,7 @@ function Restore-Service([string]$xml) {
             return $said + $(if ($said) { 'The task that is registered now is running.' } else { 'The previous task is running again.' })
         }
     } catch { $said += "$_ " }
-    return "$($said)NO SERVICE RUNS NOW. A registered task starts again at the next logon."
+    return "$said$noService"
 }
 
 $existing = Get-Task
@@ -287,7 +296,8 @@ if ($Rollback) {
         Use-Planned
         if ($existing) { return Set-ScheduledTask -TaskName $Name -Action $action }
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-        # Priority 7 is below normal, so builds yield the CPU to the game. A service that crashes is started again.
+        # Priority 7 is below normal, so builds yield the CPU to the game. The restarts are for a start that fails: a program
+        # that ended was not started again (Windows Server 2025, 22 December 2026), so the launcher goes on by itself.
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 7 `
             -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 5) -StartWhenAvailable

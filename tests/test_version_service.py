@@ -159,6 +159,40 @@ class Checkout(Folder):
                 self.assertIsInstance(found, str)
         self.assertEqual({frozenset(asked) for asked in lists}, {frozenset({"one", "two"})})
 
+    def test_no_damaged_object_holds_back_the_updates(self):
+        """A fetch goes on without noticing one. Every object of both commits, one after the other."""
+        installed, newer, _ = self.required()
+        self.base.mkdir()
+        updates, made = vs.Updates(self.base, self.follower.settings, {}), []
+        self.patched((versions, "install", lambda base, commit, changed, *_: made.append((commit, changed))))
+        updates.look()
+        self.assertEqual([commit for commit, _ in made], [newer])
+        repo, expected = versions.repository(self.base), made[0]
+        objects = git(repo, "rev-list", "--objects", "--no-object-names", newer).split()
+        for damage in (Path.unlink, lambda path: path.write_bytes(bytes(40))):
+            for name in objects:
+                with self.subTest(git(repo, "cat-file", "-t", name)):
+                    made.clear()
+                    path = repo / "objects" / name[:2] / name[2:]
+                    path.chmod(0o600)
+                    damage(path)
+                    for _ in range(2):
+                        updates.not_before = 0
+                        updates.look()
+                    self.assertEqual(made[-1:], [expected])
+
+    def test_a_branch_without_the_installed_commit_needs_a_person(self):
+        """The repository is whole and stays, or each look would download it again."""
+        self.required()
+        self.base.mkdir()
+        updates = vs.Updates(self.base, self.follower.settings, {})
+        self.assertIsInstance(updates.found(), tuple)
+        git(self.version, "push", "-q", "-f", "origin", f"{self.first}:main")
+        for _ in range(2):
+            self.assertRegex(updates.found(), "no longer contains the installed commit .*; install by hand")
+            (versions.repository(self.base) / "mine").touch()
+        self.assertTrue((versions.repository(self.base) / "mine").exists())
+
     def test_setup_and_return_need_an_answer_to_every_question(self):
         installed, _, lists = self.required()
         git(self.home, "fetch", "-q")
@@ -250,6 +284,50 @@ class Checkout(Folder):
                 version_setup.prepare(self.home, self.base, False, [])
             failed.assert_called()
             self.assertEqual({path: path.read_bytes() for path in old}, old)
+
+    def test_the_repair_of_damaged_settings_can_test_its_version(self):
+        """While nobody can read where the PC's real installation writes, no other copy of the code may write anywhere, and
+        that includes the tests of the version that is to repair it. A new checkout has no folder for its data yet."""
+        base = self.tmp / "CharacterExport-files" / "service"
+        settings, record = base / versions.SETTINGS, destinations.record_path(self.home)
+        game = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
+        planned = json.dumps({"addon": str(game), "service": str(base), "new": True})
+        whole = {settings: json.dumps({"home": str(self.home), "url": "x", "branch": "main"}),
+                 record: json.dumps({"addon": str(game), "service": str(base)})}
+        other = self.tmp / "other" / "Interface" / "AddOns" / "ForeverProtLogger"
+
+        def install(*_args):
+            self.assertIsNone(destinations.problem(other))
+            self.assertEqual(destinations.problem(game) is None, not settings.exists())     # still the real one's folder
+            self.assertTrue((self.home / "inputs").is_dir())
+            version = base / "versions" / "0009-x"
+            vs.put_mark(version, "ready", "env")
+            vs.put_mark(version, "removed")
+            return version
+        self.assertFalse((self.home / "inputs").exists())
+        for damaged in ({settings: None, record: None}, {}, {settings: "{"}, {record: ""}, {settings: "[]", record: "null"},
+                        {settings: '{"home": 5}'}, {settings: "{}", record: '{"service": "x"}'}, {record: None}):
+            present = {path: text for path, text in {**whole, **damaged}.items() if text is not None}
+            with self.subTest(damaged=list(damaged.values())), mock.patch.dict(os.environ, USERPROFILE=str(self.tmp)), \
+                    mock.patch.object(version_setup, "record", return_value=planned.encode()), \
+                    mock.patch.object(fs, "ci_result", return_value=None), \
+                    mock.patch.object(versions, "install", side_effect=install) as made, \
+                    mock.patch.object(version_setup, "can_run", return_value=versions.Run([], 0, "", "")):
+                for path in whole:
+                    path.unlink(missing_ok=True)
+                for path, text in present.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+                self.assertEqual(destinations.problem(other) is None, not damaged or not present)
+                version_setup.prepare(self.home, base, True, [])
+                made.assert_called_once()
+                for path in whole:
+                    if present and path in damaged:
+                        self.assertEqual(path.read_bytes(), (base / "next" / path.name).read_bytes())
+                        if path in present:
+                            self.assertEqual(path.with_name(path.name + ".damaged").read_text(encoding="utf-8"), present[path])
+                    else:
+                        self.assertEqual(path.read_text(encoding="utf-8") if path.exists() else None, present.get(path))
 
     def test_the_repair_makes_a_new_version_when_the_one_that_may_run_does_not_work(self):
         """A version that broke just now, or whose rest is over, still may run."""

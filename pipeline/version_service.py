@@ -200,17 +200,17 @@ class Updates:
     def found(self) -> tuple[str, str] | str | None:
         """(this version's commit, the branch's commit) when the branch has a commit to install; None when it has none, or
         the text of what holds it back."""
-        repo = versions.repository(self.base)
         try:
             target = versions.fetch(self.base, self.settings)
             head = versions.must(git("rev-parse", "HEAD"), "Cannot read this version's commit")
             if head == target or versions.wait_reason(self.base, target, time.time()):
                 return None
-            if not versions.contains(repo, target, head):
-                return f"the branch no longer contains the installed commit {head[:7]}; install by hand"
-            if service.skipped(self.state, target):
-                return None
-            checks = service.checks_to_pass(lambda *args: versions.git(repo, *args), head, target)
+            with versions.reading(self.base) as repo:
+                if not versions.contains(repo, target, head):       # git also says so when an older commit is damaged
+                    raise versions.Failed(f"the branch no longer contains the installed commit {head[:7]}; install by hand")
+                if service.skipped(self.state, target):
+                    return None
+                checks = service.checks_to_pass(lambda *args: versions.git(repo, *args), head, target)
         except (versions.Failed, OSError) as exc:
             return str(exc)
         return service.ci_result(self.settings.url, target, checks) or (head, target)
@@ -233,13 +233,13 @@ class Updates:
             self.install(*found)
 
     def install(self, head: str, target: str) -> None:
-        repo = versions.repository(self.base)
-        subject = versions.git(repo, "log", "-1", "--format=%s", target).stdout.strip()
+        subject = versions.git(versions.repository(self.base), "log", "-1", "--format=%s", target).stdout.strip()
         report = [f"Update {head[:7]} -> {target[:7]} ({subject})."]
         short = target[:7]
         try:
-            diff = versions.must(versions.git(repo, "diff", "-z", "--no-renames", "--name-only", head, target),
-                                 "Cannot list the changed files")
+            with versions.reading(self.base) as repo:
+                diff = versions.must(versions.git(repo, "diff", "-z", "--no-renames", "--name-only", head, target),
+                                     "Cannot list the changed files")
             versions.install(self.base, target, [name for name in diff.split("\0") if name], self.settings, report)
             note(f"Installed {short}; it runs next.")
         except versions.Rejected as exc:

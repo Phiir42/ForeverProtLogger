@@ -149,36 +149,36 @@ Get-ChildItem -LiteralPath $Destination -Directory -Force -Filter '.deploy-stagi
 $null = New-Item -ItemType Directory -Path $staging
 try {
     $copies = @()
-    foreach ($file in $files) { $copies += , @((Join-Path $sourceDir $file), $file) }
-    # Generated tables load after the addon's files; the addon reads them on demand.
-    # The after-run report (pipeline/run_predictions.py) and the service (pipeline/service_health.py) write their
-    # tables into the installed addon later, which needs the .toc to list them already, so a first deploy installs
-    # an empty one.
-    $later = @('RunReviewData.lua', 'ServiceHealthData.lua')
-    foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'),
-                        @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'),
-                        @($HealthData, 'ServiceHealthData.lua'))) {
-        if (Test-Path -LiteralPath $pair[0] -PathType Leaf) { $copies += , @($pair[0], $pair[1]) }
-        elseif ($later -contains $pair[1] -and
-                -not (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
-            $stub = Join-Path $staging ('.stub-' + $pair[1])
-            [IO.File]::WriteAllText($stub, "-- Nothing reported yet.`n", [Text.UTF8Encoding]::new($false))
-            $copies += , @($stub, $pair[1])
-        }
-        if ((Test-Path -LiteralPath $pair[0] -PathType Leaf) -or ($later -contains $pair[1]) -or
-            (Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf)) {
-            $manifest = $manifest.TrimEnd() + [Environment]::NewLine + $pair[1] + [Environment]::NewLine
-        }
+    foreach ($file in $files) {
+        Copy-Item -LiteralPath (Join-Path $sourceDir $file) -Destination (Join-Path $staging $file) -Force
+        $copies += $file
     }
-    foreach ($copy in $copies) { Copy-Item -LiteralPath $copy[0] -Destination (Join-Path $staging $copy[1]) -Force }
-    [IO.File]::WriteAllText((Join-Path $staging $manifestName), $manifest, [Text.UTF8Encoding]::new($false))
     $lock = if ($owned) { Lock-Results }
     try {
         if ($owned -and -not (Test-Owner)) { throw 'Another installed version publishes results now. Nothing was copied.' }
-        foreach ($copy in $copies) {
-            Move-Item -LiteralPath (Join-Path $staging $copy[1]) -Destination (Join-Path $Destination $copy[1]) -Force
+        # Generated tables load after the addon's files; the addon reads them on demand. They are read only now, because a
+        # build replaces them in $Inputs and in the game under the same lock.
+        # The after-run report (pipeline/run_predictions.py) and the service (pipeline/service_health.py) write their
+        # tables into the installed addon later, which needs the .toc to list them already, so a first deploy installs
+        # an empty one.
+        $later = @('RunReviewData.lua', 'ServiceHealthData.lua')
+        foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'),
+                            @($AdviceData, 'AdviceData.lua'), @($RunReviewData, 'RunReviewData.lua'),
+                            @($HealthData, 'ServiceHealthData.lua'))) {
+            $installed = Test-Path -LiteralPath (Join-Path $Destination $pair[1]) -PathType Leaf
+            if (Test-Path -LiteralPath $pair[0] -PathType Leaf) {
+                Copy-Item -LiteralPath $pair[0] -Destination (Join-Path $staging $pair[1]) -Force
+                $copies += $pair[1]
+            } elseif ($later -contains $pair[1] -and -not $installed) {
+                [IO.File]::WriteAllText((Join-Path $staging $pair[1]), "-- Nothing reported yet.`n", [Text.UTF8Encoding]::new($false))
+                $copies += $pair[1]
+            } elseif (-not $installed) { continue }
+            $manifest = $manifest.TrimEnd() + [Environment]::NewLine + $pair[1] + [Environment]::NewLine
         }
-        Move-Item -LiteralPath (Join-Path $staging $manifestName) -Destination (Join-Path $Destination $manifestName) -Force
+        [IO.File]::WriteAllText((Join-Path $staging $manifestName), $manifest, [Text.UTF8Encoding]::new($false))
+        foreach ($file in $copies + $manifestName) {
+            Move-Item -LiteralPath (Join-Path $staging $file) -Destination (Join-Path $Destination $file) -Force
+        }
     } finally {
         if ($lock) { $lock.Dispose() }
     }

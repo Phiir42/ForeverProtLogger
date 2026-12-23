@@ -2,6 +2,7 @@
 from this checkout's commit with every installation test. The scheduled task, the running service and the data are not
 touched. Prints what the task must run, as JSON on the last line."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -66,6 +67,25 @@ def record(home: Path, base: Path, within: Path | None) -> bytes:
                        "paths": game_paths.local_settings(local).get("paths") or {}}, indent=1).encode()
 
 
+def mend(home: Path, base: Path) -> None:
+    """Put the planned settings and record in place at once where the present ones are damaged, which no service can use. While
+    nobody can read where the real installation writes, no other copy of the code may write anywhere
+    (destinations.live_problem): not even the tests of the version that is to repair it."""
+    record, settings = destinations.record_path(home), base / versions.SETTINGS
+    if destinations.read(settings) is None:
+        return                                          # nothing is installed yet
+    held = destinations.read(record) or {}
+    damaged = [] if held.get("addon") or held.get("within") else [record]
+    try:
+        versions.load_settings(base)
+    except versions.Failed:
+        damaged.append(settings)
+    for path in damaged:
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(path, path.with_name(f"{path.name}.damaged"))
+        write(path, (base / "next" / path.name).read_bytes())
+
+
 def verified(home: Path, repo: Path) -> tuple[str, str, str]:
     """followed() for a checkout whose commit passed the GitHub checks that it requires. Failed when it did not, or when
     GitHub can't be asked: no service starts on code that nobody checked."""
@@ -100,6 +120,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     planned = record(home, base, within)
     base.mkdir(parents=True, exist_ok=True)
     url, branch, commit = verified(home, home)
+    destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)        # a new checkout has no folder for its data
     settings = versions.Settings(home, url, branch, update)
     versions.fetch(base, settings)
     files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
@@ -111,6 +132,7 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     write(staged, planned)
     write(base / "next" / versions.SETTINGS,
           json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
+    mend(home, base)
     now = time.time()
     version = pick(base, now)
     if (version is None or not may_run(version, now) or destinations.record_path(home).with_name(PROBLEM).exists()

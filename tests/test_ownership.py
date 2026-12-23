@@ -187,6 +187,40 @@ class Handover(Folder):
             self.assertNotEqual(process.wait(60), 0)
         self.assertFalse((self.addon / "Events.lua").exists())
 
+    @unittest.skipUnless(SHELL, "needs PowerShell")
+    def test_the_addon_copy_never_puts_older_tables_over_newer_ones(self):
+        """It waits while a build replaces the tables in inputs/ and in the game, and copies them only then."""
+        one = self.version("0001-a")
+        self.owner("0001-a")
+        places = [folder / "ItemScoreData.lua" for folder in (self.home / "inputs", self.addon)]
+        for place in places:
+            place.write_text("old", encoding="utf-8")
+        with (self.work / ownership.LOCK).open("wb") as lock:
+            if os.name == "nt":
+                ownership._lock(lock.fileno())
+            else:                       # the lock that PowerShell sees here
+                import fcntl
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, ownership.AT)
+            process = subprocess.Popen([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                        str(one / "tools" / "deploy.ps1"), "-Inputs", str(self.home / "inputs"),
+                                        "-Destination", str(self.addon)], stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, env=self.env)
+            self.addCleanup(process.kill)
+            for _ in range(600):
+                if list(self.addon.glob(".deploy-staging-*/Bindings.xml")):
+                    break
+                time.sleep(0.05)
+            time.sleep(2)
+            self.assertIsNone(process.poll())
+            for place in places:
+                place.write_text("new", encoding="utf-8")
+            (self.home / "inputs" / "AdviceData.lua").write_text("the first", encoding="utf-8")
+        self.assertEqual(process.wait(60), 0)
+        self.assertEqual([place.read_text(encoding="utf-8") for place in places], ["new", "new"])
+        listed = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
+        self.assertEqual((self.addon / "AdviceData.lua").exists(), "AdviceData.lua" in listed)
+        self.assertIn("AdviceData.lua", listed)
+
     def local(self, code=None):
         return mock.patch.multiple(locations, HOME=self.home, INPUTS=self.home / "inputs", WORK=self.work,
                                    CODE=code or self.home)
@@ -288,6 +322,7 @@ class Claims(Folder):
     def test_the_pc_passes_from_the_checkout_to_the_versions(self):
         base = self.tmp / "service"
         base.mkdir()
+        self.assertRaises(FileNotFoundError, service_launcher.returned, base)       # no settings, so no answer
         (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
         version = self.tmp / "service" / "versions" / "0001-a" / "code"
         version.mkdir(parents=True)
@@ -304,7 +339,7 @@ class Claims(Folder):
         seen = service_launcher.returned(base)
         stopped.write_text("2")                                 # and does it again, while two launchers wait for their turn
         service_launcher.claim(base, early)
-        with self.assertRaisesRegex(ValueError, "returned"):
+        with self.assertRaisesRegex(service_launcher.Returned, "returned"):
             service_launcher.claim(base, seen)
         self.assertEqual((owners(), stopped.read_text()), ((False, True), "2"))
         service_launcher.claim(base, service_launcher.returned(base))       # the task starts a launcher afterwards
@@ -316,18 +351,33 @@ class Claims(Folder):
         self.assertEqual(owners(), (True, False))
 
     def test_a_launcher_that_can_not_read_whose_the_pc_is_changes_nothing(self):
-        """It ends with an error, and the task starts it again."""
+        """It asks until it knows. A file written since it began is a return of the PC, which it must not undo."""
         base = self.tmp / "service"
         (base / "versions").mkdir(parents=True)
         (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
-        self.owner("0001-a")
-        (self.work / locations.STOPPED).mkdir()                 # a file that nobody can read
-        with mock.patch.object(sys, "argv", ["x", str(base)]), \
-                mock.patch.object(service_launcher.Launcher, "once") as once, self.assertRaises(SystemExit) as end:
-            service_launcher.main()
-        once.assert_not_called()
-        self.assertEqual(end.exception.code, 1)
-        self.assertTrue((self.work / locations.STOPPED).exists() and (self.work / locations.PUBLISHER).exists())
+        stopped = self.work / locations.STOPPED
+        for age, claims in ((60, True), (-1, False)):
+            self.owner("0001-a")
+            stopped.mkdir()                                     # a file that nobody can read
+            looked = []
+
+            def look(_seconds):
+                """Between two looks nothing has changed. Before the third the file can be read."""
+                looked.append((stopped.is_dir(), (self.work / locations.PUBLISHER).exists()))
+                if len(looked) == 2:
+                    stopped.rmdir()
+                    stopped.write_text("1")
+                    os.utime(stopped, (time.time() - age,) * 2)
+            with self.subTest(claims=claims), mock.patch.object(sys, "argv", ["x", str(base)]), \
+                    mock.patch.object(service_launcher.time, "sleep", look), \
+                    mock.patch.object(service_launcher.Launcher, "once", side_effect=KeyboardInterrupt) as once:
+                if claims:
+                    self.assertRaises(KeyboardInterrupt, service_launcher.main)
+                else:
+                    service_launcher.main()
+                self.assertEqual((looked, once.call_count), ([(True, True)] * 2, claims))
+                self.assertEqual(stopped.exists(), not claims)
+            stopped.unlink(missing_ok=True)
 
     def test_the_pc_can_not_be_returned_between_the_comparison_and_the_change(self):
         """The installer writes the file under publish.lock. A launcher that claims meanwhile compares only afterwards."""
@@ -346,7 +396,7 @@ seen = service_launcher.returned(base)
 print("seen", flush=True)
 try:
     service_launcher.claim(base, seen)
-except ValueError as exc:
+except service_launcher.Returned as exc:
     print(exc)
 """
         with version_marks.only_one(self.work / "publish.lock", 5):

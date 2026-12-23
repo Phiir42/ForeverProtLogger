@@ -89,7 +89,7 @@ def problem(addon: str | Path | None = None, shared: str | Path | None = None) -
     be read now is a reason, because the answer is then unknown."""
     try:
         return refused(addon, shared)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, TypeError) as exc:
         return f"Nothing may be written now, because the limits of this installation can't be read: {exc}"
 
 

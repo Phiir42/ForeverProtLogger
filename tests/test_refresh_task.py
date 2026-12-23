@@ -89,7 +89,7 @@ print(json.dumps({"python": sys.executable, "launcher": str(launcher), "version"
 # that, whatever $ErrorActionPreference it has set. The errors are those that Windows Server 2025 gave on 22 December 2026.
 SCHEDULER = """
 $null = New-Module -Name Tasks -ScriptBlock {
-$store = $env:FPL_TEST_TASK
+$store, $until, $silent = $env:FPL_TEST_TASK, [datetime]0, $false
 function Read-Task { if (Test-Path -LiteralPath $store) { Get-Content -Raw -LiteralPath $store | ConvertFrom-Json } }
 function Write-Task($t) { $t | ConvertTo-Json | Set-Content -LiteralPath $store }
 function Find-Task($name) {
@@ -97,8 +97,9 @@ function Find-Task($name) {
     if ($t) { return $t }
     Write-Error 'The system cannot find the file specified.' -Category ObjectNotFound -ErrorId 'HRESULT 0x80070002'
 }
-# FPL_TEST_FAULT is "<number>:<kind>": the command with that number is refused, or the installer is ended just before or
-# after it.
+# FPL_TEST_FAULT is "<number>:<kind>": the command with that number is refused, the installer is ended just before or after
+# it, or the program that the command ended is still "ending" for some seconds: Windows goes on listing it as running and
+# drops a start. "unanswered" is the same, and the first question after the command gets no answer.
 function Step($name, [scriptblock]$do) {
     Add-Content -LiteralPath "$store.steps" -Value $name
     $n, $kind = "$env:FPL_TEST_FAULT" -split ':'
@@ -109,8 +110,11 @@ function Step($name, [scriptblock]$do) {
     if ($now -and $kind -eq 'before') { [Environment]::Exit(99) }
     & $do
     if ($now -and $kind -eq 'after') { [Environment]::Exit(99) }
+    if ($now -and $kind -in 'ending', 'unanswered') { $script:until = (Get-Date).AddSeconds(4); $script:silent = $kind -eq 'unanswered' }
 }
+function Test-Running($t) { (Get-Date) -lt $until -or ($t.id -and (Get-Process -Id $t.id -ErrorAction SilentlyContinue)) }
 function Get-ScheduledTask { [CmdletBinding()] param($TaskName)
+    if ($silent) { $script:silent = $false; return Write-Error 'The operation has timed out.' -Category OperationTimeout }
     if ($env:FPL_TEST_FAULT -eq 'denied') {
         return Write-Error 'Access is denied.' -Category PermissionDenied -ErrorId 'HRESULT 0x80070005'
     }
@@ -120,9 +124,8 @@ function Get-ScheduledTask { [CmdletBinding()] param($TaskName)
         return Write-Error "No MSFT_ScheduledTask objects found with property 'TaskName' equal to '$TaskName'." `
             -Category ObjectNotFound -ErrorId 'CmdletizationQuery_NotFound_TaskName'
     }
-    $alive = $t.id -and (Get-Process -Id $t.id -ErrorAction SilentlyContinue)
     [pscustomobject]@{ TaskName = $TaskName; Actions = @([pscustomobject]@{ Arguments = $t.argument })
-                       State = $(if ($alive -or $env:FPL_TEST_FAULT -eq 'listed') { 'Running' } else { 'Ready' }) }
+                       State = $(if ((Test-Running $t) -or $env:FPL_TEST_FAULT -eq 'listed') { 'Running' } else { 'Ready' }) }
 }
 function New-ScheduledTaskAction { [CmdletBinding()] param($Execute, $Argument, $WorkingDirectory)
     [pscustomobject]@{ execute = $Execute; argument = $Argument } }
@@ -157,6 +160,7 @@ function Start-ScheduledTask { [CmdletBinding()] param($TaskName)
     $t = Find-Task $TaskName
     if (-not $t -or $env:FPL_TEST_BREAK -and $t.argument -match 'service_launcher') { return }
     Step 'start' {
+        if (Test-Running $t) { return }
         $t.id = (Start-Process -FilePath $t.execute -ArgumentList $t.argument -PassThru).Id
         Write-Task $t
         if ($env:FPL_TEST_KEEP -eq 'started' -and $t.argument -match 'service_launcher') { Lock-Processes } } }
@@ -618,6 +622,21 @@ class InstallRefreshTask(unittest.TestCase):
         self.assertIn(plain("was not changed"), said)
         self.assertEqual({**self.saved(), "id": None}, self.old)
 
+    def test_a_start_that_windows_drops_is_given_again(self):
+        """It does so while the program that it stopped is still ending. No service would run afterwards."""
+        for fault, limit, says in (("1:ending", 3, "was not changed"), ("1:unanswered", 20, ""), ("4:ending", 3, "is running again")):
+            with self.subTest(fault):
+                self.setUp()
+                self.start_old()
+                self.base.mkdir(parents=True, exist_ok=True)
+                if fault.startswith("4"):                           # the stop of a new service that did not come up
+                    (self.base / "unconfirmed").write_text("")
+                code, said = self.install(f"-LockSeconds {limit}", fault=fault, wait=30 if os.name == "nt" else 12)
+                self.assertEqual(code == 0, not says, said)
+                self.assertIn(plain(says), said)
+                self.one_service(said)
+                self.assertEqual("service_launcher" in self.running()["argument"], not says)
+
     def test_a_setting_that_can_not_be_read_is_not_taken_for_a_missing_one(self):
         """A folder in a file's place: Windows refuses to read it, as it does for a file that another program holds."""
         self.start_old()
@@ -666,7 +685,7 @@ Path({str(seen)!r}).write_text(service_launcher.returned(Path({str(self.base)!r}
         code, said = self.install("-Rollback", watch=str(watch))
         self.assertEqual(code, 0, said)
         self.assertTrue(seen.read_text(), "the checkout did not own the PC when its task was registered")
-        with self.assertRaisesRegex(ValueError, "was returned"):
+        with self.assertRaisesRegex(service_launcher.Returned, "was returned"):
             service_launcher.claim(self.base, seen.read_text())
         self.assertEqual(self.owner(), "checkout")
         self.one_service("")
