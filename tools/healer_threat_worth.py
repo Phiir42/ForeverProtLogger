@@ -283,8 +283,8 @@ def size_tables(study, changes):
         turns, damage, two = (with_all(study.total(after[:, column]) * scale)[0]
                               for column, scale in ((TURNS, 1), (DAMAGE, study.with_spells), (PULLS, 1)))
         for n, name in enumerate(GROUPS):
-            cost = [*(f"{part:+.2f}" for part in pools[:, 0, n]), _spread(pools.sum(axis=0)[:, n], "+.2f"),
-                    _spread(share[:, n], "+.2%")] if change.any() else [""] * 5
+            cost = [*(f"{part:+z.2f}" for part in pools[:, 0, n]), _spread(pools.sum(axis=0)[:, n], "+z.2f"),
+                    _spread(share[:, n], "+z.2%")] if change.any() else [""] * 5
             if not np.isnan(share[0, n]):
                 tables[name].append([label, f"{turns[n]:.1f}", f"{damage[n]:.2f}", f"{two[n]:.1f}", *cost])
     lines = []
