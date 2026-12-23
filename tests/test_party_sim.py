@@ -72,13 +72,13 @@ class PartyBattle(CertainTargets):
         self.assertEqual(alt["members"][2]["dealt"], 60)
         self.assertEqual(base, simulate(pull))
 
-    def test_kills_remove_the_enemys_actions_and_the_partys_damage_moves_on(self):
+    def test_kills_remove_the_enemys_actions_and_hits_on_a_dead_enemy_are_lost(self):
         pull = fight(Action(0, "spell", "mage", "b", 50), Action(1, "swing", "tank", "a", 120),
                      Action(2, "swing", "a", "priest", 150), Action(3, "spell", "tank", "a", 60),
                      Action(4, "swing", "tank", "a", 55), Action(5, "spell", "b", "tank", 20))
         row = simulate(pull)
-        self.assertEqual((row["kills"], row["deaths"], row["members"][0]["dealt"]), (2, 0, 150))
-        self.assertEqual(sum(m["taken"] for m in row["members"]), 0)
+        self.assertEqual((row["kills"], row["deaths"], row["members"][0]["dealt"]), (1, 0, 100))
+        self.assertEqual([m["taken"] for m in row["members"]], [20, 0, 0])
         late = fight(Action(1, "swing", "tank", "a", 120), Action(2, "swing", "tank", "a", 80),
                      Action(3, "spell", "mage", "b", 20))
         self.assertEqual(simulate(late)["members"][0]["dealt"], 100)

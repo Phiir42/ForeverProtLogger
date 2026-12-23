@@ -1,5 +1,6 @@
 """Synthetic fights where changing one swing changes who attacks, casts or survives."""
 from dataclasses import replace
+from itertools import product
 import unittest
 
 import checkout_paths  # noqa: F401
@@ -11,6 +12,7 @@ from tools.party_battle import Action, Fight, Policy, Unit, simulate
 PARTY = tuple(Unit(key, 100, 100) for key in ("tank", "priest", "mage"))
 HEALER = Healer((.3,), (.4,), cast=2, heal_mana=.2)
 RECOVER = Policy(rescue=True)
+FOLLOW = Policy(targets=True, heals=True)
 
 
 def delayed():
@@ -94,6 +96,28 @@ class KillTimes(CertainTargets):
                        replace(e, kind="spell") if e.src == "tank" and e.t == 0 else e for e in fight.events)
         alt = simulate(replace(fight, events=events), RECOVER)
         self.assertEqual((alt["status"], alt["seconds"], alt["extra_swings"]), ("unfinished", None, 298))
+
+    def test_a_hit_the_log_wasted_on_a_dead_enemy_stays_wasted(self):
+        # Enemy a dies at 1 s and the tank hits it again. Enemy b dies at 3 s.
+        for kind, when, kills, policy in product(("swing", "spell", "aimed", "proc"), (1, 1.5), ((1, 3), ()),
+                                                 (Policy(), FOLLOW)):
+            events = (Action(0, "swing", "b", "tank", 0), Action(0, "swing", "tank", "b", 10),
+                      Action(1, "spell", "mage", "a", 20), Action(when, kind, "tank", "a", 30),
+                      Action(2, "spell", "mage", "b", 25), Action(3, "spell", "mage", "b", 25))
+            case = Fight(PARTY, (Unit("a", 20, 20), Unit("b", 60, 60)), events, 3, kills=kills)
+            with self.subTest(kind=kind, when=when, kills=kills, policy=policy):
+                self.assertEqual(simulate(case, policy)["kill_times"], [1, 3])
+
+    def test_only_a_hit_that_landed_in_the_log_moves_on_when_its_target_died_sooner(self):
+        # The changed target kills enemy b at 2 s. In the log the mage's hit at 4 s kills it, and a second one is lost.
+        for kills in ((2, 4), ()):
+            case = replace(delayed(), kills=kills, profile=None)
+            lost = Action(4, "spell", "mage", "b", 7)
+            for events in (case.events, (*case.events, lost)):
+                with self.subTest(kills=kills, lost=lost in events):
+                    result = simulate(replace(case, events=events), RECOVER)
+                    self.assertEqual(result["kill_times"][1], 2)
+                    self.assertEqual(result["members"][2]["dealt"], 60)
 
     def test_bad_kill_roster_and_times(self):
         for times in ((3,), (-.1, 1), (1, 4.01), (1, float("nan"))):

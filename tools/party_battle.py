@@ -160,6 +160,7 @@ class _Battle:
         self.choices: list[tuple[str, str, dict[str, tuple[float, float]]]] = []
         self.rolls: dict[tuple[str, float], float] = {}
         self.needs: dict[int, float] = {}
+        self.wasted: set[int] = set()  # Recorded hits on an enemy that was already dead, by id.
         self.ready = False  # Whether the healer could have begun a direct heal at this time.
         self.untreated: dict[str, float] = {}
         self.times: list[float] = []
@@ -278,6 +279,23 @@ class _Battle:
         # Judgement. The lowest remaining HP, breaking ties by engagement order.
         return min(self.live_enemies(), key=self.hp.get, default=None)
 
+    def onward(self, event, dst):
+        """The target of a hit on a dead enemy. It moves to the weakest one unless the log wasted it too.
+
+        A trial without a base finds the wasted hits. Its enemies die when the recorded hits have used up their
+        health. That gives all 2,475 verified kill times of the development logs exactly. In the 239 pulls without
+        verified kills, losing these hits brings the damage the party takes closer to the log (6,078 to 4,493 HP
+        short for your teammates and 14,181 to 12,911 for you).
+        """
+        if event.kind != "extra":
+            if not self.base:
+                self.wasted.add(id(event))
+            if id(event) in (self.base or self).wasted:
+                return dst
+        # Judgement. The party's damage continues on another enemy when its target died earlier than in
+        # the log. Losing it made the pulls with a changed target 1.8 s longer on the development logs.
+        return self.weakest()
+
     def swing_target(self, event, loose):
         src, dst = event.src, event.dst
         if event.kind == "extra":
@@ -302,7 +320,7 @@ class _Battle:
                 dst = min(late, key=self.hp.get, default=dst)
             if not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
                 # A continued swing cannot open combat on an abandoned target.
-                dst = self.weakest()
+                dst = self.onward(event, dst)
             if src == self.tank:
                 if dst is not None:
                     dst = self.aim(replace(event, dst=dst), loose)
@@ -323,9 +341,7 @@ class _Battle:
         elif event.kind == "proc" and dst == self.swung[0]:
             dst = self.swung[1]
         if dst in self.threat and src not in self.threat and not self.hp[dst]:
-            # Judgement. The party's damage continues on another enemy when its target died earlier than in
-            # the log. Losing it made the pulls with a changed target 1.8 s longer on the development logs.
-            dst = self.weakest()
+            dst = self.onward(event, dst)
         if dst is None or not self.hp[dst]:
             return
         # A miss engages the actual target. A cancelled or redirected attack cannot engage the original one.
@@ -599,6 +615,8 @@ def _check(fight):
 
 def simulate(fight: Fight, policy: Policy = Policy()) -> dict:
     """Return anonymous party outcomes. Only a complete recorded kill list enables continuation."""
+    if policy.rescue:
+        return plans(fight, policy)[1]
     _check(fight)
     return _Battle(fight, policy).run()
 
