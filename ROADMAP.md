@@ -16,7 +16,7 @@ changes its order.
 ## How progress is measured
 
 Measure outcomes in play and the simulator's error against the logs, not the code review score. The numbers come
-from the [accuracy benchmark](AGENTS.md#accuracy-benchmark) in CI, the replay and holdout reports in
+from the [accuracy benchmark](docs/advice-rules.md#accuracy-benchmark) in CI, the replay and holdout reports in
 [parser validation](docs/parser-validation.md), and the after-run report the PC writes for each dungeon run
 (`pipeline/after_run.py`). Accuracy on encounters the simulator has not seen counts most: each new run is scored
 against the prediction saved before it.
@@ -30,7 +30,7 @@ independent proof that the suggestion was right.
 Understanding a mechanic or improving prediction can justify work even when the change in play is small.
 
 Chris's observed habits are hypotheses to test, not rules, unless he has stated them as a preference or a
-constraint (AGENTS.md lists those). Saving long cooldowns for bosses and rarely drinking are habits. A forecast
+constraint ([advice rules](docs/advice-rules.md) list those). Saving long cooldowns for bosses and rarely drinking are habits. A forecast
 error is judged by the gear, rotation and cooldown recommendations it would have changed, and the original forecast
 is kept unchanged as independent evidence.
 
