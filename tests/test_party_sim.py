@@ -14,6 +14,7 @@ from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, OUTSIDE, PET, advanced, attack, event, fury, heal
 from tools import party_battle, party_sim, party_targets
 from tools.party_battle import Action, Fight, Policy, Unit, simulate
+from tools.party_healer import Cast
 
 
 def fight(*events, mana=100, end=10, profile=None):
@@ -22,9 +23,20 @@ def fight(*events, mana=100, end=10, profile=None):
                  profile or Healer((0.3,), (0.4,), cast=2, heal_mana=0.2))
 
 
+def paid_heal(*casts, **changes):
+    """An enemy on the priest. The threat of a heal worth 40 HP for 20 mana keeps it there after the tank attacks it."""
+    pull = fight(Action(0, "swing", "a", "priest", 0), Action(0, "spell", "b", "tank", 60),
+                 Action(1.5, "heal", "priest", "tank", 40, cast=len(casts)), Action(2, "swing", "tank", "b", 9),
+                 Action(3, "swing", "a", "priest", 10))
+    heal_cast = Cast(1.5, 1.5, "tank", 20, False, heal="direct")
+    return replace(pull, casts=(*casts, heal_cast), **changes)
+
+
 def certain(threat, current, players, tank, healer, hit, judged):
-    """The highest threat always takes the next swing. Ties keep the current target."""
-    return {max(players, key=lambda key: (threat[key], key == current)): (0, 1)}
+    """The highest threat takes practically every roll. Ties keep the current target."""
+    order = sorted(players, key=lambda key: (threat[key], key == current), reverse=True)
+    edges = [0, *(1 - 1e-9 * i for i in reversed(range(len(order))))]
+    return dict(zip(order, zip(edges, edges[1:])))
 
 
 class CertainTargets(unittest.TestCase):
@@ -60,7 +72,7 @@ class PartyBattle(CertainTargets):
         self.assertEqual(alt["members"][2]["dealt"], 60)
         self.assertEqual(base, simulate(pull))
 
-    def test_kills_remove_actions_and_melee_can_switch_but_spells_are_bound(self):
+    def test_kills_remove_the_enemys_actions_and_the_partys_damage_moves_on(self):
         pull = fight(Action(0, "spell", "mage", "b", 50), Action(1, "swing", "tank", "a", 120),
                      Action(2, "swing", "a", "priest", 150), Action(3, "spell", "tank", "a", 60),
                      Action(4, "swing", "tank", "a", 55), Action(5, "spell", "b", "tank", 20))
@@ -88,7 +100,10 @@ class PartyBattle(CertainTargets):
                      Action(.5, "spell", "priest", "a", 25), Action(1, "swing", "priest", "a", 10),
                      Action(1.5, "swing", "a", "priest", 5), Action(2.5, "spell", "priest", "a", 65),
                      Action(3, "spell", "priest", "a", 50), mana=20)
-        for row in party_sim.compare(pull)[:2]:
+        heal_cast = Cast(.25, .25, "tank", 20, False, heal="direct")
+        replaced = replace(pull, casts=(heal_cast,), events=(pull.events[0], replace(pull.events[1], cast=0),
+                                                             *pull.events[2:]))
+        for row in (simulate(replaced), simulate(replaced, Policy(rescue=True))):
             tank, priest, _ = row["members"]
             self.assertEqual((tank["taken"], tank["healed"]), (60, 40))
             self.assertEqual((priest["dealt"], priest["taken"], row["kills"]), (100, 5, 1))
@@ -117,12 +132,14 @@ class PartyBattle(CertainTargets):
         self.assertEqual((row["healer_spent"], row["members"][0]["healed"]), (0, 0))
 
     def test_healing_only_sensitivity_keeps_recorded_attacks_in_both_main_trials(self):
-        pull = fight(Action(0, "swing", "a", "tank", 0), Action(0, "spell", "priest", "a", 10),
-                     Action(1, "swing", "a", "tank", 5), Action(2, "swing", "tank", "b", 20),
-                     Action(3, "swing", "a", "tank", 20), mana=0)
-        model, alternative, limits = party_sim.compare(pull)
-        self.assertEqual((model["group_damage"], alternative["group_damage"]), (70, 14))
-        self.assertEqual(limits, [-56, 0])
+        # The priest's spell holds the enemy against the tank's moved swing. Without it the swing brings the enemy back.
+        pull = fight(Action(0, "swing", "a", "priest", 0), Action(0, "spell", "priest", "a", 30),
+                     Action(1, "swing", "a", "priest", 5), Action(2, "swing", "tank", "b", 20),
+                     Action(3, "swing", "a", "priest", 20), mana=0)
+        replay, alternative, limits = party_sim.compare(pull)
+        self.assertEqual([(r["group_damage"], r["redirects"], r["healer_attacks"]) for r in (replay, alternative)],
+                         [(25, 0, 1), (25, 1, 1)])
+        self.assertEqual(limits, [-20, 0])
 
     def test_caster_or_patient_death_cancels_direct_heal_and_no_resurrection(self):
         for who in ("priest", "tank"):
@@ -229,13 +246,11 @@ class PartyBattle(CertainTargets):
         self.assertEqual(row["members"][0]["dealt"], 20)
 
     def test_uncertain_opening_mana_changes_only_sensitivity(self):
-        pull = fight(Action(0, "swing", "a", "tank", 0), Action(0, "swing", "tank", "a", 9),
-                     Action(0, "spell", "b", "tank", 40), Action(2.1, "swing", "a", "tank", 10),
-                     Action(3, "swing", "tank", "b", 20), Action(4, "swing", "a", "tank", 10), mana=0)
-        fixed = party_sim.compare(pull)
-        varied = party_sim.compare(replace(pull, mana_high=20))
+        fixed = party_sim.compare(paid_heal(mana=0))
+        varied = party_sim.compare(paid_heal(mana=0, mana_high=20))
         self.assertEqual(fixed[:2], varied[:2])
-        self.assertEqual((fixed[2], varied[2]), ([0, 0], [-28, 0]))
+        self.assertEqual([m["healed"] for m in varied[0]["members"]], [0, 0, 0])
+        self.assertEqual((fixed[2], varied[2]), ([-10, -10], [-10, 0]))
 
     def test_unknown_fury_is_a_separate_sensitivity(self):
         pull = fight(Action(0, "swing", "a", "tank", 0), Action(0, "spell", "tank", "a", 10, rates=(1, 2)),

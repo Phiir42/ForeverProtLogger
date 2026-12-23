@@ -28,12 +28,13 @@ class Chances(unittest.TestCase):
     def test_the_parts_cover_every_roll_once(self):
         rng = random.Random(1)
         for _ in range(300):
-            threat = {key: rng.choice((0, 5, 80, 900)) * rng.random() for key in PLAYERS}
+            threat = {key: rng.choice((0, 5, 80, 9000)) * rng.random() for key in PLAYERS}
             result = spans(threat, rng.choice(PLAYERS), hit=rng.random() < .5, judged=rng.random() < .3)
             ordered = sorted(result.values())
-            self.assertEqual((ordered[0][0], ordered[-1][1]), (0, 1))
+            self.assertEqual((ordered[0][0], ordered[-1][1], len(ordered)), (0, 1, len(PLAYERS)))
             for (_, end), (begin, _) in zip(ordered, ordered[1:]):
-                self.assertAlmostEqual(end, begin, 12)
+                self.assertEqual(end, begin)
+            self.assertTrue(all(low < high for low, high in ordered))
             for _ in range(5):
                 self.assertIn(party_targets.pick(result, rng.random()), PLAYERS)
 
@@ -51,25 +52,30 @@ class Chances(unittest.TestCase):
         threat = dict(tank=900, priest=300, mage=1000, rogue=200)
         plain, hit = spans(threat, "mage"), spans(threat, "mage", hit=True)
         self.assertGreater(share(hit, "tank"), 4 * share(plain, "tank"))
-        self.assertEqual(share(hit, "rogue"), share(plain, "rogue"))
+        for key in ("priest", "mage", "rogue"):
+            self.assertLess(share(hit, key), share(plain, key))
         self.assertEqual(share(spans(threat, "mage", judged=True), "tank"), party_targets.JUDGED)
-        self.assertGreater(share(spans(dict(threat, tank=1000), "tank", judged=True), "tank"), .99)
+        # An enemy already on the tank stays at least as surely.
+        self.assertLess(share(spans(threat, "tank"), "tank"), party_targets.JUDGED)
+        self.assertEqual(share(spans(threat, "tank", judged=True), "tank"), party_targets.JUDGED)
+        sure = dict(tank=9000, priest=0, mage=0, rogue=0)
+        self.assertEqual(spans(sure, "tank", judged=True), spans(sure, "tank"))
 
-    def test_more_tank_threat_never_moves_a_teammates_part(self):
-        threat = dict(tank=50, priest=300, mage=1000, rogue=1500)
-        before, after = spans(threat, "mage"), spans(dict(threat, tank=5000), "mage", hit=True)
-        self.assertLess(before["tank"][1], after["tank"][1])
-        for roll in (i / 200 for i in range(200)):
-            a, b = party_targets.pick(before, roll), party_targets.pick(after, roll)
-            self.assertTrue(b in (a, "tank"), (roll, a, b))
+    def test_more_tank_threat_wins_rolls_and_loses_none(self):
+        for current in PLAYERS:
+            before = spans(dict(tank=50, priest=300, mage=1000, rogue=1500), current)
+            after = spans(dict(tank=5000, priest=300, mage=1000, rogue=1500), current)
+            self.assertLess(before["tank"][1], after["tank"][1])
+            self.assertEqual((before["tank"][0], after["tank"][0]), (0, 0))
 
     def test_a_recorded_choice_narrows_the_roll_to_that_player(self):
-        threat = dict(tank=900, priest=300, mage=1000, rogue=1200)
-        for hit in (False, True):
-            result = spans(threat, "mage", hit=hit)
+        rng = random.Random(2)
+        for _ in range(200):
+            threat = {key: rng.choice((0, 5, 80, 9000)) * rng.random() for key in PLAYERS}
+            result = spans(threat, rng.choice(PLAYERS), hit=rng.random() < .5, judged=rng.random() < .3)
             for real in PLAYERS:
-                for roll in (0, .3, .999999):
-                    self.assertEqual(party_targets.pick(result, party_targets.narrow(result, real, roll)), real)
+                for value in (0, .3, 1 - 2 ** -53):
+                    self.assertEqual(party_targets.pick(result, party_targets.narrow(result, real, value)), real)
 
     def test_rolls_depend_on_the_seed_the_enemy_and_the_time_alone(self):
         rolls = [party_targets.roll(0, enemy, t) for enemy in range(20) for t in range(50)]

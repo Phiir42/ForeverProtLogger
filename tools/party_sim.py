@@ -7,7 +7,7 @@ import argparse
 from collections import Counter, defaultdict
 from dataclasses import replace
 from itertools import groupby, product
-from math import isfinite
+from math import dist, isfinite
 from types import SimpleNamespace
 
 from model import pull_rules
@@ -16,7 +16,18 @@ from pipeline import combatlog_lines as log
 from pipeline import healer_observations, recorded_encounters, replay_validation
 from pipeline.rotation_observations import SWING_EVENTS, mana_reading
 from tools import party_healer, party_ranks, party_returns, party_threat, party_windows
-from tools.party_battle import Action, Fight, Policy, Unit, labels, simulate, summary
+from tools.party_battle import Action, Fight, Policy, Unit, labels, plans, simulate, summary
+
+
+# Yards at which your attacks landed on the development logs. 99% of 11,107 swings were within 8.0 and 95% of
+# 2,937 Judgements of Fury within 10.2.
+MELEE_REACH, JUDGEMENT_REACH = 8, 10
+POSITION_S = 4  # Judgement. An older position says nothing. An enemy's own swings renew it every 2 to 3 s.
+# These landed on the target of your swing up to 0.1 s before for 69% (Touch of the Grave) to 100% of the hits.
+PROCS = {"Seal of Fury", "Seal of Righteousness", "Fiery Weapon", "Windfury Totem", "Touch of the Grave"}
+PROC_S = .1
+ROLLS = 4  # Judgement. Sets of enemy target rolls in the range for one pull.
+FOLLOW = Policy(targets=True, heals=True)
 
 
 def _player(key, flags, me):
@@ -103,6 +114,8 @@ class _Record:
         self.deaths: set[str] = set()
         player_markers: set[str] = set()
         self.off_tank = 0
+        self.places: dict[str, tuple[tuple[float, float], float]] = {}  # Yards on the map and pull seconds.
+        self.swung = (-1.0, "")  # Time and target of the tank's last swing.
         self.warnings: list[str] = []
         self.changed_enemy_cap = self.clipped = self.external = False
         caps: dict[str, float] = {}
@@ -257,8 +270,25 @@ class _Record:
                 self.mana.setdefault(key, (value, pool, min(value + cost, pool)))
                 self.last_mana[key] = (t, value, id(e) if paid else None)
 
+    def place(self, e, t):
+        try:
+            spot = float(e.adv[log.A_X]), float(e.adv[log.A_Y])
+        except (IndexError, TypeError, ValueError):
+            return
+        if spot != (0, 0):
+            self.places[e.adv[log.A_GUID]] = spot, t
+
+    def near(self, t, yards):
+        """Enemies the tank could attack at this moment, as far as the log shows."""
+        spots = {key: spot for key, (spot, when) in self.places.items() if t - when <= POSITION_S}
+        if self.me not in spots:
+            return frozenset()
+        return frozenset(k for k in self.enemies if k in spots and dist(spots[self.me], spots[k]) <= yards)
+
     def collect(self, e, fury):
         t = round(e.t - self.pull["t_start"], 6)
+        if e.adv:
+            self.place(e, t)
         if e.dst in self.actors:
             src = e.src if e.src in self.actors else None
             if e.dst in self.party and (e.ev == "ENVIRONMENTAL_DAMAGE" or
@@ -331,9 +361,20 @@ class _Record:
         self.native[id(e)] = index
         if e.dst in self.enemies and e.ev in log.DAMAGE_EVENTS:
             self.hits[e.dst].append((index, (t, e.src == self.me, amount, over if over is not None else -1)))
-        taunt = src == self.me and e.ev in log.DAMAGE_EVENTS and e.spell_name == "Judgement of Fury"
-        self.events.append(Action(t, "swing" if swing else "spell", src, e.dst, amount,
-                                  self.mult(e, fury), overkill=max(0, over or 0), taunt=taunt))
+        kind, reach, taunt = "swing" if swing else "spell", None, False
+        if src == self.me and e.dst in self.enemies:
+            if swing:
+                self.swung = t, e.dst
+                reach = self.near(t, MELEE_REACH)
+            elif e.spell_name in PROCS and self.swung[1] == e.dst and t - self.swung[0] <= PROC_S:
+                kind = "proc"
+            elif e.spell_name == "Holy Strike":
+                kind, reach = "aimed", self.near(t, MELEE_REACH)
+            elif (e.spell_name or "").startswith("Judgement of "):
+                kind, reach = "aimed", self.near(t, JUDGEMENT_REACH)
+                taunt = e.spell_name == "Judgement of Fury" and e.ev in log.DAMAGE_EVENTS
+        self.events.append(Action(t, kind, src, e.dst, amount, self.mult(e, fury),
+                                  overkill=max(0, over or 0), taunt=taunt, reach=reach))
 
     def observed(self):
         names = labels(self.party, self.me, self.healer)
@@ -347,7 +388,7 @@ class _Record:
         if self.healer:
             result["healer_attacks"] = sum(a.src == self.healer and a.kind in ("swing", "spell") for a in self.events)
             for category, offensive in (("healer_offense_spent", True), ("healer_utility_spent", False)):
-                costs = [c.cost for c in self.casts if c.offensive == offensive]
+                costs = [c.cost for c in self.casts if c.offensive == offensive and not c.heal]
                 result[category] = None if None in costs else sum(costs)
             if self.healer in self.last_mana:
                 t, value, event = self.last_mana[self.healer]
@@ -404,22 +445,24 @@ class _Record:
         fight = self.encounter()
         row = dict(index=p["index"], start=p["start"], zone=p["zone"], seconds=p["duration_s"],
                    enemies=len(self.enemies), dynamic_reason=self.reason,
-                   observed=self.observed(), model=None, alternative=None, group_delta_range=None,
+                   observed=self.observed(), model=None, replay=None, alternative=None, group_delta_range=None,
                    warnings=self.warnings)
         if fight:
-            row["model"], row["alternative"], row["group_delta_range"] = compare(fight)
+            row["model"] = simulate(fight)
+            row["replay"], row["alternative"], row["group_delta_range"] = compare(fight)
             if not self.kills and min(row[key]["kills"] for key in ("model", "alternative")) < len(self.enemies):
                 self.warnings.append("Enemies remained alive at the end of at least one estimate.")
         return row
 
 
 def compare(fight):
-    """Vary one tank decision on the same opportunities, repeating with earlier and later healer thresholds,
-    both unknown aura states, uncertain mana and the healer spending all its time healing.
+    """Follow the log, then let the tank attack loose enemies with the same luck.
+
+    The range repeats this with earlier and later healer thresholds, both unknown aura states, uncertain mana,
+    a healer who makes no attacks and other rolls for the enemies' targets.
     """
     fury = (True, False) if any(e.rates and e.rates[0] != e.rates[1] for e in fight.events) else (True,)
     timings = (.5, .25, .75) if fight.profile else (.5,)
-    pairs = []
     budgets = [fight.mana]
     if fight.mana_high is not None and fight.mana_high != fight.mana:
         budgets.append(fight.mana_high)
@@ -427,14 +470,13 @@ def compare(fight):
     # A projectile that has yet to land has already used time and mana.
     offense = fight.profile and fight.healer and (any(c.offensive for c in fight.casts) or any(
         e.src == fight.healer and e.kind in ("swing", "spell") for e in fight.events))
-    for active, timing, mana, replay in product(fury, timings, budgets, (True, False) if offense else (True,)):
-        policy = Policy(fury=active, timing=timing, replay_healer_attacks=replay)
-        case = replace(fight, mana=mana)
-        pairs.append((simulate(case, policy), simulate(case, replace(policy, rescue=True))))
+    cases = [(replace(fight, mana=mana), replace(FOLLOW, fury=active, timing=timing, replay_healer_attacks=replay))
+             for active, timing, mana, replay in product(fury, timings, budgets, (True, False) if offense else (True,))]
+    pairs = [plans(*case) for case in cases + [(fight, replace(FOLLOW, seed=seed)) for seed in range(1, ROLLS)]]
     # A shorter exposure due to a wipe or a time limit cannot establish a saving.
-    if fight.kills and any(r["status"] != "clear" for pair in pairs for r in pair):
+    if fight.kills and any(r["status"] != "clear" for trials in pairs for r in trials):
         return *pairs[0], None
-    differences = [alt["group_damage"] - model["group_damage"] for model, alt in pairs]
+    differences = [alternative["group_damage"] - base["group_damage"] for base, alternative in pairs]
     return *pairs[0], [min(differences), max(differences)]
 
 

@@ -1,4 +1,5 @@
 """Replay a party on one clock through its final kill or the end of a recorded window."""
+from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, replace
 from heapq import heappop, heappush
@@ -39,8 +40,8 @@ class Action:
     """Pull seconds, kind, actors and HP before overkill or overheal. Rates are threat per effective HP
     with unknown Righteous Fury off and on. Omit for party defaults. A missing source is outside the roster.
     A max_hp action carries the player's new maximum in HP, without a current health reading. An unlogged
-    action carries a signed change in HP that the log shows without a hit or heal. A taunt is a landed
-    Judgement of Fury.
+    action carries a signed change in HP that the log shows without a hit or heal. Aimed is a cast by the tank
+    at one enemy and proc an effect of the tank's last swing. A taunt is a landed Judgement of Fury.
     """
     t: float
     kind: str
@@ -52,6 +53,7 @@ class Action:
     overkill: float = 0
     trigger: int | None = None  # Unique hit index shared with one passive heal, possibly on a later timestamp.
     taunt: bool = False
+    reach: frozenset[str] | None = None  # Enemies this attack by the tank could hit. None sets no limit.
 
 
 @dataclass(frozen=True)
@@ -73,12 +75,16 @@ class Fight:
 
 @dataclass(frozen=True)
 class Policy:
-    rescue: bool = False
+    rescue: bool = False  # Attack an enemy in reach that is on a teammate.
+    casts: bool = True  # Use judgements and Holy Strikes for that too, besides melee.
     fury: bool = True
     # Judgement for the central trial and the two sensitivity trials, using the fitted threshold distribution.
     timing: float = .5
     replay_healer_attacks: bool = True
     seed: int = 0  # Chooses the rolls for enemy targets. Trials with the same seed share them.
+    # Follow the log while the trial allows it. Without these the rules choose every target and heal.
+    targets: bool = False
+    heals: bool = False
 
 
 def labels(keys, tank, healer):
@@ -101,6 +107,11 @@ def summary(members, kills, off_tank_swings, healer_spent):
 def _quantile(values, fraction):
     # Healer quantiles have equal probability spacing. Our median and quartiles are points of the fitted arrays.
     return values[round(fraction * (len(values) - 1))]
+
+
+def _share(values, limit):
+    """Share of the fitted thresholds at or below this need."""
+    return bisect_right(values, limit) / len(values) if values else 0
 
 
 def _continuation(events, ends, size):
@@ -126,8 +137,10 @@ def _continuation(events, ends, size):
 
 
 class _Battle:
-    def __init__(self, fight, policy):
-        self.fight, self.policy = fight, policy
+    """One trial. A base is the finished trial that followed the log on the same fight."""
+
+    def __init__(self, fight, policy, base=None):
+        self.fight, self.policy, self.base = fight, policy, base
         self.tank = fight.members[0].key
         self.party = [p.key for p in fight.members]
         self.hp = {u.key: u.hp for u in (*fight.members, *fight.enemies)}
@@ -140,6 +153,13 @@ class _Battle:
         # Enemies the tank has damaged or judged since their last swing.
         self.struck: set[str] = set()
         self.judged: set[str] = set()
+        self.swung: tuple[str | None, str | None] = (None, None)  # Logged and actual target of the tank's last swing.
+        # What a following trial records for its alternative. The roll of an enemy swing by enemy and time, the
+        # patient's need at the start of each recorded heal and every player's need after each time.
+        self.rolls: dict[tuple[str, float], float] = {}
+        self.needs: dict[int, float] = {}
+        self.times: list[float] = []
+        self.left: list[dict[str, float]] = []
         self.taken: Counter[str] = Counter()
         self.healed: Counter[str] = Counter()
         self.dealt: Counter[str] = Counter()
@@ -154,9 +174,9 @@ class _Battle:
         self.recent = {key: deque() for key in self.party}
         self.hot_until: dict[str, float] = {}
         self.healer = fight.healer if fight.profile and fight.pool and fight.mana is not None else None
-        end = max(fight.kills, default=fight.seconds)
-        self.clock = (Schedule(fight.casts, fight.mana, offense=policy.replay_healer_attacks, end=end)
-                      if self.healer else None)
+        self.end = end = max(fight.kills, default=fight.seconds)
+        self.clock = (Schedule(fight.casts, fight.mana, offense=policy.replay_healer_attacks, end=end,
+                               heals=policy.heals) if self.healer else None)
         self.limit = round(end, _PRECISION)
         self.intervals: dict[str, float] = {}
         self.recorded_end: dict[str, float] = {}
@@ -188,7 +208,11 @@ class _Battle:
     def keep(self, event):
         if self.healer is None or event.src != self.healer or event.kind == "self_return":
             return True
-        return event.kind != "heal" and self.policy.replay_healer_attacks
+        if event.kind != "heal":
+            return self.policy.replay_healer_attacks
+        # Generated heals replace the healer's own heal casts of this pull. Healing that needs none of them
+        # stays, from a cast before the pull, a potion or an attack such as Holy Nova.
+        return self.policy.heals or event.cast is None or not self.fight.casts[event.cast].heal
 
     def schedule(self, event):
         when = round(event.t, _PRECISION)
@@ -209,26 +233,42 @@ class _Battle:
         """The player who takes this enemy swing. The log supplies the enemy's first target."""
         enemy, current = event.src, self.target.get(event.src, event.dst)
         living = [key for key in self.party if self.hp[key] > 0]
+        follow = self.policy.targets and event.kind == "swing" and event.dst in living
         if current not in living:
             # Judgement. A dead target passes the enemy to the highest threat, with ties in roster order.
-            return max(living, key=self.threat[enemy].__getitem__, default=None)
+            return event.dst if follow else max(living, key=self.threat[enemy].__getitem__, default=None)
         if enemy not in self.target:
             return current
         parts = party_targets.spans(self.threat[enemy], current, living, self.tank, self.fight.healer,
                                     enemy in self.struck, enemy in self.judged)
-        return party_targets.pick(parts, party_targets.roll(self.policy.seed, self.number[enemy], event.t))
+        value = party_targets.roll(self.policy.seed, self.number[enemy], event.t)
+        if self.base:
+            value = self.base.rolls.get((enemy, event.t), value)
+        elif follow:
+            value = self.rolls[enemy, event.t] = party_targets.narrow(parts, event.dst, value)
+        return party_targets.pick(parts, value)
 
-    def rescue_target(self):
-        # Judgement. Among living enemies whose last swing was at a living teammate, try to regain
-        # the one with the smallest threat gap. No lookahead to damage or death times.
+    def loose(self):
+        # Judgement. Living enemies whose last swing was at a living teammate, the smallest threat gap
+        # first. No lookahead to damage or death times.
         gaps = {}
         for enemy in self.live_enemies():
             last = self.target.get(enemy)
             if last and last != self.tank and self.hp[last] and enemy not in self.judged:
                 gaps[enemy] = self.threat[enemy][last] - self.threat[enemy][self.tank]
-        return min(gaps, key=gaps.get) if gaps else None
+        return sorted(gaps, key=gaps.__getitem__)
 
-    def swing_target(self, event, rescue):
+    def aim(self, event, loose):
+        """The target of an attack by the tank, moved to the first loose enemy in reach."""
+        choice = next((key for key in loose if self.hp[key] and (event.reach is None or key in event.reach)), None)
+        self.redirects += choice is not None and choice != event.dst
+        return choice or event.dst
+
+    def weakest(self):
+        # Judgement. The lowest remaining HP, breaking ties by engagement order.
+        return min(self.live_enemies(), key=self.hp.get, default=None)
+
+    def swing_target(self, event, loose):
         src, dst = event.src, event.dst
         if event.kind == "extra":
             self.schedule(replace(event, t=_later(event.t, self.intervals[src])))
@@ -251,28 +291,40 @@ class _Battle:
                 late = (k for k in self.live_enemies() if self.recorded_end[k] < event.t)
                 dst = min(late, key=self.hp.get, default=dst)
             if not self.hp[dst] or (event.kind == "extra" and dst not in self.active):
-                # Judgement. Switch to the lowest remaining HP, breaking ties by engagement order.
                 # A continued swing cannot open combat on an abandoned target.
-                dst = min(self.live_enemies(), key=self.hp.get, default=None)
-            if src == self.tank and rescue and self.hp[rescue]:
-                self.redirects += dst != rescue
-                return rescue
+                dst = self.weakest()
+            if src == self.tank:
+                if dst is not None:
+                    dst = self.aim(replace(event, dst=dst), loose)
+                self.swung = event.dst, dst
         return dst
 
-    def attack(self, event, rescue):
+    def attack(self, event, loose):
         src = event.src
         if src is not None and not self.hp[src]:
             return
         if self.clock and src == self.healer and not self.clock.allowed(event.cast):
             return
-        dst = event.dst if event.kind == "spell" else self.swing_target(event, rescue)
+        dst = event.dst
+        if event.kind in ("swing", "extra"):
+            dst = self.swing_target(event, loose)
+        elif event.kind == "aimed" and self.policy.casts:
+            dst = self.aim(event, loose)
+        elif event.kind == "proc" and dst == self.swung[0]:
+            dst = self.swung[1]
+        if dst in self.threat and src not in self.threat and not self.hp[dst]:
+            # Judgement. The party's damage continues on another enemy when its target died earlier than in
+            # the log. Losing it made the pulls with a changed target 1.8 s longer on the development logs.
+            dst = self.weakest()
         if dst is None or not self.hp[dst]:
             return
         # A miss engages the actual target. A cancelled or redirected attack cannot engage the original one.
         enemy = src if src in self.threat else dst
         if enemy in self.threat:
             self.active[enemy] = None
-        amount = event.amount if event.kind == "spell" else event.amount * self.size(src, dst, event.dst)
+        amount = event.amount
+        if event.kind in ("swing", "extra"):
+            amount *= self.size(src, dst, event.dst)
         damage = min(self.hp[dst], amount)
         # Repeated fractional means can leave a few floating point units of HP at an exact kill.
         if event.kind == "extra" and isclose(damage, self.hp[dst]):
@@ -308,6 +360,8 @@ class _Battle:
         src, dst = event.src, event.dst
         if not self.hp[dst] or (src is not None and not self.hp[src]):
             return
+        if event.kind == "heal" and self.clock and src == self.healer and not self.clock.allowed(event.cast):
+            return
         if event.kind in ("passive", "self_return"):
             if event.trigger not in self.healer_hits:
                 return
@@ -332,10 +386,43 @@ class _Battle:
             hits.popleft()
         return missing + sum(amount for _, amount in hits) * cast / h.lookback / self.cap[key]
 
+    def wanted(self, t, index, cast):
+        """Whether the healer still makes a recorded heal.
+
+        Healing at a given need puts the healer's threshold at or below it. A patient who needs less than in the
+        base trial still gets the heal at the same point of that remaining part of the thresholds.
+        """
+        if cast.heal == "other" or cast.target not in self.low:
+            return True
+        need = 1 - self.hp[cast.target] / self.cap[cast.target]
+        values = self.fight.profile.hot_deficit
+        if cast.heal == "direct":
+            need = self.projected(cast.target, t, need, cast.success - cast.start)
+            values = self.fight.profile.start_deficit
+        self.needs[index] = need
+        seen = self.base.needs.get(index, 0) if self.base else 0
+        share = _share(values, seen)
+        # No fitted threshold explains a heal below them all. It does not depend on need, so it stays.
+        return not share or need >= min(seen, _quantile(values, self.policy.timing * share))
+
+    def remember(self, t):
+        """Keep every player's need for the alternative trial."""
+        self.times.append(t)
+        self.left.append({key: self.projected(key, t, 1 - self.hp[key] / self.cap[key], self.fight.profile.cast)
+                          for key in self.party if self.hp[key] > 0})
+
+    def before(self, t):
+        """What this trial's healer left untreated at a time."""
+        index = bisect_right(self.times, t)
+        return self.left[index - 1] if index else {}
+
     def triage(self, t):
         h, src = self.fight.profile, self.healer
         if not src or not self.hp[src] or not self.clock.free(t) or not self.live_enemies():
             return
+        follow = self.policy.heals and t <= self.end
+        if follow and not self.base:
+            return  # The log shows every heal of this trial.
         missing = {key: 1 - self.hp[key] / self.cap[key] for key in self.party if 0 < self.hp[key] < self.cap[key]}
         if not missing:
             return
@@ -351,9 +438,20 @@ class _Battle:
             if cheaper:
                 cost, cast, amount = cheaper.cost, cheaper.cast, cheaper.amount
         risk = {key: self.projected(key, t, value, cast) for key, value in missing.items()}
+        timing = self.policy.timing
+        if follow:
+            # Leaving a player untreated puts the healer's threshold above that need. Only a player who
+            # needs more than in the base trial gets an extra heal. Judgement. It is always a direct heal.
+            seen = self.base.before(t)
+            risk = {key: value for key, value in risk.items() if value > seen.get(key, 0)}
+            if not risk:
+                return
         patient = max(risk, key=risk.get)
+        if follow:
+            share = _share(h.start_deficit, seen.get(patient, 0))
+            timing = share + timing * (1 - share)
         gcd = _later(t, HEALER_GCD)
-        if risk[patient] >= _quantile(h.start_deficit, self.policy.timing) and cost <= self.clock.mana:
+        if risk[patient] >= _quantile(h.start_deficit, timing) and cost <= self.clock.mana:
             done = _later(t, cast)
             self.clock.reserve(max(done, gcd), cost, completion=done)
             self.schedule(Action(done, "direct", src, patient, amount))
@@ -361,7 +459,7 @@ class _Battle:
                 self.schedule(Action(gcd, "free", src, patient, 0))
             return
         # Deterministic median decision for Renew. Its GCD prevents an overlapping direct cast.
-        if not h.hot_deficit or h.hot_chance < .5:
+        if follow or not h.hot_deficit or h.hot_chance < .5:
             return
         due = [key for key in missing if self.hot_until.get(key, 0) <= t and
                missing[key] >= _quantile(h.hot_deficit, self.policy.timing)]
@@ -398,17 +496,19 @@ class _Battle:
                 self.low[e.dst] = min(self.low[e.dst], self.hp[e.dst] / self.cap[e.dst])
         if decision:
             self.triage(t)
+        if self.healer and self.policy.heals and not self.base and t <= self.end:
+            self.remember(t)
 
     def exchange(self, t, group):
-        rescue = self.rescue_target() if self.policy.rescue else None
-        attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
+        loose = self.loose() if self.policy.rescue else ()
+        attacks = [e for e in group if e.kind in ("swing", "spell", "extra", "aimed", "proc")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
         # a cast. Settle its mana before a new cast starts, preserving native order among hits.
         outgoing = []
         for e in attacks:
             # Self-damage and environmental hits have a player target but no hostile source.
             if e.src in self.threat or e.dst in self.party:
-                self.attack(e, rescue)
+                self.attack(e, loose)
             else:
                 outgoing.append(e)
         # A health payment lowers the balance without adding damage or projected incoming hits.
@@ -428,9 +528,9 @@ class _Battle:
             for e in group:
                 if e.kind == "direct":
                     self.clock.finish(alive and self.hp[e.dst] > 0)
-            self.clock.advance(t, alive, self.hp)
+            self.clock.advance(t, alive, self.hp, wanted=lambda index, cast: self.wanted(t, index, cast))
         for e in outgoing:
-            self.attack(e, rescue)
+            self.attack(e, loose)
         for e in group:
             if e.kind in ("heal", "passive", "self_return", "direct", "tick"):
                 self.heal(e)
@@ -465,11 +565,22 @@ class _Battle:
                     healer_swings_blocked=self.blocked if self.clock else None)
 
 
-def simulate(fight: Fight, policy: Policy = Policy()) -> dict:
-    """Return anonymous party outcomes. Only a complete recorded kill list enables continuation."""
+def _check(fight):
     if fight.profile and fight.profile.cast <= 0:
         raise ValueError("Direct heal cast time must be positive.")
     if fight.kills and (len(fight.kills) != len(fight.enemies) or any(
             not isfinite(t) or not 0 <= t <= fight.seconds for t in fight.kills)):
         raise ValueError("Require one recorded killing hit per enemy within the observation window.")
+
+
+def simulate(fight: Fight, policy: Policy = Policy()) -> dict:
+    """Return anonymous party outcomes. Only a complete recorded kill list enables continuation."""
+    _check(fight)
     return _Battle(fight, policy).run()
+
+
+def plans(fight: Fight, policy: Policy) -> tuple[dict, dict]:
+    """Run the policy's trial, then the one where the tank attacks loose enemies, on the same rolls."""
+    _check(fight)
+    base = _Battle(fight, replace(policy, rescue=False))
+    return base.run(), _Battle(fight, replace(policy, rescue=True), base).run()

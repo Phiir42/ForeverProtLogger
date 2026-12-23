@@ -35,8 +35,9 @@ class DarkSacrifice(unittest.TestCase):
                         row(0, spell=7, name="Dark Sacrifice", dst="healer"), before,
                         row(2, spell=7, name="Dark Sacrifice", dst="healer"), after)
         casts, links = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(casts, (Cast(0, 0, "healer", 20, False, next=2), Cast(2, 2, "healer", 20, False)))
-        self.assertEqual(links, {id(before): 0, id(after): 1})
+        self.assertEqual(casts, (Cast(0, 0, "tank", 20, False, 0, "other"), Cast(0, 0, "healer", 20, False, next=2),
+                                 Cast(2, 2, "healer", 20, False)))
+        self.assertEqual(links, {id(before): 1, id(after): 2})
         clock = Schedule(casts, 20, offense=False)
         for t in sorted(clock.times()):
             clock.advance(t, True, {"healer": 100})
@@ -82,6 +83,72 @@ class DarkSacrifice(unittest.TestCase):
         self.assertEqual(tuple(party_healer.credits(events, "healer", 0, links)),
                          ((2.000001, 5, 1), (5, 10, 1), (5, 5, None)))
         self.assertEqual(recovery(events, "healer", 0), ((2.000001, 5), (5, 15)))
+
+
+def restore(t, dst="tank", name="Heal", spell=8, periodic=False, src="healer"):
+    return row(t, "SPELL_PERIODIC_HEAL" if periodic else "SPELL_HEAL", spell, dst, None, name=name, src=src)
+
+
+class RecordedHeals(unittest.TestCase):
+    """Which cast each recorded heal needs."""
+
+    def links(self, *events):
+        casts, links = recorded(native(*events), "healer", ["a", "b"], 0)
+        return casts, [links.get(id(e)) for e in events if e.ev in party_healer.healer_observations.HEAL_EVENTS]
+
+    def test_a_direct_heal_needs_the_cast_at_its_time_even_when_logged_first(self):
+        start = row(1, "SPELL_CAST_START", 8, None, None, name="Heal")
+        success = row(3, spell=8, dst="tank", name="Heal", cost=30)
+        for events in ((start, success, restore(3)), (start, restore(3), success), (start, success, restore(3.4))):
+            casts, links = self.links(row(0), *events, row(4))
+            self.assertEqual(casts[1], Cast(1, 3, "tank", 30, False, 4, "direct"))
+            self.assertEqual(([c.heal for c in casts], links), (["", "direct", ""], [1]))
+
+    def test_ticks_need_the_latest_cast_on_their_own_patient(self):
+        renew = dict(name="Renew", spell=9)
+        casts, links = self.links(restore(0, periodic=True, **renew), row(1, dst="tank", **renew),
+                                  row(3, dst="mage", **renew), restore(4, periodic=True, **renew),
+                                  restore(6, "mage", periodic=True, **renew), row(7, dst="tank", **renew),
+                                  restore(7, "mage", periodic=True, **renew), restore(10, periodic=True, **renew))
+        self.assertEqual([(c.start, c.target, c.heal) for c in casts],
+                         [(1, "tank", "hot"), (3, "mage", "hot"), (7, "tank", "hot")])
+        self.assertEqual(links, [None, 0, 1, 1, 2])
+
+    def test_a_heal_that_passes_on_helps_several_or_has_no_effect_is_not_tied_to_one_patient(self):
+        prayer, mending = dict(name="Prayer of Healing", spell=5), dict(name="Prayer of Mending", spell=6)
+        casts, links = self.links(restore(0, "mage", **mending), row(1, dst="", **prayer), restore(1, **prayer),
+                                  restore(1, "mage", **prayer), row(3, dst="tank", **mending),
+                                  restore(5, **mending), restore(6, "mage", **mending),
+                                  row(7, dst="tank", name="Renew", spell=9))
+        self.assertEqual([c.heal for c in casts], ["other", "other", "other"])
+        self.assertEqual(links, [None, 0, 0, 1, 1])
+
+    def test_healing_by_an_attack_needs_the_attack_and_passive_healing_needs_no_cast(self):
+        nova = dict(name="Holy Nova", spell=5)
+        casts, links = self.links(row(1, dst="", **nova), row(1, "SPELL_DAMAGE", **nova), restore(1, **nova),
+                                  restore(1, "mage", **nova), restore(2, "healer", "Touch of the Grave", 7),
+                                  row(3, dst="tank", name="Heal", spell=8, src="other"), restore(3, src="other"))
+        self.assertEqual([(c.offensive, c.heal) for c in casts], [(True, "")])
+        self.assertEqual(links, [0, 0, None, None])
+
+    def test_a_trial_pays_for_recorded_heals_only_when_it_follows_them(self):
+        casts = (Cast(0, 1, "a", 10), Cast(2, 4, "tank", 30, False, heal="direct"))
+        for follow, spent, done in ((False, 10, False), (True, 40, True)):
+            clock = Schedule(casts, 100, heals=follow)
+            for t in sorted(clock.times()):
+                clock.advance(t, True, {"a": 10, "tank": 10})
+            self.assertEqual((clock.spent, clock.offense, clock.utility), (spent, 10, 0))
+            self.assertEqual(clock.allowed(1), done)
+
+    def test_a_heal_she_no_longer_wants_takes_no_time_or_mana(self):
+        casts = (Cast(0, 2, "tank", 30, False, heal="direct"), Cast(1, 3, "mage", 20, False, heal="direct"),
+                 Cast(4, 4, "a", 5))
+        clock = Schedule(casts, 100, heals=True)
+        asked = []
+        for t in sorted(clock.times()):
+            clock.advance(t, True, {"a": 10, "tank": 10, "mage": 10},
+                          wanted=lambda index, cast: asked.append(index) or index != 0)
+        self.assertEqual((asked, clock.spent, clock.conflicts, clock.unneeded), ([0, 1], 25, 0, 1))
 
 
 class ManaRecovery(unittest.TestCase):
@@ -220,7 +287,7 @@ class LogEvidence(unittest.TestCase):
         costs = payments(events, "healer")
         self.assertEqual(costs, {id(a): 18, id(b): 18, id(heal): 20, id(unknown): None})
         casts, _ = recorded(events, "healer", ["a"], 0, costs)
-        self.assertEqual([c.cost for c in casts], [18, 18, None])
+        self.assertEqual([c.cost for c in casts], [18, 18, 20, None])
 
     def test_no_discount_from_capped_delayed_or_interrupted_readings(self):
         for between in (row(.2, "SWING_DAMAGE", mana=85), row(.01, "SWING_DAMAGE", mana=100),
@@ -316,15 +383,19 @@ class LogEvidence(unittest.TestCase):
                         row(4, spell=3, dst="tank", name="Healing spell"),
                         row(4, "SPELL_HEAL", spell=3, dst="tank", name="Healing spell"))
         casts, links = recorded(events, "healer", ["a"], 0)
-        self.assertEqual(casts, (Cast(0, 0, "tank", 20, False, next=2),))
-        self.assertFalse(links)
+        self.assertEqual([c.heal for c in casts], ["", "other", "direct"])
+        self.assertEqual(links, {id(events[-1][0]): 2})
+        clock = Schedule(casts, 100)
+        for t in sorted(clock.times()):
+            clock.advance(t, True, {"tank": 10})
+        self.assertEqual((clock.spent, clock.utility, clock.allowed(2)), (20, 20, False))
 
     def test_her_next_recorded_cast_proves_the_global_cooldown_was_over(self):
         # Dropping the heal keeps its evidence that she could cast again at 3.1.
         events = native(row(0), row(1.1, "SPELL_CAST_START"), row(2), row(3.1, spell=2, dst="tank", name="Renew"),
                         row(9))
         casts, _ = recorded(events, "healer", ["a"], 0)
-        self.assertEqual([c.release for c in casts], [1.1, 2, 10.5])
+        self.assertEqual([c.release for c in casts], [1.1, 2, 4.6, 10.5])
         clock = Schedule(casts, 100)
         for t in sorted(clock.times()):
             clock.advance(t, True, {"a": 10})

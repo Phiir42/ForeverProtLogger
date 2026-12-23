@@ -27,11 +27,13 @@ class KillTimes(CertainTargets):
         fight = delayed()
         before, after = simulate(fight), simulate(fight, RECOVER)
         self.assertEqual((before["status"], before["seconds"], before["kill_times"]), ("clear", 4, [2, 4]))
-        self.assertEqual((after["status"], after["seconds"], after["kill_times"]), ("clear", 8, [8, 2]))
+        # The target of the mage's spell at 4 s is already dead. It hits the other enemy, which turns to the mage
+        # for two swings of 19 HP until the tank's swing at 6 s ends the fight.
+        self.assertEqual((after["status"], after["seconds"], after["kill_times"]), ("clear", 6, [6, 2]))
         self.assertEqual((before["extra_swings"], before["healer_spent"], before["group_damage"]), (0, 0, 10))
-        self.assertEqual((after["extra_swings"], after["healer_spent"], after["group_damage"]), (6, 20, 5))
-        tank = after["members"][0]
-        self.assertEqual((tank["taken"], tank["healed"], tank["dealt"]), (80, 40, 130))
+        self.assertEqual((after["extra_swings"], after["healer_spent"], after["group_damage"]), (4, 20, 43))
+        tank, _, mage = after["members"]
+        self.assertEqual((tank["taken"], tank["healed"], tank["dealt"], mage["dealt"]), (40, 40, 80, 60))
         self.assertEqual(after["redirects"], 1)
         self.assertEqual(simulate(fight), before)
         wake = Action(1.5, "free", "mage", "a", 0)
@@ -78,7 +80,7 @@ class KillTimes(CertainTargets):
 
     def test_continuation_uses_effective_damage_per_attempt_including_misses(self):
         fight = delayed()
-        events = tuple(replace(e, amount=80, overkill=30) if e.t == 2 else e for e in fight.events)
+        events = tuple(replace(e, amount=80, overkill=30) if e.t == 2 else e for e in fight.events[:-1])
         case = replace(fight, enemies=(Unit("a", 70, 70), fight.enemies[1]), events=events)
         self.assertEqual(simulate(case, RECOVER)["seconds"], 8)  # Two swings of 35 HP each cover 50 HP.
         miss = Action(1, "swing", "tank", "a", 0)

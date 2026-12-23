@@ -3,7 +3,7 @@
 The log gives no threat. party_battle estimates it as in tools/party_threat.py: one point per damage and half a point
 per HP healed, times your own multipliers.
 """
-from math import exp, log
+from math import exp, log, nextafter
 from random import Random
 
 
@@ -26,25 +26,27 @@ JUDGED = .98
 def spans(threat, current, players, tank, healer, hit, judged):
     """Divide the rolls from 0 to 1 among the living players. Return the start and end of each part.
 
-    hit and judged say what the tank landed on this enemy since its last swing. The tank's part starts at 0,
-    teammates' parts count down from 1 and the current target keeps the middle. More threat for the tank then takes
-    swings from everyone without passing any between teammates.
+    One choice among all players. The current target has odds of 1. hit and judged say what the tank landed on this
+    enemy since its last swing. The tank's part starts at 0 and the current target's follows, so more threat for the
+    tank wins more rolls and loses none. Every part has a width, because the log can show a choice of any chance.
     """
-    def chance(key):
-        base, slope = TO_HEALER if key == healer else FROM_TANK if current == tank else FROM_TEAMMATE
-        ratio = (threat[key] + OFFSET) / (threat[current] + OFFSET)
-        return 1 / (1 + exp(-(base + slope * log(ratio) + (HIT if key == tank and hit else 0))))
-
-    low, high = 0.0, 1.0
-    result = {}
-    if current != tank and tank in players:
-        low = JUDGED if judged else chance(tank)
-        result[tank] = 0.0, low
+    odds = {current: 1.0}
     for key in players:
-        if key not in (current, tank):
-            start = max(low, high - chance(key) * (1 - JUDGED if judged else 1))
-            result[key], high = (start, high), start
-    result[current] = low, high
+        if key != current:
+            base, slope = TO_HEALER if key == healer else FROM_TANK if current == tank else FROM_TEAMMATE
+            ratio = (threat[key] + OFFSET) / (threat[current] + OFFSET)
+            odds[key] = exp(base + slope * log(ratio) + (HIT if key == tank and hit else 0))
+    result, low = {}, 0.0
+    if tank in odds:
+        low = max(odds[tank] / sum(odds.values()), JUDGED if judged else 0)
+        result[tank] = 0.0, low
+    others = {key: value for key, value in odds.items() if key != tank}
+    room = (1 - low) / (sum(others.values()) or 1)
+    for key, value in others.items():
+        result[key] = low, low + value * room
+        low += value * room
+    key = next(reversed(result))
+    result[key] = result[key][0], 1.0
     return result
 
 
@@ -55,7 +57,7 @@ def pick(parts, value):
 def narrow(parts, real, value):
     """Scale a roll into the part of the player the log shows. Another plan can then use the same luck."""
     low, high = parts[real]
-    return low + value * (high - low)
+    return min(low + value * (high - low), nextafter(high, 0))
 
 
 def roll(seed, enemy, t):

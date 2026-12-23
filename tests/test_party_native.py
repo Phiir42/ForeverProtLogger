@@ -8,7 +8,7 @@ import checkout_paths  # noqa: F401
 from model.pull_healer import Healer
 from pipeline import combatlog_lines
 from test_party_sim import fight
-from test_party_threat import A, HEALER, ME, OTHER, advanced, attack, event, heal, unit
+from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal, unit
 from tools import party_sim, party_windows
 from tools.party_battle import Action, Policy, simulate
 
@@ -32,6 +32,41 @@ def native(*lines):
         cfg["character"]["guid"] = ME
         (pull, events, _), = party_windows.windows(path, cfg)
         return party_sim._Record(pull, events, ME)
+
+
+class TankAttacks(unittest.TestCase):
+    """Which attacks a change of target would move, and the enemies they could reach."""
+
+    def attacks(self, *lines):
+        opening = attack(0, A, ME), attack(.1, B, ME), attack(.2, OTHER, A, None)
+        record = native(*sorted(opening + lines, key=lambda line: line.split("  ")[0]))
+        return [a for a in record.events if a.src == ME and a.dst in (A, B)]
+
+    def test_procs_follow_a_swing_at_the_same_enemy_and_casts_at_one_enemy_can_be_aimed(self):
+        found = self.attacks(attack(1, ME, A), attack(1.033, ME, A, 5, "Seal of Fury"),
+                             attack(1.04, ME, B, 5, "Seal of Fury"), attack(1.05, ME, A, 5, "Consecration"),
+                             attack(1.4, ME, A, 5, "Seal of Fury"), attack(2, ME, A, 5, "Judgement of Fury"),
+                             attack(3, ME, A, 5, "Holy Strike"), attack(3.5, ME, A, None))
+        self.assertEqual([a.kind for a in found],
+                         ["swing", "proc", "spell", "spell", "spell", "aimed", "aimed", "swing"])
+        self.assertEqual([a.t for a in found if a.taunt], [2])
+
+    def test_reach_uses_recent_positions_and_the_range_of_the_attack(self):
+        def at(line, x):
+            return line.replace(",1.0,2.0,3,", f",{x},2.0,3,")
+        # The attacker's own block gives its position. The tank stands at 1 yard.
+        for x, melee, judgement in ((9, {A, B}, {A, B}), (10.5, {A}, {A, B}), (11.5, {A}, {A}), (0, {A, B}, {A, B})):
+            with self.subTest(x=x):
+                swing, cast = self.attacks(at(attack(.9, B, ME), x), attack(1, ME, A),
+                                           attack(1.5, ME, A, 5, "Judgement of Fury"))
+                self.assertEqual((swing.reach, cast.reach), (melee, judgement))
+        early, late = self.attacks(attack(.9, A, ME), attack(1, ME, A), attack(4.05, A, ME), attack(4.5, ME, A))
+        self.assertEqual((early.reach, late.reach), ({A, B}, {A}))
+
+    def test_an_unknown_position_is_out_of_reach(self):
+        nowhere = attack(1, ME, A).replace(",1.0,2.0,3,", ",0,0,3,")
+        found = native(attack(0, A, ME, None), attack(.2, OTHER, A, None), nowhere, attack(2, ME, A)).events
+        self.assertEqual([a.reach for a in found if a.src == ME], [frozenset(), frozenset()])
 
 
 class FixedDamage(unittest.TestCase):

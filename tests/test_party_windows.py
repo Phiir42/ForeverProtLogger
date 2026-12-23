@@ -7,9 +7,9 @@ import tempfile
 import checkout_paths  # noqa: F401
 from pipeline import combatlog_lines
 from test_party_threat import A, B, HEALER, ME, OTHER, advanced, attack, event, heal
-from test_party_sim import CertainTargets, fight
+from test_party_sim import CertainTargets, fight, paid_heal
 from tools import party_sim
-from tools.party_battle import Action, simulate
+from tools.party_battle import Action, Policy, simulate
 from tools.party_healer import Cast
 
 
@@ -62,19 +62,16 @@ class Windows(CertainTargets):
             self.assertEqual(row["model"]["group_damage"], 29)
 
     def test_paid_cast_without_an_impact_still_competes_for_the_healing_budget(self):
-        pull = fight(Action(0, "swing", "a", "tank", 0), Action(0, "swing", "tank", "a", 9),
-                     Action(0, "spell", "b", "tank", 40), Action(2.1, "swing", "a", "tank", 10),
-                     Action(3, "swing", "tank", "b", 20), Action(4, "swing", "a", "tank", 10), mana=20)
-        main, _, spread = party_sim.compare(replace(pull, casts=(Cast(0, 0, "a", 20),)))
-        self.assertEqual(main["healer_offense_spent"], 20)
-        self.assertEqual(spread, [-28, 0])
+        main, _, spread = party_sim.compare(paid_heal(Cast(0, 0, "a", 20), mana=20))
+        self.assertEqual((main["healer_offense_spent"], main["healer_cast_short"]), (20, 1))
+        self.assertEqual(spread, [-10, 0])
 
     def test_gains_allow_a_later_heal_without_resetting_the_balance(self):
         pull = fight(Action(0, "swing", "a", "tank", 40), mana=0, end=4)
         self.assertEqual(simulate(pull)["healer_spent"], 0)
         paid = replace(pull, recovery=((1, 20), (2, 10), (5, 40)))
-        base, alt, _ = party_sim.compare(paid)
-        self.assertEqual(base, alt)
+        base = simulate(paid)
+        self.assertEqual(base, simulate(paid, Policy(rescue=True)))
         self.assertEqual(base["members"][0]["healed"], 40)
         self.assertEqual((base["healer_recovered"], base["healer_spent"], base["healer_left"]), (30, 20, 10))
         self.assertEqual(simulate(replace(paid, events=pull.events + (Action(.3, "free", "mage", "a", 0),))), base)

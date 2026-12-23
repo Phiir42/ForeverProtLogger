@@ -123,13 +123,18 @@ def payments(events, healer):
 
 @dataclass(frozen=True)
 class Cast:
-    """Pull seconds of a recorded attempt, the target if known and mana payable once on success."""
+    """Pull seconds of a recorded attempt, the target if known and mana payable once on success.
+
+    heal is empty for an attack or utility cast, "direct" or "hot" for a heal whose effects were all on the
+    target, and "other" for one that passed on, helped several players or had no effect in this pull.
+    """
     start: float
     success: float
     target: str | None
     cost: float | None
     offensive: bool = True
     next: float = inf  # Start of the same healer's next recorded cast of any kind.
+    heal: str = ""
 
     @property
     def release(self):
@@ -209,46 +214,83 @@ def _links(rows, enemies, successes):
     return links, ticks
 
 
+def _heal_links(rows, successes):
+    """Return the index of the success that each recorded heal needs, by native event identity.
+
+    A direct heal needs the cast of its spell at the same time, else the latest earlier one on the same player.
+    A tick needs the latest earlier one. Prayer of Mending passes on, so it needs its latest cast on anyone.
+    The rest was cast before the pull or is passive.
+    """
+    indices = {id(e): i for i, (e, _, _) in enumerate(successes)}
+    same_time = {(e.t, e.spell_name): i for i, (e, _, _) in enumerate(successes)}
+    latest: dict[tuple, int] = {}
+    links = {}
+    for e in rows:
+        if e.ev == "SPELL_CAST_SUCCESS":
+            latest[e.spell_name, e.dst] = latest[e.spell_name, None] = indices[id(e)]
+        elif e.ev in healer_observations.HEAL_EVENTS:
+            index = same_time.get((e.t, e.spell_name)) if e.ev == "SPELL_HEAL" else None
+            if index is None:
+                passed = e.spell_name in healer_observations.MENDING
+                index = latest.get((e.spell_name, None if passed else e.dst))
+            if index is not None:
+                links[id(e)] = index
+    return links
+
+
+def _heal_kind(e, effects):
+    """How the healer chose this cast, from the heals it caused."""
+    if not effects or e.spell_name in healer_observations.MENDING or any(effect.dst != e.dst for effect in effects):
+        return "other"
+    return "direct" if any(effect.ev == "SPELL_HEAL" for effect in effects) else "hot"
+
+
 def recorded(events, healer, enemies, start, costs=None):
-    """Return casts and cast indices for attacks and Dark Sacrifice ticks by native event identity."""
+    """Return every cast of the healer, and the cast index of each attack, heal and Dark Sacrifice tick that
+    needs one by native event identity.
+    """
     if costs is None:
         costs = payments(events, healer)
     rows = [e for e, _ in events if e.src == healer]
     successes = list(_successes(rows, start))
     links, ticks = _links(rows, enemies, successes)
     offensive = set(links.values())
+    heals = _heal_links(rows, successes)
+    effects = defaultdict(list)
+    for e in rows:
+        if id(e) in heals:
+            effects[heals[id(e)]].append(e)
     # Include heals whose ticks lie outside this window. Names come from the two
     # fitted priests' direct heals, Renew and Prayer of Mending (healer_observations).
     healing = {"Heal", "Greater Heal", "Lesser Heal", "Flash Heal", "Renew"} | healer_observations.MENDING
     healing.update(e.spell_name for e in rows if e.ev in healer_observations.HEAL_EVENTS and e.spell_name)
-    casts: list[Cast] = []
-    indices = {}
+    casts = []
     for index, (e, began, success) in enumerate(successes):
         attack = index in offensive or e.dst in enemies
-        if not attack and e.spell_name in healing:
-            continue
+        heal = _heal_kind(e, effects[index]) if e.spell_name in healing and not attack else ""
         target = e.dst if e.dst and e.dst != "0000000000000000" else None
-        indices[index] = len(casts)
         later = successes[index + 1][1] if index + 1 < len(successes) else inf
-        casts.append(Cast(began, success, target, costs[id(e)], attack, later))
-    links.update((key, value) for key, value in ticks.items() if value in indices)
-    return tuple(casts), {key: indices[value] for key, value in links.items()}
+        casts.append(Cast(began, success, target, costs[id(e)], attack, later, heal))
+    return tuple(casts), links | ticks | heals
 
 
 class Schedule:
-    """One caster for recorded attacks, utility and generated heals. All amounts are mana points."""
+    """One caster for recorded casts and generated heals. All amounts are mana points.
 
-    def __init__(self, casts, mana, offense=True, end=None):
+    offense and heals choose which recorded casts to attempt besides utility.
+    """
+
+    def __init__(self, casts, mana, offense=True, end=None, heals=False):
         self.mana = mana
         self.spent = self.offense = self.utility = 0.0
-        self.conflicts = self.short = self.unknown = 0
+        self.conflicts = self.short = self.unknown = self.unneeded = 0
         self.busy = self.casting_until = self.heal_cost = 0.0
         self.started: tuple[int, Cast] | None = None
         self.completed: set[int] = set()
         self.starts: dict[float, list[tuple[int, Cast]]] = defaultdict(list)
         self.wakes: set[float] = set()
         for index, cast in enumerate(casts):
-            if (offense or not cast.offensive) and (end is None or cast.start <= end):
+            if (offense or not cast.offensive) and (heals or not cast.heal) and (end is None or cast.start <= end):
                 self.starts[cast.start].append((index, cast))
                 self.wakes.update((cast.start, cast.success, cast.release))
 
@@ -293,13 +335,16 @@ class Schedule:
             return False
         elif cast.offensive:
             self.offense += cast.cost
-        else:
+        elif not cast.heal:
             self.utility += cast.cost
         self.completed.add(index)
         return True
 
-    def advance(self, t, healer_alive, hp):
-        """After incoming damage, settle casts before granting another attempt or starting triage."""
+    def advance(self, t, healer_alive, hp, wanted=None):
+        """After incoming damage, settle casts before granting another attempt or starting triage.
+
+        wanted takes the index and cast of a recorded heal and says whether the healer still makes it.
+        """
         if self.started is not None and self.started[1].success == t:
             index, cast = self.started
             self.started = None
@@ -310,7 +355,9 @@ class Schedule:
         for index, cast in self.starts.pop(t, []):
             if hp.get(cast.target, 1) <= 0:
                 continue
-            if not self.free(t):
+            if cast.heal and wanted and not wanted(index, cast):
+                self.unneeded += 1
+            elif not self.free(t):
                 self.conflicts += 1
             elif cast.success > t:
                 # The log shows a gain only at the next reading, often the success itself. Payment

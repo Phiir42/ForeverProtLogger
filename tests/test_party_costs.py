@@ -78,7 +78,7 @@ class Grave(unittest.TestCase):
         name = "Touch of the Grave"
         hit = attack(1, HEALER, target, 20, name)
         restore = heal(1.015, HEALER, 20).replace('2,"Heal"', f'1,"{name}"')
-        return party(heal(.2, HEALER, 1, over=1), hit, restore)[1]
+        return party(heal(.2, HEALER, 0), hit, restore)[1]
 
     def test_return_requires_its_own_hit_across_timestamps(self):
         no_attacks = Policy(replay_healer_attacks=False)
