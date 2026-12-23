@@ -513,8 +513,9 @@ def scan(path, consts, known=False):
         if healer is None or not any(p["t_start"] - PRESENT_S <= t <= p["t_end"] for t, *_ in reader.casts[healer]):
             out.alone += 1
             continue
+        # An enemy that is gone when the pull starts can still have hit the healer within RECENT_S.
         enemies = [(i, enemy) for i, enemy in enumerate(reader.enemies)
-                   if enemy.first <= p["t_end"] and enemy.end >= p["t_start"]]
+                   if enemy.first <= p["t_end"] and enemy.end >= p["t_start"] - RECENT_S]
         died = {who: t for t, who in reversed(reader.deaths) if p["t_start"] <= t <= p["t_end"] + DEATH_S}
         fight = Fight(run, p["n_attackers"], damage_sources(enemies, healer, p), reader.me in died, healer in died,
                       healer in died and died[healer] <= died.get(reader.me, math.inf))

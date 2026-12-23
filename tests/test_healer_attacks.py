@@ -307,6 +307,12 @@ class ReadingLogs(unittest.TestCase):
         self.assertEqual(both.fights[0].held, Counter({2: 1.0, 1: 4.0, 0: 2.0}))
         self.assertEqual([row.on for row in both.moments], [0, 0, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 0, 0])
 
+    def test_a_hit_by_an_enemy_that_died_before_the_pull_is_still_recent(self):
+        out = self.scan(swing(1, A, ME), heal(1, ME, 5), cast(1), swing(2, A, HEALER, 100), swing(2.5, ME, A),
+                        died(3, A), swing(7.6, B, ME), swing(9, ME, B))
+        # The second pull has moments at 7.6 and 8.1 s. The hit at 2 s is within RECENT_S of the first.
+        self.assertEqual([round(row.recent, 6) for row in out.moments if row.pull == 1], [0.1, 0])
+
     def test_whom_a_cast_healed(self):
         for reached, who in (([ME], "you"), ([HEALER], "self"), ([OTHER], "other"), ([ME, OTHER], "other")):
             with self.subTest(reached):
