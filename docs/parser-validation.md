@@ -30,16 +30,25 @@ that lived under 15 seconds, and between 15 and 20 seconds it was level with Sea
 | Boss | +874 (89) | Crusader |
 
 The panel named it only with an enemy targeted, and never said that bosses take it: the boss flag was false on all 30
-targets read in Sunken Temple on 19 December, so a dungeon boss gets the trash line. From 17 December on, 17 of the 34
-dungeon trash pulls with 1 to 4 attackers began with Seal of Fury up and 10 with Crusader. The panel now shows the seal
-for each pull size, bosses included, between dungeon pulls with or without a target. Whether it was seen before a pull
-is recorded for the self-check. No save yet holds a dungeon pull made with this advice loaded.
+targets read in Sunken Temple on 19 December, so a dungeon boss gets the trash line. In the combat logs from 17 December
+on, 17 of the 34 dungeon trash pulls with 1 to 4 attackers began with Seal of Fury up and 10 with Crusader. The panel now
+shows the seal for each pull size, bosses included, between dungeon pulls with or without a target. Whether it was seen
+before a pull is recorded for the self-check. No save yet holds a dungeon pull made with this advice loaded.
 
 **The aura** advice has already settled. On 16 December, before a change in combat had to pay for its global cooldown,
 you cast an aura 27 times during 43 Alcaz Prison pulls. Since that rule none of the builds found any change worth making
 in combat, so under Auto the panel suggests none. Before a pull your running aura stays while any trash size picks it.
 Applied to the 35 builds, that rule asks for one change at most, to Devotion Aura on 22 December, when all sizes moved
 to it. The 11 builds after that are identical. Devotion's lead in survival cost is now 4.0% to 6.3%.
+
+The "Aura by pull size" line still showed every change of pick. Over the 31 kept builds that have a report, that was one
+for 1 attacker, none for 2-4, four for 5+ and three for bosses, and three of them came from the same character snapshot.
+The leads for 5+ (5.2%) and bosses (4.0%) have errors near 2%, with ties below about 2%, so later pulls could change
+them again. Since 23 December a pull size keeps the aura of the installed table unless the comparison is sure of the
+other one (`aura_comparison.keep_installed`). A lead past the tie and its error still changes the advice, and each pull
+size is decided on its own. Replayed over those builds, the rule cuts the 8 changes to 2: none for 5+ and one for
+bosses. It ends on the same picks as the newest table. Three of the changes it stops are inferred, because only the
+newest table's report prints its errors.
 
 ## When to spend each long cooldown, 22 December 2026
 

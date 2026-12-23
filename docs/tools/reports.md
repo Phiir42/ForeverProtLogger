@@ -143,7 +143,7 @@ The event simulator compares your casts with a shared order for each group and a
 
 Use `--reference-inputs` for the original character when the new sheet is at another level. The two exports must cover the same pulls. The projected sheet retains the observed deficit from full mana and the difference between recorded spell power and the original sheet. The native readings still determine attack power and weapon timing.
 
-`--report` writes Markdown. `--json` saves the first trial's timestamps and discrepancies across all trials. `--addon-data` writes the in-game table from cumulative orders. `--refine` increases paired event trials per order from eight to sixteen. `--formulas` uses formulas for ability damage and hit chances. `--sv` and `--logs` override the sources.
+`--report` writes Markdown. `--json` saves the first trial's timestamps and discrepancies across all trials. `--addon-data` writes the in-game table from cumulative orders. `--installed` names the folder of the table the game has now: a pull size keeps the aura shown there while the comparison of the two auras is close. `--refine` increases paired event trials per order from eight to sixteen. `--formulas` uses formulas for ability damage and hit chances. `--sv` and `--logs` override the sources.
 
 The recorded and proposed sequences run through the end of the recording, including utility casts after the last enemy leaves. Orders that miss a fixed cast or violate its cooldown or mana requirement are excluded. The comparison reserves the cost of upcoming utility casts. For heals recorded only at completion it estimates their start from the saved cast time. The mana-matched comparison requires at least the recorded sequence's mean ending mana on every pull.
 

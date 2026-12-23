@@ -518,6 +518,7 @@ class Refresh(unittest.TestCase):
             shared = scoring[scoring.index("--write-measurements") + 1]
             for call in (args, ran["rotation_report.py"]):
                 self.assertEqual(call[call.index("--read-measurements") + 1], shared)
+            self.assertEqual(call[call.index("--installed") + 1], str(fr.WORK))     # whose auras a close comparison keeps
             self.assertFalse(Path(shared).parent.exists())
             self.assertEqual(args[args.index("--items") + 1], str(items))
             self.assertEqual(args[args.index("--harder") + 1:][:2], list(fr.PLAN_HARDER))

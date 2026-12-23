@@ -7,7 +7,7 @@ result into the table the addon loads, which rotation_report.py --addon-data wri
 import json
 import statistics
 
-from pipeline import live_encounters
+from pipeline import aura_comparison, live_encounters
 from pipeline import event_objectives
 from pipeline import dungeon_tips
 from pipeline import rotation_cumulative
@@ -103,13 +103,16 @@ def band_order(selected, checks, character):
     return order
 
 
-def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
+def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None, installed=None):
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
-    the order fitted to the newest run."""
+    the order fitted to the newest run. installed is the RotationData.lua the game has, whose auras a close comparison
+    keeps."""
     profiles = dict(result["profiles"])
     if sessions and cumulative is None:
         cumulative = live_encounters.rotation_orders(character, sessions)
+    if cumulative and installed:
+        aura_comparison.keep_installed(cumulative, installed)
     bands = cumulative["bands"] if cumulative else {}
     plans, measured, openings, event_bands = _band_plans(result, character, sessions, cumulative, profiles)
     lifetimes = rotation_cumulative.lifetimes(sessions, character.char["LEVEL"])

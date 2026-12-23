@@ -40,6 +40,8 @@
 - Removed the unused second installer. The scheduled task runs the service of the checkout, as before, and the few tests
   it runs on an update can no longer write to the game folder or your histories.
 - The PC service no longer records Claude and Codex usage.
+- The aura advice for a pull size changes only when the new aura is better by more than the comparison's error. Before,
+  two auras that were nearly equal could swap places from one table to the next. Each pull size is still decided on its own.
 - Build steps track source modules loaded at startup and ignore the publication lock when reusing results.
 - `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.
 

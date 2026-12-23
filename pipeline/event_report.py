@@ -121,6 +121,8 @@ def check_lines(checks):
                f"{aura['armor']} armor: {aura['pick']}.")
         for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
             yield row_line(label, r)
+        if aura.get("kept"):
+            yield "The other aura's lead is within the comparison's error, so the installed aura stays."
         if aura.get("lead") is not None:
             yield (f"Devotion Aura costs the healer {aura['lead']:.1%} less, +/- {2 * aura['lead_se']:.1%} from random "
                    f"rolls and +/- {2 * aura['lead_effect_se']:.1%} from the measured effects on the group (two "
