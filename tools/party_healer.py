@@ -1,16 +1,13 @@
 """Reconstruct one party healer's casts and share its time and mana with generated heals."""
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from math import isfinite
+from math import inf, isfinite
 from statistics import median
 
 from model.pull_healer import HEALER_GCD
 from pipeline import combatlog_lines as log
 from pipeline import healer_observations, mana_order
 from pipeline.rotation_observations import mana_reading
-
-
-_DRAINS = mana_order.POWER_EVENTS - mana_order.ENERGIZES
 
 
 def cast_cost(e):
@@ -26,34 +23,31 @@ def cast_cost(e):
     return value if isfinite(value) and value >= 0 else None
 
 
-def _balances(events, healer, start, pool):
-    """Consecutive balances with the one payment between them if it can be identified."""
-    previous = paid_at = payment = None
+def _gains(events, healer, start, costs):
+    """Yield pull seconds, mana and the reading that shows it.
+
+    A gain is the change since the last balance plus the prices charged for the casts in between. Less
+    the prices of the recorded casts these gains add up to the recorded balance at every reading, also
+    after a buff changed the healer's maximum mana. A trial caps them at the first recorded maximum.
+    """
+    previous = paid_at = None
+    paid = 0.0
     for e, _ in events:
-        if e.ev in _DRAINS and healer in (e.src, e.dst):
-            payment = None
-        success = e.ev == "SPELL_CAST_SUCCESS" and e.src == healer
-        reading = e.adv and e.adv[log.A_GUID] == healer
-        if not success and not reading:
-            continue
         t = round(e.t - start, 6)
-        value = None
-        if reading:
-            value, cap = mana_reading(e, healer) if len(e.adv) > log.A_POWMAX else (None, None)
-            if cap != pool:
-                value = None
-            if value is not None and previous is not None and value != previous:
-                # A later reading at success may still precede payment. Count only
-                # a visible gain then, one tick after the cast on the battle clock.
-                when = round(t + .000001, 6) if paid_at == t else t
-                debit = payment if paid_at is not None and t > paid_at else None
-                yield when, previous, value, debit, e
-            payment = None
-            previous = value
-        if success:
-            cost = cast_cost(e)
-            # Several successes at one time leave their individual debits uncertain.
-            payment = (e.spell_id, cost) if paid_at != t and value is not None and e.spell_id and cost else None
+        if e.adv and e.adv[log.A_GUID] == healer and len(e.adv) > log.A_POWMAX:
+            value, _ = mana_reading(e, healer)
+            if value is not None:
+                if previous is None or paid_at != t:
+                    if previous is not None:
+                        yield t, value - previous + paid, e
+                    previous, paid = value, 0.0
+                elif value > previous:
+                    # A reading at the time of a success may still precede its payment. Count the
+                    # visible gain one tick after the cast. The next reading settles the payment.
+                    yield round(t + .000001, 6), value - previous, e
+                    previous = value
+        if e.src == healer and e.ev == "SPELL_CAST_SUCCESS":
+            paid += costs.get(id(e)) or 0
             paid_at = t
 
 
@@ -69,22 +63,18 @@ def _tick_mana(e):
     return amount - overflow if isfinite(amount) and 0 <= overflow < amount else 0
 
 
-def credits(events, healer, start, pool, links):
-    """Yield pull seconds, estimated mana and the required cast index, if any, per reading."""
-    if not healer or not pool or pool < 0 or not isfinite(pool):
+def credits(events, healer, start, links, costs=None):
+    """Yield pull seconds, estimated mana and the required cast index, if any, per reading.
+
+    Losses are left out. With the prices of all recorded casts the gains give the last recorded balance in
+    485 of 491 development pulls. The other six have a loss: a mana drain in two, the healer's death in two
+    and at most 7 mana in two (parser validation).
+    """
+    if not healer:
         return
-    balances = list(_balances(events, healer, start, pool))
-    # Success readings precede payment (85 isolated casts, parser validation).
-    # Without drains or another payment, before - after = cost - gains. Assume
-    # a stable cost per spell ID and listed price within this pull. The largest
-    # observed drop is a lower bound. The listed cost can exceed the actual debit.
-    costs: dict[tuple, float] = {}
-    for _, before, after, key, _ in balances:
-        if key and 0 < before - after <= key[1]:
-            costs[key] = max(costs.get(key, 0), before - after)
-    for when, before, after, key, e in balances:
-        debit = costs.get(key, 0)
-        amount = after - before + (debit if debit <= before else 0)
+    if costs is None:
+        costs = payments(events, healer)
+    for when, amount, e in _gains(events, healer, start, costs):
         # A tick can explain part of this gain. Other recovery on the same reading or at
         # the same time remains available even if the trial skipped the utility cast.
         index = links.get(id(e))
@@ -97,10 +87,10 @@ def credits(events, healer, start, pool, links):
             yield when, amount, None
 
 
-def recovery(events, healer, start, pool):
+def recovery(events, healer, start):
     """Estimate recovered mana from consecutive readings. Return pull seconds and mana points."""
     gains: dict[float, float] = {}
-    for when, amount, _ in credits(events, healer, start, pool, {}):
+    for when, amount, _ in credits(events, healer, start, {}):
         gains[when] = gains.get(when, 0) + amount
     return tuple(gains.items())
 
@@ -134,19 +124,28 @@ def payments(events, healer):
 
 @dataclass(frozen=True)
 class Cast:
-    """Pull seconds of a recorded attempt, the target if known and mana payable once on success."""
+    """Pull seconds of a recorded attempt, the target if known and mana payable once on success.
+
+    heal is empty for an attack or utility cast, "direct" or "hot" for a heal whose effects were all on the
+    target, and "other" for one that passed on, helped several players or had no effect in this pull.
+    """
     start: float
     success: float
     target: str | None
     cost: float | None
     offensive: bool = True
+    next: float = inf  # Start of the same healer's next recorded cast of any kind.
+    heal: str = ""
 
     @property
     def release(self):
-        # Judgement. Honor a measured cast interval. In the Maraudon fixture Shoot can start
-        # again within the 1.5 s Renew GCD. Estimate only unpaired successes as instant spells
-        # taking that GCD. Match party_battle's microsecond clock.
-        return self.success if self.start < self.success else round(self.start + HEALER_GCD, 6)
+        # Judgement. Honor a measured cast interval. Estimate only unpaired successes as instant
+        # spells taking the 1.5 s Renew GCD. The log overrules that estimate: the next cast began
+        # sooner after 783 of 1,933 instants (25 development logs, parser validation). Match
+        # party_battle's microsecond clock.
+        if self.start < self.success:
+            return self.success
+        return max(self.success, min(self.next, round(self.start + HEALER_GCD, 6)))
 
 
 def _successes(rows, start):
@@ -216,45 +215,83 @@ def _links(rows, enemies, successes):
     return links, ticks
 
 
+def _heal_links(rows, successes):
+    """Return the index of the success that each recorded heal needs, by native event identity.
+
+    A direct heal needs the cast of its spell at the same time, else the latest earlier one on the same player.
+    A tick needs the latest earlier one. Prayer of Mending passes on, so it needs its latest cast on anyone.
+    The rest was cast before the pull or is passive.
+    """
+    indices = {id(e): i for i, (e, _, _) in enumerate(successes)}
+    same_time = {(e.t, e.spell_name): i for i, (e, _, _) in enumerate(successes)}
+    latest: dict[tuple, int] = {}
+    links = {}
+    for e in rows:
+        if e.ev == "SPELL_CAST_SUCCESS":
+            latest[e.spell_name, e.dst] = latest[e.spell_name, None] = indices[id(e)]
+        elif e.ev in healer_observations.HEAL_EVENTS:
+            index = same_time.get((e.t, e.spell_name)) if e.ev == "SPELL_HEAL" else None
+            if index is None:
+                passed = e.spell_name in healer_observations.MENDING
+                index = latest.get((e.spell_name, None if passed else e.dst))
+            if index is not None:
+                links[id(e)] = index
+    return links
+
+
+def _heal_kind(e, effects):
+    """How the healer chose this cast, from the heals it caused."""
+    if not effects or e.spell_name in healer_observations.MENDING or any(effect.dst != e.dst for effect in effects):
+        return "other"
+    return "direct" if any(effect.ev == "SPELL_HEAL" for effect in effects) else "hot"
+
+
 def recorded(events, healer, enemies, start, costs=None):
-    """Return casts and cast indices for attacks and Dark Sacrifice ticks by native event identity."""
+    """Return every cast of the healer, and the cast index of each attack, heal and Dark Sacrifice tick that
+    needs one by native event identity.
+    """
     if costs is None:
         costs = payments(events, healer)
     rows = [e for e, _ in events if e.src == healer]
     successes = list(_successes(rows, start))
     links, ticks = _links(rows, enemies, successes)
     offensive = set(links.values())
+    heals = _heal_links(rows, successes)
+    effects = defaultdict(list)
+    for e in rows:
+        if id(e) in heals:
+            effects[heals[id(e)]].append(e)
     # Include heals whose ticks lie outside this window. Names come from the two
     # fitted priests' direct heals, Renew and Prayer of Mending (healer_observations).
     healing = {"Heal", "Greater Heal", "Lesser Heal", "Flash Heal", "Renew"} | healer_observations.MENDING
     healing.update(e.spell_name for e in rows if e.ev in healer_observations.HEAL_EVENTS and e.spell_name)
-    casts: list[Cast] = []
-    indices = {}
+    casts = []
     for index, (e, began, success) in enumerate(successes):
         attack = index in offensive or e.dst in enemies
-        if not attack and e.spell_name in healing:
-            continue
+        heal = _heal_kind(e, effects[index]) if e.spell_name in healing and not attack else ""
         target = e.dst if e.dst and e.dst != "0000000000000000" else None
-        indices[index] = len(casts)
-        casts.append(Cast(began, success, target, costs[id(e)], attack))
-    links.update((key, value) for key, value in ticks.items() if value in indices)
-    return tuple(casts), {key: indices[value] for key, value in links.items()}
+        later = successes[index + 1][1] if index + 1 < len(successes) else inf
+        casts.append(Cast(began, success, target, costs[id(e)], attack, later, heal))
+    return tuple(casts), links | ticks | heals
 
 
 class Schedule:
-    """One caster for recorded attacks, utility and generated heals. All amounts are mana points."""
+    """One caster for recorded casts and generated heals. All amounts are mana points.
 
-    def __init__(self, casts, mana, offense=True, end=None):
+    offense and heals choose which recorded casts to attempt besides utility.
+    """
+
+    def __init__(self, casts, mana, offense=True, end=None, heals=False):
         self.mana = mana
         self.spent = self.offense = self.utility = 0.0
-        self.conflicts = self.short = self.unknown = 0
+        self.conflicts = self.short = self.unknown = self.unneeded = 0
         self.busy = self.casting_until = self.heal_cost = 0.0
         self.started: tuple[int, Cast] | None = None
         self.completed: set[int] = set()
         self.starts: dict[float, list[tuple[int, Cast]]] = defaultdict(list)
         self.wakes: set[float] = set()
         for index, cast in enumerate(casts):
-            if (offense or not cast.offensive) and (end is None or cast.start <= end):
+            if (offense or not cast.offensive) and (heals or not cast.heal) and (end is None or cast.start <= end):
                 self.starts[cast.start].append((index, cast))
                 self.wakes.update((cast.start, cast.success, cast.release))
 
@@ -291,19 +328,24 @@ class Schedule:
         return alive and self.pay(amount)
 
     def _complete(self, index, cast):
+        """Pay for a recorded cast that succeeds now. Return whether this trial could."""
         if cast.cost is None:
             self.unknown += 1
         elif not self.pay(cast.cost):
             self.short += 1
-            return
+            return False
         elif cast.offensive:
             self.offense += cast.cost
-        else:
+        elif not cast.heal:
             self.utility += cast.cost
         self.completed.add(index)
+        return True
 
-    def advance(self, t, healer_alive, hp):
-        """After incoming damage, settle casts before granting another attempt or starting triage."""
+    def advance(self, t, healer_alive, hp, wanted=None):
+        """After incoming damage, settle casts before granting another attempt or starting triage.
+
+        wanted takes the index and cast of a recorded heal and says whether the healer still makes it.
+        """
         if self.started is not None and self.started[1].success == t:
             index, cast = self.started
             self.started = None
@@ -314,17 +356,17 @@ class Schedule:
         for index, cast in self.starts.pop(t, []):
             if hp.get(cast.target, 1) <= 0:
                 continue
-            if not self.free(t):
+            if cast.heal and wanted and not wanted(index, cast):
+                self.unneeded += 1
+            elif not self.free(t):
                 self.conflicts += 1
-            elif cast.cost is not None and cast.cost > self.mana:
-                self.short += 1
-            else:
+            elif cast.success > t:
+                # The log shows a gain only at the next reading, often the success itself. Payment
+                # then decides whether this trial could afford the cast.
+                self.busy, self.casting_until = cast.release, cast.success
+                self.started = index, cast
+            elif self._complete(index, cast):
                 self.busy = cast.release
-                self.casting_until = cast.success
-                if cast.success == t:
-                    self._complete(index, cast)
-                else:
-                    self.started = (index, cast)
 
     def metrics(self):
         return dict(healer_offense_spent=self.offense, healer_utility_spent=self.utility,

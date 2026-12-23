@@ -78,7 +78,7 @@ class Grave(unittest.TestCase):
         name = "Touch of the Grave"
         hit = attack(1, HEALER, target, 20, name)
         restore = heal(1.015, HEALER, 20).replace('2,"Heal"', f'1,"{name}"')
-        return party(heal(.2, HEALER, 1, over=1), hit, restore)[1]
+        return party(heal(.2, HEALER, 0), hit, restore)[1]
 
     def test_return_requires_its_own_hit_across_timestamps(self):
         no_attacks = Policy(replay_healer_attacks=False)
@@ -90,7 +90,7 @@ class Grave(unittest.TestCase):
 
     def test_a_previous_hit_cannot_trigger_a_second_return_after_the_enemy_dies(self):
         fight = self.encounter(A)
-        first, second = [e for e in fight.events if e.t >= 1 and e.t < 2]
+        first, second = [e for e in fight.events if e.t >= 1 and e.t < 2 and e.kind != "unlogged"]
         later = (replace(first, t=2, trigger=99), replace(second, t=2.015, trigger=99))
         fight = replace(fight, enemies=(replace(fight.enemies[0], hp=20),), events=fight.events + later)
         self.assertEqual(simulate(fight)["members"][1]["healed"], 20)

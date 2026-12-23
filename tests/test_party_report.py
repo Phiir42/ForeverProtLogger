@@ -10,7 +10,7 @@ from tools import party_report
 
 def example():
     metric = dict(n=2, observed=12, model=16, mae=2.5, alternative=9999, delta=9983)
-    complete = dict(n=1, observed=4, model=7, alternative=5, delta=-2, mae=3)
+    complete = dict(n=1, observed=4, replay=7, alternative=5, delta=-2, mae=3)
     summary = dict(pulls=4, paired=3, dynamic=2, complete=1, changed_complete=1,
                    metrics=dict(group_damage=metric, healer_spent=dict(n=0)),
                    baseline_metrics=dict(seconds=dict(metric, observed=25, model=21, mae=2)),
@@ -56,7 +56,7 @@ class Report(unittest.TestCase):
         data["runs"][0]["metrics"]["deaths"] = dict(n=3, observed=0, model=2, mae=2 / 3)
         html = party_report.render(data)
         intro, table = html.split("Run comparison")
-        for text in ("11 paired pulls", "2</strong>Recorded deaths", "7</strong>Modeled deaths",
+        for text in ("11 paired pulls", "2</strong>Recorded deaths", "7</strong>Forecast deaths",
                      "0.636", "8.62", "10 pulls", "2 unfinished", "1 wipe", "3 fixed windows",
                      "21 cast conflicts", "8 pulls"):
             self.assertIn(text, intro)
@@ -70,7 +70,7 @@ class Report(unittest.TestCase):
                                diagnostics=dict(healer_cast_conflicts=dict(n=0, model=None)))
         html = party_report.render(data)
         self.assertIn("0</strong>Recorded deaths", html)
-        self.assertIn("0</strong>Modeled deaths", html)
+        self.assertIn("0</strong>Forecast deaths", html)
         self.assertNotIn("Matched deaths", html)
         self.assertNotIn("0 false", html)
         self.assertNotIn("cast conflicts", html)
@@ -95,6 +95,15 @@ class Report(unittest.TestCase):
         self.assertIn('id="scope"', html)
         self.assertIn('id="sample"', html)
         self.assertIn('id="search"', html)
+
+    def test_a_file_without_a_replay_shows_no_switch(self):
+        data = example()
+        old = dict(n=1, observed=4, model=7, alternative=5, delta=-2, mae=3)
+        data["runs"][0]["complete_metrics"] = dict(seconds=old, group_damage=old)
+        html = party_report.render(data)
+        self.assertIn("2.5", html)
+        self.assertNotIn("-2.00", html)
+        self.assertEqual(html.count('<td class="alternative">—</td>'), 9)
 
     def test_no_results_and_missing_mana(self):
         html = party_report.render(dict(coverage={}, dungeon={}, runs=[]))

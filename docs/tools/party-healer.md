@@ -10,8 +10,9 @@ simulating what a dispel removes. The trial that omits healer attacks still keep
 A successful cast with a matching start occupies the healer until success. A start has to name the
 same spell ID, with no intervening start, failure or success. The match uses the
 [healer fit's](../../pipeline/healer_observations.py) 4.5 second limit. The simulation treats a success
-without a start as an instant cast and uses the 1.5 second Renew global cooldown. Both rules are
-estimates. A cast that started before the pull can look instant. A start without a success gives
+without a start as an instant cast and uses the 1.5 second Renew global cooldown. The healer is free
+sooner if the log shows the next cast sooner, as it did after 783 of 1,933 instant casts. A cast that
+started before the pull can look instant. A start without a success gives
 no reliable end time, so an interrupted attempt takes no time in this model.
 
 At one timestamp incoming damage resolves first. The healer settles finishing casts before attempting
@@ -29,15 +30,31 @@ cast in that trial. Delayed impacts and periodic ticks can land during a heal. T
 time or mana. Unlinked spell effects stay in the attack trial because they can be passive or come
 from a cast before the pull.
 
-Generated healing replaces the healer's recorded heals and their costs. The simulation recognizes
-healing spell names from this pull and the priests' usual heals even when the first tick lies beyond
-the pull. The fit supplies direct heals and Renew. Prayer of Mending is omitted.
+In the forecast, generated healing replaces the heals the healer cast in this pull and their costs.
+Healing that needed none of those casts stays, such as a tick of an earlier Renew, a potion or Holy Nova.
+The simulation recognizes healing spell names from this pull and the priests' usual heals even when the first
+tick lies beyond the pull. The fit supplies direct heals and Renew. The forecast omits Prayer of Mending.
 
 The [passive heal check](../../tools/party_returns.py) keeps a [Touch of the Grave](../facts.md)
 self-heal only if its own hit lands. It pairs one hit with one heal from the same player and
 spell ID up to 25 milliseconds later. A hit on an enemy can differ from the heal in amount.
 Self-damage must precede the heal in log order and match the effective healing. The trial
 without healer attacks still includes those self-hits and their returns.
+
+## Recorded heals in the replay and the switch
+
+The replay attempts every recorded cast. A direct heal lands with its own cast, and each tick needs the
+latest cast of its spell on that player. A heal from Prayer of Mending needs its latest cast on anyone.
+
+In the switch the healer attempts the same casts but looks at the patient's need. A recorded heal shows that
+the healer's threshold was at or below the need at that moment. If the same patient needs less in the switch,
+the healer casts the heal only when the need still reaches the median of the fitted thresholds in that range.
+
+The largest need the healer left untreated in the replay since the last direct heal shows that the threshold
+was above it. If a player needs more than that in the switch, a free healer adds a direct heal once the need
+reaches the median of the fitted thresholds above it. Needs that arose during a cast or after the healer's
+death show nothing. Heals on several players, Prayer of Mending and heals without an effect in the pull stay
+as recorded. Adding only direct heals and no Renew is a judgement.
 
 ## What does mana spent include?
 
@@ -52,7 +69,8 @@ The recorded total includes all successful casts. An unreadable cost makes that 
 The modeled total includes successful attacks, utility and generated heals. A retained cast with
 unknown cost takes time and raises the unknown-cost count. Its debit is absent from the estimate.
 The usual direct heal and Renew cost their fitted shares of the opening mana pool, rounded to mana points.
-A cast must have enough mana to start. The healer pays once at success. Death of the healer or
+A generated heal must have enough mana to start. A recorded cast needs it at success, because the log often
+shows the mana gained during a cast only then. The healer pays once at success. Death of the healer or
 its target before completion cancels payment.
 
 ## When can the healer afford a smaller heal?
@@ -69,18 +87,17 @@ if eligible. An earlier cast does not grant another opportunity to heal or reset
 
 ## How much mana comes back?
 
-Both trials estimate gains from the same readings. A successful cast shows mana before it is paid.
+Every trial estimates gains from the same readings. A successful cast shows mana before it is paid.
 If that reading was 900, the spell cost 100 and the next reading was 850, the healer recovered 50.
 The balance alone shows a loss of 50.
 
-To estimate the debit the replay uses the largest drop after that healer cast the same spell ID
-at the same listed price in this pull. The drop cannot exceed the listed cost. This assumes the
-price stayed constant and gives a lower bound on that assumption. A discount can otherwise look
-like regeneration. The model credits a gain only at the later reading. It requires the same opening
-mana cap on both readings and uses only the visible increase if a drain, another payment or tied
-readings leave the debit uncertain. A repeated balance supplies no evidence of a gain.
+A gain is the change since the last balance plus the prices the simulation charges for the casts in between.
+The model credits it at the later reading. With the prices of all recorded casts these gains give the last
+recorded balance in 485 of 491 development pulls. The other six contain a loss, which the estimate leaves
+out. Two had a mana drain, two ended at the healer's death and two lost at most 7 mana.
 
-The simulation caps each increase at the space left in that trial's mana pool.
+The simulation caps each increase at the space left in that trial's mana pool. The pool keeps the first
+recorded maximum, although the maximum rose by 32 to 60 mana during five of those pulls.
 A gain visible on a success can pay for that spell. A later reading
 at that timestamp cannot fund it. Recovery stops at death, the last kill or the end of the recorded
 window, whichever comes first.

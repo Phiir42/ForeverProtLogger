@@ -74,11 +74,14 @@ right (see [healer replays by pull size](docs/parser-validation.md#healer-replay
 Chris chose on 17 December to measure the range and the death risk instead of the single-pull error.
 `pipeline/incoming_healing.py --report rows/*.json --calibration` prints the table.
 
-On 17 December, over 1,002 healed pulls, the log fell inside the simulated 5th to 95th percentiles on 90%,
-but logged deaths were 9 against 4.2 expected and pulls of 13 or more attackers were predicted 5.0 points
-too high. Five of the deaths came from 13 pulls in which enemies attacked the healer, which the simulator
-does not model. The next work is the healer under attack: when it happens (pull size, your threat on each
-enemy against the healer's) and what she does then (heals herself and others instead of you).
+On 17 December, over 1,002 healed pulls, the log fell inside the simulated 5th to 95th percentiles on 90%. The
+simulator has modeled attacks on the healer since that day: the number of enemies gives the chance of one, and an
+attacked healer heals you about half as often. With that rule 7.7 deaths were expected against 9 logged. Lowest health
+was predicted 2.0 points too high in pulls of 13 or more attackers and 4.6 points too low in the 13 attacked pulls
+([the healer under attack](docs/parser-validation.md#the-healer-under-attack-17-december-2026)). Your threat doesn't
+change the chance of an attack. Over 49 logs to 22 December, 10% more of it would have saved 0.09% (0.03% to 0.17%) of
+the survival cost through the healer, too little to model
+([threat and attacks on the healer](docs/parser-validation.md#threat-and-attacks-on-the-healer-22-december-2026)).
 
 Done when:
 
@@ -138,14 +141,14 @@ small and large pulls, which neither the placements nor the templates predict we
 Every dungeon from here to 60 is a first visit, so the cost of a forecast error is paid on each one. The Sunken
 Temple forecast of 19 December predicted damage taken 63% to 116% too high by pull size
 ([forecast against the run](docs/parser-validation.md#sunken-temple-first-visit-forecast-against-the-run-19-december-2026)).
-The first step, ahead of further projection work, is to find out which gear, rotation and cooldown recommendations
-would have changed with accurate encounters, because that says how much the remaining error matters.
+The gear picks, ability orders and aura built from that forecast match those built from the run's own pulls within the
+measured error, and no installed cooldown decision reads a forecast
+([comparison](docs/parser-validation.md#boss-advice-and-cooldown-plans-from-the-sunken-temple-forecast-22-december-2026)).
+The one change was casting Consecration at low opening mana on 5+ attackers. A more accurate forecast would therefore
+have changed little of the advice for that run.
 
 Done when:
 
-- for the Sunken Temple run, the gear picks, ability orders, aura and seal choices and cooldown plans built from
-  the original forecast are compared with those built from the run's own pulls, each change listed with its
-  outcome difference and the measured error, and the original forecast is kept unchanged as evidence;
 - projected dungeons draw their trash from spawn counts, and first-visit damage taken per second is within 15%
   of the log on each attacker band over the next three first visits;
 - the gear plan and talent order run to level 60 on the event simulator, refreshed by the PC at each level;
