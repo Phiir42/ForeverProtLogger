@@ -850,11 +850,48 @@ class RequiredChecks(unittest.TestCase):
 
     def test_list_is_read_from_the_commit(self):
         shown = subprocess.CompletedProcess([], 0, "# comment\nunittest\n\nlint  # style\n", "")
-        with mock.patch.object(fs, "git", return_value=shown) as git:
+        present = subprocess.CompletedProcess([], 0, fs.REQUIRED_CHECKS, "")
+        with mock.patch.object(fs, "git", side_effect=[present, shown]) as git:
             self.assertEqual(fs.required_checks("b" * 40), {"unittest", "lint"})
-        git.assert_called_once_with("show", "b" * 40 + ":.github/required-checks.txt")
-        with mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 128, "", "")):
+        self.assertEqual(git.call_args_list, [
+            mock.call("ls-tree", "--name-only", "b" * 40, "--", fs.REQUIRED_CHECKS),
+            mock.call("show", "b" * 40 + ":.github/required-checks.txt")])
+        with mock.patch.object(fs, "git", return_value=subprocess.CompletedProcess([], 0, "", "")):
             self.assertIsNone(fs.required_checks("b" * 40))
+
+    def test_an_incomplete_git_read_cannot_authorize_installation(self):
+        head, target = "a" * 40, "b" * 40
+        url = "https://github.com/example/repo.git"
+        ref = "refs/heads/master"
+        upstream = ("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", ref)
+        answers = {("symbolic-ref", "-q", "HEAD"): ref, upstream: "origin\0refs/heads/master",
+                   ("rev-parse", "HEAD"): head, ("rev-parse", "@{u}"): target,
+                   ("merge-base", "--is-ancestor", head, target): "",
+                   ("status", "--porcelain", "--untracked-files=no"): "",
+                   ("remote", "get-url", "origin"): url}
+        for sha, name in ((head, "old"), (target, "new")):
+            answers["ls-tree", "--name-only", sha, "--", fs.REQUIRED_CHECKS] = fs.REQUIRED_CHECKS
+            answers["show", f"{sha}:{fs.REQUIRED_CHECKS}"] = name
+
+        def read(*args):
+            # A failed Git command can still return part of its output.
+            return subprocess.CompletedProcess(args, 128 if args == failure else 0, answers[args], "read error")
+
+        with (mock.patch.object(fs, "git", side_effect=read),
+              mock.patch.object(fs, "ci_result", return_value=None) as ci):
+            for failure in answers:
+                ci.reset_mock()
+                with self.subTest(failure=failure):
+                    self.assertIsInstance(fs.pending(fetch=False), str)
+                    ci.assert_not_called()
+            failure = None
+            remote = ("remote", "get-url", "origin")
+            answers[remote] = ""
+            self.assertIsInstance(fs.pending(fetch=False), str)
+            ci.assert_not_called()
+            answers[remote] = url
+            self.assertEqual(fs.pending(fetch=False), (head, target))
+            ci.assert_called_once_with(url, target, {"old", "new"})
 
     def test_the_installed_commit_list_counts_too(self):
         lists = {"a" * 40: {"unittest", "lint"}, "b" * 40: {"unittest"}}
