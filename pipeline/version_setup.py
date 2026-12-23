@@ -50,7 +50,7 @@ def served(base: Path) -> str | None:
     settings = destinations.read(base / versions.SETTINGS)
     if settings is None:
         return None
-    if settings.get("home") and isinstance(settings["home"], str):
+    if destinations.absolute(settings.get("home")):
         return settings["home"]
     for version in versions.versions(base):
         if marked(version, "ready"):
@@ -100,7 +100,12 @@ def mend(home: Path, base: Path) -> None:
         return                                          # nothing is installed yet
     held = destinations.read(record) or {}
     # test_home reads these paths before the installer can activate the planned record.
-    usable = isinstance(held.get("paths"), dict) and (held.get("addon") or held.get("within"))
+    addon = held.get("addon")
+    # A trial can be confined to its folder without naming an addon. The live service must name the game.
+    bounds = held.get("within")
+    trial = bounds and destinations.valid_bounds(bounds) and destinations.real(base) != destinations.real(destinations.live_service())
+    usable = isinstance(held.get("paths"), dict) and (
+        (addon is None or destinations.absolute(addon)) if trial else destinations.live_addon(addon))
     damaged = [] if usable else [record]
     try:
         versions.load_settings(base)

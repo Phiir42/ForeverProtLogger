@@ -270,7 +270,9 @@ class Checkout(Folder):
 
     def test_a_setup_that_fails_leaves_the_settings_and_the_record_alone(self):
         """At each of its steps, with a changed game folder and -NoUpdate."""
-        old = {destinations.record_path(self.home): b'{"addon": "old", "paths": {}}', self.base / versions.SETTINGS:
+        old_addon = str(self.tmp / "game/Interface/AddOns/old")
+        old = {destinations.record_path(self.home): json.dumps({"addon": old_addon, "paths": {}}).encode(),
+               self.base / versions.SETTINGS:
                json.dumps({"home": str(self.home), "url": "old", "branch": "main", "update": True}).encode()}
         for path, data in old.items():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -385,13 +387,43 @@ class Repair(Folder):
         version_setup.mend(self.home, self.base)
         self.assertEqual(record.read_text(), valid)
 
+    def test_repair_preserves_valid_paths_and_replaces_unusable_ones(self):
+        base = self.tmp / "service"
+        with mock.patch.object(destinations, "live_service", return_value=base):
+            cfg = base / versions.SETTINGS
+            rec = destinations.record_path(self.home)
+            rec.parent.mkdir(parents=True)
+            (base / "next").mkdir(parents=True)
+            addon = self.tmp / "game" / "Interface" / "AddOns" / "ForeverProtLogger"
+            planned = {cfg: dict(home=str(self.home), url="origin", branch="main"),
+                       rec: dict(addon=str(addon), paths={}, service=str(base), within=None)}
+            for path, data in planned.items():
+                (base / "next" / path.name).write_text(json.dumps(data))
+            for key, path in (("addon", rec), ("home", cfg)):
+                for value in (5, "", "x", None, str(self.tmp.anchor)):
+                    with self.subTest(key=key, value=value):
+                        for file, data in planned.items():
+                            file.write_text(json.dumps(data, indent=2))
+                        damaged = json.dumps({**planned[path], key: value})
+                        path.write_text(damaged)
+                        version_setup.belongs(self.home, base)
+                        version_setup.mend(self.home, base)
+                        self.assertIsNone(destinations.live_problem(self.tmp / "other"))
+                        self.assertEqual(path.read_text(), json.dumps(planned[path]))
+                        self.assertEqual(path.with_name(path.name + ".damaged").read_text(), damaged)
+                        other = rec if path == cfg else cfg
+                        self.assertEqual(other.read_text(), json.dumps(planned[other], indent=2))
+            cfg.write_text(json.dumps(dict(planned[cfg], home=str(self.tmp / "elsewhere"))))
+            with self.assertRaises(versions.Failed):
+                version_setup.belongs(self.home, base)
+
     def test_settings_stay_in_place_if_replacement_fails(self):
         self.base.mkdir()
         settings = self.base / versions.SETTINGS
         settings.write_bytes(b"damaged")
         record = destinations.record_path(self.home)
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text('{"within": ["trial"], "paths": {}}')
+        record.write_text(json.dumps(dict(within=[str(self.tmp)], paths={})))
         (self.base / "next").mkdir()
         (self.base / "next" / versions.SETTINGS).write_bytes(b"new")
         write = version_setup.write

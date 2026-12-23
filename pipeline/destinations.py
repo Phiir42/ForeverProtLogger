@@ -79,6 +79,11 @@ def shared_folder(home: Path) -> str | None:
     return str(settings["folder"])
 
 
+def live_addon(value: object) -> bool:
+    """A live record needs the addon path and its third parent, the game folder."""
+    return isinstance(value, str) and absolute(value) and len(Path(value).parents) >= 3
+
+
 def live_problem(path: Path) -> str | None:
     """Why the path belongs to the PC's real installation and not to this code's; None when it does not."""
     live = read(live_service() / "settings.json")
@@ -89,7 +94,7 @@ def live_problem(path: Path) -> str | None:
     if real(live["home"]) == real(locations.HOME):
         return None
     record = read(record_path(Path(live["home"])))
-    if not record or not absolute(record.get("addon")) or len(Path(record["addon"]).parents) < 3:
+    if not record or not live_addon(record.get("addon")):
         return f"the PC's real {MISSING}"
     # <game>/Interface/AddOns/ForeverProtLogger
     for folder in (Path(record["addon"]).parents[2], shared_folder(Path(live["home"]))):
