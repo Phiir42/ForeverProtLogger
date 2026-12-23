@@ -1116,7 +1116,53 @@ def github() -> None:
     check("the version is of that commit", owned_by(TESTED))
 
 
-SCENARIOS = (migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
+def registered_owner() -> None:
+    """The exact installer action and the Windows scheduler decide a return, independent of dates."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or ROOT.exists():
+        raise RuntimeError("Only on a new disposable Windows host")
+    sys.path.insert(0, str(UNDER))
+    from pipeline import service_launcher as launcher
+    from unittest import mock
+    base = (UNDER / "installer test").resolve()
+    work = base / "inputs" / "auto"
+    work.mkdir(parents=True)
+    (base / "versions").mkdir()
+    (base / "settings.json").write_text(json.dumps({"home": str(base)}))
+    name = "FPL test ownership"
+    installer_file = UNDER / "tools/install-refresh-task.ps1"
+    lines = installer_file.read_text().splitlines()
+    i = next(i for i, line in enumerate(lines) if "$action = New-ScheduledTaskAction" in line)
+    action = "\n".join(lines[i:i+2])
+    def change(mode):
+        make = action if mode == "match" else "$action = New-ScheduledTaskAction -Execute $ready.python -Argument '-V'"
+        command = f"""
+$ErrorActionPreference='Stop'
+$Name='{name}'
+$ready=@{{python='{sys.executable}';launcher='{Path(launcher.__file__).resolve()}'}}
+$ServiceDir='{base}'
+{make}
+Register-ScheduledTask -TaskName $Name -Action $action -Force | Out-Null
+"""
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], check=True)
+    def trial(mode, offset):
+        stopped = work / "versions-stopped"
+        owner = work / "publisher"
+        stopped.write_text("test")
+        owner.write_text("old")
+        os.utime(stopped, (time.time() + offset,) * 2)
+        with mock.patch.object(sys, "argv", ["x", str(base), name]), mock.patch.object(launcher.Launcher, "once", side_effect=SystemExit) as once, mock.patch.object(time, "sleep", side_effect=RuntimeError("unexpected retry")):
+            with contextlib.suppress(SystemExit):
+                launcher.main()
+        active = mode == "match"
+        check(f"{mode}, offset {offset}", (once.called, stopped.exists(), owner.exists()) == (active, not active, not active))
+    trial("absent", -25)
+    for mode in ("match", "rollback"):
+        change(mode)
+        for offset in (-18000, -25, 0, 18000):
+            trial(mode, offset)
+
+
+SCENARIOS = (registered_owner, migration, held_up, back, direct, launcher, beside, rejected, dies, ends_early, hangs, ends_late, tables_change, unwilling,
              denied, denied_return, cut_move_1, cut_move_2, cut_back, recovery, help_wanted, github)
 
 
