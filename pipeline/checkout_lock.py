@@ -69,34 +69,6 @@ def pulse(folder: str | Path) -> None:
         pass
 
 
-PREVIOUS = "checkout-before"
-
-
-def remember_checkout(folder: Path, head: str) -> None:
-    """Keep the last verified commit independently of update-state.json before Git can change any file."""
-    folder.mkdir(parents=True, exist_ok=True)
-    temp = folder / (PREVIOUS + ".tmp")
-    with temp.open("w", encoding="ascii") as out:
-        out.write(head)
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(temp, folder / PREVIOUS)
-
-
-def previous_checkout(folder: Path) -> str | None:
-    try:
-        head = (folder / PREVIOUS).read_text(encoding="ascii")
-    except FileNotFoundError:
-        return None
-    if len(head) != 40 or any(c not in "0123456789abcdef" for c in head):
-        raise OSError(f"Invalid recovery commit in {folder / PREVIOUS}")
-    return head
-
-
-def forget_checkout(folder: Path) -> None:
-    (folder / PREVIOUS).unlink(missing_ok=True)
-
-
 def hold_builds(folder: str | Path) -> None:
     """Ask the watcher to start no build for HOLD_S seconds; call again to extend."""
     folder = Path(folder)
@@ -113,14 +85,6 @@ def release_builds(folder: str | Path) -> None:
 
 def builds_held(folder: str | Path) -> bool:
     """True while a code update waits for the lock and its update-waiting file is younger than HOLD_S."""
-    try:
-        (Path(folder) / PREVIOUS).stat()
-    except FileNotFoundError:
-        pass
-    except OSError:
-        return True
-    else:
-        return True
     try:
         return time.time() - (Path(folder) / HOLD_FILE).stat().st_mtime < HOLD_S
     except OSError:

@@ -603,13 +603,13 @@ class InstallRefreshTask(unittest.TestCase):
 
     def test_nothing_changes_when_the_move_cannot_begin(self):
         self.start_old()
-        for name, record in (("update-state.json", '{"move_back_to": "abc"}'), ("checkout-before", "a" * 40)):
-            with self.subTest(unfinished=name):
-                (self.work / name).write_text(record, encoding="utf-8")
-                code, said = self.install()
-                self.assertNotEqual(code, 0)
-                self.assertIn(plain("could not undo a failed update"), said)
-                (self.work / name).unlink()
+        with self.subTest("the checkout still needs recovery"):
+            status = self.work / "update-state.json"
+            status.write_text('{"move_back_to": "abc"}', encoding="utf-8")
+            code, said = self.install()
+            self.assertNotEqual(code, 0)
+            self.assertIn(plain("could not undo a failed update"), said)
+            status.unlink()
         with self.subTest("a build holds the lock"), (self.work / "refresh.lock").open("a+b") as lock:
             if os.name == "nt":
                 import msvcrt

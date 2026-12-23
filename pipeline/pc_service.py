@@ -1,7 +1,6 @@
 """Keep the watcher running and install commits that pass the required GitHub and local checks.
 
-The checkout service waits for running builds before changing table code. If a failed update cannot
-be undone, builds stay on hold until the checkout is restored. Installed versions share the watcher,
+The checkout service waits for running builds before changing table code. Installed versions share the watcher,
 deployment and reporting functions. See docs/tools/refresh.md for the two update procedures.
 """
 import datetime as dt
@@ -19,7 +18,7 @@ from typing import TypedDict, TypeVar
 import urllib.error
 import urllib.request
 
-from pipeline import checkout_lock as recovery, locations
+from pipeline import locations
 from pipeline import child_process, destinations, game_paths, service_health, table_install
 from pipeline import build_revision
 from pipeline.checkout_lock import RefreshBusy, checkout_lock, hold_builds, release_builds
@@ -97,7 +96,7 @@ Run = subprocess.CompletedProcess[str]
 
 
 class UpdateState(TypedDict, total=False):
-    """Saved retries and notices. A separate record keeps the recovery commit even when these notices are lost."""
+    """Saved retries and notices."""
     blocked: str
     rejected: str
     retrying: str
@@ -379,8 +378,6 @@ def load_state(path: Path | None = None) -> UpdateState:
         for key, kind in UpdateState.__annotations__.items():
             if isinstance(raw.get(key), (int, float) if kind is float else kind):
                 state[key] = raw[key]       # type: ignore[literal-required]
-    if path is None and (head := recovery.previous_checkout(WORK)):
-        state["move_back_to"] = head
     return state
 
 
@@ -438,14 +435,15 @@ def install_requirements(report: list[str]) -> tuple[bool, list[str] | None]:
     return installed.returncode == 0, before
 
 
-def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> tuple[str, bool]:
+def apply_update(head: str, target: str, report: list[str], changed: list[str]) -> str:
     """Fast-forward to target (changed: the files that differ) and run tests_for(changed). A failed pip install or
-    failed tests move HEAD back to head and restore the packages from before. The first result is KEPT, REJECTED
-    or RETRY. The second says whether the checkout is safe to use."""
+    failed tests move HEAD back to head and restore the packages from before. Returns KEPT, REJECTED (the tests failed)
+    or RETRY (the fast-forward, the pip install or the test run failed for a reason outside the tests)."""
     merged = git("merge", "--ff-only", "--quiet", target)
     if merged.returncode != 0:
         report.append(f"Fast-forward failed: {last_line(merged)}")
-        return RETRY, move_back(head, report)
+        move_back(head, report)
+        return RETRY
     packages: list[str] | None = None
     ok: bool | None = None
     outcome = RETRY
@@ -462,14 +460,14 @@ def apply_update(head: str, target: str, report: list[str], changed: list[str]) 
         if tests.returncode == 0:
             if SERVICE_CODE & set(changed):
                 report.append("This service's own code changed. It restarts on the new version.")
-            return KEPT, True
+            return KEPT
         if child_process.tests_failed(tests):
             outcome = REJECTED
         report += ["", "```", *tail[-40:], "```"]
-    restored = move_back(head, report)
+    move_back(head, report)
     if ok is not None:
         restore_packages(packages, report)
-    return outcome, restored
+    return outcome
 
 
 def move_back(head: str, report: list[str]) -> bool:
@@ -632,7 +630,6 @@ def stuck_moved_back(state: UpdateState, report: list[str], build_running: bool)
     the watcher starts no build on the failed code and no update is tried."""
     head = state["move_back_to"]
     if not build_running and move_back(head, report):
-        recovery.forget_checkout(WORK)
         state.pop("move_back_to", None)
         release_builds(WORK)
         note(f"Moved back to {head[:7]} after the failed update")
@@ -742,20 +739,10 @@ def checkout_update(dest: Path, state: UpdateState, stop_watcher: Callable[[], N
                       + (" beside the running build: the table code is unchanged." if build_running else "."))
         if tables:
             stop_watcher()
-        recovery.remember_checkout(WORK, head)
-        state["move_back_to"] = head
-        outcome, safe = apply_update(head, target, report, changed)
-        if safe:
-            recovery.forget_checkout(WORK)
-            state.pop("move_back_to")
-        else:
-            hold_builds(WORK)
-            save_state(state)
+        outcome = apply_update(head, target, report, changed)
         record_outcome(state, target, outcome, report, tables)
-        if not safe:
-            save_state(state)
-            write_report(report)
-            return
+        if outcome != KEPT and git("rev-parse", "HEAD").stdout.strip() != head:
+            state["move_back_to"] = head
         restart = outcome == KEPT and bool(SERVICE_CODE & set(changed))
     end_waiting(state)
     release_builds(WORK)
@@ -956,14 +943,6 @@ def serve_alone(update_code: bool) -> int:
             try:
                 if update_code:
                     update(dest, state, watcher.stop)
-                elif state.get("move_back_to"):
-                    if git_value("rev-parse", "HEAD") == state["move_back_to"] and not git_status():
-                        recovery.forget_checkout(WORK)
-                        state.pop("move_back_to")
-                        release_builds(WORK)
-                        save_state(state)
-                    else:
-                        note("Builds on hold until the checkout is restored or updates resume.")
             except ServiceCodeChanged as exc:
                 note(f"Restarting: {exc}.")
                 watcher.stop()
@@ -976,8 +955,7 @@ def serve_alone(update_code: bool) -> int:
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
-        if not state.get("move_back_to"):
-            watcher.keep_running(time.monotonic())
+        watcher.keep_running(time.monotonic())
         heartbeat.beat(WORK, sv)
         meter.keep_reading(time.monotonic())
         time.sleep(LOOP_S)

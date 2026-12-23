@@ -19,7 +19,7 @@
 
 - The PC service tests each update in a separate folder before it can publish tables or copy addon files.
   The watcher starts from the new version between builds. If startup fails, the last working version stays available.
-  A failed checkout update blocks publication until Git restores the previous code.
+  Migration stops if the checkout reports that it could not undo an update.
 - Build steps track source modules loaded at startup and ignore the publication lock when reusing results.
 - `tools/protected_run.py` runs tests on the PC so that Windows refuses their writes to the game folder and your histories.
 
