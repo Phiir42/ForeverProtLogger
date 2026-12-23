@@ -21,7 +21,7 @@ class Proof(unittest.TestCase):
         self.run = dict(id=42, event="pull_request", conclusion="success", path=".github/workflows/tests.yml",
                         head_sha=self.head, head_repository=dict(full_name=self.repo))
         self.jobs = [dict(name=name, conclusion="success") for name in
-                     ("changes", "Ubuntu 3.11 " + self.token, "Windows 3.11", "lint", "gate")]
+                     ("changes", "Ubuntu 3.11 " + self.token, "Windows 3.11", "gate")]
 
     def matches(self, run=None, jobs=None, token=None, windows=True):
         return gate.matches(run or self.run, jobs or self.jobs, self.repo, self.head, token or self.token, windows)
@@ -80,19 +80,12 @@ class Proof(unittest.TestCase):
         self.assertEqual(plan("push", self.tree)["reuse"], "true")
         self.assertEqual(plan("push", "d" * 40)["reuse"], "false")
 
-    def test_docs_do_not_need_a_lint_result(self):
-        jobs = [job for job in self.jobs if job["name"] not in ("lint", "Windows 3.11")]
-        self.assertTrue(gate.matches(self.run, jobs, self.repo, self.head, self.token, False, docs=True))
-        self.assertFalse(gate.matches(self.run, jobs, self.repo, self.head, self.token, False))
-
     def test_gate_does_not_accept_unexpected_skips(self):
-        results = dict(changes="success", quick="success", windows="skipped", lint="success")
+        results = dict(changes="success", quick="success", windows="skipped")
         self.assertTrue(gate.passed(results, False, False))
         self.assertFalse(gate.passed(results, False, True))
-        self.assertTrue(gate.passed(dict(results, lint="skipped"), False, False, docs=True))
-        self.assertFalse(gate.passed(dict(results, lint="skipped"), False, False))
         self.assertTrue(gate.passed(dict(results, windows="success"), False, True))
-        skipped = dict(results, quick="skipped", lint="skipped")
+        skipped = dict(results, quick="skipped")
         self.assertTrue(gate.passed(skipped, True, True))
         self.assertFalse(gate.passed(skipped, False, False))
         for name in results:

@@ -67,24 +67,51 @@ class Notes(StyledBase):
         g.lua.execute("""
             FPLRotationData.dungeon_tips = {Maraudon = {long = {"Primordial Behemoth", "Celebrian Dryad"},
                                                         exorcism = {"Putridus Satyr"},
-                                                        mana = {"Maraudine Priest"}}}
+                                                        mana = {"Maraudine Priest", "Putridus Satyr"}}}
             Mock.addon.rotation.R.rebuild()
         """)
 
         def notes():
             st = self.state()
-            return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
-        self.assertFalse(any("Crusader" in n for n in notes()))           # outside a dungeon
+            return [(st.notes[i][2], st.notes[i][3]) for i in range(1, len(st.notes) + 1)]
+        self.assertFalse(any(n == "Mobs in this dungeon" for n, _ in notes()))     # outside a dungeon
         g.lua.execute('Mock.setInstance({name = "Maraudon"})')
-        self.assertIn("Open Crusader + Judgement on: Primordial Behemoth, Celebrian Dryad", notes())
-        self.assertIn("Exorcism hits: Putridus Satyr", notes())
-        self.assertIn("Mana bar (casters): Maraudine Priest", notes())
+        # One line per mob: a mob in two lists gets one line with both.
+        shown = notes()
+        at = shown.index(("Mobs in this dungeon", None))
+        self.assertEqual(shown[at + 1:at + 5], [
+            ("Primordial Behemoth", "Crusader + Judgement"), ("Celebrian Dryad", "Crusader + Judgement"),
+            ("Putridus Satyr", "Exorcism, caster"), ("Maraudine Priest", "caster")])
         g.setTarget({})
         g.enter_combat()
-        self.assertFalse(any("Exorcism hits" in n for n in notes()))      # in a pull the live list takes over
+        self.assertFalse(any(n == "Mobs in this dungeon" for n, _ in notes()))     # the live list takes over
         g.leave_combat()
         g.lua.execute('Mock.leaveInstance(); Mock.setInstance({name = "Zul\'Farrak"})')
-        self.assertFalse(any("Crusader" in n for n in notes()))
+        self.assertFalse(any(n == "Mobs in this dungeon" for n, _ in notes()))
+        self.assertEqual(g.errors, [])
+
+    def test_long_mob_lines_stay_apart_inside_the_widest_panel(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local long = "Twilight's Hammer Executioner of the Deep"
+            FPLRotationData.dungeon_tips = {Maraudon = {long = {long, "Imp"}, exorcism = {long}, mana = {long}}}
+            Mock.addon.rotation.R.rebuild()
+            Mock.setInstance({name = "Maraudon"})
+        """)
+        self.state()
+        view = g.ns.rotationView
+        self.assertEqual(view.width, view.MAX_W)
+        lines = [view.ui.notes[i] for i in range(1, len(view.state.notes) + 1) if view.state.notes[i][1] == "mob"]
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            used = line.text.GetWidth(line.text) + line.right.GetWidth(line.right)
+            self.assertLess(used, view.width - 2 * 8 - 10)           # the panel's padding and the dot
+            self.assertTrue(self.shown(line.right))
+        # The lines are reused: none keeps its right column once the list is gone.
+        g.lua.execute("Mock.leaveInstance()")
+        self.state()
+        for i in range(1, len(view.ui.notes) + 1):
+            self.assertFalse(self.shown(view.ui.notes[i].right))
         self.assertEqual(g.errors, [])
 
 

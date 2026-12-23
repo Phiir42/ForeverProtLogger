@@ -1,5 +1,5 @@
-"""Overlap the isolated integration classes, which need Git or end other processes, with the rest of Windows
-discovery in CI."""
+"""Run the tests that need Windows (WINDOWS_TESTS in tools/changed_parts.py) in CI, the integration classes that need
+Git or end other processes beside the rest. With --sandbox, run the whole suite without those classes."""
 import argparse
 import contextlib
 import os
@@ -10,6 +10,8 @@ import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from changed_parts import WINDOWS_TESTS
 
 GIT_CLASSES = ("test_fpl_service.Update", "test_review_script.ReviewScript", "test_service_processes.Processes")
 
@@ -88,8 +90,9 @@ def main():
     selected = unittest.defaultTestLoader.loadTestsFromNames(GIT_CLASSES)
     if sorted(t.id() for t in cases(selected)) != sorted(external):
         raise ValueError("Git integration test selection differs from discovery")
+    chosen = unittest.TestSuite(t for t in cases(suite) if t.id().startswith(WINDOWS_TESTS))
     with game_folder():
-        return parallel(suite, runner)
+        return parallel(chosen, runner)
 
 
 if __name__ == "__main__":

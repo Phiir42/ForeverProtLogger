@@ -114,8 +114,10 @@ class CandidateRows(Base):
                     lines = self.render()
                     note = f"Your main hand item can't be read right now: compared with {SWORD}, worn when the scores were built."
                     self.assertIn((note, None), lines)
-                    # the saved comparison stays, unchanged apart from the note
-                    self.assertEqual([x for x in lines if x[0] != note], readable)
+                    # the saved comparison stays, unchanged apart from the note and the verdict's flag
+                    self.assertIn(("Downgrade (uncertain)", None), lines)
+                    self.assertEqual([("Downgrade", None) if x[0] == "Downgrade (uncertain)" else x
+                                      for x in lines if x[0] != note], readable)
                     self.restore()
                     self.assertEqual(self.render(), readable)      # the next hover reads the slot again
 
