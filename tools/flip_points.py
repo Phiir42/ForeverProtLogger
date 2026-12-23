@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 import math
 import random
+from typing import Any
 
 from pipeline import aura_comparison as auras
 from pipeline import live_encounters as le
@@ -254,10 +255,11 @@ class Checks:
 
 @dataclass(frozen=True)
 class Setting:
-    """One tested setting: the assumption's input, the value a reader sees for it and what the trials gave."""
+    """One tested setting: the assumption's input, the value a reader sees for it and what the trials gave, which is
+    Rows, Checks or a flip_gear.Value."""
     x: float | str
     value: float | None
-    result: Rows | Checks
+    result: Any
 
 
 @dataclass(frozen=True)
