@@ -18,7 +18,7 @@ from typing import TypeVar
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
 from pipeline.version_marks import HANDOVER, MAX_STARTS, PROBLEM, REST_S, SKIP, STEADY_S, STOPPED, UP, marked, may_run, \
-    eligible, only_one, pick, put_mark, starts, written
+    only_one, pick, put_mark, starts, written
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 START_LIMIT_S = 600         # a start that gives no sign for this long is ended
@@ -136,13 +136,7 @@ class Launcher:
         """Choose a version, run it until it ends and note a failure."""
         now = time.time()
         self.skip = {version: until for version, until in self.skip.items() if now < until}
-        version = pick(self.base, now, tuple(self.skip))
-        if version is None:
-            # A failed mark write defers to another version. It must not leave the PC without a service.
-            for retry in sorted(self.skip, key=self.skip.__getitem__):
-                if eligible(retry) and (marked(retry, "confirmed") or may_run(retry, now)):
-                    version = retry
-                    break
+        version = pick(self.base, now, deferred=self.skip)
         if version is None or version in self.skip or not may_run(version, now):
             note(self.base, "No installed version works.")
             report(self.base, version)
@@ -175,7 +169,7 @@ class Launcher:
             sys.exit(0)
         if code == HANDOVER:
             self.failures = 0
-            if pick(self.base, time.time(), tuple(self.skip)) == version:
+            if pick(self.base, time.time(), deferred=self.skip) == version:
                 self.wait(WAIT_S)
             return
         note(self.base, f"{version.name} ended with exit code {code} after running {lasted:.0f} s.")
