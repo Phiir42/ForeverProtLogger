@@ -1180,6 +1180,8 @@ def installation_modes():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or ROOT.exists():
         raise RuntimeError("Requires a fresh hosted runner")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--require-hashes", "-r", "requirements.lock"], cwd=UNDER, check=True)
+    subprocess.run([sys.executable, "-"], input=Path(__file__).with_name("setup_probe.py").read_text(encoding="utf-8"),
+                   cwd=UNDER, text=True, timeout=150, check=True)
     result = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_versions.InstallationTests"],
                             cwd=UNDER, capture_output=True, text=True, timeout=1300)
     print(result.stderr[-1500:])
