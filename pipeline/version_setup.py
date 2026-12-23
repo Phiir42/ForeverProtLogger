@@ -150,17 +150,17 @@ def prepare(home: Path, base: Path, update: bool, report: list[str], within: Pat
     if versions.fetch(base, settings) != commit:
         raise versions.Failed("The checkout differs from the fetched branch tip")
     destinations.record_path(home).parent.mkdir(parents=True, exist_ok=True)
-    files = {name: (CODE / name).read_bytes() for name in LAUNCHER}
-    # Named by its content, so a new launcher is never written over one in use.
-    folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
-    for name, data in files.items():
-        write(folder / name, data)
     staged = base / "next" / destinations.record_path(home).name
     write(staged, planned)
     write(base / "next" / versions.SETTINGS,
           json.dumps({"home": str(home), "url": url, "branch": branch, "update": update}, indent=1).encode())
     version = versions.install(base, commit, None, settings, report, home / "config" / "local.yaml")
     versions.must(can_run(base, version, staged, home), f"{version.name} can't run here")
+    files = {name: (version / "code" / "pipeline" / name).read_bytes() for name in LAUNCHER}
+    # The checkout may have local edits or may have advanced while installation tests ran.
+    folder = base / "launcher" / hashlib.sha256(b"\0".join(files.values())).hexdigest()[:12] / "pipeline"
+    for name, data in files.items():
+        write(folder / name, data)
     base_python = versions.interpreter()
     windowless = base_python.with_name("pythonw.exe")
     return {"python": str(windowless if windowless.is_file() else base_python), "launcher": str((folder / LAUNCHER[0]).resolve()),
