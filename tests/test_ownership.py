@@ -43,7 +43,7 @@ class Folder(unittest.TestCase):
 
 class Lock(Folder):
     def test_loaded_publication_modules_trigger_restart(self):
-        from pipeline import fpl_service
+        from pipeline import pc_service as fpl_service
 
         loaded = {"pipeline/" + name + ".py" for name in ("ownership", "locations", "version_marks", "destinations")}
         self.assertFalse(loaded - fpl_service.SERVICE_CODE)

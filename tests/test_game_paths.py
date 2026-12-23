@@ -53,7 +53,7 @@ class GamePaths(unittest.TestCase):
         self.assertEqual(out["character"], {"name": "B", "guid": "g"})
 
     def test_watcher_and_service_follow_the_same_local_settings(self):
-        from pipeline import fpl_common, fpl_service
+        from pipeline import fpl_common, pc_service as fpl_service
 
         save = self.save("test", 1000)
         local = {"paths": {"forever_root": self.tmp.as_posix()}}
