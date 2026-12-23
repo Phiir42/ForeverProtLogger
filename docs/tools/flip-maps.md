@@ -4,18 +4,18 @@
 
 This report shows how far each assumption behind the installed advice can move before the advice changes.
 It covers the aura and the ability order of each pull size, the seal before a trash pull, the seal before
-a boss, and the best item of three slots against the one you wear. Run it on the desktop. With every pull it
-is estimated to take 17 to 30 minutes on eight workers.
+a boss, and the best item of three slots against the one you wear. Run it on the desktop. The 339 pulls of the
+level 54 history take 14 minutes on eight workers.
 
 ```powershell
 C:\CharacterExport\.venv\Scripts\python.exe -m tools.flip_maps --inputs C:\CharacterExport\inputs\auto --workers 8 --html inputs\local-comparisons\flip-maps\maps.html --out inputs\local-comparisons\flip-maps\maps.md --json inputs\local-comparisons\flip-maps\maps.json
 ```
 
 `--inputs` names the folder with the newest character export, `dungeon-history.json`, `RotationData.lua`,
-`ItemScoreData.lua`, `rotation-comparison.md` and `save-copy`. The tool only reads it and refuses to write a
-report there. Without `ItemScoreData.lua` the report leaves the items out and says so. Name at least one of
-`--html`, `--out` for Markdown and `--json`. The reports hold totals and means without player, enemy or log
-names. Nothing reads them to choose gear or casts in game.
+`run-orders.json`, `ItemScoreData.lua`, `rotation-comparison.md` and `save-copy`. The tool only reads it and
+refuses to write a report there. Without `ItemScoreData.lua` the report leaves the items out and says so. Name at
+least one of `--html`, `--out` for Markdown and `--json`. The reports hold totals and means without player, enemy
+or log names. Nothing reads them to choose gear or casts in game.
 
 `--sample 10` plays at most 10 pulls of each size for a quick look and says so in the report. A sample says
 little about items, whose lead is small beside the error of a few pulls. `--choices` takes any of `aura`,
@@ -26,12 +26,12 @@ and doesn't change the results.
 
 ### Reading the report
 
-The summary shows every choice against every assumption. A flip is the value at which another option wins. The
-gray bar is the recorded range, the circle is today's value and a diamond is a flip. A filled diamond lies
-inside the recorded range, so pulls like that happen in your dungeons. The lists under the table name the
-choices with such a flip and those where only the error of the trials allows one. Where today's pick itself
-changes in more than 5% of the [redraws of that error](#how-a-flip-is-found), the table says how often it holds.
-Its flips mean little then.
+The summary shows every choice against every assumption, with today's pick and its lead. A flip is the value at
+which another option wins. The gray bar is the recorded range, the circle is today's value and a diamond is a
+flip. A filled diamond lies inside the recorded range, so pulls like that happen in your dungeons. The lists
+under the table name the choices with such a flip and those where only the error of the trials allows one. Where
+today's pick itself changes in more than 5% of the [redraws of that error](#how-a-flip-is-found), the table says
+how often it holds. Its flips mean little then.
 
 Each choice then has its trials on today's pulls and one chart per assumption. A chart shows how far today's
 pick is ahead of a rival in survival and in net threat. The shaded band around a line is two standard errors.
@@ -39,9 +39,15 @@ Inside the gray zone around zero the options tie. All charts of a choice have th
 slopes compare. Point at a chart or move through it with the arrow keys to read the values.
 **All tested values** holds the same numbers as a table.
 
+Compare options inside one section. The aura trials add what each aura does for the group. The seal, order and
+item trials play the aura that the saved export holds, as the build does, even when the other one is installed.
+Each section also has its own random rolls. The same setup can therefore have another survival cost in the next
+section.
+
 When today's pick differs from the installed one, the report says so. For an ability order this can happen
 because [whole runs](reports.md#advice-orders-over-whole-runs-run_orderspy) carry mana from pull to pull, and the
-comparison over them has the last word.
+comparison over them has the last word. The report reads its pick from `run-orders.json`. When that is another
+order than the installed one, the next build installs it, and the report says that too.
 
 An item's lead is in points of Stamina, the unit of the gear scores, with a 95% interval as its band. Any value
 above zero beats the worn item, as in the gear plan, so these charts have no gray zone.
@@ -61,14 +67,19 @@ Everything else stays as recorded. Each change starts from the pulls the build p
 | `healer` | Enemies attack the healer in every pull or never, or there is no healer. | the three settings |
 | `procs` | Worn procs with a measured rate go off more or less often. A chance from a tooltip stays. | never to 4 times |
 
-Without a healer a point of Stamina has no measured worth, so the items have no such setting. `procs` moves the
-procs you wear today. Those of a new item keep their rate.
+The tested values go on to the ends of the recorded range where they would stop short of it. Without a healer a
+point of Stamina has no measured worth, so the items have no such setting. `procs` moves the procs you wear today.
+Those of a new item keep their rate.
 
 The recorded range holds the middle 80% of the recorded pulls by the weight the build gives them. For how early
 the healer starts and her heal size it runs over the medians of the
 [healers fitted from the logs](../../pipeline/healer_observations.py), and for procs over two standard errors of the
 rate. The build also plays pulls projected for dungeons without a recording. They count in the trials and in
 today's value and not in the range.
+
+The range describes single pulls. Today's value and a flip describe all pulls of a choice together, because an
+assumption changes every one of them. A flip at a shorter kill time says what happens when every pull ends that
+much sooner. It doesn't say which option suits a single pull of that length.
 
 ### How a flip is found
 
@@ -81,6 +92,25 @@ Between two tested values the results are taken to change in a straight line. Th
 on that line, tests that value and repeats this once. The 95% interval comes from drawing the error of the
 trials again 200 times and finding the change each time. A pick that already changes in some of the draws at today's
 value says so beside its lead.
+
+### How large a lead has to be
+
+The simulator has an error of its own, which the intervals leave out. Its damage and threat on a recorded pull were
+off by 6.4% to 7.5% on average, and the rules round that up to 8% (`TOLERANCE` in
+[live_encounters.py](../../pipeline/live_encounters.py), where the samples are given). What two options share of this
+error cancels in their difference, since both play the same pulls. How much they share has not been measured. The
+rules for the installed choices allow for the rest in different ways:
+
+| Choice | Rule | The winner has to lead by more than |
+| --- | --- | --- |
+| Aura | `live_encounters.aura_pick` | 2% and two standard errors on survival, else 8% on net threat, else 8% on damage |
+| Ability order | `live_encounters.select` | the same, and 8% where it replaces the installed order on survival alone |
+| Seal before a pull | `live_encounters.prepull_pick` | two standard errors on net threat, without costing the healer more by as much |
+| Item | `Scorer` in `talent_history.py` | nothing |
+
+So an aura can win with a lead on survival that would not replace an ability order. The report says so under each
+aura for which that is the case. Under a seal it sets the lead beside the 8%. A flip of a seal whose lead is far
+below that shows where the trials stop confirming the gain, not which seal is better in the game.
 
 ### How items are compared
 
@@ -103,9 +133,10 @@ change in them.
 ### What it leaves out
 
 One assumption moves at a time. Two that move together can change a choice sooner. The intervals cover the random
-rolls and, for an aura, the measured effects on the group. They leave out errors of the simulator itself. The aura
-and the seal are compared with the installed ability order, and an order only with its closest rivals. No setting
-searches all orders again. The mana a pull leaves for the next one is outside these trials.
+rolls and, for an aura, the measured effects on the group. The aura and the seal are compared with the installed
+ability order, and an order only with its closest rivals. No setting searches all orders again. Hammer of Wrath,
+Exorcism, Holy Wrath and Turn Undead are left out of every order, because the build adds them after these
+comparisons. The mana a pull leaves for the next one is outside these trials.
 
 ## tools/flip_report.py
 
