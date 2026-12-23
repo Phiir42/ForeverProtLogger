@@ -668,9 +668,11 @@ def direct() -> None:
     tables_built(one)
     built_again(one)
     end_all()
-    check("it needs no new version", move(merged, earlier, "the installer starts a service that did not run") == one)
-    check("it needs no new version", move(merged, earlier, "the installer can run again beside a running service") == one)
-    proven(one)
+    two = move(merged, earlier, "the installer starts a service that did not run")
+    check("the installer tested a new version", one != two)
+    three = move(merged, earlier, "the installer can run again beside a running service")
+    check("the running version was replaced", three != two)
+    proven(three)
 
 
 def launcher() -> None:
@@ -1076,7 +1078,7 @@ def help_wanted() -> None:
     log_on()
     wait("the launcher can't read its settings", lambda: "The launcher tries again" in (text(SERVICE / "launcher.log") or ""), 120)
     one_service({"launcher": 1})
-    check("the installer repairs the settings", move(merged, full) == two)
+    check("the installer repairs the settings", move(merged, full) != two)
     record = WORK / "installation.json"
     whole = record.read_bytes()
     record.write_text("", encoding="utf-8")
@@ -1203,16 +1205,19 @@ def setup_repair():
     first = setup()
     for path in (record, settings):
         shutil.copyfile(base / "next" / path.name, path)
+    last = first
     for path in (settings, record):
         path.write_bytes(b'{"')
-        check("reuse after repair of " + path.name, setup() == first)
+        current = setup()
+        check("fresh install after repair of " + path.name, current != last)
+        last = current
         check("saved " + path.name, path.with_name(path.name + ".damaged").read_bytes() == b'{"')
         assert json.loads(path.read_bytes())
-    env = (base / "versions" / first / "marks/ready").read_text().strip()
+    env = (base / "versions" / last / "marks/ready").read_text().strip()
     python = base / "env" / env / "Scripts/python.exe"
     assert python.resolve().is_relative_to(trial.resolve())
     python.rename(python.with_suffix(".unavailable"))
-    check("missing interpreter replaced", setup() != first)
+    check("missing interpreter replaced", setup() != last)
     check("no live installation", not ROOT.exists() and not SERVICE.exists() and not shell(
         "Get-ScheduledTask -TaskName 'ForeverProtLogger refresh' -ErrorAction SilentlyContinue", good=False).strip())
 
