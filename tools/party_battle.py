@@ -155,7 +155,9 @@ class _Battle:
         self.judged: set[str] = set()
         self.swung: tuple[str | None, str | None] = (None, None)  # Logged and actual target of the tank's last swing.
         # What a following trial records for its alternative. The roll of an enemy swing by enemy and time, the
-        # patient's need at the start of each recorded heal and every player's need after each time.
+        # patient's need at the start of each recorded heal and every player's need after each time. The choices
+        # score the target rule, as the enemy's current target, its recorded one and the parts it chose from.
+        self.choices: list[tuple[str, str, dict[str, tuple[float, float]]]] = []
         self.rolls: dict[tuple[str, float], float] = {}
         self.needs: dict[int, float] = {}
         self.times: list[float] = []
@@ -245,6 +247,7 @@ class _Battle:
         if self.base:
             value = self.base.rolls.get((enemy, event.t), value)
         elif follow:
+            self.choices.append((current, event.dst, parts))
             value = self.rolls[enemy, event.t] = party_targets.narrow(parts, event.dst, value)
         return party_targets.pick(parts, value)
 
@@ -259,10 +262,15 @@ class _Battle:
         return sorted(gaps, key=gaps.__getitem__)
 
     def aim(self, event, loose):
-        """The target of an attack by the tank, moved to the first loose enemy in reach."""
-        choice = next((key for key in loose if self.hp[key] and (event.reach is None or key in event.reach)), None)
-        self.redirects += choice is not None and choice != event.dst
-        return choice or event.dst
+        """The target of an attack by the tank, moved to the first loose enemy in reach.
+
+        The attack that brings an enemy into the fight stays on it. Without it a few enemies were never fought.
+        """
+        if event.dst not in self.active:
+            return event.dst
+        choice = next((key for key in loose if self.hp[key] and (event.reach is None or key in event.reach)), event.dst)
+        self.redirects += choice != event.dst
+        return choice
 
     def weakest(self):
         # Judgement. The lowest remaining HP, breaking ties by engagement order.

@@ -37,7 +37,8 @@ class RecordedTargets(unittest.TestCase):
             events = [Action(round(i / 7, 6), rng.choice(("swing", "spell")), *rng.choice((
                 ("tank", "a"), ("mage", "a"), ("priest", "b"), ("a", "tank"), ("a", "mage"), ("b", "priest"),
                 ("b", "tank"))), rng.randrange(300), rates=None) for i in range(60)]
-            events += [Action(3, "heal", "priest", "tank", 900, cast=0), Action(6, "heal", "priest", "mage", 400, cast=1)]
+            events += [Action(3, "heal", "priest", "tank", 900, cast=0),
+                       Action(6, "heal", "priest", "mage", 400, cast=1)]
             casts = Cast(1.5, 3, "tank", 20, False, heal="direct"), Cast(6, 6, "mage", 10, False, heal="direct")
             # Nobody is in reach, so the plan changes nothing. The second trial must then match the first.
             events = [replace(e, reach=frozenset()) for e in events]
@@ -79,7 +80,8 @@ class Plan(CertainTargets):
     """What moves when the tank changes target."""
 
     def switch(self, *events, **policy):
-        opening = Action(0, "spell", "mage", "a", 100), Action(0, "swing", "a", "mage", 10)
+        opening = (Action(0, "spell", "mage", "a", 100), Action(0, "swing", "a", "mage", 10),
+                   Action(0, "swing", "b", "tank", 0))
         case = party(*opening, *events, Action(3, "swing", "a", "mage", 10))
         return plans(case, replace(FOLLOW, **policy))[1]
 
@@ -104,6 +106,12 @@ class Plan(CertainTargets):
             with self.subTest(reach=reach):
                 row = self.switch(replace(swing, reach=reach))
                 self.assertEqual((row["off_tank_swings"], row["redirects"]), (left, 2 - left))
+
+    def test_the_attack_that_brings_an_enemy_into_the_fight_stays_on_it(self):
+        opening = Action(0, "spell", "mage", "a", 100), Action(0, "swing", "a", "mage", 10)
+        for kind in ("swing", "aimed"):
+            case = party(*opening, Action(1, kind, "tank", "b", 150), Action(2, kind, "tank", "b", 150))
+            self.assertEqual(plans(case, FOLLOW)[1]["redirects"], 1)
 
     def test_a_dead_tank_or_a_missing_swing_gives_no_proc(self):
         proc = Action(1.03, "proc", "tank", "b", 60)
@@ -144,8 +152,8 @@ class RecordedHeals(CertainTargets):
         """An enemy hits the mage until the tank's swing at 1 s wins it back. The heal at 2 s follows."""
         cast, effect = self.heal(2, "mage", 20, 0)
         events = [Action(0, "spell", "mage", "a", 50), Action(0, "swing", "a", "mage", seen),
-                  Action(1, "swing", "tank", "b", 80), Action(1.5, "swing", "a", "mage", amount), effect,
-                  Action(5, "swing", "b", "tank", 0)]
+                  Action(0, "swing", "b", "tank", 0), Action(1, "swing", "tank", "b", 80),
+                  Action(1.5, "swing", "a", "mage", amount), effect]
         return plans(self.case(*events, casts=(cast,)), FOLLOW)
 
     def test_a_heal_nobody_needs_any_more_is_not_cast(self):
@@ -165,7 +173,8 @@ class RecordedHeals(CertainTargets):
     def test_a_player_worse_off_than_in_the_log_gets_an_extra_heal(self):
         # The swings the tank wins back cost the tank health the log never saw.
         events = [Action(0, "spell", "a", "tank", 20), Action(0, "spell", "mage", "a", 10),
-                  Action(0, "swing", "a", "mage", 1), Action(1, "swing", "tank", "b", 60),
+                  Action(0, "swing", "b", "tank", 0), Action(0, "swing", "a", "mage", 1),
+                  Action(1, "swing", "tank", "b", 60),
                   Action(2, "swing", "a", "mage", 19), Action(2.5, "swing", "a", "mage", 19)]
         base, alternative = plans(self.case(*events), FOLLOW)
         self.assertEqual(base["healer_spent"], 0)

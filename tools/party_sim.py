@@ -1,4 +1,4 @@
-"""Compare party survival, mana and time to kill when the tank changes melee targets.
+"""Compare party survival, mana and time to kill when the tank attacks loose enemies.
 
     python -m tools.party_sim run.txt
     python -m tools.party_sim --details first.txt second.txt > inputs/party-sim.md
@@ -450,7 +450,8 @@ class _Record:
         if fight:
             row["model"] = simulate(fight)
             row["replay"], row["alternative"], row["group_delta_range"] = compare(fight)
-            if not self.kills and min(row[key]["kills"] for key in ("model", "alternative")) < len(self.enemies):
+            kills = min(row[key]["kills"] for key in ("model", "replay", "alternative"))
+            if not self.kills and kills < len(self.enemies):
                 self.warnings.append("Enemies remained alive at the end of at least one estimate.")
         return row
 
@@ -519,12 +520,12 @@ def _amount(value):
 def report(rows, details=False):
     """Compare only paired windows. Keep player and log names out of both output formats."""
     paired = [r for r in rows if r["model"]]
-    clears = [r for r in paired if all(r[k]["status"] == "clear" for k in ("model", "alternative"))]
+    clears = [r for r in paired if all(r[k]["status"] == "clear" for k in ("replay", "alternative"))]
     lines = ["# Party simulation", "", f"Compared {len(paired)} of {len(rows)} recorded pulls. "
-             f"Both plans finished all enemies on {len(clears)} verified pulls.",
+             f"The replay and the switch both finished all enemies on {len(clears)} verified pulls.",
              "The last kill ends a complete fight. A window ends at your last exchange when the log cannot "
              "establish every kill. Group damage excludes you.", ""]
-    cases = (("observed", "Log"), ("model", "Model"), ("alternative", "Change melee target"))
+    cases = (("observed", "Log"), ("model", "Forecast"), ("replay", "Replay"), ("alternative", "Switch"))
     if paired:
         lines += ["| All comparisons | Player deaths | Kills | Group damage | Swings at others |",
                   "|---|---:|---:|---:|---:|"]
@@ -533,27 +534,28 @@ def report(rows, details=False):
             totals = [_amount(sum(r[key][field] for r in paired)) for field in fields]
             lines.append(f"| {title} | " + " | ".join(totals) + " |")
         error = sum(abs(r["model"]["group_damage"] - r["observed"]["group_damage"]) for r in paired)
-        lines += ["", f"Mean absolute error in modeled group damage was {error / len(paired):,.1f} HP per pull.",
-                  "The alternative moves your next melee swing to an enemy targeting a teammate. "
-                  "Its change in group damage is relative to the model. The range varies healer timing, "
-                  "uncertain opening mana and unknown Righteous Fury. It also tests omitting all attacks by the "
-                  "modeled healer. It does not measure confidence.", "",
-                  "| Pull | Log end | Model end | Recovery end | Changed swings | Change in group damage | Range |",
+        lines += ["", f"Mean absolute error in forecast group damage was {error / len(paired):,.1f} HP per pull.",
+                  "The forecast chooses every enemy target and heal by rule. The replay follows the log. The switch "
+                  "follows it too, except that your attacks go to enemies in reach that are on a teammate. "
+                  "Its change in group damage is relative to the replay. The range varies healer timing, "
+                  "uncertain opening mana, unknown Righteous Fury and the rolls for enemy targets. It also tests "
+                  "omitting all attacks by the modeled healer. It does not measure confidence.", "",
+                  "| Pull | Log end | Forecast end | Switch end | Moved attacks | Change in group damage | Range |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
         for number, r in enumerate(rows, 1):
             if r["model"]:
                 spread = r["group_delta_range"]
                 limits = f"{spread[0]:+,.0f} to {spread[1]:+,.0f}" if spread else "unknown"
-                ends = " | ".join(_end(r[k]) for k, _ in cases)
-                delta = r["alternative"]["group_damage"] - r["model"]["group_damage"]
-                comparable = all(r[k]["status"] in ("clear", "window") for k, _ in cases)
+                ends = " | ".join(_end(r[k]) for k in ("observed", "model", "alternative"))
+                delta = r["alternative"]["group_damage"] - r["replay"]["group_damage"]
+                comparable = all(r[k]["status"] in ("clear", "window") for k in ("replay", "alternative"))
                 change = f"{delta:+,.0f}" if comparable else "unknown"
                 lines.append(f"| {number} | {ends} | {r['alternative']['redirects']} | {change} | {limits} |")
     lines += ["", "The log counts a player death on a killing hit or a death marker with zero health. "
               "Estimated threat sets the chance that an enemy changes target. A swing at a different player "
               "changes its damage by a measured ratio. "
-              "Healer attacks and utility compete with generated heals for cast time and mana. "
-              "Both plans use estimated mana gains. The model omits range and other players' "
+              "In the forecast, healer attacks and utility compete with generated heals for cast time and mana. "
+              "Every trial uses estimated mana gains. The simulation omits walking and other players' "
               "threat modifiers. These estimates do not determine advice.", ""]
     for warning, n in Counter(w for row in rows for w in row["warnings"]).items():
         lines.append(f"- {warning} ({n} of {len(rows)})")

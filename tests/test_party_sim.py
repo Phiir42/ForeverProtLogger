@@ -133,9 +133,9 @@ class PartyBattle(CertainTargets):
 
     def test_healing_only_sensitivity_keeps_recorded_attacks_in_both_main_trials(self):
         # The priest's spell holds the enemy against the tank's moved swing. Without it the swing brings the enemy back.
-        pull = fight(Action(0, "swing", "a", "priest", 0), Action(0, "spell", "priest", "a", 30),
-                     Action(1, "swing", "a", "priest", 5), Action(2, "swing", "tank", "b", 20),
-                     Action(3, "swing", "a", "priest", 20), mana=0)
+        pull = fight(Action(0, "swing", "a", "priest", 0), Action(0, "swing", "b", "tank", 0),
+                     Action(0, "spell", "priest", "a", 30), Action(1, "swing", "a", "priest", 5),
+                     Action(2, "swing", "tank", "b", 20), Action(3, "swing", "a", "priest", 20), mana=0)
         replay, alternative, limits = party_sim.compare(pull)
         self.assertEqual([(r["group_damage"], r["redirects"], r["healer_attacks"]) for r in (replay, alternative)],
                          [(25, 0, 1), (25, 1, 1)])
@@ -218,24 +218,12 @@ class PartyBattle(CertainTargets):
         ghost = Action(1, "swing", "mage", "b", 10)
         self.assertEqual(simulate(replace(pull, events=pull.events + (ghost,))), simulate(pull))
 
-    def test_redirect_cannot_engage_the_abandoned_target_or_give_it_heal_threat(self):
-        pull = fight(Action(0, "spell", "mage", "a", 10), Action(1, "swing", "a", "mage", 5),
-                     Action(2, "swing", "tank", "b", 20), Action(3, "heal", "mage", "mage", 5),
-                     Action(4, "swing", "b", "tank", 10), mana=0)
-        policy = Policy(rescue=True)
-        row = simulate(pull, policy)
-        self.assertEqual((row["redirects"], row["group_damage"]), (1, 5))
-        self.assertEqual(row["members"][0]["taken"], 10)
-        trial = party_battle._Battle(pull, policy)
-        trial.run()
-        self.assertEqual(trial.threat["b"]["mage"], 0)
-        # A real exchange including a miss still gives the healer threat on that enemy.
-        for contact in (Action(2, "swing", None, "b", 1), Action(2, "swing", "mage", "b", 0),
-                        Action(2, "swing", "b", "tank", 0)):
-            with self.subTest(contact=contact):
-                trial = party_battle._Battle(replace(pull, events=pull.events + (contact,)), policy)
-                trial.run()
-                self.assertGreater(trial.threat["b"]["mage"], 0)
+    def test_a_moved_attack_gives_threat_on_its_new_target_only(self):
+        pull = fight(Action(0, "spell", "mage", "a", 10), Action(0, "swing", "b", "tank", 0),
+                     Action(1, "swing", "a", "mage", 5), Action(2, "swing", "tank", "b", 20), mana=0)
+        trial = party_battle._Battle(pull, Policy(rescue=True))
+        self.assertEqual(trial.run()["redirects"], 1)
+        self.assertEqual((trial.threat["a"]["tank"], trial.threat["b"]["tank"]), (20, 0))
 
     def test_recovery_swing_when_target_dies_on_the_same_timestamp(self):
         pull = fight(Action(0, "spell", "mage", "a", 10), Action(1, "swing", "a", "mage", 5),
