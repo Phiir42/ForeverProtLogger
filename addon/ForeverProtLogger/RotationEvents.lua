@@ -110,6 +110,9 @@ function R.startPull()
     R.prep = nil                    -- consumables and kits are for before the pull, panel shown or not
     R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter and true, encounter = R.encounter,
         instance = kind ~= "none" and kind or nil, accuracy = {} }
+    -- What the panel said about the opening seal and the seal that was up, for the self-check.
+    local seal = R.casts.seal and R.casts.seal > GetTime() and R.casts.seal_name or nil
+    if R.sealAdvice then R.pull.opener = { advice = R.sealAdvice, seal = seal } end
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
     if R.selfCheck then R.selfCheck.startPull() end
@@ -197,7 +200,7 @@ function R.endPull()
         attackers = p.peak or p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
         instance = p.instance, objectives = p.objectives, uncertain = unknown or p.uncertain, groundCasts = p.groundCasts,
         profile = label, profileSource = why, data_snapshot = d.snapshot_id, lastCount = p.lastCount,
-        pairCasts = p.pairCasts, bossProfile = p.bossProfile, check = check }
+        pairCasts = p.pairCasts, bossProfile = p.bossProfile, opener = p.opener, check = check }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
     R.dirty = true
 end

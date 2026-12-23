@@ -456,30 +456,6 @@ local function dungeonCrusade(d)
     return inside == true and kind ~= "none"
 end
 
--- Before a dungeon trash pull whose pull sizes the PC gave different seals (RotationData prepull_bands): the size
--- is unknown until the pull starts, so both seals are shown, each labelled with its sizes, and the player, who can
--- see the pack, picks. Returns {[seal] = label} or nil.
-local SIZES = { { "1 attacker", "1" }, { "2-4 attackers", "2-4" }, { "5+ attackers", "5+" } }
-local JOINED = { ["1,2-4"] = "1-4", ["2-4,5+"] = "2+", ["1,5+"] = "1,5+" }
-local SPLIT = {}
-function R.prepullSplit(d)
-    local bands = d.prepull_bands
-    if R.pull or type(bands) ~= "table" or not d.spells[CRUSADER] or not d.spells[FURY] then return nil end
-    local inside, kind = call("prepull_instance", IsInInstance)
-    if inside ~= true or kind == "none" then return nil end
-    SPLIT[CRUSADER], SPLIT[FURY] = nil, nil
-    for _, size in ipairs(SIZES) do
-        local seal = bands[size[1]]
-        if seal == CRUSADER or seal == FURY then
-            SPLIT[seal] = SPLIT[seal] and (SPLIT[seal] .. "," .. size[2]) or size[2]
-        end
-    end
-    if not SPLIT[CRUSADER] or not SPLIT[FURY] then return nil end
-    SPLIT[CRUSADER] = JOINED[SPLIT[CRUSADER]] or SPLIT[CRUSADER]
-    SPLIT[FURY] = JOINED[SPLIT[FURY]] or SPLIT[FURY]
-    return SPLIT
-end
-
 -- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds. Outside a
 -- dungeon the target's name is readable, so its kind's lifetime decides.
 function R.canCrusade(d)

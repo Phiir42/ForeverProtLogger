@@ -441,8 +441,8 @@ local function nextAction(profile, why, d, plain)
         pick, opening = wrath, wrathWhy
     end
     -- Before a dungeon pull whose sizes take different seals, the line names both with their sizes.
-    local split = not R.pull and R.prepullSplit(d)
-    local sizes = split and ("  (Crusader " .. split[CRUSADER] .. " mobs, Fury " .. split[FURY] .. ")") or ""
+    local seals = R.prepullSeals(d)
+    local sizes = seals and R.prepullSplit(d) and "  (" .. seals .. ")" or ""
     if opening then opening = opening .. sizes end
     -- Only a recovery decision from this refresh can suppress the warning about another enemy.
     -- R.pick also sets the mode when the best available action is melee.
@@ -722,6 +722,10 @@ function R.refresh()
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         not (R.pull and R.auraWait) and auraName(R.aura) or nil, auraRunning(R.aura)
     st.auraSizes = not R.pull and EVENT_MODES[s.objective or "auto"] and R.auraSplit(d) or nil
+    -- Shown with no enemy targeted too, since the seal goes on before the pull. The Next line can already hold it.
+    local seals = R.prepullSeals(d)
+    st.seals = not (opening and seals and opening:find(seals, 1, true)) and seals or nil
+    if not R.pull then R.sealAdvice = frame:IsShown() and seals or nil end
     st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
     draw(st)

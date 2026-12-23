@@ -167,7 +167,9 @@ trash pull the panel shows the seal the PC picked over all your recorded trash p
 RotationData.lua). When that is Seal of the Crusader and Fury is not already up, it shows Crusader on any trash
 target. When the PC found that different pull sizes want different seals (`prepull_bands`), both seals glow
 with the sizes written on their buttons, for example Crusader "1-4" and Fury "5+": you can see the pack, so you
-pick. A boss shows its own opening seal, also picked on the PC. Outside a dungeon,
+pick. Between dungeon pulls a note names the seal for each size and for bosses, with or without a target, for example
+"Seal before a pull: Crusader 1-4 and bosses, Fury 5+". It names bosses because the game hides which target is one.
+A boss the addon does recognise shows its own opening seal, also picked on the PC. Outside a dungeon,
 Crusader needs a readable elite, rare elite or world boss classification and an estimated lifetime
 of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.
 The estimate uses the level-weighted median time to kill that enemy alone. If you have only fought it
