@@ -13,6 +13,7 @@ import checkout_paths  # noqa: F401
 from model import pull_rules
 from model import pull_sim as ps
 from pipeline import fpl_build, gear_payload
+from pipeline import live_encounters as le
 from pipeline import talent_history as te
 from tools import flip_assumptions as fa
 from tools import flip_gear as fg
@@ -21,7 +22,7 @@ from tools import flip_page, flip_report
 from tools import flip_points as fp
 from tools import flip_trials as ft
 from test_aura_comparison import KEY
-from test_flip_trials import MANY, OTHER, PACK, Woken, recorded, world
+from test_flip_trials import ALONE, MANY, OTHER, PACK, STUN, Woken, recorded, world
 
 PROC = "Equip: When struck in combat has a 1% chance of dealing 75 to 125 Fire damage to the attacker."
 BY_THE_MINUTE = "Chance on hit: Deal 112 Fire damage."
@@ -379,6 +380,25 @@ class Sizes(unittest.TestCase):
             stamina[name] = [[dict(r, cost=[c * with_more / today for c in r["cost"]]) for r in made["worn"][name][0]]]
         expected = te.Scorer(g.events, stamina, g.lam)(made["new"], made["worn"])
         self.assertAlmostEqual(fg.joined("New", self.played(1.), self.played()).value(), expected, places=9)
+
+    def test_the_first_pull_of_a_list_takes_no_spell_from_the_others(self):
+        """The order for one attacker stuns, which the sheets of larger pulls can't. One enemy fewer makes 2 and 1 of
+        3 and 2, and only the second pull plays that order."""
+        key, events = (le.with_justice(KEY[0], "first"), KEY[1]), self.w.gear.events
+        pulls = events.bands[PACK]["cases"][1::-1]
+        single = le.stunning_cases(pulls[1:], STUN)
+        events.bands[PACK]["cases"] = pulls
+        events.bands[ALONE] = dict(cases=single, order=key[0], orders=[key[0]], reserve=key[1], weight=1.)
+        w = replace(self.w, bands={**self.w.bands, PACK: replace(self.w.bands[PACK], cases=pulls),
+                                   ALONE: replace(self.w.bands[PACK], cases=single, key=key)})
+        fewer = w.assumption("enemies").apply(pulls, -1.)
+        self.assertEqual([len(enc.mobs) for _, (_, enc, _) in fewer], [2, 1])
+        parts = ft.play(w, ft.Job("gear", PACK, "enemies", -1.))
+        self.assertEqual(set(parts), {PACK, ALONE})
+        self.assertEqual(parts[PACK]["rows"][fg.WORN][0]["order"], KEY[0])
+        found, alone = parts[ALONE]["rows"][fg.WORN][0], self.rows(le.stunning_cases(fewer, STUN), key)[1]
+        self.assertEqual(found["order"], key[0])
+        self.assertAlmostEqual(found["cost"], sum(alone["cost"]) / len(alone["cost"]))
 
     def test_between_two_settings_a_size_can_come_or_go(self):
         """Four more enemies leave no pull with two to four."""

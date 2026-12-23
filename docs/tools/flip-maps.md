@@ -5,7 +5,7 @@
 This report shows how far each assumption behind the installed advice can move before the advice changes.
 It covers the aura and the ability order of each pull size, the seal before a trash pull, the seal before
 a boss, and the best item of three slots against the one you wear. Run it on the desktop. The 339 pulls of the
-level 54 history take 14 minutes on eight workers.
+level 54 history take 18 minutes on eight workers.
 
 ```powershell
 C:\CharacterExport\.venv\Scripts\python.exe -m tools.flip_maps --inputs C:\CharacterExport\inputs\auto --workers 8 --html inputs\local-comparisons\flip-maps\maps.html --out inputs\local-comparisons\flip-maps\maps.md --json inputs\local-comparisons\flip-maps\maps.json
@@ -105,7 +105,9 @@ changes in some of the redraws at today's value says so beside its lead.
 
 The intervals leave out which pulls happened to be recorded, and that error can be larger. Each section gives it for
 today's lead in survival where the trials measure it, which they do for the auras and the orders
-([sampling_errors.py](../../pipeline/sampling_errors.py)). For the seals it was measured once, on 22 December 2026.
+([sampling_errors.py](../../pipeline/sampling_errors.py)). That estimate counts copies of one recorded pull in several
+projected dungeons as separate pulls, so it can be too low. For the seals the error was measured once, on 22 December
+2026.
 Redrawing the 122 recorded pulls behind the 300 trash pulls of the level 54 history moved the flip of the seal by kill
 time between 24.5 and 34.4 s, and redrawing the rolls alone between 27.5 and 29.0 s. Seal of the Crusader won today in
 all the redrawn rolls and in 60% of the redrawn pulls.

@@ -162,6 +162,21 @@ class Pairing(unittest.TestCase):
         spread = [a - b for a, b in zip(*found.cost_draws)]
         self.assertAlmostEqual((sum(x * x for x in spread) / len(spread)) ** .5 / found.cost_se[0][1], 1, delta=.2)
 
+    def test_the_draws_move_the_damage_as_they_move_the_threat(self):
+        """With the damage in the place of the threat and mana worth nothing, both have the same errors."""
+        with sampling_errors.recording() as recorder:
+            sampling_errors.start_band(PACK)
+            le.measure(world().bands[PACK].cases, KEY, MANA_VALUE, 8, 0, paired=True)
+        sample = recorder.samples[0][1]
+        other = sampling_errors.Sample(0.)
+        for w, runs in sample.cases:
+            other.add(w, [(*r[:2], r[4], 0., *r[4:]) for r in runs])
+        for ours, theirs in zip(ft._dealt(sample), other.influence("value"), strict=True):
+            for a, b in zip(ours, theirs, strict=True):
+                self.assertAlmostEqual(a, b)
+        found = ft.play(world(), ft.Job("aura", PACK))
+        self.assertGreater(max(map(abs, found.dps_draws[0])), 0.)
+
     def test_a_change_that_changes_nothing_gives_the_same_trials(self):
         w = world()
         for kind in ("aura", "order"):

@@ -482,9 +482,10 @@ NOTES = (
     "the lead in 95% of these redraws. Where today's pick changes in more than 5% of them, the summary says how often "
     "it holds. The other errors shown are two standard errors of the rolls.",
     "Two other errors are not in these intervals. One is which pulls happened to be recorded: with others like them a "
-    "flip can move further than with other rolls. The installed choices don't allow for it either. The other is the "
-    "simulator's own error. What two options share of it cancels in a lead, and how much that is has not been "
-    "measured.",
+    "flip can move further than with other rolls. The installed choices don't allow for it either. Where a section "
+    "estimates it, copies of one recorded pull in several projected dungeons count as separate pulls, so the estimate "
+    "can be too low. The other is the simulator's own error. What two options share of it cancels in a lead, and how "
+    "much that is has not been measured.",
     "Where the number of enemies changes, each pull plays the order installed for its new size, as the addon shows it, "
     "and a boss pull keeps the boss order. An ability order is compared only within the size it is installed for.",
     "The recorded range holds the middle 80% of the recorded pulls, taken one by one. For how early the healer starts "

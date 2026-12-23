@@ -17,6 +17,8 @@
 
 ## 2026-12-22
 
+- `tools/flip_maps.py` shows how far each assumption behind the installed auras, ability orders, seals and best items
+  can move before another option wins, beside the range that your recorded pulls cover.
 - `tools/cooldown_planner.py` compares ways to spend each long cooldown and potion over whole dungeon visits. Over 8
   visits no rule for one cooldown beats the habit by the build's margins, so the advice stays. All of them together save
   4.0% of the survival cost.

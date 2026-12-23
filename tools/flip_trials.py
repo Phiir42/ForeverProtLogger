@@ -458,8 +458,10 @@ def _seal(world, band, cases, _counted, played):
 def _gear(world, band, cases, _counted, played):
     """One band's trials of the worn gear and of every item."""
     today = cases is world.gear.cases(band.name)
-    cases = _equipped(cases, played, {size: world.gear.cases(size)[0][1][0].spells for size in played})
-    return flip_gear.play(world.gear, band.name, _apart(cases, played), today)
+    # Events.run leaves out of an order what the first pull of the list can't cast, so all of them get its spells.
+    spells = {size: world.gear.cases(size)[0][1][0].spells for size in played}
+    sized = {size: _equipped(part, [size] * len(part), spells) for size, part in _apart(cases, played).items()}
+    return flip_gear.play(world.gear, band.name, sized, today)
 
 
 KINDS = {"aura": _aura, "seal": _seal, "order": _order, "gear": _gear}
