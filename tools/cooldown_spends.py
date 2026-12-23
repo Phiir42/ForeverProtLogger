@@ -23,12 +23,13 @@ HEALING_POTION, MANA_POTION, CLOUD = "Superior Healing Potion", "Superior Mana P
 # Rules are tried in this order: the installed ladder's (carried_runs.LADDER), then the uses it lacks.
 ORDER = (ps.BULWARK, ps.LAY_ON_HANDS, ps.DIVINE_SHIELD, ps.DIVINE_PROTECTION, ps.PROTECTION, HEALING_POTION,
          MANA_POTION, CLOUD)
+CLOUD_ITEM = 10455      # Chained Essence of Eranikus, the item that places the cloud
 # A planned use goes out within this many seconds of its time or not at all: one global cooldown, which is what can
 # hold it (a judgement).
 GRACE = 1.5
 # The shares of maximum health or mana, and the numbers of attackers, that a rule can use as its limit. No share
 # reaches 2, so that limit spends at once. The steps of a tenth are a judgement. They hold the installed ladder's three.
-SHARES = (2.0, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2)
+SHARES = (2.0, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1)
 COUNTS = (1, 2, 3, 4, 5, 6)
 
 
@@ -323,16 +324,19 @@ def carried(snapshot):
 
 
 def available(snapshot):
-    """{name: Spend}: the defensive spells of the snapshot's spellbook, the two potions of config/consumables.yaml, as
-    many as the bags hold, and the cloud of config/facts.yaml's item.chained_essence_cloud (140 Nature damage every
-    2 s for 20 s; the tooltip's cooldown is 10 minutes). The potions share one cooldown."""
+    """{name: Spend} of what the snapshot shows you have: the defensive spells of its spellbook, the two potions of
+    config/consumables.yaml, as many as its bags hold, and, with the trinket worn or in the bags, the cloud of
+    config/facts.yaml's item.chained_essence_cloud (140 Nature damage every 2 s for 20 s; the tooltip's cooldown is 10
+    minutes). The potions share one cooldown."""
     cooldowns, bags = tooltip_cooldowns(snapshot), carried(snapshot)
     out = {n: Spend(n, cooldown=cooldowns[n]) for n in ORDER if n in cooldowns}
     rows = {row["name"]: row for row in consumable_values.load_config()}
     for name, signal in ((HEALING_POTION, "health"), (MANA_POTION, "mana")):
-        out[name] = Spend(name, signal, rows[name]["cooldown"], bags.get(name, 0), rows[name]["group"],
-                          **rows[name]["effect"])
-    out[CLOUD] = Spend(CLOUD, "attackers", 600.0, key=CLOUD, tick=140.0, ticks=10, every=2.0)
+        if bags.get(name):
+            out[name] = Spend(name, signal, rows[name]["cooldown"], bags[name], rows[name]["group"], **rows[name]["effect"])
+    items = [*(snapshot.get("equipped") or ()), *((snapshot.get("bags") or {}).get("gear") or ())]
+    if any(item.get("item_id") == CLOUD_ITEM for item in items):
+        out[CLOUD] = Spend(CLOUD, "attackers", 600.0, key=CLOUD, tick=140.0, ticks=10, every=2.0)
     return out
 
 

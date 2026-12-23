@@ -35,6 +35,9 @@ SEEDS = 1_000_000
 # "On cooldown" spends as soon as the use is not mostly wasted. A potion waits until all of its restore fits. Lay on
 # Hands heals to full, so half of maximum health stands for that here (a judgement).
 HALF = 0.5
+# Calibrations that the pipeline reads from the checkout's own work folder, whatever --work says. Without one the model
+# uses its default.
+CALIBRATIONS = ("wisdom.json", "conditions-on-you.json")
 MEASURES = ("survival", "threat", "dealt", "taken", "healer", "turned", "deaths", "lowest", "seconds")
 
 
@@ -246,7 +249,7 @@ def evaluate(study, names, workers=1, say=lambda text: None):
         level=study.char["LEVEL"], trials=study.trials, seed=study.seed, fights=study.fights,
         visits=[_visit(study, v) for v in study.scored], trained=[_visit(study, u) for u in needed],
         accuracy=[accuracy[i] for i in range(len(study.scored))], cooldowns=cooldowns,
-        kits=_compared(study, None, wanted, played))
+        kits=_compared(study, None, wanted, played), missing=[n for n in cs.ORDER if n not in study.spends])
 
 
 def _visit(study, v):
@@ -261,23 +264,33 @@ def _visit(study, v):
 
 def _compared(study, name, wanted, played):
     """One cooldown, or the kits for None: for each way its means by visit, and against the habit the mean over visits
-    with its standard error (run_trials.paired, with visits in the place of trials)."""
+    with its standard error (run_trials.paired, with visits in the place of trials). One visit has no error and decides
+    nothing."""
     ways = list(dict.fromkeys(way for v in study.scored for (u, n, way) in wanted if (u, n) == (v, name)))
     found = {way: [played[wanted[v, name, way]] if (v, name, way) in wanted else None for v in study.scored]
              for way in ways}
+
+    def totals(result):
+        """A visit's means with its uses of this cooldown, or of all for the kits."""
+        return {**result[0], "uses": sum(n for (used, _), n in result[2].items() if name in (None, used))}
     out = {}
     for way, results in found.items():
         # A visit without an earlier one has no fitted rule and leaves the comparison.
         both = [i for i, result in enumerate(results) if result]
-        rows = [dict(played={k: [found[k][i][0] for i in both] for k in {way, "habit", "never"} & set(ways)})]
+        rows = [dict(played={k: [totals(found[k][i]) for i in both] for k in {way, "habit", "never"} & set(ways)})]
         uses = Counter()
         for i in both:
             uses.update(results[i][2])
+
+        def change(measure):
+            mean, error = run_trials.paired(rows, [1.0], way, "habit", measure)
+            return mean, error if len(both) > 1 else None
+
+        def beats(one, other):
+            return way != "habit" and len(both) > 1 and run_trials.verdict(rows, [1.0], one, other)[0]
         out[way] = dict(
-            visits=len(both), by_visit=[result and result[0] for result in results],
-            change={m: run_trials.paired(rows, [1.0], way, "habit", m) for m in MEASURES},
-            better=way != "habit" and run_trials.verdict(rows, [1.0], way, "habit")[0],
-            worse=way != "habit" and run_trials.verdict(rows, [1.0], "habit", way)[0],
+            visits=len(both), by_visit=[result and totals(result) for result in results],
+            change={m: change(m) for m in (*MEASURES, "uses")}, better=beats(way, "habit"), worse=beats("habit", way),
             uses=[[*key, n] for key, n in sorted(uses.items())],
             dice=[_dice_error(result[1], found["habit"][i][1]) if result else None for i, result in enumerate(results)])
         if "never" in ways:
@@ -359,10 +372,14 @@ def main(argv=None):
         visits, template = read(str(args.work), str(sv), args.workers, args.log)
         say(f"read {len(visits)} visits in {time.perf_counter() - began:.0f} s")
         spends = cs.available(template.base.snap)
+        names = [n for n in cs.ORDER if n in spends and n in (args.only or cs.ORDER)]
+        if not names:
+            raise fpl_common.Stop(f"the newest snapshot does not show {' or '.join(args.only or cs.ORDER)}")
         orders = run_trials.installed(carried_runs.rotation_input(args.work))
         study = study_of(visits, spends, orders, template.base.char, args.trials, last=args.last, seed=args.seed,
                          fights=args.fights)
-        doc = evaluate(study, [n for n in cs.ORDER if n in spends and n in (args.only or cs.ORDER)], args.workers, say)
+        doc = evaluate(study, names, args.workers, say)
+        doc["uncalibrated"] = [n for n in CALIBRATIONS if not (run_predictions.WORK / n).is_file()]
         text = cooldown_report.report(doc)
         if args.json:
             write_atomic(args.json, json.dumps(doc, allow_nan=False, indent=1) + "\n")

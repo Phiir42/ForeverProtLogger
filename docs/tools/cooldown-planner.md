@@ -2,8 +2,9 @@
 
 `tools/cooldown_planner.py` plays your recorded dungeon visits on the event simulator and compares ways to spend each
 long cooldown you have now. It covers Templar's Bulwark, Lay on Hands, Divine Shield, Divine Protection, Blessing of
-Protection on yourself, a Superior Healing Potion, a Superior Mana Potion and the cloud of Chained Essence of Eranikus.
-It writes a report and changes no advice or scores.
+Protection on yourself, a Superior Healing Potion, a Superior Mana Potion and the cloud of Chained Essence of Eranikus,
+as far as the newest snapshot shows them in your spellbook, your bags or on you. It writes a report and changes no advice
+or scores.
 
 Run it on the desktop from the checkout root.
 
@@ -14,7 +15,8 @@ Run it on the desktop from the checkout root.
 It reads the newest export whose snapshot is whole, the save, `dungeon-history.json`, `RotationData.lua` and the combat
 log of every session in the history. `--work` names the folder with the first four (default `inputs\auto`) and `--sv` the
 save (default the copy in that folder's `save-copy`, else the game's). `--log` reads one combat log alone and can be
-repeated.
+repeated. The calibrations `wisdom.json` and `conditions-on-you.json` come from the `inputs\auto` of the checkout you
+run it in, whatever `--work` says. The report says when they are missing there.
 
 `--trials` sets how often each visit is played with each rule (default 16) and `--seed` the first dice. `--last 2` tries the
 rules on the two newest visits. `--only "Lay on Hands"` compares one cooldown and can be repeated. `--fights` is described
@@ -23,9 +25,9 @@ at most 8). The report prints unless you give `--out`, and `--json` also writes 
 
 ## What it compares
 
-One cooldown at a time follows another rule while the rest follow the habit. The habit is what Chris does now:
+One cooldown at a time follows another rule while the rest follow the habit. The habit is how the logs show you play:
 Templar's Bulwark at its cue on any pull, Lay on Hands and Divine Shield at their cues on boss pulls, the cloud at the
-first contact with a boss and nothing else. The source of each part is in `cooldown_spends.habit`.
+first contact with a boss and nothing else. The evidence for each part is in `cooldown_spends.habit`.
 
 | Way | When it spends |
 |---|---|
@@ -39,8 +41,8 @@ first contact with a boss and nothing else. The source of each part is in `coold
 | route known | at one limit for each pull, planned on this very visit but on other dice |
 | hindsight | at the best moments of each trial, dice included |
 
-The last two are ceilings. Nobody has them in play. The route shows how much of the hindsight is knowledge of the dungeon
-and how much is luck.
+Nobody can play the last two. Hindsight is the ceiling, taken over the moments that a limit can pick. The route shows how
+much of it is knowledge of the dungeon and how much is luck.
 
 ## What a rule may read
 
@@ -88,14 +90,16 @@ are added up, and when the visit is played in full.
 
 ## Reading the report
 
-Survival cost is in pools of the group healer's mana (`survival_cost.py`): the healer's work, your lowest health, the
-damage the rest of the group takes, and two pools for a death. Every change is a mean per visit against the habit with
-two standard errors over the visits. It leaves out the simulator's own error, which the section on the replay against the
-logs shows for the casts that were really made.
+Visits carry the UTC date of their first pull, as the exports do. Survival cost is in pools of the group healer's mana
+(`survival_cost.py`): the healer's work, your lowest health, the damage the rest of the group takes, and two pools for a
+death. Every change is a mean per visit against the habit with two standard errors over the visits. It leaves out the
+simulator's own error, which the section on the replay against the logs shows for the casts that were really made.
 
 "Of hindsight" is the share of what the best uses in hindsight save over never using the cooldown. The verdict follows
 `run_trials.verdict`: a way is better when its survival cost is lower by more than two standard errors, or when survival
-ties and its threat is higher by more than two.
+ties and its threat is higher by more than two. Over eight visits a way with no effect passes two standard errors about
+one time in twelve (Student's t with 7 degrees of freedom), and the report makes more than fifty such comparisons. Trust
+a verdict more when related ways agree with it.
 
 The table of uses per pull has the bands of `USE_POLICY` in `model/item_effects.py`, which values trinkets with a long
 cooldown.

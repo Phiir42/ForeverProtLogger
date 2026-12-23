@@ -7,7 +7,7 @@ from tools import cooldown_spends as cs, cooldown_visits as cv
 
 # What each way does. The report lists the ways in this order.
 WAYS = {
-    "habit": "what Chris does now",
+    "habit": "how you play now",
     "never": "not used",
     "bosses only": "at its cue on boss pulls, or on cooldown there when it has no cue",
     "cue": "the installed emergency cue on every pull. Blessing of Protection has none in game and uses the 15% limit of "
@@ -20,7 +20,7 @@ WAYS = {
     "hindsight": "the best uses of each trial, dice included",
 }
 KITS = {
-    "habit": "what Chris does now",
+    "habit": "how you play now",
     "nothing": "no long cooldown at all",
     "every cue": "every installed emergency cue on every pull, without the cloud",
     "all fitted": "every cooldown at its fitted limits",
@@ -52,18 +52,19 @@ def number(value, places=2):
 
 
 def change(pair, places=2, scale=1.0):
-    """A mean change with two standard errors."""
+    """A mean change with two standard errors, which one visit lacks."""
     mean, error = pair
     if not mean and not error:
         return "0"
-    return f"{number(mean * scale, places)} ± {2 * error * abs(scale):,.{places}f}"
+    text = number(mean * scale, places)
+    return text if error is None else f"{text} ± {2 * error * abs(scale):,.{places}f}"
 
 
 def verdict(row, way):
     """What run_trials.verdict found, and whether survival or threat decided it."""
-    if way == "habit":
-        return "-"
     cost, error = row["change"]["survival"]
+    if way == "habit" or error is None:
+        return "-"
     if not (row["better"] or row["worse"]):
         return "no difference beyond the error"
     if abs(cost) > 2 * error:
@@ -80,8 +81,9 @@ def captured(ways, way):
     return ways[way]["saved"] / best
 
 
-def _share(value):
-    return "-" if value is None else f"{round(100 * value) + 0}%"
+def _share(value, places=0):
+    # Rounded first, and 0.0 added, so that a small negative share does not print as -0%.
+    return "-" if value is None else f"{round(100 * value, places) + 0.0:.{places}f}%"
 
 
 def _table(head, rows):
@@ -99,7 +101,7 @@ def _uses(row, name=None, on=None):
 
 def _ways_table(ways, labels, name=None):
     head = ["Way", "Survival cost saved", *(["Of hindsight"] if name else []), "Lowest health", "Deaths", "Threat",
-            "Damage", "Uses", "On bosses", "Against the habit"]
+            "Damage", "Uses", "More uses", "On bosses", "Against the habit"]
     rows = []
     for way in labels:
         if way not in ways:
@@ -109,7 +111,8 @@ def _ways_table(ways, labels, name=None):
         share = captured(ways, way)
         rows.append([way, change(by["survival"], scale=-1), *([_share(share)] if name else []),
                      change(by["lowest"], 2, 100), change(by["deaths"]), change(by["threat"], 0), change(by["dealt"], 0),
-                     f"{_uses(row, name):.1f}", f"{_uses(row, name, 'boss'):.1f}", verdict(row, way)])
+                     f"{_uses(row, name):.1f}", change(by["uses"], 1), f"{_uses(row, name, 'boss'):.1f}",
+                     verdict(row, way)])
     return _table(head, rows)
 
 
@@ -146,7 +149,7 @@ def _answer(doc):
         cost = sum(v["survival"] for v in ways["habit"]["by_visit"] if v) / ways["habit"]["visits"]
         rule = (found["next"].get("fitted") or {})
         rows.append([name, found["signal"], limits_text(rule["limits"], found["signal"]) if rule else "-",
-                     change(row["change"]["survival"], scale=-1), f"{saved / cost:.1%}" if cost else "-",
+                     change(row["change"]["survival"], scale=-1), _share(saved / cost if cost else None, 1),
                      f"{_share(captured(ways, 'habit'))} to {_share(share)}", change(row["change"]["threat"], 0),
                      f"{_uses(ways['habit'], name):.1f} to {_uses(row, name):.1f}", verdict(row, "fitted")])
     if not rows:
@@ -157,10 +160,7 @@ def _answer(doc):
                        "Threat", "Uses", "Fitted rule against the habit"], rows)
 
 
-def _sample(doc):
-    kinds = Counter()
-    for visit in doc["visits"]:
-        kinds.update(visit["kinds"])
+def _sample(doc, kinds):
     pulls = sum(v["pulls"] for v in doc["visits"])
     n = len(doc["visits"])
     yield (f"{n} recorded visit{'s' if n > 1 else ''} near level {doc['level']} with a healer, {pulls} pulls, "
@@ -170,22 +170,28 @@ def _sample(doc):
            "it leaves out the simulator's own error.")
     yield ""
     if n == 1:
-        yield "One visit gives no error over visits, so a verdict here means nothing."
+        yield "One visit gives no error over visits, so there is no verdict."
         yield ""
     first = [v["name"] for v in doc["visits"] if not v["earlier"]]
     if first:
         yield (f"No earlier visit to learn from: {', '.join(first)}. The fitted rules leave "
                f"{'it' if len(first) == 1 else 'them'} out.")
         yield ""
-    return kinds
+    if doc["missing"]:
+        yield f"The newest snapshot does not show {', '.join(doc['missing'])}, so the report leaves it out."
+        yield ""
+    if doc.get("uncalibrated"):
+        yield (f"The checkout's `inputs/auto` lacks {' and '.join(doc['uncalibrated'])}, so the simulator used the model's "
+               "defaults instead of your measured values.")
+        yield ""
 
 
 def _accuracy(doc):
     yield "## The replay against the logs"
     yield ""
-    yield ("The same carried replay with the casts Chris made, against what the logs show. Lowest health is the mean over "
-           "the pulls whose log gives it, with the mean absolute error of a pull. The last columns count pulls that fell "
-           "under each share of maximum health, simulated and logged.")
+    yield ("The same carried replay with the casts you made, against what the logs show. Lowest health is the mean over the "
+           "pulls whose log gives it, with the mean absolute error of a pull. The last columns count pulls that fell under "
+           "each share of maximum health, simulated and logged.")
     yield ""
     total = Counter()
     rows = []
@@ -249,15 +255,10 @@ def _cooldown(name, found, doc, kinds):
 
 
 def report(doc):
-    lines = ["# When to spend each long cooldown", ""]
-    sample = _sample(doc)
-    while True:
-        try:
-            lines.append(next(sample))
-        except StopIteration as done:
-            kinds = done.value
-            break
-    lines += _answer(doc)
+    kinds = Counter()
+    for visit in doc["visits"]:
+        kinds.update(visit["kinds"])
+    lines = ["# When to spend each long cooldown", "", *_sample(doc, kinds), *_answer(doc)]
     lines += ["## Whole kits", ""]
     lines += [f"- {kit}: {what}" for kit, what in KITS.items()]
     lines += ["", *_ways_table(doc["kits"]["ways"], KITS)]

@@ -136,6 +136,9 @@ class Evaluation(unittest.TestCase):
                 costs = [sum(o.cost for o in cs.play(seen, ORDERS, rules, SPENDS, k, cp.SEEDS * v)) for k in range(2)]
                 self.assertAlmostEqual(ways[way]["by_visit"][i]["survival"], sum(costs) / 2)
         saved = [b["survival"] - a["survival"] for a, b in zip(ways["never"]["by_visit"], ways["habit"]["by_visit"])]
+        used = [row["uses"] for row in ways["habit"]["by_visit"]]
+        self.assertGreater(sum(used), 0)
+        self.assertAlmostEqual(ways["never"]["change"]["uses"][0], -sum(used) / 2)
         mean, error = ways["never"]["change"]["survival"]
         self.assertAlmostEqual(mean, -sum(saved) / 2)
         self.assertAlmostEqual(error, abs(saved[0] - saved[1]) / 2)
@@ -162,14 +165,18 @@ class Evaluation(unittest.TestCase):
             for way in ("habit", "never", "on cooldown", "fitted", "route known", "hindsight"):
                 self.assertRegex(section, rf"\| {way} \| [+-]?\d")
             self.assertIn("| The next visit |", section)
-        self.assertRegex(text, r"\| nothing \| [+-].* \| 0\.0 \| 0\.0 \|")
+        self.assertRegex(text, r"\| nothing \| [+-].* \| 0\.0 \| -\d.* \| 0\.0 \|")
         self.assertNotIn("nan", text)
 
     def test_a_first_visit_says_that_there_is_nothing_to_learn_from(self):
         doc = cp.evaluate(study(recorded(1, *HARD), trials=1), NAMES[:1])
-        text = cr.report(doc)
+        self.assertEqual(doc["missing"], [])
+        text = cr.report({**doc, "missing": [cs.CLOUD]})
+        self.assertIn(f"The newest snapshot does not show {cs.CLOUD}, so the report leaves it out.", text)
         self.assertIn("No scored visit has an earlier visit to learn from", text)
-        self.assertIn("One visit gives no error over visits", text)
+        self.assertIn("One visit gives no error over visits, so there is no verdict.", text)
+        for word in ("±", "better survival", "worse survival"):
+            self.assertNotIn(word, text.split("## Whole kits")[1])
         self.assertNotIn("fitted", doc["cooldowns"][ps.BULWARK]["ways"])
         self.assertIn("| hindsight |", text)
 

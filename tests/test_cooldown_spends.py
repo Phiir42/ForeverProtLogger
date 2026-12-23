@@ -22,7 +22,8 @@ SNAPSHOT = dict(
     spellbook=dict(spells=[dict(name=n, tooltip=[dict(l=n), dict(l="Instant", r=f"{s.cooldown / 60:g} min cooldown")])
                            for n, s in DEFENSIVE.items()]),
     bags=dict(consumables=[dict(name=cs.HEALING_POTION, count=3), dict(name=cs.HEALING_POTION, count=2),
-                           dict(name=cs.MANA_POTION, count=5)]))
+                           dict(name=cs.MANA_POTION, count=5)]),
+    equipped=[dict(item_id=cs.CLOUD_ITEM)])
 SPENDS = cs.available(SNAPSHOT)
 HEALER = Healer(start_deficit=(0.2, 0.5), size=(0.2, 0.3), heal_mana=0.1)
 
@@ -274,9 +275,8 @@ class Kit(unittest.TestCase):
                           cs.CLOUD: 600.0})
         self.assertEqual((SPENDS[cs.HEALING_POTION].stock, SPENDS[cs.MANA_POTION].stock), (5, 5))
         self.assertEqual((SPENDS[cs.HEALING_POTION].heal, SPENDS[cs.MANA_POTION].mana), (1000, 1200))
-        empty = cs.available({})
-        self.assertEqual(set(empty), {cs.HEALING_POTION, cs.MANA_POTION, cs.CLOUD})
-        self.assertEqual(empty[cs.HEALING_POTION].stock, 0)
+        self.assertEqual(cs.available({}), {})
+        self.assertEqual(list(cs.available(dict(bags=dict(gear=[dict(item_id=cs.CLOUD_ITEM)])))), [cs.CLOUD])
 
     def test_the_answer_uses_todays_cooldowns(self):
         spends = {ps.DIVINE_SHIELD: cs.Spend(ps.DIVINE_SHIELD, cooldown=33.0)}
