@@ -16,12 +16,13 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
+from pipeline import locations
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "boss_spells.json"
-SCAN = ROOT / "inputs" / "auto" / "boss-spell-scan.json"  # boss_spell_scan.py writes it
+SCAN = locations.WORK / "boss-spell-scan.json"  # boss_spell_scan.py writes it
 # The catalog with the newest logs applied, written by the background refresh (boss_spell_model.refresh()).
-AUTO = ROOT / "inputs" / "auto" / "boss-spells.json"
+AUTO = locations.WORK / "boss-spells.json"
 # Spell effects (1.12 Spell.dbc Effect column) that deal damage, and the aura types (EffectApplyAuraName).
 SCHOOL_DAMAGE, HEALTH_LEECH, APPLY_AURA, TRIGGER_SPELL = 2, 9, 6, 64
 WEAPON_FLAT = {17, 58, 121}  # weapon damage plus a bonus

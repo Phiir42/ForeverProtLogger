@@ -3,7 +3,9 @@ read for encounter_scores.error_table."""
 import json
 from pathlib import Path
 
-MEASURED_ERRORS = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "weight-errors.json"
+from pipeline import locations
+
+MEASURED_ERRORS = locations.WORK / "weight-errors.json"
 # A stat measured on this many band samples or more replaces encounter_scores.WEIGHT_ERROR's figure; a judgement on
 # the spread of the error with few samples.
 MEASURED_MIN_SAMPLES = 20

@@ -38,6 +38,7 @@ import json
 from pathlib import Path
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline import fpl_common
 from pipeline import fpl_sv
 from model import model_modes
@@ -54,9 +55,9 @@ def main():
     parser.add_argument("--template", type=Path, help="An export whose snapshot is whole (log_sheet_replays)")
     parser.add_argument("--sv", type=Path, help="SavedVariables holding the template's snapshot")
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
-    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
-    parser.add_argument("--scan", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/enemy-scan.json")
-    parser.add_argument("--boss-scan", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/boss-spell-scan.json",
+    parser.add_argument("--history", type=Path, default=locations.WORK / "dungeon-history.json")
+    parser.add_argument("--scan", type=Path, default=locations.WORK / "enemy-scan.json")
+    parser.add_argument("--boss-scan", type=Path, default=locations.WORK / "boss-spell-scan.json",
                         help="Creature spell scan (boss_spell_logs.scan); the projected bosses see only its logs "
                              "from before the run. Without the file they use the installed catalog")
     parser.add_argument("--runs", type=int, default=20, help="Trials per pull and way of playing")

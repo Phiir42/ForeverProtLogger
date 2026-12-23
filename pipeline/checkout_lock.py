@@ -8,10 +8,14 @@ fpl_refresh.py starts no new build while it is (builds_held), so the update gets
 from collections.abc import Iterator
 from contextlib import contextmanager
 import errno
+import os
 from pathlib import Path
 import sys
 import time
 
+from pipeline import locations
+
+PULSE = "watcher-pulse"
 HOLD_FILE = "update-waiting"
 HOLD_S = 600        # an update-waiting file older than this is ignored: the service that wrote it has stopped
 
@@ -39,6 +43,30 @@ def checkout_lock(folder: str | Path) -> Iterator[None]:
                 raise
             raise RefreshBusy("Another refresh is running in this checkout.") from exc
         yield
+
+
+@contextmanager
+def build_lock(folder: str | Path) -> Iterator[None]:
+    """checkout_lock for a table build. RefreshBusy also when another installed version publishes now
+    (locations.publisher), so a watcher left over from one builds nothing."""
+    with checkout_lock(folder):
+        if not locations.publisher():
+            raise RefreshBusy("Another installed version builds the tables.")
+        yield
+
+
+def pulse(folder: str | Path) -> None:
+    """The watcher completed a pass of its loop: add a byte to watcher-pulse. version_service.Watcher.trial empties the
+    file and counts the bytes; later passes only change the file's time, which Watcher.hangs reads."""
+    path = Path(folder) / PULSE
+    try:
+        if path.exists() and path.stat().st_size >= 100:
+            os.utime(path)
+        else:
+            with path.open("ab") as out:
+                out.write(b".")
+    except OSError:
+        pass
 
 
 def hold_builds(folder: str | Path) -> None:

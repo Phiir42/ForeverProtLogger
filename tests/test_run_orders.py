@@ -1,6 +1,7 @@
 """Advice orders over whole runs (pipeline/run_orders.py) and the log talents in replayed sheets
 (recorded_encounters.with_log_talents)."""
 import json
+import os
 import tempfile
 import unittest
 from collections import Counter
@@ -155,6 +156,22 @@ class Choice(unittest.TestCase):
                 patch("pipeline.run_predictions.template", return_value=(template, None)), \
                 patch.object(ro.rx, "history", return_value={"old": dict(rows=[dict(level=20)])}):
             self.assertEqual(ro.auto(Path(tmp), sv=Path(tmp) / "sv.lua"), "No near dungeon run in the history.")
+
+    def test_the_code_of_two_folders_with_other_file_times_has_one_digest(self):
+        """Each installed version of the code is a new clone, so its files have new times."""
+        found = []
+        for n in range(2):
+            with tempfile.TemporaryDirectory() as tmp:
+                for name in ("pipeline/requirements.txt", "model/a.txt", "config/b.txt", "pipeline/c.py"):
+                    path = Path(tmp, name)
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_text(name, encoding="utf-8")
+                    os.utime(path, (n, n))
+                with patch.object(ro, "ROOT", Path(tmp)):
+                    files = ro.code_files()
+                    self.assertEqual(len(files), 4)
+                    found.append(ro.digest(files, {}))
+        self.assertEqual(*found)
 
     def test_digest_changes_with_a_log_size_and_the_extra_key(self):
         with tempfile.TemporaryDirectory() as tmp:

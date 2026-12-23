@@ -22,6 +22,7 @@ import sys
 
 if not __package__:  # run as a file (python pipeline/x.py): put the checkout root on the import path
     import _paths  # noqa: F401
+from pipeline import locations
 from pipeline.combatant_info import attach_combatants, format_encounters
 from pipeline.combat_summary import summarize
 from pipeline.combatlog_lines import read_constants
@@ -124,7 +125,7 @@ def main(argv=None):
         print(json.dumps(summarize(sel, consts), indent=1, default=str))
 
     if not args.no_write:
-        out = args.out or os.path.join(REPO, consts["paths"]["inputs_dir"],
+        out = args.out or os.path.join(locations.HOME, consts["paths"]["inputs_dir"],
                                        "pulls_" + os.path.splitext(os.path.basename(args.log[0]))[0] + ".json")
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         doc = dict(schema_version=SCHEMA_VERSION, generated=dt.datetime.now().isoformat(timespec="seconds"),

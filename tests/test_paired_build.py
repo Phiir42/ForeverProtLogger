@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from private_home import setUpModule  # noqa: F401
 from pipeline import history_files, paired_build as pair
 
 HISTORY = b'{"version": 3, "guid": "me", "sessions": {"built": {}}}'

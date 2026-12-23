@@ -45,12 +45,13 @@ class Lock(Folder):
     def test_loaded_publication_modules_trigger_restart(self):
         from pipeline import fpl_service
 
-        self.assertFalse({"pipeline/ownership.py", "pipeline/locations.py"} - fpl_service.SERVICE_CODE)
+        loaded = {"pipeline/" + name + ".py" for name in ("ownership", "locations", "version_marks", "destinations")}
+        self.assertFalse(loaded - fpl_service.SERVICE_CODE)
 
     def test_publication_metadata_never_enters_a_build_manifest(self):
         from pipeline.step_trace import Trace
 
-        with self.local():
+        with self.local(code=locations.CODE):
             trace = Trace(str(self.tmp / "manifest"))
             for name in (locations.PUBLISHER, locations.STOPPED, ownership.LOCK):
                 path = self.work / name

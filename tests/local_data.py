@@ -8,8 +8,10 @@ file holds slimmed skips and says so.
 import os
 from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PINNED = os.path.join(ROOT, "inputs", "sv-pinned", "ForeverProtLogger.lua")
+import checkout_paths  # noqa: F401
+from pipeline import locations
+
+PINNED = str(locations.INPUTS / "sv-pinned" / "ForeverProtLogger.lua")
 
 
 def saved_variables(consts):
@@ -34,7 +36,7 @@ def matching_save(paths, snapshots, guid, load):
 def recording_paths(consts):
     """Try the normal test file first, then local SavedVariables backups in a stable order."""
     yield Path(saved_variables(consts))
-    yield from sorted((Path(ROOT) / "inputs" / "sv-backup").glob("ForeverProtLogger*.lua"))
+    yield from sorted((locations.INPUTS / "sv-backup").glob("ForeverProtLogger*.lua"))
 
 
 def slimmed(db, ids):

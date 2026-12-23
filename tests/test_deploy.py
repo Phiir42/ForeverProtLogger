@@ -1,4 +1,5 @@
 """tools/deploy.ps1 and the key bindings (addon/ForeverProtLogger/Bindings.xml)."""
+import json
 import shutil
 import subprocess
 import tempfile
@@ -7,24 +8,47 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from harness import ADDON_DIR, Game
+from private_home import addon_checkout
 
-ROOT = Path(__file__).resolve().parent.parent
 BINDINGS = Path(ADDON_DIR) / "Bindings.xml"
 
 
+# Use the service's process options so a restricted default cannot hide a refusal by deploy.ps1.
+SHELL = [shutil.which("pwsh") or shutil.which("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass"]
+
+
+@unittest.skipUnless(SHELL[0], "needs PowerShell")
 class Deploy(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
+    """These run before each update, in the checkout or version that is being updated. The script runs from a checkout of
+    its own, so that they don't depend on which installation the real one belongs to."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo, self.env = addon_checkout(Path(folder.name))
+
+    def test_damaged_trial_bounds_do_not_allow_deployment(self):
+        self.env["PSExecutionPolicyPreference"] = "Restricted"
+        dest = self.repo.parent / "outside"
+        record = self.repo / "inputs" / "auto" / "installation.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"addon": str(dest), "within": []}))
+        result = subprocess.run([*SHELL, "-File", str(self.repo / "tools" / "deploy.ps1"),
+                                 "-Destination", str(dest)], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("trial folder", result.stderr)
+        self.assertFalse(dest.exists())
+
     def test_copies_every_toc_file_and_the_bindings(self):
-        shell = shutil.which("pwsh") or shutil.which("powershell")
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "ForeverProtLogger"
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "tools" / "deploy.ps1"),
+            subprocess.run([*SHELL, "-File",
+                            str(self.repo / "tools" / "deploy.ps1"),
                             "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing),
                             "-AdviceData", str(missing)],
-                           capture_output=True, check=True)
+                           capture_output=True, check=True, env=self.env)
             toc = (Path(ADDON_DIR) / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
             listed = [line for line in toc if line and not line.startswith("#")]
             for name in listed + ["Bindings.xml"]:
@@ -40,19 +64,31 @@ class Deploy(unittest.TestCase):
             for name in ("RunReviewData.lua", "ServiceHealthData.lua"):
                 self.assertTrue((dest / name).read_text(encoding="utf-8").startswith("--"), name)
             # a second deploy over the installed addon, without new tables, keeps them listed and leaves no staging
-            subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "tools" / "deploy.ps1"), "-Destination", str(dest),
-                            "-ScoreData", str(missing)], capture_output=True, check=True)
+            subprocess.run([*SHELL, "-File",
+                            str(self.repo / "tools" / "deploy.ps1"), "-Destination", str(dest),
+                            "-ScoreData", str(missing)], capture_output=True, check=True, env=self.env)
             self.assertEqual((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()[-5:], tables)
-            self.assertFalse((dest / ".deploy-staging").exists())
+            self.assertEqual(list(dest.glob(".deploy-staging*")), [])
             # the installed .toc names the checkout's commit right after the version, once after two deploys
-            commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True,
+            commit = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--short=12", "HEAD"], capture_output=True,
                                     text=True, check=True).stdout.strip()
             lines = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
             builds = [line for line in lines if line.startswith("## X-Build:")]
             self.assertEqual(len(builds), 1, builds)
             self.assertRegex(builds[0], rf"^## X-Build: {commit}(-modified)?$")
             self.assertTrue(lines[lines.index(builds[0]) - 1].startswith("## Version:"))
+
+
+    def test_the_staging_folder_of_another_run_stays_until_that_run_has_ended(self):
+        """Windows can fail to say whether a process runs. No process has the number 99999999."""
+        dest = self.repo.parent / "ForeverProtLogger"
+        other = dest / ".deploy-staging-99999999"
+        other.mkdir(parents=True)
+        for answer, stays in (("function Get-Process { throw 'no answer' }; ", True), ("", False)):
+            subprocess.run([*SHELL, "-Command",
+                            f"{answer}& '{self.repo / 'tools' / 'deploy.ps1'}' -Destination '{dest}'"],
+                           capture_output=True, check=True, env=self.env)
+            self.assertEqual([p.name for p in dest.glob(".deploy-staging*")], [other.name] * stays)
 
 
 class Bindings(unittest.TestCase):

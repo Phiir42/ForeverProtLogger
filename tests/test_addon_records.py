@@ -5,15 +5,20 @@ Run from the repository root:
     .venv\\Scripts\\python -m unittest discover -s tests -v
 """
 
+import json
 import os
+from pathlib import Path
 import re
+import tempfile
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(_HERE, "harness.py")):
     _HERE = os.path.join(os.getcwd(), "tests")
 
+import checkout_paths  # noqa: F401
 from harness import Game
+from pipeline import history_files, history_readers, snapshot_archive
 
 # FPL_ADDON_FILE=<path> runs these tests against another copy of the addon (one .lua file),
 # for example the previous release, to check that a test catches what it was written for.
@@ -150,6 +155,23 @@ class TextArchive(unittest.TestCase):
         hs = [e for e in texts["spell"].values() if e.get("name") == "Holy Shield"]
         self.assertTrue(hs and hs[0]["lines"], "Holy Shield tooltip archived")
         self.assertTrue(texts["talent"] and texts["aura"])
+
+    def test_what_the_addon_writes_can_be_taken_back_from_a_kept_archive(self):
+        """pipeline/history_recover.py takes only entries that history_readers.py accepts, whose shapes stand in Python."""
+        g = game().login(advance=12)
+        g.slash("/fpl snapshot force")
+        with tempfile.TemporaryDirectory() as folder:
+            save = Path(folder, "ForeverProtLogger.lua")
+            save.write_text(g.save_sv(), encoding="utf-8")
+            snapshot_archive.load(str(save))
+            texts, snaps = (history_files.load(Path(folder, f"{name}-archive.json.xz"))["value"] for name in ("text", "snapshot"))
+        self.assertEqual([len(snaps), *map(bool, texts.values())], [2, True, True, True, True])
+        for kind, entries in texts.items():
+            refused = [entry for key, entry in entries.items()
+                       if not history_readers.usable("save-copy/text-archive.json.xz", "value", (kind, key), entry)]
+            self.assertEqual(refused, [], kind)
+        for snap in snaps:
+            self.assertTrue(history_readers.usable("save-copy/snapshot-archive.json.xz", "value", (json.dumps(snap["id"]),), snap))
 
     def test_snapshots_newer_than_the_installed_scores_stay_whole(self):
         # Gear scores built from snapshot 2 mean the PC archived snapshots 1 and 2 whole: only those slim.

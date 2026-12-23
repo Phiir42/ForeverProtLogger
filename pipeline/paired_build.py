@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline import build_revision, fpl_logs, history_files, table_install
-from pipeline.generated import write_atomic
+from pipeline import build_revision, destinations, fpl_logs, history_files, locations, ownership, table_install
+from pipeline.generated import replace, write_atomic
 
 
 def canonical(data):
@@ -47,12 +47,13 @@ class Exchange:
             old = self.read(name).get("files", {})
         except FileNotFoundError:
             old = {}
-        write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
         keep = {self.path(item) for item in data.get("files", {}).values()}
-        for item in old.values():
-            path = self.path(item)
-            if path not in keep:
-                path.unlink(missing_ok=True)
+        with ownership.owned():
+            write_atomic(self.root / (name + ".json"), json.dumps([self.sign(name, data), data]))
+            for item in old.values():
+                path = self.path(item)
+                if path not in keep:
+                    path.unlink(missing_ok=True)
 
     def read(self, name):
         signature, data = json.loads((self.root / (name + ".json")).read_text(encoding="utf-8"))
@@ -96,7 +97,8 @@ class Exchange:
             item = dict(sha=checksum.hexdigest(), size=version[1], time=version[0], group=group)
             target = self.path(item)
             if not target.exists():
-                os.replace(part, target)
+                with ownership.owned():
+                    os.replace(part, target)
         self.cache[source, group] = (version, item)
         return item
 
@@ -115,7 +117,7 @@ class Exchange:
             if part.stat().st_size != item["size"] or digest(part) != item["sha"]:
                 raise ValueError("Incomplete transfer")
             os.utime(part, ns=(item["time"], item["time"]))
-            os.replace(part, dest)
+            replace(part, dest)
 
 
 SAVE = "ForeverProtLogger.lua"
@@ -383,7 +385,7 @@ def stage(box, files, root):
     return work
 
 
-def checkout(root, sandbox):
+def checkout(code, sandbox):
     """Copy only the installed revision's build code, never executable files from the shared folder."""
     import zipfile
 
@@ -391,7 +393,7 @@ def checkout(root, sandbox):
     with tempfile.TemporaryDirectory(dir=sandbox) as temp:
         archive = Path(temp) / "source.zip"
         subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), "HEAD", "pipeline", "model",
-                        "config", "addon"], cwd=root, check=True, capture_output=True, stdin=subprocess.DEVNULL,
+                        "config", "addon"], cwd=code, check=True, capture_output=True, stdin=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         with zipfile.ZipFile(archive) as files:
             # Report deletions share a cache directory with the preceding revision.
@@ -401,7 +403,7 @@ def checkout(root, sandbox):
 
 
 def configure_paths(root, work):
-    # Some readers pass an explicit constants file and skip config/local.yaml.
+    # A reader given an explicit constants file skips config/local.yaml.
     import yaml
 
     constants = root / "config" / "constants.yaml"
@@ -437,7 +439,7 @@ def build_dir(root, request):
 def build(box, request, root, workers, verify):
     sandbox = build_dir(root, request)
     (sandbox / "job.txt").unlink(missing_ok=True)
-    checkout(root, sandbox)
+    checkout(locations.CODE, sandbox)     # root holds the data; the code that runs may be elsewhere
     work = stage(box, request["files"], sandbox)
     absorb_recovery(root, work)
     configure_paths(sandbox, work)
@@ -448,7 +450,7 @@ def build(box, request, root, workers, verify):
     verify()
     if request.get("reports_only"):
         # Only the report readers see this input. A full build must produce its own RotationData.lua.
-        os.replace(work / PRIOR, work / "RotationData.lua")
+        replace(work / PRIOR, work / "RotationData.lua")
         report(box, request, sandbox, workers, verify)
         write_atomic(sandbox / "job.txt", identity["job"])
         return
@@ -616,22 +618,30 @@ def builder_tick(box, identity, root, workers, verify):
     return "Build complete"
 
 
-def watch(config, interval, code_revision):
-    import time
-
-    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock
-
-    raw = config.read_bytes()
+def pairing(raw):
+    """The settings and key in settings.json's bytes. ValueError or KeyError when this PC can't use them."""
     settings = json.loads(raw)
     key = bytes.fromhex(settings["key"])
     if len(key) != 32:
         raise ValueError("Pairing requires a 32-byte key")
-    box = Exchange(Path(settings["folder"]), key)
     role = settings["role"]
     if role not in ("player", "builder") or settings["player"] == settings["builder"]:
         raise ValueError("Invalid paired roles")
     if settings[role].casefold() != os.environ["COMPUTERNAME"].casefold():
         raise ValueError("Wrong PC for this role")
+    return settings, key
+
+
+def watch(config, interval, code_revision):
+    import time
+
+    from pipeline.checkout_lock import RefreshBusy, builds_held, checkout_lock, pulse
+
+    raw = config.read_bytes()
+    settings, key = pairing(raw)
+    destinations.require(shared=settings["folder"])
+    box = Exchange(Path(settings["folder"]), key)
+    role = settings["role"]
     root = config.parents[2]
     work = root / "inputs" / "auto"
     status = work / "paired-status.txt"
@@ -640,12 +650,16 @@ def watch(config, interval, code_revision):
     while config.exists() and config.read_bytes() == raw:
         try:
             with checkout_lock(work):
+                if not locations.publisher():
+                    raise RefreshBusy("Another installed version runs the paired build")
                 code = code_revision()
                 if not code or builds_held(work):
                     raise RefreshBusy("Waiting for code update")
                 identity = dict(player=settings["player"], builder=settings["builder"], code=code)
 
                 def verify():
+                    locations.require_publisher()
+                    destinations.require(shared=settings["folder"])
                     if config.read_bytes() != raw or code_revision() != code or builds_held(work):
                         raise OSError("Pairing or build revision changed")
 
@@ -665,4 +679,5 @@ def watch(config, interval, code_revision):
             message = str(exc)
         if not status.exists() or status.read_text(encoding="utf-8") != message:
             write_atomic(status, message)
+        pulse(work)
         time.sleep(interval)
