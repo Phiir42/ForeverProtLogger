@@ -6,7 +6,7 @@
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import replace
-from itertools import product
+from itertools import groupby, product
 from math import isfinite
 from types import SimpleNamespace
 
@@ -86,6 +86,7 @@ class _Record:
         self.heals = defaultdict(list)
         self.samples = defaultdict(list)
         self.opening: dict[str, Unit] = {}
+        self.player_caps: dict[str, int] = {}
         self.mana: dict[str, tuple] = {}
         self.last_mana = {}
         self.low: dict[str, float] = {}
@@ -97,14 +98,22 @@ class _Record:
         player_markers: set[str] = set()
         self.off_tank = 0
         self.warnings: list[str] = []
-        self.changed_cap = self.clipped = self.external = False
-        for e, fury in events:
-            if e.ev in ("UNIT_DIED", "PARTY_KILL"):
-                if e.dst in self.party:
-                    player_markers.add(e.dst)
-                elif e.dst in self.enemies:
-                    self.deaths.add(e.dst)
-            self.collect(e, fury)
+        self.changed_enemy_cap = self.clipped = self.external = False
+        caps: dict[str, float] = {}
+        for when, group in groupby(events, key=lambda pair: pair[0].t):
+            self.player_caps.clear()
+            for e, fury in group:
+                if e.ev in ("UNIT_DIED", "PARTY_KILL"):
+                    if e.dst in self.party:
+                        player_markers.add(e.dst)
+                    elif e.dst in self.enemies:
+                        self.deaths.add(e.dst)
+                self.collect(e, fury)
+            # Use the final live reading at this timestamp, even if a buff changed twice.
+            for key, cap in self.player_caps.items():
+                if cap != caps.get(key, self.opening[key].cap):
+                    caps[key] = cap
+                    self.events.append(Action(round(when - pull["t_start"], 6), "max_hp", None, key, cap))
         # In the Maraudon fixture eight markers on one player across seven pulls have neither a
         # killing blow nor zero health. Preserve the measured minimum when neither confirms a death.
         self.deaths.update(k for k in player_markers if self.low.get(k) == 0)
@@ -160,8 +169,11 @@ class _Record:
                 if opening > 0:
                     self.clipped |= opening > cap
                     self.opening[key] = Unit(key, min(opening, cap), cap)
-            else:
-                self.changed_cap |= cap != self.opening[key].cap
+            elif key in self.enemies:
+                self.changed_enemy_cap |= cap != self.opening[key].cap
+            elif self.low[key] > 0 and key not in self.deaths:
+                # Buffs can drop on death. Their removal is not a change to replay on a survivor.
+                self.player_caps[key] = cap
         if key in self.party:
             value, pool = mana_reading(e, key)
             if value is not None and pool and isfinite(pool):
@@ -260,8 +272,8 @@ class _Record:
             return None
         if self.clipped:
             self.warnings.append("Opening health capped at the first recorded maximum.")
-        if self.changed_cap:
-            self.warnings.append("Maximum health changed. Estimates keep each first maximum.")
+        if self.changed_enemy_cap:
+            self.warnings.append("Enemy maximum health changed. Estimates keep the first maximum for each enemy.")
         if self.external:
             self.warnings.append("Some enemy damage has no party source. It adds no threat.")
         if any(e.rates and e.rates[0] != e.rates[1] for e in self.events):

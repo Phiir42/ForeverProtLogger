@@ -32,6 +32,7 @@ class Unit:
 class Action:
     """Pull seconds, kind, actors and HP before overkill or overheal. Rates are threat per effective HP
     with unknown Righteous Fury off and on. Omit for party defaults. A missing source is outside the roster.
+    A max_hp action carries the player's new maximum in HP, without a current health reading.
     """
     t: float
     kind: str
@@ -120,7 +121,7 @@ class _Battle:
         self.party = [p.key for p in fight.members]
         self.hp = {u.key: u.hp for u in (*fight.members, *fight.enemies)}
         self.cap = {u.key: u.cap for u in (*fight.members, *fight.enemies)}
-        self.low = self.hp.copy()
+        self.low = {u.key: u.hp / u.cap for u in fight.members}
         self.threat: dict[str, Counter[str]] = {u.key: Counter() for u in fight.enemies}
         self.active: dict[str, None] = {}  # First exchange order, including misses.
         self.target: dict[str, str] = {}
@@ -237,8 +238,8 @@ class _Battle:
         self.hp[dst] -= damage
         if dst in self.threat and not self.hp[dst]:
             self.kill_times[dst] = round(event.t, _PRECISION)
-        self.low[dst] = min(self.low[dst], self.hp[dst])
         if dst in self.party:
+            self.low[dst] = min(self.low[dst], self.hp[dst] / self.cap[dst])
             self.taken[dst] += damage
             if damage:
                 self.recent[dst].append((round(event.t, _PRECISION), damage))
@@ -290,7 +291,7 @@ class _Battle:
             return
         # One shared caster. Rank by projected missing fraction, then use roster order, tank first.
         # Keep heal sizes at the tank's reference HP even when a different player receives the cast.
-        reference = h.reference_hp or self.cap[self.tank]
+        reference = h.reference_hp or self.fight.members[0].cap
         risk = {key: self.projected(key, t, value) for key, value in missing.items()}
         patient = max(risk, key=risk.get)
         cost = round(h.heal_mana * self.fight.pool)
@@ -317,6 +318,15 @@ class _Battle:
                 self.schedule(Action(tick, "tick", src, patient, reference * h.hot / HOT_TICKS))
 
     def resolve(self, t, group):
+        # Preserving the tank's health fraction fit 321 Ogre Dominance increases and 32 larger
+        # changes (pull_replay.replay_health and pull_incoming._set_max_health). Applying it to
+        # teammates and applying the new maximum before simultaneous hits are judgements.
+        for e in group:
+            if e.kind == "max_hp" and self.hp[e.dst] > 0:
+                self.hp[e.dst] = self.hp[e.dst] * e.amount / self.cap[e.dst]
+                self.cap[e.dst] = e.amount
+        if all(e.kind == "max_hp" for e in group):
+            return  # A reading alone gives the healer no new decision.
         rescue = self.rescue_target() if self.policy.rescue else None
         attacks = [e for e in group if e.kind in ("swing", "spell", "extra")]
         # Same-time threat cannot explain the target of an incoming swing. Death can cancel
@@ -361,7 +371,7 @@ class _Battle:
 
     def result(self, status, seconds):
         names = labels(self.party, self.tank, self.fight.healer)
-        members = [dict(label=names[k], died=self.hp[k] == 0, low=self.low[k] / self.cap[k],
+        members = [dict(label=names[k], died=self.hp[k] == 0, low=self.low[k],
                         taken=self.taken[k], healed=self.healed[k], dealt=self.dealt[k]) for k in self.party]
         result = summary(members, len(self.kill_times), self.off_tank, self.clock.spent if self.clock else None)
         if self.clock:
