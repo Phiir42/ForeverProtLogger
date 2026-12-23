@@ -208,6 +208,15 @@ class Checks:
             out.append(row)
         return tuple(out)
 
+    def pooled(self):
+        """All the checks as one, as prepull_pick adds them up."""
+        total = sum(c["weight"] for c in self.checks)
+        blocks = {k: [sum(c["weight"] * x for c, x in zip(self.checks, column, strict=True)) / total
+                      for column in zip(*(c[k] for c in self.checks), strict=True)] for k in ("gains", "costs")}
+        fury, crusader = self.rows
+        return dict(blocks, fury=fury, crusader=crusader, weight=total, runs=self.runs,
+                    pulls=sum(c["pulls"] for c in self.checks))
+
     def drawn(self, draw):
         """This setting with one draw's errors: a band's blocks shift together by the error of their mean. Block k has
         the same weight in every band and at every setting, as prepull_pick adds the bands up block by block."""

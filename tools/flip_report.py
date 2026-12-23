@@ -469,6 +469,8 @@ NOTES = (
     "each flip. The 95% intervals come from drawing the trials' error again {draws} times. Where today's pick changes "
     "in more than 5% of these redraws, the summary says how often it holds. The intervals leave out the simulator's "
     "own error. What two options share of it cancels in a lead, and how much that is has not been measured.",
+    "Where the number of enemies changes, each pull plays the order installed for its new size, as the addon shows it, "
+    "and a boss pull keeps the boss order. An ability order is compared only within the size it is installed for.",
     "The recorded range holds the middle 80% of the recorded pulls, taken one by one. For how early the healer starts "
     "and the heal size it runs from the lowest to the highest median of the healers fitted from the logs. For procs it "
     "is the measured rate with two standard errors on each side. Today's value and a flip describe all pulls of the "

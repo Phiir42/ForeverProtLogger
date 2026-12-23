@@ -58,7 +58,7 @@ Everything else stays as recorded. Each change starts from the pulls the build p
 
 | Key | Setting | Tested |
 | --- | --- | --- |
-| `enemies` | Every pull has more or fewer enemies. An added one is a copy of one in the pull and the group kills both at the same time. A removed one takes its hits with it. The boss and the last enemy to die stay. | 4 fewer to 4 more |
+| `enemies` | Every pull has more or fewer enemies. An added one is a copy of one in the pull and the group kills both at the same time. A removed one takes its hits with it. The boss and the last enemy to die stay. A pull that comes to another size plays the order installed for that size. | 4 fewer to 4 more |
 | `swings` | Each enemy swings less often for as much more, or more often for less. Its damage per second stays. | 0.4 to 2.5 times the time between swings |
 | `damage` | Every swing, spell and other hit of the enemies is larger or smaller. | 0.4 to 2.5 times |
 | `seconds` | The enemies have more or less health. The group's damage per second and the enemies' hits per second stay. | 0.4 to 2.5 times the health |
@@ -66,6 +66,11 @@ Everything else stays as recorded. Each change starts from the pulls the build p
 | `heal size` | Every heal is larger or smaller for the same mana. | 0.4 to 2.5 times |
 | `healer` | Enemies attack the healer in every pull or never, or there is no healer. | the three settings |
 | `procs` | Worn procs with a measured rate go off more or less often. A chance from a tooltip stays. | never to 4 times |
+
+With five or more attackers the addon shows another order than with two to four. So with more or fewer enemies the
+aura, seal and item trials give each pull the order installed for its new size, and an item's value counts the pull
+among those of that size. A boss pull keeps the boss order, as in the build. The ability orders themselves are compared
+only within the size they are installed for: with 2 to 4 attackers no pull gets a fifth.
 
 For a choice on one pull size the tested values go on to the ends of the recorded range where the change can reach
 them. It can't always: every pull keeps at least one enemy, and the mean of all pulls together seldom gets as small

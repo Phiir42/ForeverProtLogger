@@ -21,7 +21,9 @@ from tools import flip_trials as ft
 from test_aura_comparison import KEY, cases
 
 MANA_VALUE = .5
-PACK = "2-4 attackers"
+ALONE, PACK, MANY = "1 attacker", "2-4 attackers", "5+ attackers"
+OTHER = (ps.JUDGE, ps.SHIELD, ps.GROUND, ps.FURY), True
+STUN = ps.Spell(cost=50, cooldown=60., stun_seconds=5.)
 
 
 def setUpModule():
@@ -175,6 +177,90 @@ class Pairing(unittest.TestCase):
                     for field, value in theirs.items():
                         if isinstance(value, float):
                             self.assertAlmostEqual(ours[field], value, places=6, msg=(a.key, x, field))
+
+
+class Sizes(unittest.TestCase):
+    """More or fewer enemies than recorded: each pull plays the installed order for its new number of them."""
+
+    def setUp(self):
+        full = recorded(6)
+        w = world(full, names=(ALONE, PACK, MANY, le.BOSS_BAND))
+        stun = le.with_justice(KEY[0], "first"), KEY[1]
+        pulls = {ALONE: (le.stunning_cases(full[:1], STUN), stun), PACK: (full[1:4], KEY), MANY: (full[4:], OTHER),
+                 le.BOSS_BAND: (full[:1], KEY)}
+        self.w = replace(w, bands={name: replace(w.bands[name], cases=cases, key=key)
+                                   for name, (cases, key) in pulls.items()})
+
+    def expected(self, x, sealed=None):
+        """[(weight, the changed pull, its order)] of the pulls recorded with 2 to 4 enemies."""
+        out = []
+        for weight, (sheet, enc, start) in self.w.assumption("enemies").apply(self.w.bands[PACK].cases, x):
+            band = self.w.bands[ALONE if len(enc.mobs) == 1 else PACK if len(enc.mobs) < 5 else MANY]
+            out.append((weight, (replace(sheet, spells={**sheet.spells, ps.JUSTICE: STUN}), enc, start), band.key))
+        return out
+
+    def test_each_pull_plays_the_order_of_its_new_size_with_each_aura(self):
+        """Two more enemies make 4, 5 and 6 of 2, 3 and 4, and four fewer leave one, which the order for one attacker
+        stuns. Every pull keeps its random rolls."""
+        runs = auras.BLOCK_RUNS
+        for x, orders in ((2., {KEY, OTHER}), (-4., {self.w.bands[ALONE].key})):
+            pulls = self.expected(x)
+            self.assertEqual({key for *_, key in pulls}, orders)
+            with mock.patch.object(auras, "MAX_RUNS", runs):
+                found = ft.play(self.w, ft.Job("aura", PACK, "enemies", x))
+            for row, effect in zip(found.rows, ((0, True), (500, False)), strict=True):
+                arm = auras.arm([(weight, case) for weight, case, _ in pulls], 0, *effect)
+                alone = [le.measure([pull], key, MANA_VALUE, runs, 232 * 5000 + i * runs)
+                         for i, (pull, (*_, key)) in enumerate(zip(arm, pulls, strict=True))]
+                total = sum(weight for weight, _ in arm)
+                seconds = sum(weight * r["seconds"] for (weight, _), r in zip(arm, alone, strict=True))
+                for field, over in (("survival", lambda r: 1.), ("taken", lambda r: 1.)):
+                    self.assertAlmostEqual(row[field], sum(
+                        weight * r[field] for (weight, _), r in zip(arm, alone, strict=True)) / total, msg=field)
+                for field in ("value", "dps"):
+                    self.assertAlmostEqual(row[field], sum(weight * r["seconds"] * r[field] for (weight, _), r in
+                                                           zip(arm, alone, strict=True)) / seconds, msg=field)
+
+    def test_each_pull_plays_the_order_of_its_new_size_with_each_seal(self):
+        for x in (2., -4., -1.):
+            pulls = self.expected(x)
+            found = ft.play(self.w, ft.Job("seal", PACK, "enemies", x))
+            total = sum(weight for weight, *_ in pulls)
+            self.assertAlmostEqual(found["weight"], total)
+            for k in range(le.HAMMER_BLOCKS):
+                gain = cost = 0.
+                for i, (weight, (sheet, enc, start), key) in enumerate(pulls):
+                    seed = 232 * 7000 + (k * len(pulls) + i) * le.HAMMER_RUNS
+                    fury, crusader = (le.measure([(1., (sheet, enc, replace(start, seal=seal)))], key, MANA_VALUE,
+                                                 le.HAMMER_RUNS, seed) for seal in (ps.FURY, ps.CRUSADER))
+                    net = [r["value"] * r["seconds"] for r in (fury, crusader)]
+                    gain += weight * (net[1] - net[0]) / total
+                    cost += weight * (crusader["survival"] - fury["survival"]) / total
+                self.assertAlmostEqual(found["gains"][k], gain, places=6)
+                self.assertAlmostEqual(found["costs"][k], cost)
+
+    def test_a_pull_that_a_setting_leaves_alone_keeps_its_order(self):
+        """The log holds pulls of the 2-4 band with a fifth enemy, and the build plays that band's order there."""
+        bands, pack = self.w.bands, self.w.bands[PACK].cases
+        five = [pack[0], self.w.bands[MANY].cases[0]]
+        self.assertEqual(ft.sizes(bands, PACK, five, five), [PACK, PACK])
+        more = self.w.assumption("enemies").apply(five, 1.)
+        self.assertEqual(ft.sizes(bands, PACK, more, five), [PACK, MANY])
+        self.assertEqual(ft.sizes({PACK: bands[PACK]}, PACK, more, five), [PACK, PACK])     # no order for five or more
+        self.assertEqual(ft.sizes(bands, le.BOSS_BAND, more, five), [le.BOSS_BAND] * 2)
+
+    def test_the_pulls_of_an_ability_order_keep_the_size_it_is_for(self):
+        """With five enemies the addon shows another order, so a flip there would say nothing about this one."""
+        def sizes(name, x, w=self.w):
+            return [len(enc.mobs) for _, (_, enc, _) in ft.applied(w, "order", name, "enemies", x)]
+        self.assertEqual([sizes(PACK, x) for x in (-4., -1., 0., 1., 4.)],
+                         [[2, 2, 2], [2, 2, 3], [2, 3, 4], [3, 4, 4], [4, 4, 4]])
+        self.assertEqual([sizes(MANY, x) for x in (-4., 2.)], [[5, 5], [7, 8]])
+        self.assertIsNone(ft.changed(self.w, "order", ALONE, "enemies", 2.))
+        self.assertIsNotNone(ft.changed(self.w, "aura", ALONE, "enemies", 2.))
+        self.assertEqual(sizes(le.BOSS_BAND, 2.), [3])
+        five = replace(self.w, bands={PACK: replace(self.w.bands[PACK], cases=self.w.bands[MANY].cases[:1])})
+        self.assertEqual([sizes(PACK, x, five) for x in (-2., 2.)], [[3], [5]])
 
 
 class Settings(unittest.TestCase):

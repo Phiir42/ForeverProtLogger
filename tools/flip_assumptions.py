@@ -27,9 +27,10 @@ FACTORS = (.4, .7, 1.5, 2.5)
 # Multiples of the missing health at which the healer starts. A judgement: the medians of the healers fitted from the
 # logs lie between 0.65 and 1 times the group healer's, and at 1.6 half of the heals wait for 60% missing health.
 START_FACTORS = (.4, .7, 1.3, 1.6)
-# Enemies added to every pull. A judgement: with 7.5 enemies on average the 5+ band reaches 11.5, past the 90th
+# Enemies added to every pull. A judgement: one more or fewer already gives many pulls another size with an order of its
+# own (flip_trials.sizes), and with 7.5 enemies on average the 5+ band reaches 11.5, past the 90th
 # percentile of 11.
-ENEMY_STEPS = (-4., -2., 2., 4.)
+ENEMY_STEPS = (-4., -2., -1., 1., 2., 4.)
 # Multiples of a worn proc's rate. A judgement: from no proc to four times the rate, far past any measured error.
 PROC_FACTORS = (0., 2., 4.)
 # The recorded range leaves out this share of the pulls' weight at each end.
@@ -254,14 +255,16 @@ def _fewer(enc, count, pull):
                                          if source is None or source in place)) for i in place))
 
 
-def enemy_count(cases, shift):
+def enemy_count(cases, shift, within=(1, math.inf)):
     """Every pull with `shift` more enemies, or fewer. A step between two whole numbers changes that share of the pulls
-    by one more. The enemies that stay, the pull's length and each enemy's damage are the recorded ones."""
+    by one more. The enemies that stay, the pull's length and each enemy's damage are the recorded ones. `within` holds
+    the least and the most enemies a pull may come to. One that was recorded outside them gets no further away."""
     whole = math.floor(shift)
     others = [m for _, (_, enc, _) in cases for m in enc.mobs if not m.boss]
     out = []
     for i, (w, (sheet, enc, start)) in enumerate(cases):
-        change = whole + (random.Random(f"share {i}").random() < shift - whole)
+        change, n = whole + (random.Random(f"share {i}").random() < shift - whole), len(enc.mobs)
+        change = max(min(within[0] - n, 0), min(max(within[1] - n, 0), change))
         if change:
             enc = _more(enc, change, i, others) if change > 0 else _fewer(enc, -change, i)
         out.append((w, (sheet, enc, start)))

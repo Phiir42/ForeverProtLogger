@@ -21,9 +21,8 @@ from tools import flip_page, flip_report
 from tools import flip_points as fp
 from tools import flip_trials as ft
 from test_aura_comparison import KEY
-from test_flip_trials import Woken, recorded, world
+from test_flip_trials import MANY, OTHER, PACK, Woken, recorded, world
 
-PACK = "2-4 attackers"
 PROC = "Equip: When struck in combat has a 1% chance of dealing 75 to 125 Fire damage to the attacker."
 BY_THE_MINUTE = "Chance on hit: Deal 112 Fire damage."
 BELT = "Equip: Deals 20 to 30 Physical damage every time you block."
@@ -188,8 +187,8 @@ def made(name="New", **kw):
 
 def value(g, name="New", cases=None):
     """The value of an item on today's pulls, or on others with today's worth of Stamina."""
-    today = [fg.play(g, PACK, g.cases(PACK))]
-    return fg.joined(name, today if cases is None else [fg.play(g, PACK, cases, today=False)], today)
+    today = [fg.play(g, PACK, {PACK: g.cases(PACK)})]
+    return fg.joined(name, today if cases is None else [fg.play(g, PACK, {PACK: cases}, today=False)], today)
 
 
 class Trials(unittest.TestCase):
@@ -247,7 +246,7 @@ class Trials(unittest.TestCase):
 
         def runs(**kw):
             with mock.patch.object(ps, "simulate", wraps=ps.simulate) as played, mock.patch.object(fg, "UNIT_RUNS", 6):
-                fg.play(g, PACK, g.cases(PACK), **kw)
+                fg.play(g, PACK, {PACK: g.cases(PACK)}, **kw)
             return [call.kwargs["runs"] for call in played.call_args_list]
         n = len(pulls())
         self.assertEqual(runs(), [4] * 2 * n + [6] * 2 * n)
@@ -336,6 +335,76 @@ class Trials(unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(found)), found)
 
 
+class Sizes(unittest.TestCase):
+    """Settings with more enemies: a pull counts among those of its new size, on the order installed for them."""
+
+    def setUp(self):
+        full = [(w, (replace(sheet, table=ps.formula_table(*(sheet.char[k] for k in ("LEVEL", "HIT", "CRIT", "EXP")))),
+                     enc, start)) for w, (sheet, enc, start) in recorded(6)]
+        self.swap = made(stats={"Armor": 400., "Strength": 20.})
+        g = gear(self.swap, cases=full[1:4])
+        g.events.bands[MANY] = dict(cases=full[4:], order=OTHER[0], orders=[OTHER[0]], reserve=OTHER[1],
+                                    weight=sum(w for w, _ in full[4:]))
+        w = world(full, names=(PACK, MANY))
+        self.w = replace(w, gear=g, bands={
+            name: replace(w.bands[name], cases=g.cases(name), key=key) for name, key in ((PACK, KEY), (MANY, OTHER))})
+
+    def played(self, x=None):
+        jobs = [ft.Job("gear", name, *(("enemies", x) if x else ())) for name in (PACK, MANY)]
+        return [ft.play(self.w, job) for job in jobs]
+
+    def rows(self, cases, key, build=None, stamina=0.):
+        """Each pull's row for one order, on the rolls of its place in the band."""
+        events = self.w.gear.events
+        events.swap = (build.stats, (), ()) if build else None
+        try:
+            return events.run_order(dict(reserve=key[1]), key[0], [
+                (w, events.build_case(sheet, enc, {}, stamina), start) for w, (sheet, enc, start) in cases])
+        finally:
+            events.swap = None
+
+    def test_the_value_is_that_of_pulls_recorded_with_the_new_size(self):
+        """One more enemy makes 3, 4 and 5 of 2, 3 and 4. The last one joins the pulls with five or more."""
+        g, a = self.w.gear, self.w.assumption("enemies")
+        more = {name: a.apply(g.cases(name), 1.) for name in (PACK, MANY)}
+        self.assertEqual([len(enc.mobs) for name in more for _, (_, enc, _) in more[name]], [3, 4, 5, 6, 7])
+        made = {}
+        for name, build in (("worn", None), ("new", self.swap)):
+            small, large = self.rows(more[PACK], KEY, build), self.rows(more[PACK], OTHER, build)
+            made[name] = {PACK: [small[:2]], MANY: [large[2:] + self.rows(more[MANY], OTHER, build)]}
+        stamina = {}
+        for name, key in ((PACK, KEY), (MANY, OTHER)):
+            today, with_more = (te.summary(self.rows(g.cases(name), key, stamina=s), .5)["cost"]
+                                for s in (0., g.events.stamina_hp))
+            stamina[name] = [[dict(r, cost=[c * with_more / today for c in r["cost"]]) for r in made["worn"][name][0]]]
+        expected = te.Scorer(g.events, stamina, g.lam)(made["new"], made["worn"])
+        self.assertAlmostEqual(fg.joined("New", self.played(1.), self.played()).value(), expected, places=9)
+
+    def test_between_two_settings_a_size_can_come_or_go(self):
+        """Four more enemies leave no pull with two to four."""
+        today = self.played()
+        few, many = fg.joined("New", today, today), fg.joined("New", self.played(4.), today)
+        self.assertEqual([[b["band"] for b in found.bands] for found in (few, many)], [[PACK, MANY], [MANY]])
+        for a, b in ((few, many), (many, few)):
+            self.assertAlmostEqual(a.between(b, 1e-9).value(), a.value(), places=4)
+            self.assertAlmostEqual(a.between(b, 1 - 1e-9).value(), b.value(), places=4)
+            half = {b["band"]: b[fg.WORN][0]["weight"] for b in a.between(b, .5).bands}
+            whole = sum(b[fg.WORN][0]["weight"] for b in few.bands)
+            self.assertAlmostEqual(half[PACK], few.bands[0][fg.WORN][0]["weight"] / 2)
+            self.assertAlmostEqual(sum(half.values()), whole)
+
+    def test_the_draws_of_pulls_that_come_together_are_added_up(self):
+        """Pulls of two recorded sizes have rolls of their own, so the errors of their means add as independent ones."""
+        today, parts = self.played(), self.played(4.)
+        found = fg.joined("New", parts, today)
+        part = [(p[MANY]["rows"][fg.WORN][0]["weight"], p[MANY]["draws"][fg.WORN][0]["cost"]) for p in parts]
+        total = sum(w for w, _ in part)
+        for d in range(fp.DRAWS):
+            self.assertAlmostEqual(found.draws[0][fg.WORN][0]["cost"][d],
+                                   sum(w * draws[d] for w, draws in part) / total)
+        self.assertNotEqual(part[0][1], part[1][1])
+
+
 class Flips(unittest.TestCase):
     def setting(self, x, noise=0.):
         """The new item costs the healer 2% more for every unit past 3 and makes as much threat, so 3 is the flip."""
@@ -408,7 +477,7 @@ class Swept(unittest.TestCase):
     def test_a_setting_changes_the_pulls_the_item_is_played_on(self):
         damage = ft.play(self.world, ft.Job("gear", PACK, "damage", 2.5))
         cases = self.world.assumption("damage").apply(self.world.gear.cases(PACK), 2.5)
-        self.assertEqual(damage, fg.play(self.world.gear, PACK, cases, today=False))
+        self.assertEqual(damage, fg.play(self.world.gear, PACK, {PACK: cases}, today=False))
         c = self.sweep.choices[0]
         a = self.world.assumption("damage")
         settings, _ = self.sweep.settings(c, a)

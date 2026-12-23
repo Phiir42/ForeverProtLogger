@@ -95,16 +95,18 @@ class Sweep:
     def jobs(self, choice, a, x):
         """The job of each band, today's where the setting leaves the band's pulls as they are."""
         return [Job(choice.kind, band, a.key, x) if x != a.today
-                and flip_trials.changed(self.world, band, a.key, x) is not None else Job(choice.kind, band)
+                and flip_trials.changed(self.world, choice.kind, band, a.key, x) is not None else Job(choice.kind, band)
                 for band in choice.bands]
 
     def value(self, choice, a, x):
         """What the reader sees for a setting, over all the pulls of the choice."""
         if a.value is None:
             return None
-        key = choice.bands, a.key, x
+        kind = "order" if choice.kind == "order" else ""        # the others play the same pulls
+        key = kind, choice.bands, a.key, x
         if key not in self.values:
-            self.values[key] = a.value([c for band in choice.bands for c in a.apply(self.world.bands[band].cases, x)])
+            self.values[key] = a.value([c for band in choice.bands
+                                        for c in flip_trials.applied(self.world, kind, band, a.key, x)])
         return self.values[key]
 
     def covered(self, choice, a):

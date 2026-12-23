@@ -274,18 +274,25 @@ def _pooled(rows, mana_value):
     return row, {k: shares[k] for k in DRAWN}
 
 
-def play(gear, band, cases, today=True):
-    """One band's trials of the worn gear and of every swap on the same pulls and random rolls. Today's pulls also give
-    the unit of the values: the worn gear with and without STAMINA_STEP more Stamina, on UNIT_RUNS rolls."""
-    out = dict(band=band, lam=gear.lam, runs=gear.events.runs, rows={}, draws={})
-    _trials(gear, band, cases, gear.events.runs, {WORN: (None, 0.), **{s.name: (s, 0.) for s in gear.swaps}}, out)
-    if today:
-        _trials(gear, band, cases, UNIT_RUNS, {TODAY: (None, 0.), STAMINA: (None, gear.events.stamina_hp)}, out)
-    return out
+def play(gear, band, sized, today=True):
+    """{size: the trials of its pulls} of the worn gear and of every swap, on the same pulls and random rolls. sized
+    holds the pulls recorded in the band for each size they have at a setting (flip_trials.sizes). Today's pulls also
+    give the unit of the values: the worn gear with and without STAMINA_STEP more Stamina, on UNIT_RUNS rolls."""
+    swaps = {WORN: (None, 0.), **{s.name: (s, 0.) for s in gear.swaps}}
+    parts = {}
+    for size, cases in sized.items():
+        out = parts[size] = dict(lam=gear.lam, runs=gear.events.runs, rows={}, draws={})
+        _trials(gear, (band, size), cases, gear.events.runs, swaps, out)
+        if today:
+            _trials(gear, (band, size), cases, UNIT_RUNS,
+                    {TODAY: (None, 0.), STAMINA: (None, gear.events.stamina_hp)}, out)
+    return parts
 
 
-def _trials(gear, band, cases, runs, builds, out):
-    """Play {build: (Swap, health added)} and put each build's pooled rows and their draws into out."""
+def _trials(gear, names, cases, runs, builds, out):
+    """Play {build: (Swap, health added)} and put each build's pooled rows and their draws into out. names are the band
+    in which the pulls were recorded and the one whose orders they play."""
+    recorded, band = names
     events = copy.copy(gear.events)
     events.bands, events.runs = {band: dict(events.bands[band], cases=cases)}, runs
     made = {}
@@ -294,20 +301,45 @@ def _trials(gear, band, cases, runs, builds, out):
         made[key] = [_pooled(rows, events.mana_value) for rows in events.run(gear.ranks, stamina=health)[band]]
     keys = [(build, i, k) for build, orders in made.items() for i in range(len(orders)) for k in DRAWN]
     # Trials of other bands, and of the unit, are unrelated to these. The group sets their draws apart.
-    drawn = dict(zip(keys, flip_points.deviations([made[build][i][1][k] for build, i, k in keys], f"{runs} {band}"),
+    drawn = dict(zip(keys, flip_points.deviations([made[build][i][1][k] for build, i, k in keys], f"{runs} {recorded}"),
                      strict=True))
     for build, orders in made.items():
         out["rows"][build] = tuple(row for row, _ in orders)
         out["draws"][build] = tuple({k: drawn[build, i, k] for k in DRAWN} for i in range(len(orders)))
 
 
+def _together(parts, build):
+    """(the pooled rows of a build, one for every order, their draws) over all the parts with pulls of one size."""
+    rows, draws = [], []
+    for made in zip(*(zip(p["rows"][build], p["draws"][build], strict=True) for p in parts), strict=True):
+        total = sum(row["weight"] for row, _ in made)
+        shares = [row["weight"] / total for row, _ in made]
+        rows.append({k: v if k == "order" else total if k == "weight" else
+                     sum(share * row[k] for share, (row, _) in zip(shares, made, strict=True))
+                     for k, v in made[0][0].items()})
+        draws.append({k: [sum(share * x for share, x in zip(shares, column, strict=True))
+                          for column in zip(*(errors[k] for _, errors in made), strict=True)] for k in DRAWN})
+    return tuple(rows), tuple(draws)
+
+
 def joined(name, parts, today):
-    """The Value of one swap from its bands' parts at a setting and today."""
-    def builds(part, now, what):
-        return {WORN: part[what][WORN], NEW: part[what][name], TODAY: now[what][TODAY], STAMINA: now[what][STAMINA]}
-    pairs = list(zip(parts, today, strict=True))
-    return Value(tuple(dict(builds(p, now, "rows"), band=p["band"]) for p, now in pairs),
-                 tuple(builds(p, now, "draws") for p, now in pairs), parts[0]["lam"], parts[0]["runs"])
+    """The Value of one swap from its bands' parts at a setting and today. Pulls of one size count together, whatever
+    size they were recorded with, and in the Stamina that is worth as much there as today."""
+    bands, draws = [], []
+    for size in dict.fromkeys(size for part in parts for size in part):
+        made = [part[size] for part in parts if size in part]
+        unit = [part[size] for part in today if size in part]
+        found = {build: _together(source, key) for build, source, key in (
+            (WORN, made, WORN), (NEW, made, name), (TODAY, unit, TODAY), (STAMINA, unit, STAMINA))}
+        bands.append(dict({build: rows for build, (rows, _) in found.items()}, band=size))
+        draws.append({build: errors for build, (_, errors) in found.items()})
+    first = next(iter(parts[0].values()))
+    return Value(tuple(bands), tuple(draws), first["lam"], first["runs"])
+
+
+def _emptied(band):
+    """A size without its pulls."""
+    return {k: v if k == "band" else tuple(dict(row, weight=0.) for row in v) for k, v in band.items()}
 
 
 def _read(row):
@@ -319,9 +351,9 @@ def _read(row):
 
 @dataclass(frozen=True)
 class Value:
-    """One setting of a gear choice, the worn item first and the new one second. bands holds per band the pooled rows of
-    the BUILDS, one for every order the build plays there, and draws the error of each of their DRAWN values in every
-    draw."""
+    """One setting of a gear choice, the worn item first and the new one second. bands holds for each size of pulls the
+    pooled rows of the BUILDS, one for every order the build plays there, and draws the error of each of their DRAWN
+    values in every draw."""
     bands: tuple
     draws: tuple = ()
     lam: float = 1.
@@ -371,8 +403,12 @@ class Value:
             for b, errors in zip(self.bands, self.draws, strict=True)), lam=self.lam, runs=self.runs)
 
     def between(self, other, t):
-        """A setting without runs a share t of the way to another one."""
-        return Value(flip_points.blend(self.bands, other.bands, t), lam=self.lam)
+        """A setting without runs a share t of the way to another one. A size that only one of them holds gains or loses
+        its weight on the way."""
+        ours, theirs = ({b["band"]: b for b in found.bands} for found in (self, other))
+        return Value(tuple(flip_points.blend(ours.get(size) or _emptied(theirs[size]),
+                                             theirs.get(size) or _emptied(ours[size]), t)
+                           for size in dict.fromkeys((*ours, *theirs))), lam=self.lam)
 
     def sure(self):
         return flip_points.confirmed(self) if self.draws else None

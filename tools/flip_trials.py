@@ -19,14 +19,19 @@ from statistics import fmean
 from model import model_modes
 from model import pull_sim as ps
 from pipeline import aura_comparison as auras
-from pipeline import boss_spells, carried_runs, fpl_common, fpl_sv, lua_data, sampling_errors, survival_cost
+from pipeline import boss_spells, carried_runs, fpl_common, fpl_sv, healer_observations, lua_data, sampling_errors
 from pipeline import live_encounters as le
+from pipeline import pull_replay as replay
 from pipeline import rotation_cumulative as history
-from pipeline import talent_history
+from pipeline import score_tables, survival_cost, talent_history
 from tools import flip_assumptions, flip_gear, flip_points
 
 BANDS = (*history.PACKS, le.BOSS_BAND)
+# The least and the most enemies of a pull of each size.
+NUMBERS = {name: (least, most) for least, most, name in healer_observations.BANDS}
 AURAS = (le.RETRIBUTION, le.DEVOTION)
+# The entry of a sheet's values that names the size whose installed order its pull plays (BySize).
+SIZE = "flip maps: size"
 # Spells the build adds to an order after the checks played here, so those checks leave them out (rotation_data).
 ADDED_LATER = (ps.HAMMER, ps.EXORCISM, ps.HOLY_WRATH, ps.TURN)
 # The seeds of the band's checks in live_encounters.late_checks and compare, as multiples of their unit.
@@ -321,6 +326,48 @@ def choices(world):
     return out
 
 
+# The order of a changed pull
+
+
+class BySize(ps.Priority):
+    """Hands each pull to the order that its sheet names, so that live_encounters.measure plays pulls of several sizes
+    in one call and each keeps its random rolls. A Priority without an order of its own, so that the simulator wakes it
+    as it wakes those."""
+
+    def __init__(self, orders):
+        super().__init__(())
+        self.orders = orders
+
+    def __call__(self, sim):
+        self.orders[sim.setup.values[SIZE]](sim)
+
+
+def sizes(bands, name, cases, today):
+    """For each pull the band whose installed order it plays. A setting that changes its number of enemies gives it the
+    order for the new number, as the addon shows it then (RotationProfile.lua). A boss pull keeps the boss order, as in
+    the build, and a pull keeps its own where `bands` holds no order for the new number."""
+    out = []
+    for (_, (_, enc, _)), (_, (_, before, _)) in zip(cases, today, strict=True):
+        size = score_tables.count_band(len(enc.mobs))
+        moved = name != le.BOSS_BAND and len(enc.mobs) != len(before.mobs) and size in bands
+        out.append(size if moved else name)
+    return out
+
+
+def _equipped(cases, played, spells):
+    """The cases with the spells of the orders they play. The order for one attacker can hold a stun that the sheets of
+    larger pulls lack."""
+    return [(w, (replace(sheet, spells={**spells[size], **sheet.spells}, values={**sheet.values, SIZE: size}), enc,
+                 start)) for (w, (sheet, enc, start)), size in zip(cases, played, strict=True)]
+
+
+def _apart(cases, played):
+    """{size: all the pulls, of which only those of that size have a weight}. The others stay, because the place of a
+    pull in the list sets its random rolls."""
+    return {size: [(w if own == size else 0., case) for (w, case), own in zip(cases, played, strict=True)]
+            for size in dict.fromkeys(played)}
+
+
 # Trials
 
 
@@ -341,14 +388,15 @@ def _dealt(sample):
     return [[w * (r[4] - rate * r[1]) / seconds for r in runs] for w, runs in sample.cases]
 
 
-def measured(rule, arms, seed, mana_value, finish):
+def measured(rule, arms, seed, mana_value, finish, policy=None):
     """flip_points.Rows of the arms, one (cases, (order, reserve)) per option, on the same pulls and random rolls. A
-    comparison near its tie boundary plays more trials (aura_comparison.play). finish(rows) adds effect_se to each."""
+    comparison near its tie boundary plays more trials (aura_comparison.play). finish(rows) adds effect_se to each.
+    policy plays the pulls in place of the arms' orders."""
     cases = arms[0][0]
     size = auras.BLOCK_RUNS if all(enc.healer for _, (_, enc, _) in cases) else BARE_RUNS
 
     def block(arm, k):
-        return le.measure(*arm, mana_value, size, seed + k * len(cases) * size, paired=True)
+        return le.measure(*arm, mana_value, size, seed + k * len(cases) * size, policy=policy, paired=True)
     with sampling_errors.recording() as recorder:
         sampling_errors.start_band("flip maps")
         rows, blocks = auras.play(arms, block, le.pooled, finish)
@@ -366,25 +414,30 @@ def measured(rule, arms, seed, mana_value, finish):
         decided=next(i for i, r in enumerate(rows) if r is picked))
 
 
-def _aura(world, band, cases, counted):
+def _aura(world, band, cases, counted, played):
     """aura_check's two arms on the changed pulls. What each aura does for the rest of the group is counted on the cases
     of Assumption.effects."""
+    policy = None
+    if set(played) != {band.name}:
+        spells = {size: world.bands[size].cases[0][1][0].spells for size in played}
+        cases = _equipped(cases, played, spells)
+        policy = BySize({size: replay.policy_for(*world.bands[size].key, spells[size]) for size in spells})
     effects = ((0, True), (band.armor, False))
     read = [auras.arm(counted, band.worn, *effect) for effect in effects]
-    played = [[(w, (sheet, replace(enc, aura_saved=other.aura_saved), start))
-               for (w, (sheet, enc, start)), (_, (_, other, _)) in zip(auras.arm(cases, band.worn, *effect), arm)]
-              for effect, arm in zip(effects, read)]
+    arms = [[(w, (sheet, replace(enc, aura_saved=other.aura_saved), start))
+             for (w, (sheet, enc, start)), (_, (_, other, _)) in zip(auras.arm(cases, band.worn, *effect), arm)]
+            for effect, arm in zip(effects, read)]
 
     def finish(rows):
         for (armor, ret), arm, row in zip(effects, read, rows, strict=True):
             row["effect_se"] = auras.uncertainty(arm, armor, ret, row, rows[0])
             row["saved"] = (math.fsum(w * auras.saved_on_others(enc, armor) for w, (_, enc, _) in arm)
                             / math.fsum(w for w, _ in arm))
-    return measured(le.aura_pick, [(arm, band.key) for arm in played], band.stride * AURA_SEED, world.mana_value,
-                    finish)
+    return measured(le.aura_pick, [(arm, band.key) for arm in arms], band.stride * AURA_SEED, world.mana_value, finish,
+                    policy)
 
 
-def _order(world, band, cases, _counted):
+def _order(world, band, cases, _counted, _played):
     """The installed order against its rivals on the recorded pulls, with the seed of live_encounters.compare's
     tie-break, which plays those pulls too."""
     def finish(rows):
@@ -394,14 +447,19 @@ def _order(world, band, cases, _counted):
     return measured(le.select, [(cases, key) for key in order_keys(band)], seed, world.mana_value, finish)
 
 
-def _seal(world, band, cases, _counted):
-    """One band's part of the seal before the pull."""
-    return le.prepull_check(cases, band.key, world.mana_value, band.stride * SEAL_SEED)
+def _seal(world, band, cases, _counted, played):
+    """One band's part of the seal before the pull, with a check for each order that its pulls play."""
+    cases = _equipped(cases, played, {size: world.bands[size].cases[0][1][0].spells for size in played})
+    checks = [dict(le.prepull_check(part, world.bands[size].key, world.mana_value, band.stride * SEAL_SEED),
+                   pulls=played.count(size)) for size, part in _apart(cases, played).items()]
+    return checks[0] if len(checks) == 1 else flip_points.Checks(tuple(checks)).pooled()
 
 
-def _gear(world, band, cases, _counted):
+def _gear(world, band, cases, _counted, played):
     """One band's trials of the worn gear and of every item."""
-    return flip_gear.play(world.gear, band.name, cases, today=cases is world.gear.cases(band.name))
+    today = cases is world.gear.cases(band.name)
+    cases = _equipped(cases, played, {size: world.gear.cases(size)[0][1][0].spells for size in played})
+    return flip_gear.play(world.gear, band.name, _apart(cases, played), today)
 
 
 KINDS = {"aura": _aura, "seal": _seal, "order": _order, "gear": _gear}
@@ -413,22 +471,31 @@ def can_play(kind, x):
     return kind != "gear" or x != "none"
 
 
-def changed(world, name, key, x):
-    """A band's cases at a setting, or None where the setting changes none of its pulls."""
-    cases = world.bands[name].cases
-    out = world.assumption(key).apply(cases, x)
-    return None if out == cases else out
+def applied(world, kind, name, key, x):
+    """A band's cases at a setting of an assumption. An ability order is the installed one for one size of pulls, so
+    where that order is the choice the pulls keep the size."""
+    cases = world.gear.cases(name) if kind == "gear" else world.bands[name].cases
+    if kind == "order" and key == "enemies" and name in NUMBERS:
+        return flip_assumptions.enemy_count(cases, x, NUMBERS[name])
+    return world.assumption(key).apply(cases, x)
+
+
+def changed(world, kind, name, key, x):
+    """applied(), or None where the setting changes none of the pulls."""
+    out = applied(world, kind, name, key, x)
+    return None if out == applied(world, kind, name, key, world.assumption(key).today) else out
 
 
 def play(world, job):
     """The trials of one job: Rows for an aura or an order, one band's part of a seal or of the gear. The gear plays the
     same pulls on the sheets of its own trials, which hold a few more spells (talent_history.Events)."""
     band = world.bands[job.band]
-    cases = counted = world.gear.cases(job.band) if job.kind == "gear" else band.cases
+    today = cases = counted = world.gear.cases(job.band) if job.kind == "gear" else band.cases
     if job.assumption:
-        a = world.assumption(job.assumption)
-        cases, counted = a.apply(cases, job.x), a.effects(cases, job.x)
-    return KINDS[job.kind](world, band, cases, counted)
+        cases = applied(world, job.kind, job.band, job.assumption, job.x)
+        counted = world.assumption(job.assumption).effects(today, job.x)
+    known = [name for name in world.bands if job.kind != "gear" or name in world.gear.events.bands]
+    return KINDS[job.kind](world, band, cases, counted, sizes(known, job.band, cases, today))
 
 
 def joined(choice, parts, today):
@@ -440,7 +507,8 @@ def joined(choice, parts, today):
 
 def work(world, job):
     """About how long a job takes, for the order in which jobs start: enemy seconds times trials."""
-    cases = changed(world, job.band, job.assumption, job.x) if job.assumption else world.bands[job.band].cases
+    cases = (changed(world, job.kind, job.band, job.assumption, job.x) if job.assumption
+             else world.bands[job.band].cases)
     trials = {"aura": 2 * auras.BLOCK_RUNS, "seal": 2 * le.HAMMER_BLOCKS * le.HAMMER_RUNS,
               "order": ORDER_BLOCKS * auras.BLOCK_RUNS * len(order_keys(world.bands[job.band])),
               "gear": flip_gear.RUNS * (1 + len(world.gear.swaps)) if world.gear else 0}[job.kind]

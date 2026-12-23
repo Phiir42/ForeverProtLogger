@@ -183,8 +183,8 @@ class Settings(unittest.TestCase):
             return real(w_, job)
         with mock.patch.object(ft, "play", play):
             _, made = mapped(w, "enemies", rounds=0)
-        self.assertEqual([s["x"] for s in made["settings"]], [0., 2., 4.])
-        self.assertEqual(sorted(j.x for j in played if j.assumption), [2., 4.])
+        self.assertEqual([s["x"] for s in made["settings"]], [0., 1., 2., 4.])
+        self.assertEqual(sorted(j.x for j in played if j.assumption), [1., 2., 4.])
         self.assertEqual(len(played), len(set(played)))
 
     def test_a_pooled_choice_reuses_the_bands_that_stay_the_same(self):
