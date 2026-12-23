@@ -242,10 +242,15 @@ def tables_built(name: str, limit: float = 3600) -> None:
 
 
 def built_again(name: str) -> None:
-    """The save gets a new time and the same contents. The build takes its steps from the cache and makes the same tables."""
-    held, began = tables(), time.monotonic()
-    os.utime(SAVE)
+    """The PC starts again and has forgotten that it built the tables of this save. The build takes its steps from the cache and
+    makes the same tables."""
+    held = tables()
+    end_all()
+    (WORK / "state.json").unlink()
+    log_on()
+    began = time.monotonic()
     tables_built(name)
+    one_service(versions_run(name))
     said = text(WORK / "last-refresh.md") or ""
     reused = re.findall(r"^- `(\w+\.py)` ok \(reused", said, re.M)
     say(f"     built again after {time.monotonic() - began:.0f} s; from the cache: {', '.join(reused)}")
