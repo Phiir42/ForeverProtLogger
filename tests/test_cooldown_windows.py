@@ -77,9 +77,11 @@ class Windows(unittest.TestCase):
         self.assertEqual(seen["deaths"], 1)
 
     def test_blessing_of_protection_keeps_no_spells_off_you(self):
-        _, (seen,) = read(*BEFORE, aura(20.0, ps.PROTECTION), *UNDER, aura(30.0, ps.PROTECTION, on=False))
+        deaths, (seen,) = read(*BEFORE, aura(20.0, ps.PROTECTION), *UNDER, died(28.5, ME), aura(29.0, ps.PROTECTION, on=False))
         self.assertGreater(seen["swings"], 0)
         self.assertEqual(seen["other"], 0)
+        # So you can die under it. That is no death of another member.
+        self.assertEqual((deaths, seen["deaths"]), ([at(28.5)], 0))
 
     def test_only_your_own_whole_immunities_in_a_fight_count(self):
         deaths, windows = read(*BEFORE, aura(20.0, ps.PROTECTION, source=HEALER), aura(30.0, ps.PROTECTION, False, HEALER),

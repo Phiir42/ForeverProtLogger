@@ -177,7 +177,10 @@ class Evaluation(unittest.TestCase):
         name = cs.HEALING_POTION
         found = self.doc["cooldowns"][name]
         ways = found["ways"]
-        self.assertEqual((cr.captured(ways, "never"), cr.captured(ways, "hindsight")), (0.0, 1.0))
+        # The share of hindsight counts from not using the cooldown. The habit already has a part of it with Bulwark.
+        bulwark = self.doc["cooldowns"][ps.BULWARK]["ways"]
+        self.assertEqual([(cr.captured(w, "never"), cr.captured(w, "hindsight")) for w in (ways, bulwark)], [(0.0, 1.0)] * 2)
+        self.assertGreater(cr.captured(bulwark, "habit"), 0)
         cp._adopt(self.study)
         made, _, planned, added = cp._table((1, name, True))
         plans = [cl.hindsight(made, k) for k in range(2)]
@@ -230,6 +233,23 @@ class Evaluation(unittest.TestCase):
         row = self.doc["cooldowns"][ps.BULWARK]["ways"]["habit"]["by_visit"][0]
         self.assertLessEqual({"turned 1", "turned 2-4", "turned 5+"}, set(row))
 
+    def test_a_cooldown_is_down_until_it_returns_or_the_visit_ends(self):
+        v = visit(*(pull(500.0 * i) for i in range(3)))
+        length = v.end - v.start
+        blank = cs.play(v, ORDERS, (), SPENDS, 0)
+
+        def share(*uses):
+            """uses: (index of the pull, second in it) of each use."""
+            played = [o._replace(uses=tuple((t, ps.BULWARK, 1) for pull_, t in uses if pull_ == i)) for i, o in enumerate(blank)]
+            return cp.cooling(v, played, {ps.BULWARK: cs.Spend(ps.BULWARK, cooldown=240.0)}).get(ps.BULWARK, 0.0)
+        self.assertEqual(share(), 0.0)
+        self.assertAlmostEqual(share((0, 5.0), (1, 5.0)), 480.0 / length)
+        self.assertAlmostEqual(share((2, 5.0)), (length - 1005.0) / length)
+        row = self.doc["cues"]["ways"]["Lay on Hands at 60%"]
+        uses = sum(n for name, _, n in row["uses"] if name == ps.LAY_ON_HANDS)
+        self.assertGreater(row["cooling"][ps.LAY_ON_HANDS], 0)
+        self.assertLessEqual(row["cooling"][ps.LAY_ON_HANDS], min(1.0, uses))
+
     def test_the_logged_immunities_check_the_price(self):
         self.assertEqual((self.doc["windows"]["uses"], self.doc["windows"]["logged"], self.doc["windows"]["deaths"]),
                          (1, 500.0, 1))
@@ -254,7 +274,7 @@ class Evaluation(unittest.TestCase):
         # What the saving rests on stands beside the answers, and hindsight is not called a ceiling.
         answer = text.split("## Answer\n")[1].split("\n## ")[0]
         self.assertIn("The saving was earned with the limits of each visit, learned from the visits before it.", answer)
-        self.assertRegex(answer, r"about one in \d+ would still pass it by chance, and \d+% of such reports would find at least")
+        self.assertRegex(answer, r"about one in \d+ would still pass it by chance, and about \d+% of such reports would find")
         self.assertIn("tied within 2% of the lower survival cost and then within 8% of the threat", answer)
         self.assertNotIn("ceiling", text)
         cues = text.split("## Lay on Hands at another share of health\n")[1].split("\n## ")[0]
@@ -269,12 +289,13 @@ class Evaluation(unittest.TestCase):
 
     def test_the_report_of_an_immunity_names_its_price(self):
         s = study(recorded(1, *HARD[:3]), recorded(2, *HARD[:3]), recorded(3, *HARD[:3]), scored=[1, 2], trials=1)
-        s.visits[0].windows = [dict(at=DAY, name=ps.DIVINE_SHIELD, seconds=12.0, swings=1000.0, other=100.0, group=900.0,
-                                    deaths=2)]
+        # Noon in UTC, so that the local date is the same on every PC that runs this.
+        s.visits[0].windows = [dict(at=1.5 * DAY, name=ps.DIVINE_SHIELD, seconds=12.0, swings=1000.0, other=100.0,
+                                    group=900.0, deaths=2)]
         names = [ps.DIVINE_SHIELD, ps.PROTECTION]
         text = cr.report(json.loads(json.dumps(cp.evaluate(s, names))))
         price = text.split("## What an immunity costs the group\n")[1].split("\n## ")[0]
-        self.assertIn(f"show 1 uses in a fight, 1970-01-01 to 1970-01-01, 12 seconds together. That price comes to "
+        self.assertIn(f"show 1 use in a fight, 1970-01-02 to 1970-01-02, 12 seconds together. That price comes to "
                       f"{cs.turned_on_group(1000.0, 100.0):,.0f} damage for them, and the enemies dealt the group 900 more "
                       "than in as many seconds before. 2 other members died in 1 of them.", price)
         for name in names:
@@ -322,7 +343,7 @@ class Evaluation(unittest.TestCase):
 class Accuracy(unittest.TestCase):
     def test_a_death_that_the_log_shows_counts_without_a_health_reading(self):
         v = recorded(1, *MILD[:3])
-        v.logged[:] = [dict(SEEN, low=None, died=True), dict(SEEN, low=0.0, died=True), dict(SEEN, low=0.0, died=False)]
+        v.logged[:] = [dict(SEEN, low=None, died=True), dict(SEEN, low=0.0, died=True), dict(SEEN, low=0.4, died=False)]
         got = cv.accuracy((v, 1, 0))
         self.assertEqual((got["deaths_log"], got["pulls"]), (2, 3))
 

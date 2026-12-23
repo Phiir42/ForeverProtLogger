@@ -128,12 +128,12 @@ def _by_kind(ways, labels, kinds, name):
     return _table(head, rows)
 
 
-def _judged(names, visits):
+def _judged(rules, visits):
     """How a comparison is judged and what chance does to it."""
-    one, some = ca.by_chance(visits, names)
-    return (f"Each way is judged twice. The paired error says whether a difference is real. If none of these {names} rules "
-            f"were worth anything, about one in {1 / one:.0f} would still pass it by chance, and {some:.0%} of such reports "
-            f"would find at least one. The build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost "
+    one, some = ca.by_chance(visits, rules)
+    return (f"Each way is judged twice. The paired error says whether a difference is real. If none of these {rules} fitted "
+            f"rules were worth anything, about one in {1 / one:.0f} would still pass it by chance, and about {some:.0%} of "
+            f"such reports would find at least one. The build calls two ways tied within {TAKEN_TOLERANCE:.0%} of the lower survival cost "
             f"and then within {TOLERANCE:.0%} of the threat and the damage. A real saving inside those margins is too small "
             "to change what the game shows.")
 
@@ -189,8 +189,9 @@ def _cues(doc):
     for way, row in doc["cues"]["ways"].items():
         by, base = row["change"], way == "every cue"
         rows.append([f"{20 if base else int(way.split()[-1][:-1])}%", _saved(row), _share(row["share"], 1),
-                     _saved(doc["kits"]["ways"][way]), "-" if base else _rest(row), change(by["deaths"]), change(by["lowest"], 2, 100), change(by["threat"], 0),
-                     f"{_uses(row, ps.LAY_ON_HANDS):.1f}", _share(row["cooling"].get(ps.LAY_ON_HANDS, 0.0)),
+                     _saved(doc["kits"]["ways"][way]), "-" if base else _rest(row), change(by["deaths"]),
+                     change(by["lowest"], 2, 100), change(by["threat"], 0), f"{_uses(row, ps.LAY_ON_HANDS):.1f}",
+                     _share(row["cooling"].get(ps.LAY_ON_HANDS, 0.0)),
                      *(["-", "-"] if base else [ca.verdict(row), ca.shown(row)])])
     yield from _table(["Under", "Survival cost saved", "Of the cost", "Saved against the habit", "Without its best visit",
                        "Deaths", "Lowest health", "Threat", "Uses", "Cooling down", "By the paired error",
@@ -211,9 +212,9 @@ def _immunities(doc):
            f"{cs.PER_SWING:.0%} of the damage before armor of each swing kept off you (config/facts.yaml, loose.moved) and "
            f"{cs.TURNED_OTHER:.0%} of the other damage kept off you. Blessing of Protection stops swings only.")
     if seen["uses"]:
-        yield (f"The logs of these visits and the ones before them show {seen['uses']} uses in a fight, {seen['first']} to "
-               f"{seen['last']}, {seen['seconds']:.0f} seconds together. That price comes to {seen['charged']:,.0f} damage for "
-               f"them, and the enemies dealt the group {seen['logged']:,.0f} more than in as many seconds before. "
+        yield (f"The logs of these visits and the ones before them show {seen['uses']} use{'s' if seen['uses'] != 1 else ''} "
+               f"in a fight, {seen['first']} to {seen['last']}, {seen['seconds']:.0f} seconds together. That price comes to "
+               f"{seen['charged']:,.0f} damage for them, and the enemies dealt the group {seen['logged']:,.0f} more than in as many seconds before. "
                f"{seen['deaths'] or 'No'} other member{'s' if seen['deaths'] != 1 else ''} died in "
                f"{seen['with_deaths'] or 'any'} of them.")
     yield ("The price leaves out the death of another member and the heals that you lose while the enemies attack the healer. "

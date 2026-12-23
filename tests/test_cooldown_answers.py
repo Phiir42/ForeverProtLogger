@@ -256,6 +256,8 @@ class Words(unittest.TestCase):
                                       (played(*[-s for s in MORE_SAVED]), "worse survival", "worse survival"),
                                       (HABIT, "no difference beyond the error", "tied"),
                                       (played(*[0.0] * 8, threat=500.0), "survival tied, more threat", "more threat"),
+                                      ([dict(row, threat=1500.0) for row in NOISE], "survival tied, more threat",
+                                       "more threat"),
                                       (played(*[0.0] * 8, threat=20.0), "survival tied, more threat", "tied"),
                                       (played(*[0.0] * 8, threat=-20.0), "survival tied, less threat", "tied")):
             got = ca.versus(totals, HABIT)
