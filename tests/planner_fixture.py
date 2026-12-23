@@ -40,16 +40,17 @@ def main(out):
     doc = dict(trials=TRIALS, dice=DICE, price=None, now=dict(snapshot=1, date="2026-12-15", level=run.level),
                runs=[row], left_out=[], worth=pa.worth(late, run.level), next_run=pa.next_run(late, run.level))
     played = row["played"]
+    parts = [abs(sum(t[part] for part in pa.PARTS) - t["survival"]) for totals in played.values() for t in totals]
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump(dict(pulls=len(cases), installed=_same(played[ms.BASE], study[ms.BASE]),
-                       yours=_same(played[ms.YOURS], study[ms.YOURS]),
-                       first=played[pa.LEARNED] == played[mp.BY_COUNT] and row["prior"] == 0,
+        json.dump(dict(pulls=len(cases), joined=_same(played[mp.JOINED], study[ms.BASE]),
+                       yours=_same(played[ms.YOURS], study[ms.YOURS]), parts=max(parts) < 1e-9,
+                       first=played[pa.LEARNED] == played[mp.PANEL] and row["prior"] == 0,
                        future=played == again["played"] and row["chosen"] == again["chosen"],
                        report=planner_report.report(doc)), fh)
 
 
 def _same(mine, study):
-    return [{k: v for k, v in t.items() if k != "waits"} for t in mine] == study
+    return [{k: t[k] for k in s} for t, s in zip(mine, study, strict=True)] == study
 
 
 if __name__ == "__main__":

@@ -11,10 +11,13 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
+from model import pull_sim as ps
+from pipeline import carried_runs as cr
 from pipeline import mana_strategies as ms
 from pipeline import play_disagreements as pd
 from pipeline import run_mana as rm
 from pipeline import run_trials as rt
+from pipeline import survival_cost as sc
 from tools import mana_plans as mp
 from tools import mana_value as mv
 
@@ -32,12 +35,21 @@ SEEDS, TABLE_SEED = 10_000_000, 1_000_000
 # maximum) to 0.001 (to 100%).
 PRICES = (0.02, 0.01, 0.005, 0.002, 0.001, 0.0005)
 
+# The terms of the survival cost (survival_cost.survival_costs): the healer's mana, your lowest health, the melee on
+# other players and your death.
+PARTS = ("healer", "health", "others", "death")
+
 FREE = "drinking while still"
 LEARNED = "learned plans"
-# The lines of the drinking study and none, each played with the advice by enemies now and with the learned plans.
+# The learned ways that ignore your mana, and whether each kind of pull has a plan of its own.
+KIND, SINGLE = "one learned plan per kind of pull", "one learned plan for every pull"
+BLIND = {KIND: True, SINGLE: False}
+# The lines of the drinking study and none, each played with the panel's advice and with the learned plans.
 LINES = (0.0, *ms.LINES)
 # The line written out as the example, which the drinking study of 21 December 2026 led with. Not a recommendation.
 EXAMPLE = 0.4
+# How the ways that ignore your mana drink: not at all, while you stand still, and up to the example's line.
+DRINKS = (None, 0.0, EXAMPLE)
 HINDSIGHT = {"hindsight: least survival cost": mv.least_cost, "hindsight: most threat": mv.most_threat,
              "hindsight: the owner's rule": mv.owners_rule}
 
@@ -102,6 +114,17 @@ def drink_rate(setup):
     return rm.Drink(0.0, drinks=rm.VENDOR_DRINKS).rate(setup)
 
 
+def cost_parts(result, case):
+    """{part: healer pools} of a pull's survival cost, each None without a modeled healer."""
+    enc, hp = case.encounter, case.setup.char["HP"]
+    if sc.survival_costs([result], enc, hp) is None:
+        return dict.fromkeys(PARTS)
+    loose = result.at_risk * sc.group_swing_rate(enc) * enc.loose_net - enc.aura_saved
+    return dict(healer=result.healing.get("healer_mana", 0.0),
+                health=sc.LOWEST_RATE * (1 - sc.lowest_share(result, hp)),
+                others=sc.TAKEN_RATE * loose / hp, death=sc.DEATH_COST * (result.died_at is not None))
+
+
 class RunChain(rm.Chain):
     """run_mana.Chain whose player can drink as Sit says, at drink_rate."""
 
@@ -140,15 +163,21 @@ class RunChain(rm.Chain):
         return (mana, 0.0) if mana >= line else (line, (line - mana) / self.rate(i))
 
     def pull(self, i, k, mana, policy=None, plan=ms.YOURS):
-        """Pull i alone in trial k from an opening of `mana`, as run_mana.Chain.play plays it: run_mana.Opened. Your
-        casts without a policy. plan: the name of what is played, or None when it has none. Nothing else decides what
-        happens, so a play with a name is kept and given again: over half the plays of a run's arms are repeats."""
+        """Pull i alone in trial k from an opening of `mana`: the run_mana.Opened of run_mana.Chain.play, whose
+        measures hold the parts of the survival cost too. Your casts without a policy. plan: the name of what is
+        played, or None when it has none. Nothing else decides what happens, so a play with a name is kept and given
+        again: over half the plays of a run's arms are repeats."""
         key = i, k, mana, plan
         if key in self.made:
             return self.made[key]
-        case = self.cases[i]
-        alone = replace(case, start=replace(case.start, mana=mana), seed=case.seed + k, runs=1)
-        opened = rm.Chain([alone], [self.links[i]], self.outside).play(policies={0: policy} if policy else None)[0][0]
+        case, link = self.cases[i], self.links[i]
+        own = case.casts if policy is None else case.unmodeled_casts(case.setup.spells)
+        sim = ps.Pull(case.setup, case.encounter, replace(case.start, mana=mana), policy,
+                      ps.afford_casts(own, case.setup, case.encounter.max_seconds), case.seed + k)
+        result = sim.run()
+        opened = rm.Opened(mana, 0.0, {**rm.measure(result, case), **cost_parts(result, case)},
+                           cr.Carry(mana=result.mana_end, ended=link.at + result.seconds,
+                                    spent=link.at + sim.last_spend), dict(result.threat_by_source))
         if plan is not None:
             self.made[key] = opened
         return opened
@@ -167,7 +196,7 @@ class AtShare(rm.Chain):
 
 def menus(run, orders, limits):
     """{pull: {plan: (policy, the plan it repeats)}} of the pulls you took part in. The others keep your casts."""
-    return {i: mp.policies(orders, case, run.reaction, run.boss[i], limits, (mp.INSTALLED, *mp.PLANS))
+    return {i: mp.policies(orders, case, run.reaction, run.boss[i], limits, (mp.JOINED, mp.SWITCHES, *mp.PLANS))
             for i, case in enumerate(run.cases) if pd.engaged(case)}
 
 
@@ -177,12 +206,13 @@ def _always(plan):
 
 def play(chain, base, menu, choose, sit=None, again=False):
     """run_mana.Chain.play of a RunChain, anchored to your casts' chain `base`, with pull i on the plan that
-    choose(i, opening share) names. again: ask at every decision in the pull, with the share you have then."""
+    choose(i, opening share) names. again: ask at every decision in the pull, with the share you have then. Without
+    a menu and a base it is your casts' own chain."""
     out = []
-    for k, anchor in enumerate(base):
+    for k in range(chain.trials):
         carry, row = None, []
         for i in range(len(chain.cases)):
-            mana, wait = chain.opening(i, carry, anchor[i - 1].carry if i else None, sit)
+            mana, wait = chain.opening(i, carry, base[k][i - 1].carry if base and i else carry, sit)
             policy, plan = None, ms.YOURS
             if i in menu and again:
                 policy, plan = mp.Planned(menu[i], functools.partial(choose, i), True), None
@@ -234,8 +264,16 @@ def _outcome(chain, i, opened, reference):
 
 
 def totals(played, chain):
-    """run_mana.totals with the pulls you made the group wait for."""
-    return [dict(t, waits=sum(o.wait > 0 for o in row)) for t, row in zip(rm.totals(played, chain.cases), played)]
+    """run_mana.totals with the pulls you made the group wait for, the parts of the survival cost and all of them but
+    death (rest), and the cost of every pull, where mana_value.pull_cost stands in for the healer that some lack."""
+    out = []
+    for t, row in zip(rm.totals(played, chain.cases), played, strict=True):
+        known = [o.measures for o in row if o.measures["survival"] is not None]
+        parts = {part: sum(m[part] for m in known) if known else None for part in PARTS}
+        out.append(dict(t, **parts, rest=t["survival"] - parts["death"] if known else None,
+                        waits=sum(o.wait > 0 for o in row),
+                        cost=sum(mv.pull_cost(o.measures, c.setup.char["HP"]) for o, c in zip(row, chain.cases))))
+    return out
 
 
 def drinking(line):
@@ -243,8 +281,13 @@ def drinking(line):
     return f"{FREE}, waiting to {line:.0%}" if line else FREE
 
 
+def way(name, line=None):
+    """The name of a learned way with how you drink: not at all without a line, else as drinking() says."""
+    return name if line is None else f"{name}, {drinking(line)}"
+
+
 def learned(line):
-    return f"{LEARNED}, {drinking(line)}"
+    return way(LEARNED, line)
 
 
 def recast(name):
@@ -260,13 +303,14 @@ def foreseen(price):
 
 
 class Arms:
-    """The arms of one run as they are played. totals: {arm: per-trial totals}. seen: {hindsight arm: (survival cost,
-    threat) its choice gains over the advice by enemies now on the dice that chose it}. chosen: {arm that learns:
-    its plans and lines by kind, and the pulls a trial it plays each plan in}."""
+    """The arms of one run as they are played. totals: {arm: per-trial totals}. seen: {hindsight arm: (survival cost
+    of every pull, threat) its choice gains over the panel's advice on the dice that chose it}. chosen: {arm that
+    learns: its plans and lines by kind, and the pulls a trial it plays each plan in}. A plan that can't change a
+    pull's play counts there as the one it repeats."""
 
     def __init__(self, run, chain, menu, own, visits):
         self.chain, self.menu, self.own = chain, menu, own
-        self.base = chain.play()
+        self.base = play(chain, None, {}, None)
         self.totals, self.seen, self.chosen = {ms.YOURS: totals(self.base, chain)}, {}, {}
         self.past = earlier(run, visits)
 
@@ -278,7 +322,7 @@ class Arms:
 
         def counted(i, share):
             plan = choose(i, share)
-            used[plan] += 1
+            used[self.menu[i][plan][1]] += 1
             return plan
 
         played = play(self.chain, self.base, self.menu, counted, sit, again)
@@ -297,27 +341,35 @@ class Arms:
         kinds = [t.kind for t in self.own]
         self.add(recast(name), lambda i, share: choice.plan(kinds[i], share), line, again=True)
 
+    def learn_blind(self, past, line):
+        """The ways that ignore your mana, which the client hides from the addon."""
+        for name, by_kind in BLIND.items():
+            self.learn(way(name, line), past.learn_blind(line or 0.0, by_kind), line)
+
     def without_waiting(self):
-        self.add(ms.BASE, _always(mp.INSTALLED))
-        for plan in mp.PLANS:
+        for plan in (mp.JOINED, mp.SWITCHES, *mp.PLANS):
             self.add(plan, _always(plan))
-        plain = mv.foresee(self.own, (mp.BY_COUNT,))[1]
+        plain = mv.foresee(self.own, (mp.PANEL,))[1]
         for name, pick in HINDSIGHT.items():
             choice, total = mv.foresee(self.own, mp.PLANS, pick=pick)
             self.seen[name] = total[mv.COST] - plain[mv.COST], total[mv.THREAT] - plain[mv.THREAT]
             self.add(name, choice.plan)
-        choice, _ = mv.Past(self.past, mp.PLANS).learn()
+        past = mv.Past(self.past, mp.PLANS)
+        choice, _ = past.learn()
         self.learn(LEARNED, choice)
         self.learn_at_each_cast(LEARNED, choice)
+        self.learn_blind(past, None)
 
     def drinking(self):
         past = mv.Past(self.past, mp.PLANS, free=True)
         for line in LINES:
-            self.add(drinking(line), _always(mp.BY_COUNT), line)
+            self.add(drinking(line), _always(mp.PANEL), line)
             choice, _ = past.learn(line=line)
             self.learn(learned(line), choice, line)
             if line == EXAMPLE:
                 self.learn_at_each_cast(learned(line), choice, line)
+            if line in DRINKS:
+                self.learn_blind(past, line)
         for price in PRICES:
             self.learn(priced(price), past.learn(price=price)[0], own_lines=True)
             choice, _ = mv.foresee(self.own, mp.PLANS, free=True, price=price)
@@ -333,8 +385,9 @@ def arms(run, chain, menu, own, visits):
 
 
 def shown(choice):
-    """A Choice by kind of pull as plain data: the plan at each of mana_value.LEVELS and the line."""
-    return dict(plans={mv.KINDS[k]: list(plans) for k, plans in choice.plans.items()},
+    """A Choice by kind of pull as plain data: the plan at each of mana_value.LEVELS and the line, and the plan of a
+    kind it doesn't know."""
+    return dict(default=choice.default, plans={mv.KINDS[k]: list(plans) for k, plans in choice.plans.items()},
                 lines={mv.KINDS[k]: line for k, line in choice.lines.items()})
 
 
@@ -356,7 +409,9 @@ def worth(visits, level):
 def next_run(visits, level):
     """What a run that starts now at `level` would play, by how you drink: {arm: Choice as plain data}."""
     past = earlier(SimpleNamespace(start=math.inf, level=level), visits)
-    drink = mv.Past(past, mp.PLANS, free=True)
-    return {LEARNED: shown(mv.Past(past, mp.PLANS).learn()[0]),
+    plain, drink = mv.Past(past, mp.PLANS), mv.Past(past, mp.PLANS, free=True)
+    return {LEARNED: shown(plain.learn()[0]),
             **{learned(line): shown(drink.learn(line=line)[0]) for line in LINES},
+            **{way(name, line): shown((plain if line is None else drink).learn_blind(line or 0.0, by_kind))
+               for line in DRINKS for name, by_kind in BLIND.items()},
             **{priced(price): shown(drink.learn(price=price)[0]) for price in PRICES}}

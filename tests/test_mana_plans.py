@@ -1,6 +1,6 @@
 """The plans a run planner chooses between (tools/mana_plans.py), on made-up pulls: the order follows the enemies
-fighting you now, each plan changes Consecration as its name says, a plan that can't differ is played once, and the
-wrapper that picks a plan adds nothing of its own."""
+fighting you now, each plan changes what its name says, a plan that can't differ is played once, and the wrapper that
+picks a plan adds nothing of its own. tests/test_panel_rule.py compares the baseline with the addon."""
 import unittest
 from dataclasses import replace
 
@@ -55,21 +55,35 @@ class Plans(unittest.TestCase):
     def test_the_order_follows_the_enemies_fighting_you_now(self):
         # Two enemies, and three more after 12 s. The replays' advice casts Consecration from the start.
         c = case([0, 0, 12, 12, 12])
-        plans = self.menu(c, plans=(mp.INSTALLED, mp.BY_COUNT))
-        self.assertLess(grounds(play(c, plans[mp.INSTALLED][0]))[0][0], 12)
-        self.assertGreaterEqual(grounds(play(c, plans[mp.BY_COUNT][0]))[0][0], 12)
+        plans = self.menu(c, plans=(mp.JOINED, mp.SWITCHES, mp.PANEL))
+        self.assertLess(grounds(play(c, plans[mp.JOINED][0]))[0][0], 12)
+        for plan in (mp.SWITCHES, mp.PANEL):
+            self.assertGreaterEqual(grounds(play(c, plans[plan][0]))[0][0], 12)
 
-    def test_a_count_that_never_changes_plays_the_installed_advice(self):
+    def test_a_count_that_never_changes_plays_the_replays_advice(self):
         for arrive in ([0], [0, 0, 0], [0] * 6):
             c = case(arrive)
-            plans = self.menu(c, plans=(mp.INSTALLED, mp.BY_COUNT))
-            a, b = (play(c, plans[name][0]) for name in (mp.INSTALLED, mp.BY_COUNT))
+            plans = self.menu(c, plans=(mp.JOINED, mp.SWITCHES))
+            a, b = (play(c, plans[name][0]) for name in (mp.JOINED, mp.SWITCHES))
             self.assertEqual((a.casts, a.threat, a.mana_end), (b.casts, b.threat, b.mana_end))
+
+    def test_the_panel_makes_no_switch_it_cannot_read(self):
+        """Party threat far under yours moves the replays' advice to Sustain, here without Consecration. In a dungeon
+        the panel can't tell and stays on Threat."""
+        split = {band: dict(by_key, sustain=(FEW, False)) for band, by_key in orders().items()}
+        c = case([0] * 6, mana=9000.0)
+        rival = ps.PartyDamage(tuple(range(1, 31)), tuple(20.0 * t for t in range(1, 31)), 60.0, 0.0)
+        c = replace(c, encounter=replace(c.encounter, mobs=tuple(replace(m, rival=rival) for m in c.encounter.mobs)))
+        plans = mp.policies(split, c, 0.4, plans=(mp.PANEL, mp.SWITCHES))
+        panel, switches = (len(grounds(play(c, plans[name][0]))) for name in (mp.PANEL, mp.SWITCHES))
+        self.assertGreater(panel, switches)
 
     def test_the_boss_order_is_for_the_boss_alone(self):
         alone, pair = case([0]), case([0, 0])
         for c, boss, casts in ((alone, True, True), (alone, False, False), (pair, True, False)):
-            self.assertEqual(bool(grounds(play(c, self.menu(c, boss)[mp.BY_COUNT][0]))), casts)
+            for plan in (mp.PANEL, mp.SWITCHES, "Consecration from 4"):
+                policy = self.menu(c, boss, plans=(plan,))[plan][0]
+                self.assertEqual(bool(grounds(play(c, policy))), casts, plan)
 
     def test_consecration_waits_for_the_number_of_enemies(self):
         for plan, least in mp.FROM.items():
@@ -80,21 +94,38 @@ class Plans(unittest.TestCase):
         self.assertEqual(grounds(play(c, self.menu(c)[mp.HOLD][0])), [])
 
     def test_rank_plans_pay_what_they_can(self):
-        """Holy Shield's 135 mana stays back, so 300 mana pays for rank 2 (150) and 700 for the highest (288)."""
+        """With the highest rank's 288 mana the panel shows it, whatever Holy Shield needs. With less, a rank must
+        leave Holy Shield's 135 under those 288, which rank 2 (150) does and rank 3 (212) doesn't. The replays' advice
+        knows the highest rank alone and keeps Holy Shield's mana back from it."""
         only = {band: {key: ((ps.GROUND,), True) for key in KEYS} for band in orders()}
-        for mana, plan, rank in ((300.0, mp.BY_COUNT, None), (300.0, mp.RANKS, RANK(2)), (300.0, mp.LIMIT, RANK(2)),
-                                 (700.0, mp.BY_COUNT, ps.GROUND), (700.0, mp.RANKS, ps.GROUND),
-                                 (700.0, mp.LIMIT, RANK(3))):
-            c = case([0] * 6, mana=mana, seconds=4)
-            policy, _ = mp.policies(only, c, 0.4, limits={"5+ attackers": 3})[plan]
+        for mana, plan, rank in ((300.0, mp.PANEL, ps.GROUND), (300.0, mp.LIMIT, RANK(3)), (300.0, mp.SWITCHES, None),
+                                 (250.0, mp.PANEL, RANK(2)), (250.0, mp.LIMIT, RANK(2)), (140.0, mp.PANEL, None),
+                                 (700.0, mp.SWITCHES, ps.GROUND)):
+            c = case([0] * 6, mana=mana, seconds=2)
+            policy, _ = mp.policies(only, c, 0.4, limits={"5+ attackers": 3}, plans=(plan,))[plan]
             self.assertEqual([n for _, n in grounds(play(c, policy))], [rank] if rank else [], (mana, plan))
 
     def test_the_limit_counts_the_ranks_you_know(self):
         """With three ranks known the highest is rank 3, so a limit of 3 changes nothing."""
         spells = {ps.GROUND: ps.Spell(cost=288, cooldown=8.0), RANK(2): SPELLS[RANK(2)], RANK(1): SPELLS[RANK(1)]}
-        full = mp.by_count(mp.RANKS, orders(), spells)
-        limited = mp.by_count(mp.LIMIT, orders(), spells, limits={"5+ attackers": 3})
-        self.assertEqual(mp.play_key(full, 6), mp.play_key(limited, 6))
+        full, same, lower = (mp.play_key(mp.LIMIT, mp.panel(mp.LIMIT, orders(), spells, limits={"5+ attackers": most}), 6)
+                             for most in (None, 3, 2))
+        self.assertEqual(full, same)
+        self.assertNotEqual(full, lower)
+
+    def test_low_mana_calls_for_wisdom_once_per_enemy(self):
+        """Under Holy Shield's 135 mana, or against one enemy under Consecration's 288, the panel shows Seal of Wisdom
+        and its Judgement, then Seal of Fury again. The plan without the switch never does."""
+        wisdom = {ps.WISDOM: ps.Spell(cost=20)}
+        for count, mana, seen in ((1, 200.0, True), (1, 900.0, False), (3, 900.0, False), (3, 120.0, True)):
+            c = case([0] * count, mana=mana, seconds=20, **wisdom)
+            c = replace(c, setup=replace(c.setup, spells={**c.setup.spells, ps.FURY: ps.Spell(cost=20)}))
+            names = [n for _, n in play(c, self.menu(c)[mp.PANEL][0]).casts]
+            self.assertEqual(names.count(ps.WISDOM), int(seen), (count, mana, names))
+            if seen:
+                after = names[names.index(ps.WISDOM) + 1:]
+                self.assertEqual([n for n in after if n in (ps.JUDGE, ps.SWIFT, ps.FURY)][:2], [ps.JUDGE, ps.FURY])
+            self.assertNotIn(ps.WISDOM, [n for _, n in play(c, self.menu(c)[mp.UNSWITCHED][0]).casts])
 
     def test_the_installed_limits_are_read_from_the_table(self):
         data = dict(plans={"5+ attackers": dict(sustain=dict(ground_rank=3), threat={}), "1 attacker": dict(sustain={}),
@@ -108,13 +139,18 @@ class Plans(unittest.TestCase):
         shared = {plan: same for plan, (_, same) in plans.items() if same != plan}
         # Consecration from 3 and from 2 differ once one of the three has died.
         self.assertEqual(shared, dict.fromkeys(
-            (mp.HOLD, mp.RANKS, mp.LIMIT, "Consecration from 4", mp.WISDOM), mp.BY_COUNT))
+            (mp.HOLD, mp.LIMIT, "Consecration from 4", mp.UNSWITCHED, mp.WISDOM), mp.PANEL))
         for plan, same in shared.items():
             self.assertIs(plans[plan][0], plans[same][0])
         # Built on its own, a shared plan casts what the other casts.
-        for plan in (mp.HOLD, "Consecration from 4"):
-            a, b = (play(c, mp.by_count(name, orders(), c.setup.spells)) for name in (plan, mp.BY_COUNT))
+        for plan in shared:
+            a, b = (play(c, mp.panel(name, orders(), c.setup.spells)) for name in (plan, mp.PANEL))
             self.assertEqual((a.casts, a.threat), (b.casts, b.threat))
+
+    def test_a_plan_that_can_differ_has_a_play_of_its_own(self):
+        c = case([0] * 6, **{ps.WISDOM: ps.Spell(cost=126)})
+        plans = mp.policies(orders(), c, 0.4, limits={"5+ attackers": 3}, plans=(*mp.PLANS, mp.SWITCHES, mp.JOINED))
+        self.assertEqual({plan: same for plan, (_, same) in plans.items() if same != plan}, {})
 
     def test_wisdom_holds_its_seal_until_the_bar_is_full(self):
         c = case([0] * 2, **{ps.WISDOM: ps.Spell(cost=126)})
@@ -127,7 +163,7 @@ class Picks(unittest.TestCase):
     def test_the_plan_follows_the_opening_mana(self):
         c = case([0] * 6)
         plans = mp.policies(orders(), c, 0.4)
-        policy = mp.Planned(plans, lambda share: mp.HOLD if share < 0.5 else mp.BY_COUNT)
+        policy = mp.Planned(plans, lambda share: mp.HOLD if share < 0.5 else mp.PANEL)
         top = c.setup.char["MANA"]
         for mana, casts in ((0.4 * top, False), (0.9 * top, True), (0.4 * top, False)):
             played = play(replace(c, start=replace(c.start, mana=mana)), policy)
@@ -137,30 +173,45 @@ class Picks(unittest.TestCase):
         for arrive in ([0], [0, 0, 5, 9, 9, 14]):
             c = case(arrive)
             plain = [play(c, ms.strategy_policy("advice", None, orders(), c, 0.4), seed) for seed in range(4)]
-            policy = mp.Planned(mp.policies(orders(), c, 0.4, plans=(mp.INSTALLED,)), lambda share: mp.INSTALLED)
+            policy = mp.Planned(mp.policies(orders(), c, 0.4, plans=(mp.JOINED,)), lambda share: mp.JOINED)
             for seed, a in enumerate(plain):
                 for wake in (None, 3.001):
                     b = play(c, policy, seed, wake)
                     self.assertEqual((a.casts, a.threat, a.taken, a.mana_end), (b.casts, b.threat, b.taken, b.mana_end))
 
+    def test_a_wake_changes_nothing_in_the_panels_play(self):
+        """At openings from empty to more than enough, so that ranks and Seal of Wisdom come into reach between two
+        events, and just after the opening seconds."""
+        wisdom = {ps.WISDOM: ps.Spell(cost=126)}
+        for arrive in ([0], [0, 0, 5, 9, 9, 14]):
+            for mana in (0.0, 60.0, 110.0, 125.0, 200.0, 280.0, 600.0):
+                c = replace(case(arrive, mana=2000.0, **wisdom), start=ps.Start(mana=mana, seal=ps.FURY))
+                policy = mp.policies(orders(), c, 0.4, plans=(mp.PANEL,))[mp.PANEL][0]
+                plain = play(c, mp.Planned({mp.PANEL: (policy, mp.PANEL)}, lambda share: mp.PANEL))
+                for wake in (1.37, 3.001, 6.83, 12.41):
+                    b = play(c, mp.Planned({mp.PANEL: (policy, mp.PANEL)}, lambda share: mp.PANEL), wake=wake)
+                    self.assertEqual([n for _, n in plain.casts], [n for _, n in b.casts], (arrive, mana, wake))
+                    # The wake splits the sum of the mana regenerated, which moves a cast by a rounding error.
+                    for x, y in zip((*(t for t, _ in plain.casts), plain.threat, plain.mana_end),
+                                    (*(t for t, _ in b.casts), b.threat, b.mana_end), strict=True):
+                        self.assertAlmostEqual(x, y)
+
     def test_a_change_of_plan_adds_nothing_of_its_own(self):
-        """With mana to spare, the plan with cheaper ranks casts what the advice casts. Taking the two in turn at every
-        decision must cast the same: the reaction time and the threat readings stay with the pull. Another player's
-        threat, slow and then fast, moves the advice from Sustain, without Consecration here, to Threat."""
-        split = {band: dict(by_key, sustain=(FEW, False)) for band, by_key in orders().items()}
+        """With mana to spare, the plan without the switch to Seal of Wisdom casts what the panel shows. Taking the two
+        in turn at every decision must cast the same: the reaction time and the opening stay with the pull. Another
+        player's threat, slow and then fast, takes your target from you."""
         times = tuple(range(1, 31))
-        rival = ps.PartyDamage(times, tuple(20.0 * t + 400.0 * max(0, t - 12) for t in times), 60.0, 0.0)
+        rival = ps.PartyDamage(times, tuple(20.0 * t + 4000.0 * max(0, t - 12) for t in times), 60.0, 0.0)
         for arrive in ([0] * 6, [0, 0, 5, 9, 9, 14]):
-            quiet = case(arrive, mana=9000.0)
+            quiet = case(arrive, mana=9000.0, **{ps.WISDOM: ps.Spell(cost=126)})
             c = replace(quiet, encounter=replace(quiet.encounter, mobs=tuple(
                 replace(m, rival=rival) for m in quiet.encounter.mobs)))
-            plans = mp.policies(split, c, 0.4)
-            alone = [play(c, plans[name][0]).casts for name in (mp.BY_COUNT, mp.RANKS)]
+            plans = mp.policies(orders(), c, 0.4)
+            alone = [play(c, plans[name][0]).casts for name in (mp.PANEL, mp.UNSWITCHED)]
             self.assertEqual(alone[0], alone[1])
-            self.assertIsNot(plans[mp.BY_COUNT][0], plans[mp.RANKS][0])
-            self.assertNotEqual(alone[0], play(quiet, mp.policies(split, quiet, 0.4)[mp.BY_COUNT][0]).casts)
+            self.assertIsNot(plans[mp.PANEL][0], plans[mp.UNSWITCHED][0])
             turn = iter(range(10 ** 6))
-            both = mp.Planned(plans, lambda share: (mp.BY_COUNT, mp.RANKS)[next(turn) % 2], again=True)
+            both = mp.Planned(plans, lambda share: (mp.PANEL, mp.UNSWITCHED)[next(turn) % 2], again=True)
             self.assertEqual(play(c, both).casts, alone[0])
 
     def test_choosing_again_follows_the_mana_you_have(self):
@@ -173,7 +224,7 @@ class Picks(unittest.TestCase):
 
             def choose(share, asked=asked):
                 asked.append(share)
-                return mp.BY_COUNT if share > 0.5 else mp.HOLD
+                return mp.PANEL if share > 0.5 else mp.HOLD
             played = play(c, mp.Planned(plans, choose, again))
             spent[again] = len(grounds(played))
             self.assertEqual(len(asked) > 1, again)
@@ -184,7 +235,7 @@ class Picks(unittest.TestCase):
         """A trial that never cast leaves the reaction wrapper waiting for the moment the next one starts with."""
         empty, full = case([0], mana=0.0, seconds=0.6), case([0])
         plans = mp.policies(orders(), full, 0.4)
-        policy = mp.Planned(plans, lambda share: mp.BY_COUNT)
+        policy = mp.Planned(plans, lambda share: mp.PANEL)
         fresh = play(full, policy)
         self.assertEqual(play(empty, policy).casts, [])
         self.assertEqual(play(full, policy).casts, fresh.casts)

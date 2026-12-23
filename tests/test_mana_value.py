@@ -1,6 +1,6 @@
 """What mana is worth to the rest of a run (tools/mana_value.py), on made-up tables whose best plans are known: the
 hindsight plan against every possible sequence of plans, the learned plan where earlier runs say everything about the
-next one, the wait a price buys, and what a player cannot know."""
+next one, the plans that ignore your mana, the wait a price buys, and what a player cannot know."""
 import itertools
 import random
 import unittest
@@ -155,6 +155,106 @@ class Learned(unittest.TestCase):
         for w, best in ((0.9, SPEND), (0.1, SAVE)):
             choice, _ = mv.Past([(w, a), (1 - w, b)], PLANS).learn(pick=mv.most_threat)
             self.assertEqual(choice.plan(0, 0.0), best)
+
+
+def once(kind, amounts, after=None, dice=1, **kw):
+    """A Table whose every play of a plan costs the same: {plan: (cost, threat, damage)}, leaving `after`."""
+    return mv.Table(kind=kind, opened=kw.pop("opened", 1.0), fill=30.0, plays={
+        plan: [[(*row, after)] * dice for _ in mv.LEVELS] for plan, row in amounts.items()}, **kw)
+
+
+class Blind(unittest.TestCase):
+    """One plan per kind of pull, or for every pull, whatever your mana: what a player can follow who can't read it."""
+
+    def learn(self, *visits, plans=PLANS, **kw):
+        return mv.Past(visits, plans).learn_blind(**kw)
+
+    def test_the_known_best_plan_of_each_kind_is_found(self):
+        choice = self.learn((1.0, three_pulls()), pick=mv.most_threat)
+        for share in mv.LEVELS:
+            self.assertEqual([choice.plan(kind, share) for kind in range(4)], [SAVE, SAVE, SPEND, SAVE])
+
+    def test_a_single_plan_is_the_best_of_them_played_whole(self):
+        """Four pulls of four kinds, so the chain of kinds is the run itself."""
+        rng, picked = random.Random(17), set()
+        for _ in range(40):
+            tables = [mv.Table(**{**t.__dict__, "kind": k}) for k, t in enumerate(random_tables(rng, 4))]
+            whole = {plan: followed(tables, [plan] * 4, mv.THREAT) for plan in PLANS}
+            choice = self.learn((1.0, tables), pick=mv.most_threat, by_kind=False)
+            self.assertEqual({choice.plan(kind, share) for kind in range(4) for share in mv.LEVELS},
+                             {max(whole, key=whole.get)})
+            picked.add(choice.default)
+            # No kind alone does better with another plan.
+            choice = self.learn((1.0, tables), pick=mv.least_cost)
+            chosen = [choice.plan(kind, 0.5) for kind in range(4)]
+            for kind, plan in itertools.product(range(4), PLANS):
+                other = [*chosen[:kind], plan, *chosen[kind + 1:]]
+                self.assertLessEqual(followed(tables, chosen, mv.COST), followed(tables, other, mv.COST) + 1e-9)
+        self.assertEqual(picked, set(PLANS))
+
+    def test_the_rows_hold_what_playing_a_plan_whole_gives(self):
+        rng = random.Random(23)
+        tables = [mv.Table(**{**t.__dict__, "kind": k}) for k, t in enumerate(random_tables(rng, 4))]
+        rows = []
+        mv.Past([(1.0, tables)], PLANS).learn_blind(by_kind=False, pick=lambda found: rows.extend(found) or found[0])
+        for row in rows:
+            for part, key in ((mv.COST, "survival"), (mv.THREAT, "value"), (mv.DEALT, "dps")):
+                self.assertAlmostEqual(4 * row[key], followed(tables, [row["plan"]] * 4, part))
+            self.assertAlmostEqual(sum(w * costs[0] for w, costs in row["paired_costs"]),
+                                   followed(tables, [row["plan"]] * 4, mv.COST))
+
+    def test_every_pull_counts_once_however_many_dice_it_has(self):
+        """The only pull of its kind gains 10 with SPEND on each of four dice, and each of two others loses 6."""
+        tables = [once(0, {SAVE: (1, 0, 1), SPEND: (1, 10, 1)}, 1.0, dice=4),
+                  once(1, {SAVE: (1, 6, 1), SPEND: (1, 0, 1)}, 1.0), once(1, {SAVE: (1, 6, 1), SPEND: (1, 0, 1)})]
+        choice = self.learn((1.0, tables), pick=mv.most_threat, by_kind=False)
+        self.assertEqual(choice.plan(0, 1.0), SAVE)
+
+    def test_the_tie_margins_are_those_of_a_pull_of_the_kind(self):
+        """20% more threat in one pull of eleven is under 2% of a run's, and still changes that pull's order, as the
+        build chooses one for each band."""
+        rare = once(0, {SAVE: (1, 100, 50), SPEND: (1, 120, 50)}, 1.0, dice=2)
+        often = [once(1, {SAVE: (1, 100, 50), SPEND: (1, 100, 50)}, 1.0) for _ in range(9)]
+        tables = [rare, *often, once(1, {SAVE: (1, 100, 50), SPEND: (1, 100, 50)})]
+        choice = self.learn((1.0, tables))
+        self.assertEqual([choice.plan(kind, 1.0) for kind in (0, 1)], [SPEND, SAVE])
+
+    def test_a_run_starts_again_after_a_break(self):
+        """The second pull opens full after a break, so what the first leaves can't make its plan worse."""
+        spend = {SAVE: lambda j: (0.1, 10, 5, None), SPEND: lambda j: (0.1, 30, 6, None)}
+        late = {plan: (lambda j: (0.1, 100 * mv.LEVELS[j], 5, None)) for plan in PLANS}
+        choice = self.learn((1.0, [table(0, spend), table(1, late)]), pick=mv.most_threat)
+        self.assertEqual(choice.plan(0, 1.0), SPEND)
+        joined = {SAVE: lambda j: (0.1, 10, 5, 1.0), SPEND: lambda j: (0.1, 30, 6, 0.0)}
+        choice = self.learn((1.0, [table(0, joined), table(1, late)]), pick=mv.most_threat)
+        self.assertEqual(choice.plan(0, 1.0), SAVE)
+
+    def test_the_line_you_drink_to_decides_what_pays(self):
+        """SPEND pays from 40% of the bar, and the pulls open at 10%."""
+        def pull(after):
+            return table(2, {SAVE: lambda j: (0.1, 10, 5, after),
+                             SPEND: lambda j: (0.1, 30 if mv.LEVELS[j] >= 0.4 else 0, 5, after)}, opened=0.1)
+        for by_kind in (True, False):
+            for line, plan in ((0.0, SAVE), (0.4, SPEND)):
+                choice = self.learn((1.0, [pull(0.1), pull(0.1), pull(None)]), line=line, by_kind=by_kind,
+                                    pick=mv.most_threat)
+                self.assertEqual(choice.plan(2, 0.1), plan, (by_kind, line))
+
+    def test_a_kind_no_earlier_run_met(self):
+        """It gets the incumbent, or the plan of every pull. With no earlier run both are the incumbent."""
+        tables = [once(0, {SAVE: (1, 10, 5), SPEND: (1, 90, 5)}, dice=2)]
+        self.assertEqual(self.learn((1.0, tables)).plan(3, 0.5), SAVE)
+        self.assertEqual(self.learn((1.0, tables), by_kind=False).plan(3, 0.5), SPEND)
+        for by_kind in (True, False):
+            self.assertEqual(self.learn(by_kind=by_kind).plan(0, 0.5), SAVE)
+
+    def test_later_runs_weigh_as_given(self):
+        a = [once(0, {SAVE: (1, 10, 5), SPEND: (1, 30, 5)})]
+        b = [once(0, {SAVE: (1, 30, 5), SPEND: (1, 10, 5)})]
+        for by_kind in (True, False):
+            for w, best in ((0.9, SPEND), (0.1, SAVE)):
+                choice = self.learn((w, a), (1 - w, b), pick=mv.most_threat, by_kind=by_kind)
+                self.assertEqual(choice.plan(0, 0.0), best)
 
 
 class Drinking(unittest.TestCase):

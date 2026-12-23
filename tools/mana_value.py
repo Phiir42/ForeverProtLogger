@@ -206,21 +206,27 @@ def select(rows):
     return next(r for r in tied if r["dps"] >= most - abs(most) * le.TOLERANCE)
 
 
-def owners_rule(rows):
-    """The plan the owner's rules pick: live_encounters.select, then among the plans it leaves tied the rule of
+def _lead(row, base):
+    """((whether row is safer, by how much if so, its threat gain), whether it replaces base) by the rule of
     live_encounters.recorded_tiebreak for recorded pulls. A challenger replaces the pick when its survival cost is
     lower by more than two paired standard errors, or not higher by more than two and its threat is higher by more
     than two. Of several, the lowest survival cost wins, then the most threat."""
+    cost, cost_se = paired(row, base, 1)
+    gain, gain_se = paired(row, base, 2)
+    safer = cost < -2 * cost_se
+    return ((safer, -cost if safer else 0.0, gain),
+            safer or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0))
+
+
+def owners_rule(rows):
+    """The plan the owner's rules pick: live_encounters.select, then _lead's among the plans it leaves tied."""
     pick = select(rows)
     winners = []
     for i, r in enumerate(le.tied(rows)):
-        if r is pick:
-            continue
-        cost, cost_se = paired(r, pick, 1)
-        gain, gain_se = paired(r, pick, 2)
-        safer = cost < -2 * cost_se
-        if safer or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0):
-            winners.append((safer, -cost if safer else 0.0, gain, -i, r))
+        if r is not pick:
+            lead, wins = _lead(r, pick)
+            if wins:
+                winners.append((*lead, -i, r))
     return max(winners, key=lambda w: w[:4])[-1] if winners else pick
 
 
@@ -246,6 +252,23 @@ def solve(matrix):
     return [row[n:] for row in rows]
 
 
+def visited(cells, picked, lines, starts):
+    """{(state, level index): how often a pull of that state is played from that level} in runs that open as `starts`
+    ({(state, level index): weight}) and play on as settle says."""
+    nodes = [(state, j) for state in cells for j in range(len(LEVELS))]
+    place = {node: k for k, node in enumerate(nodes)}
+    rows = [[0.0] * len(nodes) + [starts.get(node, 0.0)] for node in nodes]
+    for state, j in nodes:
+        here, at = place[state, j], max(j, lines[state])
+        rows[here][here] += 1.0
+        for node, share in cells[state][picked[state][at]][at].mean[1].items():
+            rows[place[node]][here] -= share
+    out = defaultdict(float)
+    for (state, j), (often,) in zip(nodes, solve(rows), strict=True):
+        out[state, max(j, lines[state])] += often
+    return out
+
+
 def settle(cells, picked, lines, fill):
     """{(state, level): [cost, threat, damage, seconds waited]} for the rest of a run that opens a pull of that state
     at that level and plays on by `picked` (a plan per state and level) and `lines` (a level index per state).
@@ -269,10 +292,14 @@ class Past:
     incumbent first. free: whether you drink while standing still between pulls."""
 
     def __init__(self, visits, plans, free=False):
-        entries = defaultdict(list)
+        entries, self.starts = defaultdict(list), defaultdict(float)
         for weight, tables in visits:
             for table, after in zip(tables, (*tables[1:], None)):
                 entries[table.kind].append((weight, table, None if after is None else after.kind, after))
+            for before, table in zip((None, *tables), tables):
+                if before is None or before.play(plans[0])[0][0][-1] is None:
+                    for j, mix in between(table.opened):
+                        self.starts[table.kind, j] += weight * mix
         self.plans, self.entries = plans, dict(sorted(entries.items()))
         self.cells = {kind: {plan: [cell(rows, plan, j, free) for j in range(len(LEVELS))] for plan in plans}
                       for kind, rows in self.entries.items()}
@@ -299,6 +326,64 @@ class Past:
             if (picked, lines) in seen:
                 break
         return Choice(plans[0], picked, {kind: LEVELS[j] for kind, j in lines.items()}), value
+
+    def learn_blind(self, line=0.0, by_kind=True, pick=owners_rule):
+        """The Choice of one plan per kind, the same at every level of mana, or of one plan for every pull. Every
+        candidate is played through the earlier runs whole, so what it costs the pulls after it counts. One kind's
+        plan changes at a time, first where that helps most, until none does. You wait up to `line` before every
+        pull."""
+        chosen, seen = dict.fromkeys(self.cells, self.plans[0]), []
+        lines = dict.fromkeys(self.cells, LEVELS.index(line))
+        if not by_kind:
+            return Choice(pick(self._rows(tuple(self.cells), chosen, lines))["plan"] if chosen else self.plans[0])
+        while chosen not in seen and len(seen) < PASSES:
+            seen.append(chosen)
+            better = []
+            for kind in self.cells:
+                rows = self._rows((kind,), chosen, lines)
+                now, best = next(r for r in rows if r["plan"] == chosen[kind]), pick(rows)
+                if best is not now:
+                    better.append((_lead(best, now)[0], -kind, best["plan"]))
+            if better:
+                _, kind, plan = max(better)
+                chosen = {**chosen, -kind: plan}
+        return Choice(self.plans[0], {kind: [plan] * len(LEVELS) for kind, plan in chosen.items()})
+
+    def _rows(self, kinds, chosen, lines):
+        """One live_encounters row per plan played on the pulls of `kinds` in chosen's ({kind: plan}) place, the
+        incumbent first. Its units are every pull of the earlier runs. As in options, what the row costs the other
+        pulls counts as the difference from the incumbent's, so the tie margins keep the size of one pull of `kinds`."""
+        out, others = [], None
+        for plan in self.plans:
+            units, dice = self._played({**chosen, **dict.fromkeys(kinds, plan)}, lines)
+            size = sum(u[0] for kind in kinds for u in units[kind])
+            every = [u for kind in units for u in units[kind]]
+            whole = [sum(u[0] * u[part] for u in every) / size for part in (1, 2, 3)]
+            if others is None:
+                own = [sum(u[0] * u[part] for kind in kinds for u in units[kind]) / size for part in (1, 2, 3)]
+                others = [a - b for a, b in zip(whole, own, strict=True)]
+            cost, threat, dealt = (a - b for a, b in zip(whole, others, strict=True))
+            scale = sum(w for w, _ in dice) / size      # select divides by every pull's weight
+            out.append(dict(plan=plan, survival=cost, value=threat, dps=dealt, units=every,
+                            paired_costs=[(w, [scale * c for c in costs]) for w, costs in dice]))
+        return out
+
+    def _played(self, chosen, lines):
+        """({kind: Cell.units without what follows}, Cell.dice of every pull) of the earlier runs under one plan per
+        kind. A pull counts at each level as often as playing `chosen` opens its kind there."""
+        often = visited(self.cells, {kind: [plan] * len(LEVELS) for kind, plan in chosen.items()}, lines, self.starts)
+        units, dice = {}, []
+        for kind, plan in chosen.items():
+            share = [often[kind, j] for j in range(len(LEVELS))]
+            total, levels = sum(share), self.cells[kind][plan]
+            weight = total / sum(u[0] for u in levels[0].units)     # the units of a kind's only pull are its dice
+            units[kind] = [(weight * same[0][0], *(sum(s * u[part] for s, u in zip(share, same)) / total
+                                                   for part in (1, 2, 3)))
+                           for same in zip(*(c.units for c in levels), strict=True)]
+            dice += [(same[0][0], [sum(s * cost for s, cost in zip(share, costs)) / total
+                                   for costs in zip(*(d for _, d in same), strict=True)])
+                     for same in zip(*(c.dice for c in levels), strict=True)]
+        return units, dice
 
 
 def _picked(by_plan, level, value, price, pick):
