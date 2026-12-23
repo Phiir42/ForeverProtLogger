@@ -1,6 +1,7 @@
 """tools/healer_threat_worth.py on made-up swings: replaying them with other threat, pricing the change, the answer."""
 from collections import Counter
 import math
+import re
 from types import SimpleNamespace
 import unittest
 
@@ -8,7 +9,7 @@ import checkout_paths  # noqa: F401
 import numpy as np
 
 from pipeline.survival_cost import DEATH_COST, LOWEST_RATE, TAKEN_RATE
-from test_healer_attacks import made_scans
+from test_healer_attack_fits import made_scans, scan_of, table
 from tools import healer_attack_fits as fits
 from tools import healer_attacks as ha
 from tools import healer_threat_worth as worth
@@ -27,7 +28,7 @@ def swing(target, last=None, healer=0.0, yours=0.0, others=0.0, **more):
 
 def study(swings, seconds=10.0, runs=1, moments=(), **fight):
     """A Study of one log. Every pull lasts `seconds`; pulls are dealt out over the runs in turn."""
-    scan = ha.Scan(False, ["Maraudon"] * runs, swings=list(swings), moments=list(moments))
+    scan = ha.Scan(False, [ha.Visit("Maraudon", 349, 0, 0)] * runs, swings=list(swings), moments=list(moments))
     for n in range(max(row.pull for row in swings) + 1):
         dealt = sum(row.share for row in swings if row.pull == n and row.target == "healer")
         made = dict(size=3, dealt=Counter(swing=dealt), died=False, healer_died=False, healer_first=False,
@@ -109,9 +110,10 @@ class Prices(unittest.TestCase):
         base = study(rows).base
         # On the healer: 1 to 3 s, 2 to 3.5 s and from 9.5 s to the end; then 0.2 to 2.2 s, read at 0.5 to 2 s; then 0
         # to 2 s and 1.9 to 2.2 s, which meet at no half second.
-        np.testing.assert_allclose(base, [[3, 0.6, 1 + 0.5 + 0.5, 1, 1], [1, 0.4, 2, 0, 0], [2, 0.2, 2.5, 0, 0]])
+        np.testing.assert_allclose(base, [[3, 0.6, 0.1, 1 + 0.5 + 0.5, 1, 1], [1, 0.4, 0, 2, 0, 0],
+                                          [2, 0.2, 0, 2.5, 0, 0]])
         rows[-1] = rows[-1]._replace(at=1.5)
-        np.testing.assert_allclose(study(rows).base[-1], [2, 0.2, 1.5, 0.5, 1])
+        np.testing.assert_allclose(study(rows).base[-1], [2, 0.2, 0, 1.5, 0.5, 1])
 
     def test_a_swing_that_moves_deals_what_enemies_deal_to_the_healer(self):
         rows = [swing("you", share=0.1, yours=1), swing("healer", "you", share=0.4, at=2, yours=1),
@@ -121,16 +123,34 @@ class Prices(unittest.TestCase):
         self.assertEqual((made.harder, made.hit_both), (2.0, 1))        # 0.2 a swing with its miss, against 0.1
         everything = made.measure(np.ones((6, 1), bool), np.zeros((6, 1), bool))
         self.assertAlmostEqual(everything[0, worth.DAMAGE], 0.2 + 0.4 + 0.0 + 0.2 + 0.6 + 0.2)
+        self.assertEqual(everything[0, worth.ELSEWHERE], 0)
+
+    def test_a_swing_kept_off_the_healer_lands_on_you(self):
+        rows = [swing("you", share=0.1, yours=1), swing("healer", "you", share=0.4, at=2, yours=1),
+                swing("healer", "healer", share=0.0, at=4, yours=1), swing("you", "healer", share=0.1, at=6, yours=1),
+                swing("you", enemy=1, share=0.3, yours=1), swing("other", enemy=2, share=0.2, yours=1)]
+        made = study(rows, dealt=Counter(swing=0.4, spell=0.1))
+        nothing = made.measure(np.zeros((6, 1), bool), np.zeros((6, 1), bool))
+        self.assertAlmostEqual(nothing[0, worth.ELSEWHERE], 0.1 + 0.4 / 2 + 0.1 + 0.3 + 0.2)
+        # Without an enemy on the healer the 0.4 there become 0.2 on you, and the spells follow at the same rate.
+        change = made.nobody()
+        np.testing.assert_allclose(change[0, [worth.TURNS, worth.DAMAGE, worth.ELSEWHERE]], [-1, -0.4, 0.2])
+        np.testing.assert_allclose(change[0], (nothing - made.recorded)[0])
+        healer, yours, *_ = made.pools(change)[:, 0, 1]
+        self.assertAlmostEqual(healer, -TAKEN_RATE * 0.5)
+        self.assertAlmostEqual(yours, TAKEN_RATE * 0.25)
+        self.assertAlmostEqual(made.share(change)[0, 1], made.pools(change)[:, 0, 1].sum() / 1.0)
+        self.assertAlmostEqual(made.share(change)[0, 1] - made.share(change, gross=True)[0, 1], yours / 1.0)
 
     def test_the_price_of_a_change(self):
         made = study([swing("healer", share=0.8), swing("you", enemy=1)], dealt=Counter(swing=0.8, spell=0.2, area=0.9),
                      healing=0.5, died=True, healer_first=False, cost=Counter(lowest=1.2, mana=0.8))
         made.kept = [np.full((1, 1), 0.9), np.full((1, 1), 0.4)]
-        change = np.zeros((1, 5))
-        change[0, [worth.DAMAGE, worth.ONE, worth.TWO]] = -0.4, -2, -1
+        change = np.zeros((1, 6))
+        change[0, [worth.DAMAGE, worth.ELSEWHERE, worth.ONE, worth.TWO]] = -0.4, 0.16, -2, -1
         damage = -0.4 * (0.8 + 0.2) / 0.8
         lost = (0.1 * -2 + 0.6 * -1) * 0.5 / 10        # seconds without heals times the healing each second
-        expected = [TAKEN_RATE * damage, LOWEST_RATE * lost, DEATH_COST * damage]
+        expected = [TAKEN_RATE * damage, TAKEN_RATE * 0.2, LOWEST_RATE * lost, DEATH_COST * damage]
         np.testing.assert_allclose(made.pools(change)[:, 0, 1], expected)
         np.testing.assert_allclose(made.pools(change)[:, 0, -1], expected)
         self.assertAlmostEqual(made.share(change)[0, 1], sum(expected) / 2.0)
@@ -155,9 +175,9 @@ class Prices(unittest.TestCase):
         np.testing.assert_allclose([made.kept[0][0, 0], made.kept[1][0, 0]], [0.4, 0.2], rtol=0.01)
         self.assertEqual(made.dead_s.sum(), 6 * ha.STEP_S)
         # All 0.5 health bars gone: 3 s with a living healer, at 1 health bar in 10 s.
-        change = np.zeros((1, 5))
+        change = np.zeros((1, 6))
         change[0, worth.DAMAGE] = -0.5
-        self.assertAlmostEqual(made.pools(change)[1, 0, 1], -LOWEST_RATE * 3 * 1.0 / 10)
+        self.assertAlmostEqual(made.pools(change)[2, 0, 1], -LOWEST_RATE * 3 * 1.0 / 10)
         by_area = study([swing("healer", share=0.5), swing("you", enemy=1)], moments=moments,
                         dealt=Counter(swing=0.5, area=0.6))
         self.assertEqual(by_area.dead_s.sum(), 0)
@@ -171,6 +191,17 @@ class Prices(unittest.TestCase):
             value, low, high = worth.spread(counts[:, 1])
             self.assertEqual((value, low < 16 < high), (16, runs > 1))
             self.assertTrue(set(made.times.sum(axis=1)) == {runs})
+        np.testing.assert_allclose(worth.spread(np.append(5, np.linspace(0, 1, 2001))), [5, 0.025, 0.975])
+
+    def test_parts_of_one_visit_are_drawn_together(self):
+        scans = made_scans(lambda size, ratio, rng: rng.random() < 0.2)
+        apart = worth.Study(scans)
+        for s in (2, 3):
+            scans[s].runs = [ha.Visit("Maraudon", 349, 2e6 + 700 * s, 2e6 + 700 * s + 600)]
+        joined = worth.Study(scans)
+        self.assertEqual((apart.times.shape[1], joined.times.shape[1]), (6, 5))
+        ones = [1] * len(joined.fights)
+        np.testing.assert_allclose(apart.total(ones)[0], joined.total(ones)[0])
 
 
 class Answers(unittest.TestCase):
@@ -211,9 +242,13 @@ class Answers(unittest.TestCase):
         for scan in scans:
             for fight in scan.fights.values():
                 fight.cost, fight.healing = Counter(lowest=cost), 0.5
+                fight.dealt.update(spell=fight.dealt["swing"] / 2, other=0.01, unseen=0.02, area=0.04)
             scan.swings = [row._replace(hit=False, yours=0.0, current=0.0) if row.last is None and row.enemy % 2 else
                            row._replace(last="other", others=50.0, current=50.0) if row.last == "you" and row.enemy == 2
-                           else row for row in scan.swings]
+                           else row._replace(others=row.yours * (0.8, 0.95, 1.05, 1.2)[k % 4])
+                           if row.last == "you" and row.enemy == 1 else row for k, row in enumerate(scan.swings)]
+            scan.swings = [row._replace(share=0.03 if row.target == "healer" else 0.02) for row in scan.swings]
+        self.scans = scans
         turned = [row for scan in scans for row in scan.swings if row.target == "healer" != row.last]
         self.counts = (sum(not row.yours for row in turned), len(turned), sum(row.last == "other" for row in turned))
         return worth.report(scans)
@@ -231,8 +266,63 @@ class Answers(unittest.TestCase):
             self.assertEqual(text.count("| x 1.1 |"), len(fits.SIZE_NAMES) + 1)
         recorded = [row.split("|")[2:] for row in cheap.splitlines() if row.startswith("| as recorded")]
         self.assertAlmostEqual(sum(float(row[0]) for row in recorded[:-1]), float(recorded[-1][0]), delta=0.2)
-        gone = [row.split("|")[2:5] for row in cheap.splitlines() if row.startswith("| no enemy")]
-        self.assertEqual({float(cell) for row in gone for cell in row}, {0.0})
+        gone = [row.split("|")[2:6] for row in cheap.splitlines() if row.startswith("| no enemy")]
+        self.assertEqual({float(cell) for row in gone for cell in (row[0], row[1], row[3])}, {0.0})
+        self.assertGreater(min(float(row[2]) for row in gone), 0)
+
+    def test_the_report_leads_with_the_net_saving(self):
+        text = self.made(1.0)
+        first, second, *_ = [line for line in text.splitlines() if line.startswith("- ")]
+        net, gross = (float(first.split(words)[1].split("%")[0]) for words in (
+            "10% more threat on every enemy saves ", "Without that charge it is "))
+        self.assertLess(net, gross)
+        self.assertEqual(text.count("gross"), 1)
+        avoided, more = (float(second.split(words)[1].split(" ")[0])
+                         for words in ("turns to the healer and ", "You take "))
+        self.assertAlmostEqual((gross - net) / (100 * TAKEN_RATE), more / (120 * 1.0), delta=2e-4)
+        self.assertAlmostEqual(avoided, 1.5 * more, delta=0.02)     # an enemy deals the healer 1.5 times as much
+        self.assertTrue(self.tables(text)["Every pull size"]["x 1.1"][-1].startswith(f"-{net:.2f}%"))
+
+    def tables(self, text):
+        """The rows of each table under a heading."""
+        return {part.splitlines()[0]: table(part) for part in text.split("### ")[1:]}
+
+    def test_the_tables_count_spells_with_the_swings(self):
+        rows = self.tables(self.made(1.0))
+        for heading, sizes in (("1 attacker", [1]), ("2-4 attackers", [3]), ("5-12 attackers", [8]),
+                               ("13+ attackers", [15]), ("Every pull size", [1, 3, 8, 15])):
+            dealt = sum(fight.dealt["swing"] + fight.dealt["spell"] for scan in self.scans
+                        for fight in scan.fights.values() if fight.size in sizes)
+            self.assertEqual(rows[heading]["as recorded"][1], f"{dealt:.2f}")
+            self.assertEqual(rows[heading]["no enemy on the healer"][1:3], ["0.00", f"+{dealt / 1.5:.2f}"])
+
+    def test_the_other_numbers_of_the_answer(self):
+        text = self.made(1.0)
+        bullets, study = [line for line in text.splitlines() if line.startswith("- ")], worth.Study(self.scans)
+        stepped = -study.share(study.change(worth.MORE, worth.fit_rule(study.t, worth.step)))[0, :4]
+        self.assertIn(f"above 110%, the most it saves is {stepped.max():.2%}, with "
+                      + worth.attackers(fits.SIZE_NAMES[stepped.argmax()]), bullets[2])
+        # What keeping every enemy off the healer saves is net as well, as in the tables.
+        for heading, cells in self.tables(text).items():
+            if "no enemy on the healer" in cells:
+                words = r"would save (\S+)% " if heading == "Every pull size" else rf" (\S+)% with {re.escape(heading)}"
+                self.assertAlmostEqual(-float(cells["no enemy on the healer"][-1].split("%")[0]),
+                                       float(re.search(words, bullets[3])[1]), delta=0.06)
+        self.assertIn("This isn't the most that threat could save.", bullets[3])
+        self.assertIn(f"they dealt the healer {120 * (0.01 + 0.02):.2f} health bars.", bullets[3])
+        on_you = [(row.others, row.yours) for scan in self.scans for row in scan.swings if row.last == "you"]
+        for factor, words in ((1, "of the swings"), (0.9, "with x 0.9"), (0.75, "with x 0.75")):
+            above = sum(other > 1.1 * factor * yours for other, yours in on_you) / len(on_you)
+            self.assertIn(f"at {above:.1%} {words}", bullets[5])
+
+    def test_the_recorded_cost_of_a_pull(self):
+        costs = (1, dict(mana=0.4, death=2.0)), (3, dict(lowest=0.5, group=0.1)), (3, dict(mana=0.2))
+        rows = table(worth.cost_table(worth.Study([scan_of([swing("you", pull=n) for n in range(3)], {
+            n: ha.Fight(0, size, Counter(), False, False, False, held=Counter({0: 10.0}), cost=Counter(cost))
+            for n, (size, cost) in enumerate(costs)})])))
+        self.assertEqual([rows[name] for name in ("1", "2-4", "All")], [
+            ["1", "0.400", "0.000", "0.000", "2.000", "2.400"], ["2", "0.100", "0.250", "0.050", "0.000", "0.400"],
+            ["3", "0.200", "0.167", "0.033", "0.667", "1.067"]])
 
     def test_too_few_turns_give_no_section(self):
         self.assertEqual(worth.report([]), "")

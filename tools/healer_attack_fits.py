@@ -39,24 +39,26 @@ ABOVE = "Healer above 110% of its target"
 
 
 class Table:
-    """Swings as arrays by field name, with numbers for the run, pull and enemy of each."""
+    """Swings as arrays by field name, with numbers for the run, pull and enemy of each. A run is known when a known
+    log holds a part of it."""
 
     def __init__(self, scans, keep):
-        rows, run, pull, enemy, known = [], [], [], [], []
+        rows, run, pull, enemy = [], [], [], []
+        numbers = healer_attacks.run_numbers(scans)
         for s, scanned in enumerate(scans):
             for row in scanned.swings:
                 if keep(row):
                     rows.append(row)
-                    run.append((s, scanned.fights[row.pull].run))
+                    run.append(numbers[s, scanned.fights[row.pull].run])
                     pull.append((s, row.pull))
                     enemy.append((s, row.pull, row.enemy))
-                    known.append(scanned.known)
+        known = {n for (s, _), n in numbers.items() if scans[s].known}
         self.column = {name: np.array([getattr(row, name) for row in rows])
                        for name in healer_attacks.Swing._fields}
         self.runs, self.run = _numbers(run)
         self.pulls, self.pull = _numbers(pull)
         self.enemies, self.enemy = _numbers(enemy)
-        self.known = np.array(known, bool)
+        self.known = np.array([n in known for n in run], bool)
         self.at_healer = self.column["target"] == "healer"
         self.first = np.array([row.last is None for row in rows], bool)
 
@@ -152,8 +154,9 @@ def log_loss(p, y):
 
 
 def auc(p, y):
-    """How often a row that turned has a higher chance than one that didn't. Ties count half."""
-    _, inverse, count = np.unique(p, return_inverse=True, return_counts=True)
+    """How often a row that turned has a higher chance than one that didn't. Ties count half, also between products of
+    the same chances in another order, which differ by rounding."""
+    _, inverse, count = np.unique(np.round(p, 12), return_inverse=True, return_counts=True)
     rank = (np.cumsum(count) - (count - 1) / 2)[inverse]
     yes = int(y.sum())
     no = len(y) - yes
@@ -339,19 +342,22 @@ def coefficient_section(t, stays):
 
 def return_section(scans, stays):
     """The next swing of an enemy on someone else, by what you did to it, and of one on the healer, by threat."""
-    after = defaultdict(Counter)
-    for s in scans:
-        for row in s.swings:
-            if row.cast or row.last in (None, "you"):
-                continue
-            after["Judgement of Fury reached it" if row.judged else "You had hit it, no judgement since" if row.hit
-                  else "You had not hit it"][row.target == "you"] += 1
+    numbers = healer_attacks.run_numbers(scans)
+    rows = [(numbers[s, scanned.fights[row.pull].run], row) for s, scanned in enumerate(scans) for row in scanned.swings
+            if not row.cast and row.last not in (None, "you")]
+    runs, place = _numbers([n for n, _ in rows])
+    after = defaultdict(lambda: np.zeros((len(runs), 2)))      # swings at you and all, by run
+    for run, (_, row) in zip(place, rows):
+        after["Judgement of Fury reached it" if row.judged else "You had hit it, no judgement since" if row.hit
+              else "You had not hit it"][run] += row.target == "you", 1
     stay = defaultdict(Counter)
     for band, target in zip(ratio_band(stays).tolist(), stays["target"].tolist()):
         stay[band][target] += 1
     return ["## What brings an enemy back", "",
-            *markdown(("Enemy on someone else", "Next swings", "At you", "Share"), [
-                [name, n.total(), n[True], _share(n[True], n.total())] for name, n in sorted(after.items())]),
+            *markdown(("Enemy on someone else", "Next swings", "At you", "Share", "95%"), [
+                [name, f"{n:.0f}", f"{at_you:.0f}", _share(at_you, n), " to ".join(f"{v:.1%}" for v in interval(
+                    parts, lambda sums: sums[0] / sums[1] if sums[1] else math.nan))]
+                for name, parts in sorted(after.items()) for at_you, n in [parts.sum(axis=0)]]),
             *markdown(("Enemy on the healer, the healer's threat over the highest other", "Next swings", "Healer",
                        "You", "Others"), [[RATIO_NAMES[k], n.total(), n["healer"], n["you"], n["other"]]
                                           for k, n in sorted(stay.items())])]
@@ -409,9 +415,10 @@ def calm(m):
 
 
 def expected_heals(scans):
-    """(moment, scan, run in the scan, heals on you to expect) for each moment with MISSING of your health missing: the
-    rate of calm moments at the same missing health, moved toward the run's own healer by OWN_RATE."""
-    rows = [(m, s, scanned.fights[m.pull].run) for s, scanned in enumerate(scans) for m in scanned.moments
+    """(moment, scan, run over all scans, heals on you to expect) for each moment with MISSING of your health missing:
+    the rate of calm moments at the same missing health, moved toward the run's own healer by OWN_RATE."""
+    numbers = healer_attacks.run_numbers(scans)
+    rows = [(m, s, numbers[s, scanned.fights[m.pull].run]) for s, scanned in enumerate(scans) for m in scanned.moments
             if m.missing >= MISSING]
     usual = defaultdict(Counter)
     for m, *_ in rows:
@@ -422,10 +429,10 @@ def expected_heals(scans):
     def expected(m):
         return rate.get(min(int(m.missing * 10), 7), 0)
     own = defaultdict(lambda: np.full(2, float(OWN_RATE)))
-    for m, *run in rows:
+    for m, _, run in rows:
         if calm(m):
-            own[tuple(run)] += m.heal == "you", expected(m)
-    return [(m, *run, expected(m) * own[tuple(run)][0] / own[tuple(run)][1]) for m, *run in rows]
+            own[run] += m.heal == "you", expected(m)
+    return [(m, s, run, expected(m) * own[run][0] / own[run][1]) for m, s, run in rows]
 
 
 def heal_section(scans):
@@ -434,7 +441,7 @@ def heal_section(scans):
     rows, keys = [], {}
     for m, s, run, expected in expected_heals(scans):
         attacked = scans[s].fights[m.pull].dealt.total() >= healer_observations.HEALER_ATTACKED
-        rows.append((m, keys.setdefault((s, run), len(keys)), attacked, expected))
+        rows.append((m, s, keys.setdefault(run, len(keys)), attacked, expected))
     groups = [("No enemy on the healer, unhurt", lambda m, a: calm(m)),
               ("Healer dead", lambda m, a: m.dead)]
     groups += [(f"{k}{'+' if k == 3 else ''} on the healer", lambda m, a, k=k: not m.dead and min(m.on, 3) == k)
@@ -454,10 +461,10 @@ def heal_section(scans):
     for name, among in groups:
         parts = np.zeros((len(keys), 2))
         pulls, n, healed = set(), 0, Counter()
-        for m, run, attacked, expected in rows:
+        for m, s, run, attacked, expected in rows:
             if among(m, attacked):
                 parts[run] += m.heal == "you", expected
-                pulls.add((run, m.pull))
+                pulls.add((s, m.pull))
                 n += 1
                 healed[m.heal] += 1
         got, usually = parts.sum(axis=0)
@@ -480,11 +487,11 @@ def heal_section(scans):
 
 def constants_section(scans):
     """The simulator's constants for an attacked healer beside the same counts on these logs (fact healer.attacked)."""
-    large = healer_observations.LARGE_PULL
+    large, numbers = healer_observations.LARGE_PULL, healer_attacks.run_numbers(scans)
     parts = defaultdict(Counter)
     for s, scanned in enumerate(scans):
         for fight in scanned.fights.values():
-            attacked, counts = fight.dealt.total() >= healer_observations.HEALER_ATTACKED, parts[s, fight.run]
+            attacked, counts = fight.dealt.total() >= healer_observations.HEALER_ATTACKED, parts[numbers[s, fight.run]]
             if fight.healed:
                 counts.update({(fight.size >= large, "pulls"): 1, (fight.size >= large, "attacked"): int(attacked)})
             counts.update({(attacked, kind): n for kind, n in fight.low.items()})
@@ -529,9 +536,12 @@ def tables(scans):
 
 def report(scans, refused=0):
     """The Markdown report of the scans, with no player, creature or log name."""
-    rows = []
-    for name, among in (("Known", [s for s in scans if s.known]), ("Others", [s for s in scans if not s.known])):
-        used = {(id(s), fight.run) for s in among for fight in s.fights.values()}
+    rows, counted, numbers = [], set(), healer_attacks.run_numbers(scans)
+    for name, known in (("Known", True), ("Others", False)):
+        among = [s for s in scans if s.known == known]
+        used = {numbers[s, fight.run] for s, scanned in enumerate(scans) if scanned.known == known
+                for fight in scanned.fights.values()} - counted
+        counted |= used
         rows.append([name, len(among), len(used), sum(s.pulls for s in among), sum(s.outside for s in among),
                      sum(s.alone for s in among), sum(len(s.fights) for s in among),
                      sum(len(s.swings) for s in among)])
@@ -545,7 +555,7 @@ def report(scans, refused=0):
     t, stays = found
     sizes = [scans[s].fights[n].size for s, n in t.pulls]
     section, chances = rules_section(t, sizes)
-    places = [scans[s].runs[scans[s].fights[n].run] for s, n in t.pulls]
+    places = [scans[s].runs[scans[s].fights[n].run].zone for s, n in t.pulls]
     lines += section + ratio_section(t, chances)
     lines += group_section(t, chances, [_size(n) for n in sizes], "Attackers", SIZE_NAMES)
     lines += group_section(t, chances, places, "Dungeon", sorted(set(places)))

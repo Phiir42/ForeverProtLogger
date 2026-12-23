@@ -19,6 +19,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -100,10 +101,18 @@ class Moment(NamedTuple):
     heal: str | None        # whom the direct heal starting within START_S reached: "you", "self" or "other"
 
 
+class Visit(NamedTuple):
+    """One run as one log shows it."""
+    zone: str
+    place: int              # the instance map
+    begin: float            # epoch seconds of its first pull's start
+    end: float              # and of its last pull's end
+
+
 @dataclass
 class Fight:
     """One pull in a dungeon with the group's healer."""
-    run: int
+    run: int                # index in the log
     size: int
     dealt: Counter          # damage to the healer by source, of your maximum health (damage_sources)
     died: bool              # you died
@@ -121,7 +130,7 @@ class Fight:
 class Scan:
     """What one log adds to the report."""
     known: bool
-    runs: list              # zone names, one per run
+    runs: list              # a Visit for each run
     pulls: int = 0          # pulls in the log
     outside: int = 0        # pulls outside a dungeon
     alone: int = 0          # dungeon pulls without a healer who took part
@@ -299,7 +308,9 @@ class Reader:
             self.live[e.dst].died = e.t
 
     def share_heals(self):
-        """Split each heal over the enemies in an exchange with the group at the time, once their ends are known."""
+        """Split each heal over the enemies in an exchange with the group at the time. This looks ahead: an enemy that
+        the log never shows again drops out at its last exchange. Keeping it for QUIET_S more changes the log loss of
+        the threat ratio by 0.2 of 545 and that of any rule by at most 2.6 (five development logs)."""
         waiting = sorted(self.enemies, key=lambda enemy: enemy.first)
         dead = [(t, who, None, 0.0, None, False) for t, who in self.deaths]
         engaged, n = [], 0
@@ -333,20 +344,35 @@ class Reader:
 
 
 def dungeon_runs(pulls, zones):
-    """{pull index: run index} and the runs' zones. A run is a visit to one instance map without RUN_BREAK_S between
-    two pulls."""
-    of, names = {}, []
+    """{pull index: run index} and a Visit for each run. A run is a visit to one instance map without RUN_BREAK_S
+    between two pulls."""
+    of, visits = {}, []
     last = (None, -math.inf)
     for n, p in enumerate(pulls):
         _, place, zone = zones[bisect_right(zones, p["t_start"], key=lambda z: z[0]) - 1]
+        begin = datetime.fromisoformat(p["start"]).timestamp()
         if place is None or place in CONTINENTS:
             place = None
         elif place != last[0] or p["t_start"] - last[1] > RUN_BREAK_S:
-            names.append(zone)
+            visits.append(Visit(zone, place, begin, begin))
         if place is not None:
-            of[n] = len(names) - 1
+            of[n] = len(visits) - 1
+            visits[-1] = visits[-1]._replace(end=begin + p["t_end"] - p["t_start"])
         last = (place, p["t_end"])
-    return of, names
+    return of, visits
+
+
+def run_numbers(scans):
+    """{(scan, run in the scan): run over all scans}. A visit can go on in the next log file: 5 of 49 files begin
+    within 5 minutes of the end of the one before."""
+    visits = sorted(((visit, s, k) for s, scanned in enumerate(scans) for k, visit in enumerate(scanned.runs)),
+                    key=lambda item: item[0].begin)
+    numbers, last, n = {}, None, -1
+    for visit, s, k in visits:
+        if last is None or s == last[1] or visit.place != last[0].place or visit.begin - last[0].end > RUN_BREAK_S:
+            n += 1
+        numbers[s, k], last = n, (visit, s)
+    return numbers
 
 
 def run_healers(reader, pulls, of):
@@ -405,16 +431,17 @@ def damage_sources(enemies, healer, p):
 
 def healer_casts(reader, healer, p):
     """The healer's casts with a cast time around the pull: (start, end, whom a direct heal reached or None). A cast
-    ends at its success, or when nothing follows at the next start or CAST_S."""
+    ends at its success. Without one it ends at the next start, the healer's death or CAST_S."""
     casts = [c for c in reader.casts[healer] if p["t_start"] - CAST_S <= c[0] <= p["t_end"] + CAST_S]
     landed = defaultdict(list)
     for t, src, dst, _, spell, direct in reader.heals:
         if src == healer and direct and p["t_start"] - CAST_S <= t <= p["t_end"] + CAST_S:
             landed[spell].append((t, dst))
     begun = [c for c in casts if c[2]]
+    deaths = [t for t, who in reader.deaths if who == healer]
     out = []
     for i, (t, spell, _) in enumerate(begun):
-        limit = min(t + CAST_S, begun[i + 1][0] if i + 1 < len(begun) else math.inf)
+        limit = min(t + CAST_S, begun[i + 1][0] if i + 1 < len(begun) else math.inf, *(at for at in deaths if at >= t))
         done = next((at for at, name, start in casts if not start and name == spell and t < at <= limit), None)
         reached = {dst for at, dst in landed[spell] if done is not None and abs(at - done) <= AREA_S}
         who = None if not reached else "self" if reached == {healer} else "you" if reached == {reader.me} else "other"

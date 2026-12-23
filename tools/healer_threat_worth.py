@@ -1,8 +1,8 @@
 """What more or less of your threat is worth through the healer, on the pulls that tools/healer_attacks.py reads.
 
 Each recorded swing is decided again with your estimated threat multiplied by a factor, by the threat ratio rule of
-tools/healer_attack_fits.py fitted on every run. The change in damage to the healer, in heals you lose and in your
-deaths is then priced in the healer's mana pools, as pipeline/survival_cost.py prices a simulated pull.
+tools/healer_attack_fits.py fitted on every run. The change in damage to the healer and to you, in heals you lose and in
+your deaths is then priced in the healer's mana pools, as pipeline/survival_cost.py prices a simulated pull.
 """
 import math
 from typing import Callable, NamedTuple
@@ -12,7 +12,7 @@ import numpy as np
 from pipeline.healer_observations import HEALER_ATTACKED
 from pipeline.survival_cost import DEATH_COST, LOWEST_RATE, TAKEN_RATE
 from tools import healer_attack_fits as fits
-from tools.healer_attacks import STEP_S
+from tools.healer_attacks import STEP_S, run_numbers
 
 FACTORS = (0.75, 0.9, 1.1, 1.25, 1.5)
 MORE = 1.1
@@ -21,7 +21,7 @@ MORE = 1.1
 WORTH = 0.02
 LESS_STEP = 0.05        # steps in which the report looks for the least threat that costs under WORTH
 REPLAYS = 100           # times each recorded swing is decided again
-TURNS, DAMAGE, ONE, TWO, PULLS = range(5)       # the columns of Study.measure
+TURNS, DAMAGE, ELSEWHERE, ONE, TWO, PULLS = range(6)       # the columns of Study.measure
 GROUPS = (*fits.SIZE_NAMES, "All")
 
 
@@ -76,7 +76,7 @@ class Study:
         self.base = self.measure(t.at_healer[:, None], self.on[:, None])
         two = np.array([sum(v for k, v in fight.held.items() if k > 1) for fight in self.fights])
         self.recorded = np.column_stack([
-            self.base[:, TURNS], [fight.dealt["swing"] for fight in self.fights],
+            self.base[:, TURNS], [fight.dealt["swing"] for fight in self.fights], self.base[:, ELSEWHERE],
             [fight.held[1] for fight in self.fights], two, two > 0])
         self._price(scans, number)
 
@@ -91,7 +91,8 @@ class Study:
 
     def _price(self, scans, number):
         """What a change costs in each pull size, for the recorded runs and for each draw of whole runs."""
-        runs = [(s, fight.run) for s, scanned in enumerate(scans) for fight in scanned.fights.values()]
+        numbers = run_numbers(scans)
+        runs = [numbers[s, fight.run] for s, scanned in enumerate(scans) for fight in scanned.fights.values()]
         place = {run: n for n, run in enumerate(dict.fromkeys(runs))}
         self.group = np.array([place[run] * len(fits.SIZE_NAMES) + np.digitize(fight.size, fits.SIZES)
                                for run, fight in zip(runs, self.fights)], int)
@@ -149,12 +150,16 @@ class Study:
         return at, was
 
     def measure(self, at, was):
-        """For each pull the expected turns, swing damage to the healer, seconds with one enemy on the healer, seconds
-        with two or more, and the chance of two or more."""
-        t, out = self.t, np.zeros((len(self.fights), 5))
-        share = np.where(t["target"] == "you", self.harder, 1.0) * t["share"]
+        """For each pull the expected turns, damage of the swings at the healer and of all others, seconds with one
+        enemy on the healer, seconds with two or more, and the chance of two or more. A swing that leaves the healer
+        lands on you."""
+        t, out = self.t, np.zeros((len(self.fights), 6))
+        there = at.mean(axis=1)
         out[:, TURNS] = np.bincount(self.pull, (at & ~was).mean(axis=1), len(out))
-        out[:, DAMAGE] = np.bincount(self.pull, at.mean(axis=1) * share, len(out))
+        out[:, DAMAGE] = np.bincount(
+            self.pull, there * t["share"] * np.where(t["target"] == "you", self.harder, 1.0), len(out))
+        out[:, ELSEWHERE] = np.bincount(
+            self.pull, (1 - there) * t["share"] / np.where(t.at_healer, self.harder, 1.0), len(out))
         row, draw = np.nonzero(at)
         change = np.zeros((self.cells[-1], at.shape[1]), np.int16)
         np.add.at(change, (self.begin[row], draw), 1)
@@ -169,18 +174,27 @@ class Study:
         """What a factor adds to the recorded effects."""
         return self.measure(*self.decide(factor, rule)) - self.base
 
+    def nobody(self):
+        """What it adds when no enemy turns to the healer and each swing there lands on you."""
+        change = -self.recorded
+        change[:, ELSEWHERE] = self.recorded[:, DAMAGE] / self.harder
+        return change
+
     def pools(self, change):
         """Healer pools for a change in the effects, by draw and pull size with all sizes last: for the damage to the
-        healer, for lost heals and for deaths. A lost heal counts as if your lowest point fell by all of it."""
-        damage = self.total(change[:, DAMAGE]) * self.with_spells
+        healer, for the damage elsewhere, for lost heals and for deaths. An enemy's spells follow its swings. A lost
+        heal counts as if your lowest point fell by all of it."""
+        damage, elsewhere = (self.total(change[:, column]) * self.with_spells for column in (DAMAGE, ELSEWHERE))
         lost = self.dead * damage + sum(        # seconds without heals
             (1 - kept) * self.total(change[:, on]) for kept, on in zip(self.kept, (ONE, TWO)))
-        return with_all(np.stack([TAKEN_RATE * damage, LOWEST_RATE * self.healing * lost,
+        return with_all(np.stack([TAKEN_RATE * damage, TAKEN_RATE * elsewhere, LOWEST_RATE * self.healing * lost,
                                   DEATH_COST * self.deaths * damage]))
 
-    def share(self, change):
-        """The share of the survival cost that a change adds, by draw and pull size with all sizes last."""
-        return _divide(self.pools(change).sum(axis=0), self.cost, np.nan)
+    def share(self, change, gross=False):
+        """The share of the survival cost that a change adds, by draw and pull size with all sizes last. gross leaves
+        out the damage elsewhere."""
+        pools = self.pools(change)
+        return _divide(pools.sum(axis=0) - gross * pools[1], self.cost, np.nan)
 
 
 def by_attackers(fight):
@@ -243,10 +257,11 @@ def answer(study, rule, more):
     t = study.t
     turned = t.at_healer & ~study.on
     unhit, other = turned & (t["yours"] == 0), turned & (t["yours"] > 0) & (t["last"] == "other")
-    turns, damage = (with_all(-study.total(more[:, column]) * scale)[:, -1]
-                     for column, scale in ((TURNS, 1), (DAMAGE, study.with_spells)))
+    turns, damage, elsewhere = (with_all(study.total(more[:, column]) * scale)[:, -1] for column, scale in (
+        (TURNS, -1), (DAMAGE, -study.with_spells), (ELSEWHERE, study.with_spells)))
     dealt = with_all(study.total(study.recorded[:, DAMAGE]) * study.with_spells)[0, -1]
-    saved, everything = -study.share(more), -study.share(-study.recorded)
+    stay = sum(fight.dealt[source] for fight in study.fights for source in ("other", "unseen"))
+    saved, everything = -study.share(more), -study.share(study.nobody())
     best = max(by_group(saved), key=lambda group: group[1])
     stepped = max(by_group(-study.share(study.change(MORE, fit_rule(t, step)))), key=lambda group: group[1])
     estimate, upper = least_threat(study, rule)
@@ -255,16 +270,22 @@ def answer(study, rule, more):
         """How often another member would hold an enemy that is on you."""
         return (t["others"] > fits.MELEE_SWITCH * factor * t["yours"])[t["last"] == "you"].mean()
     return [
-        f"- {MORE - 1:.0%} more threat on every enemy avoids {_spread(turns, '.1f')} of {turned.sum()} turns to the "
-        f"healer and {_spread(damage, '.2f')} of the {dealt:.2f} health bars that enemies on the healer dealt in "
-        f"{len(study.fights):,} pulls. That saves {_spread(saved[:, -1], '.2%')} of the survival cost.",
-        f"- It saves most with {attackers(best[0])}, {best[1]:.2%} ({best[2]:.2%} to {best[3]:.2%}). The condition for "
-        f"a link in the simulator, set beforehand, was {WORTH:.0%} in some pull size with an interval above zero. "
+        f"- {MORE - 1:.0%} more threat on every enemy saves {_spread(saved[:, -1], 'z.2%')} of the survival cost. This "
+        "is the net saving: a swing that stays off the healer lands on you, and each health bar costs the same there. "
+        f"Without that charge it is {_spread(-study.share(more, gross=True)[:, -1], 'z.2%')}, the gross saving. Every "
+        "other saving here is net.",
+        f"- It avoids {_spread(turns, 'z.1f')} of {turned.sum()} turns to the healer and {_spread(damage, 'z.2f')} of "
+        f"the {dealt:.2f} health bars that enemies on the healer dealt in {len(study.fights):,} pulls. You take "
+        f"{_spread(elsewhere, 'z.2f')} more yourself.",
+        f"- It saves most with {attackers(best[0])}, {best[1]:z.2%} ({best[2]:z.2%} to {best[3]:z.2%}). The condition "
+        f"for a link in the simulator, set beforehand, was {WORTH:.0%} in some pull size with an interval above zero. "
         + ("It is met." if meets(saved) else "It isn't met, so the link isn't worth adding.")
         + f" With a rule that only asks whether the healer is above {fits.MELEE_SWITCH:.0%}, the most it saves is "
-        f"{stepped[1]:.2%}, with {attackers(stepped[0])}.",
-        f"- Keeping every enemy off the healer would save {_spread(everything[:, -1], '.1%')} of the survival cost: "
-        + ", ".join(f"{value:.1%} with {attackers(name)}" for name, value, *_ in by_group(everything)) + ".",
+        f"{stepped[1]:z.2%}, with {attackers(stepped[0])}.",
+        f"- Keeping every enemy off the healer would save {_spread(everything[:, -1], 'z.1%')} of the survival cost: "
+        + ", ".join(f"{value:z.1%} with {attackers(name)}" for name, value, *_ in by_group(everything))
+        + ". This isn't the most that threat could save. The single-target spells of enemies whose last swing was not "
+        f"at the healer stay as recorded, and they dealt the healer {stay:.2f} health bars.",
         f"- {unhit.sum()} of the {turned.sum()} turns were by enemies you had not hit yet, and {other.sum()} more by "
         "enemies on another member. A factor on your threat changes neither.",
         f"- With less threat the healer's part stays under {WORTH:.0%} of the survival cost in every pull size down to "
@@ -282,17 +303,19 @@ def size_tables(study, changes):
         pools, share, after = study.pools(change), study.share(change), study.recorded + change
         turns, damage, two = (with_all(study.total(after[:, column]) * scale)[0]
                               for column, scale in ((TURNS, 1), (DAMAGE, study.with_spells), (PULLS, 1)))
+        elsewhere = with_all(study.total(change[:, ELSEWHERE]) * study.with_spells)[0]
         for n, name in enumerate(GROUPS):
-            cost = [*(f"{part:+z.2f}" for part in pools[:, 0, n]), _spread(pools.sum(axis=0)[:, n], "+z.2f"),
-                    _spread(share[:, n], "+z.2%")] if change.any() else [""] * 5
+            more, *cost = [f"{elsewhere[n]:+z.2f}", *(f"{part:+z.2f}" for part in pools[:, 0, n]),
+                           _spread(pools.sum(axis=0)[:, n], "+z.2f"), _spread(share[:, n], "+z.2%")] \
+                if change.any() else [""] * 7
             if not np.isnan(share[0, n]):
-                tables[name].append([label, f"{turns[n]:.1f}", f"{damage[n]:.2f}", f"{two[n]:.1f}", *cost])
+                tables[name].append([label, f"{turns[n]:.1f}", f"{damage[n]:.2f}", more, f"{two[n]:.1f}", *cost])
     lines = []
     for name, table in tables.items():
         lines += ["### Every pull size" if name == "All" else f"### {attackers(name)}", "", *fits.markdown(
-            ("Your threat", "Turns", "Damage to the healer", "Pulls with two or more on the healer",
-             "Pools for the damage", "For lost heals", "For your deaths", "Together", "Of the survival cost"),
-            table)] if table else []
+            ("Your threat", "Turns", "Damage to the healer", "More damage to you",
+             "Pulls with two or more on the healer", "Pools for the healer's damage", "For yours", "For lost heals",
+             "For your deaths", "Together", "Of the survival cost"), table)] if table else []
     return lines
 
 
@@ -329,16 +352,18 @@ def report(scans):
         "that are not on the healer. The intervals draw whole runs and leave out the error of the rule's weights.", "",
         *answer(study, rule, changes[MORE]),
         f"Pools are shares of the healer's mana. Damage to the healer costs {TAKEN_RATE} for each of your health bars. "
-        f"With one enemy on the healer you got {one:.2f} of the expected heals and with two or more {two:.2f} (the "
-        f"table above). Where enemies on the healer did half or more of the damage to the healer, the healer was dead "
-        f"for {study.dead_s.sum():.0f} s and you died {sum(map(died_through_healer, study.fights))} times. Both follow "
-        f"that damage. A health bar of lost healing costs {LOWEST_RATE}, as if your lowest point fell by all of it, "
-        f"which overstates most of them, and a death {DEATH_COST:g}. An enemy's mean swing dealt the healer "
-        f"{study.harder:.2f} times what it dealt you ({study.hit_both} enemies that swung at both).", "",
+        "So does the damage to you when a swing stays off the healer. What that swing does to your lowest health is "
+        f"left out. An enemy's mean swing dealt the healer {study.harder:.2f} times what it dealt you "
+        f"({study.hit_both} enemies that swung at both). With one enemy on the healer you got {one:.2f} of the "
+        f"expected heals and with two or more {two:.2f} (the table above). Where enemies on the healer did half or "
+        f"more of the damage to the healer, the healer was dead for {study.dead_s.sum():.0f} s and you died "
+        f"{sum(map(died_through_healer, study.fights))} times. Both follow that damage. A health bar of lost healing "
+        f"costs {LOWEST_RATE}, as if your lowest point fell by all of it, which overstates most of them, and a death "
+        f"{DEATH_COST:g}.", "",
         *size_tables(study, [*((f"x {factor:g}", changes[factor]) for factor in FACTORS if factor < 1),
                              ("as recorded", np.zeros_like(study.recorded)),
                              *((f"x {factor:g}", changes[factor]) for factor in FACTORS if factor > 1),
-                             ("no enemy on the healer", -study.recorded)]),
+                             ("no enemy on the healer", study.nobody())]),
         "### The survival cost of the recorded pulls", "",
         "Healer pools a pull, counted as the simulator counts them (pipeline/survival_cost.py).", "",
         *cost_table(study)]).rstrip()
