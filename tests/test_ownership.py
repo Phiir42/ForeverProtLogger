@@ -432,30 +432,34 @@ class Claims(Folder):
         self.assertEqual(owners(), (True, False))
 
     def test_a_launcher_that_can_not_read_whose_the_pc_is_changes_nothing(self):
-        """It asks until it knows. A file written since it began is a return of the PC, which it must not undo."""
+        """An unreadable return record delays the ownership check. Only the registered launcher can reclaim it."""
         base = self.tmp / "service"
         (base / "versions").mkdir(parents=True)
         (base / "settings.json").write_text(json.dumps({"home": str(self.home)}), encoding="utf-8")
         stopped = self.work / locations.STOPPED
-        for age, claims in ((60, True), (-1, False)):
+        for claims in (True, False):
             self.owner("0001-a")
             stopped.mkdir()                                     # a file that nobody can read
             looked = []
 
             def look(_seconds):
                 """Between two looks nothing has changed. Before the third the file can be read."""
+                self.assertLess(len(looked), 2)
                 looked.append((stopped.is_dir(), (self.work / locations.PUBLISHER).exists()))
                 if len(looked) == 2:
                     stopped.rmdir()
                     stopped.write_text("1")
-                    os.utime(stopped, (time.time() - age,) * 2)
+
+            result = None if claims else service_launcher.Returned("checkout")
             with self.subTest(claims=claims), mock.patch.object(sys, "argv", ["x", str(base)]), \
+                    mock.patch.object(service_launcher, "check_task", side_effect=result) as task, \
                     mock.patch.object(service_launcher.time, "sleep", look), \
                     mock.patch.object(service_launcher.Launcher, "once", side_effect=KeyboardInterrupt) as once:
                 if claims:
                     self.assertRaises(KeyboardInterrupt, service_launcher.main)
                 else:
                     service_launcher.main()
+                task.assert_called_once_with(base.resolve(), "ForeverProtLogger refresh")
                 self.assertEqual((looked, once.call_count), ([(True, True)] * 2, claims))
                 self.assertEqual(stopped.exists(), not claims)
             stopped.unlink(missing_ok=True)
